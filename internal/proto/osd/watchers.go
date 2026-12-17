@@ -29,7 +29,7 @@ func validateListWatchersOperation(op Operation, limit uint32) error {
 	if op.Flags != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers.MaxOutputBytes < 10 || op.ListWatchers.MaxOutputBytes > limit {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.ListWatchers.MaxOutputBytes < 10 || op.ListWatchers.MaxOutputBytes > limit {
 		return ErrRequest
 	}
 	return nil
@@ -67,7 +67,12 @@ func DecodeWatchers(data []byte) ([]cephosd.Watcher, error) {
 	return entries, nil
 }
 
-func ValidateListWatchersReply(requested Operation, reply OperationResult, success bool) error {
+// validateListWatchersReply checks the echoed operation and its permitted output.
+func validateListWatchersReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpListWatchers {
 		return cephosd.ErrOperation
 	}
@@ -75,9 +80,6 @@ func ValidateListWatchersReply(requested Operation, reply OperationResult, succe
 		return errors.New("OSD watcher listing reply differs from request or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed watcher listing returned output")
-		}
 		return nil
 	}
 	_, err := DecodeWatchers(reply.Data)

@@ -13,8 +13,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// IsOmapOperation reports whether code selects an OMAP operation.
-func IsOmapOperation(code uint16) bool {
+// isOmapOperation reports whether code selects an OMAP operation.
+func isOmapOperation(code uint16) bool {
 	switch code {
 	case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
 		ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
@@ -38,7 +38,7 @@ func omapInputEmpty(input cephosd.OmapInput) bool {
 
 // Bound every encoded field before sorting or allocating an encoded buffer.
 func omapInputBytes(op Operation, limit uint32) (uint64, error) {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return 0, ErrRequest
 	}
 	input := op.Omap
@@ -265,12 +265,16 @@ func appendOmapInput(data []byte, op Operation) []byte {
 	return e.Data
 }
 
-// ValidateOmapReply preserves raw output, validating only its bounded wire
+// validateOmapReply preserves raw output, validating only its bounded wire
 // framing and submitted read constraints. A failed/unexecuted op need not have
 // a successful collection payload. Identity, signed results and completion are
 // independently validated by the session's caller.
-func ValidateOmapReply(requested Operation, reply OperationResult, success bool) error {
-	if !IsOmapOperation(requested.Code) {
+func validateOmapReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
+	if !isOmapOperation(requested.Code) {
 		return cephosd.ErrOperation
 	}
 	inputBytes, err := omapInputBytes(requested, math.MaxUint32)

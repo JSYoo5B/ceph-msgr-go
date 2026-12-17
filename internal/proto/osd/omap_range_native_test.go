@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -105,7 +106,7 @@ func TestDecodeFreshNativeOmapRemoveKeyRangeReplies(t *testing.T) {
 					t.Fatal("native OMAP range removal reply changed per-op union, result or output", op)
 				}
 				success := r.Result >= 0 && op.Result >= 0
-				if err := ValidateOmapReply(tc.ops[i], op, success); err != nil {
+				if err := validateOmapReply(tc.ops[i], op, outputPolicy{success: success}); err != nil {
 					t.Fatal("native OMAP range removal reply rejected by strict wire validation", err)
 				}
 			}

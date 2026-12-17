@@ -1,6 +1,8 @@
 package mds
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 	"context"
 	"errors"
 	"maps"
@@ -53,10 +55,10 @@ func (s *Session) FlushJournal(ctx context.Context) error {
 		return err
 	}
 	if state == SessionOpening {
-		return errors.New("ceph: MDS session is not open")
+		return ErrSessionNotOpen
 	}
 	// Native clients send this only to MDSs advertising LUMINOUS (bit 7).
-	if !mdsproto.FeatureBitsetHas(features, 7) {
+	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureLuminous) {
 		return ErrRequestFeatures
 	}
 	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestFlushMDLog, 0)
@@ -79,6 +81,9 @@ func (s *Session) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 	if state.terminal() {
 		return err
 	}
+	if state == SessionOpening {
+		return ErrSessionNotOpen
+	}
 	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionFlushMessageAck, seq)
 	if err != nil {
 		return err
@@ -95,7 +100,7 @@ func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
 	}
 	if s.state == SessionOpening {
 		s.mu.Unlock()
-		return 0, errors.New("ceph: MDS session is not open")
+		return 0, ErrSessionNotOpen
 	}
 	if s.renewSeq == ^uint64(0) {
 		s.mu.Unlock()

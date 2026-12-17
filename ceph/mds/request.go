@@ -132,3 +132,27 @@ type ClientReply struct {
 	ReplyHead
 	Trace, Extra, Snap []byte
 }
+
+// Pinned Ceph v20.2.4 include/ceph_fs.h request and directory flags and operations.
+const (
+	// RequestFlagReplay marks a replayed request.
+	RequestFlagReplay = 1
+	// RequestFlagAsync requests asynchronous handling.
+	RequestFlagAsync = 4
+	// ReaddirReplyBitflags selects the bitflag reply layout.
+	ReaddirReplyBitflags = 1
+	// ReaddirFragEnd marks the end of a directory fragment.
+	ReaddirFragEnd = 1
+	// ReaddirFragComplete marks a complete directory fragment.
+	ReaddirFragComplete = 1 << 8
+	// ReaddirHashOrder reports hash ordering.
+	ReaddirHashOrder = 1 << 9
+	// ReaddirOffsetHash reports hash offsets.
+	ReaddirOffsetHash = 1 << 10
+	// OpGetVxattr requests a virtual extended attribute.
+	OpGetVxattr uint32 = 0x00106
+	// OpReaddirSnapdiff lists snapshot differences.
+	OpReaddirSnapdiff uint32 = 0x01404
+	// OpFileBlockdiff requests file block differences.
+	OpFileBlockdiff uint32 = 0x01405
+)

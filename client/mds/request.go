@@ -57,11 +57,11 @@ func (e *RequestForwardedError) Error() string {
 // the attempt counters the caller wants to report. Resubmission is always a
 // caller decision: ResubmitForwarded and ReconnectSession keep the original
 // TID, while a new Submit gets a new one.
-// Stamp zero means the local send time. Op is the caller's: GETVXATTR
-// (0x00106) and FILE_BLOCKDIFF (0x01405) need no client feature bit, since
-// the MDS reads neither op_getvxattr nor blockdiff; a caller that gates them
-// as the native client does checks bits 17 and 23 of the OPEN's
-// SupportedFeatures and decodes the reply's Extra itself.
+// Stamp zero selects the local send time. Neither cephmds.OpGetVxattr nor
+// cephmds.OpFileBlockdiff requires the client to declare the feature. To
+// follow the native client, check ceph.CephFSFeatureOpGetVxattr or
+// ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
+// submitting the corresponding operation. The caller decodes Extra.
 type Request struct {
 	Op                   uint32
 	Flags                uint32
@@ -107,7 +107,7 @@ type Reply struct {
 // DecodeTrace decodes the reply's trace using IsDentry and IsTarget to
 // select the records present on the wire.
 func (r Reply) DecodeTrace() (cephmds.Trace, error) {
-	return mdsproto.DecodeTrace(r.Trace, r.IsDentry, r.IsTarget)
+	return mdsproto.DecodeTrace(r.Trace, mdsproto.TraceShape{Dentry: r.IsDentry, Target: r.IsTarget})
 }
 
 // DecodeReaddir decodes the Extra blob of a successful readdir reply.
@@ -228,7 +228,7 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 		return nil, terminal
 	}
 	if state != SessionOpen && state != SessionStale {
-		return nil, errors.New("ceph: MDS session is not open")
+		return nil, ErrSessionNotOpen
 	}
 	if err := requestFeatures(features); err != nil {
 		return nil, err
@@ -295,7 +295,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	if s.state == SessionClosing {
 		s.mu.Unlock()
 		release()
-		return nil, errors.New("ceph: MDS session is closing")
+		return nil, ErrSessionNotOpen
 	}
 	if s.requests == nil {
 		s.requests = make(map[uint64]*RequestCall)
@@ -392,7 +392,7 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	}
 	if state != SessionOpen && state != SessionStale {
 		undo()
-		return nil, errors.New("ceph: MDS session is not open")
+		return nil, ErrSessionNotOpen
 	}
 	if err := requestFeatures(features); err != nil {
 		undo()
@@ -443,7 +443,7 @@ func (s *Session) failRequestsLocked(cause error) {
 // during clientreplay into LOOKUP (dentry wanted) or GETATTR
 // (Server::handle_client_request), and MClientReply copies the rewritten op.
 func convertedCompletedReply(request Request, op uint32) bool {
-	if request.Retry == 0 || request.Flags&mdsproto.RequestFlagReplay != 0 {
+	if request.Retry == 0 || request.Flags&cephmds.RequestFlagReplay != 0 {
 		return false
 	}
 	switch request.Op {

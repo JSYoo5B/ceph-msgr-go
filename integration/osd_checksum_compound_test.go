@@ -228,7 +228,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 			data := []byte{}
 			for i, input := range tc.ops {
 				got, want := reply.Operations[i], n.Operations[i]
-				if got.Code != input.Code || got.Flags != uint32(input.Flags) || got.PayloadLength != uint32(len(got.Data)) {
+				if got.Code != input.Code || got.Flags != input.Flags || got.PayloadLength != uint32(len(got.Data)) {
 					t.Fatal("operation order/flags/payload extent differs", i)
 				}
 				expected := int32(0)

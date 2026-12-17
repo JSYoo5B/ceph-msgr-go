@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -162,7 +163,7 @@ func TestSparseReadCompoundAggregateBudgets(t *testing.T) {
 	for version, encode := range map[string]func(Request, uint32) (message.Message, error){
 		"v6": func(r Request, n uint32) (message.Message, error) { return EncodeRequest(r, oracleFeatures, n) },
 		"v8": func(r Request, n uint32) (message.Message, error) {
-			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, n)
+			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, n)
 		},
 	} {
 		if _, err := encode(sparseReadCompoundRequest(many), 1000); !errors.Is(err, wire.ErrLimit) {
@@ -199,10 +200,10 @@ func TestSparseReadCompoundRequestScope(t *testing.T) {
 	if _, err := EncodeRequest(head, oracleFeatures, wire.DefaultLimit); err != nil {
 		t.Fatal("explicit head refused", err)
 	}
-	if _, err := EncodeRequestV8(V8Request{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 0}, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequestV8(RoutedRequest{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 0}, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("compound EC shard admitted", err)
 	}
-	if _, err := EncodeRequestV9(V9Request{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 2}, v9UnitFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequestV9(RoutedRequest{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 2}, v9UnitFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("v9 compound EC shard admitted", err)
 	}
 }
@@ -330,7 +331,7 @@ func sparseReadCompoundReply(ops []Operation) Reply {
 func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 	ops := []Operation{compoundSparse(0, 64), compoundRead(64, 8), compoundSparse(128, 64), compoundRead(0, 4)}
 	ok := sparseReadCompoundReply(ops)
-	if err := ValidateSparseReadCompoundReply(ops, ok); err != nil || SparseReadCompoundPrefix(ok) != 4 {
+	if err := validateSparseReadCompoundReply(ops, ok); err != nil || SparseReadCompoundPrefix(ok) != 4 {
 		t.Fatal("valid compound reply refused", err)
 	}
 	// EOF: an empty map/buffer and a short READ are successful outputs.
@@ -338,14 +339,14 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 	eof.Operations[2].Length, eof.Operations[2].Data = 0, sparseReadCompoundData(nil, nil)
 	eof.Operations[2].PayloadLength = uint32(len(eof.Operations[2].Data))
 	eof.Operations[1].Length, eof.Operations[1].Data, eof.Operations[1].PayloadLength = 0, nil, 0
-	if err := ValidateSparseReadCompoundReply(ops, eof); err != nil {
+	if err := validateSparseReadCompoundReply(ops, eof); err != nil {
 		t.Fatal("EOF compound outputs refused", err)
 	}
 	failed := sparseReadCompoundReply(ops)
 	failed.Result, failed.Operations[2].Result = -5, -5
 	failed.Operations[2].Length, failed.Operations[2].Data, failed.Operations[2].PayloadLength = 64, nil, 0
 	failed.Operations[3].Data, failed.Operations[3].PayloadLength = nil, 0
-	if err := ValidateSparseReadCompoundReply(ops, failed); err != nil || SparseReadCompoundPrefix(failed) != 2 {
+	if err := validateSparseReadCompoundReply(ops, failed); err != nil || SparseReadCompoundPrefix(failed) != 2 {
 		t.Fatal("completed prefix before a signed error refused", err)
 	}
 	copyReply := func(r Reply) Reply { r.Operations = append([]OperationResult(nil), r.Operations...); return r }
@@ -378,7 +379,7 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 					bad.Operations[i].PayloadLength = uint32(len(bad.Operations[i].Data))
 				}
 			}
-			if err := ValidateSparseReadCompoundReply(ops, bad); err == nil {
+			if err := validateSparseReadCompoundReply(ops, bad); err == nil {
 				t.Fatal("contradictory compound reply accepted")
 			}
 		})
@@ -390,11 +391,11 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 	for i, op := range ops {
 		missing.Operations[i] = OperationResult{Code: op.Code, Offset: op.Offset, Length: op.Length}
 	}
-	if err := ValidateSparseReadCompoundReply(ops, missing); err != nil || SparseReadCompoundPrefix(missing) != 0 {
+	if err := validateSparseReadCompoundReply(ops, missing); err != nil || SparseReadCompoundPrefix(missing) != 0 {
 		t.Fatal("missing-object ambiguity lost", err)
 	}
 	missing.Operations[0] = ok.Operations[0]
-	if err := ValidateSparseReadCompoundReply(ops, missing); err == nil {
+	if err := validateSparseReadCompoundReply(ops, missing); err == nil {
 		t.Fatal("error without terminal operation claimed processed output")
 	}
 	// A failed READ zeroes its length but may keep bounded bytes it read.
@@ -402,10 +403,10 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 	readFail.Result, readFail.Operations[1].Result, readFail.Operations[1].Length = -5, -5, 0
 	readFail.Operations[2] = OperationResult{Code: ceph.OSDOpSparseRead, Offset: 128, Length: 64}
 	readFail.Operations[3] = OperationResult{Code: ceph.OSDOpRead, Offset: 0, Length: 4}
-	if err := ValidateSparseReadCompoundReply(ops, readFail); err != nil {
+	if err := validateSparseReadCompoundReply(ops, readFail); err != nil {
 		t.Fatal("bounded failing-read output rejected", err)
 	}
-	if err := ValidateSparseReadCompoundReply(ops[:1], sparseReadCompoundReply(ops[:1])); !errors.Is(err, cephosd.ErrOperation) {
+	if err := validateSparseReadCompoundReply(ops[:1], sparseReadCompoundReply(ops[:1])); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("standalone vector routed through compound validator", err)
 	}
 }

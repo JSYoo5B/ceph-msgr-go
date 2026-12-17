@@ -2,10 +2,11 @@ package mds
 
 import (
 	"bytes"
+	"sort"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sort"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -167,7 +168,7 @@ func EncodeServerSession(s cephmds.ClientSession, limit uint32) (message.Message
 	if err := serverWithin(limit, sessionFrontSize(s)); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(ceph.ClientSessionMessage, sessionVersion(s), 1, 0, encodeSessionFront(s), nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientSessionMessage, Version: sessionVersion(s), CompatVersion: 1, Front: encodeSessionFront(s)}, limit)
 }
 
 // decodeServerSession decodes a client's MClientSession: header 1/1 or 7/1,
@@ -177,7 +178,7 @@ func EncodeServerSession(s cephmds.ClientSession, limit uint32) (message.Message
 // version-1 message has OldestClientTID NoOldestClientTID as the native
 // default. Empty metadata, bitsets and cap auths are nil.
 func decodeServerSession(m message.Message, limit uint32) (cephmds.ClientSession, error) {
-	if err := serverEnvelope(m, ceph.ClientSessionMessage, limit, false, false, [2]uint16{1, 1}, [2]uint16{7, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientSessionMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{1, 1}, {7, 1}}}); err != nil {
 		return cephmds.ClientSession{}, err
 	}
 	s, err := DecodeClientSession(m, limit)

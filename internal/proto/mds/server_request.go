@@ -15,7 +15,7 @@ import (
 // bytes of the 32-bit ones, as the pinned encoder writes them. Releases,
 // GIDs and byte strings are bounded before allocation.
 func decodeServerRequest(m message.Message, features uint64, limit uint32) (cephmds.InboundRequest, error) {
-	if err := serverEnvelope(m, ceph.ClientRequestMessage, limit, false, true, [2]uint16{6, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientRequestMessage, limit: limit, middle: false, data: true, versions: [][2]uint16{{6, 1}}}); err != nil {
 		return cephmds.InboundRequest{}, err
 	}
 	if features&featureFSBTime == 0 {
@@ -93,7 +93,7 @@ func EncodeClientReply(r cephmds.ClientReply, tid uint64, limit uint32) (message
 	e.Bytes(r.Trace)
 	e.Bytes(r.Extra)
 	e.Bytes(r.Snap)
-	return serverMessage(ceph.ClientReplyMessage, 1, 1, tid, e.Data, nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientReplyMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: e.Data}, limit)
 }
 
 // EncodeRequestForward builds MClientRequestForward 1/1 with the request's
@@ -107,5 +107,5 @@ func EncodeRequestForward(f cephmds.RequestForward, tid uint64, limit uint32) (m
 	e.U32(uint32(f.DestinationMDS))
 	e.U32(uint32(f.Forward))
 	encodeBool(&e, f.MustResend)
-	return serverMessage(ceph.ClientRequestForwardMessage, 1, 1, tid, e.Data, nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: e.Data}, limit)
 }

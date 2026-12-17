@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -239,7 +240,7 @@ func TestDecodeSnapListBoundaries(t *testing.T) {
 
 func TestSnapshotReplyValidation(t *testing.T) {
 	rollback := Operation{Code: ceph.OSDOpRollback, Snap: 4}
-	if err := ValidateRollbackReply(rollback, OperationResult{Code: ceph.OSDOpRollback, Snap: 4}); err != nil {
+	if err := validateRollbackReply(rollback, OperationResult{Code: ceph.OSDOpRollback, Snap: 4}); err != nil {
 		t.Fatal("rollback echo rejected", err)
 	}
 	for _, reply := range []OperationResult{
@@ -248,7 +249,7 @@ func TestSnapshotReplyValidation(t *testing.T) {
 		{Code: ceph.OSDOpRollback, Snap: 4, Length: 1},
 		{Code: ceph.OSDOpWrite, Snap: 4},
 	} {
-		if ValidateRollbackReply(rollback, reply) == nil {
+		if validateRollbackReply(rollback, reply) == nil {
 			t.Fatal("changed rollback reply accepted", reply)
 		}
 	}
@@ -259,10 +260,10 @@ func TestSnapshotReplyValidation(t *testing.T) {
 
 	list := Operation{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}
 	data := encodeSnapList(2, 1, []Clone{{ID: cephosd.NoSnap, Size: 1}}, 0, nil)
-	if err := ValidateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps, PayloadLength: uint32(len(data)), Data: data}, true); err != nil {
+	if err := validateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps, PayloadLength: uint32(len(data)), Data: data}, outputPolicy{success: true}); err != nil {
 		t.Fatal("listing reply rejected", err)
 	}
-	if err := ValidateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps}, false); err != nil {
+	if err := validateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps}, outputPolicy{success: false}); err != nil {
 		t.Fatal("failed listing without output rejected", err)
 	}
 	for name, tc := range map[string]struct {
@@ -274,7 +275,7 @@ func TestSnapshotReplyValidation(t *testing.T) {
 		"empty success":       {OperationResult{Code: ceph.OSDOpListSnaps}, true},
 		"changed union":       {OperationResult{Code: ceph.OSDOpListSnaps, Offset: 1, PayloadLength: uint32(len(data)), Data: data}, true},
 	} {
-		if ValidateListSnapsReply(list, tc.reply, tc.success) == nil {
+		if validateListSnapsReply(list, tc.reply, outputPolicy{success: tc.success}) == nil {
 			t.Errorf("%s: invalid listing reply accepted", name)
 		}
 	}

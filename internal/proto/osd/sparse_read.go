@@ -2,10 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -31,7 +32,7 @@ func validateSparseReadOperation(op Operation, limit uint32) error {
 	if op.Flags&^OpFadviseMask != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 {
 		return ErrRequest
 	}
 	if op.Length > uint64(limit) || op.SparseRead.MaxOutputBytes < 8 || op.SparseRead.MaxOutputBytes > limit {
@@ -69,7 +70,12 @@ func DecodeSparseRead(data []byte) (cephosd.SparseReadResult, error) {
 	return result, nil
 }
 
-func ValidateSparseReadReply(requested Operation, reply OperationResult, success bool) error {
+// validateSparseReadReply checks the echoed operation and its permitted output.
+func validateSparseReadReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpSparseRead {
 		return cephosd.ErrOperation
 	}

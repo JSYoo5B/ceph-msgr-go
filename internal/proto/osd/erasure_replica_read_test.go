@@ -49,7 +49,7 @@ func TestErasureShardRefusesReplicaDirectedReads(t *testing.T) {
 			t.Fatal("the same shard without a replica-read flag refused", name, err)
 		}
 	}
-	r := V9Request(nativeV8Request("read"))
+	r := RoutedRequest(nativeV8Request("read"))
 	r.BalanceReads, r.Shard = true, 1
 	if _, err := EncodeRequestV9(r, v9UnitFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("the v9 request codec admitted a shard", err)

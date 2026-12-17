@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"os"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -132,7 +133,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 				if op.Code != requested.Code || op.Flags != requested.Flags || op.Xattr != want || op.Result != tc.results[i] || op.PayloadLength != uint32(len(output)) || !bytes.Equal(op.Data, output) || op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 {
 					t.Fatal("native xattr union/per-op signed result/output boundary lost", i, op)
 				}
-				if err := ValidateXattrReply(requested, op, tc.code >= 0 && op.Result >= 0); err != nil {
+				if err := validateXattrReply(requested, op, outputPolicy{success: tc.code >= 0 && op.Result >= 0}); err != nil {
 					t.Fatal("native xattr normalization/refusal rejected", err)
 				}
 			}

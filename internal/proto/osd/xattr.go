@@ -2,11 +2,12 @@ package osd
 
 import (
 	"errors"
+	"math"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -55,7 +56,7 @@ type XattrInput struct {
 	MaxOutputBytes               uint32
 }
 
-func IsXattrOperation(code uint16) bool {
+func isXattrOperation(code uint16) bool {
 	switch code {
 	case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
 		return true
@@ -117,11 +118,15 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	return 0, 0, cephosd.ErrOperation
 }
 
-// ValidateXattrReply compares only the xattr-specific union and output budget.
+// validateXattrReply compares only the xattr-specific union and output budget.
 // The caller additionally validates identity, flags, aggregate/per-op codes,
 // completion and payload splitting. success excludes an aborted/unexecuted op.
-func ValidateXattrReply(requested Operation, reply OperationResult, success bool) error {
-	if !IsXattrOperation(requested.Code) {
+func validateXattrReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
+	if !isXattrOperation(requested.Code) {
 		return cephosd.ErrOperation
 	}
 	if reply.Code != requested.Code || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr.NameLength != uint32(len(requested.Xattr.Name)) || reply.Xattr.ComparisonOp != requested.Xattr.ComparisonOp || reply.Xattr.ComparisonMode != requested.Xattr.ComparisonMode {

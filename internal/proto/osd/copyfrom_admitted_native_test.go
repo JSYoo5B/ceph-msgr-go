@@ -201,9 +201,9 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				case 6:
 					got, err = EncodeRequest(r, features, wire.DefaultLimit)
 				case 8:
-					got, err = EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
+					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
 				case 9:
-					got, err = EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
+					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
 				}
 				if version == 9 && shape.shard >= 0 {
 					// Retained codec fact: the v9 profile is replicated only.

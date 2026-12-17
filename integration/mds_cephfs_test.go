@@ -7,9 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,6 +16,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -233,13 +234,13 @@ func (x *mdsCephFSControl) stat(ctx context.Context, target string) (nativeMDSCe
 }
 
 func checkNativeCephFSSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
-	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mdsproto.CephFSClientFeatures, "0x00000000001cb7ff")
+	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mds.CephFSClientFeatures(), "0x00000000001cb7ff")
 }
 
 // checkNativeCephFSCharmapSession checks a session of the CHARMAP opt-in
 // (Options.EnableCephFSCharmap): the CephFS bitset plus bit 22.
 func checkNativeCephFSCharmapSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
-	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mdsproto.CephFSCharmapClientFeatures, "0x00000000005cb7ff")
+	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mds.CephFSCharmapClientFeatures(), "0x00000000005cb7ff")
 }
 
 func checkNativeCephFSSessionDeclaring(n *nativeMDSSession, identity string, metadata map[string]string, features []byte, printed string) error {
@@ -699,7 +700,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			t.Fatalf("readdir reply differs: %+v", e)
 		}
 		facts["readdir_flags"], facts["readdir_dirstat"] = listing.Flags, listing.Dir
-		if listing.Flags&mdsproto.ReaddirFragEnd == 0 {
+		if listing.Flags&cephmds.ReaddirFragEnd == 0 {
 			t.Fatal("readdir did not end the only fragment", listing.Flags)
 		}
 		native, err := control.request(ctx, "list", "dir")
@@ -1170,4 +1171,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		sort.Strings(kinds)
 		facts["agent_record_kinds"] = slices.Compact(kinds)
 	})
+}
+
+func writeConsumerRequestEvidence(path string, data []byte) error {
+	return testcluster.WritePublicEvidence(path, data)
 }

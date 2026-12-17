@@ -725,7 +725,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	// which hold native vectors of the pinned InodeStat and readdir forms
 	// (internal/proto/mds); a wrong offset would fail here rather than in the
 	// stock client.
-	if trace, err := mdsproto.DecodeTrace(stockRootStat(1, 7), false, true); err != nil || trace.Target.Ino != 1 || trace.Target.SnapID != 0xfffffffffffffffe ||
+	if trace, err := mdsproto.DecodeTrace(stockRootStat(1, 7), mdsproto.TraceShape{Target: true}); err != nil || trace.Target.Ino != 1 || trace.Target.SnapID != 0xfffffffffffffffe ||
 		trace.Target.Mode != stockRootMode || trace.Target.MTime != stockRootTime || trace.Target.CTime != stockRootCTime || trace.Target.Cap.Seq != 7 ||
 		trace.Target.InlineVersion != 0xffffffffffffffff || trace.Target.DirPin != -1 || trace.Target.DirHash != 2 {
 		t.Fatalf("root trace: %+v %v", trace.Target, err)

@@ -18,7 +18,7 @@ import (
 // length. The payload length covers every input byte appendOperationData
 // writes for the operation, including xattr names, class/method names and
 // copy-from metadata that precede the caller data.
-func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
+func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 	e.U16(uint16(len(ops)))
 	for _, op := range ops {
 		e.U16(op.Code)
@@ -28,10 +28,14 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 			payloadBytes = checksumWidth(op.Checksum.Type)
 		}
 		if IsWatchOperation(op.Code) {
-			payloadBytes = WatchDataBytes(op)
+			payloadBytes = watchDataBytes(op)
 		}
-		if IsOmapOperation(op.Code) {
-			payloadBytes, _ = omapInputBytes(op, limit)
+		if isOmapOperation(op.Code) {
+			var err error
+			payloadBytes, err = omapInputBytes(op, limit)
+			if err != nil {
+				return err
+			}
 		}
 		if op.Code == ceph.OSDOpSetChunk {
 			// The union stays zero; the indata carries the chunk.
@@ -39,7 +43,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 		}
 		if IsWatchOperation(op.Code) {
 			EncodeWatchUnion(e, op)
-		} else if IsXattrOperation(op.Code) {
+		} else if isXattrOperation(op.Code) {
 			encodeXattrUnion(e, op)
 			payloadBytes += uint64(len(op.Xattr.Name))
 		} else if op.Code == ceph.OSDOpCall {
@@ -58,7 +62,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 			encodeRollbackUnion(e, op)
 		} else {
 			e.U64(op.Offset)
-			if IsOmapOperation(op.Code) {
+			if isOmapOperation(op.Code) {
 				e.U64(payloadBytes)
 			} else if op.Code == ceph.OSDOpAssertVersion {
 				e.U64(op.Version)
@@ -70,6 +74,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 		}
 		e.U32(uint32(payloadBytes))
 	}
+	return nil
 }
 
 // appendOperationData appends each operation's input bytes in vector order.
@@ -78,14 +83,14 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 func appendOperationData(data []byte, ops []Operation) []byte {
 	for _, op := range ops {
 		if IsWatchOperation(op.Code) {
-			data = AppendWatchData(data, op)
+			data = appendWatchData(data, op)
 			continue
 		}
 		if op.Code == ceph.OSDOpChecksum {
 			data = append(data, encodeChecksumData(op.Checksum)...)
 			continue
 		}
-		if IsOmapOperation(op.Code) {
+		if isOmapOperation(op.Code) {
 			data = appendOmapInput(data, op)
 			continue
 		}
@@ -93,7 +98,7 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 			data = appendSetChunkData(data, op.SetChunk)
 			continue
 		}
-		if IsXattrOperation(op.Code) {
+		if isXattrOperation(op.Code) {
 			data = append(data, op.Xattr.Name...)
 		}
 		if op.Code == ceph.OSDOpCall {
@@ -162,8 +167,8 @@ func decodeOperations(d *wire.Decoder) []OperationResult {
 		op.Code = d.U16()
 		op.Flags = d.U32()
 		if IsWatchOperation(op.Code) {
-			op.Watch = DecodeWatchUnion(d, op.Code)
-		} else if IsXattrOperation(op.Code) {
+			op.Watch = decodeWatchUnion(d, op.Code)
+		} else if isXattrOperation(op.Code) {
 			op.Xattr = decodeXattrUnion(d, op.Code)
 		} else if op.Code == ceph.OSDOpCall {
 			op.Class = decodeClassUnion(d)

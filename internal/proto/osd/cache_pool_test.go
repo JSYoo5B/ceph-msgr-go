@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func cachePoolEncode(version int, r V8Request, cacheFeature bool) (message.Message, error) {
+func cachePoolEncode(version int, r RoutedRequest, cacheFeature bool) (message.Message, error) {
 	features := oracleFeatures
 	if cacheFeature {
 		features |= FeatureCachePool
@@ -21,13 +21,13 @@ func cachePoolEncode(version int, r V8Request, cacheFeature bool) (message.Messa
 	case 8:
 		return EncodeRequestV8(r, features|featureNewOSDOp|featureResendOnSplitMask, 4096)
 	case 9:
-		return EncodeRequestV9(V9Request(r), features|featureNewOSDOp|featureResendOnSplitMask|featureServerSquidMask, 4096)
+		return EncodeRequestV9(r, features|featureNewOSDOp|featureResendOnSplitMask|featureServerSquidMask, 4096)
 	default:
 		panic("unsupported test version")
 	}
 }
 
-func cachePoolInput(op Operation) V8Request {
+func cachePoolInput(op Operation) RoutedRequest {
 	r := nativeV8Request("read")
 	r.Operations = []Operation{op}
 	r.IgnoreCache = true
@@ -75,17 +75,17 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 }
 
 func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
-	edits := map[string]func(*V8Request){
-		"compound": func(r *V8Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
-		"opcode":   func(r *V8Request) { r.Operations[0].Code = ceph.OSDOpAppend },
-		"snapshot": func(r *V8Request) { r.ReadSnap = 1 }, "snap-seq": func(r *V8Request) { r.SnapSeq = 1 },
-		"snap-context": func(r *V8Request) { r.Snaps = []uint64{1} }, "order-snap": func(r *V8Request) { r.OrderSnap = true },
-		"balance": func(r *V8Request) { r.BalanceReads = true }, "localize": func(r *V8Request) { r.LocalizeReads = true },
-		"skip-locks": func(r *V8Request) { r.SkipRWLocks = true }, "redirect": func(r *V8Request) { r.IgnoreRedirect = true },
-		"rw-order": func(r *V8Request) { r.OrderReadsWrites = true }, "retry": func(r *V8Request) { r.RetryAttempt = 1 },
-		"opflags":       func(r *V8Request) { r.Operations[0].Flags = OpFadviseNoCache },
-		"truncate-size": func(r *V8Request) { r.Operations[0].TruncateSize = 1 },
-		"truncate-seq":  func(r *V8Request) { r.Operations[0].TruncateSequence = 1 },
+	edits := map[string]func(*RoutedRequest){
+		"compound": func(r *RoutedRequest) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
+		"opcode":   func(r *RoutedRequest) { r.Operations[0].Code = ceph.OSDOpAppend },
+		"snapshot": func(r *RoutedRequest) { r.ReadSnap = 1 }, "snap-seq": func(r *RoutedRequest) { r.SnapSeq = 1 },
+		"snap-context": func(r *RoutedRequest) { r.Snaps = []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
+		"balance": func(r *RoutedRequest) { r.BalanceReads = true }, "localize": func(r *RoutedRequest) { r.LocalizeReads = true },
+		"skip-locks": func(r *RoutedRequest) { r.SkipRWLocks = true }, "redirect": func(r *RoutedRequest) { r.IgnoreRedirect = true },
+		"rw-order": func(r *RoutedRequest) { r.OrderReadsWrites = true }, "retry": func(r *RoutedRequest) { r.RetryAttempt = 1 },
+		"opflags":       func(r *RoutedRequest) { r.Operations[0].Flags = OpFadviseNoCache },
+		"truncate-size": func(r *RoutedRequest) { r.Operations[0].TruncateSize = 1 },
+		"truncate-seq":  func(r *RoutedRequest) { r.Operations[0].TruncateSequence = 1 },
 	}
 	for _, version := range []int{6, 8, 9} {
 		for name, edit := range edits {

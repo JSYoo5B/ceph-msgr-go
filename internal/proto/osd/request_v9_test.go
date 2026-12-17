@@ -19,7 +19,7 @@ func TestV9RequestPinnedEmptyOTELAndUnchangedOperationBodies(t *testing.T) {
 	// not a newly generated v9 native oracle. Fresh v9 proof is separate.
 	for _, kind := range []string{"read", "mutation", "snapshot", "checksum"} {
 		t.Run(kind, func(t *testing.T) {
-			r := V9Request(nativeV8Request(kind))
+			r := RoutedRequest(nativeV8Request(kind))
 			m, err := EncodeRequestV9(r, v9UnitFeatures, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
@@ -48,7 +48,7 @@ func TestV9RequestPinnedEmptyOTELAndUnchangedOperationBodies(t *testing.T) {
 }
 
 func TestV9RequestRequiresFullFeaturesAndDoesNotRelaxEarlierProfiles(t *testing.T) {
-	r, pg := V9Request(nativeV8Request("read")), pgListNativeRequest()
+	r, pg := RoutedRequest(nativeV8Request("read")), pgListNativeRequest()
 	for _, missing := range []uint{8, 9, 21, 49, 56, 57} {
 		features := v9UnitFeatures &^ (uint64(1) << missing)
 		if _, err := EncodeRequestV9(r, features, 4096); !errors.Is(err, ErrFeatures) {
@@ -58,7 +58,7 @@ func TestV9RequestRequiresFullFeaturesAndDoesNotRelaxEarlierProfiles(t *testing.
 			t.Fatal(missing, err)
 		}
 	}
-	if _, err := EncodeRequestV8(V8Request(r), v9UnitFeatures, 4096); !errors.Is(err, ErrFeatures) {
+	if _, err := EncodeRequestV8(r, v9UnitFeatures, 4096); !errors.Is(err, ErrFeatures) {
 		t.Fatal("v8 accepted Squid", err)
 	}
 	if _, err := EncodePGListRequestV8(pg, v9UnitFeatures, 4096); !errors.Is(err, ErrFeatures) {
@@ -70,7 +70,9 @@ func TestV9RequestRequiresFullFeaturesAndDoesNotRelaxEarlierProfiles(t *testing.
 	if _, err := EncodePGListRequest(pg, v9UnitFeatures, 4096); !errors.Is(err, ErrFeatures) {
 		t.Fatal("v6 PGNLS selected another encoding", err)
 	}
-	for _, edit := range []func(*V9Request){func(r *V9Request) { r.Shard = 0 }, func(r *V9Request) { r.Shard = -2 }, func(r *V9Request) { r.PG.Pool++ }, func(r *V9Request) { r.MapEpoch = 0 }, func(r *V9Request) { r.Locator.Hash = 0 }, func(r *V9Request) { r.Object = "" }, func(r *V9Request) { r.ReadSnap = SnapDir }, func(r *V9Request) { r.MTimeNanoseconds = 1_000_000_000 }, func(r *V9Request) { r.Operations = []Operation{{Code: ceph.OSDOpWrite, Length: 2, Data: []byte{1}}} }} {
+	for _, edit := range []func(*RoutedRequest){func(r *RoutedRequest) { r.Shard = 0 }, func(r *RoutedRequest) { r.Shard = -2 }, func(r *RoutedRequest) { r.PG.Pool++ }, func(r *RoutedRequest) { r.MapEpoch = 0 }, func(r *RoutedRequest) { r.Locator.Hash = 0 }, func(r *RoutedRequest) { r.Object = "" }, func(r *RoutedRequest) { r.ReadSnap = SnapDir }, func(r *RoutedRequest) { r.MTimeNanoseconds = 1_000_000_000 }, func(r *RoutedRequest) {
+		r.Operations = []Operation{{Code: ceph.OSDOpWrite, Length: 2, Data: []byte{1}}}
+	}} {
 		bad := r
 		edit(&bad)
 		if _, err := EncodeRequestV9(bad, v9UnitFeatures, 4096); err == nil {
@@ -80,7 +82,7 @@ func TestV9RequestRequiresFullFeaturesAndDoesNotRelaxEarlierProfiles(t *testing.
 }
 
 func TestV9RequestAndPGNLSBoundTheAdditionalEnvelopeBeforeEncoding(t *testing.T) {
-	r := V9Request(nativeV8Request("read"))
+	r := RoutedRequest(nativeV8Request("read"))
 	for _, limit := range []uint32{1, 310, 311, 317} {
 		if _, err := EncodeRequestV9(r, v9UnitFeatures, limit); !errors.Is(err, wire.ErrLimit) {
 			t.Fatal(limit, err)
@@ -116,7 +118,7 @@ func unitV9AdmissionMessages(t *testing.T) []message.Message {
 	t.Helper()
 	var out []message.Message
 	for _, kind := range []string{"read", "mutation", "snapshot", "checksum"} {
-		m, err := EncodeRequestV9(V9Request(nativeV8Request(kind)), v9UnitFeatures, 4096)
+		m, err := EncodeRequestV9(RoutedRequest(nativeV8Request(kind)), v9UnitFeatures, 4096)
 		if err != nil {
 			t.Fatal(err)
 		}

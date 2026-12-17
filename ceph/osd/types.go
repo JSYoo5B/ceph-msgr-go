@@ -24,7 +24,8 @@ const NoSnap uint64 = ^uint64(0) - 1
 const MaxRetryAttempt int32 = 1 << 16
 
 // ErrOperation rejects unknown opcodes, flags and unsupported compound
-// combinations before object-request transmission. In Tentacle, offset-zero
+// combinations before object-request transmission. Stray input variants
+// return ErrRequest. In Tentacle, offset-zero
 // READ/CMPEXT after a possible full write can compare committed bytes with a
 // staged digest; these combinations are conservatively rejected. A remote
 // newer truncate sequence can shorten an offset-zero WRITE, so any later

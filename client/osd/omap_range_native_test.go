@@ -114,7 +114,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 				t.Fatal("native OMAP range removal identity, completion flags or raw payload changed", got.reply)
 			}
 			for i, result := range got.reply.Operations {
-				if result.Code != tc.ops[i].Code || result.Flags != uint32(tc.ops[i].Flags) || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
+				if result.Code != tc.ops[i].Code || result.Flags != tc.ops[i].Flags || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
 					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
 					t.Fatal("native per-op result or echoed range removal input union changed", i, result)
 				}

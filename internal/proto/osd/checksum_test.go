@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -83,26 +84,26 @@ func checksumValues(values ...uint32) []byte {
 func TestChecksumReplyCountAndEOF(t *testing.T) {
 	op := checksumOperation()
 	valid := OperationResult{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumResult{ChunkSize: 4, Type: 2}, PayloadLength: 12, Data: checksumValues(1, 2)}
-	if err := ValidateChecksumReply(op, valid, true); err != nil {
+	if err := validateChecksumReply(op, valid, outputPolicy{success: true}); err != nil {
 		t.Fatal(err)
 	}
 	trimmed := valid
 	trimmed.Length = 4
 	trimmed.Data = checksumValues(9)
 	trimmed.PayloadLength = 8
-	if err := ValidateChecksumReply(op, trimmed, true); err != nil {
+	if err := validateChecksumReply(op, trimmed, outputPolicy{success: true}); err != nil {
 		t.Fatal("trimmed checksum refused", err)
 	}
 	eof := valid
 	eof.Data = nil
 	eof.PayloadLength = 0
-	if err := ValidateChecksumReply(op, eof, true); err != nil {
+	if err := validateChecksumReply(op, eof, outputPolicy{success: true}); err != nil {
 		t.Fatal("EOF checksum refused", err)
 	}
 	refused := eof
 	refused.Length = 6
 	refused.Result = -22
-	if err := ValidateChecksumReply(op, refused, false); err != nil {
+	if err := validateChecksumReply(op, refused, outputPolicy{success: false}); err != nil {
 		t.Fatal("unaligned trimmed refusal rejected", err)
 	}
 	for _, edit := range []func(*OperationResult){
@@ -113,7 +114,7 @@ func TestChecksumReplyCountAndEOF(t *testing.T) {
 	} {
 		bad := valid
 		edit(&bad)
-		if err := ValidateChecksumReply(op, bad, true); err == nil {
+		if err := validateChecksumReply(op, bad, outputPolicy{success: true}); err == nil {
 			t.Fatal("contradictory checksum reply admitted", bad)
 		}
 	}
@@ -155,7 +156,7 @@ func TestChecksumMatchesFreshNativeEncoder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := ValidateChecksumReply(op, reply.Operations[0], reply.Result >= 0); err != nil {
+		if err := validateChecksumReply(op, reply.Operations[0], outputPolicy{success: reply.Result >= 0}); err != nil {
 			t.Fatal(name, err)
 		}
 		if name == "unaligned" && (reply.Result != -22 || reply.Operations[0].Length != 6) {
@@ -251,7 +252,7 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 					t.Fatal(name, err)
 				}
 				result := reply.Operations[0]
-				if err := ValidateChecksumReply(op, result, reply.Result >= 0); err != nil {
+				if err := validateChecksumReply(op, result, outputPolicy{success: reply.Result >= 0}); err != nil {
 					t.Fatal(name, err)
 				}
 				if name == "success" {
@@ -280,7 +281,7 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 					}
 					bad := result
 					bad.Checksum.Type = cephosd.ChecksumCRC32C
-					if err := ValidateChecksumReply(op, bad, true); err == nil {
+					if err := validateChecksumReply(op, bad, outputPolicy{success: true}); err == nil {
 						t.Fatal("different algorithm reply accepted")
 					}
 				}

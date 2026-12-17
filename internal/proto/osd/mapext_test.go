@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -79,7 +80,7 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 	}
 	requested := Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}
 	reply := OperationResult{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, PayloadLength: uint32(len(valid)), Data: valid}
-	if err := ValidateMapExtReply(requested, reply, true); err != nil {
+	if err := validateMapExtReply(requested, reply, outputPolicy{success: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, change := range []func(*OperationResult){
@@ -100,25 +101,25 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 	} {
 		bad := reply
 		change(&bad)
-		if err := ValidateMapExtReply(requested, bad, true); err == nil {
+		if err := validateMapExtReply(requested, bad, outputPolicy{success: true}); err == nil {
 			t.Fatal("accepted invalid reply", bad)
 		}
 	}
 	small := requested
 	small.MapExt.MaxOutputBytes = 4
-	if err := ValidateMapExtReply(small, reply, true); err == nil {
+	if err := validateMapExtReply(small, reply, outputPolicy{success: true}); err == nil {
 		t.Fatal("output budget ignored")
 	}
-	if err := ValidateMapExtReply(requested, reply, false); err == nil {
+	if err := validateMapExtReply(requested, reply, outputPolicy{success: false}); err == nil {
 		t.Fatal("failed reply output accepted")
 	}
 	empty := reply
 	empty.PayloadLength = 0
 	empty.Data = nil
-	if err := ValidateMapExtReply(requested, empty, false); err != nil {
+	if err := validateMapExtReply(requested, empty, outputPolicy{success: false}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateMapExtReply(requested, empty, true); err == nil {
+	if err := validateMapExtReply(requested, empty, outputPolicy{success: true}); err == nil {
 		t.Fatal("successful missing map accepted")
 	}
 }
@@ -160,7 +161,7 @@ func TestDecodeFreshNativeMapExtReplies(t *testing.T) {
 			if r.Result != tc.code || r.Object != "mapext-codec" || r.PG != (PG{Pool: 7, Seed: 0x11223344}) || r.MapEpoch != 11 || r.UserVersion != 19 {
 				t.Fatal("native metadata lost", r)
 			}
-			if err := ValidateMapExtReply(mapExtNativeRequest().Operations[0], r.Operations[0], tc.code == 0); err != nil {
+			if err := validateMapExtReply(mapExtNativeRequest().Operations[0], r.Operations[0], outputPolicy{success: tc.code == 0}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.code == 0 {

@@ -118,7 +118,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			var joined []byte
 			for i, result := range got.reply.Operations {
 				output := osdOmapLiteral(t, tc.outputs[i])
-				if result.Code != tc.ops[i].Code || result.Flags != uint32(tc.ops[i].Flags) || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
+				if result.Code != tc.ops[i].Code || result.Flags != tc.ops[i].Flags || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
 					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
 					t.Fatal("native raw header, per-op result or echoed input union changed", i, result)
 				}
