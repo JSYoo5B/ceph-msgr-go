@@ -208,7 +208,8 @@ func controlFront(m message.Message, h codec.Header, limit uint32) (*wire.Decode
 // standby fields must hold the pinned constants, the epoch fit an epoch_t,
 // and each health metric be a 1/1 structure with a type other than
 // MDS_HEALTH_NULL.
-func DecodeBeacon(m message.Message, limit uint32) (cephmds.Beacon, error) {
+func DecodeBeacon(m message.Message, limit uint32) (decoded cephmds.Beacon, decodeErr error) {
+	defer codec.WrapDecode("Beacon", &decodeErr)
 	d, err := controlFront(m, codec.Header{Type: ceph.MDSBeaconMessage, Version: beaconVersion, Compat: beaconCompat}, limit)
 	if err != nil {
 		return cephmds.Beacon{}, err
@@ -304,12 +305,13 @@ func EncodeRemoveSnaps(r cephmds.RemoveSnaps, limit uint32) (message.Message, er
 
 // DecodeRemoveSnaps reads an MRemoveSnaps 1/1: pools strictly ascending, as
 // a std::map encodes them. The answering MON copies the request's map.
-func DecodeRemoveSnaps(m message.Message, limit uint32) (cephmds.RemoveSnaps, uint64, error) {
+func DecodeRemoveSnaps(m message.Message, limit uint32) (snaps cephmds.RemoveSnaps, version uint64, decodeErr error) {
+	defer codec.WrapDecode("RemoveSnaps", &decodeErr)
 	d, err := controlFront(m, codec.Header{Type: ceph.RemoveSnapsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.RemoveSnaps{}, 0, err
 	}
-	version := decodePaxos(d)
+	version = decodePaxos(d)
 	n := d.Count(8, MaxSnapEntries)
 	r := cephmds.RemoveSnaps{Snaps: make(map[int32][]uint64, n)}
 	var previous int32

@@ -8,7 +8,7 @@
 // Versions. Each decoder admits exactly the header version and compat a
 // pinned Tentacle encoder writes on the session (stated on each type) and
 // refuses any other, even inside the compat range, with an error wrapping
-// ErrMonMessageVersion. A message class that leaves its compat at 0 goes
+// ceph.ErrMonMessageVersion. A message class that leaves its compat at 0 goes
 // out with compat equal to its version, because Message::encode replaces a
 // zero compat (ceph/ceph/blob/v20.2.4/src/msg/Message.cc); a message whose
 // payload a pinned sender fills before Message::encode keeps compat 0 (the
@@ -37,6 +37,7 @@ package codec
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -119,7 +120,7 @@ func Limit(n uint32) uint32 {
 
 // WrapDecode retains the underlying cause and marks invalid payloads as frames.
 func WrapDecode(what string, err *error) {
-	if *err != nil {
+	if *err != nil && !errors.Is(*err, message.ErrFrame) {
 		*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, what, *err)
 	}
 }

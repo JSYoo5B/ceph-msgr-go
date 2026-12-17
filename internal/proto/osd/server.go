@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -138,7 +139,8 @@ func decodeOTEL(d *wire.Decoder, raw []byte) []byte {
 // and 8 to one without it (MOSDOp::encode_payload); every older version
 // is refused with ErrRequestVersion. The data segment must hold exactly the
 // operations' payloads.
-func DecodeServerRequest(m message.Message, limit uint32) (ServerRequest, error) {
+func DecodeServerRequest(m message.Message, limit uint32) (decoded ServerRequest, decodeErr error) {
+	defer codec.WrapDecode("ServerRequest", &decodeErr)
 	var r ServerRequest
 	if limit == 0 {
 		limit = wire.DefaultLimit

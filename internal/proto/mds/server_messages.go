@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -187,7 +188,8 @@ type ClientInbound struct {
 // delivers raw. features is the client session's negotiated feature mask.
 // Errors wrap ErrServerMessageVersion, message.ErrFrame, wire.ErrLimit or
 // ErrServerMessageContent.
-func DecodeClientInbound(m message.Message, features uint64, limit uint32) (ClientInbound, bool, error) {
+func DecodeClientInbound(m message.Message, features uint64, limit uint32) (inbound ClientInbound, known bool, decodeErr error) {
+	defer codec.WrapDecode("ClientInbound", &decodeErr)
 	in := ClientInbound{TID: m.Transaction}
 	var err error
 	switch m.Type {

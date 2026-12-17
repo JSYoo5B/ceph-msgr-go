@@ -2,6 +2,7 @@ package mon
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -28,7 +29,8 @@ type MonGetVersionReplyResult struct {
 }
 
 // DecodeMonGetVersionReply decodes a v1 or v2 reply and refuses trailing bytes.
-func DecodeMonGetVersionReply(m message.Message, limit uint32) (MonGetVersionReplyResult, error) {
+func DecodeMonGetVersionReply(m message.Message, limit uint32) (decoded MonGetVersionReplyResult, decodeErr error) {
+	defer codec.WrapDecode("MonGetVersionReply", &decodeErr)
 	var r MonGetVersionReplyResult
 	if limit == 0 {
 		limit = wire.DefaultLimit

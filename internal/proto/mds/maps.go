@@ -48,7 +48,8 @@ func decodeTime(d *wire.Decoder) cephmds.Time {
 	return cephmds.Time{Seconds: d.U32(), Nanoseconds: d.U32()}
 }
 
-func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
+func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decodeErr error) {
+	defer codec.WrapDecode("FSMapUser", &decodeErr)
 	var result FSMapUser
 	raw, err := frameFront(m, codec.Header{Type: ceph.FSMapUserMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
@@ -90,7 +91,8 @@ func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 // DecodeMDSMapMessage owns the full incoming front and nested raw map view.
 // Epoch consistency is checked; session FSID matching and epoch policy belong
 // to the receiving connection, not this standalone wire decoder.
-func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
+func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
+	defer codec.WrapDecode("MDSMapMessage", &decodeErr)
 	var result MDSMapMessage
 	raw, err := frameFront(m, codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {

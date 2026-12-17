@@ -119,7 +119,8 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 // DecodeCaps decodes a v12 MClientCaps; the xattr blob must exactly fill the
 // middle segment. Older versions (connections without FLOCK/EXPORT_PEER) are
 // refused rather than silently missing fields such as the OSD epoch barrier.
-func DecodeCaps(m message.Message, limit uint32) (cephmds.Caps, error) {
+func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeErr error) {
+	defer codec.WrapDecode("Caps", &decodeErr)
 	var c cephmds.Caps
 	if limit == 0 {
 		limit = wire.DefaultLimit
@@ -192,7 +193,8 @@ func EncodeCapRelease(items []cephmds.CapItem, osdEpochBarrier uint32) (message.
 }
 
 // DecodeCapRelease decodes the exact v2 layout (vector comparison and peers).
-func DecodeCapRelease(m message.Message, limit uint32) ([]cephmds.CapItem, uint32, error) {
+func DecodeCapRelease(m message.Message, limit uint32) (items []cephmds.CapItem, osdEpochBarrier uint32, decodeErr error) {
+	defer codec.WrapDecode("CapRelease", &decodeErr)
 	raw, err := frameFront(m, codec.Header{Type: ceph.ClientCapReleaseMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return nil, 0, err
@@ -203,7 +205,7 @@ func DecodeCapRelease(m message.Message, limit uint32) ([]cephmds.CapItem, uint3
 		d.Fail(wire.ErrLimit)
 		n = 0
 	}
-	items := make([]cephmds.CapItem, n)
+	items = make([]cephmds.CapItem, n)
 	for i := range items {
 		items[i] = cephmds.CapItem{Ino: d.U64(), CapID: d.U64(), MigrateSeq: d.U32(), IssueSeq: d.U32()}
 	}
@@ -228,7 +230,8 @@ func EncodeLease(l cephmds.Lease) message.Message {
 	return message.Message{Type: ceph.ClientLeaseMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
-func DecodeLease(m message.Message, limit uint32) (cephmds.Lease, error) {
+func DecodeLease(m message.Message, limit uint32) (decoded cephmds.Lease, decodeErr error) {
+	defer codec.WrapDecode("Lease", &decodeErr)
 	raw, err := frameFront(m, codec.Header{Type: ceph.ClientLeaseMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.Lease{}, err
@@ -241,7 +244,8 @@ func DecodeLease(m message.Message, limit uint32) (cephmds.Lease, error) {
 	return l, nil
 }
 
-func DecodeSnap(m message.Message, limit uint32) (cephmds.Snap, error) {
+func DecodeSnap(m message.Message, limit uint32) (decoded cephmds.Snap, decodeErr error) {
+	defer codec.WrapDecode("Snap", &decodeErr)
 	raw, err := frameFront(m, codec.Header{Type: ceph.ClientSnapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.Snap{}, err
@@ -261,7 +265,8 @@ func DecodeSnap(m message.Message, limit uint32) (cephmds.Snap, error) {
 	return s, nil
 }
 
-func DecodeQuota(m message.Message, limit uint32) (cephmds.Quota, error) {
+func DecodeQuota(m message.Message, limit uint32) (decoded cephmds.Quota, decodeErr error) {
+	defer codec.WrapDecode("Quota", &decodeErr)
 	raw, err := frameFront(m, codec.Header{Type: ceph.ClientQuotaMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.Quota{}, err

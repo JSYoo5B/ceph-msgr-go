@@ -69,7 +69,8 @@ func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, er
 
 // DecodeMonOSDMarkMeDown reads MOSDMarkMeDown 4/3 at the MON, bounding the
 // whole message first.
-func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (cephosd.OSDMarkMeDown, error) {
+func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (decoded cephosd.OSDMarkMeDown, decodeErr error) {
+	defer codec.WrapDecode("MonOSDMarkMeDown", &decodeErr)
 	limit = codec.Limit(limit)
 	if m.FrameSize() > uint64(limit) {
 		return cephosd.OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w", wire.ErrLimit)

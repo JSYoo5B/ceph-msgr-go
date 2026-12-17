@@ -282,7 +282,8 @@ func EncodeMonGetPoolStatsReply(r cephmon.MonGetPoolStatsReply, limit uint32) (m
 
 // DecodeMonLog reads a received MLog 1/1 (the batch a daemon or client
 // sends to its MON) with DecodeLog's entry rules.
-func DecodeMonLog(m message.Message, limit uint32) (cephmon.LogBatch, error) {
+func DecodeMonLog(m message.Message, limit uint32) (decoded cephmon.LogBatch, decodeErr error) {
+	defer codec.WrapDecode("MonLog", &decodeErr)
 	limit = codec.Limit(limit)
 	if m.Type != ceph.LogMessage || m.Version != 1 || m.CompatVersion != 1 {
 		return cephmon.LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)

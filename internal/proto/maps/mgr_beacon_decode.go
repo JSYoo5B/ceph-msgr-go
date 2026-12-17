@@ -21,11 +21,7 @@ import (
 // before decoding.
 func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, paxosVersion uint64, err error) {
 	limit = codec.Limit(limit)
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("MMgrBeacon: %w", err)
-		}
-	}()
+	defer codec.WrapDecode("MMgrBeacon", &err)
 	if m.Type != ceph.MgrBeaconMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return b, 0, message.ErrFrame
 	}

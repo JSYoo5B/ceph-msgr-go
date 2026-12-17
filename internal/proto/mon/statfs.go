@@ -32,7 +32,8 @@ func Statfs(fsid ceph.FSID, dataPool *int64) message.Message {
 }
 
 // DecodeStatfsReply decodes a reply and refuses any size but the packed 56 bytes.
-func DecodeStatfsReply(m message.Message, limit uint32) (cephmon.StatfsReplyResult, error) {
+func DecodeStatfsReply(m message.Message, limit uint32) (decoded cephmon.StatfsReplyResult, decodeErr error) {
+	defer codec.WrapDecode("StatfsReply", &decodeErr)
 	var r cephmon.StatfsReplyResult
 	if limit == 0 {
 		limit = wire.DefaultLimit
