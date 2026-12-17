@@ -3,16 +3,20 @@ package peertest
 import (
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Steps customizes the exchanges after Begin. Auth returns false when a
-// refusal script ends early. Reconnect returns true to read another attempt.
+// refusal script ends early. When both handlers are present, Reconnect
+// handles SESSION_RECONNECT and Identify handles CLIENT_IDENT. With only
+// Reconnect, the hook receives every identification frame so a resume
+// script can reject an unexpected fresh identification. Returning true
+// requests another frame.
 type Steps struct {
 	Role                       uint8
 	Hello                      func([]byte) error
@@ -95,12 +99,15 @@ func (s *Script) Accept(c Steps) error {
 		if err != nil {
 			return err
 		}
-		if f.Tag == transport.SessionReconnect && c.Reconnect != nil {
+		if c.Reconnect != nil && (c.Identify == nil || f.Tag == transport.SessionReconnect) {
 			again, err := c.Reconnect(f)
 			if err != nil || !again {
 				return err
 			}
 			continue
+		}
+		if c.Identify == nil {
+			return errors.New("missing identification handler")
 		}
 		if f.Tag != transport.ClientIdent || len(f.Segments) != 1 {
 			return fmt.Errorf("expected CLIENT_IDENT, got %d", f.Tag)

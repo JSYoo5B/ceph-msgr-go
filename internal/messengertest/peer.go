@@ -266,7 +266,8 @@ type FreshMDSPeerConfig struct {
 	ClientIdent                     func(ceph.Address, uint64, uint64, uint64, uint64) error
 	BeforeServerIdent, AfterIdent   func(*transport.Reader, *transport.Writer) error
 	// Reconnect, when set, replaces ClientIdent handling: it receives the
-	// first post-authentication frame (expected SESSION_RECONNECT).
+	// first frame after compression negotiation, regardless of tag. The hook
+	// must check for SESSION_RECONNECT and handle any subsequent retries.
 	Reconnect func(transport.Frame, *transport.Reader, *transport.Writer) error
 }
 
@@ -324,9 +325,9 @@ func freshMDSProof(key cephx.Key, payload []byte, challenge bool, nonce uint64) 
 	return gotNonce, nil
 }
 
-// FreshMDSPeer is a scripted MDS accepting a fresh stateful session in mode:
-// it opens the authorizer proofs, challenges once and answers SERVER_IDENT
-// as cfg selects. It owns and closes conn.
+// FreshMDSPeer opens the authorizer proofs and challenges once in mode.
+// It then runs the configured resume hook or answers a fresh identification.
+// It owns and closes conn.
 func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSPeerConfig) error {
 	defer cleanuptest.Close(conn)
 	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
@@ -342,9 +343,11 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 			return errors.New("invalid CLIENT hello")
 		}
 		return nil
-	}, Auth: func() (bool, error) { return freshAuth(script, fixture, mode, cfg) }, Identify: func(i peertest.Identity) error { return freshIdent(script, cfg, i) }}
+	}, Auth: func() (bool, error) { return freshAuth(script, fixture, mode, cfg) }}
 	if cfg.Reconnect != nil {
 		steps.Reconnect = func(f transport.Frame) (bool, error) { return false, cfg.Reconnect(f, script.R, script.W) }
+	} else {
+		steps.Identify = func(i peertest.Identity) error { return freshIdent(script, cfg, i) }
 	}
 	script.Payload = func(tag transport.Tag, p []byte) []byte {
 		if tag == transport.ServerIdent && cfg.TruncateIdent > 0 {

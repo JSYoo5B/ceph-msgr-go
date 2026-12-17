@@ -41,6 +41,30 @@ func decodeReconnect(f transport.Frame) (reconnectFields, error) {
 	return r, d.Done()
 }
 
+func TestResumeScriptObservesUnexpectedClientIdent(t *testing.T) {
+	auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, SecureMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, peer := net.Pipe()
+	t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
+	cfg := freshMDSPeerDefaults()
+	unexpected := errors.New("resume script received CLIENT_IDENT")
+	cfg.Reconnect = func(f transport.Frame, _ *transport.Reader, _ *transport.Writer) error {
+		if f.Tag != transport.ClientIdent {
+			return errors.New("expected the deliberately fresh identification")
+		}
+		return unexpected
+	}
+	done := make(chan error, 1)
+	go func() { done <- freshMDSPeer(peer, fixture, SecureMode, cfg) }()
+	tr, err := testFreshMDS(t.Context(), client, ceph.Address{Type: 2}, 0, auth, SecureMode, 4096, time.Second, nil)
+	_ = client.Close()
+	if peerErr := <-done; !errors.Is(peerErr, unexpected) || tr != nil || err == nil {
+		t.Fatalf("fresh identification bypassed resume hook: peer %v, dial %v, admitted %t", peerErr, err, tr != nil)
+	}
+}
+
 func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: testFeatures, GlobalID: 42}
 	nativeWait := messengertest.NativeWaitFrame(t)
@@ -127,7 +151,10 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				}
 				_ = client.Close()
 				if err := <-done; err != nil {
-					t.Logf("worker exited with %v", err)
+					t.Fatal("resume peer", err)
+				}
+				if len(seen) != len(tc.answers) {
+					t.Fatalf("observed %d reconnects, want %d", len(seen), len(tc.answers))
 				}
 				return
 			}
