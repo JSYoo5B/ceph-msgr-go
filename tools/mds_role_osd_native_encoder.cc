@@ -16,6 +16,7 @@
 // one Objecter. The decoder side sets the message source to mds.1, as the
 // OSD's messenger does for an MDS peer, and checks that MOSDOp::get_reqid
 // derives mds.1 with the incarnation and the TID.
+#include "native_features.h"
 #include "include/ceph_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
@@ -31,7 +32,7 @@
 
 namespace {
 // The MDS role's OSD session mask (Go session.MDSOSDFeatures).
-constexpr uint64_t features = 0x2a00040010809336ULL;
+constexpr uint64_t features = native_policy::MDSOSDFeatures;
 constexpr int incarnation = 7;
 constexpr int64_t pool = 2;
 constexpr uint32_t hash = 0x1234abcd;

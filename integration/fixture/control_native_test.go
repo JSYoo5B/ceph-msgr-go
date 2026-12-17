@@ -32,7 +32,7 @@ func sortedModes(modes map[string]bool) []string {
 // A mode is declared beside its handler only. The fixture admits every
 // declared mode, including one in its own module, on an OSD fixture.
 func TestOwnedPoolOracleModesAreDeclaredBesideTheirHandlers(t *testing.T) {
-	for _, mode := range append(slices.Clone(legacyOwnedPoolModes), "objecterrequests", "pgstate", "watchers") {
+	for _, mode := range append(slices.Clone(requiredPoolModes), "objecterrequests", "pgstate", "watchers") {
 		if !oracleModes[mode] {
 			t.Fatal("an owned-pool oracle mode is no longer declared", mode)
 		}
@@ -41,7 +41,7 @@ func TestOwnedPoolOracleModesAreDeclaredBesideTheirHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	osd := profile{osd: "1"}
+	osd := profile{osd: true}
 	for _, path := range modules {
 		mode := ownedPoolModeModule.FindStringSubmatch(filepath.Base(path))[1]
 		if !nativePoolModeAllowed(osd, oracleModes, mode) {
@@ -112,7 +112,7 @@ func TestControlOwnedPoolRequestAdmitsOnlyDeclaredModes(t *testing.T) {
 				}
 			}
 			writeControlRequest(t, out, "verify-osd-pool", "1 "+tc.mode)
-			c := &fixtureCluster{profile: profile{osd: "1"}}
+			c := &fixtureCluster{profile: profile{osd: true}}
 			err := c.controlOwnedPoolRequest(context.Background(), out)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatal(err)
@@ -123,3 +123,6 @@ func TestControlOwnedPoolRequestAdmitsOnlyDeclaredModes(t *testing.T) {
 		})
 	}
 }
+
+var requiredPoolModes = []string{"cleanup", "clusterstat", "create", "fullratios", "inconsistent", "mgrstate", "observe", "opsinflight", "osdflags", "pghistory",
+	"pginterval", "place", "poolinfo", "quota", "seed", "selfmanaged", "service", "servicecompare", "servicemetadata", "servicewatch", "shardhistory", "snapshot", "versions"}

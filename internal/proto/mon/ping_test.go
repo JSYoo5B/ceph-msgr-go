@@ -14,6 +14,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -158,12 +159,7 @@ func TestPingNativeSourceProducerVectors(t *testing.T) {
 		}
 	}
 	for _, source := range []struct{ path, hash string }{{"mon_ping_native_encoder.cc", proof.WrapperSHA}, {"mon_ping_native_encoder.py", proof.DriverSHA}} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", source.path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(raw)
-		if hex.EncodeToString(sum[:]) != source.hash {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", source.path)) != source.hash {
 			t.Fatal("native producer source differs from frozen proof", source.path)
 		}
 	}

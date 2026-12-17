@@ -28,6 +28,11 @@ func (conn *publicLimitConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// TestCephPublicLimitErrorsIntegration checks that local frame limits
+// reject oversized sends without dialing. A valid oversized native MON reply
+// must preserve the uncertain outcome and allow recovery with the same
+// authenticated identity on the selected connection.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable oversized requests refused locally; reads and tells only
 func TestCephPublicLimitErrorsIntegration(t *testing.T) {

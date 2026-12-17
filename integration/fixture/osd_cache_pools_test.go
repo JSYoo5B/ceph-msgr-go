@@ -70,7 +70,7 @@ func TestCachePoolMutationPublishesIntentAndRetainsUncertainty(t *testing.T) {
 
 func TestCachePoolControlRefusesForeignScopeBeforeNativeExecution(t *testing.T) {
 	x := &osdCachePoolScope{Out: t.TempDir(), Plan: ignoreCacheProbePlan{Token: "owned"}, LastID: 9}
-	c := &fixtureCluster{profile: profile{osdCachePools: "1"}, cachePools: x}
+	c := &fixtureCluster{profile: profile{osdCachePools: true}, cachePools: x}
 	for _, fields := range [][]string{{"10", "foreign", "finish"}, {"9", "owned", "finish"}, {"10", "owned", "native", "arbitrary"}, {"10", "owned", "observe", "stat-normal", "extra"}, {"10", "owned", "finish", "extra"}} {
 		if err := c.osdCachePoolsControl(context.Background(), x.Out, fields); err == nil || x.LastID != 9 || x.FinishAttempted || len(x.Steps) != 0 {
 			t.Fatal("foreign control reached native execution", fields, err)

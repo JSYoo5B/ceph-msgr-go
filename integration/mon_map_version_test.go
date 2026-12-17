@@ -2,8 +2,6 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
@@ -44,10 +42,9 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 				t.Logf("%s: newest %d (native %d), oldest %d", tc.kind, got.Newest, native, got.Oldest)
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, time.Second) {
 				t.Fatalf("%s: Go newest %d never matched native epoch %d", tc.kind, got.Newest, native)
 			}
-			time.Sleep(time.Second)
 		}
 	}
 	// Peons answer MMonGetVersion from their own committed state; every
@@ -67,10 +64,9 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 			if got.Newest == native {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, time.Second) {
 				t.Fatalf("%s: newest %d never matched native %d", pinned.Seed, got.Newest, native)
 			}
-			time.Sleep(time.Second)
 		}
 	}
 	if peons == 0 {
@@ -113,12 +109,9 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 			break
 		}
 	}
-	quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-	var status struct {
-		Leader string `json:"quorum_leader_name"`
-	}
-	if err != nil || json.Unmarshal(quorum.Data, &status) != nil || peon == nil {
-		t.Fatal("quorum status or peon", err)
+	status := fixtureQuorum(t, ctx, c, true)
+	if peon == nil {
+		t.Fatal("missing peon")
 	}
 	subjectBefore := peon.Snapshot()
 	t.Logf("leader-stop subject seed=%s endpoint=%s GID=%d setup/drain budget=%s; operation context remains 240s",

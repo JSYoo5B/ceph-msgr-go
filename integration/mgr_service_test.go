@@ -85,7 +85,7 @@ func TestServiceWatchRequestMatchesNativeOracleInputs(t *testing.T) {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated its recovery subtest runs mgr fail; the active MGR is not restored
 func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MGR_SERVICE") != "1" {
+	if nativeProfile().MGRService != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MGR_SERVICE=1: Go service registration changes the cluster service map")
 	}
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {

@@ -8,7 +8,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -44,10 +43,9 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		if strings.Contains(info.FlagNames, "full_quota") {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 3*time.Second) {
 			t.Fatal("pool never reached full_quota", info.FlagNames)
 		}
-		time.Sleep(3 * time.Second)
 	}
 	connections := map[int32]*osd.Connection{}
 	defer func() {
@@ -167,7 +165,7 @@ func hasPoolFlag(names, flag string) bool {
 //scenario:covers CLIENT to OSD
 //fixture:isolated lowers the OSDMap full ratios; the cleanup restores them but does not confirm the restored ratio values
 func TestCephOSDFullRatioIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("OSD fullness is measured on the BlueStore fixture")
 	}
 	fixture := osdFixture
@@ -191,10 +189,9 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 			if hasPoolFlag(r.OwnedFlags["1"], "full") == want && (len(r.FullOSDs) > 0) == want {
 				return r
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 3*time.Second) {
 				t.Fatalf("pool full flag never became %v: %+v", want, r)
 			}
-			time.Sleep(3 * time.Second)
 		}
 	}
 	restored := false

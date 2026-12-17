@@ -20,9 +20,10 @@ import (
 // waits for it; the watcher's explicit RECONNECT to the new primary makes the
 // OSD redeliver the notification, and the ACK completes the notify.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills the primary OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("requires three legacy-v6 BlueStore replicas")
 	}
@@ -70,10 +71,9 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	}()
 	moved := place()
 	for deadline := killed.Add(60 * time.Second); moved.ID == route.ID; moved = place() {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the killed primary was not replaced")
 		}
-		time.Sleep(time.Second)
 	}
 
 	options := integrationOptions(t)

@@ -30,6 +30,7 @@
 //   front under a header naming the oldest version of the compat range,
 //   with whether the native decoder admits it.
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_features.h"
 #include "auth/Crypto.h"
 #include "common/LogEntry.h"
 #include "common/ceph_argparse.h"
@@ -97,6 +98,7 @@
 #include "mon/MonMap.h"
 #include "mon/NVMeofGwMap.h"
 #include "msg/async/frames_v2.h"
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -109,11 +111,11 @@ CephContext* context = nullptr;
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 // Go session masks: MonPeerFeatures, MonClientPeerFeatures,
 // MonOSDPeerFeatures, MonMDSPeerFeatures and MonMgrPeerFeatures.
-const uint64_t peer_features = 0x2e07069292b5c036ULL;
-const uint64_t client_features = 0x2a0004003080ba36ULL;
-const uint64_t osd_features = 0x2e0106101284aa37ULL;
-const uint64_t mds_features = 0x2a0004003080aa37ULL;
-const uint64_t mgr_features = 0x2a0004001080aa36ULL;
+const uint64_t peer_features = native_policy::MonPeerFeatures;
+const uint64_t client_features = native_policy::MonClientPeerFeatures;
+const uint64_t osd_features = native_policy::MonOSDPeerFeatures;
+const uint64_t mds_features = native_policy::MonMDSPeerFeatures;
+const uint64_t mgr_features = native_policy::MonMgrPeerFeatures;
 
 void require(bool condition, const std::string& reason) {
   if (!condition) throw std::runtime_error(reason);
@@ -242,7 +244,9 @@ void quorum_messages() {
     MonMap mm;
     mm.fsid = f;
     mm.epoch = 3;
-    mm.add("a", addrs(3300));
+    // MonMap::add stamps the wall clock. Replay the original fixture input.
+    mm.add("a", addrs(3300)).time_added =
+        ceph::real_clock::from_time_t(1796594553) + std::chrono::nanoseconds(966616711);
     mm.encode(monmap, peer_features);
   }
   // MMonProbe: every op, empty and nonempty quorum and monmap.
@@ -761,7 +765,9 @@ void service_replies() {
     MonMap mm;
     mm.fsid = f;
     mm.epoch = 3;
-    mm.add("a", addrs(3300));
+    // MonMap::add stamps the wall clock. Replay the original fixture input.
+    mm.add("a", addrs(3300)).time_added =
+        ceph::real_clock::from_time_t(1796594553) + std::chrono::nanoseconds(974497381);
     ceph::buffer::list bl;
     mm.encode(bl, client_features);
     ceph::buffer::list monmap_copy = bl;  // the constructor moves its argument

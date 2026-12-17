@@ -21,8 +21,8 @@ func TestMDSCephFSCompletionClosedProfileAndCredentials(t *testing.T) {
 		env := mdsCephFSCompletionProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFSCompletionIntegration$" || p.mdsCephFSCompletion != "1" || p.mdsCephFS != "0" || p.mdsCephFSRanks != "0" ||
-			p.mdsSessions != "0" || p.mdsCommands != "0" || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 3*time.Minute {
+		if err != nil || p.testRun != "^TestCephMDSCephFSCompletionIntegration$" || !p.mdsCephFSCompletion || p.mdsCephFS || p.mdsCephFSRanks ||
+			p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 3*time.Minute {
 			t.Fatal("MDS CephFS completion did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		if active, standby := p.mdsFreshTopology(); active != 1 || standby != 0 {
@@ -364,7 +364,7 @@ func TestMDSCephFSCompletionControlRejectsBeforeNativeWork(t *testing.T) {
 		if err := writeRequestFile(out, "mds-cephfs-completion", "1 "+strings.Repeat("a1", 16)+" blackhole-on\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsFresh: enabled, mdsCephFSCompletion: enabled}}
+		c := &fixtureCluster{profile: profile{mdsFresh: enabled == "1", mdsCephFSCompletion: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned MDS CephFS completion control scope") {
 			t.Fatal("unowned completion action reached native work", err)
 		}

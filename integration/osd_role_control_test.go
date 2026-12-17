@@ -861,7 +861,7 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 //fixture:isolated boots, fails and purges extra OSD identities heartbeated by osd.0 and sets and removes MON and osd.0 options
 func TestCephOSDRoleControlIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	if controlDir == "" || nativeProfile().OSD != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
 	if testcluster.HostRelay() {

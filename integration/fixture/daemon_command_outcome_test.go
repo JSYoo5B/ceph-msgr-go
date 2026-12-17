@@ -392,7 +392,7 @@ func TestMDSCommandsProfileAdmitsOnlyTheExplicitAppliedCommandSelector(t *testin
 	env["CEPH_MSGR_TEST_RUN"] = daemonCommandMDSSelector
 	env["CEPH_MSGR_TEST_CAPABILITIES"] = "mds-applied-command"
 	p, err := loadProfile(func(k string) string { return env[k] })
-	if err != nil || p.testRun != daemonCommandMDSSelector || p.mdsCommands != "1" || !p.mdsFreshOSDAllowed() {
+	if err != nil || p.testRun != daemonCommandMDSSelector || !p.mdsCommands || !p.mdsFreshOSDAllowed() {
 		t.Fatal("explicit applied-command selector was not admitted on the command fixture", p, err)
 	}
 	for _, change := range []map[string]string{

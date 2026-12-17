@@ -21,9 +21,10 @@ import (
 // read there returns the committed bytes with the original user version and
 // nanosecond mtime, while a second native read shows no further write.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts the primary OSD; clean wait lacks a pg_temp proof; rewrites the fixture object unverified
 func TestCephOSDReplicasIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three sparse-file BlueStore replicas")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

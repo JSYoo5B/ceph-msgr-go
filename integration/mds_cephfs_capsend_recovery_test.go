@@ -116,10 +116,9 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		if len(dropLines) != 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("old MDS did not record the attributed drop of the admitted UPDATE", observed.CapLog)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	if len(dropLines) != 1 {
 		t.Fatal("the admitted UPDATE was received more than once", dropLines)
@@ -186,10 +185,9 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 			next = s.Rank0
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("owned MDS did not reach cap-send reconnect", s)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["status_timeline"] = timeline
 	if next.State != "up:reconnect" || next.Nonce == 0 || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
@@ -225,10 +223,9 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		if state.Rank0 != nil && state.Rank0.GID == next.GID && state.Rank0.State == "up:active" {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("cap-send replacement MDS did not become active", state)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["adopted"] = request("restart-adopt").Restart
 	var recorded nativeMDSCephFSTarget
@@ -259,10 +256,9 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 			facts["new_branches"] = map[string]string{"uncertain": first, "refused": second}
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("new MDS did not apply both recovered UPDATEs", first, second, observed.CapLog)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["new_debug_restored"] = request("debug-off")
 	if countIO() != beforeIO {

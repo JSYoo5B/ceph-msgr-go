@@ -231,14 +231,14 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:shareable authenticates and sends MDS keepalives only; native session-map reads, no CephFS session opened
 func TestCephMDSFreshIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" {
+	if nativeProfile().MDSFresh != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_FRESH=1 for owned native MDS authentication and keepalive acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" {
 		t.Fatal("MDS fresh acceptance requires the disposable fixture controller")
 	}
-	clientKeyProfile, serviceProfile := os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"), os.Getenv("CEPH_MSGR_TEST_SERVICE_CIPHER")
+	clientKeyProfile, serviceProfile := nativeProfile().KeyType, nativeProfile().ServiceCipher
 	wantClientKey, err := mdsFreshExpectedKeyType(clientKeyProfile)
 	if err != nil {
 		t.Fatal("select dedicated client key profile", err)
@@ -247,7 +247,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("select MDS service ticket key profile", err)
 	}
-	mode, err := mdsFreshConnectionMode(os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE"))
+	mode, err := mdsFreshConnectionMode(nativeProfile().ConnectionMode)
 	if err != nil {
 		t.Fatal("select MDS fresh connection mode", err)
 	}
@@ -290,7 +290,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence := mdsFreshEvidence{Source: mdsFreshSource, Profile: os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
+	evidence := mdsFreshEvidence{Source: mdsFreshSource, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
 		NativeIdentityMeaning: "native owned map identifies the daemon GID; ServerIdent identifies active rank 0; the MDS service key is shared and is not cryptographic proof of an individual daemon GID"}
 	defer func() {
 		data, err := json.Marshal(evidence)

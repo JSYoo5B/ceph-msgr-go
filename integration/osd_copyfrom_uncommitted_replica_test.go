@@ -106,6 +106,7 @@ type copyUncommittedReceipt struct {
 //scenario:covers CLIENT to OSD
 //fixture:isolated arms a bounded replica commit stall and kills the owned receiver before commit
 func TestCephOSDCopyFromUncommittedReplicaIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var receipts []copyUncommittedReceipt
 	t.Cleanup(func() {

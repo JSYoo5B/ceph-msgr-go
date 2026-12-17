@@ -183,18 +183,18 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds and removes an owned MDS filesystem; fails over, stops and restarts the stock MGRs
 func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "mds-reset-admission"); !admitted {
 		t.Skip("failing over the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
-	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-admission", "admission"); err != nil || !answer.Admitted {
-		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
+	answer, err := mgrPeerMDS(ctx, controlDir, "mds-admission", "admission")
+	if err != nil {
+		t.Fatal("MDS admission", err)
+	}
+	if !answer.Admitted {
+		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds")
 	}
 	base := integrationOptions(t)
 	admin, err := control.Dial(ctx, base)
@@ -308,10 +308,9 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 			if pair, err = freshPair(mdsLog, mgrLog, since, after.ActiveGID, spec); err == nil {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 3*time.Second) {
 				t.Fatalf("%s: no fresh %s session with %s/%d after the fault: %v; %s %v; mgr.%s %v", label, who, endpoint, after.ActiveGID, err, who, mdsLog.Events, after.ActiveName, mgrLog.Events)
 			}
-			time.Sleep(3 * time.Second)
 		}
 		for _, e := range pair.OSDEvents {
 			t.Logf("%s %s %v", label, who, e)
@@ -338,10 +337,9 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 				t.Logf("mds-transport-cut: socket failure injected on %s connection %s to %s at %s, then a fault on that connection", who, conn, endpoint, at.UTC().Format(time.RFC3339Nano))
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatal("mds-transport-cut: no injected socket failure followed by a fault on the", who, "connection to", endpoint, log.Events)
 			}
-			time.Sleep(2 * time.Second)
 		}
 		inject("mds-transport-cut-off", 0)
 		after, _ := mgrDaemonDump(t, ctx, controlDir, "mds-transport-cut-after")

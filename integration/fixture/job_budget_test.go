@@ -42,7 +42,7 @@ func TestSuiteTimeoutWithoutJobDeadlineIsTheStaticTimeout(t *testing.T) {
 // a sequence test leaves the start-state check its budget.
 func TestSuiteTimeoutIsBoundedByTheJobDeadline(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	osd := profile{osd: "1", testTimeout: "30m"}
+	osd := profile{osd: true, testTimeout: "30m"}
 	if reserve := teardownReserve(osd); reserve != diagnosticsReserve+osd.cleanupBudget() || reserve != 3*time.Minute || afterSuiteReserve(osd) != 0 {
 		t.Fatal("OSD reserves", reserve, afterSuiteReserve(osd))
 	}
@@ -99,7 +99,7 @@ func TestSuiteTimeoutNeverDisablesTheAlarmUnderADeadline(t *testing.T) {
 		{"90s", "1m30s", "1m30s"},
 	} {
 		for perTest, want := range map[bool]string{false: test.want, true: test.wantSequence} {
-			got, err := b.suiteTimeout(profile{osd: "1", testTimeout: test.static}, now, perTest)
+			got, err := b.suiteTimeout(profile{osd: true, testTimeout: test.static}, now, perTest)
 			if err != nil || got != want {
 				t.Errorf("static %q perTest=%v: %q, %v; want %q", test.static, perTest, got, err, want)
 				continue
@@ -114,16 +114,16 @@ func TestSuiteTimeoutNeverDisablesTheAlarmUnderADeadline(t *testing.T) {
 // The reserves count every bounded step after the tests: the finish steps of
 // the fixtures that have one and the cold-bootstrap removal proof.
 func TestJobBudgetReservesTheWorkAfterTheTests(t *testing.T) {
-	if got := afterSuiteReserve(profile{mdsFresh: "1"}); got != mdsFreshFinishBase+mdsFreshFinishSessions+mdsFreshFinishRanks {
+	if got := afterSuiteReserve(profile{mdsFresh: true}); got != mdsFreshFinishBase+mdsFreshFinishSessions+mdsFreshFinishRanks {
 		t.Error("MDS fresh finish reserve", got)
 	}
-	if got := afterSuiteReserve(profile{rbdBase: "1"}); got != rbdBaseFinishBudget {
+	if got := afterSuiteReserve(profile{rbdBase: true}); got != rbdBaseFinishBudget {
 		t.Error("RBD finish reserve", got)
 	}
-	if got := afterSuiteReserve(profile{osdCachePools: "1"}); got != cachePoolsFinishReserve {
+	if got := afterSuiteReserve(profile{osdCachePools: true}); got != cachePoolsFinishReserve {
 		t.Error("cache-pool finish reserve", got)
 	}
-	cold := profile{mgrService: "1", mgrCount: "0", osd: "0", defaultRun: "^x$", testRun: "^x$"}
+	cold := profile{mgrService: true, mgrCount: "0", osd: false, defaultRun: "^x$", testRun: "^x$"}
 	if !cold.mgrServiceColdBootstrap() {
 		t.Fatal("the cold-bootstrap profile of this test is not one")
 	}
@@ -131,7 +131,7 @@ func TestJobBudgetReservesTheWorkAfterTheTests(t *testing.T) {
 		t.Error("cold-bootstrap teardown reserve", teardownReserve(cold))
 	}
 	now := time.Unix(1_800_000_000, 0)
-	rbd := profile{rbdBase: "1", testTimeout: "10m"}
+	rbd := profile{rbdBase: true, testTimeout: "10m"}
 	b, _ := loadJobBudget(budgetEnv(map[string]string{jobDeadlineEnv: deadlineIn(now, 30*time.Minute)}))
 	want := (30*time.Minute - teardownReserve(rbd) - rbdBaseFinishBudget).Truncate(time.Second).String()
 	if got, err := b.suiteTimeout(rbd, now, false); err != nil || got != want {
@@ -158,7 +158,7 @@ func (b jobBudget) workContextDeadline() (time.Time, bool) {
 // the reserves, and one with no time left is not started.
 func TestSequenceStartStateCheckNeverUsesTheTeardownReserve(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	p := profile{osd: "1", testTimeout: "30m"}
+	p := profile{osd: true, testTimeout: "30m"}
 	b, _ := loadJobBudget(budgetEnv(map[string]string{jobDeadlineEnv: deadlineIn(now, 20*time.Minute)}))
 	timeout, err := b.suiteTimeout(p, now, true)
 	if err != nil {
@@ -186,7 +186,7 @@ func TestSequenceStartStateCheckNeverUsesTheTeardownReserve(t *testing.T) {
 // The bound is enforced on a real check: a readiness check whose condition
 // never settles ends when its cut budget ends, before the teardown reserve.
 func TestSlowStartStateCheckEndsBeforeTheTeardownReserve(t *testing.T) {
-	p := profile{osd: "1", testTimeout: "30m"}
+	p := profile{osd: true, testTimeout: "30m"}
 	start := time.Now()
 	b := jobBudget{deadline: start.Add(teardownReserve(p) + 2*time.Second)}
 	called := false

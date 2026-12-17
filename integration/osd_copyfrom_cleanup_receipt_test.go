@@ -37,7 +37,7 @@ const chunkReceiptChild = "CEPH_MSGR_CHUNK_RECEIPT_CHILD"
 // stays absent.
 //
 // A fatal body failure still publishes the actual cleanup outcome. A restore
-// failure fails the test and publishes false. A skipped cell publishes nothing.
+// failure fails the test and publishes false.
 // This summary covers only the chunk setting. It cannot establish the copy
 // result or the outcome of other cleanups. A false summary captured before
 // cleanup in older records leaves the restoration outcome unknown.

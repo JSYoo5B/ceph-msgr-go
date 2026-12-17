@@ -672,7 +672,7 @@ type osdClientResult struct {
 //fixture:isolated boots and purges an extra OSD identity and creates and removes its CRUSH root, rule and pools
 func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	if controlDir == "" || nativeProfile().OSD != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
 	if testcluster.HostRelay() {

@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -143,12 +143,9 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 			t.Fatal("native proof lacks the archive hash of", name)
 		}
 	}
+	checkOSDBootstrap(t, proof.Bootstrap)
 	for name, want := range map[string]string{"osd_inventory_native_encoder.cc": proof.Wrapper, "osd_inventory_native_encoder.py": proof.Driver} {
-		source, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(source); hex.EncodeToString(sum[:]) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
 			t.Fatalf("native proof does not bind the committed %s", name)
 		}
 	}

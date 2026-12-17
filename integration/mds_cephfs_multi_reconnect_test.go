@@ -33,7 +33,7 @@ import (
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves 32 split files in the fixture filesystem
 func TestCephMDSCephFSMultiReconnectIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned split reconnect acceptance")
 	}
 	runCephFSSplitReconnect(t, nil)
@@ -45,7 +45,7 @@ func TestCephMDSCephFSMultiReconnectIntegration(t *testing.T) {
 // (the MDS CephFS heldflock split tests).
 func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() {
 		t.Fatal("split reconnect requires the owned completion fixture")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -89,7 +89,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	if held != nil && held.Cut != nil {
 		// The connection-loss cell dials MDS endpoints through its own cut,
 		// not through the relay, so that it sees whole frames.
-		cut = newSplitCut(held.Cut, os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") == "crc")
+		cut = newSplitCut(held.Cut, nativeProfile().ConnectionMode == "crc")
 		client = splitCutClient(t, ctx, identity, key, dials, cut)
 	} else {
 		client = recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
@@ -345,10 +345,9 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				next = status.Rank0
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("split replacement never reached reconnect", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("split replacement incarnation differs", next)
@@ -384,10 +383,9 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("split replacement never became active", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
 		log := req(t, "reconnect-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.AddressNonce), 10)).Log

@@ -62,7 +62,7 @@ import (
 // facts.
 func copyErasureChunkFixture(t *testing.T, bound time.Duration, width erasureWidth, ecSource bool) (context.Context, ownedPools, *copyPrimaryRecovery, erasureFacts) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	if !isReplicatedPGFixtureProfile() {
@@ -209,9 +209,7 @@ func runCopyErasureChunks(t *testing.T, width erasureWidth, name string) {
 			t.Run(cell.label(), func(t *testing.T) {
 				receipt := copyChunkMutationReceipt{Cell: cell.label(), Mutation: "none", Chunk: uint64(limit)}
 				defer func() {
-					if !t.Skipped() {
-						keep(receipt)
-					}
+					keep(receipt)
 				}()
 				copyErasureChunks(t, ctx, pools, recovery, facts, limit, cell, &receipt)
 			})

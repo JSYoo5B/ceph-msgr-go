@@ -209,10 +209,10 @@ type ciTopologySelection struct {
 
 // ciTopologySelections is every row's topology combined with every
 // selection of the catalog: no selection, and each row's selector with its
-// declared capabilities and without any. The admission proofs of
-// capabilities that came after the capability migration read it; it is
-// forwarded and admitted once per test binary, in one exchange with the
-// helper. A matrix the helper refuses to forward fails the reader.
+// declared capabilities and without any. The held-lock and FCNTL admission
+// tests share these combinations through ciRowSelections. The helper
+// processes them in one exchange per test binary. A matrix the helper
+// refuses to forward fails the reader.
 var ciTopologySelections = sync.OnceValues(func() ([]ciTopologySelection, error) {
 	rows, err := ciCatalogRows()
 	if err != nil {
@@ -448,7 +448,7 @@ func ciSelection(sources map[string]string, scenarios []ciScenario) ([]ciTestSel
 			label, name := ciSplitKey(rows[index].Test)
 			// A routed row selects only the RGW checkpoints, every other
 			// row only the suites the controller runs on its fixture.
-			if ciRoutedSuite(label) != (p.rgwNative == "1") || !selector.MatchString(name) || part != nil && !part[rows[index].Test] {
+			if ciRoutedSuite(label) != (p.rgwNative) || !selector.MatchString(name) || part != nil && !part[rows[index].Test] {
 				continue
 			}
 			matches++

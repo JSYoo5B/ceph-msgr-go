@@ -148,10 +148,9 @@ func awaitMDSUnsafeWindow(t *testing.T, sample func(*testing.T) mdsUnsafeWindowS
 		if err == nil {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 200*time.Millisecond) {
 			return mdsUnsafeWindowEvidence{First: first, FirstAttempts: attempts}, fmt.Errorf("the MDS did not hold every request at the journal submission within %s (%d samples): %w", mdsUnsafeWindowSettle, attempts, err)
 		}
-		time.Sleep(200 * time.Millisecond)
 	}
 	time.Sleep(time.Until(first.ReturnedAt.Add(mdsUnsafeWindowGap)))
 	window, err := checkMDSUnsafeWindow(first, sample(t), client, want)

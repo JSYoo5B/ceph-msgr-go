@@ -73,7 +73,7 @@ func TestRBDMirrorMarkerOnlyReachesExclusiveTestEnvironment(t *testing.T) {
 }
 
 func TestRBDMirrorSelectionRequiresItsFixtureShape(t *testing.T) {
-	selected := profile{osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", mappedIPv6: "0", rbdBase: "0", mdsFresh: "0", osdCachePools: "0", mgrService: "0", testRun: rbdMirrorSelector, capabilities: "rbd-mirror"}
+	selected := profile{osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", mappedIPv6: false, rbdBase: false, mdsFresh: false, osdCachePools: false, mgrService: false, testRun: rbdMirrorSelector, capabilities: "rbd-mirror"}
 	if !selected.rbdMirrorSelected() {
 		t.Fatal("the closed single-BlueStore IPv4 profile is not selected")
 	}
@@ -82,11 +82,11 @@ func TestRBDMirrorSelectionRequiresItsFixtureShape(t *testing.T) {
 		"three OSDs": func(p *profile) { p.osdReplicas = "3" },
 		"pg v8":      func(p *profile) { p.osdProfile = "replicated-pg-v8" },
 		"IPv6":       func(p *profile) { p.ipFamily = "6" },
-		"RBD base":   func(p *profile) { p.rbdBase = "1" },
-		"MDS":        func(p *profile) { p.mdsFresh = "1" },
+		"RBD base":   func(p *profile) { p.rbdBase = true },
+		"MDS":        func(p *profile) { p.mdsFresh = true },
 		"soak":       func(p *profile) { p.osdSoak = "1m" },
 		"selector":   func(p *profile) { p.testRun = "^TestCeph.*Integration$" },
-		"no OSD":     func(p *profile) { p.osd = "0" },
+		"no OSD":     func(p *profile) { p.osd = false },
 	} {
 		p := selected
 		change(&p)
@@ -100,7 +100,7 @@ func TestRBDMirrorSelectionRequiresItsFixtureShape(t *testing.T) {
 }
 
 func TestRBDMirrorControlRequiresExclusiveSelector(t *testing.T) {
-	for _, p := range []profile{{}, {osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", testRun: ".*"}} {
+	for _, p := range []profile{{}, {osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", testRun: ".*"}} {
 		out := t.TempDir()
 		if err := writeRequestFile(out, "rbd-mirror", "1 start\n"); err != nil {
 			t.Fatal(err)
@@ -116,7 +116,7 @@ func TestRBDMirrorControlRequiresExclusiveSelector(t *testing.T) {
 }
 
 func TestRBDMirrorControlEnforcesPhaseOrder(t *testing.T) {
-	p := profile{osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", mappedIPv6: "0", rbdBase: "0", mdsFresh: "0", osdCachePools: "0", mgrService: "0", testRun: rbdMirrorSelector, capabilities: "rbd-mirror"}
+	p := profile{osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", mappedIPv6: false, rbdBase: false, mdsFresh: false, osdCachePools: false, mgrService: false, testRun: rbdMirrorSelector, capabilities: "rbd-mirror"}
 	for _, tc := range []struct {
 		scope  *rbdMirrorScope
 		action string

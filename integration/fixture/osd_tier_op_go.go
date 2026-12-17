@@ -19,7 +19,7 @@ func (c *fixtureCluster) controlOSDTierOpRequest(ctx context.Context, out string
 	if err != nil || fields == nil {
 		return err
 	}
-	if len(fields) != 2 || c.profile.osd != "1" || fields[1] != tierOpGoAction {
+	if len(fields) != 2 || !c.profile.osd || fields[1] != tierOpGoAction {
 		return errors.New("invalid native tier-operation observer request")
 	}
 	args := []string{"python3", "/out/osd_tier_op_go_oracle.py", "/tmp/ceph-msgr-test", "/out"}

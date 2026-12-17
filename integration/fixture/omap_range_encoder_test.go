@@ -50,19 +50,11 @@ func omapRangeEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = text
 		}
 	}
-	wrapper, err := os.ReadFile("../../tools/" + omapRangeEncoderSpec.wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+	hash := currentToolDigest(t, omapRangeEncoderSpec.wrapper)
 	if receipt["wrapper_sha256"] != hash {
 		t.Fatal("stored native OMAPRMKEYRANGE receipt does not match its actual compiled wrapper source")
 	}
-	driver, err := os.ReadFile("../../tools/" + omapRangeEncoderSpec.driver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if receipt["build_driver_sha256"] != fmt.Sprintf("%x", sha256.Sum256(driver)) {
+	if receipt["build_driver_sha256"] != currentToolDigest(t, omapRangeEncoderSpec.driver) {
 		t.Fatal("stored native OMAPRMKEYRANGE receipt does not match its actual build driver")
 	}
 	return receipt, hash

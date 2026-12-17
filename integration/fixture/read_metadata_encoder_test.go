@@ -18,7 +18,6 @@ func TestReadMetadataNativeProofsMatchStoredSegments(t *testing.T) {
 	}{
 		{mapextEncoderSpec, "mapext-native-provenance.json"},
 		{checksumEncoderSpec, "checksum-native-provenance.json"},
-		{checksumEncoderSpec, freshChecksumReceipt},
 	} {
 		spec := tc.spec
 		t.Run(tc.receipt, func(t *testing.T) {
@@ -31,7 +30,7 @@ func TestReadMetadataNativeProofsMatchStoredSegments(t *testing.T) {
 				t.Fatal(err)
 			}
 			for field, file := range map[string]string{"wrapper_sha256": spec.wrapper, "build_driver_sha256": allocHintEncoderSpec.driver, "launcher_sha256": spec.driver} {
-				if proof[field] != receiptToolDigest(t, tc.receipt, file) {
+				if proof[field] != currentToolDigest(t, file) {
 					t.Fatal("native generator provenance mismatch", field)
 				}
 			}

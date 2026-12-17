@@ -552,7 +552,7 @@ func parseRBDWriteRequest(fields []string, token string, previousID int64, next 
 // header watch registration), the observations as read-only actions.
 func (c *fixtureCluster) rbdWriteControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	x := c.rbdBase
-	if c.profile.rbdBase != "1" || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.writePlan.owned(x.token) {
+	if !c.profile.rbdBase || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.writePlan.owned(x.token) {
 		return errors.New("invalid owned RBD write control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, 120*time.Second)

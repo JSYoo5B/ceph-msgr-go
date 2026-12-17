@@ -12,6 +12,7 @@
 // Op::balance_reads and Op::localize_reads add (rbd_read_from_replica_policy
 // at the head, rbd_balance_snap_reads or rbd_localize_snap_reads at a read
 // snap). Reads carry no SnapContext.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -39,9 +40,9 @@ static_assert(CEPH_NOSNAP == 0xfffffffffffffffeULL);
 static_assert(CEPH_OSD_FLAG_BALANCE_READS == 0x100);
 static_assert(CEPH_OSD_FLAG_LOCALIZE_READS == 0x2000);
 uint64_t features(unsigned version) {
-  if (version == 6) return 3026423347916342070ULL;
-  if (version == 8) return 3386711319181820726ULL;
-  if (version == 9) return 3387274269135242038ULL;
+  if (version == 6) return native_policy::OSDFeatures;
+  if (version == 8) return native_policy::replicatedPGReplyV8Features;
+  if (version == 9) return native_policy::replicatedPGRequestV9Features;
   throw std::runtime_error("unsupported oracle request version");
 }
 std::string hex(const std::string& bytes) {

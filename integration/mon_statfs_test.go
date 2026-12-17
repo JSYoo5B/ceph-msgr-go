@@ -49,10 +49,9 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 			if goStat.KB == native.KB && goStat.KBUsed == native.KBUsed && goStat.KBAvail == native.KBAvail && goStat.Objects == native.NumObjects {
 				return goStat, native
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatalf("Go and native statfs never agreed: go=%+v native=%+v", goStat, native)
 			}
-			time.Sleep(2 * time.Second)
 		}
 	}
 	t.Run("cluster figures equal the native client's", func(t *testing.T) {
@@ -75,19 +74,17 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 				if pool.Objects <= cluster.Objects && pool.KBAvail <= cluster.KBAvail*4 && pool.Version >= cluster.Version {
 					if id == pools.ids[1] && pool.Objects < 3 {
 						// The three seeded objects reach the stat service after its next report.
-						if time.Now().After(deadline) {
+						if !pollAgain(deadline, 2*time.Second) {
 							t.Fatalf("pool %d never reported its three objects: %+v", id, pool)
 						}
-						time.Sleep(2 * time.Second)
 						continue
 					}
 					t.Logf("pool %d statfs: %+v", id, pool)
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 2*time.Second) {
 					t.Fatalf("pool %d statfs inconsistent with the cluster: %+v vs %+v", id, pool, cluster)
 				}
-				time.Sleep(2 * time.Second)
 			}
 		}
 	})

@@ -21,12 +21,10 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -180,23 +178,14 @@ func mdsPeerStale(m *cephmds.MDSMap, name uint64, addresses []ceph.Address, curr
 // vector down on the daemon's messenger, as
 // MDSRankDispatcher::handle_mds_map does.
 type mdsPeerRankConsumer struct {
-	t      *testing.T
-	daemon *mds.Daemon
-	base   cephmds.Beacon
-	gid    uint64
+	mdsRankConsumer
+	gid uint64
 
-	mu        sync.Mutex
 	messenger *mds.Messenger
-	handle    *mds.MonitorSession
-	state     int32
 	hold      bool
-	seq       uint64
-	epoch     uint32
 	current   *cephmds.MDSMap
-	self      *cephmds.Daemon
 	notes     []string
 	markDowns []string
-	errors    []error
 }
 
 func (c *mdsPeerRankConsumer) note(format string, args ...any) {
@@ -253,73 +242,20 @@ func (c *mdsPeerRankConsumer) adopt(m cephmds.MDSMap, source string) {
 }
 
 func (c *mdsPeerRankConsumer) run(ctx context.Context) {
-	for ctx.Err() == nil {
-		h, err := c.daemon.Monitor(ctx)
-		if err != nil {
-			c.fail(err)
+	c.consume(ctx, false, func(m mds.ControlMessage) {
+		if m.MDSMap == nil {
 			return
 		}
 		c.mu.Lock()
-		c.handle = h
-		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}}); err != nil && ctx.Err() == nil {
-			c.t.Log("subscribe on MON session", h.Generation(), err)
-		}
-		for {
-			m, err := h.Next(ctx)
-			if err != nil {
-				if !errors.Is(err, mds.ErrMonitorExpired) && ctx.Err() == nil {
-					c.fail(err)
-					return
-				}
-				break
+		if m.MDSMap.NullEpoch {
+			if self := m.MDSMap.Self; self != nil && self.State != mdsStateBoot && !c.hold {
+				c.state = self.State
 			}
-			if m.MDSMap == nil {
-				continue
-			}
-			c.mu.Lock()
-			if m.MDSMap.NullEpoch {
-				if self := m.MDSMap.Self; self != nil && self.State != mdsStateBoot && !c.hold {
-					c.state = self.State
-				}
-			} else {
-				c.adopt(m.MDSMap.Update.Map, "MON")
-			}
-			c.mu.Unlock()
-		}
-	}
-}
-
-func (c *mdsPeerRankConsumer) fail(err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, messenger.ErrClosed) {
-		c.errors = append(c.errors, err)
-	}
-}
-
-func (c *mdsPeerRankConsumer) beacons(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		c.mu.Lock()
-		h := c.handle
-		c.seq++
-		b := c.base
-		b.Seq, b.State, b.LastEpochSeen = c.seq, c.state, c.epoch
-		if b.State != mdsStateBoot {
-			b.SysInfo = nil
+		} else {
+			c.adopt(m.MDSMap.Update.Map, "MON")
 		}
 		c.mu.Unlock()
-		if h != nil {
-			_ = h.SendBeacon(ctx, b)
-		}
-	}
+	})
 }
 
 // want makes the consumer beacon state until a map publishes it.
@@ -796,18 +732,15 @@ func (r *mdsRoleRank) close() {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds an MDS filesystem with two ranks, fails its stock MDS and two Go MDS instances, then removes it
 func TestCephMDSRolePeerIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-peer-mds-admission", "admission"); err != nil || !answer.Admitted {
-		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
+	answer, err := mgrPeerMDS(ctx, controlDir, "mds-peer-mds-admission", "admission")
+	if err != nil {
+		t.Fatal("MDS admission", err)
+	}
+	if !answer.Admitted {
+		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds")
 	}
 	if !mdsRole(t, ctx, controlDir, "mds-peer-role-admission", "admission").Admitted || !mdsRolePeer(t, ctx, controlDir, "mds-peer-admission", "admission").Admitted {
 		t.Skip("the Go MDS rank requires this test alone with fixture capabilities mds-role-control and mds-role-peer")
@@ -921,10 +854,10 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			t.Fatal(label, err)
 		}
 		gid := daemon.Identity().GlobalID
-		rank := &mdsPeerRankConsumer{t: t, daemon: daemon, gid: gid, state: mdsStateBoot, messenger: messenger,
+		rank := &mdsPeerRankConsumer{gid: gid, messenger: messenger, mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot,
 			base: cephmds.Beacon{FSID: fsidBytes, Name: name, GlobalID: gid, MDSFeatures: stock.Features,
 				Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-				SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}}
+				SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}}}
 		peers := newMDSPeerConsumer(t, label, messenger, rank, claims)
 		run, stop := context.WithCancel(ctx)
 		go rank.run(run)

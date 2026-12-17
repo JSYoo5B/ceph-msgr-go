@@ -96,26 +96,26 @@ func rgwNativeProfileProblem(p profile) error {
 		{"CEPH_MSGR_TEST_IP_FAMILY", p.ipFamily, "4"},
 		{"CEPH_MSGR_TEST_RUNTIME", p.runtime, "container"},
 		{"CEPH_MSGR_TEST_MGR_COUNT", p.mgrCount, "2"},
-		{"CEPH_MSGR_TEST_OSD", p.osd, "0"},
+		{"CEPH_MSGR_TEST_OSD", flagValue(p.osd), "0"},
 		{"CEPH_MSGR_TEST_OSD_PROFILE", p.osdProfile, "legacy-v6"},
 		{"CEPH_MSGR_TEST_OSD_STORE", p.osdStore, "memstore"},
 		{"CEPH_MSGR_TEST_OSD_REPLICAS", p.osdReplicas, "1"},
-		{"CEPH_MSGR_TEST_OSD_CACHE_POOLS", p.osdCachePools, "0"},
-		{"CEPH_MSGR_TEST_MGR_SERVICE", p.mgrService, "0"},
-		{"CEPH_MSGR_TEST_MON_PING", p.monPing, "0"},
-		{"CEPH_MSGR_TEST_MDS_FRESH", p.mdsFresh, "0"},
-		{"CEPH_MSGR_TEST_RBD", p.rbdBase, "0"},
-		{"CEPH_MSGR_TEST_RACE", p.race, "0"},
-		{"CEPH_MSGR_TEST_EXPIRE_TICKETS", p.expireTickets, "0"},
-		{"CEPH_MSGR_TEST_IDLE_SESSIONS", p.idleSessions, "0"},
-		{"CEPH_MSGR_TEST_AUTH_EPOCH", p.authEpoch, "0"},
-		{"CEPH_MSGR_TEST_SHORT_TICKETS", p.shortTickets, "0"},
-		{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION", p.nativeMgrPreparation, "0"},
+		{"CEPH_MSGR_TEST_OSD_CACHE_POOLS", flagValue(p.osdCachePools), "0"},
+		{"CEPH_MSGR_TEST_MGR_SERVICE", flagValue(p.mgrService), "0"},
+		{"CEPH_MSGR_TEST_MON_PING", flagValue(p.monPing), "0"},
+		{"CEPH_MSGR_TEST_MDS_FRESH", flagValue(p.mdsFresh), "0"},
+		{"CEPH_MSGR_TEST_RBD", flagValue(p.rbdBase), "0"},
+		{"CEPH_MSGR_TEST_RACE", flagValue(p.race), "0"},
+		{"CEPH_MSGR_TEST_EXPIRE_TICKETS", flagValue(p.expireTickets), "0"},
+		{"CEPH_MSGR_TEST_IDLE_SESSIONS", flagValue(p.idleSessions), "0"},
+		{"CEPH_MSGR_TEST_AUTH_EPOCH", flagValue(p.authEpoch), "0"},
+		{"CEPH_MSGR_TEST_SHORT_TICKETS", flagValue(p.shortTickets), "0"},
+		{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION", flagValue(p.nativeMgrPreparation), "0"},
 		{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection, ""},
-		{"CEPH_MSGR_TEST_MAPPED_IPV6", p.mappedIPv6, "0"},
+		{"CEPH_MSGR_TEST_MAPPED_IPV6", flagValue(p.mappedIPv6), "0"},
 		{"CEPH_MSGR_STRESS_DURATION", p.stressDuration, ""},
 		{"CEPH_MSGR_TEST_OSD_SOAK", p.osdSoak, ""},
-		{"CEPH_MSGR_TEST_MON_FREEZE", p.monFreeze, ""},
+		{"CEPH_MSGR_TEST_MON_FREEZE", p.monFreeze.value(), ""},
 		{"CEPH_MSGR_TEST_CAPABILITIES", p.capabilities, ""},
 		{"CEPH_MSGR_TEST_SPARSE_READ_ORACLE", p.sparseReadOracle, ""},
 		{"CEPH_MSGR_TEST_MAPEXT_ORACLE", p.mapExtOracle, ""},
@@ -140,7 +140,7 @@ func rgwNativeProfileProblem(p profile) error {
 // product suites print their verbose results.
 func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writer) error {
 	name, ok := rgwNativeTarget(p.testRun)
-	if !ok || p.rgwNative != "1" {
+	if !ok || !p.rgwNative {
 		return errors.New("RGW native routing requires an admitted RGW profile")
 	}
 	if p.diagnostics == "" {

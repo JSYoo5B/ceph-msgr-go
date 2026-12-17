@@ -14,12 +14,12 @@ func TestSetChunkControlIsClosedAndSelectedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := &fixtureCluster{profile: profile{osd: "0"}}
+	c := &fixtureCluster{profile: profile{osd: false}}
 	request("10 " + setChunkNativeAction)
 	if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "SET_CHUNK") || c.setChunkSelected {
 		t.Fatal("SET_CHUNK checkpoint accepted without the OSD fixture", err)
 	}
-	c.profile.osd = "1"
+	c.profile.osd = true
 	for _, body := range []string{"11 observe", "12 " + setChunkNativeAction + " extra"} {
 		request(body)
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "SET_CHUNK") || c.setChunkSelected {

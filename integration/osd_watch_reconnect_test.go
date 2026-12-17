@@ -167,7 +167,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 				OldHandleFenced, OldEventFenced   bool
 				Unwatched, Cleaned                bool
 				CleanupErrors                     []string
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), globalID, name, initial, ping, reconnect, unwatch, acknowledgements, listings, oldEvent, newEvent, before, after, removed, notifications, finalNative, handoffDuration.Milliseconds(), oldHandleFenced, oldEventFenced, unwatched, cleaned, cleanupErrors})
+			}{nativeProfile().OSDProfile, globalID, name, initial, ping, reconnect, unwatch, acknowledgements, listings, oldEvent, newEvent, before, after, removed, notifications, finalNative, handoffDuration.Milliseconds(), oldHandleFenced, oldEventFenced, unwatched, cleaned, cleanupErrors})
 			if err == nil && len(data) > 1<<20 {
 				err = errors.New("watch reconnect evidence exceeds output bound")
 			}

@@ -6,7 +6,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"os"
 	"testing"
 	"time"
 )
@@ -40,7 +39,7 @@ import (
 //scenario:covers Messenger/CephX
 //fixture:shareable reads MON status and OSD version over CRC connections only
 func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") != "crc" {
+	if nativeProfile().ConnectionMode != "crc" {
 		t.Skip("message compression is offered only on CRC-mode connections")
 	}
 	fixture := osdFixture

@@ -64,7 +64,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts a replica OSD, sets norecover/nobackfill; restart waits osd-ready clean, no pg_temp proof
 func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
 	fixture := osdFixture
@@ -187,10 +187,9 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	}
 	deadline := time.Now().Add(120 * time.Second)
 	for slicesContains(route(subject, nil).Acting, victim) {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 2*time.Second) {
 			t.Fatal("victim never left the acting set")
 		}
-		time.Sleep(2 * time.Second)
 	}
 	// The head is rewritten and extended while the victim is away; its first
 	// write after the snapshot makes the clone.
@@ -203,10 +202,9 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	}
 	started = true
 	for !slicesContains(route(subject, nil).Acting, victim) {
-		if time.Now().After(deadline.Add(120 * time.Second)) {
+		if !pollAgain(deadline.Add(120*time.Second), 2*time.Second) {
 			t.Fatal("victim never rejoined the acting set")
 		}
-		time.Sleep(2 * time.Second)
 	}
 
 	sr := func(offset, length uint64) osd.Operation {

@@ -220,11 +220,11 @@ func pushArrivals(s cephfsAgentSnapshot, from int) []pushArrival {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated leaves a CephFS snapshot, quota, charmap directory and files when an earlier step fails; CephFS state is not checked
 func TestCephMDSCephFSPushIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") != "1" {
+	if nativeProfile().MDSCephFS != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS=1 for owned native CephFS push acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" {
 		t.Fatal("CephFS push acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
@@ -460,10 +460,9 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			if done(s) {
 				return s
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 20*time.Millisecond) {
 				t.Fatalf("%s did not happen within %v", what, limit)
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	var pIno, dIno, victimIno, sIno, snapFileIno, qIno, quotaFileIno, cIno, rIno, snapID uint64

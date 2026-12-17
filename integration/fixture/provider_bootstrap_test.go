@@ -37,7 +37,7 @@ func bootstrapSections(t *testing.T, config string) map[string]map[string]string
 func TestFixtureBootstrapHashPSPoolOnlyOSDGlobalBeforeMon(t *testing.T) {
 	for _, store := range []string{"memstore", "bluestore"} {
 		for _, replicas := range []string{"1", "3"} {
-			p := profile{osd: "1", osdStore: store, osdReplicas: replicas}
+			p := profile{osd: true, osdStore: store, osdReplicas: replicas}
 			config := fixtureBootstrapConfig(p)
 			sections := bootstrapSections(t, config)
 			if sections["global"]["osd_pool_default_flag_hashpspool"] != "false" ||
@@ -51,7 +51,7 @@ func TestFixtureBootstrapHashPSPoolOnlyOSDGlobalBeforeMon(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range []profile{{}, {idleSessions: "1"}, {shortTickets: "1"}, {authEpoch: "1"}} {
+	for _, p := range []profile{{}, {idleSessions: true}, {shortTickets: true}, {authEpoch: true}} {
 		if strings.Contains(fixtureBootstrapConfig(p), "hashpspool") {
 			t.Fatal("non-OSD admission profile acquired OSD pool overrides", p)
 		}
@@ -64,16 +64,16 @@ func TestFixtureBootstrapPreservesTimingProfiles(t *testing.T) {
 		tick string
 		sub  string
 	}{
-		{profile{}, "5", "86400"}, {profile{authEpoch: "1"}, "5", "86400"},
-		{profile{shortTickets: "1"}, "1", "86400"},
-		{profile{idleSessions: "1"}, "1", "2"},
-		{profile{idleSessions: "1", osd: "1"}, "1", "2"},
+		{profile{}, "5", "86400"}, {profile{authEpoch: true}, "5", "86400"},
+		{profile{shortTickets: true}, "1", "86400"},
+		{profile{idleSessions: true}, "1", "2"},
+		{profile{idleSessions: true, osd: true}, "1", "2"},
 	} {
 		global := bootstrapSections(t, fixtureBootstrapConfig(test.p))["global"]
 		if global["mon_tick_interval"] != test.tick || global["mon_subscribe_interval"] != test.sub {
 			t.Fatal("MON timing changed", test.p, global)
 		}
-		if test.p.idleSessions == "1" && (global["mon_session_timeout"] != "3" || global["mon_client_ping_interval"] != "1" || global["mon_client_hunt_interval"] != "1") {
+		if test.p.idleSessions && (global["mon_session_timeout"] != "3" || global["mon_client_ping_interval"] != "1" || global["mon_client_hunt_interval"] != "1") {
 			t.Fatal("idle-session recovery timing changed", global)
 		}
 	}
@@ -245,7 +245,7 @@ func TestLegacyPoolPolicyCanceledTimerReturnsPromptly(t *testing.T) {
 }
 
 func TestPGV8BootstrapKeepsLegacyCRUSHAndEnablesHashPSPool(t *testing.T) {
-	p := profile{osd: "1", osdProfile: "replicated-pg-v8"}
+	p := profile{osd: true, osdProfile: "replicated-pg-v8"}
 	sections := bootstrapSections(t, fixtureBootstrapConfig(p))
 	if sections["osd"]["osd_op_history_size"] != "1024" {
 		t.Fatal("native ACK history observation is not configured", sections)

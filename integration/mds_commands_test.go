@@ -155,7 +155,7 @@ func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endp
 		t.Fatal("read dedicated command credential", err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	want, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	want, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != want {
 		t.Fatal("dedicated command credential does not match selected key profile")
 	}
@@ -235,11 +235,11 @@ type mdsCommandCase struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated stops the owned MDS daemon through fixture control and never restarts it
 func TestCephMDSCommandsIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") != "1" {
+	if nativeProfile().MDSCommands != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_COMMANDS=1 for owned raw MDS command acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() {
 		t.Fatal("MDS-only command acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

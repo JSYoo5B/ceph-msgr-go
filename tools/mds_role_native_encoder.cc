@@ -15,6 +15,7 @@
 // it answers a beacon of an unknown GID with
 // (MDSMap::create_null_mdsmap) and the null map holding only a standby's
 // own entry at its standby epoch (MDSMonitor::check_sub).
+#include "native_features.h"
 #include "include/ceph_features.h"
 #include "messages/MMDSBeacon.h"
 #include "messages/MMDSLoadTargets.h"
@@ -34,7 +35,7 @@ using Map = std::map<std::string, std::string>;
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 // The MDS role's MON session mask (Go session.MDSMonFeatures), which a
 // stock MON's supported set covers: what the MON encodes MMDSMap with.
-const uint64_t mon_session_features = 0x2e01061072858237ULL;
+const uint64_t mon_session_features = native_policy::MDSMonFeatures;
 const mds_gid_t gid(4242);
 
 void require(bool condition, const char* reason) {

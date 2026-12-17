@@ -150,7 +150,7 @@ func TestMDSCephFSDataProfileAdmitsOnlyTheExplicitCapSendSelector(t *testing.T) 
 	env["CEPH_MSGR_TEST_RUN"] = "^TestCephMDSCephFSCapSendRecoveryIntegration$"
 	env["CEPH_MSGR_TEST_CAPABILITIES"] = "exclusive-mds-cephfs-data"
 	p, err := loadProfile(func(k string) string { return env[k] })
-	if err != nil || p.testRun != "^TestCephMDSCephFSCapSendRecoveryIntegration$" || p.mdsCephFSData != "1" || !p.mdsFreshOSDAllowed() {
+	if err != nil || p.testRun != "^TestCephMDSCephFSCapSendRecoveryIntegration$" || !p.mdsCephFSData || !p.mdsFreshOSDAllowed() {
 		t.Fatal("explicit cap-send selector was not admitted on the data fixture", p, err)
 	}
 	for _, change := range []map[string]string{

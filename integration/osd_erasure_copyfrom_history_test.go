@@ -405,7 +405,7 @@ func shardPGHistoryLost(t *testing.T, ctx context.Context, slot int, object stri
 // more than one transferred identity, COPY_FROM, an EC source, and degraded,
 // remapped or pg_temp PGs.
 func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	if os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {

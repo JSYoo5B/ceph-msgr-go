@@ -647,12 +647,12 @@ type ranksStatusSample struct {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated pauses MDS logs and fails a rank with mds fail for standby takeover; rank layout not restored
 func TestCephMDSCephFSRanksIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS") != "1" {
+	if nativeProfile().MDSCephFSRanks != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 for owned multi-rank CephFS acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" ||
-		os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" ||
+		nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanksReplay == "1" {
 		t.Fatal("multi-rank CephFS acceptance requires its owned legacy/no-HASHPSPOOL two-rank fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
@@ -1498,10 +1498,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			if r0 := sample.Rank0; r0 != nil && r0.GID == armed.Standby.GID && r0.State != "up:replay" && r0.State != "up:resolve" && r0.State != "up:reconnect" {
 				t.Fatal("the standby left rank 0's reconnect phase before the Go client reconnected", r0)
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 100*time.Millisecond) {
 				t.Fatal("the standby did not reach rank 0's reconnect phase", s)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		takeover.ReconnectState = newRank0.State
 		if newRank0.Endpoint != armed.Standby.Endpoint || newRank0.Nonce != armed.Standby.Nonce || newRank0.Incarnation == armed.Armed.Incarnation {
@@ -1563,10 +1562,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 				takeover.ActiveAfterFireMillis = afterFire(time.Now())
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatal("the new rank-0 daemon did not become active with a standby", s)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 		adopted, err := nativeControl.request(ctx, "takeover-adopt")
 		if err != nil {

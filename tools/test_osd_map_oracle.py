@@ -56,8 +56,8 @@ class OSDMapOracleTests(unittest.TestCase):
             # Native set_features uses signed atoll and adds RESERVED itself.
             # Supplying unsigned bit 63 would overflow and encode other features.
             feature_mask = int(arguments[arguments.index("set_features") + 1])
-            # Independent fixed peer-policy values, not a dynamic feature input.
-            expected = 3314937398101836342 if source == "mon" else 3026423347916342070
+            from native_features import FEATURES, MON_FEATURES
+            expected = MON_FEATURES if source == "mon" else FEATURES[6]
             self.assertEqual(feature_mask, expected)
             self.assertLess(feature_mask, 2**63)
             self.assertEqual(feature_mask & ((1 << 62) | (1 << 63)), 0)

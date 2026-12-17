@@ -30,6 +30,7 @@ import (
 // snap in its reply. Not verified: EC, pool snapshot mode and compound
 // checksums.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated allocates self-managed snaps on the shared fixture pool, leaving its selfmanaged_snaps flag set
 func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)

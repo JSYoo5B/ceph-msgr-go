@@ -1,11 +1,13 @@
 {
-  "binary_sha256": "79ca16ac1913b55d06d2e024b592f5e2abf6fd65bd0037bc00fa6835de2d4d57",
+  "binary_sha256": "890ca25c18bb9a9da07eebafbd95d5f8d0c257b03573bdd910fd0f02af517508",
   "bootstrap_sources_sha256": {
-    "mon_ping_native_encoder.cc": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231",
-    "mon_ping_native_encoder.py": "a0f5856cd9f7b842a3a14ad873f1ca20b0a9a4bd9729385fe8bf16823793f399"
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
   },
   "build_architecture": "x86_64",
-  "build_driver_sha256": "5223a48ac2bd242d2fe43c0c022c27b0cd7ffe606019c4cc07a31cba46c9d560",
+  "build_driver_sha256": "e50430cabdb979b43b48699efec1f51348ae6bfb1b73aec86d5fdced984194a4",
   "canonical_message_encode_verified": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
   "fixtures": {
@@ -66,8 +68,8 @@
         "principal_type": 2,
         "result": 0
       },
-      "front_hex": "02000000000000009210000000000000ff000000000400000000f5000000944e1233c86ee490dd2d56362b18cad18822dad05edcec792004572c32a6969d25549c1710f5a072910523cecd1b8e82cf5040673b152887da698aac8b6a69f33f0f74ed67a6b5b1656f681a17da78db7687d1a26e5220e4ca11c8083dff8cf1439d872745dbc5c607c13f144f6bb22bba1da300af4827c6a6eaa3a507c6d1c7a7ecd4ba8aaa774356c131e5b982ff99ec25f1bbaeaf35110a28a03ef8677a3eb9d8201e9ce2690f093bf83d2036a36fa747e9f0738569090c5988bd47f95e58e91cf6b8eab8ac86aa1aab63c45f56b36e5360ab6d887eb439e070d0cb7e041b636e173a942961e1203941be32cf6e76d3765e714700000000",
-      "front_sha256": "684c222cc9fa6ddbbb718952bbda8e92944182959d53ee692c5675f655f4fcd3",
+      "front_hex": "02000000000000009210000000000000ff000000000400000000f5000000750834af3fc5eadc4205f3a71748ed1ce95c8ea903f51edf937ae7319259c513671b7d8859984eeb414b76dacd94afaeb9133c700052032e6f0ca917ffd912c1311a8351abe50fbdf510d88a3f968424a4725dd379198e564294cde6f8c9d753de3c3238271b9addbd81a2ad02d412b26301fba6d6cc990e35d4de1723ea71bd2565647e04a280565c0438a3d38fd1c60ef2fef0ca7697c2d964e4b840804b302e170291b306d6835ff505d0577bb9b006adb45f72a11fceee28f8476b8c443ee3c1cb55ba653e182c00468c6884c3df0e3ea0b413e5f13038f5d834c182d1c9c3213bb8f54d1373f3d54995b2fd1233955339415000000000",
+      "front_sha256": "2b498997c13d0266fd0219b3a82505c0d2c67016d8bc58ba75bf185373445ad9",
       "header_hex": "0100000000000000000000000000000012007f00010000000000000003000000000000000101000000",
       "header_sha256": "0bfb56a5fe8810b82a5fb95e621e049ce759ecbeb515e9839f8c5b8907a5cff1",
       "middle_hex": "",
@@ -450,7 +452,7 @@
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
   "matching_native_loader_verified": true,
-  "native_library_sha256": "431b018e6ed920910ff68faab1ee221c2bda9611e324f8726478524bcf75e702",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_payload_decoder_verified": true,
   "offline_transport_inputs": {
     "ack_sequence": 3,

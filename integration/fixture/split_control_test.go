@@ -12,11 +12,11 @@ func TestSplitControlRefusesUnownedOrUnboundedRecipe(t *testing.T) {
 		name, input string
 		profile     profile
 	}{
-		{"legacy profile", "1 start", profile{osd: "1", osdProfile: "legacy-v6", osdReplicas: "1"}},
-		{"no OSD", "1 start", profile{osd: "0", osdProfile: "replicated-pg-v8", osdReplicas: "1"}},
-		{"three replicas", "1 start", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3"}},
-		{"unsupported action", "1 reset", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "1"}},
-		{"extra argument", "1 start outside", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "1"}},
+		{"legacy profile", "1 start", profile{osd: true, osdProfile: "legacy-v6", osdReplicas: "1"}},
+		{"no OSD", "1 start", profile{osd: false, osdProfile: "replicated-pg-v8", osdReplicas: "1"}},
+		{"three replicas", "1 start", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3"}},
+		{"unsupported action", "1 reset", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "1"}},
+		{"extra argument", "1 start outside", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "1"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			out := t.TempDir()

@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -94,15 +93,11 @@ func loadPeeringProof(t *testing.T) peeringProof {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"osd_role_peering_native_encoder.cc": proof.Wrapper, "osd_role_peering_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

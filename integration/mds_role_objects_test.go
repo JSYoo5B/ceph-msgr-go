@@ -11,7 +11,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net"
 	"net/netip"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -47,15 +46,15 @@ type nativeMDSRoleObject struct {
 // admits the Go MDS daemon beside an owned filesystem, or skips.
 func testControlForMDSRole(t *testing.T) string {
 	t.Helper()
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-role-mds-admission", "admission"); err != nil || !answer.Admitted {
-		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
+	answer, err := mgrPeerMDS(ctx, controlDir, "mds-role-mds-admission", "admission")
+	if err != nil {
+		t.Fatal("MDS admission", err)
+	}
+	if !answer.Admitted {
+		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds")
 	}
 	if !mdsRole(t, ctx, controlDir, "mds-role-admission", "admission").Admitted {
 		t.Skip("the Go MDS daemon requires this test alone with fixture capability mds-role-control")

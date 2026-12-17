@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -29,8 +29,8 @@ type enforceSnapContextNativeFixture struct {
 }
 type enforceSnapContextNativeProof struct {
 	ignoreCacheNativeProof
-	HelperDriver string                                     `json:"helper_build_driver_sha256"`
-	Fixtures     map[string]enforceSnapContextNativeFixture `json:"fixtures"`
+
+	Fixtures map[string]enforceSnapContextNativeFixture `json:"fixtures"`
 }
 
 var enforceSnapContextNativeFeatures = map[uint16]uint64{
@@ -175,12 +175,9 @@ func TestEnforceSnapContextNativeProofSourceAndSDKClosure(t *testing.T) {
 			t.Fatal("missing actual native build digest")
 		}
 	}
-	for file, want := range map[string]string{"osd_enforce_snap_context_native_encoder.cc": p.Wrapper, "osd_enforce_snap_context_native_encoder.py": p.Driver, "mon_ping_native_encoder.py": p.SharedDriver, "mon_ping_native_encoder.cc": p.SharedWrapper, "osd_ignore_cache_native_encoder.py": p.HelperDriver} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(raw)) != want {
+	checkOSDBootstrap(t, p.Bootstrap)
+	for file, want := range map[string]string{"osd_enforce_snap_context_native_encoder.cc": p.Wrapper, "osd_enforce_snap_context_native_encoder.py": p.Driver} {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native producer/shared build source differs from proof", file)
 		}
 	}

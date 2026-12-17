@@ -14,6 +14,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephManagerServicesIntegration checks advertised services as the fixture
+// changes the selected module, without testing its service protocol.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated enables prometheus and runs mgr fail; the active MGR is not restored
 func TestCephManagerServicesIntegration(t *testing.T) {

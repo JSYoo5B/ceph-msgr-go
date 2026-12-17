@@ -50,15 +50,11 @@ func allocHintEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = text
 		}
 	}
-	wrapper, err := os.ReadFile("../../tools/" + allocHintEncoderSpec.wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+	hash := currentToolDigest(t, allocHintEncoderSpec.wrapper)
 	if receipt["wrapper_sha256"] != hash {
 		t.Fatal("stored native SETALLOCHINT receipt does not match its actual compiled wrapper source")
 	}
-	if receipt["build_driver_sha256"] != receiptToolDigest(t, "alloc-hint-native-provenance.json", allocHintEncoderSpec.driver) {
+	if receipt["build_driver_sha256"] != currentToolDigest(t, allocHintEncoderSpec.driver) {
 		t.Fatal("stored native SETALLOCHINT receipt does not match its actual build driver")
 	}
 	return receipt, hash

@@ -529,12 +529,12 @@ type completionSnapEvidence struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated mds fail restarts the owned MDS, evicts a session, force-readonly and runtime overrides; start state not proven
 func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned native CephFS completion acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS") == "1" ||
-		os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanks == "1" ||
+		nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" {
 		t.Fatal("CephFS completion acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
@@ -760,10 +760,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if s.Rank0 != nil && s.Rank0.GID != nativeControl.mds.GID && s.Rank0.Name == nativeControl.mds.Name && s.Rank0.Nonce != 0 && done(s.Rank0) {
 				return s.Rank0
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 200*time.Millisecond) {
 				t.Fatal("the restarted MDS did not reach the awaited state", s)
 			}
-			time.Sleep(200 * time.Millisecond)
 		}
 	}
 	// fire fails the armed daemon and waits until session s is Lost.
@@ -894,10 +893,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				leaseEv.Answer, leaseEv.AnswerAfterMicro = &answer, answer.Received.Sub(sent).Microseconds()
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 20*time.Millisecond) {
 				t.Fatal("the MDS sent no lease RENEW answer")
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		leaseEv.PushAfter = sessionA.Status().PushSequence
 		leaseEv.MDSLogLines = logLines(t, gidA, nonceA)
@@ -1562,10 +1560,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 					}
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 20*time.Millisecond) {
 					t.Fatal("no FORCE_RO session push arrived")
 				}
-				time.Sleep(20 * time.Millisecond)
 			}
 			e.StatusReadOnly, e.PushAfter = sessionE.Status().ReadOnly, sessionE.Status().PushSequence
 			if !e.StatusReadOnly || e.ForceROArrival == 0 {
@@ -1669,10 +1666,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				}) {
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 20*time.Millisecond) {
 					t.Fatalf("no snap SPLIT moved the file into the new realm: %+v", e.SnapEvents)
 				}
-				time.Sleep(20 * time.Millisecond)
 			}
 			e.CapAfterSplit, _ = agentE.cap(e.FileIno)
 			c := e.CapAfterSplit
@@ -1697,10 +1693,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 					e.Ack, e.AckAfterMicros = &ack, ack.Received.Sub(sent).Microseconds()
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 20*time.Millisecond) {
 					t.Fatal("no FLUSHSNAP_ACK arrived")
 				}
-				time.Sleep(20 * time.Millisecond)
 			}
 			e.MDSLogLines = logLines(t, gidE, nonceE)
 			req(t, "debug-off")
@@ -1746,7 +1741,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		// its percentage until the next owned restart.
 		leaf("delegation_percentage_restored", func(t *testing.T) {
 			if !consistent {
-				t.Skip("an owned restart is pending; the override is left to the fixture cleanup")
+				t.Fatal("an owned restart is pending; the override is left to the fixture cleanup")
 			}
 			off := req(t, "deleg-zero-off")
 			facts["delegation_percentage_restored"] = off.Central
@@ -1760,7 +1755,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		begin := time.Now()
 		defer func() { caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
 		if !consistent {
-			t.Skip("an owned restart is pending; cleanup is left to the fixture")
+			t.Fatal("an owned restart is pending; cleanup is left to the fixture")
 		}
 		s, a, gid := sessionE, agentE, gidE
 		if s == nil || s.Status().State != mds.SessionOpen {

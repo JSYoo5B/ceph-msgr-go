@@ -508,14 +508,7 @@ func fsidString(f [16]byte) string {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated stops both stock MGRs, makes a test MGR active, writes into an owned pool and changes nothing else; restarts the MGRs
 func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "messages-admission"); !admitted {

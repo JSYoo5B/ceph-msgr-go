@@ -27,7 +27,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts a replica OSD; restart waits osd-ready clean, no pg_temp proof; norecover/nobackfill unset
 func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
 	fixture := osdFixture
@@ -157,10 +157,9 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		}
 		deadline := time.Now().Add(120 * time.Second)
 		for slicesContains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatal("victim never left the acting set")
 			}
-			time.Sleep(2 * time.Second)
 		}
 		data := []byte("written while a replica was down")
 		write(t, data)
@@ -170,10 +169,9 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		}
 		started = true
 		for !slicesContains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
-			if time.Now().After(deadline.Add(120 * time.Second)) {
+			if !pollAgain(deadline.Add(120*time.Second), 2*time.Second) {
 				t.Fatal("victim never rejoined the acting set")
 			}
-			time.Sleep(2 * time.Second)
 		}
 		// Peering can lag the map; poll until the rejoined replica answers.
 		var reply osd.Reply

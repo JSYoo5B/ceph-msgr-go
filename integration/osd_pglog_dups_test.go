@@ -458,16 +458,7 @@ type dupHistoryCheckpoint struct {
 // records), a PG interval change, the default bounds, or any other
 // operation than APPEND and COPY_FROM2.
 func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistoryCheckpoint) {
-	shards, topology := width != nil, "3"
-	if shards {
-		topology = width.topology
-	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
-		t.Skipf("needs the BlueStore OSD topology %q", topology)
-	}
-	if shards && os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {
-		t.Skip("requires the fixture-selected exclusive shard-history capture marker")
-	}
+	shards := width != nil
 	fixture, request, hash := osdFixture, osdObjectRequest, false
 	if isReplicatedPGFixtureProfile() {
 		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
@@ -900,6 +891,20 @@ func lastVersion(t *testing.T, eversion string) uint64 {
 	return version
 }
 
+func requireDupHistory(t *testing.T, width *erasureWidth) {
+	t.Helper()
+	shards, topology := width != nil, "3"
+	if shards {
+		topology = width.topology
+	}
+	if !nativeProfile().blueStore(topology) {
+		t.Skipf("needs the BlueStore OSD topology %q", topology)
+	}
+	if shards && os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {
+		t.Skip("requires the fixture-selected exclusive shard-history capture marker")
+	}
+}
+
 // TestCephOSDErasureOptimizedK2M2DupHistoryIntegration is dupHistoryScenario
 // on optimized isa k=2,m=2 (four OSDs), with every acting shard's store read
 // offline after phase 1 and again after K's eviction.
@@ -908,6 +913,7 @@ func lastVersion(t *testing.T, eversion string) uint64 {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses each acting OSD for a store copy and lowers every OSD's PG-log bounds for the run
 func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
+	requireDupHistory(t, &erasureK2M2)
 	dupHistoryScenario(t, &erasureK2M2, nil)
 }
 
@@ -920,6 +926,7 @@ func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
 //scenario:covers CLIENT to OSD
 //fixture:shareable I/O in its own pools only; checked restores put back the PG-log bounds on every OSD and remove the pools
 func TestCephOSDReplicatedDupHistoryIntegration(t *testing.T) {
+	requireDupHistory(t, nil)
 	dupHistoryScenario(t, nil, nil)
 }
 

@@ -285,7 +285,7 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 		t.Fatal("read split credential", err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	want, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	want, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != want {
 		t.Fatal("split credential does not match selected key profile")
 	}

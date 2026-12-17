@@ -54,10 +54,13 @@ func defineInput(name, fallback string) *fixtureInput {
 // pinned reading itself names them.
 var pinnedInputVariables = sync.OnceValue(func() []string {
 	read := []string{sequenceEnv}
-	loadPinnedFields(func(name string) string {
+	_, err := loadPinnedFields(func(name string) string {
 		read = append(read, name)
 		return ""
 	})
+	if err != nil {
+		panic(err) // Empty inputs must always be parseable.
+	}
 	slices.Sort(read)
 	return slices.Compact(read)
 })

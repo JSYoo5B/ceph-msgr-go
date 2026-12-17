@@ -447,14 +447,7 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops both stock MGRs and one MON and makes a test MGR active; restarts them with new MGR global IDs
 func TestCephMgrDaemonControlIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "admission"); !admitted {
@@ -738,10 +731,9 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 			t.Logf("MON %s stopped: session %d -> %d, %s -> %s, same global ID %d", monName, before.Monitor.Generation, s.Monitor.Generation, before.Monitor.Endpoint, s.Monitor.Endpoint, s.Identity.GlobalID)
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 200*time.Millisecond) {
 			t.Fatal("daemon did not reconnect to another MON", s.Monitor)
 		}
-		time.Sleep(200 * time.Millisecond)
 	}
 	waitMgrDump(t, ctx, controlDir, "after-mon-loss", func(d nativeMgrDump) bool {
 		return d.ActiveGID == identity.GlobalID && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)

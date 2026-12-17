@@ -12,7 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -281,7 +280,7 @@ func TestCephOSDErasureK2M2UnsupportedOperationsIntegration(t *testing.T) {
 }
 
 func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bool) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || !isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore(width.topology) || !isReplicatedPGFixtureProfile() {
 		t.Skipf("%s needs the BlueStore OSD topology %q and a replicated-PG profile", width, width.topology)
 	}
 	c, _, _, _ := replicatedPGFixture(t)

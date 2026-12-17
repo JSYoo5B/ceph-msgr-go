@@ -245,11 +245,7 @@ func vipTrigger(lines []vipClientLine, since time.Time, endpoint string) (string
 //scenario:covers Daemon-to-daemon
 //fixture:isolated moves a VIP between the stock MGR namespaces, overrides their public_addr and restarts the MGRs
 func TestCephMgrVIPIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "vip-admission"); !admitted {
@@ -409,10 +405,9 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 			if join, err = joinVIPSockets(o, name, vip); err == nil {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatalf("%s: %v", label, err)
 			}
-			time.Sleep(2 * time.Second)
 		}
 		var pair pairSession
 		for attempt := 1; ; attempt++ {
@@ -422,10 +417,9 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 			if pair, err = healthyPair(osdLog, mgrLog, since, active.ActiveGID); err == nil {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 3*time.Second) {
 				t.Fatalf("%s: no authenticated osd.0 report to %s GID %d: %v", label, endpoint, active.ActiveGID, err)
 			}
-			time.Sleep(3 * time.Second)
 		}
 		var received time.Time
 		for _, e := range pair.MGREvents {

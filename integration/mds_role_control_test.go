@@ -24,12 +24,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -174,24 +172,13 @@ func nativeFeatureSet(t *testing.T, m map[string]string) cephmds.FeatureSet {
 // sends a beacon every second in the state it chooses, and records what
 // arrived. It decides nothing the MON did not publish.
 type mdsRoleConsumer struct {
-	t      *testing.T
-	daemon *mds.Daemon
-	base   cephmds.Beacon
-
-	mu       sync.Mutex
-	handle   *mds.MonitorSession
-	state    int32
-	seq      uint64
-	epoch    uint32
-	paused   bool
+	mdsRankConsumer
 	replies  map[uint64]uint64 // beacon reply seq -> MON session generation
 	maps     []mds.RoleMap
 	snaps    []cephmds.RemoveSnaps
 	commands map[uint64]mds.MonCommandReply
 	output   map[uint64][]byte
 	mgr      *presence.ManagerMap
-	sessions []uint64
-	errors   []error
 }
 
 func (c *mdsRoleConsumer) record(m mds.ControlMessage) {
@@ -220,80 +207,7 @@ func (c *mdsRoleConsumer) record(m mds.ControlMessage) {
 	}
 }
 
-func (c *mdsRoleConsumer) run(ctx context.Context) {
-	for ctx.Err() == nil {
-		h, err := c.daemon.Monitor(ctx)
-		if err != nil {
-			c.fail(err)
-			return
-		}
-		c.mu.Lock()
-		c.handle = h
-		c.sessions = append(c.sessions, h.Generation())
-		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
-			c.t.Log("subscribe on MON session", h.Generation(), err)
-		}
-		for {
-			m, err := h.Next(ctx)
-			if err != nil {
-				if !errors.Is(err, mds.ErrMonitorExpired) && ctx.Err() == nil {
-					c.fail(err)
-					return
-				}
-				break
-			}
-			c.record(m)
-		}
-	}
-}
-
-func (c *mdsRoleConsumer) fail(err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, messenger.ErrClosed) {
-		c.errors = append(c.errors, err)
-	}
-}
-
-// beat sends one beacon; it returns the seq sent, or 0.
-func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*cephmds.Beacon)) uint64 {
-	c.mu.Lock()
-	h := c.handle
-	c.seq++
-	b := c.base
-	b.Seq, b.State, b.LastEpochSeen = c.seq, c.state, c.epoch
-	if b.State != mdsStateBoot {
-		b.SysInfo = nil
-	}
-	c.mu.Unlock()
-	if edit != nil {
-		edit(&b)
-	}
-	if h == nil || h.SendBeacon(ctx, b) != nil {
-		return 0
-	}
-	return b.Seq
-}
-
-func (c *mdsRoleConsumer) beacons(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		c.mu.Lock()
-		paused := c.paused
-		c.mu.Unlock()
-		if !paused {
-			c.beat(ctx, nil)
-		}
-	}
-}
-
+func (c *mdsRoleConsumer) run(ctx context.Context) { c.consume(ctx, true, c.record) }
 func (c *mdsRoleConsumer) until(t *testing.T, ctx context.Context, what string, ok func() bool) {
 	t.Helper()
 	for {
@@ -371,18 +285,15 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds and removes an owned MDS filesystem; fails its stock MDS and the Go MDS over rank 0 and blocklists both
 func TestCephMDSRoleControlIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-role-mds-admission", "admission"); err != nil || !answer.Admitted {
-		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
+	answer, err := mgrPeerMDS(ctx, controlDir, "mds-role-mds-admission", "admission")
+	if err != nil {
+		t.Fatal("MDS admission", err)
+	}
+	if !answer.Admitted {
+		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds")
 	}
 	if !mdsRole(t, ctx, controlDir, "mds-role-admission", "admission").Admitted {
 		t.Skip("the Go MDS daemon requires this test alone with fixture capability mds-role-control")
@@ -529,7 +440,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("capless MDS key", err)
 		}
-		c := &mdsRoleConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
+		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
 		c.base.GlobalID = d.Identity().GlobalID
 		run, stop := context.WithCancel(ctx)
 		go c.run(run)
@@ -609,7 +520,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 	}()
 
-	consumer := &mdsRoleConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
+	consumer := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
 	consumer.base.GlobalID = gid
 	run, stopRun := context.WithCancel(ctx)
 	defer stopRun()

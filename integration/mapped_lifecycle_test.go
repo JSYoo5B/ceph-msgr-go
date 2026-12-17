@@ -17,10 +17,10 @@ import (
 )
 
 func testMappedAddressLifecycle(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") != "1" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MappedIPv6 != "1" || nativeProfile().Proxy != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	if nativeProfile().MGRCount != "2" {
 		t.Fatal("mapped lifecycle requires the two-MGR fixture")
 	}
 	fsid := os.Getenv("CEPH_MSGR_FSID")

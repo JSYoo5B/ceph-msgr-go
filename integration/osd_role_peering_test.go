@@ -281,7 +281,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 //fixture:isolated boots and purges an extra OSD identity, adds it to the default CRUSH root and upmaps a size-2 pool to it
 func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	if controlDir == "" || nativeProfile().OSD != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
 	if testcluster.HostRelay() {

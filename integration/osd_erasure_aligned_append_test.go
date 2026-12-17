@@ -10,7 +10,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -120,7 +119,7 @@ func alignedAppendSteps(stripe uint64) []alignedAppendStep {
 }
 
 func erasureAlignedAppend(t *testing.T, width erasureWidth) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || !isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore(width.topology) || !isReplicatedPGFixtureProfile() {
 		t.Skipf("%s needs the BlueStore OSD topology %q and a replicated-PG profile", width, width.topology)
 	}
 	c, _, _, _ := replicatedPGFixture(t)

@@ -11,7 +11,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"math/bits"
-	"os"
 	"reflect"
 	"slices"
 	"testing"
@@ -160,7 +159,7 @@ func hobjectHead(route osdFixtureOracle) string {
 // calibrates presence detection only: it claims nothing about absence,
 // replica or shard-local history, trimming or replay.
 func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	fixture, request, hash := osdFixture, osdObjectRequest, false

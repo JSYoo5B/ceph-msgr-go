@@ -20,6 +20,7 @@ import (
 // SET_CHUNK opcodes return -EINVAL/-EOPNOTSUPP on a plain pool and are not
 // implemented.)
 //
+//scenario:covers CLIENT to OSD
 //fixture:shareable dirty-flag ops in one owned pool only; checked owned-pool cleanup removes it and restores the config it changed
 func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 	fixture := osdFixture

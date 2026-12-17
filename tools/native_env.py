@@ -41,6 +41,7 @@ import sys
 PREFIX = "CEPH_MSGR_TEST_"
 PARAMETER = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
+COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
 IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
 
 # Frozen: the matrix parameters the workflow bound one line each before

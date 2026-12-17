@@ -3,6 +3,7 @@
 // Ceph headers/library carry LGPL-2.1 notices. This wrapper only constructs
 // public native objects and invokes their encoders; it copies no implementation.
 // No decoded front is imported and no socket or network capture is used.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "messages/MOSDOpReply.h"
 #include "messages/MWatchNotify.h"
@@ -22,7 +23,7 @@
 #include <vector>
 
 namespace {
-constexpr uint64_t features = 3026423347916342070ULL;
+constexpr uint64_t features = native_policy::OSDFeatures;
 
 void write_segment(const std::filesystem::path& path,
                    const ceph::buffer::list& segment) {

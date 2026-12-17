@@ -2,9 +2,7 @@ package mgr
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -37,7 +35,7 @@ type mgrReportVector struct {
 // through their canonical encoders and checked by separate native decoders.
 // Regenerate on a Linux amd64 Docker host with copies of
 // tools/mgr_report_native_encoder.{py,cc} and
-// tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted at
+// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at
 // /tools and an empty /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work \
@@ -70,15 +68,11 @@ func mgrReportVectors(t *testing.T) map[string]mgrReportVector {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"mgr_report_native_encoder.cc": proof.Wrapper, "mgr_report_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

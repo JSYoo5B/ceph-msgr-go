@@ -185,11 +185,11 @@ type charmapReply struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail; a failed step leaves the charmap directory and its entries
 func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned CephFS charmap acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() {
 		t.Fatal("charmap acceptance requires the owned completion fixture")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 9*time.Minute)
@@ -693,10 +693,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 				next = status.Rank0
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("charmap replacement never reached reconnect", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("charmap replacement incarnation differs", next)
@@ -725,10 +724,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("charmap replacement never became active", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
 		native := observe(t, snap.GlobalID)
@@ -864,10 +862,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 				next = status.Rank0
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("the second replacement never reached reconnect", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("the second replacement incarnation differs", next)
@@ -912,10 +909,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("the second replacement never became active", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
 		// The pinned handler logs the reason once without the client and once

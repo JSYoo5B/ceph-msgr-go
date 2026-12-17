@@ -32,6 +32,7 @@ func TestCephOSDErasureSnapshotAndDegradedWriteIntegration(t *testing.T) {
 // The same on an optimized pool, whose partial-stripe write path and recovery
 // differ inside the OSDs; nothing differs on this client's wire.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK2M1, true, "")
@@ -87,7 +88,7 @@ func TestCephOSDErasureOptimizedK4M2SnapshotAndDegradedWriteIntegration(t *testi
 }
 
 func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, plugin string) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	fixture, request, hash := osdFixture, osdObjectRequest, false

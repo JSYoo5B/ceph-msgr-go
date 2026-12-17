@@ -35,7 +35,7 @@ func (c *fixtureCluster) controlMDSMapsRequest(ctx context.Context, out string) 
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.mdsFresh == "1" || c.profile.osd != "1" || !c.profile.osdPGV8() || c.profile.osdReplicas != "1" ||
+		if len(fields) != 2 || c.profile.mdsFresh || !c.profile.osd || !c.profile.osdPGV8() || c.profile.osdReplicas != "1" ||
 			!slices.Contains([]string{"start", "observe", "finish"}, fields[1]) {
 			return errors.New("invalid owned single-OSD MDS maps oracle request")
 		}

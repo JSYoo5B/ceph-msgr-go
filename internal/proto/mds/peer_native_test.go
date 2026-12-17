@@ -2,8 +2,6 @@ package mds
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -12,6 +10,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -37,7 +36,7 @@ type mdsPeerVector struct {
 // decoded JSON (Go field names; bufferlists and raw collections as base64).
 // Regenerate on a Linux amd64 Docker host with copies of
 // tools/mds_peer_native_encoder.{py,cc} and
-// tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted at
+// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at
 // /tools and an empty /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
@@ -71,15 +70,11 @@ func mdsPeerVectors(t *testing.T) map[string]mdsPeerVector {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"mds_peer_native_encoder.cc": proof.Wrapper, "mds_peer_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

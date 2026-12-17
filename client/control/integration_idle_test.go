@@ -34,6 +34,9 @@ func (c *idleSessionReadProbe) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// TestCephIdleSessionsIntegration checks idle connection behavior against the
+// running MON timeout settings during the observation interval.
+//
 //scenario:suite mon-mgr.aes256k.ip6.host.idle-1 key=aes256k service=aes256k family=6 stress= runtime=host idle=1
 //scenario:covers Messenger/CephX
 //fixture:isolated runs mgr fail to switch the active MGR; it does not restore the original active MGR

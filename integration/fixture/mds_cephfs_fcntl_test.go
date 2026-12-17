@@ -22,7 +22,7 @@ func heldFcntlProfile(t *testing.T, selector, capabilities string) (profile, err
 // FCNTL probe action.
 func TestMDSCephFSHeldFcntlCapabilityAdmission(t *testing.T) {
 	p, err := heldFcntlProfile(t, mdsCephFSHeldFcntlSelector, "mds-held-fcntl")
-	if err != nil || p.testRun != mdsCephFSHeldFcntlSelector || p.mdsCephFS != "1" || !p.admits(capMDSHeldFcntl) {
+	if err != nil || p.testRun != mdsCephFSHeldFcntlSelector || !p.mdsCephFS || !p.admits(capMDSHeldFcntl) {
 		t.Fatal("the held-FCNTL acceptance was not admitted on the metadata fixture", p, err)
 	}
 	if err := admitMDSCephFSHeldFcntl("fcntl-probe", p); err != nil {
@@ -68,13 +68,10 @@ func TestMDSCephFSHeldFcntlCapabilityAdmission(t *testing.T) {
 	}
 }
 
-// The capability mds-held-fcntl came after the capability migration, so the
-// legacy admission proof does not cover it; this is its own proof over the
-// whole catalog. Only the FCNTL acceptance's rows declare it. Over every row
-// topology combined with every row's selector, with its declaration and
-// without one, the FCNTL probe is admitted exactly where mds-held-fcntl is
-// declared on a fresh metadata fixture, and then only for the exact test
-// selected; the declaration on any other topology is refused.
+// Only the FCNTL acceptance rows declare mds-held-fcntl. The test pairs
+// every row topology with every selector, with and without its declared
+// capabilities. Admission requires a fresh metadata fixture, the exact
+// FCNTL selector and the mds-held-fcntl declaration.
 func TestMDSCephFSHeldFcntlAdmissionOverTheCatalog(t *testing.T) {
 	rows := ciRepositoryCatalog(t)
 	declares := func(capabilities string) bool {

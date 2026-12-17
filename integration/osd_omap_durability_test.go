@@ -33,7 +33,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts an OSD; recovery has no pg_temp proof and rewrites the fixture object
 func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon termination persistence needs the BlueStore fixture")
 	}
 	c, _, base, original := osdFixture(t)

@@ -219,19 +219,19 @@ func (c *fixtureCluster) checkControl() error { c.mu.Lock(); defer c.mu.Unlock()
 // data pools; changing .mgr after bootstrap is too late for initial admission.
 func fixtureBootstrapConfig(p profile) string {
 	tick := 5
-	if p.shortTickets == "1" {
+	if p.shortTickets {
 		tick = 1
 	}
 	config := fmt.Sprintf("[global]\nmon_tick_interval = %d\nmon_subscribe_interval = 86400\n", tick)
-	if p.mdsFresh == "1" {
+	if p.idleSessions {
+		config = "[global]\nmon_tick_interval = 1\nmon_subscribe_interval = 2\nmon_session_timeout = 3\nmon_client_ping_interval = 1\nmon_client_hunt_interval = 1\n"
+	}
+	if p.mdsFresh {
 		// Only this closed disposable fixture permits removal of its owned
 		// CephFS pools. Other profiles retain their existing deletion policy.
 		config += "mon_allow_pool_delete = true\n"
 	}
-	if p.idleSessions == "1" {
-		config = "[global]\nmon_tick_interval = 1\nmon_subscribe_interval = 2\nmon_session_timeout = 3\nmon_client_ping_interval = 1\nmon_client_hunt_interval = 1\n"
-	}
-	if p.osd == "1" {
+	if p.osd {
 		hashPool := "false"
 		if p.osdPGV8() {
 			hashPool = "true"
@@ -267,11 +267,11 @@ const shortTicketAuthTTL = 6500 * time.Millisecond
 // fixtureTicketTTLs returns the AUTH and service ticket lifetimes of a profile.
 func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 	service = 12 * time.Second
-	if p.idleSessions == "1" || p.authEpoch == "1" {
+	if p.idleSessions || p.authEpoch {
 		service = 120 * time.Second
 	}
 	auth = service
-	if p.monFreeze == "1" {
+	if p.monFreeze.enabled {
 		// The opt-in freeze can outlast the ordinary 12 s AUTH proof.
 		// A native OSD whose MON hunt then fails authentication may stop
 		// reconnecting altogether. Keep its reclaim proof valid across the
@@ -307,7 +307,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 		auth = 120 * time.Second
 		service = 120 * time.Second
 	}
-	if p.shortTickets == "1" {
+	if p.shortTickets {
 		auth = shortTicketAuthTTL
 	}
 	return auth, service
@@ -325,7 +325,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 // with a capacity verdict before an OSD reaches 70% of this size. Zero leaves
 // the producer's default untouched for every other profile.
 func fixtureOSDBlockSize(p profile) int64 {
-	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
+	if p.osd && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
 		if duration, err := time.ParseDuration(p.osdSoak); err == nil && duration > soakShortDevicesMax {
 			return soakLongOSDBlockSize
 		}
@@ -395,12 +395,12 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		// public endpoint stays.
 		networkConfig = networkConfig.WithSeparateClusterNetwork()
 	}
-	if p.mappedIPv6 == "1" {
+	if p.mappedIPv6 {
 		networkConfig = networkConfig.WithAddressFamily(ceph.AddressIPv4MappedIPv6)
 	} else if p.ipFamily == "6" {
 		networkConfig = networkConfig.WithAddressFamily(ceph.AddressIPv6)
 	}
-	if p.osd == "1" {
+	if p.osd {
 		// Daemon capacity and replicated pool defaults come from separate
 		// topology fields; an erasure-capacity daemon does not widen them.
 		topology := p.osdTopology()
@@ -453,7 +453,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	}
 	for _, mgr := range managers {
 		ip, e := mgr.ContainerIP(ctx)
-		if p.ipFamily == "6" && p.mappedIPv6 != "1" {
+		if p.ipFamily == "6" && !p.mappedIPv6 {
 			inspected, inspectErr := mgr.Inspect(ctx)
 			if inspectErr != nil {
 				return c, inspectErr
@@ -566,49 +566,49 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	if err = cluster.RefreshClientMonitorConfig(ctx, c.Container); err != nil {
 		return c, err
 	}
-	if p.monPing == "1" {
+	if p.monPing {
 		if err = c.prepareMonPing(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.osd == "1" {
+	if p.osd {
 		if err = c.prepareOSD(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsFresh == "1" {
+	if p.mdsFresh {
 		// prepareOSD installs the fixture CRUSH hierarchy first. CephFS then
 		// adds its owned pool rules; a later CRUSH overwrite would lose them.
 		if err = c.prepareMDSFresh(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsCommands == "1" {
+	if p.mdsCommands {
 		if err = c.prepareMDSCommands(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsSessions == "1" {
+	if p.mdsSessions {
 		if err = c.prepareMDSSessions(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsCephFS == "1" {
+	if p.mdsCephFS {
 		if err = c.prepareMDSCephFS(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsCephFSRanks == "1" {
+	if p.mdsCephFSRanks {
 		if err = c.prepareMDSCephFSRanks(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsCephFSCompletion == "1" {
+	if p.mdsCephFSCompletion {
 		if err = c.prepareMDSCephFSCompletion(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.mdsCephFSData == "1" {
+	if p.mdsCephFSData {
 		if err = c.prepareMDSCephFSData(ctx, out); err != nil {
 			return c, err
 		}
@@ -627,14 +627,14 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 			return c, err
 		}
 	}
-	if p.rbdBase == "1" {
+	if p.rbdBase {
 		// After the oracle worker: the base OSD fixture is settled and the
 		// native driver's configuration copy exists.
 		if err = c.prepareRBDBase(ctx, out); err != nil {
 			return c, err
 		}
 	}
-	if p.osdCachePools == "1" {
+	if p.osdCachePools {
 		if err = c.prepareOSDCachePools(ctx, out); err != nil {
 			return c, err
 		}

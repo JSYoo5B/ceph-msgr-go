@@ -160,12 +160,12 @@ type replayTakeoverEvidence struct {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated pins subtrees, pauses an MDS log and fails a rank for standby takeover; ranks not restored
 func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY") != "1" {
+	if nativeProfile().MDSCephFSRanksReplay != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 and CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY=1 for owned standby-replay CephFS acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" ||
-		os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSCephFSRanks != "1" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" ||
+		nativeProfile().MDSSessions == "1" || nativeProfile().MDSCephFS == "1" {
 		t.Fatal("standby-replay CephFS acceptance requires its owned three-rank fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
@@ -501,10 +501,9 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			if done {
 				return
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 20*time.Millisecond) {
 				t.Fatalf("caps of %v did not settle on rank %d: %v", inos, to, snapshots())
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	migrationMarks := func() map[int32]int {
@@ -998,10 +997,9 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			if r0 != nil && r0.GID == armed.Standby.GID && !slices.Contains([]string{"up:replay", "up:resolve", "up:reconnect"}, r0.State) {
 				t.Fatal("the follower left rank 0's reconnect phase before the Go client reconnected", r0)
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 100*time.Millisecond) {
 				t.Fatal("the follower did not reach rank 0's reconnect phase", s)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if newRank0.Name != armed.Standby.Name || newRank0.Endpoint != armed.Standby.Endpoint || newRank0.Nonce != armed.Standby.Nonce || newRank0.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("rank 0 is not the follower at its registered address in a new incarnation", newRank0, armed.Standby)
@@ -1069,10 +1067,9 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 				takeover.ActiveAfterFireMillis = afterFire(time.Now())
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatal("the follower did not become active with the failed daemon following it", s)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 		adopted, err := nativeControl.request(ctx, "takeover-adopt")
 		if err != nil {

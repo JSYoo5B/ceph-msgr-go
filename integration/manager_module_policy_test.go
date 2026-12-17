@@ -14,6 +14,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephManagerModulePolicyIntegration checks the configured module policy
+// against the running managers for the modules available in this image.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated force-disables always-on modules and runs mgr fail; the active MGR is not restored
 func TestCephManagerModulePolicyIntegration(t *testing.T) {

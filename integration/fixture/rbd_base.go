@@ -687,7 +687,7 @@ type rbdBasePoolPolicy struct {
 // journaled first; an error leaves cleanup to remove whatever was intended.
 func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	p := c.profile
-	if p.rbdBase != "1" || p.osd != "1" || p.osdProfile != "legacy-v6" || p.osdReplicas != p.rbdReplicas() || p.mdsFresh != "0" || c.rbdBase != nil {
+	if !p.rbdBase || !p.osd || p.osdProfile != "legacy-v6" || p.osdReplicas != p.rbdReplicas() || p.mdsFresh || c.rbdBase != nil {
 		return errors.New("invalid RBD base preparation scope")
 	}
 	// One OSD and eight PGs, or the three-replica policy of the
@@ -887,7 +887,7 @@ func parseRBDBaseRequest(fields []string, token string, previousID int64) (int64
 
 func (c *fixtureCluster) rbdBaseControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	x := c.rbdBase
-	if c.profile.rbdBase != "1" || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) {
+	if !c.profile.rbdBase || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) {
 		return errors.New("invalid owned RBD base control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, 120*time.Second)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,21 +42,7 @@ func assertLeaderStopClientIdentity(t *testing.T, c *control.Client, before cont
 // two monitors. Clients close with the test.
 func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *control.Client, configure ...func(*control.Options)) []pinnedMonitorClient {
 	t.Helper()
-	quorum, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-	var status struct {
-		Leader string `json:"quorum_leader_name"`
-		Map    struct {
-			Mons []struct {
-				Name  string `json:"name"`
-				Addrs struct {
-					Vec []struct{ Type, Addr string } `json:"addrvec"`
-				} `json:"public_addrs"`
-			} `json:"mons"`
-		} `json:"monmap"`
-	}
-	if err != nil || json.Unmarshal(quorum.Data, &status) != nil || status.Leader == "" {
-		t.Fatal("quorum status", err)
-	}
+	status := fixtureQuorum(t, ctx, admin, true)
 	var leaderAddr string
 	for _, m := range status.Map.Mons {
 		for _, a := range m.Addrs.Vec {
@@ -66,7 +53,7 @@ func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *control.Clie
 	}
 	seeds := integrationOptions(t).Monitors
 	if len(seeds) < 2 || leaderAddr == "" {
-		t.Skip("needs at least two monitors and a known leader address")
+		t.Fatal("needs at least two monitors and a known leader address")
 	}
 	var clients []pinnedMonitorClient
 	for _, seed := range seeds {
@@ -87,4 +74,46 @@ func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *control.Clie
 		clients = append(clients, pinnedMonitorClient{c, seed, strings.Contains(c.Snapshot().Monitor.Endpoint, leaderAddr)})
 	}
 	return clients
+}
+
+type quorumStatus struct {
+	Leader string   `json:"quorum_leader_name"`
+	Names  []string `json:"quorum_names"`
+	Map    struct {
+		Mons []struct {
+			Name  string `json:"name"`
+			Addrs struct {
+				Vec []struct{ Type, Addr string } `json:"addrvec"`
+			} `json:"public_addrs"`
+		} `json:"mons"`
+	} `json:"monmap"`
+}
+
+func decodeQuorum(t *testing.T, raw []byte) quorumStatus {
+	t.Helper()
+	var s quorumStatus
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal("decode quorum status", err)
+	}
+	return s
+}
+
+func fixtureQuorum(t *testing.T, ctx context.Context, client *control.Client, full bool) quorumStatus {
+	t.Helper()
+	result, err := client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+	if err != nil {
+		t.Fatal("quorum status", err)
+	}
+	s := decodeQuorum(t, result.Data)
+	if s.Leader == "" || len(s.Map.Mons) != 3 || !slices.Contains(s.Names, s.Leader) {
+		t.Fatal("invalid fixture quorum", s)
+	}
+	if full {
+		for _, mon := range s.Map.Mons {
+			if !slices.Contains(s.Names, mon.Name) {
+				t.Fatal("incomplete fixture quorum", s.Names, mon.Name)
+			}
+		}
+	}
+	return s
 }

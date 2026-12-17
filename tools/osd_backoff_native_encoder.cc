@@ -2,6 +2,7 @@
 // Pinned Ceph v20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // Native headers/library are LGPL-2.1. This wrapper invokes unmodified native
 // encoders on fresh objects; no Ceph implementation or captured bytes copied.
+#include "native_features.h"
 #include "messages/MOSDBackoff.h"
 #include "msg/async/frames_v2.h"
 #include <filesystem>
@@ -12,7 +13,7 @@
 #include <string>
 
 namespace {
-constexpr uint64_t features = 3026423347916342070ULL;
+constexpr uint64_t features = native_policy::OSDFeatures;
 void write_segment(const std::filesystem::path& path,const ceph::buffer::list& segment) {
  const auto bytes=segment.to_str();
  std::ofstream out(path,std::ios::binary);out.exceptions(std::ios::failbit|std::ios::badbit);

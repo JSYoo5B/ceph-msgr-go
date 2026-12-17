@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// TestCephConfigCommandsIntegration reads back a config change and removes it
+// within the disposable fixture's selected scope.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable sets one central config entry and removes it as the last step; a leftover fails the start-state config check
 func TestCephConfigCommandsIntegration(t *testing.T) {
@@ -83,6 +86,10 @@ func waitIostatState(t *testing.T, c *control.Client, ctx context.Context, enabl
 	}
 }
 
+// TestCephMgrModulesIntegration checks module enablement changes across a
+// manager failover for the chosen optional module.
+//
+//scenario:covers CLIENT to MON/MGR
 //fixture:isolated disables and re-enables iostat, then runs mgr fail; the active MGR is not restored
 func TestCephMgrModulesIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, time.Minute)

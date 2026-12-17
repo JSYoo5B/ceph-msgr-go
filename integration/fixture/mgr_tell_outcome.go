@@ -177,7 +177,7 @@ func (c *fixtureCluster) controlManagerTellRequest(ctx context.Context, out stri
 	}
 	// Only the ordinary two-manager fixture owns this control; fixtures that
 	// rotate tickets, expire sessions or restrict modes keep their own cells.
-	if c.profile.mgrCount != "2" || c.profile.authEpoch == "1" || c.profile.idleSessions == "1" || c.profile.shortTickets == "1" || c.profile.expireTickets == "1" || c.profile.modeRejection != "" {
+	if c.profile.mgrCount != "2" || c.profile.authEpoch || c.profile.idleSessions || c.profile.shortTickets || c.profile.expireTickets || c.profile.modeRejection != "" {
 		return errors.New("invalid owned MGR Tell observation: not the ordinary two-manager fixture")
 	}
 	backend := mgrTellBackend{

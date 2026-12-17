@@ -36,10 +36,32 @@ def problems(paths, covers):
             for owner, path, location in covers if path not in known]
 
 
+def missing_paths(sources):
+    """A fixture-only control can explicitly disclaim native path evidence."""
+    for path, text in sources.items():
+        suite = scenario_declarations.suite_of(path)
+        if not suite or suite[2]:
+            continue
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            match = scenario_declarations.TEST_FUNCTION.match(line)
+            if not match or not suite[1].fullmatch(match[1]):
+                continue
+            start = index
+            while start and lines[start - 1].startswith("//"):
+                start -= 1
+            doc = lines[start:index]
+            covered = any(scenario_declarations.COVERS.fullmatch(item) for item in doc)
+            if int(covered) + doc.count("//native:no-path") != 1:
+                yield "%s:%d: %s requires //scenario:covers <path> or one //native:no-path" % (
+                    path, index + 1, match[1])
+
+
 def check(context):
     root = Path(context.root)
     try:
         paths = spec_paths((root / SPEC).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         return [str(error)]
-    return problems(paths, scenario_declarations.coverage(scenario_declarations.tree_sources(root)))
+    sources = scenario_declarations.tree_sources(root)
+    return list(missing_paths(sources)) + problems(paths, scenario_declarations.coverage(sources))

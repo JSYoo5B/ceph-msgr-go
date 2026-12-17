@@ -29,6 +29,7 @@
 //   a caps bufferlist that is not one encoded string (the stock OSD's
 //   ms_handle_fast_authentication refuses the last two after the verifier).
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_features.h"
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
 #include "auth/cephx/CephxProtocol.h"
@@ -68,7 +69,7 @@ namespace {
 CephContext* context = nullptr;
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 // Go session.OSDMonFeatures: the OSD-role MON session mask.
-const uint64_t mon_features = 0x2e01061052a4ea37ULL;
+const uint64_t mon_features = native_policy::OSDMonFeatures;
 const uint64_t all_features = CEPH_FEATURES_ALL;
 
 void require(bool condition, const char* reason) {

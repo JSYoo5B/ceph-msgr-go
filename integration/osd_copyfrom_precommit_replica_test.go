@@ -70,6 +70,7 @@ type copyPrecommitReplicaLoss struct {
 //scenario:covers CLIENT to OSD
 //fixture:isolated loses an owned replica while its primary has an owned bounded commit stall
 func TestCephOSDCopyFromPrecommitReplicaLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var receipts []copyPrecommitReplicaReceipt
 	t.Cleanup(func() {

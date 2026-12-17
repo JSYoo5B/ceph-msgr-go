@@ -411,10 +411,9 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 			next = s.Rank0
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("owned MDS did not reach writeback reconnect", s)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["status_timeline"] = timeline
 	if next.State != "up:reconnect" || next.Nonce == 0 || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
@@ -450,10 +449,9 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 		if state.Rank0 != nil && state.Rank0.GID == next.GID && state.Rank0.State == "up:active" {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("writeback replacement MDS did not become active", state)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["adopted"] = request("restart-adopt").Restart
 	var recorded nativeMDSCephFSTarget

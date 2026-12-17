@@ -29,34 +29,6 @@ import (
 	"time"
 )
 
-// TestCephRBDJournalLostAppendReplyIntegration loses the reply to one Go
-// journal append and keeps what the caller then knows apart from what native
-// clients see. On a fresh journaling image of the RBD fixture, one Go client
-// (the subject) takes the image's exclusive lock in librbd's managed-lock
-// format, allocates a journal tag and sends one AioWrite entry with
-// `journal.append`, exactly as the journal acceptance does. A test-only gate
-// on the subject's OSD connection withholds the reply to that one request.
-// While the subject's call is still pending and the lock is still held,
-// native librados, `rbd journal status` and `rbd journal inspect` look at the
-// journal: the entry is there, the image and the image client's commit
-// position are unchanged. The subject then cancels only its local wait,
-// records the unknown outcome, and a second native observation shows that
-// nothing has moved since. Only after that does it close the silent
-// connection, open a new one, reattach its watch, release the lock and
-// unwatch. It never sends the append again, never applies the entry and never
-// commits a position. Native librbd finally acquires the lock and replays the
-// journal. Pinned cls_journal journal_object_append
-// (ceph/ceph/blob/v20.2.4/src/cls/journal/cls_journal.cc) keeps no request
-// identity, so a second append of the same bytes would append again; a native
-// Objecter would resend with the original identity, but the Go client never
-// resends. On the secure row the withheld bytes are not attributed to a frame
-// or transaction. Not covered: explicit resubmission on one OSD, lock-owner
-// loss while uncertain, lost replies of other journal or lock calls, more than
-// one pending append, and watch pings while replies are withheld.
-//
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
-
 // rbdJournalLostAppendThreshold is the write size the undecoded gate binds
 // to. The append frame is the only write of the subject that reaches it.
 const rbdJournalLostAppendThreshold = 4096
@@ -834,6 +806,34 @@ func rbdJournalLostAppendViewOf(dir string, result nativeRBDJournalResult, entry
 	return v, nil
 }
 
+// TestCephRBDJournalLostAppendReplyIntegration loses the reply to one Go
+// journal append and keeps what the caller then knows apart from what native
+// clients see. On a fresh journaling image of the RBD fixture, one Go client
+// (the subject) takes the image's exclusive lock in librbd's managed-lock
+// format, allocates a journal tag and sends one AioWrite entry with
+// `journal.append`, exactly as the journal acceptance does. A test-only gate
+// on the subject's OSD connection withholds the reply to that one request.
+// While the subject's call is still pending and the lock is still held,
+// native librados, `rbd journal status` and `rbd journal inspect` look at the
+// journal: the entry is there, the image and the image client's commit
+// position are unchanged. The subject then cancels only its local wait,
+// records the unknown outcome, and a second native observation shows that
+// nothing has moved since. Only after that does it close the silent
+// connection, open a new one, reattach its watch, release the lock and
+// unwatch. It never sends the append again, never applies the entry and never
+// commits a position. Native librbd finally acquires the lock and replays the
+// journal. Pinned cls_journal journal_object_append
+// (ceph/ceph/blob/v20.2.4/src/cls/journal/cls_journal.cc) keeps no request
+// identity, so a second append of the same bytes would append again; a native
+// Objecter would resend with the original identity, but the Go client never
+// resends. On the secure row the withheld bytes are not attributed to a frame
+// or transaction. Not covered: explicit resubmission on one OSD, lock-owner
+// loss while uncertain, lost replies of other journal or lock calls, more than
+// one pending append, and watch pings while replies are withheld.
+//
+// Everything journal-specific is the test-only consumer code of
+// the RBD journal tests. The product is unchanged.
+//
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournallostappendreply key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-lost-append
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournallostappendreply key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-lost-append
 //scenario:covers RBD underlying I/O
@@ -895,10 +895,10 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		variant == "erasure-"+rbdJournalVariantFencedBetween || variant == "erasure-"+rbdJournalVariantFencedSpread || multi
 	consumer := variant == rbdJournalVariantConsumer
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
+	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1) under its exact selector")
 	}
-	if (primaryChange || held) && (os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore") {
+	if (primaryChange || held) && (!nativeProfile().blueStore("3")) {
 		t.Skip("requires the RBD fixture on three replicated BlueStore OSDs")
 	}
 	var oracle nativeRBDOracle
@@ -931,7 +931,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		t.Fatal(err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != wantType {
 		t.Fatal("RBD credential does not match the selected key profile")
 	}

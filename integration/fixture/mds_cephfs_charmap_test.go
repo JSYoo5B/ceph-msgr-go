@@ -11,8 +11,8 @@ import (
 // 22 only in its least significant block, and the map must require charmap
 // alone (or nothing) to count as settled.
 func TestMDSCephFSCharmapRequirementIsOwnedAndExact(t *testing.T) {
-	charmap := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSCharmapIntegration$", capabilities: capMDSCharmap.name}
-	other := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSCompletionIntegration$"}
+	charmap := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSCharmapIntegration$", capabilities: capMDSCharmap.name}
+	other := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSCompletionIntegration$"}
 	for _, action := range []string{"charmap-require-on", "charmap-require-off", "restart-fire-require"} {
 		if err := admitMDSCephFSCharmap(action, charmap); err != nil {
 			t.Fatal("charmap requirement refused under its capability", action, err)
@@ -68,8 +68,8 @@ func TestMDSCephFSCharmapRequirementIsOwnedAndExact(t *testing.T) {
 // The consumer-request actions are a consumer-request run's only, and the
 // fixed plan names only the owned child, its file and bounded values.
 func TestMDSCephFSConsumerRequestsAreOwnedAndBounded(t *testing.T) {
-	consumer := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSConsumerRequestsIntegration$", capabilities: capMDSConsumerRequests.name}
-	other := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSCompletionIntegration$"}
+	consumer := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSConsumerRequestsIntegration$", capabilities: capMDSConsumerRequests.name}
+	other := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSCompletionIntegration$"}
 	for _, action := range mdsCephFSConsumerActions {
 		if err := admitMDSCephFSConsumer(action, consumer); err != nil {
 			t.Fatal("consumer-request action refused under its capability", action, err)

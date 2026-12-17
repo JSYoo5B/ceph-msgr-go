@@ -22,7 +22,7 @@ func TestMDSSessionsClosedProfileAndForeignCredentials(t *testing.T) {
 		env := mdsSessionsProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSSessionsIntegration$" || p.mdsSessions != "1" || p.mdsCommands != "0" || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
+		if err != nil || p.testRun != "^TestCephMDSSessionsIntegration$" || !p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
 			t.Fatal("MDS sessions did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		p.mdsFreshIdentity, p.mdsSessionsForeignIdentity = "client.readonly-owned", "client.foreign-owned"
@@ -57,7 +57,7 @@ func TestMDSSessionsClosedProfileAndForeignCredentials(t *testing.T) {
 
 func TestMDSSessionsPoolAndCapabilityContracts(t *testing.T) {
 	name := "ceph-msgr-fresh-" + strings.Repeat("ab", 16)
-	config := mdsFreshFilesystemConfig(profile{mdsSessions: "1"}, name)
+	config := mdsFreshFilesystemConfig(profile{mdsSessions: true}, name)
 	if !config.MetadataPool.NoHashPSPool || !config.DataPool.NoHashPSPool || config.MetadataPool.PGNum != 16 || config.DataPool.PGNum != 1 {
 		t.Fatal("MDS-only session clients require the legacy no-HASHPSPOOL pools", config)
 	}
@@ -322,7 +322,7 @@ func TestMDSSessionsControlRejectsBeforeNativeWork(t *testing.T) {
 		if err := writeRequestFile(out, "mds-sessions", "1 "+strings.Repeat("a1", 16)+" refuse-on\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsFresh: enabled, mdsSessions: enabled}}
+		c := &fixtureCluster{profile: profile{mdsFresh: enabled == "1", mdsSessions: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned MDS sessions control scope") {
 			t.Fatal("unowned session mutation reached native work", err)
 		}

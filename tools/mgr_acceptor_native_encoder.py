@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Development-only MGR acceptor vectors; no product dependency.
 
-Reuse the pinned MPing builder's official Ceph CMake bootstrap unchanged,
+Use the shared builder for the pinned Ceph CMake configuration,
 then compile a separate wrapper (mgr_acceptor_native_encoder.cc) against that
 matching native library. The wrapper runs the native service side of the
 CephX authorizer exchange (cephx_verify_authorizer) against a native
@@ -15,19 +15,13 @@ a writable tools mount (the bootstrap touches its wrapper):
         --wrapper /tools/mgr_acceptor_native_encoder.cc > proof.json
 
 The last stdout line is the proof; internal/cephx/testdata keeps it as
-mgr-acceptor-native-provenance.json. The bootstrap MPing vectors are not
-counted as MGR acceptor evidence.
+mgr-acceptor-native-provenance.json.
 """
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
-import platform
-import subprocess
-import sys
 
-from mon_ping_native_encoder import COMMIT, IMAGE, command
+from native_builder import COMMIT, build_role, digest
 
 EXCHANGES = ("exchange-aes256k", "exchange-aes")
 REFUSALS = ("service_osd", "unknown_secret", "all_ones_secret", "global_id", "ticket_byte", "authorize_byte")
@@ -62,55 +56,9 @@ def collect(output):
 
 
 def build(root, wrapper):
-    if not Path("/.dockerenv").is_file():
-        raise RuntimeError("native build requires an owned disposable Docker container")
-    root.mkdir(parents=True, exist_ok=True)
-    tools = Path(__file__).resolve().parent
-    bootstrap = subprocess.run(
-        [sys.executable, str(tools / "mon_ping_native_encoder.py"), "--build-native",
-         "--work", str(root), "--wrapper", str(tools / "mon_ping_native_encoder.cc")],
-        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3600)
-    (root / "bootstrap.log").write_text(bootstrap.stdout)
-    if bootstrap.returncode:
-        raise RuntimeError("pinned bootstrap failed; see bootstrap.log")
-    proof = json.loads(bootstrap.stdout.splitlines()[-1])
-    if proof["ceph_commit"] != COMMIT or proof["image"] != IMAGE:
-        raise RuntimeError("pinned bootstrap identity differs")
-    checkout, builddir = root / ("ceph-" + COMMIT), root / "build"
-    target = "mgr_acceptor_native_encoder"
-    local_wrapper = root / (target + ".cc")
-    local_wrapper.write_bytes(wrapper.read_bytes())
-    cmake = checkout / "src/CMakeLists.txt"
-    if "add_executable(" + target not in cmake.read_text():
-        with cmake.open("a") as out:
-            out.write('\nadd_executable(' + target + ' "' + str(local_wrapper) + '")\n'
-                      'target_link_libraries(' + target + ' PRIVATE ceph-common ${ceph_common_deps})\n'
-                      'target_compile_features(' + target + ' PRIVATE cxx_std_20)\n')
-    env = dict(os.environ)
-    env["PATH"] = "/opt/rh/gcc-toolset-14/root/usr/bin:" + env["PATH"]
-    env["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":/opt/rh/gcc-toolset-14/root/usr/lib64"
-    command(["cmake", "-S", str(checkout), "-B", str(builddir)], root, "mgr-acceptor-cmake", env)
-    command(["cmake", "--build", str(builddir), "--target", target, "-j4"], root, "mgr-acceptor-compile", env)
-    binary = builddir / "bin" / target
-    loader = command(["ldd", str(binary)], root, "mgr-acceptor-loader", env)
-    if "libceph-common.so.2 => " + str(builddir / "lib") + "/" not in loader:
-        raise RuntimeError("MGR acceptor wrapper loaded a foreign native library")
-    output = root / "encoded-mgr-acceptor"
-    if output.exists():
-        raise RuntimeError("use a fresh output directory; stale vectors must not be reused")
-    command([str(binary), str(output)], root, "mgr-acceptor-encode-verify", env)
-    result = {key: proof[key] for key in
-              ("ceph_commit", "image", "source_archive_url", "source_archive_sha256",
-               "pinned_submodules", "header_proof_scope", "offline_transport_inputs")}
-    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-    result.update(build_architecture=platform.machine(),
-                  generated_config_sha256=digest(builddir / "include/acconfig.h"),
-                  native_library_sha256=digest(builddir / "lib/libceph-common.so.2"),
-                  binary_sha256=digest(binary), wrapper_sha256=digest(wrapper),
-                  build_driver_sha256=digest(Path(__file__)),
-                  bootstrap_sources_sha256={name: digest(tools / name) for name in
-                                            ("mon_ping_native_encoder.py", "mon_ping_native_encoder.cc")},
-                  source_files_sha256={path: digest(checkout / path) for path in
+    result, output = build_role(root, wrapper, __file__, "mgr_acceptor_native_encoder", "encoded-mgr-acceptor")
+    checkout = root / ("ceph-" + COMMIT)
+    result.update(source_files_sha256={path: digest(checkout / path) for path in
                                        ("src/auth/cephx/CephxProtocol.h", "src/auth/cephx/CephxProtocol.cc",
                                         "src/auth/Auth.h", "src/auth/Auth.cc", "src/common/entity_name.cc",
                                         "src/msg/async/frames_v2.h", "src/msg/async/frames_v2.cc")},

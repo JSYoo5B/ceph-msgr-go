@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -99,6 +100,7 @@ func dupRestartBoot(before, after osdMapState) error {
 //scenario:covers CLIENT to OSD
 //fixture:isolated stops and restarts all four owned OSDs and copies their stores with temporary PG-log bounds
 func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
+	requireDupHistory(t, &erasureK2M2)
 	for _, evicted := range []bool{false, true} {
 		if !t.Run(fmt.Sprintf("evicted-%t", evicted), func(t *testing.T) {
 			checkpoint := &dupHistoryCheckpoint{}
@@ -366,5 +368,23 @@ func TestPersistedPGLogResults(t *testing.T) {
 				t.Fatal("dropped persisted result difference")
 			}
 		})
+	}
+}
+
+// A broad suite on the wrong topology or without capture must skip before
+// the first restart cell registers its receipt and cleanup checks.
+func TestDupRestartProfileSkip(t *testing.T) {
+	const name = "TestCephOSDErasureDupHistoryRestartIntegration"
+	for _, store := range []string{"memstore", "bluestore"} {
+		dir := t.TempDir()
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.v", "-test.run=^"+name+"$", "-test.timeout=20s")
+		cmd.Env = append(os.Environ(), "CEPH_MSGR_CONTROL_DIR="+dir, "CEPH_MSGR_TEST_OSD_STORE="+store, "CEPH_MSGR_TEST_OSD_REPLICAS=4", "CEPH_MSGR_NATIVE_SHARD_HISTORY=0")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte("--- SKIP: "+name+" ")) || bytes.Contains(out, []byte(name+"/")) {
+			t.Fatalf("expected only a parent skip for %s: %v\n%s", store, err, out)
+		}
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+			t.Fatal("unexpected restart evidence", files, err)
+		}
 	}
 }

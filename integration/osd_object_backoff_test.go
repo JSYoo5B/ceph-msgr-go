@@ -240,13 +240,13 @@ func objectBackoffHeldDegraded(op objectBackoffOp, client string) bool {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and stops OSDs and changes flags and config; cleanup waits active+clean without a pg_temp proof
 func TestCephOSDObjectBackoffFailoverIntegration(t *testing.T) {
-	if !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !isReplicatedPGFixtureProfile() || !nativeProfile().blueStore("3") {
 		t.Skip("requires an opt-in three-BlueStore replicated-PG object backoff fixture")
 	}
 	c, _, base, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 	t.Cleanup(cancel)
-	evidence := objectBackoffEvidence{Profile: os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), Objects: map[string]string{}, Placements: map[string]objectBackoffPlacement{},
+	evidence := objectBackoffEvidence{Profile: nativeProfile().OSDProfile, Objects: map[string]string{}, Placements: map[string]objectBackoffPlacement{},
 		Replies: map[string]osd.Reply{}, Errors: map[string]string{}, Native: map[string]objectBackoffNative{}, Snapshots: map[string]mutationSnapshot{}, TimingsMS: map[string]float64{}}
 	stopped := map[int32]bool{}
 	var connections []*osd.Connection
@@ -757,10 +757,9 @@ samePGPair:
 			evidence.HeldOps = r.Ops
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 500*time.Millisecond) {
 			t.Fatal("native append is not held in flight beside the Go write", r.Ops)
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	killed := time.Now()
 	stopped[primary2] = true

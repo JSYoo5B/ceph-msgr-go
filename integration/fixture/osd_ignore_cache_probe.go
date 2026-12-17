@@ -34,10 +34,10 @@ func validateIgnoreCacheProbeProfile(p profile) error {
 // validateIgnoreCacheProbeTopology is the probe's fixture shape, which the
 // cache-pool profile also has to keep (the profile helpers).
 func validateIgnoreCacheProbeTopology(p profile) error {
-	if p.osdCachePools != "0" || p.image != profileDefaultImage || p.osd != "1" || p.osdReplicas != "1" || p.osdStore != "bluestore" || p.osdProfile != "legacy-v6" ||
-		p.mdsFresh != "0" || p.mdsCommands != "0" || p.mdsSessions != "0" || p.mdsCephFS != "0" || p.mdsCephFSRanks != "0" || p.mdsCephFSCompletion != "0" || p.mdsCephFSData != "0" || p.rbdBase != "0" || p.monPing != "0" || p.mgrService != "0" || p.monFreeze != "" || p.osdSoak != "" || p.stressDuration != "" ||
-		p.expireTickets != "0" || p.idleSessions != "0" || p.authEpoch != "0" || p.shortTickets != "0" || p.nativeMgrPreparation != "0" || p.modeRejection != "" ||
-		p.sparseReadOracle != "" || p.mapExtOracle != "" || p.u64XattrOracle != "" || p.writeSameOracle != "" || p.race != "0" || p.mappedIPv6 != "0" {
+	if p.osdCachePools || p.image != profileDefaultImage || !p.osd || p.osdReplicas != "1" || p.osdStore != "bluestore" || p.osdProfile != "legacy-v6" ||
+		p.mdsFresh || p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.mdsCephFSRanks || p.mdsCephFSCompletion || p.mdsCephFSData || p.rbdBase || p.monPing || p.mgrService || p.monFreeze.set || p.osdSoak != "" || p.stressDuration != "" ||
+		p.expireTickets || p.idleSessions || p.authEpoch || p.shortTickets || p.nativeMgrPreparation || p.modeRejection != "" ||
+		p.sparseReadOracle != "" || p.mapExtOracle != "" || p.u64XattrOracle != "" || p.writeSameOracle != "" || p.race || p.mappedIPv6 {
 		return errors.New("native IgnoreCache probe requires pinned isolated legacy-v6 single BlueStore OSD, no MDS/RBD or other test selector/fault profile")
 	}
 	return nil

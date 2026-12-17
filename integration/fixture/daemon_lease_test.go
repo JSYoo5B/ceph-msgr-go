@@ -710,7 +710,7 @@ func TestDaemonLeaseExpiresBesideAStalledOwnedPoolOracle(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	s, clock, daemons := newTestLeases()
-	c := &fixtureCluster{profile: profile{osd: "1"}, leases: s, done: make(chan struct{}), leaseDone: make(chan struct{}), runOwnedPool: func(ctx context.Context, out string, args []string, budget time.Duration) error {
+	c := &fixtureCluster{profile: profile{osd: true}, leases: s, done: make(chan struct{}), leaseDone: make(chan struct{}), runOwnedPool: func(ctx context.Context, out string, args []string, budget time.Duration) error {
 		close(started)
 		select {
 		case <-release:

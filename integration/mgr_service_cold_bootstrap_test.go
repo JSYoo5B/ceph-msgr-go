@@ -102,7 +102,7 @@ func TestColdBootstrapDialAttributionIncludesLaterManager(t *testing.T) {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated starts MGRs on a zero-MGR fixture through start-mgrs; never returns to no MGR
 func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MGR_SERVICE") != "1" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "0" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
+	if nativeProfile().MGRService != "1" || nativeProfile().MGRCount != "0" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires the closed zero-initial-MGR service fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

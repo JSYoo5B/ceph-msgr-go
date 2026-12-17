@@ -47,16 +47,8 @@ func mdsSessionEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = encoded
 		}
 	}
-	wrapper, err := os.ReadFile("../../tools/" + mdsSessionEncoderSpec.wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := os.ReadFile("../../tools/" + mdsSessionEncoderSpec.driver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
-	driverHash := fmt.Sprintf("%x", sha256.Sum256(driver))
+	hash := currentToolDigest(t, mdsSessionEncoderSpec.wrapper)
+	driverHash := currentToolDigest(t, mdsSessionEncoderSpec.driver)
 	if p["wrapper_sha256"] != hash || p["build_driver_sha256"] != driverHash || p["launcher_sha256"] != driverHash {
 		t.Fatal("retained native session producer differs from source")
 	}
@@ -241,7 +233,7 @@ func TestMDSSessionNativeProofClosedClassesAndCorruptions(t *testing.T) {
 		})
 	}
 	for _, edit := range []func(*nativeEncoderSpec){
-		func(s *nativeEncoderSpec) { s.mdsSessions = false }, func(s *nativeEncoderSpec) { s.mdsMaps = true },
+		func(s *nativeEncoderSpec) { s.kind = osdEncoder }, func(s *nativeEncoderSpec) { s.kind = encodeMdsMaps },
 		func(s *nativeEncoderSpec) { s.command = "encode-arbitrary" }, func(s *nativeEncoderSpec) { s.names = s.names[1:] },
 		func(s *nativeEncoderSpec) { s.requests = 1 }, func(s *nativeEncoderSpec) { s.events = 1 }, func(s *nativeEncoderSpec) { s.controls = true },
 		func(s *nativeEncoderSpec) { s.requestVersion = 8 }, func(s *nativeEncoderSpec) { s.replyVersion = 8 }, func(s *nativeEncoderSpec) { s.mixedV8 = true },

@@ -27,7 +27,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts an OSD; recovery has no pg_temp proof and rewrites the fixture object
 func TestCephOSDResubmitRestartIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if nativeProfile().OSDStore != "bluestore" || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("daemon restart needs the legacy-v6 BlueStore fixture")
 	}

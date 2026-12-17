@@ -20,12 +20,12 @@ func TestRGWNativeRouteAdmitsOnlyOneCheckpointName(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if p.rgwNative != "1" || p.testRun != "^"+name+"$" || !p.runsDefault() {
+		if !p.rgwNative || p.testRun != "^"+name+"$" || !p.runsDefault() {
 			t.Fatalf("%s: profile %+v", name, p)
 		}
 	}
 	p, err := loadProfile(rgwRouteEnv(map[string]string{}))
-	if err != nil || p.rgwNative != "0" {
+	if err != nil || p.rgwNative {
 		t.Fatalf("default profile routes: %+v %v", p, err)
 	}
 	refused := map[string]map[string]string{

@@ -42,13 +42,13 @@ func replicatedPGProfile(name string) (control.OSDProfile, bool) {
 }
 
 func isReplicatedPGFixtureProfile() bool {
-	_, ok := replicatedPGProfile(os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"))
+	_, ok := replicatedPGProfile(nativeProfile().OSDProfile)
 	return ok
 }
 
 func replicatedPGFixtureOSDProfile(t *testing.T) control.OSDProfile {
 	t.Helper()
-	name := os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE")
+	name := nativeProfile().OSDProfile
 	profile, ok := replicatedPGProfile(name)
 	if !ok {
 		t.Fatalf("requires an explicit replicated-PG fixture profile, got %q", name)
@@ -84,7 +84,7 @@ func TestReplicatedPGFixtureProfiles(t *testing.T) {
 // required bit. The legacy helper deliberately skips these explicit-PG cases.
 func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || !isReplicatedPGFixtureProfile() {
+	if nativeProfile().OSD != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || !isReplicatedPGFixtureProfile() {
 		t.Skip("requires an opt-in replicated-PG OSD fixture")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -96,7 +96,7 @@ func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFix
 	if err := json.Unmarshal(metadata, &route); err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") == "replicated-pg-request-v9-reply-v8" {
+	if nativeProfile().OSDProfile == "replicated-pg-request-v9-reply-v8" {
 		var selected struct {
 			Profile string `json:"profile"`
 			Request uint16 `json:"request_version"`
@@ -238,6 +238,7 @@ type replicatedPGCase struct {
 //scenario:row osd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-suite-16671c key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=replicated-pg-reply-v8 test_run=^TestCeph(OSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|ReplyV8|EnforceSnapContext|ChecksumCompound)|MDSMaps)Integration$
 //scenario:row osd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-replicated-pg-request-v9-reply-v8.t-suite-385915 key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=replicated-pg-request-v9-reply-v8 test_run=^TestCephOSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|ReplyV8|RequestV9|PGListFilter|Redirect|Fadvise|WatchDisconnect|WatchBlocklist|WatchExpiredReconnect|WatchNotifyRedelivery|WatchPermissions|EnforceSnapContext|ChecksumCompound)Integration$
 //scenario:row osd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-replicated-pg-v8.t-suite-3937e5 key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=replicated-pg-v8 test_run=^TestCeph(OSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|EnforceSnapContext|ChecksumCompound)|MDSMaps)Integration$
+//scenario:covers CLIENT to OSD
 //fixture:shareable reads the fixture object and writes only owned UUID objects; checked cleanup removes them
 func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() {
@@ -257,7 +258,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 				Base    osdFixtureOracle   `json:"fixture"`
 				Cases   []replicatedPGCase `json:"cases"`
 				Cleanup bool               `json:"owned_cleanup"`
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), base, evidence, cleanupOK})
+			}{nativeProfile().OSDProfile, base, evidence, cleanupOK})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-replicated-pg-results.json"), data)
 			}
@@ -481,5 +482,5 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			evidence = append(evidence, replicatedPGCase{Name: caseName, Route: route, Before: before.Actual, After: final.Actual, Reply: outcome.reply, Unknown: true, FreshReply: &read})
 		})
 	}
-	t.Logf("replicated-PG profile %s exercised native actual PG=%s distinct raw=%s; %d retained case receipts", os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), route.PGID, route.RawPGID, len(evidence))
+	t.Logf("replicated-PG profile %s exercised native actual PG=%s distinct raw=%s; %d retained case receipts", nativeProfile().OSDProfile, route.PGID, route.RawPGID, len(evidence))
 }

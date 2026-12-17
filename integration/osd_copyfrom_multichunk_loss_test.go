@@ -419,13 +419,14 @@ type copyChunkLossReceipt struct {
 // including a loss before the primary's local commit of the final copy
 // transaction, in the OSD erasure COPY_FROM sources tests, and that loss on a
 // replicated destination in the OSD COPY_FROM precommit tests. Not verified:
-// the legacy one-PG pools when their primaries coincide.
+// the legacy one-PG pools.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfrommultichunkloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfrommultichunkloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDCopyFromMultiChunkPrimaryLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copyChunkLossReceipt
@@ -547,7 +548,7 @@ func (r *copyPrimaryChangeRun) separatePrimaries() (int32, int32) {
 // separateSource gives the source a fresh name whose primary is not the
 // destination primary, when the first one shares it, and returns that source
 // primary. The one-PG legacy owned pools cannot separate them, so the
-// subtest is skipped there.
+// parent checks the profile before starting any cell.
 func (r *copyPrimaryChangeRun) separateSource() int32 {
 	t, ctx := r.t, r.ctx
 	t.Helper()
@@ -555,9 +556,6 @@ func (r *copyPrimaryChangeRun) separateSource() int32 {
 	if r.srcRoute.ID == primary {
 		// The OSD a barrier pauses or freezes must be neither primary, so
 		// they must differ.
-		if !isReplicatedPGFixtureProfile() {
-			t.Skipf("the one-PG legacy owned pools put the source and the destination on osd.%d", primary)
-		}
 		found := false
 		for i := 0; i < 64 && !found; i++ {
 			name := fmt.Sprintf("%s-%d", r.source, i)
@@ -734,10 +732,9 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source 
 			if err == nil {
 				err = fmt.Errorf("osd.%d lists %q, osd.%d %q", osdID, temp, route.ID, h.temp)
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatal("the staged chunk is not listed on every OSD:", err)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 	}
 	receipt.Temporary = h.temp
@@ -767,10 +764,9 @@ func (r *copyPrimaryChangeRun) waitTempRemoved(osdID int32, route osdFixtureOrac
 		if err == nil {
 			return
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 250*time.Millisecond) {
 			r.t.Fatal("the temporary object was not removed:", err)
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
 }
 
@@ -918,10 +914,9 @@ func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, 
 			break
 		}
 		last = now
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatalf("the destination PG did not settle without osd.%d: %v", lost, err)
 		}
-		time.Sleep(time.Second)
 	}
 	receipt.NewPrimary, receipt.MovedEpoch = now.ID, now.Epoch
 	// The client op keeps the epoch it was sent at.
@@ -940,10 +935,9 @@ func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, 
 			t.Logf("after losing osd.%d at epoch %d: op %s restarted its copy, first copy-get tid %d paused %t attempts %d ops %q", lost, now.Epoch, op.Reqid, read.TID, read.Paused, read.Attempts, read.OSDOps)
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 250*time.Millisecond) {
 			t.Fatalf("the copy did not restart from its first chunk: %v\nop tracker: %s\nobjecter: %s", err, boundedRaw(ops.Raw), boundedRaw(objecter.Raw))
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
 	for _, osdID := range now.Acting {
 		// An erasure-coded PG keeps the lost shard's position empty.
@@ -1298,5 +1292,12 @@ func TestCopyFromMultiChunkLossJudgements(t *testing.T) {
 		if checkReplicaLost(route, p, 0) == nil {
 			t.Error("lost replica accepted:", name)
 		}
+	}
+}
+
+func requireHashedCopyPools(t *testing.T) {
+	t.Helper()
+	if !isReplicatedPGFixtureProfile() {
+		t.Skip("independent source and destination placement needs hashed pools")
 	}
 }

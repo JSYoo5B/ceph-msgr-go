@@ -374,17 +374,19 @@ type mdsRankConsumer struct {
 	daemon *mds.Daemon
 	base   cephmds.Beacon
 
-	mu     sync.Mutex
-	handle *mds.MonitorSession
-	state  int32
-	seq    uint64
-	epoch  uint32
-	self   *cephmds.Daemon
-	null   bool
-	errors []error
+	mu       sync.Mutex
+	handle   *mds.MonitorSession
+	state    int32
+	seq      uint64
+	epoch    uint32
+	self     *cephmds.Daemon
+	null     bool
+	paused   bool
+	sessions []uint64
+	errors   []error
 }
 
-func (c *mdsRankConsumer) run(ctx context.Context) {
+func (c *mdsRankConsumer) consume(ctx context.Context, managers bool, record func(mds.ControlMessage)) {
 	for ctx.Err() == nil {
 		h, err := c.daemon.Monitor(ctx)
 		if err != nil {
@@ -393,8 +395,15 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 		}
 		c.mu.Lock()
 		c.handle = h
+		if managers {
+			c.sessions = append(c.sessions, h.Generation())
+		}
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}}); err != nil && ctx.Err() == nil {
+		items := []cephmon.SubscribeItem{{What: "mdsmap"}}
+		if managers {
+			items = append(items, cephmon.SubscribeItem{What: "mgrmap"})
+		}
+		if err := h.Subscribe(ctx, items); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {
@@ -406,34 +415,58 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 				}
 				break
 			}
-			if m.MDSMap == nil {
-				continue
-			}
-			c.mu.Lock()
-			if !m.MDSMap.NullEpoch && m.MDSMap.Update.Epoch > c.epoch {
-				c.epoch = m.MDSMap.Update.Epoch
-			}
-			c.null = m.MDSMap.NullEpoch
-			if self := m.MDSMap.Self; self != nil {
-				own := *self
-				c.self = &own
-				// The MON assigns standby and, with a rank, replay; every
-				// later state is the consumer's.
-				if (self.State == mdsStateStandby || self.State == mdsStateReplay) && (c.state == mdsStateBoot || c.state == mdsStateStandby) {
-					c.state = self.State
-				}
-			}
-			c.mu.Unlock()
+			record(m)
 		}
 	}
 }
-
+func (c *mdsRankConsumer) run(ctx context.Context) {
+	c.consume(ctx, false, func(m mds.ControlMessage) {
+		if m.MDSMap == nil {
+			return
+		}
+		c.mu.Lock()
+		if !m.MDSMap.NullEpoch && m.MDSMap.Update.Epoch > c.epoch {
+			c.epoch = m.MDSMap.Update.Epoch
+		}
+		c.null = m.MDSMap.NullEpoch
+		if self := m.MDSMap.Self; self != nil {
+			own := *self
+			c.self = &own
+			// The MON assigns standby and, with a rank, replay; every
+			// later state is the consumer's.
+			if (self.State == mdsStateStandby || self.State == mdsStateReplay) && (c.state == mdsStateBoot || c.state == mdsStateStandby) {
+				c.state = self.State
+			}
+		}
+		c.mu.Unlock()
+	})
+}
 func (c *mdsRankConsumer) fail(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, messenger.ErrClosed) {
 		c.errors = append(c.errors, err)
 	}
+}
+
+// beat sends one beacon; it returns the seq sent, or 0.
+func (c *mdsRankConsumer) beat(ctx context.Context, edit func(*cephmds.Beacon)) uint64 {
+	c.mu.Lock()
+	h := c.handle
+	c.seq++
+	b := c.base
+	b.Seq, b.State, b.LastEpochSeen = c.seq, c.state, c.epoch
+	if b.State != mdsStateBoot {
+		b.SysInfo = nil
+	}
+	c.mu.Unlock()
+	if edit != nil {
+		edit(&b)
+	}
+	if h == nil || h.SendBeacon(ctx, b) != nil {
+		return 0
+	}
+	return b.Seq
 }
 
 func (c *mdsRankConsumer) beacons(ctx context.Context) {
@@ -446,16 +479,10 @@ func (c *mdsRankConsumer) beacons(ctx context.Context) {
 		case <-ticker.C:
 		}
 		c.mu.Lock()
-		h := c.handle
-		c.seq++
-		b := c.base
-		b.Seq, b.State, b.LastEpochSeen = c.seq, c.state, c.epoch
-		if b.State != mdsStateBoot {
-			b.SysInfo = nil
-		}
+		paused := c.paused
 		c.mu.Unlock()
-		if h != nil {
-			_ = h.SendBeacon(ctx, b)
+		if !paused {
+			c.beat(ctx, nil)
 		}
 	}
 }
@@ -705,18 +732,15 @@ func countEvents(events []stockClientEvent, what string, op uint32) int {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds and removes an owned MDS filesystem; fails MDS GIDs over rank 0 and mounts it with stock ceph-fuse
 func TestCephMDSRoleStockClientIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, controlDir, "stock-client-mds-admission", "admission"); err != nil || !answer.Admitted {
-		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
+	answer, err := mgrPeerMDS(ctx, controlDir, "stock-client-mds-admission", "admission")
+	if err != nil {
+		t.Fatal("MDS admission", err)
+	}
+	if !answer.Admitted {
+		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds")
 	}
 	if !mdsRole(t, ctx, controlDir, "stock-client-role-admission", "admission").Admitted || !mdsRoleFuse(t, ctx, controlDir, "stock-client-fuse-admission", "admission").Admitted {
 		t.Skip("the Go MDS daemon and stock ceph-fuse require this test alone with fixture capabilities mds-role-control and mds-role-fuse")

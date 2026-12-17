@@ -50,7 +50,7 @@ const mdsFreshMessengerLogReceipt = "mds-fresh-messenger-log.json"
 var capMDSSessionRetry = defineExclusiveCapability(fixtureMDSFresh, "mds-session-retry",
 	"run the MDS session retry acceptance alone on the owned mds-fresh fixture, with a debug_ms window on its MDS and a scan of its log",
 	"MDS_FRESH=1", func(p profile) bool {
-		return p.mdsCommands != "1" && p.mdsSessions != "1" && p.mdsCephFS != "1" && p.mdsCephFSRanks != "1" && p.mdsCephFSCompletion != "1" && p.mdsCephFSData != "1"
+		return !p.mdsCommands && !p.mdsSessions && !p.mdsCephFS && !p.mdsCephFSRanks && !p.mdsCephFSCompletion && !p.mdsCephFSData
 	})
 
 // mdsFreshMessengerLogData is the public receipt of the last request: the

@@ -179,18 +179,18 @@ func mdsRetryVerdict(log handshakeLog, fresh uint64, attempts []mdsRetryAttempt)
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:shareable Messenger resumes only, no CephFS session; one MDS debug_ms window restored with checked readback in t.Cleanup
 func TestCephMDSSessionRetryIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" {
+	if nativeProfile().MDSFresh != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_FRESH=1 for owned native MDS session resume answers")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" {
 		t.Fatal("MDS session retry acceptance requires the disposable fixture controller")
 	}
-	wantClientKey, err := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	wantClientKey, err := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil {
 		t.Fatal("select dedicated client key profile", err)
 	}
-	mode, err := mdsFreshConnectionMode(os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE"))
+	mode, err := mdsFreshConnectionMode(nativeProfile().ConnectionMode)
 	if err != nil {
 		t.Fatal("select MDS connection mode", err)
 	}

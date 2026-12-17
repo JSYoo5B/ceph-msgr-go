@@ -20,19 +20,20 @@ type tellVersion struct {
 	ReleaseType string `json:"release_type"`
 }
 
+// TestCephTellIntegration compares version replies with the native daemon
+// versions for the selected recipients.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable version tells and reads; the read-only client gets a -13 refusal
 func TestCephTellIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
+	if controlDir == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
-	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
-		if os.Getenv(name) == "1" {
-			t.Skip("uses an independent ordinary authentication fixture")
-		}
+	if !nativeProfile().ordinaryAuthentication() {
+		t.Skip("uses an independent ordinary authentication fixture")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
+	if nativeProfile().ModeRejection != "" {
 		t.Skip("requires secure MON and MGR listeners")
 	}
 	oracles := make(map[string]tellVersion)

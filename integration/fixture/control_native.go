@@ -126,7 +126,7 @@ func (c *fixtureCluster) controlOwnedPoolRequest(ctx context.Context, out string
 		if len(fields) != 2 || !nativePoolModeAllowed(c.profile, modes, fields[1]) {
 			return errors.New("invalid native owned-pool oracle request")
 		}
-		if (fields[1] == "servicemetadata" || fields[1] == "servicecompare" || fields[1] == "mgrstate") && c.profile.mgrService != "1" {
+		if (fields[1] == "servicemetadata" || fields[1] == "servicecompare" || fields[1] == "mgrstate") && !c.profile.mgrService {
 			return errors.New("native metadata observation requires the exclusive MGR service profile")
 		}
 		args := []string{"python3", "/out/osd_pool_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -167,7 +167,7 @@ func nativePoolModeAllowed(p profile, modes map[string]bool, mode string) bool {
 		// capability osd-pg-interval alone.
 		return false
 	}
-	return modes[mode] && (p.osd == "1" || p.mgrServiceColdBootstrap() && (mode == "mgrstate" || mode == "servicewatch"))
+	return modes[mode] && (p.osd || p.mgrServiceColdBootstrap() && (mode == "mgrstate" || mode == "servicewatch"))
 }
 
 // saveMetadata collects these public receipts of this

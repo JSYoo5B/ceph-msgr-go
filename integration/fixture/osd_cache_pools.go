@@ -343,7 +343,7 @@ func (x *osdCachePoolScope) mutate(action string, fn func() error) error {
 }
 
 func (c *fixtureCluster) prepareOSDCachePools(ctx context.Context, out string) error {
-	if c.profile.osdCachePools != "1" || c.cachePools != nil {
+	if !c.profile.osdCachePools || c.cachePools != nil {
 		return errors.New("invalid live cache-pool preparation scope")
 	}
 	var token [6]byte
@@ -418,7 +418,7 @@ func cachePoolCase(which string) bool {
 
 func (c *fixtureCluster) osdCachePoolsControl(ctx context.Context, out string, fields []string) error {
 	x := c.cachePools
-	if c.profile.osdCachePools != "1" || x == nil || out != x.Out || len(fields) < 3 || fields[1] != x.Plan.Token || x.FinishAttempted {
+	if !c.profile.osdCachePools || x == nil || out != x.Out || len(fields) < 3 || fields[1] != x.Plan.Token || x.FinishAttempted {
 		return errors.New("foreign or finished cache-pool control")
 	}
 	id, err := strconv.ParseInt(fields[0], 10, 64)

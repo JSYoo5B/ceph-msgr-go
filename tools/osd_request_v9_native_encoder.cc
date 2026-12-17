@@ -3,6 +3,7 @@
 // Ceph headers/library carry LGPL-2.1 notices. This wrapper only constructs
 // public native objects and invokes their encoders; it copies no implementation.
 // No decoded front is imported and no socket or network capture is used.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "messages/MOSDOpReply.h"
 #include "msg/async/frames_v2.h"
@@ -24,8 +25,8 @@ namespace {
 #ifdef HAVE_JAEGER
 #error "This closed native oracle requires the official SDK WITH_JAEGER=OFF configuration"
 #endif
-constexpr uint64_t features = 3386711319181820726ULL | CEPH_FEATUREMASK_SERVER_SQUID;
-static_assert(features == 3387274269135242038ULL);
+constexpr uint64_t features = native_policy::replicatedPGReplyV8Features | CEPH_FEATUREMASK_SERVER_SQUID;
+static_assert(features == native_policy::replicatedPGRequestV9Features);
 constexpr size_t otel_offset = 87;
 const std::string empty_otel("\x01\x01\x01\x00\x00\x00\x00",7);
 

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -208,14 +207,7 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops both stock MGRs, makes a test MGR active and changes osd.0 messenger options; restarts the MGRs
 func TestCephMgrAcceptorIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "acceptor-admission"); !admitted {
@@ -425,10 +417,9 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 			t.Logf("key rollover: ticket secret IDs %v over %d sessions; held rotating IDs now %v", ids, len(sessions), rotatingIDs(daemon.State().RotatingKeys))
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 4*time.Second) {
 			t.Fatal("no newer rotating secret presented by the OSD", ids)
 		}
-		time.Sleep(4 * time.Second)
 	}
 
 	// 3. A stalled connection does not delay the OSD, and times out.
@@ -590,16 +581,5 @@ func waitRefusalFrom(t *testing.T, ctx context.Context, listener presence.Listen
 			return r
 		}
 		after = r.Sequence
-	}
-}
-
-func waitFor(t *testing.T, ctx context.Context, label string, ok func() bool) {
-	t.Helper()
-	for !ok() {
-		select {
-		case <-ctx.Done():
-			t.Fatal("timed out waiting for", label)
-		case <-time.After(100 * time.Millisecond):
-		}
 	}
 }

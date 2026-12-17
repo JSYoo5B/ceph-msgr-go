@@ -98,10 +98,9 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		if renewed = client.Snapshot().OSDTicket; renewed.Expires.After(issued.Expires) {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the client did not renew its OSD ticket", issued, renewed)
 		}
-		time.Sleep(time.Second)
 	}
 	heldAfter := version(held)
 	_ = held.Close()

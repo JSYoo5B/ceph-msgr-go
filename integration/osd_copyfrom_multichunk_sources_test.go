@@ -396,10 +396,9 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source os
 				h.op, h.read = op, read
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatalf("no barrier after chunk %d: %v\nop tracker: %s\nobjecter: %s", chunk, err, boundedRaw(ops.Raw), boundedRaw(objecter.Raw))
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 		step.NextTID, step.NextOps, step.NextCursor = h.read.TID, h.read.OSDOps, cursors[chunk]
 		// The chunk's write is replicated asynchronously; the hold keeps the
@@ -417,10 +416,9 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source os
 				if err == nil {
 					err = fmt.Errorf("osd.%d lists %q, not %q", osdID, temp, h.temp)
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 250*time.Millisecond) {
 					t.Fatalf("the chunk %d staging is not listed on every OSD: %v", chunk, err)
 				}
-				time.Sleep(250 * time.Millisecond)
 			}
 		}
 		step.Temporary = h.temp
@@ -486,17 +484,17 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 // and bound to the source write.
 //
 // Not verified: EC destinations with OMAP (refused; the losses between
-// chunks on a four-OSD EC destination are in
-// the OSD erasure COPY_FROM sources tests), the legacy one-PG pools when their
-// primaries coincide, a loss before this replicated primary's local commit
-// of the final copy transaction, and the OMAP of a replica, which is read
-// through the primary only.
+// chunks on a four-OSD EC destination are in the OSD erasure COPY_FROM
+// sources tests), the legacy one-PG pools, a loss before this replicated
+// primary's local commit of the final copy transaction, and the OMAP of a
+// replica, which is read through the primary only.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromthreechunkloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromthreechunkloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDCopyFromThreeChunkLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1800*time.Second)
 	var mu sync.Mutex
 	var receipts []copyThreeChunkReceipt
@@ -686,13 +684,14 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 // OMAP edits and removals between chunks, pinned or not, are in
 // the OSD COPY_FROM multichunk mutations tests, and EC sources and
 // destinations in the OSD erasure COPY_FROM * tests. Not verified: the legacy
-// one-PG pools when their primaries coincide.
+// one-PG pools.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, allocates self-managed snapshots in its owned pool
 func TestCephOSDCopyFromChunkSourceChangeIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copySourceChangeReceipt

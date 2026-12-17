@@ -237,11 +237,13 @@ func copyLossFrozen(acting []int32, primary, sourcePrimary int32, commits int) (
 // Not verified: the loss of a transaction staged on the primary alone (the
 // kept-seed outcome has only unit coverage), which paused replica applied the
 // copy or when, multi-chunk staging, OMAP, EC destinations, pinned source
-// versions, snapshot sources and host power loss.
+// versions, snapshot sources and host power loss. Legacy one-PG pools are
+// excluded for every cell, including the single-commit cases.
 //
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs and restarts them, waits osd-ready clean without pg_temp proof; pool delete
 func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copyLossReceipt
@@ -263,9 +265,6 @@ func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
 				t.Cleanup(func() { recovery.restore(t) })
 				receipt := copyLossReceipt{Cell: cell.label(), Commits: commits}
 				defer func() {
-					if t.Skipped() {
-						return
-					}
 					mu.Lock()
 					receipts = append(receipts, receipt)
 					mu.Unlock()
@@ -283,9 +282,6 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	if cell.commits == 0 && r.srcRoute.ID != primary {
 		// The paused replicas cannot serve the source read, so the source
 		// PG must have the destination primary as its primary too.
-		if !isReplicatedPGFixtureProfile() {
-			t.Skipf("the one-PG legacy owned pools put the source on osd.%d and the destination on osd.%d", r.srcRoute.ID, primary)
-		}
 		found := false
 		for i := 0; i < 64 && !found; i++ {
 			name := fmt.Sprintf("%s-%d", r.source, i)

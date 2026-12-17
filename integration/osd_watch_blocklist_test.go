@@ -126,10 +126,9 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		if err == nil && len(listed.Entries) == 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("native watcher list still holds the blocklisted watcher", listed, err)
 		}
-		time.Sleep(time.Second)
 	}
 	call, stopCall := context.WithTimeout(ctx, 10*time.Second)
 	reply, err := o.Request(call, requestFor(route, osd.Operation{Code: osd.Stat}))

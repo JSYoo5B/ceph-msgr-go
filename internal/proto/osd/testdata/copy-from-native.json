@@ -1,6 +1,12 @@
 {
-  "binary_sha256": "abdac03d46a9e1a3b0c18edf1f356685c7d5b84042e26988af9925b5c6ab6acf",
-  "bootstrap_driver_sha256": "79063616bd6254b2144dd2fb2a0199a57dc3d8c99e80700d3e720ab8c42d819f",
+  "binary_sha256": "54401e118b32bbef403e0d85d9d9d8cf6e42c977e98d5b6a2483308459def869",
+  "bootstrap_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  },
   "build_architecture": "x86_64",
   "build_driver_sha256": "24184362dcb9f0aa58a8b36c6414051c197954fe959dea1f4768e25015255475",
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
@@ -234,8 +240,9 @@
   "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+  "launcher_sha256": "24184362dcb9f0aa58a8b36c6414051c197954fe959dea1f4768e25015255475",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
-  "native_library_sha256": "431b018e6ed920910ff68faab1ee221c2bda9611e324f8726478524bcf75e702",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
   "native_payload_decoder_verified": true,
   "native_payload_encoder_verified": true,
@@ -298,5 +305,5 @@
     "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480"
   },
   "status": "five fresh native COPY_FROM/COPY_FROM2 requests",
-  "wrapper_sha256": "7788ee327b0685a9e8ef25efae7c46fa9b29867056b329036058ddfbec5b4796"
+  "wrapper_sha256": "fbc2ddd7ffaa1a292ada2ea75e5f2af28dd1a8e49d29b9ebc2c065e61a5d808f"
 }

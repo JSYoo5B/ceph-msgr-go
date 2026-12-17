@@ -12,6 +12,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephNaturalManagerFailoverIntegration stops the active manager and
+// checks client recovery through the standby on the two-manager fixture.
+//
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops the active MGR so the standby takes over; cleanup proves only that it rejoins as standby

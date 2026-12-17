@@ -50,7 +50,7 @@ func TestSparseOracleProfileRequiresOSDAndKeepsHostPathPrivate(t *testing.T) {
 func sparseOracleAssets(t *testing.T) (project, path string, binary []byte, proof map[string]any) {
 	t.Helper()
 	project = t.TempDir()
-	for _, name := range []string{"integration/cluster.sh", "integration/osd-fixture.sh", "integration/publish-ack.sh", "integration/fixture/legacy.crush.txt", "tools/osd_xattr_native.py", "tools/osd_omap_native.py", "tools/osd_omap_write_native.py", "tools/osd_command_native.py", "tools/osd_pg_list_oracle.py", "tools/osd_sparse_read_oracle.py", "tools/osd_watch_notify_oracle.py", "tools/osd_sparse_read_oracle.cc"} {
+	for _, name := range []string{"tools/native_env.py", "tools/native_features.py", "tools/native_features.h", "integration/cluster.sh", "integration/osd-fixture.sh", "integration/publish-ack.sh", "integration/fixture/legacy.crush.txt", "tools/osd_xattr_native.py", "tools/osd_omap_native.py", "tools/osd_omap_write_native.py", "tools/osd_command_native.py", "tools/osd_pg_list_oracle.py", "tools/osd_sparse_read_oracle.py", "tools/osd_watch_notify_oracle.py", "tools/osd_sparse_read_oracle.cc"} {
 		target := filepath.Join(project, name)
 		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 			t.Fatal(err)
@@ -89,7 +89,7 @@ func TestSparseOracleAssetStagingIsOptionalAndPreservesVerifiedBytes(t *testing.
 	if err := stageAssets(project, out, profile{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"osd_pg_list_oracle.py", "osd_sparse_read_oracle.py", "osd_watch_notify_oracle.py"} {
+	for _, name := range []string{"native_env.py", "native_features.py", "native_features.h", "osd_pg_list_oracle.py", "osd_sparse_read_oracle.py", "osd_watch_notify_oracle.py"} {
 		if data, err := os.ReadFile(filepath.Join(out, name)); err != nil || !bytes.Equal(data, []byte("tools/"+name+"\n")) {
 			t.Fatal("fixture oracle not staged", name, err)
 		}

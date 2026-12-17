@@ -79,11 +79,11 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated repeatedly kills and restarts OSDs; the final wait is active+clean only, no pg_temp proof
 func TestCephOSDSoakFailoverIntegration(t *testing.T) {
-	value := os.Getenv("CEPH_MSGR_TEST_OSD_SOAK")
+	value := nativeProfile().OSDSoak
 	if value == "" {
 		t.Skip("set CEPH_MSGR_TEST_OSD_SOAK to a duration for the disposable OSD fixture")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("primary failover needs three BlueStore replicas")
 	}
 	duration, err := time.ParseDuration(value)

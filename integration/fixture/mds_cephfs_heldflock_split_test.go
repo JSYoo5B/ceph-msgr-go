@@ -20,7 +20,7 @@ const (
 // heldFlockProfile is a completion profile that runs selector with the
 // capabilities its catalog rows declare.
 func heldFlockProfile(t *testing.T, selector string) profile {
-	return profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: selector, capabilities: catalogCapabilities(t, selector)}
+	return profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: selector, capabilities: catalogCapabilities(t, selector)}
 }
 
 func TestMDSCephFSHeldFlockSplitSelectorIsExclusive(t *testing.T) {

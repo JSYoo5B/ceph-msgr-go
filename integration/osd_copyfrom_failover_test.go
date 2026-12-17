@@ -48,7 +48,7 @@ func requireCopyPairProfile(t *testing.T) {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses, kills and restarts an OSD; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("source failover needs three BlueStore replicas")
 	}
 	requireCopyPairProfile(t)
@@ -136,7 +136,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and kills OSDs and restarts them; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("destination crash needs three BlueStore replicas")
 	}
 	requireCopyPairProfile(t)

@@ -53,6 +53,10 @@ func (ctx *recoverySnapshotContext) Err() error {
 	return ctx.Context.Err()
 }
 
+// TestCephContextRecoveryIntegration checks response identity around
+// cancellation during recovery without assuming that cancellation rolls back a
+// command.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated leaves a config-key entry and runs mgr fail; neither is restored
 func TestCephContextRecoveryIntegration(t *testing.T) {

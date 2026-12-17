@@ -26,6 +26,7 @@
 //   (WaitFrame::Encode()); the Go acceptor never sends WAIT, the client
 //   session refuses it.
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_features.h"
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
 #include "auth/cephx/CephxProtocol.h"
@@ -274,7 +275,7 @@ void frames(const std::filesystem::path& root) {
   add("auth_bad_method", AuthBadMethodFrame::Encode(CEPH_AUTH_CEPHX, -EACCES, std::vector<uint32_t>{CEPH_AUTH_CEPHX},
                                                     std::vector<uint32_t>{CEPH_CON_MODE_SECURE}).get_buffer(assembler));
   add("ident_missing_features", IdentMissingFeaturesFrame::Encode(CEPH_FEATURE_SERVER_LUMINOUS).get_buffer(assembler));
-  add("server_ident", ServerIdentFrame::Encode(mine, 9001, 1, 0x2a00040010a0a237ull, 0x0800000000200000ull,
+  add("server_ident", ServerIdentFrame::Encode(mine, 9001, 1, native_policy::MgrOSDPeerFeatures, native_policy::MgrOSDPeerRequiredFeatures,
                                                CEPH_MSG_CONNECT_LOSSY, 0).get_buffer(assembler));
   add("session_reset", ResetFrame::Encode(true).get_buffer(assembler));
   add("compression_done", CompressionDoneFrame::Encode(false, Compressor::COMP_ALG_NONE).get_buffer(assembler));

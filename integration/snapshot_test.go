@@ -12,6 +12,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephSnapshotIntegration compares local state with independent status and
+// manager dumps across the selected transitions without requiring an atomic
+// cluster snapshot.
+//
+//scenario:covers CLIENT to MON/MGR
 //fixture:isolated restarts a MON without a quorum settle, then runs mgr fail; neither is restored
 func TestCephSnapshotIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, time.Minute)

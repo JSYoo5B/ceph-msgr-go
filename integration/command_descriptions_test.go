@@ -117,6 +117,10 @@ func fetchNativeCatalogs(t *testing.T, ctx context.Context, c *control.Client, c
 	return mon, mgr
 }
 
+// TestCephCommandDescriptionsIntegration checks argument descriptors for
+// config get and iostat against live command catalogs, covering selected
+// fields only.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated reads command catalogs, then runs mgr fail; the active MGR is not restored
 func TestCephCommandDescriptionsIntegration(t *testing.T) {

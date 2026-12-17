@@ -29,7 +29,7 @@ func TestIgnoreCacheProbeProfileIsNativeOnlyAndIsolated(t *testing.T) {
 	if err := validateIgnoreCacheProbeProfile(p); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []func(*profile){func(p *profile) { p.osd = "0" }, func(p *profile) { p.osdReplicas = "3" }, func(p *profile) { p.osdStore = "memstore" }, func(p *profile) { p.osdProfile = "replicated-pg-v8" }, func(p *profile) { p.mdsFresh = "1" }, func(p *profile) { p.mdsCephFSData = "1" }, func(p *profile) { p.rbdBase = "1" }, func(p *profile) { p.testRun = "TestOther" }, func(p *profile) { p.monFreeze = "1" }, func(p *profile) { p.monPing = "1" }, func(p *profile) { p.shortTickets = "1" }, func(p *profile) { p.image = "unpinned" }, func(p *profile) { p.osdSoak = "4m" }} {
+	for _, change := range []func(*profile){func(p *profile) { p.osd = false }, func(p *profile) { p.osdReplicas = "3" }, func(p *profile) { p.osdStore = "memstore" }, func(p *profile) { p.osdProfile = "replicated-pg-v8" }, func(p *profile) { p.mdsFresh = true }, func(p *profile) { p.mdsCephFSData = true }, func(p *profile) { p.rbdBase = true }, func(p *profile) { p.testRun = "TestOther" }, func(p *profile) { p.monFreeze = optionalFlag{set: true, enabled: true} }, func(p *profile) { p.monPing = true }, func(p *profile) { p.shortTickets = true }, func(p *profile) { p.image = "unpinned" }, func(p *profile) { p.osdSoak = "4m" }} {
 		changed := p
 		change(&changed)
 		if validateIgnoreCacheProbeProfile(changed) == nil {

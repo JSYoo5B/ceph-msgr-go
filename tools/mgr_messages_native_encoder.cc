@@ -18,6 +18,7 @@
 // an MDS metric configuration with and without SERVER_PACIFIC). Two
 // truncated fronts record native refusals. MPGStats is also dumped by its
 // own native formatter for an independent field comparison.
+#include "native_features.h"
 #include "common/Formatter.h"
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
@@ -48,7 +49,7 @@ const std::string binary("\0\xff", 2);
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 // The MGR acceptor's negotiated mask with a stock OSD (Go
 // session.MgrOSDPeerFeatures).
-const uint64_t acceptor_features = 0x2a00040010a0a237ULL;
+const uint64_t acceptor_features = native_policy::MgrOSDPeerFeatures;
 
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);

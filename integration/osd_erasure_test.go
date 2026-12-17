@@ -12,7 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -114,7 +113,7 @@ func TestCephOSDErasureOptimizedK4M2Integration(t *testing.T) {
 }
 
 func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin string) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	fixture, request, hash := osdFixture, osdObjectRequest, false

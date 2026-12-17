@@ -21,9 +21,10 @@ import (
 // still shows the registration. An explicit RECONNECT on a newer connection
 // restores it and Ping succeeds again. Nothing is re-registered automatically.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills a replica OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("requires three legacy-v6 BlueStore replicas")
 	}
@@ -85,10 +86,9 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	}()
 	moved := place()
 	for deadline := killed.Add(60 * time.Second); slices.Contains(moved.Acting, replica); moved = place() {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the killed replica never left the acting set")
 		}
-		time.Sleep(time.Second)
 	}
 	if moved.ID != route.ID {
 		t.Fatalf("the primary changed (osd.%d -> osd.%d); this test needs it kept", route.ID, moved.ID)

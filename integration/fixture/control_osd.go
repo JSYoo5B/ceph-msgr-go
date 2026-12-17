@@ -67,7 +67,7 @@ func (c *fixtureCluster) controlOSDReadyRequest(ctx context.Context, out string)
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || (fields[1] != "clean" && fields[1] != "recovery") || c.profile.osd != "1" {
+		if len(fields) != 2 || (fields[1] != "clean" && fields[1] != "recovery") || !c.profile.osd {
 			return errors.New("invalid OSD clean readiness request")
 		}
 		if err := c.waitOSDReady(ctx, out, fields[1]); err != nil {
@@ -90,7 +90,7 @@ func (c *fixtureCluster) controlOSDEpochRequest(ctx context.Context, out string)
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 3 || fields[1] != "advance" || c.profile.osd != "1" {
+		if len(fields) != 3 || fields[1] != "advance" || !c.profile.osd {
 			return errors.New("invalid OSD epoch request")
 		}
 		selected, err := strconv.ParseInt(fields[2], 10, 32)

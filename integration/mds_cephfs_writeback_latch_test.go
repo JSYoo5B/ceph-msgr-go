@@ -70,10 +70,9 @@ func (h *cephfsLatchHarness) waitLatch() cephfsDirtyFile {
 		if d.Latch != nil {
 			return d
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Millisecond) {
 			h.t.Fatalf("writeback did not latch: %+v", d)
 		}
-		time.Sleep(time.Millisecond)
 	}
 }
 

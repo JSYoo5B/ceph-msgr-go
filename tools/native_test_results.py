@@ -4,7 +4,7 @@
 Explicit selectors require every matching top-level test to pass. An empty
 secondary suite is allowed. Broad fixture defaults may intentionally skip tests;
 they require at least one pass and retain all observed skips without claiming
-that every test ran. Only complete, unindented Go verbose result lines count.
+that every test ran. Only top-level results count as passes. A skipped or failed subtest invalidates the run.
 The selectable top-level tests are the ones Go lists for each suite package
 (tools/go_test_list.py), not a scan of the source text. An explicit selector
 that selects a name Go lists more than once in one suite package (the internal
@@ -189,6 +189,9 @@ def verify(request, text, stream=None, head=None):
         if line in ["Running Ceph test suite: " + suite for suite, _ in SUITES] + [
                 "Running Ceph test suite: " + RGW_SUITE[0]]:
             suite = line.rsplit(" ", 1)[1]
+        cell = re.fullmatch(r" +--- (SKIP|FAIL): (Test\w*/\S+) \([^\r\n]*\)", line)
+        if suite and cell:
+            problems.append("%s/%s: %s" % (suite, cell[2], cell[1]))
         match = re.fullmatch(r"--- (PASS|FAIL|SKIP): (Test\w*) \([^\r\n]*\)", line)
         if match and suite:
             key = (suite, match[2])

@@ -16,19 +16,20 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephTellRecoveryIntegration compares Tell replies after recovery with
+// the native version oracle for the selected targets.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephTellRecoveryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
+	if controlDir == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
-	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
-		if os.Getenv(name) == "1" {
-			t.Skip("requires ordinary ticket lifetimes for tell recovery")
-		}
+	if !nativeProfile().ordinaryAuthentication() {
+		t.Skip("requires ordinary ticket lifetimes for tell recovery")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
+	if nativeProfile().ModeRejection != "" {
 		t.Skip("requires secure MON and MGR listeners")
 	}
 	oracles := make(map[string]tellVersion)

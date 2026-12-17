@@ -43,11 +43,11 @@ func integrationOptions(t *testing.T) control.Options {
 
 func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {
 	t.Helper()
-	switch os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") {
+	switch nativeProfile().ConnectionMode {
 	case "", "secure":
 		return messenger.SecureMode
 	case "crc":
-		if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
+		if nativeProfile().ModeRejection != "" {
 			t.Fatal("CRC mode cannot use the secure-client mode-rejection fixture")
 		}
 		return messenger.CRCMode

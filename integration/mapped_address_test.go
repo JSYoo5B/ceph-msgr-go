@@ -37,12 +37,15 @@ func mappedOracleEndpoints(t *testing.T, role string, endpoints []string, names 
 	return seen
 }
 
+// TestCephMappedAddressIntegration compares mapped address handling with the
+// native oracle on the configured IPv6 network.
+//
 //scenario:suite mon-mgr.aes256k.ip6.mapped-1 key=aes256k service=aes256k family=6 stress= mapped=1
 //scenario:covers Messenger/CephX
 //fixture:isolated its lifecycle subtest runs mgr fail; the active MGR is not restored
 func TestCephMappedAddressIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") != "1" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
+	if controlDir == "" || nativeProfile().MappedIPv6 != "1" || nativeProfile().Proxy != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
 	metadata, err := os.ReadFile(filepath.Join(controlDir, "mapped-oracle-summary.json"))

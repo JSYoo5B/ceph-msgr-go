@@ -27,7 +27,7 @@ func TestMDSFreshClosedProfile(t *testing.T) {
 			env := freshProfileEnv()
 			env["CEPH_MSGR_TEST_OSD_PROFILE"], env["CEPH_MSGR_TEST_RUNTIME"] = mode, runtimeMode
 			p, err := loadProfile(func(k string) string { return env[k] })
-			if err != nil || p.mdsFresh != "1" || p.testRun != "^TestCephMDSFreshIntegration$" {
+			if err != nil || !p.mdsFresh || p.testRun != "^TestCephMDSFreshIntegration$" {
 				t.Fatal("MDS fresh profile was not exclusively selected", p, err)
 			}
 			p.mdsFreshIdentity = "client.fresh-test"
@@ -59,12 +59,12 @@ func TestMDSFreshClosedProfile(t *testing.T) {
 
 func TestMDSFreshBootstrapScope(t *testing.T) {
 	for _, mode := range []string{"crc", "secure"} {
-		p := profile{mdsFresh: "1", osd: "1", osdProfile: "replicated-pg-reply-v8", connectionMode: mode}
+		p := profile{mdsFresh: true, osd: true, osdProfile: "replicated-pg-reply-v8", connectionMode: mode}
 		sections := bootstrapSections(t, fixtureBootstrapConfig(p))
 		if sections["mds"] != nil || sections["global"]["mon_allow_pool_delete"] != "true" || sections["global"]["osd_pool_default_flag_hashpspool"] != "true" {
 			t.Fatal("fresh fixture overrode provider MDS modes or lost owned-removal policy", sections)
 		}
-		p.mdsFresh = "0"
+		p.mdsFresh = false
 		normal := fixtureBootstrapConfig(p)
 		if strings.Contains(normal, "[mds]") || strings.Contains(normal, "mon_allow_pool_delete") {
 			t.Fatal("fresh-only policy leaked into an existing OSD fixture", normal)
@@ -82,7 +82,7 @@ func validateMDSFreshConfigOption[T any](option func(*T) error) error {
 
 func TestMDSFreshBootstrapUsesAllowedPublicConfig(t *testing.T) {
 	for _, mode := range []string{"crc", "secure"} {
-		p := profile{mdsFresh: "1", osd: "1", osdProfile: "replicated-pg-reply-v8", connectionMode: mode}
+		p := profile{mdsFresh: true, osd: true, osdProfile: "replicated-pg-reply-v8", connectionMode: mode}
 		path := filepath.Join(t.TempDir(), "bootstrap.conf")
 		config := fixtureBootstrapConfig(p)
 		if err := os.WriteFile(path, []byte(config), 0600); err != nil {
@@ -125,7 +125,7 @@ func freshNativeFixture() freshNativeTest {
 	info := map[string]any{"name": name + ".a", "gid": 51, "rank": 0, "state": "up:active", "incarnation": 1, "join_fscid": 1, "addrs": map[string]any{"addrvec": []any{map[string]any{"type": "v2", "addr": "172.18.0.9:6800", "nonce": 17}}}}
 	mds := map[string]any{"epoch": 4, "fs_name": name, "enabled": true, "max_mds": 1, "metadata_pool": 3, "data_pools": []int{4}, "in": []int{0}, "up": map[string]int{"mds_0": 51}, "info": map[string]any{"gid_51": info}, "failed": []int{}, "stopped": []int{}, "damaged": []int{}}
 	return freshNativeTest{
-		p:     profile{mdsFresh: "1", fsid: "00112233-4455-6677-8899-aabbccddeeff", ipFamily: "4"},
+		p:     profile{mdsFresh: true, fsid: "00112233-4455-6677-8899-aabbccddeeff", ipFamily: "4"},
 		token: token, name: name, owned: map[string]bool{name + ".a": true}, info: info, mds: mds,
 		status: &cephfs.FilesystemStatus{FilesystemName: name, FilesystemID: 1, MaxMDS: 1, Active: []cephfs.MDSDaemonStatus{{Name: name + ".a", GID: 51, Rank: 0, State: "up:active", Owned: true}}},
 		fs:     map[string]any{"id": 1, "mdsmap": mds},
@@ -254,7 +254,7 @@ func TestMDSFreshControlRejectsBeforeNativeWork(t *testing.T) {
 		if err := writeRequestFile(out, "mds-fresh-observe", "1 unowned 42\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsFresh: enabled}}
+		c := &fixtureCluster{profile: profile{mdsFresh: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned MDS fresh") {
 			t.Fatal("unowned observation reached native work", err)
 		}

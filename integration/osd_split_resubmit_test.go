@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,7 +25,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:shareable splits fixture pool PGs 8 to 16; checked finish merges back to 8 and waits for the pool active+clean
 func TestCephOSDSplitResubmitIntegration(t *testing.T) {
-	if !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an owned single-OSD replicated-PG PG split fixture")
 	}
 	_, _, base, _ := replicatedPGFixture(t)

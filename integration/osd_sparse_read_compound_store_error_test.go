@@ -5,7 +5,6 @@ import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -45,7 +44,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated sets bluestore_debug_inject_read_err on one OSD and injects a repaired data error; config rm restores it
 func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || !isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("3") || !isReplicatedPGFixtureProfile() {
 		t.Skip("requires three BlueStore replicas and a replicated-PG profile")
 	}
 	c, _, base, _ := replicatedPGFixture(t)

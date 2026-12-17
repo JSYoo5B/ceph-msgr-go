@@ -22,6 +22,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephRepeatedMonitorRecoveryIntegration checks valid responses across
+// repeated monitor disruptions for the bounded recovery cycles.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable restarts the current MON 8 times; each restart control waits until the 3-MON quorum is back
 func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {

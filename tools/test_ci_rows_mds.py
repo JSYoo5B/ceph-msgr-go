@@ -41,7 +41,7 @@ class MDSRowsTest(ci_row_catalog.RowsTestCase):
         # user of an MDS daemon control. The fixture admits stop alone, and
         # not for the applied-command cell on the same fixture.
         control = " ".join((ROOT / "integration" / "fixture" / "control_daemon.go").read_text(encoding="utf-8").split())
-        self.assertIn('return action == "stop" && p.mdsCommands == "1" && p.mdsFresh == "1" && !p.admits(capMDSAppliedCommand)', control)
+        self.assertIn('return action == "stop" && p.mdsCommands && p.mdsFresh && !p.admits(capMDSAppliedCommand)', control)
         self.assertIn("if !c.profile.daemonControlAdmitted(kind, action) {", control)
         users = [source.name for source in sorted((ROOT / "integration").glob("*_test.go")) + sorted((ROOT / "client" / "control").glob("*_test.go"))
                  + sorted((ROOT / "daemon" / "mgr").glob("*_test.go"))

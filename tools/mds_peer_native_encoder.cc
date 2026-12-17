@@ -29,6 +29,7 @@
 // of their bytes (a raw collection is its complete native encoding), and
 // null for an empty bufferlist, collection or list, as the Go codecs decode
 // them.
+#include "native_features.h"
 #include "include/ceph_features.h"
 #include "include/ceph_fs.h"
 #include "include/filepath.h"
@@ -81,7 +82,7 @@ const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 // NOSRCADDR, SERVER_NAUTILUS, SUBSCRIBE2, MONNAMES, MONENC, MSG_AUTH,
 // SERVER_MIMIC, MSGR_KEEPALIVE2, bit 57, MSG_ADDR2, CEPHX_V2) plus UID,
 // PGID64 and MDSENC.
-const uint64_t peer_features = 0x2a00040030808237ULL;
+const uint64_t peer_features = native_policy::MDSPeerFeatures;
 const mds_gid_t gid(4242);
 
 void require(bool condition, const std::string& reason) {

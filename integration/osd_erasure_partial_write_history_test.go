@@ -364,7 +364,7 @@ type partialWriteRun struct {
 // primary. The pool and its profile are removed on cleanup.
 func startPartialWriteRun(t *testing.T, width erasureWidth, timeout time.Duration) *partialWriteRun {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	if os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {

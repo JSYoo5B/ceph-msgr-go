@@ -288,11 +288,11 @@ func validateTierOpsReceipt(t *testing.T, n tierOpsReceipt, plan cachePoolPlan) 
 //scenario:covers CLIENT to OSD
 //fixture:isolated runs the cache-pool scope finish, which removes the start-state cache pools, CRUSH rules and identities
 func TestCephOSDCacheTierOpsIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_CACHE_POOLS") != "1" {
+	if nativeProfile().OSDCachePools != "1" {
 		t.Skip("requires isolated cache-pool fixture")
 	}
 	directory := ordinaryLogFixture(t)
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if nativeProfile().OSD != "1" || nativeProfile().OSDStore != "bluestore" || isReplicatedPGFixtureProfile() {
 		t.Fatal("native tier-ops checkpoint requires legacy-v6 single BlueStore")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

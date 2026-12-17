@@ -22,6 +22,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephPausedManagerIntegration pauses the active manager and checks the
+// uncertain command result before resuming the fixture daemon.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated stops the active MGR process and runs mgr fail; the deferred resume is not followed by a readiness check
 func TestCephPausedManagerIntegration(t *testing.T) {

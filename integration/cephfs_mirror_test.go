@@ -403,7 +403,7 @@ func judgeCephFSMirrorCleanup(r cephFSMirrorReceipt) error {
 //fixture:isolated creates and removes an owned source filesystem and mirror peer; starts mirror and destination containers
 func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" || dir == "" {
+	if nativeProfile().OSD != "1" || nativeProfile().OSDReplicas != "1" || dir == "" {
 		t.Skip("requires the single-OSD fixture")
 	}
 	// Below the suite's 30 min -test.timeout with the 5 min cleanup.

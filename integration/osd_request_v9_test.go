@@ -86,9 +86,10 @@ func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected
 // the Go ONDISK reply. Not verified: a nonempty OTEL trace, three-OSD v9,
 // mutation failover and MemStore restart durability.
 //
+//scenario:covers CLIENT to OSD
 //fixture:shareable writes one owned UUID object; checked cleanup removes it and verifies the fixture head unchanged
 func TestCephOSDRequestV9Integration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "replicated-pg-request-v9-reply-v8" {
+	if nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {
 		t.Skip("requires explicit request-v9/reply-v8 fixture")
 	}
 	_, _, base, _ := replicatedPGFixture(t)
@@ -128,7 +129,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 				Before, After    mutationSnapshot
 				Cleanup          omapWriteReceipt `json:"cleanup"`
 				Cleaned          bool             `json:"cleaned"`
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), "request42/v9/compat3 untraced fixed profile; reply43/v8/compat2; no fallback or automatic replay", capturedCRC, reason, expected, captured, captureError, before, after, cleanup, cleaned}
+			}{nativeProfile().OSDProfile, "request42/v9/compat3 untraced fixed profile; reply43/v8/compat2; no fallback or automatic replay", capturedCRC, reason, expected, captured, captureError, before, after, cleanup, cleaned}
 			data, err := json.Marshal(evidence)
 			if err == nil && len(data) <= 1<<20 {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-request-v9-results.json"), data)

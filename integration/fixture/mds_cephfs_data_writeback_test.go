@@ -14,7 +14,7 @@ const mdsCephFSWritebackSelector = "^TestCephMDSCephFSWritebackFenceIntegration$
 
 // writebackProfile is the data fixture profile of the writeback-fence row.
 func writebackProfile(p profile) profile {
-	p.mdsFresh, p.mdsCephFSData, p.testRun, p.capabilities = "1", "1", mdsCephFSWritebackSelector, capMDSWritebackFence.name
+	p.mdsFresh, p.mdsCephFSData, p.testRun, p.capabilities = true, true, mdsCephFSWritebackSelector, capMDSWritebackFence.name
 	return p
 }
 
@@ -23,7 +23,7 @@ func TestMDSCephFSDataProfileAdmitsOnlyTheExplicitWritebackSelector(t *testing.T
 	env["CEPH_MSGR_TEST_RUN"] = mdsCephFSWritebackSelector
 	env["CEPH_MSGR_TEST_CAPABILITIES"] = "mds-writeback-fence"
 	p, err := loadProfile(func(k string) string { return env[k] })
-	if err != nil || p.testRun != mdsCephFSWritebackSelector || p.mdsCephFSData != "1" || !p.mdsFreshOSDAllowed() {
+	if err != nil || p.testRun != mdsCephFSWritebackSelector || !p.mdsCephFSData || !p.mdsFreshOSDAllowed() {
 		t.Fatal("explicit writeback-fence selector was not admitted on the data fixture", p, err)
 	}
 	for _, change := range []map[string]string{

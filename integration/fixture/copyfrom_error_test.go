@@ -102,9 +102,9 @@ const (
 )
 
 func TestCopyFromErrorControlRequiresExclusiveSelector(t *testing.T) {
-	for _, p := range []profile{{}, {osd: "1", osdStore: "bluestore", osdReplicas: "3", osdProfile: "legacy-v6", testRun: copyFromLateErrorSelector, capabilities: "osd-copy-from-late-error"},
-		{osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: ".*", capabilities: "osd-copy-from-late-error"},
-		{osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: copyFromLateErrorSelector}} {
+	for _, p := range []profile{{}, {osd: true, osdStore: "bluestore", osdReplicas: "3", osdProfile: "legacy-v6", testRun: copyFromLateErrorSelector, capabilities: "osd-copy-from-late-error"},
+		{osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: ".*", capabilities: "osd-copy-from-late-error"},
+		{osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: copyFromLateErrorSelector}} {
 		c := &fixtureCluster{profile: p}
 		if err := c.copyFromErrorControl(context.Background(), t.TempDir(), []string{"1", "apply"}); err == nil {
 			t.Fatal("nonexclusive fault injection admitted")
@@ -233,7 +233,7 @@ func TestCopyFromErrorScopeRejectsNonLoweringChunk(t *testing.T) {
 }
 
 func TestCopyFromErrorObservationsRequireMultiChunkSelector(t *testing.T) {
-	single := profile{osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: copyFromLateErrorSelector, capabilities: "osd-copy-from-late-error"}
+	single := profile{osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: copyFromLateErrorSelector, capabilities: "osd-copy-from-late-error"}
 	multi := single
 	multi.testRun, multi.capabilities = copyFromMultiChunkSelector, "osd-copy-from-multi-chunk"
 	broad := multi
@@ -260,7 +260,7 @@ func TestCopyFromErrorObservationsRequireMultiChunkSelector(t *testing.T) {
 }
 
 func TestCopyFromMultiChunkBootstrapRetainsShortOpHistory(t *testing.T) {
-	multi := profile{osd: "1", osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: copyFromMultiChunkSelector, capabilities: "osd-copy-from-multi-chunk"}
+	multi := profile{osd: true, osdStore: "bluestore", osdReplicas: "1", osdProfile: "legacy-v6", testRun: copyFromMultiChunkSelector, capabilities: "osd-copy-from-multi-chunk"}
 	if sections := bootstrapSections(t, fixtureBootstrapConfig(multi)); sections["osd"]["osd_op_history_size"] != "1024" {
 		t.Fatal("multi-chunk cell lacks its enlarged op history", sections)
 	}

@@ -18,6 +18,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephCloseDuringManagerHandshakeIntegration closes during MGR setup and
+// compares progress with a separate observer for that handshake window.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable sends pg stat reads and closes its own client during the MGR handshake; changes nothing in the cluster
 func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {

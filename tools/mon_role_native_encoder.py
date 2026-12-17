@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Development-only MON-role vectors; no product dependency.
 
-Reuse the pinned MPing builder's official Ceph CMake bootstrap unchanged,
+Use the shared builder for the pinned Ceph CMake configuration,
 then compile a separate wrapper (mon_role_native_encoder.cc) against that
 matching native library. The wrapper drives native Ceph code against the Go
 oracle, a linux/amd64 test binary of internal/cephx built outside the
@@ -18,19 +18,13 @@ wrapper):
         --wrapper /tools/mon_role_native_encoder.cc --oracle /oracle/cephx.test
 
 The last stdout line is the proof; internal/cephx/testdata keeps it
-(indented) as mon-role-native-provenance.json. The bootstrap MPing vectors
-are not counted as MON-role evidence.
+(indented) as mon-role-native-provenance.json.
 """
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
-import platform
-import subprocess
-import sys
 
-from mon_ping_native_encoder import COMMIT, IMAGE, command
+from native_builder import COMMIT, build_role, digest
 
 EXCHANGES = {
     "native-peer-authorizer-aes256k-secure": "reply verified",
@@ -75,60 +69,12 @@ def collect(output):
 
 
 def build(root, wrapper, oracle):
-    if not Path("/.dockerenv").is_file():
-        raise RuntimeError("native build requires an owned disposable Docker container")
-    root.mkdir(parents=True, exist_ok=True)
-    tools = Path(__file__).resolve().parent
-    bootstrap = subprocess.run(
-        [sys.executable, str(tools / "mon_ping_native_encoder.py"), "--build-native",
-         "--work", str(root), "--wrapper", str(tools / "mon_ping_native_encoder.cc")],
-        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3600)
-    (root / "bootstrap.log").write_text(bootstrap.stdout)
-    if bootstrap.returncode:
-        raise RuntimeError("pinned bootstrap failed; see bootstrap.log")
-    proof = json.loads(bootstrap.stdout.splitlines()[-1])
-    if proof["ceph_commit"] != COMMIT or proof["image"] != IMAGE:
-        raise RuntimeError("pinned bootstrap identity differs")
-    checkout, builddir = root / ("ceph-" + COMMIT), root / "build"
-    target = "mon_role_native_encoder"
-    local_wrapper = root / (target + ".cc")
-    local_wrapper.write_bytes(wrapper.read_bytes())
-    # The native CephX service side (CephxServiceHandler, AuthServiceHandler)
-    # is part of the MON library, not ceph-common; the wrapper compiles those
-    # two unchanged sources itself.
-    cmake = checkout / "src/CMakeLists.txt"
-    kept = [line for line in cmake.read_text().splitlines() if target not in line]
-    kept += ['add_executable(' + target + ' "' + str(local_wrapper) + '"',
-             '  ${CMAKE_SOURCE_DIR}/src/auth/cephx/CephxServiceHandler.cc # ' + target,
-             '  ${CMAKE_SOURCE_DIR}/src/auth/AuthServiceHandler.cc) # ' + target,
-             'target_link_libraries(' + target + ' PRIVATE ceph-common ${ceph_common_deps})',
-             'target_compile_features(' + target + ' PRIVATE cxx_std_20)']
-    cmake.write_text("\n".join(kept) + "\n")
-    env = dict(os.environ)
-    env["PATH"] = "/opt/rh/gcc-toolset-14/root/usr/bin:" + env["PATH"]
-    env["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":/opt/rh/gcc-toolset-14/root/usr/lib64"
-    command(["cmake", "-S", str(checkout), "-B", str(builddir)], root, "mon-role-cmake", env)
-    command(["cmake", "--build", str(builddir), "--target", target, "-j4"], root, "mon-role-compile", env)
-    binary = builddir / "bin" / target
-    loader = command(["ldd", str(binary)], root, "mon-role-loader", env)
-    if "libceph-common.so.2 => " + str(builddir / "lib") + "/" not in loader:
-        raise RuntimeError("MON-role wrapper loaded a foreign native library")
-    output = root / "encoded-mon-role"
-    if output.exists():
-        raise RuntimeError("use a fresh output directory; stale vectors must not be reused")
-    command([str(binary), str(output), str(oracle)], root, "mon-role-encode-verify", env)
-    result = {key: proof[key] for key in
-              ("ceph_commit", "image", "source_archive_url", "source_archive_sha256",
-               "pinned_submodules", "header_proof_scope", "offline_transport_inputs")}
-    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-    result.update(build_architecture=platform.machine(),
-                  generated_config_sha256=digest(builddir / "include/acconfig.h"),
-                  native_library_sha256=digest(builddir / "lib/libceph-common.so.2"),
-                  binary_sha256=digest(binary), wrapper_sha256=digest(wrapper),
-                  build_driver_sha256=digest(Path(__file__)), oracle_sha256=digest(oracle),
-                  bootstrap_sources_sha256={name: digest(tools / name) for name in
-                                            ("mon_ping_native_encoder.py", "mon_ping_native_encoder.cc")},
-                  source_files_sha256={path: digest(checkout / path) for path in
+    # The two service handlers belong to the MON library, outside ceph-common.
+    result, output = build_role(root, wrapper, __file__, "mon_role_native_encoder", "encoded-mon-role", oracle,
+                                sources=("src/auth/cephx/CephxServiceHandler.cc", "src/auth/AuthServiceHandler.cc"))
+    checkout = root / ("ceph-" + COMMIT)
+    result["oracle_sha256"] = digest(oracle)
+    result.update(source_files_sha256={path: digest(checkout / path) for path in
                                        ("src/auth/cephx/CephxProtocol.h", "src/auth/cephx/CephxProtocol.cc",
                                         "src/auth/cephx/CephxClientHandler.cc",
                                         "src/auth/cephx/CephxServiceHandler.cc", "src/auth/AuthServiceHandler.cc",

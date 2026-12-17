@@ -260,14 +260,14 @@ func TestAuthBundleRequestIsStrictAndOwned(t *testing.T) {
 			t.Fatal(name, "accepted")
 		}
 	}
-	p := profile{authEpoch: "1", fsid: "f5"}
+	p := profile{authEpoch: true, fsid: "f5"}
 	monitors, managers := []string{"c", "b", "a"}, []string{"a", "b"}
 	if err := validateAuthBundleRequest(request, p, monitors, managers); err != nil {
 		t.Fatal(err)
 	}
 	short := request
 	short.Label = "short-tickets"
-	if validateAuthBundleRequest(short, p, monitors, managers) == nil || validateAuthBundleRequest(short, profile{shortTickets: "1", fsid: "f5"}, monitors, managers) != nil {
+	if validateAuthBundleRequest(short, p, monitors, managers) == nil || validateAuthBundleRequest(short, profile{shortTickets: true, fsid: "f5"}, monitors, managers) != nil {
 		t.Fatal("label must match the fixture profile")
 	}
 	for name, mutate := range map[string]func(*authBundleRequest){

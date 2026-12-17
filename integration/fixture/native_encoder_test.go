@@ -23,6 +23,14 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	if err := decodeEncoderReceipt(data, &receipt); err != nil {
 		t.Fatal(err)
 	}
+	inputs := receipt["bootstrap_sources_sha256"].(map[string]any)
+	const header = "native_features.h"
+	digest := inputs[header]
+	inputs[header] = strings.Repeat("0", 64)
+	if err := verifyEncoderInputs("../../tools", receipt); err == nil || !strings.Contains(err.Error(), header) {
+		t.Fatalf("stale feature header accepted: %v", err)
+	}
+	inputs[header] = digest
 	for name, value := range receipt["fixtures"].(map[string]any) {
 		fixture := value.(map[string]any)
 		for _, segment := range []string{"header", "front", "data"} {
@@ -37,11 +45,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapper, err := os.ReadFile("../../tools/osd_mutation_native_encoder.cc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapperHash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+	wrapperHash := currentToolDigest(t, "osd_mutation_native_encoder.cc")
 	for _, tc := range []struct {
 		name   string
 		change func(map[string]any)
@@ -142,5 +146,17 @@ func compactEncoderProof(t *testing.T, data []byte) []byte {
 func decodeEncoderReceipt(data []byte, proof *map[string]any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	return decoder.Decode(proof)
+	if err := decoder.Decode(proof); err != nil {
+		return err
+	}
+	return verifyEncoderInputs("../../tools", *proof)
+}
+
+func currentToolDigest(t *testing.T, file string) string {
+	t.Helper()
+	data, err := os.ReadFile("../../tools/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

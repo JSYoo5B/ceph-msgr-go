@@ -145,19 +145,21 @@ func (o *crcOfferObserver) check(mon, mgr string) (int, error) {
 	return completed, nil
 }
 
+// TestCephCRCConnectionModeIntegration checks authentication and command
+// replies on explicitly selected CRC connections without testing secure
+// framing.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated sets a config-key; cleanup is registered after the set and ignores the result code; config-key is not checked
 func TestCephCRCConnectionModeIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") != "crc" {
+	if nativeProfile().ConnectionMode != "crc" {
 		t.Skip("requires the explicitly selected CRC-only fixture")
 	}
-	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the disposable two-MGR fixture")
 	}
-	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS", "CEPH_MSGR_TEST_MAPPED_IPV6"} {
-		if os.Getenv(name) == "1" {
-			t.Skip("uses the ordinary CRC authentication fixture")
-		}
+	if !nativeProfile().ordinaryAuthentication() {
+		t.Skip("uses the ordinary CRC authentication fixture")
 	}
 	options := integrationOptions(t)
 	options.ConnectionMode = messenger.CRCMode

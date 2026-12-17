@@ -20,12 +20,6 @@ import (
 
 const nativeEncoderCommit = "7f793731f1b39eb4f465e960113d2363c311b964"
 
-// The offline encoder is a development oracle. It starts no Ceph daemon and
-// installs native build packages only in its owned disposable container.
-func nativeEncoderCommand(ctx context.Context, args []string) (result error) {
-	return runNativeEncoder(ctx, args, mutationEncoderSpec)
-}
-
 // runNativeEncoder regenerates one checked-in native vector suite:
 //
 //	go -C integration/fixture run . <spec.command> -cache .artifacts/native-sdk -output <proof.json>
@@ -111,17 +105,15 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := []string{spec.driver, mutationEncoderSpec.wrapper, xattrEncoderSpec.wrapper, omapEncoderSpec.wrapper, omapWriteEncoderSpec.wrapper, omapCmpEncoderSpec.wrapper, omapRangeEncoderSpec.wrapper, callEncoderSpec.wrapper, allocHintEncoderSpec.wrapper, snapEncoderSpec.wrapper, watchersEncoderSpec.wrapper, mapextEncoderSpec.wrapper, checksumEncoderSpec.wrapper, sparseReadEncoderSpec.wrapper, pgListEncoderSpec.wrapper, watchNotifyEncoderSpec.wrapper, allocHintEncoderSpec.driver}
-	files = append(files, backoffEncoderSpec.wrapper, requestV8EncoderSpec.wrapper)
-	files = append(files, pgListV8EncoderSpec.wrapper)
-	files = append(files, replyV8EncoderSpec.wrapper, mdsMapEncoderSpec.wrapper, mdsSessionEncoderSpec.wrapper, mdsRequestEncoderSpec.wrapper)
-	files = append(files, mdsCapsEncoderSpec.wrapper, mdsReconnectEncoderSpec.wrapper)
-	files = append(files, truncateEncoderSpec.wrapper)
+	files := append([]string{spec.driver, allocHintEncoderSpec.driver}, encoderInputs[:]...)
+	for _, suite := range nativeEncoders {
+		files = append(files, suite.wrapper)
+	}
 	if spec.command == writeSameEncoderSpec.command {
-		files = append(files, "build_sparse_read_oracle.py", "osd_writesame_oracle.cc", writeSameEncoderSpec.wrapper)
+		files = append(files, "build_sparse_read_oracle.py", "osd_writesame_oracle.cc")
 	}
 	if spec.command == u64XattrEncoderSpec.command {
-		files = append(files, "build_sparse_read_oracle.py", "osd_u64_xattr_oracle.cc", u64XattrEncoderSpec.wrapper)
+		files = append(files, "build_sparse_read_oracle.py", "osd_u64_xattr_oracle.cc")
 	}
 	if spec.command == sparseReadEncoderSpec.command {
 		files = append(files, "build_sparse_read_oracle.py", "osd_sparse_read_oracle.cc")
@@ -146,7 +138,10 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	if err != nil {
 		return err
 	}
-	if spec.mdsMaps || spec.mdsSessions || spec.mdsRequests || spec.mdsCaps || spec.mdsReconnect {
+	if err := verifyEncoderInputs(filepath.Join(root, "tools"), proof); err != nil {
+		return err
+	}
+	if spec.kind != osdEncoder {
 		driver, err := os.ReadFile(filepath.Join(root, "tools", spec.driver))
 		if err != nil {
 			return err
@@ -168,5 +163,24 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 		return err
 	}
 	fmt.Println("Native front/data/header proof:", *output)
+	return nil
+}
+
+var encoderInputs = [...]string{"native_builder.py", "native_env.py", "native_features.h", "native_features.py"}
+
+func verifyEncoderInputs(dir string, proof map[string]any) error {
+	inputs, ok := proof["bootstrap_sources_sha256"].(map[string]any)
+	if !ok || len(inputs) != len(encoderInputs) {
+		return errors.New("native SDK input set differs")
+	}
+	for _, name := range encoderInputs {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if inputs[name] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return fmt.Errorf("native SDK input differs: %s", name)
+		}
+	}
 	return nil
 }

@@ -14,8 +14,8 @@ import (
 const mgrPeerMDSSelector = "^TestCephMgrMDSPeerResetIntegration$"
 
 func mgrPeerMDSProfile() profile {
-	return profile{osd: "1", osdStore: "memstore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", mappedIPv6: "0", mgrCount: "2", runtime: "container",
-		rbdBase: "0", mdsFresh: "0", osdCachePools: "0", mgrService: "0", testRun: mgrPeerMDSSelector, capabilities: "mgr-daemon-control,mgr-peer-mds"}
+	return profile{osd: true, osdStore: "memstore", osdReplicas: "1", osdProfile: "legacy-v6", ipFamily: "4", mappedIPv6: false, mgrCount: "2", runtime: "container",
+		rbdBase: false, mdsFresh: false, osdCachePools: false, mgrService: false, testRun: mgrPeerMDSSelector, capabilities: "mgr-daemon-control,mgr-peer-mds"}
 }
 
 func TestMgrPeerMDSAdmissionRequiresItsFixtureShape(t *testing.T) {
@@ -41,13 +41,13 @@ func TestMgrPeerMDSAdmissionRequiresItsFixtureShape(t *testing.T) {
 		"host runtime":   func(p *profile) { p.runtime = "host" },
 		"three OSDs":     func(p *profile) { p.osdReplicas = "3" },
 		"pg v8":          func(p *profile) { p.osdProfile = "replicated-pg-v8" },
-		"MDS fixture":    func(p *profile) { p.mdsFresh = "1" },
-		"RBD base":       func(p *profile) { p.rbdBase = "1" },
-		"cache pools":    func(p *profile) { p.osdCachePools = "1" },
-		"MGR service":    func(p *profile) { p.mgrService = "1" },
+		"MDS fixture":    func(p *profile) { p.mdsFresh = true },
+		"RBD base":       func(p *profile) { p.rbdBase = true },
+		"cache pools":    func(p *profile) { p.osdCachePools = true },
+		"MGR service":    func(p *profile) { p.mgrService = true },
 		"soak":           func(p *profile) { p.osdSoak = "1m" },
 		"selector":       func(p *profile) { p.testRun = "^TestCeph.*Integration$" },
-		"no OSD":         func(p *profile) { p.osd = "0" },
+		"no OSD":         func(p *profile) { p.osd = false },
 	} {
 		p := selected
 		change(&p)
@@ -64,7 +64,7 @@ func TestMgrPeerMDSControlAnswersAdmissionAndRefusesOtherRuns(t *testing.T) {
 	for _, tc := range []struct {
 		p    profile
 		want bool
-	}{{profile{}, false}, {profile{osd: "1", mgrCount: "2", runtime: "container", testRun: ".*"}, false}, {mgrPeerMDSProfile(), true}} {
+	}{{profile{}, false}, {profile{osd: true, mgrCount: "2", runtime: "container", testRun: ".*"}, false}, {mgrPeerMDSProfile(), true}} {
 		out := t.TempDir()
 		c := &fixtureCluster{profile: tc.p}
 		if err := c.controlMgrPeerMDS(context.Background(), out, []string{"3", "admission-label", "admission"}); err != nil {

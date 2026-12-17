@@ -224,7 +224,7 @@ func writeMDSFreshJSON(out, name string, value any) error {
 }
 
 func (c *fixtureCluster) mdsFreshOwnership() map[string]string {
-	if c == nil || c.cluster == nil || c.profile.mdsFresh != "1" {
+	if c == nil || c.cluster == nil || !c.profile.mdsFresh {
 		return nil
 	}
 	result := map[string]string{}
@@ -288,7 +288,7 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 // Session that is not in SessionMap until OPEN (mds/MDSDaemon.cc), so absence
 // from session ls shows only that no session is open.
 func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error {
-	if c.profile.mdsFresh != "1" || c.profile.osd != "1" || !c.profile.mdsFreshOSDAllowed() || c.profile.osdReplicas != "1" || c.mdsFresh != nil {
+	if !c.profile.mdsFresh || !c.profile.osd || !c.profile.mdsFreshOSDAllowed() || c.profile.osdReplicas != "1" || c.mdsFresh != nil {
 		return errors.New("invalid MDS fresh fixture preparation scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, fixtureStartupTimeout)
@@ -453,7 +453,7 @@ func lockMDSFresh(ctx context.Context, mu *sync.Mutex) error {
 
 func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields []string) error {
 	s := c.mdsFresh
-	if c.profile.mdsFresh != "1" || s == nil || s.fs == nil || s.out != out {
+	if !c.profile.mdsFresh || s == nil || s.fs == nil || s.out != out {
 		return errors.New("invalid owned MDS fresh observation scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
@@ -469,7 +469,7 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 	var gid uint64
 	var gids []uint64
 	var err error
-	if c.profile.mdsCommands == "1" {
+	if c.profile.mdsCommands {
 		id, gids, err = parseMDSCommandsObservation(fields, s.token, s.lastRequestID, s.globalID, s.otherGlobalID)
 		if err == nil {
 			gid = gids[0]

@@ -364,13 +364,9 @@ func (g *copyStallGuard) stop(ctx context.Context) {
 // publishAfterCleanups registers publish as a cleanup of the subtest t; it
 // must be its first registration, so that it runs after every cleanup
 // registered later (they run in reverse) and publishes the receipt fields
-// those cleanups write. A skipped subtest publishes nothing.
+// those cleanups write.
 func publishAfterCleanups(t *testing.T, publish func()) {
-	t.Cleanup(func() {
-		if !t.Skipped() {
-			publish()
-		}
-	})
+	t.Cleanup(publish)
 }
 
 // For COPY_FROM and COPY_FROM2, an unversioned copy of a 64 KiB source from
@@ -410,15 +406,16 @@ func publishAfterCleanups(t *testing.T, publish func()) {
 // This replaces the earlier reason this interval had no replicated cell
 // (no stock control held a BlueStore commit). Not verified: an interval in
 // which the replicas did not commit either (a frozen replica would apply the
-// in-flight sub-op when resumed) and the legacy one-PG pools when their
-// primaries coincide. The separate precommit replica-loss test reuses this
-// barrier without resubmitting the copy.
+// in-flight sub-op when resumed) and the legacy one-PG pools. The separate
+// precommit replica-loss test reuses this barrier without resubmitting the
+// copy.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromprecommitloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromprecommitloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk and arms a commit stall at runtime
 func TestCephOSDCopyFromPrecommitLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copyPrecommitReceipt

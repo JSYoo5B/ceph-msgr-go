@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -25,7 +26,7 @@ import (
 // empty counter set, as MgrClient::_send_report does with no counters.
 //
 // Regenerate on a Linux amd64 Docker host with copies of
-// tools/mgr_service_native_encoder.{py,cc} and tools/mon_ping_native_encoder.{py,cc}
+// tools/mgr_service_native_encoder.{py,cc} and tools/native_builder.py, native_env.py and native_features.{h,py}
 // (the MPing bootstrap builds the pinned SDK and library) in a writable
 // directory mounted at /tools, and an empty /work:
 //
@@ -94,7 +95,7 @@ func TestMgrServiceNativeVectors(t *testing.T) {
 	for _, value := range []string{proof.Config, proof.Library, proof.Binary} {
 		validDigest(value)
 	}
-	if len(proof.Sources) != 9 || len(proof.Bootstrap) != 2 {
+	if len(proof.Sources) != 9 || len(proof.Bootstrap) != len(prototest.EncoderInputs) {
 		t.Fatal("native source inventory differs")
 	}
 	for _, path := range []string{"src/messages/MMgrOpen.h", "src/messages/MMgrUpdate.h",
@@ -103,16 +104,11 @@ func TestMgrServiceNativeVectors(t *testing.T) {
 		validDigest(proof.Sources[path])
 	}
 	producers := map[string]string{"mgr_service_native_encoder.cc": proof.Wrapper, "mgr_service_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(b)
-		if hex.EncodeToString(sum[:]) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

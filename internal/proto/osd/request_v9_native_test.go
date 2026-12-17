@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -132,11 +133,7 @@ func TestRequestV9RetainedNativeProofIsCurrentAndClosed(t *testing.T) {
 		t.Fatal("native canonical feature-selection control missing")
 	}
 	for file, want := range map[string]string{"osd_request_v9_native_encoder.cc": proof.Wrapper, "osd_request_v9_native_encoder.py": proof.Driver} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(raw)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native v9 source differs from actual build", file)
 		}
 	}

@@ -216,7 +216,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 		if err == nil || reply.Submission.Transaction != 0 {
 			t.Fatal("Go transmitted a reversed OMAP range", err)
 		}
-		if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+		if nativeProfile().OSDStore != "bluestore" {
 			// MemStore::_omap_rmkeyrange passes lower_bound(first) and
 			// lower_bound(last) to std::map::erase; a reversed range is
 			// undefined behavior that stopped the single memstore OSD.

@@ -49,6 +49,7 @@ func forward(conn net.Conn, peers map[string]string) {
 	}
 	size := binary.BigEndian.Uint16(header[:])
 	if size == 0 || size > 256 {
+		log.Printf("refused endpoint length %d", size)
 		return
 	}
 	data := make([]byte, size)
@@ -57,10 +58,12 @@ func forward(conn net.Conn, peers map[string]string) {
 	}
 	endpoint := string(data)
 	if !allowed(endpoint, peers) {
+		log.Printf("refused endpoint %.256q", endpoint)
 		return
 	}
 	remote, err := net.DialTimeout("tcp", endpoint, 5*time.Second)
 	if err != nil {
+		log.Printf("dial %.256q: %.256q", endpoint, err.Error())
 		return
 	}
 	defer func() { _ = remote.Close() }()
@@ -104,6 +107,10 @@ func main() {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			if transient, ok := err.(interface{ Temporary() bool }); ok && transient.Temporary() {
+				time.Sleep(100 * time.Millisecond)
+				continue
+			}
 			log.Fatal(err)
 		}
 		go forward(conn, peers)

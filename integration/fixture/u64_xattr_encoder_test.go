@@ -24,7 +24,7 @@ func TestU64XattrFreshNativeProofMatchesStoredSegments(t *testing.T) {
 		t.Fatal("native builder cleanup not recorded")
 	}
 	for field, file := range map[string]string{"wrapper_sha256": u64XattrEncoderSpec.wrapper, "launcher_sha256": u64XattrEncoderSpec.driver, "build_driver_sha256": allocHintEncoderSpec.driver} {
-		if proof[field] != receiptToolDigest(t, "u64-xattr-native-provenance.json", file) {
+		if proof[field] != currentToolDigest(t, file) {
 			t.Fatal("native U64 generator differs from retained proof", field)
 		}
 	}

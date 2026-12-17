@@ -99,19 +99,17 @@ func namedMonTarget(t *testing.T, ctx context.Context, controlDir string, args .
 	if !view.receipt.Admitted {
 		return view
 	}
-	var quorum struct {
-		QuorumNames []string `json:"quorum_names"`
-	}
+	quorum := decodeQuorum(t, view.receipt.Quorum)
 	var debug struct {
 		DebugNone string `json:"debug_none"`
 	}
 	frozen := view.receipt.Status == nil && view.receipt.Debug == nil
-	if json.Unmarshal(view.receipt.Dump, &view.dump) != nil || view.dump.Epoch == 0 || view.dump.FSID == "" || json.Unmarshal(view.receipt.Quorum, &quorum) != nil ||
+	if json.Unmarshal(view.receipt.Dump, &view.dump) != nil || view.dump.Epoch == 0 || view.dump.FSID == "" ||
 		!frozen && (json.Unmarshal(view.receipt.Status, &view.status) != nil || json.Unmarshal(view.receipt.Debug, &debug) != nil || debug.DebugNone == "") ||
 		view.receipt.Before != nil && (json.Unmarshal(view.receipt.Before, &view.before) != nil || view.before.Epoch == 0) {
 		t.Fatal("named MON target native output", args, string(data))
 	}
-	view.quorum, view.debug = quorum.QuorumNames, debug.DebugNone
+	view.quorum, view.debug = quorum.Names, debug.DebugNone
 	slices.Sort(view.quorum)
 	return view
 }
@@ -141,7 +139,7 @@ func namedMonTarget(t *testing.T, ctx context.Context, controlDir string, args .
 //fixture:isolated renames MON c's address to d and back through elections and sets debug_none on that daemon; debug_none is not restored
 func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	if controlDir == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
 	requireUsableFixture(t, controlDir)

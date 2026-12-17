@@ -14,8 +14,9 @@ import subprocess
 import sys
 import tempfile
 
-COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
-FEATURES = 3026423347916342070
+from native_env import COMMIT
+from native_features import FEATURES as OSD_MASKS
+FEATURES = OSD_MASKS[6]
 OBJECT = "mutation-codec"
 OPS = [
     (0x220d, 1, 0, 0, b""),

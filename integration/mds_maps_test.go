@@ -170,7 +170,7 @@ func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs mds.FSMapUserUpdate, 
 //fixture:isolated creates a filesystem and two pools; removes the filesystem but keeps the pools
 func TestCephMDSMapsIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if dir == "" || nativeProfile().OSD != "1" || !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("MDS map observation requires the disposable single-OSD fixture with no MDS daemon")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

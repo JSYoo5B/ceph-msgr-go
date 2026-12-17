@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -186,7 +186,7 @@ func TestSparseReadCompoundReplicaNativeProofSourceAndSDKClosure(t *testing.T) {
 	}
 	start, startErr := time.Parse(time.RFC3339Nano, p.Execution.Start)
 	end, endErr := time.Parse(time.RFC3339Nano, p.Execution.End)
-	if startErr != nil || endErr != nil || !end.After(start) || strings.TrimSpace(p.Execution.Name) == "" || p.Execution.Profile != "linux-amd64-native-offline-pinned-20.2.4" || p.Execution.ExitCode == nil || *p.Execution.ExitCode != 0 || p.Execution.ContainerExists == nil || *p.Execution.ContainerExists {
+	if startErr != nil || endErr != nil || !end.After(start) || strings.TrimSpace(p.Execution.Name) == "" || p.Execution.Profile != "fresh-amd64-native-offline-pinned-20.2.4" || p.Execution.ExitCode == nil || *p.Execution.ExitCode != 0 || p.Execution.ContainerExists == nil || *p.Execution.ContainerExists {
 		t.Fatal("native execution/owned-container cleanup proof is incomplete")
 	}
 	for _, hash := range []string{p.Archive, p.Config, p.Cache, p.Binary, p.Library, p.Compiler, p.BuildLog} {
@@ -195,12 +195,9 @@ func TestSparseReadCompoundReplicaNativeProofSourceAndSDKClosure(t *testing.T) {
 			t.Fatal("missing actual native build digest")
 		}
 	}
-	for file, want := range map[string]string{"osd_sparse_read_compound_replica_native_encoder.cc": p.Wrapper, "osd_sparse_read_compound_replica_native_encoder.py": p.Driver, "mon_ping_native_encoder.py": p.SharedDriver, "mon_ping_native_encoder.cc": p.SharedWrapper, "osd_ignore_cache_native_encoder.py": p.HelperDriver} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(raw)) != want {
+	checkOSDBootstrap(t, p.Bootstrap)
+	for file, want := range map[string]string{"osd_sparse_read_compound_replica_native_encoder.cc": p.Wrapper, "osd_sparse_read_compound_replica_native_encoder.py": p.Driver} {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native producer/shared build source differs from proof", file)
 		}
 	}

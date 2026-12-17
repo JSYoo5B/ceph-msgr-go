@@ -24,7 +24,7 @@ func (c *fixtureCluster) controlOSDBackoffRequest(ctx context.Context, out strin
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || !c.profile.osdPGV8() || c.profile.osdReplicas != "1" ||
+		if len(fields) != 2 || !c.profile.osd || !c.profile.osdPGV8() || c.profile.osdReplicas != "1" ||
 			!slices.Contains([]string{"start", "observe", "finish"}, fields[1]) {
 			return errors.New("invalid owned single-OSD backoff oracle request")
 		}
@@ -49,7 +49,7 @@ func (c *fixtureCluster) controlOSDObjectBackoffRequest(ctx context.Context, out
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || !c.profile.osdPGV8() || c.profile.osdReplicas != "3" || c.profile.osdStore != "bluestore" ||
+		if len(fields) != 2 || !c.profile.osd || !c.profile.osdPGV8() || c.profile.osdReplicas != "3" || c.profile.osdStore != "bluestore" ||
 			!slices.Contains(objectBackoffActions, fields[1]) {
 			return errors.New("invalid owned three-replica object backoff oracle request")
 		}
@@ -91,7 +91,7 @@ func (c *fixtureCluster) controlOSDSplitRequest(ctx context.Context, out string)
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || !c.profile.osdPGV8() || c.profile.osdReplicas != "1" ||
+		if len(fields) != 2 || !c.profile.osd || !c.profile.osdPGV8() || c.profile.osdReplicas != "1" ||
 			!slices.Contains([]string{"start", "observe", "finish"}, fields[1]) {
 			return errors.New("invalid owned single-OSD split oracle request")
 		}

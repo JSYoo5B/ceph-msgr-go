@@ -53,12 +53,13 @@ type copyGetHistory struct {
 // observed. The reply is OSDError -EIO with per-op [-EINPROGRESS, 0].
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdcopyfrommultichunklateerror key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-copy-from-multi-chunk
+//scenario:covers CLIENT to OSD
 //fixture:isolated sets the OSD copy-from injector and max chunk by admin socket; the restore leaves runtime overrides
 func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_COPYFROM_MULTICHUNK_ERROR") != "1" {
 		t.Skip("requires the fixture-selected exclusive multi-chunk copy fault marker")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if !nativeProfile().blueStore("1") {
 		t.Skip("multi-chunk copy error requires its exclusive single-BlueStore fixture")
 	}
 	c, _, base, _ := osdFixture(t)

@@ -117,9 +117,10 @@ func replyV8Omap(t *testing.T, state omapWriteState) map[string]string {
 // are never equated. ONDISK has the fixture store's semantics; a MemStore
 // success does not show restart durability.
 //
+//scenario:covers CLIENT to OSD
 //fixture:shareable writes owned UUID objects and native mirrors in the fixture pool; checked cleanup removes them
 func TestCephOSDReplyV8Integration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "replicated-pg-reply-v8" && os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "replicated-pg-request-v9-reply-v8" {
+	if nativeProfile().OSDProfile != "replicated-pg-reply-v8" && nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {
 		t.Skip("requires explicit replicated-pg-reply-v8 fixture")
 	}
 	c, _, base, _ := replicatedPGFixture(t)
@@ -145,7 +146,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 				FixtureBefore, FixtureAfter mutationSnapshot
 				Cleanup                     omapWriteReceipt `json:"cleanup"`
 				Cleaned                     bool             `json:"cleaned"`
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), "native C mirror reconstructs write part only; earlier mixed READ is compared with independently observed committed bytes; different objects' versions are never equated", evidence, fixtureBefore, fixtureAfter, cleanupReceipt, cleaned})
+			}{nativeProfile().OSDProfile, "native C mirror reconstructs write part only; earlier mixed READ is compared with independently observed committed bytes; different objects' versions are never equated", evidence, fixtureBefore, fixtureAfter, cleanupReceipt, cleaned})
 			if err == nil && len(data) <= 512<<10 {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-reply-v8-results.json"), data)
 			} else if err == nil {

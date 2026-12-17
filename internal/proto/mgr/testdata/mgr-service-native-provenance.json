@@ -1,11 +1,13 @@
 {
-  "binary_sha256": "dd2acbd197c8f8d5476562f051e6d554acf6d8f1032b5aff47db94c019469248",
+  "binary_sha256": "6c64ee5a1324add4be363a7e614f40bd268e923e7c6e9ebc3c6d57c4a627bb91",
   "bootstrap_sources_sha256": {
-    "mon_ping_native_encoder.cc": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231",
-    "mon_ping_native_encoder.py": "a0f5856cd9f7b842a3a14ad873f1ca20b0a9a4bd9729385fe8bf16823793f399"
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
   },
   "build_architecture": "x86_64",
-  "build_driver_sha256": "d4dfeec25eafb04cd46a668e83fc39c50bd4d7ec83a0c1b7cc44112af893deaa",
+  "build_driver_sha256": "fd7ef55142206f411d0041c9a86e0f89b3f96f3d931050c060a21cac45325780",
   "canonical_message_encode_verified": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
   "fixtures": {
@@ -190,7 +192,7 @@
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
   "matching_native_loader_verified": true,
-  "native_library_sha256": "431b018e6ed920910ff68faab1ee221c2bda9611e324f8726478524bcf75e702",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_payload_decoder_verified": true,
   "offline_transport_inputs": {
     "ack_sequence": 3,

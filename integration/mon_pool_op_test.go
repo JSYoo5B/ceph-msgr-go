@@ -110,10 +110,9 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 				t.Logf("clone for the removed id %d trimmed (native code %d)", native.SnapID, state.Code)
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatal("the OSDs did not trim the clone of the removed self-managed snapshot")
 			}
-			time.Sleep(2 * time.Second)
 		}
 	})
 
@@ -185,26 +184,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 	// client pinned to each monitor allocates an id: the sequence is shared,
 	// and at least one of them is a peon.
 	t.Run("every monitor, peons forwarding to the leader", func(t *testing.T) {
-		quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var status struct {
-			Leader string `json:"quorum_leader_name"`
-			Map    struct {
-				Mons []struct {
-					Name  string `json:"name"`
-					Addrs struct {
-						Vec []struct {
-							Type, Addr string
-						} `json:"addrvec"`
-					} `json:"public_addrs"`
-				} `json:"mons"`
-			} `json:"monmap"`
-		}
-		if err := json.Unmarshal(quorum.Data, &status); err != nil || status.Leader == "" {
-			t.Fatal("quorum status", err)
-		}
+		status := fixtureQuorum(t, ctx, c, true)
 		var leaderAddr string
 		for _, m := range status.Map.Mons {
 			for _, a := range m.Addrs.Vec {
@@ -215,7 +195,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		}
 		seeds := integrationOptions(t).Monitors
 		if len(seeds) < 2 || leaderAddr == "" {
-			t.Skip("needs at least two monitors and a known leader address")
+			t.Fatal("needs at least two monitors and a known leader address")
 		}
 		before := info(1).SnapSeq
 		last, peons := before, 0
@@ -369,10 +349,9 @@ func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	for info().SnapSeq != baseline+1 {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the allocation never executed natively")
 		}
-		time.Sleep(time.Second)
 	}
 	lost := <-done
 	var unknown *messenger.OutcomeUnknownError
@@ -413,30 +392,7 @@ func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 	pools := createOwnedPools(t, ctx, base, 1)
 	pool := uint32(pools.ids[1])
 	info := func() poolReceipt { return nativePool(t, ctx, "poolinfo", map[string]any{"slot": 1}) }
-	type quorumStatus struct {
-		Leader string   `json:"quorum_leader_name"`
-		Names  []string `json:"quorum_names"`
-		Map    struct {
-			Mons []struct {
-				Name  string `json:"name"`
-				Addrs struct {
-					Vec []struct{ Type, Addr string } `json:"addrvec"`
-				} `json:"public_addrs"`
-			} `json:"mons"`
-		} `json:"monmap"`
-	}
-	status := func(client *control.Client) quorumStatus {
-		result, err := client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-		var s quorumStatus
-		if err != nil || json.Unmarshal(result.Data, &s) != nil || s.Leader == "" {
-			t.Fatal("quorum status", err)
-		}
-		return s
-	}
-	initial := status(c)
-	if len(initial.Map.Mons) < 3 || len(initial.Names) != len(initial.Map.Mons) {
-		t.Skip("needs a full quorum of at least three monitors")
-	}
+	initial := fixtureQuorum(t, ctx, c, true)
 	addrs := map[string]string{}
 	for _, m := range initial.Map.Mons {
 		for _, a := range m.Addrs.Vec {
@@ -508,7 +464,7 @@ func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 	}
 	id, _ := during.SnapshotID()
 	elapsed := time.Since(started)
-	after := status(pinned)
+	after := fixtureQuorum(t, ctx, pinned, false)
 	t.Logf("allocated id %d through %s in %s; leader %s -> %s, quorum %v", id, pinned.Snapshot().Monitor.Endpoint, elapsed.Round(time.Millisecond), initial.Leader, after.Leader, after.Names)
 	if id != baseline+1 || after.Leader == initial.Leader || slices.Contains(after.Names, initial.Leader) {
 		t.Fatalf("expected one new id under a new leader: id %d after %d, status %+v", id, baseline, after)

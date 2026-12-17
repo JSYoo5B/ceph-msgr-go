@@ -548,7 +548,7 @@ func (c *fixtureCluster) controlDaemonCommandRequest(ctx context.Context, out st
 	}
 	// Fixtures that rotate tickets, expire sessions or restrict modes keep
 	// their own cells.
-	if c.profile.authEpoch == "1" || c.profile.idleSessions == "1" || c.profile.shortTickets == "1" || c.profile.expireTickets == "1" || c.profile.modeRejection != "" {
+	if c.profile.authEpoch || c.profile.idleSessions || c.profile.shortTickets || c.profile.expireTickets || c.profile.modeRejection != "" {
 		return errors.New("invalid owned daemon command observation: not an ordinary fixture")
 	}
 	call, cancel := context.WithTimeout(ctx, daemonCommandRequestTimeout)

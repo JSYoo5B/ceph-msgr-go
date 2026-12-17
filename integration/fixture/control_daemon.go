@@ -74,7 +74,7 @@ func (p profile) daemonControlAdmitted(kind, action string) bool {
 	if kind != "mds" {
 		return kind == "mon" || kind == "mgr" || kind == "osd"
 	}
-	return action == "stop" && p.mdsCommands == "1" && p.mdsFresh == "1" && !p.admits(capMDSAppliedCommand)
+	return action == "stop" && p.mdsCommands && p.mdsFresh && !p.admits(capMDSAppliedCommand)
 }
 
 // controlDaemonRequests serves the stop, start and kill requests of the

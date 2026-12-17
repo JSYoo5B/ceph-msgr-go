@@ -17,6 +17,12 @@ class NativeResultTests(unittest.TestCase):
     def request(self):
         return {"selector": "^TestRequired$", "expected": [["api", "TestRequired"]]}
 
+    def test_passing_parent_cannot_hide_a_skipped_cell(self):
+        log = "Running Ceph test suite: api\n--- PASS: TestRequired (1s)\n    --- SKIP: TestRequired/a/b (0s)"
+        for request in (self.request(), {"selector": "", "expected": []}):
+            self.assertFalse(results.verify(request, log)["passed"])
+            self.assertTrue(results.verify(request, log.replace("SKIP", "PASS"))["passed"])
+
     def test_successful_skip_and_empty_process_are_not_execution(self):
         for text in ("PASS\n", "Running Ceph test suite: api\n--- SKIP: TestRequired (0.00s)\nPASS\n"):
             self.assertFalse(results.verify(self.request(), text)["passed"])

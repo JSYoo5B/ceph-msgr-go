@@ -93,6 +93,10 @@ func verifyNativeDigest(t *testing.T, ctx context.Context, controlDir, label str
 	t.Logf("%s: MON %s status and full health detail match independent native clients", label, name)
 }
 
+// TestCephDigestIntegration compares subscribed health detail and named
+// MON status with fresh native reads. It checks recovery with one command
+// slot and a single seed without requiring a MGR session.
+//
 //spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated a failed unmute leaves a sticky health mute; health mutes are not in the start-state check

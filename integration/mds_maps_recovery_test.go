@@ -8,7 +8,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -47,7 +46,7 @@ import (
 //fixture:isolated creates a filesystem and two pools and changes its max_file_size; removes the filesystem but keeps the pools
 func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	dir := ordinaryLogFixture(t)
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if nativeProfile().OSD != "1" || !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("MDS map recovery requires the disposable single-OSD fixture with no MDS daemon")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)

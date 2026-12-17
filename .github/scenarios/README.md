@@ -39,8 +39,12 @@ no list, count or file of another area:
   with its declarations: one `//scenario:row <id> <name>=<value> ...` line per
   row (the identifier of a row of one test ends in `.t-<name>`), one
   `//scenario:covers <Path>` line per path of SPEC.md's environment scope
-  table the test gives native evidence for, and last its
+  table the test gives native evidence for (or a single `//native:no-path`
+  for a fixture-only control that establishes no product path), and last its
   `//fixture:shareable <reason>` or `//fixture:isolated <reason>` line.
+  Keep the fixture-only marker outside the `//scenario:` namespace. The
+  trusted base planner rejects unknown directives in that namespace even
+  when the pull request updates its own validator.
 - `integration/fixture/<name>.go`: the capability of a test-specific fixture
   mode, `defineCapability` beside the mode, which the row declares as
   `capabilities=<name>`. On a fixture with its own default selection the row
@@ -676,10 +680,12 @@ and are judged by the calling revision's result gate
 must PASS, and a skipped, missing or failed selected test fails the job. A
 broad suite row requires at least one PASS and does not claim that its
 optional tests passed; before its first suite runs, the fixture announces
-the tests each suite run selects, and every announced test needs a PASS or
-SKIP, so a run that was cut off, or whose first suite exited before the
-next one, reports the tests it did not reach. Separate trusted jobs publish the request's status; a
-failed, canceled, skipped or missing selected suite never becomes a pass.
+the tests each suite run selects. Every announced top-level test needs a
+PASS or SKIP so a truncated suite reports the tests it did not reach.
+An indented subtest SKIP or FAIL rejects the run even if its parent passes.
+Check profile eligibility before starting any cells. Separate trusted jobs
+publish the request's status. A failed, canceled, skipped or missing selected
+suite never becomes a pass.
 A row's fixture inputs need no workflow change: the trusted
 `tools/native_env.py` forwards each row parameter as `CEPH_MSGR_TEST_<NAME>`
 to the runner step only, so a pull request's new input runs in that pull

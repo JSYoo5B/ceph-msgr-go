@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"os"
 	"testing"
 	"time"
 )
@@ -26,7 +25,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:shareable balanced and localized reads in one owned pool; checked owned-pool cleanup removes it and restores the config
 func TestCephOSDReplicaReadIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" {
+	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}
 	fixture := osdFixture

@@ -27,7 +27,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts an OSD; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon termination persistence needs the BlueStore fixture")
 	}
 	fixture := osdFixture

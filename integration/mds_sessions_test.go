@@ -303,11 +303,11 @@ const mdsSessionsCaseBudget = 4 * time.Minute
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated evicts sessions natively, by autoclose and by reclaim, adding OSDMap blocklist entries it does not remove
 func TestCephMDSSessionsIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") != "1" {
+	if nativeProfile().MDSSessions != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_SESSIONS=1 for owned native CephFS session acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" {
 		t.Fatal("MDS-only session acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	var oracle nativeMDSSessionsOracle

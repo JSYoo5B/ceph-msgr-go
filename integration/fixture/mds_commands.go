@@ -38,7 +38,7 @@ func mdsCommandsCaps() ceph.ClientCaps {
 // data and status unparsed; native TIDs are not equated with Go TIDs. The
 // only daemon control is a final stop of the MDS, which nothing restarts.
 func (c *fixtureCluster) prepareMDSCommands(ctx context.Context, out string) error {
-	if c.profile.mdsCommands != "1" || c.profile.mdsFresh != "1" || c.profile.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsCommands != nil {
+	if !c.profile.mdsCommands || !c.profile.mdsFresh || c.profile.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsCommands != nil {
 		return errors.New("invalid MDS commands preparation scope")
 	}
 	s := c.mdsFresh
@@ -192,7 +192,7 @@ func decodeMDSNativeCommandOutput(data []byte, result *mdsNativeCommandResult) e
 
 func (c *fixtureCluster) nativeMDSCommands(ctx context.Context, out string, fields []string) (resultErr error) {
 	s, commandScope := c.mdsFresh, c.mdsCommands
-	if c.profile.mdsCommands != "1" || c.profile.mdsFresh != "1" || c.profile.osdProfile != "legacy-v6" || s == nil || s.fs == nil || commandScope == nil || commandScope.client == nil || s.out != out {
+	if !c.profile.mdsCommands || !c.profile.mdsFresh || c.profile.osdProfile != "legacy-v6" || s == nil || s.fs == nil || commandScope == nil || commandScope.client == nil || s.out != out {
 		return errors.New("invalid owned native MDS command fixture")
 	}
 	ctx, stop := context.WithTimeout(ctx, 20*time.Second)
