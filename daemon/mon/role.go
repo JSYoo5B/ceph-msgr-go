@@ -80,7 +80,7 @@ import (
 // it, not that its handler ran), not sent when a reset or Close discarded
 // it before any write, and uncertain when it was written and then
 // discarded. A client session has no acknowledgement tracking: a send is
-// not sent or written (uncertain), as the stateless session reports it.
+// either refused before writing or uncertain once the write starts.
 //
 // Refusals and failures of accepted connections before publication are
 // kept as listener records without key, ticket or proof material; a dial
@@ -226,12 +226,18 @@ type EndpointOptions struct {
 	// inbound messages, each counting its segments plus 64 bytes. The byte
 	// bound refuses a message only behind others: one MaxFrameSize admitted
 	// is always queued when nothing is undelivered.
-	HandshakeTimeout    time.Duration // 10 s
-	MaxHandshakes       int           // 16
-	MaxPeers            int           // Client and MON peers including reservations, 1..65536, default 256.
+	HandshakeTimeout time.Duration // 10 s
+	MaxHandshakes    int           // 16
+	// MaxPeers bounds endpoint-wide slots, including setup reservations
+	// (1..65536, default 256). Each accepted non-MON session (CLIENT, OSD, MDS
+	// or MGR) takes one slot. MON connections share one slot per
+	// messenger.LinkKey until the link ends. Closing the listener leaves
+	// MON links alive, even those still waiting for Accept. Peer.Close
+	// ends one link and Endpoint.Close ends all of them.
+	MaxPeers            int
 	MaxPendingPeers     int           // 1..MaxPeers, default min(16, MaxPeers).
 	MaxBufferedMessages int           // 64
-	MaxBufferedBytes    int           // MaxFrameSize
+	MaxBufferedBytes    int           // 1 KiB to 1 GiB, default MaxFrameSize.
 	MaxQueuedMessages   int           // 1024, per MON peer; also the sends in progress per client or MGR session
 	MaxFrameSize        uint32        // 16 MiB
 	KeepaliveInterval   time.Duration // 15 s
@@ -413,7 +419,7 @@ func (e *Endpoint) monSecret() (cephx.Key, bool) {
 }
 
 // Simultaneous dials, accepts and reconnects for the same lossless link
-// share one slot. Publication takes its own reference before setup returns.
+// share one slot. The link takes its own reference before setup returns.
 func (e *Endpoint) reserveMon(key ceph.Address) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -443,7 +449,8 @@ func (e *Endpoint) releaseMon(key ceph.Address, link *messenger.Link) {
 	}
 }
 
-// peerFor returns the published Peer of a link, creating it.
+// peerFor retains one slot reference per admitted link, even if a crossed
+// dial ends without returning the Peer to its caller.
 func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address) (*Peer, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -474,10 +481,16 @@ func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address) (*Peer, error) {
 // identity (Generation 0, Dialed set; the presented rank is not
 // authenticated); a refusal, or no Authorize, closes it and is returned
 // wrapping ErrPeerDenied. A new link reserves a slot before dialing.
-// At MaxPeers it returns an error wrapping presence.ErrPeerLimit.
+// The vector must contain a valid msgr2 endpoint. A new key at MaxPeers
+// returns an error wrapping presence.ErrPeerLimit. If an incoming connection
+// takes over a canceled dial, the admitted link retains its slot. A later
+// DialMon for that key returns the link's Peer.
 func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
 	addresses = slices.Clone(addresses)
 	key := messenger.LinkKey(addresses)
+	if key.Type != 2 || !key.Endpoint.IsValid() {
+		return nil, errors.New("ceph: MON peer needs a msgr2 address with an endpoint")
+	}
 	if err := e.reserveMon(key); err != nil {
 		return nil, err
 	}
@@ -618,7 +631,9 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 
 // Send queues m for the session of generation (see the package comment).
 // ctx bounds only the decision to queue (a MON peer) or the write's start
-// (a client).
+// (a client). For a client, WrittenIn reports the generation only for
+// a complete write. A partial write can leave WrittenIn empty with
+// SendUncertain because the connection does not track acknowledgements.
 func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundMessage) (presence.Send, error) {
 	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
@@ -752,16 +767,19 @@ type ListenerState struct {
 	Err        error
 	Bound      net.Addr
 	Handshakes int
-	Open       int // Open endpoint peers including admission reservations.
-	Pending    int
-	Accepted   uint64 // Published sessions (new MON-peer sessions and clients).
-	Continued  uint64 // Connections that continued an existing MON-peer session.
-	Refused    uint64
-	Failed     uint64
-	Recent     []presence.ListenerRefusal
+	// Open counts endpoint-wide MaxPeers slots including reservations.
+	// It counts each accepted non-MON session and each MON messenger.LinkKey once.
+	// A MON slot survives listener closure until the link ends.
+	Open      int
+	Pending   int
+	Accepted  uint64 // Published sessions (new MON-peer sessions and clients).
+	Continued uint64 // Connections that reused a MON link, including crossed dials.
+	Refused   uint64
+	Failed    uint64
+	Recent    []presence.ListenerRefusal
 }
 
-// Listener accepts connections for a Endpoint. Its methods are safe
+// Listener accepts connections for an Endpoint. Its methods are safe
 // for concurrent use.
 type Listener struct {
 	endpoint *Endpoint
@@ -872,7 +890,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	accept := l.policy
 	// Before SERVER_IDENT, Authorize reserves an endpoint slot for the
 	// MON's lossless key. A continuing link shares its existing slot.
-	// Publication takes the new link's own reference to that slot.
+	// The first successful setup takes the link's own reference to that slot.
 	//
 	// The listener separately reserves pending queue space for new
 	// sessions. A live MON link skips that reservation. If it ends before
@@ -932,7 +950,11 @@ func (l *Listener) handshake(conn net.Conn) {
 	transport, peer, err := messenger.Accept(l.ctx, conn, accept, l.endpoint.options.HandshakeTimeout)
 	var published *Peer
 	if err == nil && peer.Link != nil {
-		if !peer.Published {
+		// A crossed CLIENT_IDENT can complete the first admission of a
+		// dialed link after the dialer has canceled. Retain the link's
+		// slot even when the listener has no new Peer to enqueue.
+		published, err = l.endpoint.peerFor(peer.Link, messenger.LinkKey(peer.Addresses))
+		if err == nil && !peer.Published {
 			l.mu.Lock()
 			if reserved {
 				l.reserved--
@@ -943,7 +965,6 @@ func (l *Listener) handshake(conn net.Conn) {
 			l.mu.Unlock()
 			return
 		}
-		published, err = l.endpoint.peerFor(peer.Link, messenger.LinkKey(peer.Addresses))
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -32,6 +32,8 @@ type Send interface {
 	// Result waits under ctx for acknowledgement or the final error.
 	Result(context.Context) error
 	// WrittenIn lists up to 32 written generations and counts later ones.
+	// For a stateless MON client send it records only a completed write.
+	// An empty list with SendUncertain does not rule out a partial write.
 	WrittenIn() ([]uint64, uint64)
 	// AcknowledgedIn is zero until the peer acknowledges receipt.
 	AcknowledgedIn() uint64
