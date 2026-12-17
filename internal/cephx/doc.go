@@ -4,12 +4,12 @@
 //
 // The exchanges ride Messenger AuthRequest/ReplyMore/RequestMore/Done frames
 // (the session's MonAuth and ceph.EntityTypeAuth adapters). A client.* identity's
-// tickets are renewed by a new handshake. A daemon identity, a
-// NewMgrDaemon, NewMDSDaemon or NewOSDDaemon principal, names its
-// corresponding entity type, requests the fixed native mask of that daemon (MON,
-// OSD, MDS, MGR and AUTH), and renews in session through MAuth/MAuthReply
-// (types 17/18) with RenewalRequest and FinishRenewal; it fetches the
-// rotating secrets of its own service with RotatingRequest.
+// tickets are renewed by a new handshake. NewMgrDaemon and NewMDSDaemon
+// request MON, OSD, MDS, MGR and AUTH tickets (MgrDaemonServices and
+// MDSDaemonServices). NewOSDDaemon requests OSDDaemonServices, which
+// omits MDS. Each daemon renews in session through MAuth/MAuthReply
+// (types 17/18) with RenewalRequest and FinishRenewal and fetches its
+// service's rotating secrets with RotatingRequest.
 // For a client.*, AUTH and MGR tickets are always
 // requested and OSD and MDS only when enabled; unsupported or incomplete
 // service masks and unrequested service authorizers are refused before any

@@ -329,6 +329,15 @@ type DialConfig struct {
 // signatures, compression negotiation, then CLIENT_IDENT and SERVER_IDENT
 // (or SESSION_RECONNECT). The context and Timeout govern only setup; a
 // successful connection has its deadline cleared and its owner closes it.
+//
+// Dial returns a *ceph.AuthenticationError for AUTH_BAD_METHOD without
+// trying a different method. It rejects AUTH_DONE if the selected mode
+// differs from the requested mode. IDENT_MISSING_FEATURES during initial
+// identification returns an error wrapping ceph.ErrFeatures.
+//
+// An unexpected tag ends the handshake with an error matching
+// message.ErrFrame, except that a different tag in place of AUTH_SIGNATURE
+// fails transcript verification with ceph.ErrAuthentication.
 func Dial(ctx context.Context, conn net.Conn, config DialConfig) (*Transport, error) {
 	if state := config.Resume; state != nil && (len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 || state.instance == nil) {
 		_ = conn.Close()

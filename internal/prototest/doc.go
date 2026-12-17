@@ -1,3 +1,3 @@
-// Package prototest holds test helpers shared by the protocol packages'
-// tests. It is imported only from test files.
+// Package prototest holds test helpers for protocol, client/osd and daemon/mds
+// tests. Production code must not import it.
 package prototest

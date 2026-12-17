@@ -77,7 +77,7 @@ func validateClassOperation(op Operation, limit uint32) (uint64, uint64, error) 
 		return 0, 0, wire.ErrLimit
 	}
 	// FAILOK continues the vector after a failing method, whose own staged
-	// writes then commit (see the Call constant).
+	// writes then commit (see client/osd.ClassInput).
 	if op.Flags&^OpFailOK != 0 {
 		return 0, 0, cephosd.ErrOperation
 	}

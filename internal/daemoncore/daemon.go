@@ -1128,7 +1128,7 @@ func (d *Daemon) expireSendsLocked(keep *messenger.Session, cause error) {
 // recorded is withdrawn under that lock, so nothing is written on a session
 // after its end was recorded. Outcomes: nil once the frame was written to
 // the socket; an error wrapping messenger.ErrNotSent (expire applied, for a
-// withdrawn send) when it never started; an messenger.OutcomeUnknownError
+// withdrawn send) when it never started; a messenger.OutcomeUnknownError
 // when the write started and then failed or was abandoned. Nothing is
 // retried or moved to another session. It serves every daemon role's MON
 // session handles.

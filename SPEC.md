@@ -48,10 +48,11 @@ stage-3 path is a test fixture, not product code. Stage-3 protocols are
 verified against stock daemons like every other path. The MGR role's contract
 is in the doc comments of its code (`daemon/mgr/daemon.go`, `daemon/mgr/report.go`,
 `daemon/presence/peer_messages.go`,
-`daemon/presence/listener.go` and the MGR message codecs in `internal/proto/mgr`). The
-MON role's sessions and authentication (its part 1) are in the doc comments of
-their code (`daemon/mon/role.go`, `messenger/lossless.go`,
-`internal/cephx/mon_peer.go` and `internal/cephx/mon_server.go`), and its
+`daemon/presence/listener.go`, the MGR message codecs in `internal/proto/mgr`
+and the MMgrBeacon codec in `internal/proto/maps`). The MON role's sessions
+and authentication (part 1) are described in the lossless sessions section
+of the `messenger` package documentation and in `daemon/mon/role.go`,
+`internal/cephx/mon_peer.go` and `internal/cephx/mon_server.go`. See the
 MON-to-MON quorum and synchronization messages and client and daemon service
 messages (parts 2 and 3) in the doc comments of `daemon/mon/messages.go`
 and the MON-role codecs in `internal/proto/mon` (`mon_quorum.go`,
@@ -261,7 +262,7 @@ client/control/       Dial, Client, MON/MGR control
 client/mgrservice/    MGR service registration (imports control)
 client/osd/           CLIENT -> OSD (imports control)
 client/mds/           CLIENT -> MDS (imports control)
-daemon/presence/      what the daemon roles expose and share: identity, state, MGR-protocol listener, shared messages
+daemon/presence/      MGR identity and state, shared tickets, rotating keys, termination causes, listeners and messages
 daemon/mon/ daemon/mgr/ daemon/osd/ daemon/mds/
 internal/transport/   banner, frame, secure, compression
 internal/framelink/   test access to messenger.Transport frames
@@ -272,10 +273,10 @@ internal/client/      client core
 internal/clientconv/  client conversions the daemon roles share, installed by the client packages
 internal/daemon/      bounded delivery queue, outcome helpers and test hooks shared by the daemon packages
 internal/daemoncore/  daemon-role core: MON control channel, CephX tickets and rotating secrets, acceptor registry, role-neutral MON session
-internal/proto/codec/  structure and bound rules shared by the protocol codecs
+internal/proto/codec/  entity addresses and vectors, shared structure and bound rules
 internal/proto/command/  command messages and replies (MMonCommand, MMgrCommand, MCommand)
 internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/
-internal/prototest/   helpers shared by the protocol packages' tests
+internal/prototest/   helpers for protocol, client/osd and daemon/mds tests
 internal/messengertest/  test doubles for messenger, policy, control and mgrservice tests
 internal/clienttest/  test doubles shared by the client and daemon packages' tests
 internal/clienttest/controltest/  control client test helpers
@@ -308,10 +309,11 @@ only `ceph`, `wire` and `message`, never each other.
 
 The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
-other. OSD and MDS also use `client/mgrservice`. What more than one role exposes (the admitted identity, the local
-state with its tickets and rotating keys, the causes that end a daemon, the
-MGR-protocol listener and peer, the MgrMap types and the messages one role
-sends and another receives) is declared in `daemon/presence`. The
+other. OSD and MDS also use `client/mgrservice`. The roles share tickets, rotating
+keys, termination causes, the MGR-protocol listener and peer, MgrMap types
+and cross-role messages through `daemon/presence`. Only MGR uses
+`presence.Identity` and `presence.State`. OSD and MDS each declare their
+own identity and state types. The
 role-neutral core of MGR, OSD and MDS is `internal/daemoncore`: one daemon
 identity's MON control channel with its CephX tickets and rotating-secret
 ring, the registry of the acceptors and sessions a role opens, and the

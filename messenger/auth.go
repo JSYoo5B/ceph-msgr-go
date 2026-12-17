@@ -24,7 +24,8 @@ type SessionKey interface {
 // payload; Done consumes the AUTH_DONE global ID and payload and returns
 // the session key and the connection secret, which requireSecret (secure
 // mode) requires to hold at least 40 bytes. An Authenticator belongs to one
-// handshake.
+// handshake. Dial reads at most eight authentication response frames,
+// including the final AUTH_DONE or AUTH_BAD_METHOD.
 type Authenticator interface {
 	Method() uint32
 	Initial() ([]byte, error)
@@ -42,7 +43,8 @@ type Authenticator interface {
 // Once Verify reports done, Peer, SessionKey and ConnectionSecret (at least
 // 40 bytes in secure mode) describe the authenticated peer. A Verifier
 // belongs to one handshake and is not used concurrently. Accept calls
-// Verify at most twice. Dial allows up to eight rounds.
+// Verify at most twice. The second call must report done to succeed.
+// If it requests another round, Accept sends AUTH_REPLY_MORE and fails.
 type Verifier interface {
 	Method() uint32
 	Verify(payload []byte) (reply []byte, done bool, err error)

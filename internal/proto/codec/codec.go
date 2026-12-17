@@ -1,4 +1,5 @@
-// Package codec holds what the protocol codecs share: the rules of the
+// Package codec encodes and decodes entity addresses and address vectors
+// and provides shared protocol rules. These include the rules of the
 // daemon-role messages and their bounded encoder (MonEncoder, MonDecoder),
 // versioned-structure and container decoding, and the error values those
 // rules refuse with. The rules below were written for the MON role's messages

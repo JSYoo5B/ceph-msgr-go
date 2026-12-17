@@ -300,7 +300,7 @@ func (h *monSession) handle(m message.Message) error {
 	return nil
 }
 
-// acceptMgrMapLocked applies the delivery rules of MapEvent. the core lock held.
+// acceptMgrMapLocked applies the delivery rules of MapEvent. The caller holds the core lock.
 func (d *Daemon) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
 	null := m.Epoch == maps.NullMgrEpoch
 	if !null && m.Epoch <= d.mgrEpoch {

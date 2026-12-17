@@ -48,7 +48,8 @@ const (
 	SessionRetryGlobal
 	// SessionReconnectOK (resume) is received with the receive sequence on successful resumption.
 	SessionReconnectOK
-	// Wait (resume) is received to defer establishment.
+	// Wait (resume) is received to defer SESSION_RECONNECT. It can also
+	// answer CLIENT_IDENT during identification.
 	Wait
 	// Message (established) is sent and received with a message header and payload segments.
 	Message
