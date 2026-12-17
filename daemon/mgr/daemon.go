@@ -50,7 +50,7 @@ import (
 // ErrMapOverflow ends a Daemon whose undelivered MgrMap events
 // exceeded MaxBufferedMaps. Dropping an event could hide an active/standby
 // transition, so the daemon fails instead. Accepted events still drain.
-var ErrMapOverflow = fmt.Errorf("ceph: MGR daemon map buffer exceeded: %w", messenger.ErrLimitExceeded)
+var ErrMapOverflow = errors.New("ceph: MGR daemon map buffer exceeded")
 
 // Options configures Dial. Fields mean what they mean on
 // control.Options unless stated otherwise.
@@ -117,10 +117,9 @@ const (
 
 // MapEvent is one accepted MgrMap with this daemon's role in it.
 //
-// Ordinary maps are delivered in strictly increasing epoch order: a map
-// whose epoch does not exceed the last delivered ordinary epoch, such as
-// the current map a new MON session sends again, is not delivered and never
-// rolls the daemon back. Null is the MON's direct null MgrMap
+// Ordinary epochs increase strictly within a MON session. A replacement
+// session can deliver the current epoch again, but never an older one.
+// Null is the MON's direct null MgrMap
 // (MgrMap::create_null_mgrmap, epoch 2^32-1) answering a beacon that claimed
 // availability without this global ID being the pending active daemon. It
 // is delivered with Role RoleAbsent so the consumer stops active work;
@@ -144,7 +143,7 @@ type State struct {
 	Role         Role
 	StaleMgrMaps uint64
 	NullMgrMaps  uint64
-	// Advertised is the address vector of the last beacon queued; a
+	// Advertised is the address vector of the last successful beacon write; a
 	// listener's bound address is its own state (presence.Listener.State).
 	Advertised []ceph.Address
 }
@@ -244,6 +243,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 // mgrSession is the MGR role's delivery of one MON session.
 type monSession struct {
 	events    []MapEvent
+	lastEpoch uint32 // Last ordinary map enqueued for this session.
 	digest    *control.ClusterDigest
 	daemon    *Daemon
 	admission *daemoncore.Admission
@@ -305,7 +305,7 @@ func (h *monSession) handle(m message.Message) error {
 func (h *monSession) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
 	d := h.daemon
 	null := m.Epoch == maps.NullMgrEpoch
-	if !null && m.Epoch <= d.mgrEpoch {
+	if !null && (m.Epoch < d.mgrEpoch || m.Epoch <= h.lastEpoch) {
 		d.staleMaps++
 		return nil
 	}
@@ -317,7 +317,7 @@ func (h *monSession) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error
 	event := MapEvent{Map: presence.NewManagerMap(m), Null: null, MonitorGeneration: generation}
 	gid := d.core.IdentityLocked().GlobalID
 	if !null {
-		d.mgrEpoch = m.Epoch
+		d.mgrEpoch, h.lastEpoch = m.Epoch, m.Epoch
 		switch {
 		case gid != 0 && m.GlobalID == gid:
 			event.Role = RoleActive
@@ -448,13 +448,13 @@ func (m *MonitorSession) NextDigest(ctx context.Context) (control.ClusterDigest,
 	}
 }
 
-// SendBeacon queues one MMgrBeacon with this daemon's global ID, name and
-// FSID on this MON session only. Expired handles return ErrMonitorExpired.
-// ctx bounds only queue admission: once SendBeacon returns
-// nil, canceling ctx no longer discards the beacon, which the session writer
-// sends in order unless the session fails first. Success is not MON
-// acceptance: MON never acknowledges a beacon, and an unchanged beacon need
-// not change the map. A frame-size violation is messenger.ErrLimitExceeded.
+// SendBeacon writes one MMgrBeacon with this daemon's global ID, name and
+// FSID on this MON session only. An expired handle returns ErrMonitorExpired.
+// A write that never started returns messenger.ErrNotSent. A failed or
+// abandoned write after it started returns messenger.OutcomeUnknownError.
+// Success means a complete local write. MON never acknowledges a beacon,
+// and an unchanged beacon need not change the map. A frame-size violation
+// is messenger.ErrLimitExceeded.
 func (m *MonitorSession) SendBeacon(ctx context.Context, beacon Beacon) error {
 	d := m.daemon
 
@@ -473,30 +473,14 @@ func (m *MonitorSession) SendBeacon(ctx context.Context, beacon Beacon) error {
 		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: slices.Clone(client.Addresses)})
 	}
 	d.core.Lock()
-	s := m.monitor.Session()
-	cause := d.core.TerminalLocked()
-	if cause == nil && !d.core.OwnsLocked(s) {
-		cause = s.Err()
-		if cause == nil {
-			cause = messenger.ErrClosed
-		}
-	}
 	identity := d.core.IdentityLocked()
 	content.GlobalID, content.Name, content.FSID = identity.GlobalID, identity.Name, d.core.FSIDLocked()
 	d.core.Unlock()
-	if cause != nil {
-		return expired(cause)
-	}
 	message, err := maps.EncodeMgrBeacon(content, limit)
 	if err != nil || uint64(len(message.Front))+41 > uint64(limit) {
 		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
 	}
-	// A beacon's caller commonly cancels its context on return; an
-	// ordinary Send would let the writer discard it as abandoned.
-	if err := s.SendControl(ctx, message); err != nil {
-		if s.Err() != nil {
-			return expired(s.Err())
-		}
+	if err := m.monitor.Send(ctx, message, nil); err != nil {
 		return err
 	}
 	d.core.Lock()

@@ -321,7 +321,7 @@ func TestMgrDaemonMapOverflowFailsClosedAfterDraining(t *testing.T) {
 			t.Fatal("accepted map lost", epoch, e, err)
 		}
 	}
-	if _, err := bound.NextMgrMap(ctx); !errors.Is(err, ErrMapOverflow) || !errors.Is(err, messenger.ErrLimitExceeded) {
+	if _, err := bound.NextMgrMap(ctx); !errors.Is(err, ErrMapOverflow) || errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("overflow", err)
 	}
 }
@@ -673,5 +673,34 @@ func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || d.inbox.digest == nil {
 		t.Fatal("NextDigest consumed a digest published after cancellation", err, d.inbox.digest)
+	}
+}
+
+func TestMgrReconnectRestoresUnreadMap(t *testing.T) {
+	f := daemontest.NewFakeMon(t)
+	d, err := Dial(t.Context(), mgrOptions(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(d)
+	first := f.Next(t)
+	if err := first.Push(daemontest.MgrMap(2, 4242, false, nil)); err != nil {
+		t.Fatal(err)
+	}
+	waitDaemon(t, d, func(s State) bool { return s.MgrMapEpoch == 2 })
+	_ = first.Conn.Close()
+	second := f.Next(t)
+	waitDaemon(t, d, func(s State) bool { return s.Monitor.Generation == 2 && s.Monitor.Ready })
+	m := testMonitor(t, d)
+	for _, epoch := range []uint32{2, 2, 3} {
+		if err := second.Push(daemontest.MgrMap(epoch, 4242, false, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, epoch := range []uint32{2, 3} {
+		e, err := m.NextMgrMap(daemontest.Bounded(t))
+		if err != nil || e.Map.Epoch != epoch || e.MonitorGeneration != 2 || e.Role != RoleActive {
+			t.Fatal("replacement map", e, err)
+		}
 	}
 }
