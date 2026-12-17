@@ -224,8 +224,8 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	}
 	if r := o.Next(t); r.Type != ceph.MgrCommandReplyMessage || r.Transaction != 5 || !bytes.Equal(r.Data, []byte{9, 8}) {
 		t.Fatal("MMgrCommandReply on the wire", r)
-	} else if code, status, err := command.CommandReply(r, 1<<20); err != nil || code != -22 || status != "bad input" {
-		t.Fatal("reply content", code, status, err)
+	} else if decoded, err := command.CommandReply(r, 1<<20); err != nil || decoded.Code != -22 || decoded.Message != "bad input" {
+		t.Fatal("reply content", decoded.Code, decoded.Message, err)
 	}
 	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, presence.ErrReplyDuplicate) {
 		t.Fatal("second reply", err)

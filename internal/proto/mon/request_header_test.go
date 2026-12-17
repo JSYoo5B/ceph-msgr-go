@@ -2,11 +2,12 @@ package mon
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-	"testing"
 )
 
 func TestClientRequestsMatchMONHeaders(t *testing.T) {
@@ -22,12 +23,12 @@ func TestClientRequestsMatchMONHeaders(t *testing.T) {
 	if _, err := DecodeMonGetVersion(MonGetVersion(1, "osdmap"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecodeMonCommandRequest(command.CommandMessage(false, ceph.FSID{1}, []string{"status"}, nil), 0); err != nil {
+	if _, err := DecodeMonCommandRequest(command.MonCommand(ceph.FSID{1}, []string{"status"}, nil), 0); err != nil {
 		t.Fatal(err)
 	}
 }
 func TestCodecFrameCausesAndDefaultLimit(t *testing.T) {
-	m := command.CommandMessage(true, ceph.FSID{1}, []string{"status"}, nil)
+	m := command.MgrCommand(ceph.FSID{1}, []string{"status"}, nil)
 	if _, err := command.DecodeMgrCommandRequest(m, 0); err != nil {
 		t.Fatal(err)
 	}

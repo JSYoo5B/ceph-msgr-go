@@ -7,6 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -14,12 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"os"
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -157,7 +158,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	identity := mgrOutcomeIdentity{ClientGlobalID: client.Of(c).SnapshotAuth().GlobalID, OriginalManager: name, OriginalGID: originalGID}
 	mutation, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": wanted})
 	mutation = append(mutation, bytes.Repeat([]byte{' '}, 40<<10)...)
-	mutationFront := command.CommandMessage(true, fsid, []string{string(mutation)}, nil).Front
+	mutationFront := command.MgrCommand(fsid, []string{string(mutation)}, nil).Front
 	armed.Store(true)
 	var originalResult ceph.Result
 	finished := make(chan error, 1)
@@ -249,7 +250,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		if after := requireMonOutcomeWrite(t, probe, mutationFront, nil); after != submitted {
 			t.Fatal("original mutation identity changed after recovery")
 		}
-		readFront := command.CommandMessage(true, fsid, []string{string(read.JSON)}, nil).Front
+		readFront := command.MgrCommand(fsid, []string{string(read.JSON)}, nil).Front
 		observed := requireMonOutcomeWrite(t, probe, readFront, nil)
 		if observed.Type != ceph.MgrCommandMessage || observed.Connection == submitted.Connection || observed.Peer != "mgr."+recoveryName {
 			t.Fatal("recovery read did not use the replacement MGR connection", observed.Peer, recoveryName)

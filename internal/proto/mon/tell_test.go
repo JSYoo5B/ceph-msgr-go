@@ -41,9 +41,9 @@ func TestTellReplyPinnedVector(t *testing.T) {
 	if err != nil || m.Transaction != 0x0807060504030201 || m.Sequence != 9 || m.Type != 98 || m.Version != 1 || m.CompatVersion != 1 {
 		t.Fatalf("pinned reply header lost identity: message=%+v err=%v", m, err)
 	}
-	code, status, err := command.CommandReply(m, 1024)
-	if err != nil || code != -22 || status != "bad\x00\xff" || !bytes.Equal(m.Data, data) {
-		t.Fatalf("pinned tell reply lost signed/raw result: code=%d status=%q data=%x err=%v", code, status, m.Data, err)
+	decoded, err := command.CommandReply(m, 1024)
+	if err != nil || decoded.Code != -22 || decoded.Message != "bad\x00\xff" || !bytes.Equal(m.Data, data) {
+		t.Fatalf("pinned tell reply lost signed/raw result: code=%d status=%q data=%x err=%v", decoded.Code, decoded.Message, m.Data, err)
 	}
 }
 
@@ -65,7 +65,7 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := message.Message{Type: 98, Version: 2, CompatVersion: tc.compat, Front: tc.front}
-			if _, _, err := command.CommandReply(m, tc.limit); !errors.Is(err, tc.cause) {
+			if _, err := command.CommandReply(m, tc.limit); !errors.Is(err, tc.cause) {
 				t.Fatalf("malformed tell reply accepted or misclassified: got=%v want=%v", err, tc.cause)
 			}
 		})
@@ -73,10 +73,10 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 	// MCommandReply has no echoed vector. Accepting an extra count would mask
 	// the MON/MGR command-ack layout being accidentally used for local tell.
 	trailing := append(append([]byte(nil), valid...), 0, 0, 0, 0)
-	if _, _, err := command.CommandReply(message.Message{Type: 98, Front: trailing}, 1024); err == nil {
+	if _, err := command.CommandReply(message.Message{Type: 98, Front: trailing}, 1024); err == nil {
 		t.Fatal("tell reply accepted an unexpected echoed-command count")
 	}
-	if _, _, err := command.CommandReply(message.Message{Type: 97, Front: valid}, 1024); !errors.Is(err, message.ErrFrame) {
+	if _, err := command.CommandReply(message.Message{Type: 97, Front: valid}, 1024); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("request type was accepted as a reply", err)
 	}
 }
@@ -89,11 +89,11 @@ func TestTellReplyUsesConfiguredLimitAndKeepsRawData(t *testing.T) {
 	front = append(front, status...)
 	data := []byte{0xff, 0, 1, 0xff}
 	m := message.Message{Type: 98, Version: 1, Front: front, Data: data}
-	code, text, err := command.CommandReply(m, 32<<20)
-	if err != nil || code != -2147483648 || text != status || !bytes.Equal(m.Data, data) {
-		t.Fatalf("configured tell reply lost result: code=%d statusBytes=%d err=%v", code, len(text), err)
+	decoded, err := command.CommandReply(m, 32<<20)
+	if err != nil || decoded.Code != -2147483648 || decoded.Message != status || !bytes.Equal(m.Data, data) {
+		t.Fatalf("configured tell reply lost result: code=%d statusBytes=%d err=%v", decoded.Code, len(decoded.Message), err)
 	}
-	if _, _, err := command.CommandReply(m, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) {
+	if _, err := command.CommandReply(m, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("tell reply ignored the smaller configured limit", err)
 	}
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -114,18 +113,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		if err != nil {
 			return result, c.core.NamedMonitorError(err)
 		}
-		code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
-		if err != nil {
-			result.Data = append([]byte(nil), reply.Data...)
-			cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
-			s.Fail(cause)
-			return result, &messenger.OutcomeUnknownError{Cause: cause}
-		}
-		result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
-		if code < 0 {
-			return result, &ceph.CommandError{Code: code, Message: msg}
-		}
-		return result, nil
+		return c.commandResult(s, reply)
 	}
 	if len(failures) != 0 {
 		return result, c.core.NamedMonitorError(errors.Join(failures...))

@@ -3,12 +3,13 @@ package control_test
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 // Receipt shape published by tools/mgr_command_outcome_oracle.py for an absent
@@ -54,7 +55,7 @@ func TestNativeMgrReceiptSeparatesEffectiveModeFromExplicitEntry(t *testing.T) {
 }
 
 func TestMgrOutcomeProbeRecordsManagerCommandType(t *testing.T) {
-	message := command.CommandMessage(true, [16]byte{2}, []string{`{"prefix":"balancer mode","mode":"none"}`}, nil)
+	message := command.MgrCommand([16]byte{2}, []string{`{"prefix":"balancer mode","mode":"none"}`}, nil)
 	message.Transaction, message.Sequence = 4, 9
 	var encoded bytes.Buffer
 	if err := transport.NewWriter(&encoded, 128<<10).Write(transport.MessageFrame(message)); err != nil {

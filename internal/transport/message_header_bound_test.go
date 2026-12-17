@@ -2,6 +2,8 @@ package transport
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -11,7 +13,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -28,13 +29,13 @@ func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
 		encode func(limit uint32) (message.Message, error)
 	}{
 		{"MMgrCommandReply", func(limit uint32) (message.Message, error) {
-			return command.CommandReplyFor(ceph.MgrCommandMessage, 7, -22, "bad request", make([]byte, 1024), limit)
+			return command.CommandReplyFor(ceph.MgrCommandMessage, 7, ceph.Result{Code: -22, Message: "bad request", Data: make([]byte, 1024)}, limit)
 		}},
 		{"MCommandReply", func(limit uint32) (message.Message, error) {
-			return command.CommandReplyFor(ceph.TellCommandMessage, 7, -22, "bad request", make([]byte, 1024), limit)
+			return command.CommandReplyFor(ceph.TellCommandMessage, 7, ceph.Result{Code: -22, Message: "bad request", Data: make([]byte, 1024)}, limit)
 		}},
 		{"MCommandReply without status or output", func(limit uint32) (message.Message, error) {
-			return command.CommandReplyFor(ceph.TellCommandMessage, 0, 0, "", nil, limit)
+			return command.CommandReplyFor(ceph.TellCommandMessage, 0, ceph.Result{Code: 0, Message: "", Data: nil}, limit)
 		}},
 		{"MMgrConfigure", func(limit uint32) (message.Message, error) {
 			return mgr.EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 5}, 0, limit)

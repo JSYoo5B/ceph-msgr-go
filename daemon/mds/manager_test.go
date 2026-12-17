@@ -334,9 +334,9 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, status, err := command.CommandReply(m, 1<<20)
-		if m.Type != ceph.TellCommandReplyMessage || m.Transaction != 12 || err != nil || code != -13 || status != "denied" || string(m.Data) != "out" {
-			t.Fatalf("MCommandReply %+v %d %q %v", m, code, status, err)
+		decoded, err := command.CommandReply(m, 1<<20)
+		if m.Type != ceph.TellCommandReplyMessage || m.Transaction != 12 || err != nil || decoded.Code != -13 || decoded.Message != "denied" || string(m.Data) != "out" {
+			t.Fatalf("MCommandReply %+v %d %q %v", m, decoded.Code, decoded.Message, err)
 		}
 		break
 	}

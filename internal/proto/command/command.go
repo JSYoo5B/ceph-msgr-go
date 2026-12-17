@@ -42,8 +42,9 @@ func DecodeMgrCommandRequest(m message.Message, limit uint32) (c cephcommand.Mgr
 // data segment. The whole message (the 41-byte message header, the result,
 // the status and the output) must fit limit; a larger one is refused with
 // wire.ErrLimit before the front is built or the output copied.
-func CommandReplyFor(request uint16, transaction uint64, result int32, status string, output []byte, limit uint32) (message.Message, error) {
+func CommandReplyFor(request uint16, transaction uint64, result ceph.Result, limit uint32) (message.Message, error) {
 	limit = codec.Limit(limit)
+	status, output := result.Message, result.Data
 	typ := ceph.MgrCommandReplyMessage
 	switch request {
 	case ceph.MgrCommandMessage:
@@ -56,17 +57,23 @@ func CommandReplyFor(request uint16, transaction uint64, result int32, status st
 		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
-	e.U32(uint32(result))
+	e.U32(uint32(result.Code))
 	e.String(status)
 	return message.Message{Transaction: transaction, Type: typ, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data, Data: slices.Clone(output)}, nil
 }
 
-func CommandMessage(mgr bool, fsid ceph.FSID, commands []string, input []byte) message.Message {
+// MonCommand builds MMonCommand with its Paxos prefix and borrowed input.
+func MonCommand(fsid ceph.FSID, commands []string, input []byte) message.Message {
+	return request(ceph.MonCommandMessage, fsid, commands, input)
+}
+
+// MgrCommand builds MMgrCommand with borrowed bulk input.
+func MgrCommand(fsid ceph.FSID, commands []string, input []byte) message.Message {
+	return request(ceph.MgrCommandMessage, fsid, commands, input)
+}
+func request(typ uint16, fsid ceph.FSID, commands []string, input []byte) message.Message {
 	e := wire.Encoder{}
-	typ := ceph.MonCommandMessage
-	if mgr {
-		typ = ceph.MgrCommandMessage
-	} else {
+	if typ == ceph.MonCommandMessage {
 		codec.PaxosPrefix(&e, 0)
 	}
 	e.Raw(fsid[:])
@@ -80,16 +87,14 @@ func CommandMessage(mgr bool, fsid ceph.FSID, commands []string, input []byte) m
 // TellCommand encodes Tentacle's daemon-local MCommand. The caller supplies
 // the authenticated FSID; Session.Call assigns the transaction in the header.
 func TellCommand(fsid ceph.FSID, commands []string, input []byte) message.Message {
-	e := wire.Encoder{}
-	e.Raw(fsid[:])
-	e.U32(uint32(len(commands)))
-	for _, command := range commands {
-		e.String(command)
-	}
-	return message.Message{Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: e.Data, Data: input, Priority: 127}
+	return request(ceph.TellCommandMessage, fsid, commands, input)
 }
 
-func CommandReply(m message.Message, limit uint32) (int32, string, error) {
+// CommandReply decodes a signed server result, retaining an owned copy of
+// the raw output even if the status cannot be decoded.
+func CommandReply(m message.Message, limit uint32) (result ceph.Result, err error) {
+	defer codec.WrapDecode("command reply", &err)
+	result.Data = slices.Clone(m.Data)
 	limit = codec.Limit(limit)
 	d := wire.NewDecoderLimit(m.Front, limit)
 	if m.Type == ceph.MonCommandReplyMessage {
@@ -97,10 +102,10 @@ func CommandReply(m message.Message, limit uint32) (int32, string, error) {
 		d.U16()
 		d.U64()
 	} else if m.Type != ceph.MgrCommandReplyMessage && m.Type != ceph.TellCommandReplyMessage {
-		return 0, "", message.ErrFrame
+		return result, message.ErrFrame
 	}
 	if m.CompatVersion > 1 {
-		return 0, "", wire.ErrVersion
+		return result, wire.ErrVersion
 	}
 	code, text := int32(d.U32()), d.String()
 	if m.Type == ceph.MonCommandReplyMessage {
@@ -109,7 +114,11 @@ func CommandReply(m message.Message, limit uint32) (int32, string, error) {
 			_ = d.Bytes()
 		}
 	}
-	return code, text, d.Done()
+	if err := d.Done(); err != nil {
+		return result, err
+	}
+	result.Code, result.Message = code, text
+	return result, nil
 }
 
 const maxMgrCommandWords = 1024

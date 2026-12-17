@@ -327,7 +327,7 @@ func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, 
 	if h == nil {
 		return nil, daemon.NotSent(errors.New("ceph: not a received command"))
 	}
-	m, err := command.CommandReplyFor(ceph.TellCommandMessage, c.transaction, result, status, output, h.session.messenger.options.MaxFrameSize)
+	m, err := command.CommandReplyFor(ceph.TellCommandMessage, c.transaction, ceph.Result{Code: result, Message: status, Data: output}, h.session.messenger.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)
 	}

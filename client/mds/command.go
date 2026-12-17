@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -103,8 +104,7 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 	if err != nil {
 		return result, m.operationError(err)
 	}
-	var code int32
-	var msg string
+
 	if reply.Type != ceph.TellCommandReplyMessage || reply.Version != 1 || reply.CompatVersion != 1 {
 		err = wire.ErrVersion
 	} else if len(reply.Middle) != 0 {
@@ -112,17 +112,19 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 	} else if uint64(len(reply.Front))+uint64(len(reply.Middle))+uint64(len(reply.Data))+41 > uint64(c.options.MaxFrameSize) {
 		err = wire.ErrLimit
 	} else {
-		code, msg, err = command.CommandReply(reply, c.options.MaxFrameSize)
+		result.Result, err = command.CommandReply(reply, c.options.MaxFrameSize)
 	}
-	result.Data = append([]byte(nil), reply.Data...)
+	if err != nil && result.Data == nil {
+		result.Data = append([]byte(nil), reply.Data...)
+	}
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid MDS command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
-	result.Code, result.Message = code, msg
-	if code < 0 {
-		return result, &ceph.CommandError{Code: code, Message: msg}
+
+	if result.Code < 0 {
+		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
 	}
 	return result, nil
 }

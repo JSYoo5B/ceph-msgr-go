@@ -256,7 +256,11 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		}
 		request = command.TellCommand(fsid, []string{jsonCommand}, input)
 	} else {
-		request = command.CommandMessage(mgr, fsid, []string{jsonCommand}, input)
+		if mgr {
+			request = command.MgrCommand(fsid, []string{jsonCommand}, input)
+		} else {
+			request = command.MonCommand(fsid, []string{jsonCommand}, input)
+		}
 	}
 	var reply message.Message
 	var binding *client.ManagerBinding
@@ -294,18 +298,16 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		}
 		return result, err
 	}
-	code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
+	return c.commandResult(s, reply)
+}
+func (c *Client) commandResult(s *messenger.Session, reply message.Message) (ceph.Result, error) {
+	result, err := command.CommandReply(reply, c.options.MaxFrameSize)
 	if err != nil {
-		// A received but undecodable reply does not establish whether the
-		// command succeeded. Keep raw output and retire the invalid session.
-		result.Data = append([]byte(nil), reply.Data...)
-		cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
-		s.Fail(cause)
-		return result, &messenger.OutcomeUnknownError{Cause: cause}
+		s.Fail(err)
+		return result, &messenger.OutcomeUnknownError{Cause: err}
 	}
-	result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
-	if code < 0 {
-		return result, &ceph.CommandError{Code: code, Message: msg}
+	if result.Code < 0 {
+		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
 	}
 	return result, nil
 }
