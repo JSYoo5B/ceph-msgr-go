@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// TestCephReadinessIntegration checks MON preparation and concurrent MGR setup
-// against client readiness, covering lazy setup only.
+// TestCephReadinessIntegration checks MON and lazy MGR readiness against
+// snapshots and the fixture's advertised replacement after mgr fail. It also
+// checks idle ticket renewal, cancellation and Close on this client only.
 //
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail; the active MGR is not restored

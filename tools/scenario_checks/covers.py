@@ -37,7 +37,7 @@ def problems(paths, covers):
 
 
 def missing_paths(sources):
-    """Every product native test needs a path in its own doc comment."""
+    """A fixture-only control can explicitly disclaim native path evidence."""
     for path, text in sources.items():
         suite = scenario_declarations.suite_of(path)
         if not suite or suite[2]:
@@ -50,8 +50,11 @@ def missing_paths(sources):
             start = index
             while start and lines[start - 1].startswith("//"):
                 start -= 1
-            if not any(scenario_declarations.COVERS.fullmatch(item) for item in lines[start:index]):
-                yield "%s:%d: %s requires //scenario:covers <path>" % (path, index + 1, match[1])
+            doc = lines[start:index]
+            covered = any(scenario_declarations.COVERS.fullmatch(item) for item in doc)
+            if int(covered) + doc.count("//native:no-path") != 1:
+                yield "%s:%d: %s requires //scenario:covers <path> or one //native:no-path" % (
+                    path, index + 1, match[1])
 
 
 def check(context):

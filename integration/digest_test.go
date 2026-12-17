@@ -93,8 +93,9 @@ func verifyNativeDigest(t *testing.T, ctx context.Context, controlDir, label str
 	t.Logf("%s: MON %s status and full health detail match independent native clients", label, name)
 }
 
-// TestCephDigestIntegration tests contention for the digest watch and command
-// slot under the configured concurrency limit.
+// TestCephDigestIntegration compares subscribed health detail and named
+// MON status with fresh native reads. It checks recovery with one command
+// slot and a single seed without requiring a MGR session.
 //
 //spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR

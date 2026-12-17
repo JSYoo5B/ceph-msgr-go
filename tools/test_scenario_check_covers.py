@@ -38,6 +38,15 @@ class CoversCheckTest(unittest.TestCase):
                 self.assertEqual(bool(missing), bool(gap))
         self.assertEqual(len(list(covers.missing_paths({path: function}))), 1)
 
+    def test_fixture_only_control_cannot_also_claim_coverage(self):
+        path = "client/control/binding_test.go"
+        function = "func TestCephBindingIntegration(t *testing.T) {}\n"
+        marker = "//native:no-path\n"
+        for extra in ("", marker, "//scenario:covers CLIENT to MON/MGR\n", "\n"):
+            sources = {path: marker + extra + function}
+            self.assertEqual(bool(list(covers.missing_paths(sources))), bool(extra))
+        self.assertEqual(list(covers.scenario_declarations.coverage({path: marker + function})), [])
+
     def test_spec_paths_are_the_first_column_of_the_scope_table(self):
         self.assertEqual(covers.spec_paths(SPEC), ["Messenger/CephX", "CLIENT to OSD"])
         with self.assertRaises(ValueError):

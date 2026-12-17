@@ -32,8 +32,9 @@ func (ctx stressSnapshotContext) Err() error {
 	return ctx.Context.Err()
 }
 
-// TestCephStressIntegration checks concurrent command and recovery outcomes
-// for the requested duration only.
+// TestCephStressIntegration checks successful MON and MGR reads,
+// acknowledged mgr fail commands, ticket renewals and stable snapshot identity
+// during the selected interval. Session and worker counts are samples.
 //
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail every 30s under load; it never restores the original active MGR

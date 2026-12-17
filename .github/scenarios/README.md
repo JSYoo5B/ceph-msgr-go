@@ -39,7 +39,8 @@ no list, count or file of another area:
   with its declarations: one `//scenario:row <id> <name>=<value> ...` line per
   row (the identifier of a row of one test ends in `.t-<name>`), one
   `//scenario:covers <Path>` line per path of SPEC.md's environment scope
-  table the test gives native evidence for, and last its
+  table the test gives native evidence for (or a single `//native:no-path`
+  for a fixture-only control that establishes no product path), and last its
   `//fixture:shareable <reason>` or `//fixture:isolated <reason>` line.
 - `integration/fixture/<name>.go`: the capability of a test-specific fixture
   mode, `defineCapability` beside the mode, which the row declares as
