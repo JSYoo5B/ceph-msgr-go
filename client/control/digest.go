@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -55,7 +57,7 @@ func newDigestStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 
 // registerSource subscribes to periodic full digests on an admitted MON session.
 func (s *DigestStream) registerSource(ctx context.Context, monSession *messenger.Session, _ string) error {
-	return monSession.Send(ctx, mon.DigestSubscribe(s.watch.client.options.Hostname))
+	return s.watch.client.core.Subscribe(ctx, monSession, mon.ControlItems(cephmon.SubscribeItem{What: "mgrdigest"}))
 }
 
 // WatchDigest registers the client's single active cluster-digest watch.

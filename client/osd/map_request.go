@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -115,7 +117,10 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 			defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 			message := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
 			if request == (MapRequest{}) {
-				message = mon.OSDMapSubscribe(0, true, c.options.Hostname)
+				message, err = mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Flags: 1}}, c.options.Hostname, c.options.MaxFrameSize)
+				if err != nil {
+					return MapBatch{}, err
+				}
 			}
 			armed.Store(true)
 			if err := s.Send(operation, message); err != nil {

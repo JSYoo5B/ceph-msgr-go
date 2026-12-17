@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -158,7 +160,11 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	// Account for the largest subscription and the identity-bearing MGetConfig
 	// before copying hostname into a frame. Both include the Messenger header.
-	requestBytes := max(mon.ServiceMapSubscribe(0, "").FrameSize(), 57+uint64(len(strings.TrimPrefix(auth.Name, "client."))))
+	largest, err := mon.SubscribeItems(mon.ControlItems(cephmon.SubscribeItem{What: "servicemap"}), "", 0)
+	if err != nil {
+		return nil, err
+	}
+	requestBytes := max(largest.FrameSize(), 57+uint64(len(strings.TrimPrefix(auth.Name, "client."))))
 	if uint64(len(options.Hostname))+requestBytes > uint64(options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}

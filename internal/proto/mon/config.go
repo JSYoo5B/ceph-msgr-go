@@ -12,12 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// ConfigSubscribe requests continuous effective configuration updates without
-// dropping the MON/MGR map subscriptions. Empty hostname means no host mask.
-func ConfigSubscribe(hostname string) message.Message {
-	return subscribe(0, 0, "config", 0, hostname)
-}
-
 // GetConfig requests a full map for the validated client.<id> identity used by
 // CephX authentication and the caller's unchanged hostname. Device class is
 // empty; this builder does not select another entity or infer settings from

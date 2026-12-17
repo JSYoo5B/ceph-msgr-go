@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -175,12 +177,12 @@ func (r presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
 	return daemoncore.MonitorIdentity{}, false
 }
 
-func (r presenceRole) MonitorSubscribe(hostname string, _ uint32) (message.Message, error) {
-	subscribe := mon.Subscribe(0, 0, hostname)
+func (r presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
+	items := mon.ControlItems()
 	if r.daemon.subscribeDigest {
-		subscribe = mon.DigestSubscribe(hostname)
+		items = append(items, cephmon.SubscribeItem{What: "mgrdigest"})
 	}
-	return subscribe, nil
+	return mon.SubscribeItems(items, hostname, limit)
 }
 
 func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {

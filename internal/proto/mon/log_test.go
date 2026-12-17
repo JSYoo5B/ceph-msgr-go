@@ -171,7 +171,7 @@ func TestDecodeLogEmptyAndDefaultSourceEntries(t *testing.T) {
 }
 
 func TestLogSubscribeIndependentVector(t *testing.T) {
-	m := LogSubscribe("info", 0x1122334455667788, "")
+	m := mustSubscribe(t, "", ControlItems(cephmon.SubscribeItem{What: "log-info", Start: 0x1122334455667788})...)
 	want := logLiteral(t, `
 03000000
 08000000 6c6f672d696e666f 8877665544332211 00
@@ -182,7 +182,7 @@ func TestLogSubscribeIndependentVector(t *testing.T) {
 	if m.Type != ceph.SubscribeMessage || m.Version != 3 || m.CompatVersion != 1 || m.Priority != 127 || m.Transaction != 0 || !reflect.DeepEqual(m.Front, want) || len(m.Middle) != 0 || len(m.Data) != 0 {
 		t.Fatal("continuous log subscription lost lexical order, full cursor or map subscriptions", m)
 	}
-	plain := Subscribe(0x11223344, 0x55667788, "")
+	plain := mustSubscribe(t, "", cephmon.SubscribeItem{What: "monmap", Start: 0x11223344}, cephmon.SubscribeItem{What: "mgrmap", Start: 0x55667788})
 	want = logLiteral(t, `
 02000000
 06000000 6d67726d6170 8877665500000000 00

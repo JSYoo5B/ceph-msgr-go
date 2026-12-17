@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -31,82 +32,14 @@ func GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast uint32) m
 	return message.Message{Type: ceph.MonGetOSDMapMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
-// OSDMapSubscribe updates only osdmap. Other subscriptions on the connection
-// are retained by MON. Zero requests the latest full map; positive next asks
-// for history starting at that epoch. ONETIME removes this server subscription
-// after its first publication cycle, which can contain multiple messages.
-func OSDMapSubscribe(next uint64, onetime bool, hostname string) message.Message {
-	e := wire.Encoder{}
-	e.U32(1)
-	e.String("osdmap")
-	e.U64(next)
-	var flags uint8
-	if onetime {
-		flags = 1
-	}
-	e.U8(flags)
-	e.String(hostname)
-	return message.Message{Type: ceph.SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
+// ControlItems retains both map subscriptions alongside any extra topics.
+func ControlItems(extra ...cephmon.SubscribeItem) []cephmon.SubscribeItem {
+	return append([]cephmon.SubscribeItem{{What: "monmap"}, {What: "mgrmap"}}, extra...)
 }
 
-func Subscribe(monEpoch, mgrEpoch uint32, hostname string) message.Message {
-	return subscribe(monEpoch, mgrEpoch, "", 0, hostname)
-}
-
-// LogSubscribe adds a continuous log subscription without dropping the MON/MGR
-// map subscriptions. The caller validates the level: debug, info, sec, warn,
-// or error. next is the 64-bit MON log-service cursor, not an entry sequence.
-func LogSubscribe(level string, next uint64, hostname string) message.Message {
-	return subscribe(0, 0, "log-"+level, next, hostname)
-}
-
-func subscribe(monEpoch, mgrEpoch uint32, extraKey string, next uint64, hostname string) message.Message {
-	e := wire.Encoder{}
-	if extraKey != "" {
-		e.U32(3)
-	} else {
-		e.U32(2)
-	}
-	// Ceph maps encode in lexicographic key order.
-	if extraKey != "" {
-		e.String(extraKey)
-		e.U64(next)
-		e.U8(0)
-	}
-	e.String("mgrmap")
-	e.U64(uint64(mgrEpoch))
-	e.U8(0)
-	e.String("monmap")
-	e.U64(uint64(monEpoch))
-	e.U8(0)
-	e.String(hostname)
-	return message.Message{Type: ceph.SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
-}
-
-// DigestSubscribe adds continuous health/MON-status delivery while retaining
-// map subscriptions. Start zero requests a fresh digest; it is not a cursor.
-func DigestSubscribe(hostname string) message.Message {
-	return subscribe(0, 0, "mgrdigest", 0, hostname)
-}
-
-// ServiceMapSubscribe adds a continuous "servicemap" subscription while keeping
-// the MON and MGR map subscriptions. next zero requests the current map; the
-// MON then sends each later epoch. Keys stay in the sorted order of the
-// encoded std::map.
-func ServiceMapSubscribe(next uint64, hostname string) message.Message {
-	e := wire.Encoder{}
-	e.U32(3)
-	e.String("mgrmap")
-	e.U64(0)
-	e.U8(0)
-	e.String("monmap")
-	e.U64(0)
-	e.U8(0)
-	e.String("servicemap")
-	e.U64(next)
-	e.U8(0)
-	e.String(hostname)
-	return message.Message{Type: ceph.SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
+// MDSMapItem selects a validated nonnegative filesystem ID.
+func MDSMapItem(id int32, next uint64) cephmon.SubscribeItem {
+	return cephmon.SubscribeItem{What: "mdsmap." + strconv.FormatInt(int64(id), 10), Start: next}
 }
 
 // SubscribeItems builds MMonSubscribe 3/1 (messages/MMonSubscribe.h) for

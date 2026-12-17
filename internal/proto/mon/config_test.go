@@ -3,12 +3,14 @@ package mon
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -24,7 +26,7 @@ const configVector = `
 `
 
 func TestConfigRequestsIndependentVectors(t *testing.T) {
-	sub := ConfigSubscribe("")
+	sub := mustSubscribe(t, "", ControlItems(cephmon.SubscribeItem{What: "config", Start: 0})...)
 	want := prototest.Hex(t, `
 03000000
 06000000 636f6e666967 0000000000000000 00

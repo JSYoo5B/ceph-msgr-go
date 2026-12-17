@@ -285,7 +285,7 @@ func (s *LogStream) run() {
 			}
 			c.core.Mu.Unlock()
 			if register {
-				if err := monSession.Send(s.ctx, mon.LogSubscribe(s.level, next, c.options.Hostname)); err != nil {
+				if err := c.core.Subscribe(s.ctx, monSession, mon.ControlItems(cephmon.SubscribeItem{What: "log-" + s.level, Start: next})); err != nil {
 					if watchErr := s.ctx.Err(); watchErr != nil {
 						s.stop(watchErr)
 						return

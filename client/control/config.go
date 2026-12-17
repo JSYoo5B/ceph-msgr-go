@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -50,7 +52,7 @@ func newConfigStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 // authenticated identity on an admitted MON session.
 func (s *ConfigStream) registerSource(ctx context.Context, monSession *messenger.Session, identity string) error {
 	hostname := s.watch.client.options.Hostname
-	if err := monSession.Send(ctx, mon.ConfigSubscribe(hostname)); err != nil {
+	if err := s.watch.client.core.Subscribe(ctx, monSession, mon.ControlItems(cephmon.SubscribeItem{What: "config"})); err != nil {
 		return err
 	}
 	return monSession.Send(ctx, mon.GetConfig(identity, hostname))

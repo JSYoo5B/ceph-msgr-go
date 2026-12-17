@@ -1,12 +1,14 @@
-package maps
+package mon
 
 import (
 	"bytes"
 	"encoding/hex"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func TestMDSMapSubscriptionsUseOnlyFixedTopicsAndFullCursor(t *testing.T) {
@@ -17,22 +19,22 @@ func TestMDSMapSubscriptionsUseOnlyFixedTopicsAndFullCursor(t *testing.T) {
 	}{
 		{
 			name: "filesystem directory from zero",
-			msg:  FSMapUserSubscribe(0, ""),
+			msg:  mustSubscribe(t, "", cephmon.SubscribeItem{What: "fsmap.user", Start: 0}),
 			hex:  "01000000 0a000000 66736d61702e75736572 0000000000000000 00 00000000",
 		},
 		{
 			name: "filesystem directory full cursor and utf8 hostname",
-			msg:  FSMapUserSubscribe(0x1122334455667788, "node-α"),
+			msg:  mustSubscribe(t, "node-α", cephmon.SubscribeItem{What: "fsmap.user", Start: 0x1122334455667788}),
 			hex:  "01000000 0a000000 66736d61702e75736572 8877665544332211 00 07000000 6e6f64652dceb1",
 		},
 		{
 			name: "filesystem zero bound independently of cursor",
-			msg:  MDSMapSubscribe(0, 1<<32, "fixture"),
+			msg:  mustSubscribe(t, "fixture", MDSMapItem(0, 1<<32)),
 			hex:  "01000000 08000000 6d64736d61702e30 0000000001000000 00 07000000 66697874757265",
 		},
 		{
 			name: "largest filesystem id and cursor",
-			msg:  MDSMapSubscribe(2147483647, ^uint64(0), ""),
+			msg:  mustSubscribe(t, "", MDSMapItem(2147483647, ^uint64(0))),
 			hex:  "01000000 11000000 6d64736d61702e32313437343833363437 ffffffffffffffff 00 00000000",
 		},
 	} {
