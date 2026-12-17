@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// The epoch-state controls use separate admission,
-// so the legacy admission proof does not cover them; these are their own
-// proofs against the current admission.
+// The epoch-state controls use separate admission.
 var osdEpochStateSelectors = []string{
 	"^TestCephOSDErasureOptimizedK2M2WatchFailoverIntegration$",
 	"^TestCephOSDErasureOptimizedK2M2SnapshotFailoverIntegration$",
@@ -107,17 +105,16 @@ func TestOSDEpochStateControlsRefuseNonExactSelections(t *testing.T) {
 
 // The native oracle gained the pgstate and watchers modes for these controls.
 // Like every ordinary owned-pool mode they are admitted on an OSD fixture and
-// not on the MON-only cold bootstrap. The legacy admission proof compares only
-// the modes of e2d4b01, all of which the oracle still has. This test names only
+// not on the MON-only cold bootstrap. This test names only
 // its own two modes, so a mode another change adds needs no edit here.
 func TestOSDEpochStateOracleModesAdmission(t *testing.T) {
 	for _, mode := range requiredPoolModes {
 		if !oracleModes[mode] {
-			t.Fatal("a mode of the legacy admission proof is gone from the oracle", mode)
+			t.Fatal("required pool mode missing from the oracle", mode)
 		}
 	}
 	if !slices.IsSorted(requiredPoolModes) {
-		t.Fatal("legacy pool modes are not sorted")
+		t.Fatal("required pool modes are not sorted")
 	}
 	added := []string{"pgstate", "watchers"}
 	for _, mode := range added {

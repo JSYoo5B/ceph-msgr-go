@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -558,10 +560,30 @@ func TestExclusiveFixtureModes(t *testing.T) {
 		want string
 	}{
 		{profile{mgrCount: "0"}, "0 MGR, 0 OSD"},
+		{profile{mdsFresh: true}, "1 active MDS, 0 standby MDS"},
+		{profile{mdsFresh: true, mdsCephFSRanks: true}, "2 active MDS, 1 standby MDS"},
+		{profile{mdsFresh: true, mdsCephFSRanks: true, mdsCephFSRanksReplay: true}, "3 active MDS, 1 standby MDS"},
 		{profile{mgrCount: "2", osd: true, osdReplicas: "3"}, "2 MGR, 3 OSD"},
 	} {
 		if got := tc.p.topologyDescription(); !strings.Contains(got, tc.want) {
 			t.Error(got)
 		}
+	}
+}
+
+func TestDocumentedEncoderCommands(t *testing.T) {
+	data, err := os.ReadFile("doc.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands []string
+	for _, spec := range nativeEncoders {
+		commands = append(commands, spec.command)
+	}
+	documented := regexp.MustCompile("encode-[a-z0-9-]+").FindAllString(string(data), -1)
+	slices.Sort(commands)
+	slices.Sort(documented)
+	if !slices.Equal(commands, documented) {
+		t.Fatalf("encoder commands %v, documented %v", commands, documented)
 	}
 }

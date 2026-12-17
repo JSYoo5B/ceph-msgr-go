@@ -6,6 +6,11 @@
 // fixture tests. The serve command exposes a private directory to a host
 // runner. Wait for provider.ready before reading test-environment.json.
 // The provider.unstarted marker records failure before acquisition.
+// On failure, request provider.diagnostics and wait for
+// provider.diagnostics.done. After successful suites, request provider.finish
+// and wait for provider.finished to confirm MDS, RBD and cache-pool checks
+// and reconciliation. Watch for provider.error and provider.stopped during
+// both waits because a failed request terminates the provider.
 // Request shutdown through provider.stop and check provider.stopped,
 // provider.error and provider.cleanup.error before discarding the directory.
 //

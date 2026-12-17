@@ -294,16 +294,16 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	twoManagers := p.mgrCount == "2"
 	ordinary := twoManagers && p.stressDuration == ""
 	mode, err := exclusiveMode(
-		fixtureMode{"expireTickets", p.expireTickets, twoManagers, "^TestCeph(ExpiredTicketRecovery|DiscardedTicketProof)Integration$"},
-		fixtureMode{"idleSessions", p.idleSessions, twoManagers, "^TestCephIdleSessionsIntegration$"},
-		fixtureMode{"authEpoch", p.authEpoch, twoManagers, "^TestCephServiceKeyEpochIntegration$"},
-		fixtureMode{"shortTickets", p.shortTickets, twoManagers, "^TestCephFractionalTicketRenewalIntegration$"},
-		fixtureMode{"modeRejection", p.modeRejection != "", twoManagers, "^TestCephConnectionModeRejectionIntegration$"},
-		fixtureMode{"mappedIPv6", p.mappedIPv6, ordinary && p.ipFamily == "6" && p.runtime == "container", "^TestCephMappedAddressIntegration$"},
-		fixtureMode{"osd", p.osd, ordinary, "^TestCeph(OSD|MonOSDMaps|MonPoolOp|MonStatfs|MonMapVersion|MonServiceMap).*Integration$"},
-		fixtureMode{"nativeMgrPreparation", p.nativeMgrPreparation, ordinary, "^TestCephNativeManagerPreparationIntegration$"},
-		fixtureMode{"monPing", p.monPing, ordinary && !p.monFreeze.set, ""},
-		fixtureMode{"coldBootstrap", p.mgrService && !p.osd, p.mgrCount == "0" && p.runtime == "container", ""},
+		fixtureMode{"CEPH_MSGR_TEST_EXPIRE_TICKETS", p.expireTickets, twoManagers, "^TestCeph(ExpiredTicketRecovery|DiscardedTicketProof)Integration$"},
+		fixtureMode{"CEPH_MSGR_TEST_IDLE_SESSIONS", p.idleSessions, twoManagers, "^TestCephIdleSessionsIntegration$"},
+		fixtureMode{"CEPH_MSGR_TEST_AUTH_EPOCH", p.authEpoch, twoManagers, "^TestCephServiceKeyEpochIntegration$"},
+		fixtureMode{"CEPH_MSGR_TEST_SHORT_TICKETS", p.shortTickets, twoManagers, "^TestCephFractionalTicketRenewalIntegration$"},
+		fixtureMode{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection != "", twoManagers, "^TestCephConnectionModeRejectionIntegration$"},
+		fixtureMode{"CEPH_MSGR_TEST_MAPPED_IPV6", p.mappedIPv6, ordinary && p.ipFamily == "6" && p.runtime == "container", "^TestCephMappedAddressIntegration$"},
+		fixtureMode{"CEPH_MSGR_TEST_OSD", p.osd, ordinary, "^TestCeph(OSD|MonOSDMaps|MonPoolOp|MonStatfs|MonMapVersion|MonServiceMap).*Integration$"},
+		fixtureMode{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION", p.nativeMgrPreparation, ordinary, "^TestCephNativeManagerPreparationIntegration$"},
+		fixtureMode{"CEPH_MSGR_TEST_MON_PING", p.monPing, ordinary && !p.monFreeze.set, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MGR_SERVICE", p.mgrService && !p.osd, p.mgrCount == "0" && p.runtime == "container", ""},
 	)
 	if err != nil {
 		return profile{}, err
@@ -329,18 +329,18 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 		return profile{}, fmt.Errorf("standby replay requires MDS ranks")
 	}
 	if _, err := exclusiveMode(
-		fixtureMode{"mdsCommands", p.mdsCommands, p.mdsFresh, ""},
-		fixtureMode{"mdsSessions", p.mdsSessions, p.mdsFresh, ""},
-		fixtureMode{"mdsCephFS", p.mdsCephFS, p.mdsFresh, ""},
-		fixtureMode{"mdsCephFSRanks", p.mdsCephFSRanks, p.mdsFresh, ""},
-		fixtureMode{"mdsCephFSCompletion", p.mdsCephFSCompletion, p.mdsFresh, ""},
-		fixtureMode{"mdsCephFSData", p.mdsCephFSData, p.mdsFresh, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_COMMANDS", p.mdsCommands, p.mdsFresh, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_SESSIONS", p.mdsSessions, p.mdsFresh, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_CEPHFS", p.mdsCephFS, p.mdsFresh, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_CEPHFS_RANKS", p.mdsCephFSRanks, p.mdsFresh, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION", p.mdsCephFSCompletion, p.mdsFresh, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_CEPHFS_DATA", p.mdsCephFSData, p.mdsFresh, ""},
 	); err != nil {
 		return profile{}, err
 	}
 	if _, err := exclusiveMode(
-		fixtureMode{"MDS", p.mdsFresh, p.osd, ""}, fixtureMode{"RBD", p.rbdBase, p.osd, ""},
-		fixtureMode{"cache", p.osdCachePools, p.osd, ""}, fixtureMode{"service", p.mgrService, true, ""},
+		fixtureMode{"CEPH_MSGR_TEST_MDS_FRESH", p.mdsFresh, p.osd, ""}, fixtureMode{"CEPH_MSGR_TEST_RBD", p.rbdBase, p.osd, ""},
+		fixtureMode{"CEPH_MSGR_TEST_OSD_CACHE_POOLS", p.osdCachePools, p.osd, ""}, fixtureMode{"CEPH_MSGR_TEST_MGR_SERVICE", p.mgrService, true, ""},
 	); err != nil {
 		return profile{}, err
 	}
@@ -823,6 +823,9 @@ func exclusiveMode(modes ...fixtureMode) (string, error) {
 			return "", fmt.Errorf("exclusive modes %s and %s cannot run together", active.name, m.name)
 		}
 		if !m.allowed {
+			if m.name == "CEPH_MSGR_TEST_OSD" {
+				return "", fmt.Errorf("%s requires CEPH_MSGR_TEST_MGR_COUNT=2 and no stress duration", m.name)
+			}
 			return "", fmt.Errorf("unsupported topology for %s", m.name)
 		}
 		active = m

@@ -641,10 +641,9 @@ func (p profile) topologyDescription() string {
 	}
 	topology := fmt.Sprintf("3 MON, %s MGR, %d OSD", p.mgrCount, n)
 	switch {
-	case p.mdsCephFSRanks:
-		topology += ", two active MDS ranks and one standby"
 	case p.mdsFresh:
-		topology += ", one active MDS rank"
+		active, standby := p.mdsFreshTopology()
+		topology += fmt.Sprintf(", %d active MDS, %d standby MDS", active, standby)
 	case p.rbdBase:
 		topology += " with an owned RBD pool"
 	}

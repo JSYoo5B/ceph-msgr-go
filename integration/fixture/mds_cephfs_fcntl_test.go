@@ -68,9 +68,7 @@ func TestMDSCephFSHeldFcntlCapabilityAdmission(t *testing.T) {
 	}
 }
 
-// The capability mds-held-fcntl came after the capability migration, so the
-// legacy admission proof does not cover it; this is its own proof over the
-// whole catalog. Only the FCNTL acceptance's rows declare it. Over every row
+// Only the FCNTL acceptance's rows declare it. Over every row
 // topology combined with every row's selector, with its declaration and
 // without one, the FCNTL probe is admitted exactly where mds-held-fcntl is
 // declared on a fresh metadata fixture, and then only for the exact test
