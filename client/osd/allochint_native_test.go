@@ -172,7 +172,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			}
 			for i, result := range got.reply.Operations {
 				requested := tc.ops[i]
-				if result.Code != requested.Code || result.Flags != uint32(requested.Flags) || result.Result != tc.results[i] || result.PayloadLength != 0 || len(result.Data) != 0 ||
+				if result.Code != requested.Code || result.Flags != requested.Flags || result.Result != tc.results[i] || result.PayloadLength != 0 || len(result.Data) != 0 ||
 					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.Class != (cephosd.ClassResult{}) {
 					t.Fatal("native per-op result, flags or output changed", i, result)
 				}

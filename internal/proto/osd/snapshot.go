@@ -2,10 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -200,8 +201,8 @@ func decodeRollbackUnion(d *wire.Decoder) uint64 {
 	return snap
 }
 
-// ValidateRollbackReply requires the echoed snap id and no output.
-func ValidateRollbackReply(requested Operation, reply OperationResult) error {
+// validateRollbackReply requires the echoed snap id and no output.
+func validateRollbackReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpRollback {
 		return cephosd.ErrOperation
 	}
@@ -211,9 +212,13 @@ func ValidateRollbackReply(requested Operation, reply OperationResult) error {
 	return nil
 }
 
-// ValidateListSnapsReply requires an unchanged zero union, output within the
+// validateListSnapsReply requires an unchanged zero union, output within the
 // local budget and, on success, exactly one well-formed listing.
-func ValidateListSnapsReply(requested Operation, reply OperationResult, success bool) error {
+func validateListSnapsReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpListSnaps {
 		return cephosd.ErrOperation
 	}

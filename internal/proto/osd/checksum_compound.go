@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
@@ -119,7 +120,7 @@ func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool
 		op.TruncateSize == requested.TruncateSize && op.TruncateSequence == requested.TruncateSequence && op.Xattr == (cephosd.XattrResult{})
 }
 
-// ValidateChecksumCompoundReply preserves successful output before an ordinary
+// validateChecksumCompoundReply preserves successful output before an ordinary
 // failure without treating an unexecuted rval=0 as success. The caller checks
 // object/PG/TID/attempt identity and exact raw payload splitting first.
 // Protocol behaviour was determined from Ceph v20.2.4
@@ -127,7 +128,7 @@ func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool
 // PrimaryLogPG.cc:8205-8213,4310-4321,9183-9222; osd_types.cc:7408-7415;
 // include/types.h:617-621.
 // The upstream sources are LGPL-2.1. The Go implementation is independent.
-func ValidateChecksumCompoundReply(requested []Operation, reply Reply) error {
+func validateChecksumCompoundReply(requested []Operation, reply Reply) error {
 	if !ChecksumCompound(requested) || len(requested) != len(reply.Operations) {
 		return cephosd.ErrOperation
 	}
@@ -158,7 +159,7 @@ func ValidateChecksumCompoundReply(requested []Operation, reply Reply) error {
 		}
 		success := terminal < 0 || i < terminal
 		if requested.Code == ceph.OSDOpChecksum {
-			if err := ValidateChecksumReply(requested, op, success); err != nil {
+			if err := validateChecksumReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue

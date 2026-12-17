@@ -2,9 +2,10 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -65,7 +66,12 @@ func DecodeWatchers(data []byte) ([]cephosd.Watcher, error) {
 	return entries, nil
 }
 
-func ValidateListWatchersReply(requested Operation, reply OperationResult, success bool) error {
+// validateListWatchersReply checks the echoed operation and its permitted output.
+func validateListWatchersReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpListWatchers {
 		return cephosd.ErrOperation
 	}

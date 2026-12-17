@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -51,7 +53,7 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 	}
 	for _, pair := range [][2]uint32{{request.FullFirst, request.FullLast}, {request.IncrementalFirst, request.IncrementalLast}} {
 		if (pair[0] == 0) != (pair[1] == 0) || pair[0] > pair[1] {
-			return MapBatch{}, errors.New("ceph: invalid OSD map epoch range")
+			return MapBatch{}, fmt.Errorf("%w: invalid OSD map epoch range", cephosd.ErrRequest)
 		}
 	}
 	select {

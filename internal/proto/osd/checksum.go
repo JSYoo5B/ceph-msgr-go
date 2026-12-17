@@ -2,10 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -133,7 +134,12 @@ func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
 	return values, nil
 }
 
-func ValidateChecksumReply(requested Operation, reply OperationResult, success bool) error {
+// validateChecksumReply checks the echoed operation and its permitted output.
+func validateChecksumReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpChecksum || checksumWidth(requested.Checksum.Type) == 0 {
 		return cephosd.ErrOperation
 	}

@@ -2,10 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -67,9 +68,13 @@ func DecodeMapExt(data []byte) ([]cephosd.Extent, error) {
 	return extents, nil
 }
 
-// ValidateMapExtReply retains the requested extent union, bounds output and
+// validateMapExtReply retains the requested extent union, bounds output and
 // verifies that every returned logical range lies inside the requested range.
-func ValidateMapExtReply(requested Operation, reply OperationResult, success bool) error {
+func validateMapExtReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpMapExt {
 		return cephosd.ErrOperation
 	}

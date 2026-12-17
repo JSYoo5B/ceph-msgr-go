@@ -2,11 +2,12 @@ package osd
 
 import (
 	"errors"
+	"math"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -316,9 +317,9 @@ func decodeCopyFromUnion(d *wire.Decoder) CopyFromResult {
 	return r
 }
 
-// ValidateCopyFromReply requires the original union and no output on success
+// validateCopyFromReply requires the original union and no output on success
 // or failure: the daemon keeps the request union and returns no payload.
-func ValidateCopyFromReply(requested Operation, reply OperationResult) error {
+func validateCopyFromReply(requested Operation, reply OperationResult) error {
 	if !usesCopyFromUnion(requested.Code) {
 		return cephosd.ErrOperation
 	}

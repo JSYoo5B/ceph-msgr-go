@@ -159,29 +159,13 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	} else {
 		reply, err = s.Call(operation, m)
 	}
-	submission := Submission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement}
+	submission := Submission{Attempt: request.RetryAttempt, Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement}
 	result.Submission = submission
 	if err != nil {
 		return result, o.operationError(err)
 	}
 	decoded, err := o.decodeReply(reply)
-	result = publicOSDReply(decoded)
-	if osdproto.ChecksumCompound(input.Operations) {
-		// Public conversion precedes identity/completion validation so raw
-		// replies remain available on failure. Compound checksum values are
-		// withheld until that entire vector validates, even if its reported
-		// aggregate is positive. Standalone conversion remains unchanged.
-		for i := range result.Operations {
-			result.Operations[i].Checksum.Values = nil
-		}
-	}
-	if osdproto.SparseReadCompound(input.Operations) {
-		// Decoded compound sparse-read output likewise waits for complete
-		// validation; raw Data and RawData remain available.
-		for i := range result.Operations {
-			result.Operations[i].SparseRead = cephosd.SparseReadResult{}
-		}
-	}
+	result = rawOSDReply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
 	redirect := errors.Is(err, cephosd.ErrRedirect)
@@ -196,6 +180,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		s.Fail(cause)
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
+	result.fillOutputs(decoded)
 	if !redirect && osdproto.ChecksumCompound(input.Operations) {
 		// Decode prefix values only after the complete compound validates,
 		// including a valid signed error after an earlier checksum output.

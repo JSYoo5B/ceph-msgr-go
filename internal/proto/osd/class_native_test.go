@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -116,7 +117,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 				op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (cephosd.XattrResult{}) || op.PayloadLength != uint32(len(tc.output)) || string(op.Data) != tc.output {
 				t.Fatal("native CALL reply changed per-op union, result or output", op)
 			}
-			if err := ValidateClassReply(tc.op, op); err != nil {
+			if err := validateClassReply(tc.op, op); err != nil {
 				t.Fatal("native CALL reply rejected by strict wire validation", err)
 			}
 		})
@@ -130,7 +131,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 	}
 	op := r.Operations[0]
 	op.Result = -22
-	if err := ValidateClassReply(call("write_too_much_return_data", "", ClassWrite), op); err == nil {
+	if err := validateClassReply(call("write_too_much_return_data", "", ClassWrite), op); err == nil {
 		t.Fatal("non-EOVERFLOW result accepted a cleared 520-byte output length")
 	}
 	// A smaller local budget than the native output refuses the receipt.
@@ -140,7 +141,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 	}
 	small := call("say_hello", "Tester", ClassRead)
 	small.Class.MaxOutputBytes = 13
-	if err := ValidateClassReply(small, r.Operations[0]); err == nil {
+	if err := validateClassReply(small, r.Operations[0]); err == nil {
 		t.Fatal("native 14-byte CALL output accepted above a 13-byte local budget")
 	}
 }

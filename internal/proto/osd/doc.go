@@ -87,4 +87,9 @@
 // complete incremental chain (src/osd/OSD.cc build_incremental_map_msg).
 // Without RADOS_BACKOFF the OSD may instead hold requests in its own queues,
 // so the absence of a backoff is no promise of prompt service.
+//
+// Failed operations and redirects carry no output. Earlier successful
+// operations may retain output when a later operation fails the vector.
+// CALL preserves bounded method output even on failure, as determined from
+// Ceph v20.2.4 PrimaryLogPG.cc (method output and RETURNVEC handling).
 package osd

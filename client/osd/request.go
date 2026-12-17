@@ -420,7 +420,7 @@ type OperationResult struct {
 	// WriteSamePatternLength preserves the WRITESAME data_length union field.
 	WriteSamePatternLength       uint64
 	Code                         Opcode
-	Flags                        uint32
+	Flags                        OperationFlags
 	Offset, Length, TruncateSize uint64
 	TruncateSequence             uint32
 	PayloadLength                uint32
@@ -464,7 +464,7 @@ type Redirect struct {
 type Submission struct {
 	Transaction, GlobalID       uint64
 	ClientIncarnation, MapEpoch uint32
-	Attempt                     uint32
+	Attempt                     int32
 	Placement                   *Placement
 }
 

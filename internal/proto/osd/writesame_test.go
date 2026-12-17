@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -183,7 +184,7 @@ func TestWriteSameReplyUnionIsIndependentOfExtentTruncate(t *testing.T) {
 		if op.WriteSamePatternLength != 3 || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Result != -27 || op.Length != 12 || op.Offset != 17 {
 			t.Fatal("pattern aliased extent union", op)
 		}
-		if err := ValidateWriteSameReply(Operation{Code: ceph.OSDOpWriteSame, Offset: 17, Length: 12, Data: []byte{1, 2, 3}}, op); err != nil {
+		if err := validateWriteSameReply(Operation{Code: ceph.OSDOpWriteSame, Offset: 17, Length: 12, Data: []byte{1, 2, 3}}, op); err != nil {
 			t.Fatal(err)
 		}
 		bad := m

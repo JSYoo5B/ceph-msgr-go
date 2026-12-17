@@ -2,9 +2,14 @@ package osd
 
 import (
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
+
+type outputPolicy struct{ success bool }
+
+var errFailedOutput = errors.New("failed OSD operation returned output")
 
 // RequiresOnDisk reports the minimum completion bit for a successful reply.
 // Besides write-mode operations, SET_CHUNK, the cache flush/evict family and
@@ -45,10 +50,10 @@ func ValidateReply(input Request, reply Reply, redirect bool) error {
 		return errors.New("OSD reply lacks requested ONDISK completion")
 	}
 	if !redirect && ChecksumCompound(input.Operations) {
-		return ValidateChecksumCompoundReply(input.Operations, reply)
+		return validateChecksumCompoundReply(input.Operations, reply)
 	}
 	if !redirect && SparseReadCompound(input.Operations) {
-		return ValidateSparseReadCompoundReply(input.Operations, reply)
+		return validateSparseReadCompoundReply(input.Operations, reply)
 	}
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
@@ -69,75 +74,78 @@ func ValidateReply(input Request, reply Reply, redirect bool) error {
 		// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L8205
 		// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L9188
 		// A successful dedup TIER_FLUSH is answered through reply_op_error
-		// and keeps the handler's per-op EAGAIN (TierFlushDeferredSuccess).
-		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !TierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {
+		// and keeps the handler's per-op EAGAIN (tierFlushDeferredSuccess).
+		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !tierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {
 			return errors.New("OSD successful vector contains a failed ordinary operation")
 		}
 		success := !redirect && reply.Result >= 0 && op.Result >= 0
+		if (redirect || op.Result < 0) && op.PayloadLength != 0 && requested.Code != ceph.OSDOpCall {
+			return errFailedOutput
+		}
 		switch requested.Code {
 		case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
 			ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
-			if err := ValidateOmapReply(requested, op, success); err != nil {
+			if err := validateOmapReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
-			if err := ValidateXattrReply(requested, op, success); err != nil {
+			if err := validateXattrReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpCall:
-			if err := ValidateClassReply(requested, op); err != nil {
+			if err := validateClassReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpSetAllocHint:
-			if err := ValidateAllocHintReply(requested, op); err != nil {
+			if err := validateAllocHintReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpRollback:
-			if err := ValidateRollbackReply(requested, op); err != nil {
+			if err := validateRollbackReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
-			if err := ValidateWatchReply(requested, op, success); err != nil {
+			if err := validateWatchReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpSparseRead:
-			if err := ValidateSparseReadReply(requested, op, success); err != nil {
+			if err := validateSparseReadReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpMapExt:
-			if err := ValidateMapExtReply(requested, op, success); err != nil {
+			if err := validateMapExtReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpChecksum:
-			if err := ValidateChecksumReply(requested, op, success); err != nil {
+			if err := validateChecksumReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpListWatchers:
-			if err := ValidateListWatchersReply(requested, op, success); err != nil {
+			if err := validateListWatchersReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpWriteSame:
-			if err := ValidateWriteSameReply(requested, op); err != nil {
+			if err := validateWriteSameReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
-			if err := ValidateCopyFromReply(requested, op); err != nil {
+			if err := validateCopyFromReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpListSnaps:
-			if err := ValidateListSnapsReply(requested, op, success); err != nil {
+			if err := validateListSnapsReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue

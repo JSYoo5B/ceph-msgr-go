@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -177,7 +178,7 @@ func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
 	for i := 2; i < len(valid.Operations); i++ {
 		valid.Operations[i].Data, valid.Operations[i].PayloadLength = nil, 0
 	}
-	if err := ValidateChecksumCompoundReply(ops, valid); err != nil || ChecksumCompoundPrefix(valid) != 1 {
+	if err := validateChecksumCompoundReply(ops, valid); err != nil || ChecksumCompoundPrefix(valid) != 1 {
 		t.Fatal("successful prefix preceding signed error refused", err)
 	}
 	copyReply := func() Reply { r := valid; r.Operations = append([]OperationResult(nil), valid.Operations...); return r }
@@ -198,7 +199,7 @@ func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			bad := copyReply()
 			edit(&bad)
-			if err := ValidateChecksumCompoundReply(ops, bad); err == nil {
+			if err := validateChecksumCompoundReply(ops, bad); err == nil {
 				t.Fatal("contradictory compound accepted")
 			}
 		})
@@ -207,17 +208,17 @@ func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
 	// aggregate error is kept ambiguous, never converted into completed ops.
 	eof := copyReply()
 	eof.Operations[0].Data, eof.Operations[0].PayloadLength = nil, 0
-	if err := ValidateChecksumCompoundReply(ops, eof); err != nil {
+	if err := validateChecksumCompoundReply(ops, eof); err != nil {
 		t.Fatal("EOF checksum before a later guard error rejected", err)
 	}
 	ambiguous := eof
 	ambiguous.Operations = append([]OperationResult(nil), eof.Operations...)
 	ambiguous.Result, ambiguous.Operations[1].Result = -2, 0
-	if err := ValidateChecksumCompoundReply(ops, ambiguous); err != nil || ChecksumCompoundPrefix(ambiguous) != 0 {
+	if err := validateChecksumCompoundReply(ops, ambiguous); err != nil || ChecksumCompoundPrefix(ambiguous) != 0 {
 		t.Fatal("early aggregate ambiguity lost", err)
 	}
 	ambiguous.Operations[0].Data, ambiguous.Operations[0].PayloadLength = valid.Operations[0].Data, valid.Operations[0].PayloadLength
-	if err := ValidateChecksumCompoundReply(ops, ambiguous); err == nil {
+	if err := validateChecksumCompoundReply(ops, ambiguous); err == nil {
 		t.Fatal("error without terminal operation claimed processed output")
 	}
 }
@@ -230,14 +231,14 @@ func TestChecksumCompoundTrimmedFailureAndFailingReadRawOutput(t *testing.T) {
 	r.Result, r.Operations[1].Result, r.Operations[1].Length = -22, -22, 4
 	r.Operations[1].Data, r.Operations[1].PayloadLength = nil, 0
 	r.Operations[2].Data, r.Operations[2].PayloadLength = nil, 0
-	if err := ValidateChecksumCompoundReply(ops, r); err != nil || len(r.Operations[0].Data) != 4 {
+	if err := validateChecksumCompoundReply(ops, r); err != nil || len(r.Operations[0].Data) != 4 {
 		t.Fatal("unaligned trimmed error lost earlier read", err)
 	}
 	ops = []Operation{compoundChecksumOperation(), {Code: ceph.OSDOpRead, Length: 4}, {Code: ceph.OSDOpStat}}
 	r = compoundChecksumReply(ops)
 	r.Result, r.Operations[1].Result, r.Operations[1].Length = -5, -5, 0
 	r.Operations[2].Data, r.Operations[2].PayloadLength = nil, 0
-	if err := ValidateChecksumCompoundReply(ops, r); err != nil {
+	if err := validateChecksumCompoundReply(ops, r); err != nil {
 		t.Fatal("bounded raw failing-read output rejected", err)
 	}
 }

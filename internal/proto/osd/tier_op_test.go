@@ -2,9 +2,10 @@ package osd
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -144,7 +145,7 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 
 func TestTierFlushDeferredSuccessIsNarrow(t *testing.T) {
 	flush := []Operation{{Code: ceph.OSDOpTierFlush}}
-	if !TierFlushDeferredSuccess(flush, 0, -11) {
+	if !tierFlushDeferredSuccess(flush, 0, -11) {
 		t.Fatal("observed dedup flush success refused")
 	}
 	for name, c := range map[string]struct {
@@ -162,7 +163,7 @@ func TestTierFlushDeferredSuccessIsNarrow(t *testing.T) {
 		"no operation":    {nil, 0, -11},
 		"in-progress hit": {flush, 0, -115},
 	} {
-		if TierFlushDeferredSuccess(c.ops, c.aggregate, c.perOp) {
+		if tierFlushDeferredSuccess(c.ops, c.aggregate, c.perOp) {
 			t.Error("contradictory tier reply accepted:", name)
 		}
 	}

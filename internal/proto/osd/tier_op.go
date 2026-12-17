@@ -37,7 +37,7 @@ import (
 // OSD_CACHEPOOL only for pools in a cache-tier relation
 // (PrimaryLogPG.cc:1942-1945), where a session without it gets EOPNOTSUPP before any handler;
 // that path is not exercised live. The dedup TIER_FLUSH success is aggregate
-// 0 with the per-op EAGAIN (TierFlushDeferredSuccess), and its ONDISK is the
+// 0 with the per-op EAGAIN (tierFlushDeferredSuccess), and its ONDISK is the
 // request's own bit echoed by reply_op_error before the CLEAN transaction
 // commits, so it proves neither the new manifest on disk nor persistence.
 // Erasure-coded placement is refused because the dedup flush cannot read an
@@ -120,10 +120,10 @@ func ValidateTierRequest(r Request) error {
 // aggregate code (observed live with aggregate 0).
 const tierFlushDeferred int32 = -11
 
-// TierFlushDeferredSuccess reports a successful dedup TIER_FLUSH reply: a
+// tierFlushDeferredSuccess reports a successful dedup TIER_FLUSH reply: a
 // standalone TIER_FLUSH whose aggregate is 0 and whose per-op result is the
 // retained -EAGAIN. Any other negative per-op result in a successful reply
 // stays contradictory.
-func TierFlushDeferredSuccess(ops []Operation, aggregate, perOp int32) bool {
+func tierFlushDeferredSuccess(ops []Operation, aggregate, perOp int32) bool {
 	return len(ops) == 1 && ops[0].Code == ceph.OSDOpTierFlush && aggregate == 0 && perOp == tierFlushDeferred
 }

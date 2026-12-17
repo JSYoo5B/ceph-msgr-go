@@ -14,7 +14,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// PGListTarget identifies one actual PG and the primary OSD chosen by the
+// PGListTarget is shared by object enumeration and inconsistent-object scrub listing.
+// It identifies one actual PG and the primary OSD chosen by the
 // caller. Seed is already folded by that caller's map; no CRUSH or pool scan
 // is performed. Primary must equal this connection's target OSD ID. For an
 // erasure-coded PG set Erasure and Shard to the primary's acting-set position
@@ -74,7 +75,7 @@ type PGListReply struct {
 	End     bool
 }
 
-// ErrPGListTarget rejects a caller-selected primary that differs from
+// ErrPGListTarget applies to both enumeration and scrub listing. It rejects a caller-selected primary that differs from
 // the connection target before transmission.
 var ErrPGListTarget = errors.New("ceph: OSD PG listing target differs from its explicit metadata")
 

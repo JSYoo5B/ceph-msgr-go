@@ -2,11 +2,12 @@ package osd
 
 import (
 	"errors"
+	"math"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -111,9 +112,9 @@ func decodeClassUnion(d *wire.Decoder) cephosd.ClassResult {
 	return c
 }
 
-// ValidateClassReply compares the echoed union, the OSD output length and the
+// validateClassReply compares the echoed union, the OSD output length and the
 // local output budget. A positive method result is preserved by the caller.
-func ValidateClassReply(requested Operation, reply OperationResult) error {
+func validateClassReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpCall {
 		return cephosd.ErrOperation
 	}

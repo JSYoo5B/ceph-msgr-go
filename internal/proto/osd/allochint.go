@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -60,8 +61,8 @@ func decodeAllocHintUnion(d *wire.Decoder) AllocHintInput {
 	return hint
 }
 
-// ValidateAllocHintReply requires the echoed union and no output.
-func ValidateAllocHintReply(requested Operation, reply OperationResult) error {
+// validateAllocHintReply requires the echoed union and no output.
+func validateAllocHintReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpSetAllocHint {
 		return cephosd.ErrOperation
 	}

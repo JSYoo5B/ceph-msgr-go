@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -39,10 +40,10 @@ func decodeWriteSameUnion(d *wire.Decoder) (offset, length, patternLength uint64
 	return
 }
 
-// ValidateWriteSameReply requires the original union and no output on either
+// validateWriteSameReply requires the original union and no output on either
 // success or failure. The nested WRITE may be clipped by a newer truncate
 // sequence; its modified extent is not copied into the WRITESAME reply.
-func ValidateWriteSameReply(requested Operation, reply OperationResult) error {
+func validateWriteSameReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpWriteSame {
 		return cephosd.ErrOperation
 	}

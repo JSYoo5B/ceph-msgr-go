@@ -2,11 +2,12 @@ package osd
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -53,7 +54,7 @@ import (
 // the primary may already report a newer user version and mtime, so keep
 // large reads in read-only requests.
 
-func IsOmapOperation(code uint16) bool {
+func isOmapOperation(code uint16) bool {
 	switch code {
 	case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
 		ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
@@ -304,12 +305,16 @@ func appendOmapInput(data []byte, op Operation) []byte {
 	return e.Data
 }
 
-// ValidateOmapReply preserves raw output, validating only its bounded wire
+// validateOmapReply preserves raw output, validating only its bounded wire
 // framing and submitted read constraints. A failed/unexecuted op need not have
 // a successful collection payload. Identity, signed results and completion are
 // independently validated by the session's caller.
-func ValidateOmapReply(requested Operation, reply OperationResult, success bool) error {
-	if !IsOmapOperation(requested.Code) {
+func validateOmapReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
+	if !isOmapOperation(requested.Code) {
 		return cephosd.ErrOperation
 	}
 	inputBytes, err := omapInputBytes(requested, math.MaxUint32)

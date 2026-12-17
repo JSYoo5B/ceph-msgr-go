@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
@@ -138,12 +139,12 @@ func SparseReadCompoundPrefix(r Reply) int {
 	return ChecksumCompoundPrefix(r)
 }
 
-// ValidateSparseReadCompoundReply preserves completed output before an
+// validateSparseReadCompoundReply preserves completed output before an
 // ordinary failure without treating an unexecuted rval=0 as success. The
 // caller checks object/PG/TID/attempt identity and exact payload splitting.
 // Pinned PrimaryLogPG.cc:8205-8213 stops at the first negative operation;
 // earlier outdata remains in the reply.
-func ValidateSparseReadCompoundReply(requested []Operation, reply Reply) error {
+func validateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 	if !SparseReadCompound(requested) || len(requested) != len(reply.Operations) {
 		return cephosd.ErrOperation
 	}
@@ -174,7 +175,7 @@ func ValidateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 		}
 		success := terminal < 0 || i < terminal
 		if requested.Code == ceph.OSDOpSparseRead {
-			if err := ValidateSparseReadReply(requested, op, success); err != nil {
+			if err := validateSparseReadReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue

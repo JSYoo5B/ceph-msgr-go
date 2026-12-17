@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -243,6 +244,7 @@ func TestValidateXattrReplyNormalizationAndOutputBounds(t *testing.T) {
 		{"get-normalized", get, getReply, true, true},
 		{"get-empty", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3}}, true, true},
 		{"get-unexecuted-request-echo", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3}}, false, true},
+		{"get-failure-with-output", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3}, PayloadLength: 1}, false, false},
 		{"get-inconsistent-value-length", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3, ValueLength: 2}, PayloadLength: 4}, true, false},
 		{"get-over-budget", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3, ValueLength: 5}, PayloadLength: 5}, true, false},
 		{"get-wrong-name-length", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 2}}, false, false},
@@ -257,7 +259,7 @@ func TestValidateXattrReplyNormalizationAndOutputBounds(t *testing.T) {
 		{"cmp-wrong-mode", Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "bin", ComparisonOp: 1, ComparisonMode: 1}}, OperationResult{Code: ceph.OSDOpCompareXattr, Xattr: cephosd.XattrResult{NameLength: 3, ComparisonOp: 1, ComparisonMode: 2}}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := ValidateXattrReply(tc.in, tc.out, tc.success)
+			err := validateXattrReply(tc.in, tc.out, outputPolicy{success: tc.success})
 			if (err == nil) != tc.valid {
 				t.Fatal("xattr reply normalization/budget rule differs", err)
 			}

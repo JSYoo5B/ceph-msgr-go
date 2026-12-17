@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -50,7 +51,7 @@ func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 		if op.Code != ceph.OSDOpCompareXattr || op.Xattr.NameLength != 6 || op.Xattr.ValueLength != 8 || op.Xattr.ComparisonMode != 2 || op.Xattr.ComparisonOp != 3 || op.PayloadLength != 0 {
 			t.Fatal("native U64 union differs", op)
 		}
-		if err := ValidateXattrReply(u64XattrOperation(0xfedcba9876543210), op, tc.code >= 0); err != nil {
+		if err := validateXattrReply(u64XattrOperation(0xfedcba9876543210), op, outputPolicy{success: tc.code >= 0}); err != nil {
 			t.Fatal(err)
 		}
 	}

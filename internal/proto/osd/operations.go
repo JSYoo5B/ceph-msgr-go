@@ -1,9 +1,10 @@
 package osd
 
 import (
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -101,7 +102,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			if op.SparseRead != (SparseReadInput{}) {
 				return 0, 0, ErrRequest
 			}
-			mode, inputBytes, err := ValidateWatchOperation(op, limit)
+			mode, inputBytes, err := validateWatchOperation(op, limit)
 			if err != nil {
 				return 0, 0, err
 			}
@@ -307,7 +308,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			return 0, 0, cephosd.ErrOperation
 		}
 		stagedAny = stagedAny || writeOperation(op.Code) && (op.Code != ceph.OSDOpCreate || op.Flags&OpFailOK != 0)
-		if IsOmapOperation(op.Code) {
+		if isOmapOperation(op.Code) {
 			mode, inputBytes, err := validateOmapOperation(op, limit)
 			if err != nil {
 				return 0, 0, err
@@ -329,7 +330,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if !omapInputEmpty(op.Omap) {
 			return 0, 0, ErrRequest
 		}
-		if IsXattrOperation(op.Code) {
+		if isXattrOperation(op.Code) {
 			mode, inputBytes, err := validateXattrOperation(op, limit)
 			if err != nil {
 				return 0, 0, err
@@ -468,7 +469,7 @@ func readModeOperation(code uint16) bool {
 	case ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpOmapCompare, ceph.OSDOpCall, ceph.OSDOpListSnaps, ceph.OSDOpListWatchers, ceph.OSDOpMapExt, ceph.OSDOpChecksum, ceph.OSDOpSparseRead, ceph.OSDOpIsdirty, ceph.OSDOpPGNLS, ceph.OSDOpPGNLSFilter, ceph.OSDOpScrubList, ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
 		return true
 	}
-	return IsOmapOperation(code) && !isOmapMutation(code)
+	return isOmapOperation(code) && !isOmapMutation(code)
 }
 
 // validateTruncateFields admits the extent truncate fields only where native
