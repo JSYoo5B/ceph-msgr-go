@@ -824,35 +824,19 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
-		case transport.SessionReconnectOK:
-			sequence := d.U64()
-			if err := d.Done(); err != nil {
-				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
-			}
-			return state, sequence, nil
-		case transport.SessionRetry:
-			// The server holds a newer connect sequence: continue above it.
-			seq := d.U64()
-			if err := d.Done(); err != nil || seq == ^uint64(0) {
-				return state, 0, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
-			}
-			state.ConnectSeq = seq + 1
-		case transport.SessionRetryGlobal:
-			seq := d.U64()
-			if err := d.Done(); err != nil || seq == ^uint64(0) {
-				return state, 0, fmt.Errorf("%w: invalid global session retry", message.ErrFrame)
-			}
-			// Pinned handle_session_retry_global: the instance's sequence
-			// moves above the peer's, for this and every later attempt.
-			if state.GlobalSeq, err = state.instance.nextGlobalSeq(seq); err != nil {
+		case transport.SessionReconnectOK, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReset:
+			reply, err := decodeReconnectAnswer(f.Tag, d, state.instance, false)
+			if err != nil {
 				return state, 0, err
 			}
-		case transport.SessionReset:
-			_, err := resetDecision(d, false)
-			if err != nil {
-				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			switch f.Tag {
+			case transport.SessionReconnectOK:
+				return state, reply.sequence, nil
+			case transport.SessionRetry:
+				state.ConnectSeq = reply.sequence
+			case transport.SessionRetryGlobal:
+				state.GlobalSeq = reply.sequence
 			}
-			return state, 0, ErrSessionReset
 		case transport.Wait:
 			return state, 0, fmt.Errorf("%w: peer asked to wait during session resume", message.ErrFrame)
 		default:

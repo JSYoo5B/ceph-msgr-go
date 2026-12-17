@@ -92,7 +92,7 @@ type AcceptPolicy struct {
 	// replaces it on the published transport.
 	HandshakeLimit, MessageLimit uint32
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
-	// admitted; it identifies the published connection.
+	// admitted. It identifies the published connection. Zero signals exhaustion.
 	GlobalSeq func() uint64
 	// Authorize is the caller's admission decision on the authenticated and
 	// identified peer. It runs on the handshake goroutine without locks; a

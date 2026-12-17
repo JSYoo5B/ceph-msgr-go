@@ -23,7 +23,7 @@ func TestSessionConfigBounds(t *testing.T) {
 			t.Fatal("invalid config accepted", c)
 		}
 		s.Wait()
-		b.Close()
+		_ = b.Close()
 	}
 }
 func TestNilLinkCloseCause(t *testing.T) {

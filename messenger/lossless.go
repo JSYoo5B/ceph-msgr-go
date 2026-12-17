@@ -304,6 +304,9 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 	if config.Decode != nil && config.DecodeSession != nil {
 		return nil, errors.New("ceph messenger: a lossless session has one decoder")
 	}
+	if config.MaxQueued < 0 || config.MaxInboundMessages < 0 {
+		return nil, errors.New("ceph messenger: negative lossless queue bound")
+	}
 	if config.Policy > BoundServer || (config.Policy.server() && config.Dial != nil) {
 		return nil, errors.New("ceph messenger: invalid lossless policy or server dialer")
 	}
@@ -771,7 +774,7 @@ func newCookie() (uint64, error) {
 // as one that already existed (the acceptor admitted the peer). A link
 // that closes before it was admitted is replaced as if none existed. ctx
 // and Close both end the attempt and admit's context, and Close returns
-// only after the attempt has.
+// only after the attempt has. ErrLinkWait means a competing connection\n// won the race before this dial could publish a link.
 func (r *Lossless) Dial(ctx context.Context, target []ceph.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
 	if r.config.Policy.server() {
 		return nil, errors.New("ceph messenger: a server-only lossless session does not dial")
@@ -1098,42 +1101,29 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 		features := supported & cfg.Supported
 		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName, NameEpoch: l.identEpoch}}
 		return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
-	case transport.SessionReconnectOK:
-		seq := d.U64()
-		if err := d.Done(); err != nil {
-			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
-		}
-		if seq > l.sentUpToLocked() {
-			// Received more than was ever written: the attempt fails
-			// before any session state changes.
-			return transport.Frame{}, nil, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", message.ErrFrame, seq)
-		}
-		l.pending = connectResult{resume: true, peerSeq: seq}
-		return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
-	case transport.SessionRetry:
-		seq := d.U64()
-		if err := d.Done(); err != nil || seq == ^uint64(0) {
-			return transport.Frame{}, nil, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
-		}
-		l.connectSeq = seq + 1
-		return l.reconnectFrameLocked(), nil, nil
-	case transport.SessionRetryGlobal:
-		seq := d.U64()
-		if err := d.Done(); err != nil || seq == ^uint64(0) {
-			return transport.Frame{}, nil, fmt.Errorf("%w: invalid global session retry", message.ErrFrame)
-		}
-		var err error
-		l.globalSeq, err = l.reg.instance.nextGlobalSeq(seq)
+	case transport.SessionReconnectOK, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReset:
+		reply, err := decodeReconnectAnswer(f.Tag, d, l.reg.instance, true)
 		if err != nil {
 			return transport.Frame{}, nil, err
 		}
-		return l.reconnectFrameLocked(), nil, nil
-	case transport.SessionReset:
-		full, err := resetDecision(d, true)
-		if err != nil {
-			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
+		switch f.Tag {
+		case transport.SessionReconnectOK:
+			seq := reply.sequence
+			if seq > l.sentUpToLocked() {
+				// Received more than was ever written: the attempt fails
+				// before any session state changes.
+				return transport.Frame{}, nil, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", message.ErrFrame, seq)
+			}
+			l.pending = connectResult{resume: true, peerSeq: seq}
+			return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
+		case transport.SessionRetry:
+			l.connectSeq = reply.sequence
+			return l.reconnectFrameLocked(), nil, nil
+		case transport.SessionRetryGlobal:
+			l.globalSeq = reply.sequence
+			return l.reconnectFrameLocked(), nil, nil
 		}
-		if full {
+		if reply.full {
 			l.resetSessionLocked(ErrPeerReset)
 		} else {
 			l.serverCookie, l.connectSeq, l.inSeq = 0, 0, 0

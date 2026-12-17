@@ -2,7 +2,9 @@ package messenger
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -49,10 +51,45 @@ func (rc reconnectRequest) payload() []byte {
 	return e.Data
 }
 func sequenceGap(previous, next uint64) bool { return next > previous && next-previous > 1 }
-func resetDecision(d *wire.Decoder, canIdentify bool) (bool, error) {
-	full := d.Bool()
-	if err := d.Done(); err != nil {
-		return false, err
+
+type reconnectAnswer struct {
+	sequence uint64
+	full     bool
+}
+
+// A successful retry answer supplies the next sequence to send. A reset
+// requires a new identification, which a request-owning Session cannot do.
+func decodeReconnectAnswer(tag transport.Tag, d *wire.Decoder, instance *Instance, canIdentify bool) (reconnectAnswer, error) {
+	var a reconnectAnswer
+	if tag == transport.SessionReset {
+		a.full = d.Bool()
+	} else {
+		a.sequence = d.U64()
 	}
-	return full || !canIdentify, nil
+	if err := d.Done(); err != nil {
+		return a, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	}
+	switch tag {
+	case transport.SessionReset:
+		if !canIdentify {
+			return a, ErrSessionReset
+		}
+	case transport.SessionRetry, transport.SessionRetryGlobal:
+		if a.sequence == ^uint64(0) {
+			return a, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
+		}
+		if tag == transport.SessionRetry {
+			a.sequence++
+		} else {
+			next, err := instance.nextGlobalSeq(a.sequence)
+			if err != nil {
+				return a, err
+			}
+			a.sequence = next
+		}
+	case transport.SessionReconnectOK:
+	default:
+		return a, message.ErrFrame
+	}
+	return a, nil
 }
