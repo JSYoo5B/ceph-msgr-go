@@ -25,7 +25,11 @@ func Key(t testing.TB, kind uint16, fill byte) cephx.Key {
 // with the session key of sessionFill.
 func TicketBlob(t testing.TB, service cephx.Key, kind uint16, sessionFill byte, entity uint32, id string, globalID uint64) []byte {
 	t.Helper()
-	return peertest.Ticket(t, service, peertest.EncodedKey(kind, sessionFill), entity, id, globalID, 1700000000, 1700003600)
+	blob, err := peertest.Ticket(service, peertest.EncodedKey(kind, sessionFill), entity, id, globalID, 1700000000, 1700003600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return blob
 }
 
 // ServiceTicket is the CephX side of an accepting MGR and of the peer that

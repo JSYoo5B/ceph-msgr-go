@@ -59,16 +59,9 @@ type OSDPeerConfig struct {
 	Supported, Required uint64
 }
 
-// OSDTicketInfo is the sealed ticket blob of osd.<osd>.
-func OSDTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
-	return PeerTicketInfo(t, ringKey, sessionBytes, ceph.EntityTypeOSD, fmt.Sprint(osd), globalID)
-}
-
-// PeerTicketInfo is a CephX ticket blob for the named entity sealed with
-// ringKey.
-func PeerTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) []byte {
-	t.Helper()
-	return peertest.Ticket(t, ringKey, sessionBytes, entityType, entityID, globalID, 0, uint32(time.Now().Add(time.Hour).Unix()))
+// PeerTicketInfo seals a CephX ticket for the named entity.
+func PeerTicketInfo(ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) ([]byte, error) {
+	return peertest.Ticket(ringKey, sessionBytes, entityType, entityID, globalID, 0, uint32(time.Now().Add(time.Hour).Unix()))
 }
 
 // DialOSDPeer runs an OSD-shaped initiating handshake against address.
@@ -106,12 +99,15 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 		return fail(err)
 	}
 	session, sessionBytes := clienttest.CredentialKey(t)
-	blob := OSDTicketInfo(t, c.RingKey, sessionBytes, c.Osd, c.GlobalID)
-	if c.Client {
-		blob = PeerTicketInfo(t, c.RingKey, sessionBytes, ceph.EntityTypeClient, "test", c.GlobalID)
-	}
+	entityType, entityID := uint32(ceph.EntityTypeOSD), fmt.Sprint(c.Osd)
 	if c.PeerType != 0 {
-		blob = PeerTicketInfo(t, c.RingKey, sessionBytes, uint32(c.PeerType), "x", c.GlobalID)
+		entityType, entityID = uint32(c.PeerType), "x"
+	} else if c.Client {
+		entityType, entityID = ceph.EntityTypeClient, "test"
+	}
+	blob, err := PeerTicketInfo(c.RingKey, sessionBytes, entityType, entityID, c.GlobalID)
+	if err != nil {
+		return fail(err)
 	}
 	service := c.Service
 	if service == 0 {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -58,8 +57,9 @@ func EncodedKey(kind uint16, fill byte) []byte {
 	return e.Data
 }
 
-func Ticket(t testing.TB, service cephx.Key, session []byte, entity uint32, id string, globalID uint64, created, expires uint32) []byte {
-	t.Helper()
+// Ticket seals ticket info for a scripted peer. Return errors to the peer
+// runner so the test goroutine can report them after joining the worker.
+func Ticket(service cephx.Key, session []byte, entity uint32, id string, globalID uint64, created, expires uint32) ([]byte, error) {
 	e := wire.Encoder{}
 	e.U8(1)
 	e.U8(2)
@@ -78,11 +78,7 @@ func Ticket(t testing.TB, service cephx.Key, session []byte, entity uint32, id s
 	e.Bytes(caps.Data)
 	e.U32(0)
 	e.Raw(session)
-	blob, err := service.Seal(0x30, e.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return blob
+	return service.Seal(0x30, e.Data)
 }
 
 // Script records banner and role-specific authentication traffic up to

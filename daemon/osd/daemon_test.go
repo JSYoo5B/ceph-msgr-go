@@ -42,7 +42,7 @@ import (
 // osdServiceTickets issues the extra tickets of an OSD daemon: MGR and OSD
 // service tickets whose blobs are real ticket info for osd.<entity>, sealed
 // with the fake MON's rotating secret 5, and an opaque MON ticket.
-func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
+func osdServiceTickets(entity string) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
 	return func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
 		if ttl == 0 {
 			ttl = time.Hour
@@ -63,7 +63,11 @@ func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time
 			blob := wire.Encoder{}
 			blob.U8(1)
 			blob.U64(5)
-			blob.Bytes(daemontest.PeerTicketInfo(t, key, encoded, ceph.EntityTypeOSD, entity, 4242))
+			ticket, err := daemontest.PeerTicketInfo(key, encoded, ceph.EntityTypeOSD, entity, 4242)
+			if err != nil {
+				return nil, err
+			}
+			blob.Bytes(ticket)
 			out.U32(service)
 			out.U8(1)
 			out.Bytes(encrypted)
@@ -77,7 +81,7 @@ func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time
 func newFakeOSDMon(t *testing.T, id, ticketEntity string) *daemontest.FakeMon {
 	f := daemontest.NewFakeMon(t)
 	f.Entity, f.Name, f.Services = ceph.EntityTypeOSD, id, cephx.OSDDaemonServices
-	f.ExtraTickets = osdServiceTickets(t, ticketEntity)
+	f.ExtraTickets = osdServiceTickets(ticketEntity)
 	f.ServerFeatures = policy.OSDMonFeatures
 	return f
 }
