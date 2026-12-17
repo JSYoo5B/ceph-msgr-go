@@ -80,13 +80,14 @@ func (a *AdmissionLog) Serve(l Loop) {
 		conn, err := l.Listener.Accept()
 		l.Mu.Lock()
 		if err != nil {
-			if !*l.Closed && *l.Failure == nil {
+			recorded := !*l.Closed && *l.Failure == nil
+			if recorded {
 				*l.Failure = err
 			}
 			l.Signal()
 			l.Mu.Unlock()
 			l.Cancel()
-			if l.OnFailure != nil {
+			if recorded && l.OnFailure != nil {
 				l.OnFailure(err)
 			}
 			return
@@ -138,7 +139,6 @@ type Bounds struct {
 	Handshake, Interval, Timeout                 *time.Duration
 	Frame                                        *uint32
 	Bytes                                        *int
-	MaxBytes                                     int
 }
 
 func (b Bounds) Resolve(defaults Options) error {
@@ -164,7 +164,7 @@ func (b Bounds) Resolve(defaults Options) error {
 		if *b.Bytes == 0 {
 			*b.Bytes = int(*b.Frame)
 		}
-		if *b.Bytes < 1024 || (b.MaxBytes != 0 && *b.Bytes > b.MaxBytes) {
+		if *b.Bytes < 1024 || *b.Bytes > 1<<30 {
 			return errors.New("ceph: invalid MaxBufferedBytes")
 		}
 	}

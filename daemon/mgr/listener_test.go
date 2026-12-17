@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -449,7 +448,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: peer or pending-session limit reached") {
+	if err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, presence.ErrPeerLimit) {
 		t.Fatal("pending limit", refusal, err)
 	}
 	if _, err := f.listener.Accept(ctx); err != nil {
@@ -469,7 +468,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	}
 	// The peer sees the refusal before the listener records it, so read
 	// the record before reading State.
-	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: peer or pending-session limit reached") {
+	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, presence.ErrPeerLimit) {
 		t.Fatal("peer limit", refusal, err)
 	}
 	if s := f.listener.State(); s.Peers != 2 || s.Accepted != 2 || s.Refused != 2 {

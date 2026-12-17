@@ -89,8 +89,8 @@ import (
 // context of every Authorize call in progress, and returns once they have
 // returned.
 
-var errPeersFull = errors.New("ceph: MON open peer limit reached")
-var errPendingFull = errors.New("ceph: pending MON-role peer limit reached")
+var errPeersFull = fmt.Errorf("%w: MON open peers", presence.ErrPeerLimit)
+var errPendingFull = fmt.Errorf("%w: pending MON peers", presence.ErrPeerLimit)
 
 // ErrPeerDenied is the cause recorded for a peer the Authorize hook
 // refused, or every peer when no hook is set.
@@ -228,8 +228,8 @@ type EndpointOptions struct {
 	// is always queued when nothing is undelivered.
 	HandshakeTimeout    time.Duration // 10 s
 	MaxHandshakes       int           // 16
-	MaxPeers            int           // Maximum open client and MON peers across the endpoint, default 256.
-	MaxPendingPeers     int           // min(16, MaxPeers)
+	MaxPeers            int           // Client and MON peers including reservations, 1..65536, default 256.
+	MaxPendingPeers     int           // 1..MaxPeers, default min(16, MaxPeers).
 	MaxBufferedMessages int           // 64
 	MaxBufferedBytes    int           // MaxFrameSize
 	MaxQueuedMessages   int           // 1024, per MON peer; also the sends in progress per client or MGR session
@@ -328,7 +328,8 @@ type Endpoint struct {
 
 	mu        sync.Mutex
 	closed    bool
-	clients   int // Includes client handshakes past admission.
+	slots     map[ceph.Address]int // Reservations and live links per lossless registry key.
+	clients   int                  // Includes client handshakes past admission.
 	peers     map[*messenger.Link]*Peer
 	listeners map[*Listener]struct{}
 	mgrs      map[*MgrSession]struct{}
@@ -373,7 +374,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 		var d net.Dialer
 		options.Dial = d.DialContext
 	}
-	e := &Endpoint{options: options, mode: mode, peers: make(map[*messenger.Link]*Peer), listeners: make(map[*Listener]struct{}), mgrs: make(map[*MgrSession]struct{})}
+	e := &Endpoint{options: options, mode: mode, slots: make(map[ceph.Address]int), peers: make(map[*messenger.Link]*Peer), listeners: make(map[*Listener]struct{}), mgrs: make(map[*MgrSession]struct{})}
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
 		Addresses: slices.Clone(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
@@ -411,8 +412,39 @@ func (e *Endpoint) monSecret() (cephx.Key, bool) {
 	return cephx.FromKey(k), ok
 }
 
+// Simultaneous dials, accepts and reconnects for the same lossless link
+// share one slot. Publication takes its own reference before setup returns.
+func (e *Endpoint) reserveMon(key ceph.Address) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return messenger.ErrClosed
+	}
+	if e.slots[key] == 0 && len(e.slots)+e.clients >= e.options.MaxPeers {
+		return errPeersFull
+	}
+	e.slots[key]++
+	return nil
+}
+
+func (e *Endpoint) releaseMon(key ceph.Address, link *messenger.Link) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if link != nil {
+		// Close and the Done watcher race to retire the link.
+		if e.peers[link] == nil {
+			return
+		}
+		delete(e.peers, link)
+	}
+	e.slots[key]--
+	if e.slots[key] == 0 {
+		delete(e.slots, key)
+	}
+}
+
 // peerFor returns the published Peer of a link, creating it.
-func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
+func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address) (*Peer, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -421,19 +453,14 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 	}
 	p := e.peers[l]
 	if p == nil {
-		if len(e.peers)+e.clients >= e.options.MaxPeers {
-			l.Close()
-			return nil, errPeersFull
-		}
-		p = &Peer{endpoint: e, link: l}
+		e.slots[key]++
+		p = &Peer{endpoint: e, link: l, key: key}
 		e.peers[l] = p
 		e.setups.Add(1)
 		go func() {
 			defer e.setups.Done()
 			<-l.Done()
-			e.mu.Lock()
-			delete(e.peers, l)
-			e.mu.Unlock()
+			e.releaseMon(key, l)
 		}()
 	}
 	return p, nil
@@ -446,9 +473,16 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 // call establishes is published only after Authorize admitted its
 // identity (Generation 0, Dialed set; the presented rank is not
 // authenticated); a refusal, or no Authorize, closes it and is returned
-// wrapping ErrPeerDenied.
+// wrapping ErrPeerDenied. A new link reserves a slot before dialing.
+// At MaxPeers it returns an error wrapping presence.ErrPeerLimit.
 func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
-	l, err := e.lossless.Dial(ctx, slices.Clone(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
+	addresses = slices.Clone(addresses)
+	key := messenger.LinkKey(addresses)
+	if err := e.reserveMon(key); err != nil {
+		return nil, err
+	}
+	defer e.releaseMon(key, nil)
+	l, err := e.lossless.Dial(ctx, addresses, func(ctx context.Context, id messenger.LinkIdentity) error {
 		if e.options.Authorize == nil {
 			return ErrPeerDenied
 		}
@@ -462,7 +496,7 @@ func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer
 	if err != nil {
 		return nil, err
 	}
-	return e.peerFor(l)
+	return e.peerFor(l, key)
 }
 
 // Close is idempotent: it closes every listener, session (MON peer,
@@ -498,6 +532,7 @@ func (e *Endpoint) Close() error {
 // Peer is one published session: a MON peer's lossless session, which
 // outlives its transports, or a client's stateless one.
 type Peer struct {
+	key      ceph.Address
 	endpoint *Endpoint
 	link     *messenger.Link
 
@@ -670,9 +705,7 @@ func (p *Peer) State() presence.LinkState {
 func (p *Peer) Close() error {
 	if p.link != nil {
 		p.link.Close()
-		p.endpoint.mu.Lock()
-		delete(p.endpoint.peers, p.link)
-		p.endpoint.mu.Unlock()
+		p.endpoint.releaseMon(p.key, p.link)
 		return nil
 	}
 	p.session.Fail(messenger.ErrClosed)
@@ -719,7 +752,7 @@ type ListenerState struct {
 	Err        error
 	Bound      net.Addr
 	Handshakes int
-	Open       int // Open endpoint peers including client admission reservations.
+	Open       int // Open endpoint peers including admission reservations.
 	Pending    int
 	Accepted   uint64 // Published sessions (new MON-peer sessions and clients).
 	Continued  uint64 // Connections that continued an existing MON-peer session.
@@ -841,9 +874,13 @@ func (l *Listener) handshake(conn net.Conn) {
 	// it is published or fails. A MON peer with a live session continues
 	// it without one (it publishes nothing); should that session close
 	// before the claim, publication rechecks the bound.
+	var monKey *ceph.Address
 	clientSlot := false
 	release := func() { l.endpoint.mu.Lock(); l.endpoint.clients--; l.endpoint.mu.Unlock() }
 	defer func() {
+		if monKey != nil {
+			l.endpoint.releaseMon(*monKey, nil)
+		}
 		if clientSlot {
 			release()
 		}
@@ -861,10 +898,16 @@ func (l *Listener) handshake(conn net.Conn) {
 				return errPendingFull
 			}
 		}
-		if peer.PeerType != uint8(ceph.EntityTypeMon) {
+		if peer.PeerType == uint8(ceph.EntityTypeMon) {
+			key := messenger.LinkKey(peer.Addresses)
+			if err := l.endpoint.reserveMon(key); err != nil {
+				return err
+			}
+			monKey = &key
+		} else {
 			e := l.endpoint
 			e.mu.Lock()
-			if e.clients+len(e.peers) < e.options.MaxPeers {
+			if e.clients+len(e.slots) < e.options.MaxPeers {
 				e.clients++
 				clientSlot = true
 			}
@@ -897,10 +940,7 @@ func (l *Listener) handshake(conn net.Conn) {
 			l.mu.Unlock()
 			return
 		}
-		published, err = l.endpoint.peerFor(peer.Link)
-		if errors.Is(err, errPeersFull) {
-			err = &messenger.AcceptError{Stage: "admission", Refused: true, Err: err}
-		}
+		published, err = l.endpoint.peerFor(peer.Link, messenger.LinkKey(peer.Addresses))
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -1004,7 +1044,7 @@ func (l *Listener) State() ListenerState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.endpoint.mu.Lock()
-	open := len(l.endpoint.peers) + l.endpoint.clients
+	open := len(l.endpoint.slots) + l.endpoint.clients
 	l.endpoint.mu.Unlock()
 	return ListenerState{Open: open,
 		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Handshakes: l.admission.Handshakes, Pending: len(l.pending),

@@ -20,6 +20,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ErrPeerLimit refuses admission when the open or pending peer limit is reached.
+var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
+
 // The MGR role listens with mgr.Daemon.Listen and
 // the MDS messenger hands it its MGR command peers.
 //

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,5 +90,35 @@ func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || len(l.pending) != 1 {
 		t.Fatal("Accept consumed a peer published after cancellation", err, l.pending)
+	}
+}
+
+func TestServeReportsOnlyNewFailures(t *testing.T) {
+	for _, closed := range []bool{true, false} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var failure, reported error
+		var wg sync.WaitGroup
+		wg.Add(1)
+		var log AdmissionLog
+		log.Serve(Loop{Listener: listener, Closed: &closed, Failure: &failure, Mu: &sync.Mutex{}, Workers: &wg, Signal: func() {}, Cancel: func() {}, OnFailure: func(err error) { reported = err }})
+		if closed && (failure != nil || reported != nil) || !closed && (!errors.Is(failure, net.ErrClosed) || reported != failure) {
+			t.Fatalf("closed=%v failure=%v reported=%v", closed, failure, reported)
+		}
+	}
+}
+
+func TestBufferedByteBounds(t *testing.T) {
+	for _, n := range []int{1023, 1024, 1 << 30, 1<<30 + 1} {
+		b := Bounds{Bytes: &n, Frame: new(uint32), Handshake: new(time.Duration), Interval: new(time.Duration), Timeout: new(time.Duration), Handshakes: new(int), Peers: new(int), Pending: new(int)}
+		err := b.Resolve(Options{MaxFrameSize: 4096, KeepaliveInterval: time.Second, KeepaliveTimeout: 2 * time.Second})
+		if (err == nil) != (n >= 1024 && n <= 1<<30) {
+			t.Fatal(n, err)
+		}
 	}
 }

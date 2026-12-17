@@ -120,7 +120,7 @@ var (
 	ErrPeerDenied = errors.New("ceph: MDS messenger peer not authorized")
 	// ErrSessionLimit refuses a session beyond MaxPeers, MaxClients or
 	// MaxCommandPeers, or beyond their pending bounds.
-	ErrSessionLimit = errors.New("ceph: MDS messenger session limit reached")
+	ErrSessionLimit = fmt.Errorf("%w: MDS messenger", presence.ErrPeerLimit)
 	// ErrMarkedDown ends the sessions MarkDown closed.
 	ErrMarkedDown = errors.New("ceph: MDS messenger address vector marked down")
 	// ErrMessengerRenamed ends the MDS-peer sessions a messenger-name
@@ -271,7 +271,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
 		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
 		Frame: &options.MaxFrameSize,
-		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, MaxBytes: 1 << 30, Queued: &options.MaxQueuedMessages,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages,
 	}
 	if err := bounds.Resolve(d.Options()); err != nil {
 		return fail(err)

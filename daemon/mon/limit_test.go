@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -55,7 +55,44 @@ func TestMonEndpointBoundsOpenClients(t *testing.T) {
 		t.Fatal("second client admitted")
 	}
 	r, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || !r.Refused || !errors.Is(r.Err, errPeersFull) {
+	if err != nil || !r.Refused || !errors.Is(r.Err, presence.ErrPeerLimit) {
 		t.Fatal(r, err)
+	}
+}
+
+func TestMonLimitBeforeIdentification(t *testing.T) {
+	secret := monTestKey(t, cephx.AES256K, 0x41)
+	keys := &fixedKeyServer{}
+	limited := newMonRoleFixtureWith(t, 0, secret, keys, admitMonPeer, func(o *EndpointOptions) { o.MaxPeers = 1 })
+	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
+	c := newMonRoleFixture(t, 2, secret, keys, admitMonPeer)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p, err := limited.endpoint.DialMon(ctx, []ceph.Address{b.addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted(t, b.listener)
+	if again, err := limited.endpoint.DialMon(ctx, []ceph.Address{b.addr}); err != nil || again != p {
+		t.Fatal("existing link", err)
+	}
+	if _, err := limited.endpoint.DialMon(ctx, []ceph.Address{c.addr}); !errors.Is(err, presence.ErrPeerLimit) {
+		t.Fatal("local limit", err)
+	}
+	if c.listener.State().Accepted != 0 {
+		t.Error("remote published despite local limit")
+	}
+	if _, err := c.endpoint.DialMon(ctx, []ceph.Address{limited.addr}); err == nil {
+		t.Error("remote limit did not refuse handshake")
+	}
+	r, err := limited.listener.WaitRefusal(ctx, 0)
+	if err != nil || !r.Refused || r.Stage != "authorization" || r.Entity != "mon." || !errors.Is(r.Err, presence.ErrPeerLimit) {
+		t.Fatal(r, err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := limited.endpoint.DialMon(ctx, []ceph.Address{c.addr}); err != nil {
+		t.Fatal("slot not released", err)
 	}
 }

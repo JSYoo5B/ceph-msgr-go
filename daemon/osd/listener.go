@@ -113,7 +113,7 @@ func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer messenger.Ac
 	}
 	if len(a.peers)+a.reserved >= a.limits.MaxPeers || len(a.pending)+a.reserved >= a.limits.MaxPendingPeers {
 		a.mu.Unlock()
-		return fmt.Errorf("ceph: %s peer or pending-session limit reached", a.what)
+		return fmt.Errorf("%w: %s", presence.ErrPeerLimit, a.what)
 	}
 	a.reserved++
 	*reserved = true

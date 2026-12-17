@@ -83,10 +83,6 @@ func (l *Listener) start() {
 	go l.serve()
 }
 
-// errPeerLimit refuses a peer beyond MaxPeers or MaxPendingPeers
-// before SERVER_IDENT, so a refused peer never believes it was admitted.
-var errPeerLimit = errors.New("ceph: peer or pending-session limit reached")
-
 // authorize reserves a publication slot, then asks the consumer's hook. A
 // reservation held by a handshake is released when it ends.
 func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, reserved *bool) error {
@@ -97,7 +93,7 @@ func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, s
 	}
 	if len(l.peers)+l.reserved >= l.options.MaxPeers || len(l.pending)+l.reserved >= l.options.MaxPendingPeers {
 		l.mu.Unlock()
-		return errPeerLimit
+		return presence.ErrPeerLimit
 	}
 	l.reserved++
 	*reserved = true
@@ -371,7 +367,7 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
 		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
 		Frame: &options.MaxFrameSize,
-		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, MaxBytes: 1 << 30,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages,
 	}
 	if err := bounds.Resolve(Options{KeepaliveInterval: host.KeepaliveInterval, KeepaliveTimeout: host.KeepaliveTimeout, MaxFrameSize: host.MaxFrameSize}); err != nil {
 		return fail(err)

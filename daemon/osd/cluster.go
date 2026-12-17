@@ -101,7 +101,7 @@ import (
 // lease ack or notify.
 
 // ErrClusterPeerLimit refuses a new cluster peer beyond MaxPeers.
-var ErrClusterPeerLimit = errors.New("ceph: OSD cluster peer limit reached")
+var ErrClusterPeerLimit = fmt.Errorf("%w: OSD cluster", presence.ErrPeerLimit)
 
 // ClusterOptions configures Daemon.Cluster.
 type ClusterOptions struct {
