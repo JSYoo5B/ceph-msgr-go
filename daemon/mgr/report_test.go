@@ -132,6 +132,13 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := first.Push(daemontest.MgrMap(2, 99, false, nil, 4242)); err != nil {
+		t.Fatal(err)
+	}
+	event, err := old.NextMgrMap(ctx)
+	if err != nil || event.MonitorGeneration != old.Generation() {
+		t.Fatal(event, err)
+	}
 	_ = first.Conn.Close()
 	f.Next(t)
 	select {
@@ -148,6 +155,9 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil || current.Generation() != 2 {
 		t.Fatal("new handle", current, err)
 	}
+	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("stale beacon", err)
+	}
 	if err := current.SendReport(ctx, report); err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +167,9 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	_ = d.Close()
+	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("stale beacon", err)
+	}
 	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("report after Close", err)
 	}
@@ -367,7 +380,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		send     func() error
 		maxBytes uint64
 	}
-	beacon := func(b Beacon) func() error { return func() error { return d.SendBeacon(ctx, b) } }
+	beacon := func(b Beacon) func() error { return func() error { return h.SendBeacon(ctx, b) } }
 	report := func(r MonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
 	rows := []row{
 		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(ceph.Address{Type: 2})}), small},
@@ -420,7 +433,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	// Repeats of one tag fit after deduplication and are sent as that tag.
 	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
 	bytes := allocatedPerCall(func() {
-		if err := d.SendBeacon(ctx, repeated); err != nil {
+		if err := h.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
 		}
 	})

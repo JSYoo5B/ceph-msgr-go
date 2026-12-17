@@ -157,12 +157,11 @@ type Daemon struct {
 	maxBufferedMaps int
 
 	// Guarded by the core's lock.
-	mgrEpoch   uint32
-	role       Role
-	staleMaps  uint64
-	nullMaps   uint64
-	events     []MapEvent
-	digest     *control.ClusterDigest
+	mgrEpoch  uint32
+	role      Role
+	staleMaps uint64
+	nullMaps  uint64
+
 	advertised []ceph.Address
 }
 
@@ -185,7 +184,7 @@ func (r presenceRole) MonitorSubscribe(hostname string, _ uint32) (message.Messa
 
 func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {
 	h := &monSession{daemon: r.daemon, admission: admission}
-	return daemoncore.Delivery{Deliver: h.handle, Release: h.release}
+	return daemoncore.Delivery{Queue: h, Deliver: h.handle, Release: h.release}
 }
 
 // Dial authenticates options.Identity to a MON as the MGR entity
@@ -244,6 +243,8 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 
 // mgrSession is the MGR role's delivery of one MON session.
 type monSession struct {
+	events    []MapEvent
+	digest    *control.ClusterDigest
 	daemon    *Daemon
 	admission *daemoncore.Admission
 	released  bool // The session was published; guarded by the core's lock.
@@ -257,7 +258,7 @@ func (h *monSession) release() {
 		m := *h.buffered
 		h.buffered = nil
 		// Overflow already records the terminal cause and fails the core.
-		_ = h.daemon.acceptMgrMapLocked(m, h.admission.Generation)
+		_ = h.acceptMgrMapLocked(m, h.admission.Generation)
 	}
 }
 
@@ -284,7 +285,7 @@ func (h *monSession) handle(m message.Message) error {
 			}
 			return nil
 		}
-		return d.acceptMgrMapLocked(mgr, h.admission.Generation)
+		return h.acceptMgrMapLocked(mgr, h.admission.Generation)
 	case ceph.MgrDigestMessage:
 		digest, err := mgrproto.DecodeDigest(m, h.admission.MaxFrameSize)
 		if err != nil {
@@ -292,7 +293,7 @@ func (h *monSession) handle(m message.Message) error {
 		}
 		core.Lock()
 		if core.OwnsLocked(h.admission.Session) {
-			d.digest = &control.ClusterDigest{MonStatus: digest.MonStatus, Health: digest.Health}
+			h.digest = &control.ClusterDigest{MonStatus: digest.MonStatus, Health: digest.Health}
 			core.SignalLocked()
 		}
 		core.Unlock()
@@ -301,13 +302,14 @@ func (h *monSession) handle(m message.Message) error {
 }
 
 // acceptMgrMapLocked applies the delivery rules of MapEvent. daemon.mu held.
-func (d *Daemon) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
+func (h *monSession) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
+	d := h.daemon
 	null := m.Epoch == maps.NullMgrEpoch
 	if !null && m.Epoch <= d.mgrEpoch {
 		d.staleMaps++
 		return nil
 	}
-	if len(d.events) >= d.maxBufferedMaps {
+	if len(h.events) >= d.maxBufferedMaps {
 		d.core.RecordFailureLocked(ErrMapOverflow)
 		go d.core.Fail(ErrMapOverflow)
 		return ErrMapOverflow
@@ -326,7 +328,7 @@ func (d *Daemon) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
 		d.nullMaps++
 	}
 	d.role = event.Role
-	d.events = append(d.events, event)
+	h.events = append(h.events, event)
 	d.core.SignalLocked()
 	return nil
 }
@@ -352,12 +354,15 @@ func (d *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 	return d.core.WaitRotatingKeys(ctx, after)
 }
 
-// NextMgrMap returns the oldest undelivered MgrMap event. Accepted events
+// NextMgrMap returns the oldest undelivered MgrMap event on this session. Accepted events
 // drain before the terminal cause. ctx bounds only this wait; a canceled
 // wait consumes nothing. Cancellation is decided under daemon.mu
 // immediately before the dequeue, so an event published after ctx ends,
 // even one published while this call waits for the lock, stays queued.
-func (d *Daemon) NextMgrMap(ctx context.Context) (MapEvent, error) {
+func (m *MonitorSession) NextMgrMap(ctx context.Context) (MapEvent, error) {
+	d := m.daemon
+	h := m.inbox
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return MapEvent{}, err
@@ -367,13 +372,18 @@ func (d *Daemon) NextMgrMap(ctx context.Context) (MapEvent, error) {
 			d.core.Unlock()
 			return MapEvent{}, err
 		}
-		if len(d.events) > 0 {
-			event := d.events[0]
-			d.events = d.events[1:]
+		if len(h.events) > 0 {
+			event := h.events[0]
+			h.events = h.events[1:]
 			d.core.Unlock()
 			return event, nil
 		}
 		err, changed := d.core.TerminalLocked(), d.core.ChangedLocked()
+		if err != nil {
+			err = expired(err)
+		} else if !d.core.OwnsLocked(m.monitor.Session()) {
+			err = expired(m.monitor.Session().Err())
+		}
 		d.core.Unlock()
 		if err != nil {
 			return MapEvent{}, err
@@ -386,11 +396,14 @@ func (d *Daemon) NextMgrMap(ctx context.Context) (MapEvent, error) {
 	}
 }
 
-// NextDigest returns the latest unread MMgrDigest of a SubscribeDigest
+// NextDigest returns the latest unread MMgrDigest on this session of a SubscribeDigest
 // daemon; a newer digest replaces an unread one. ctx bounds only this wait;
 // a canceled wait consumes nothing. As in NextMgrMap, cancellation is
 // decided under daemon.mu immediately before the digest is taken.
-func (d *Daemon) NextDigest(ctx context.Context) (control.ClusterDigest, error) {
+func (m *MonitorSession) NextDigest(ctx context.Context) (control.ClusterDigest, error) {
+	d := m.daemon
+	h := m.inbox
+
 	if !d.subscribeDigest {
 		return control.ClusterDigest{}, errors.New("ceph: MGR daemon has no digest subscription")
 	}
@@ -403,13 +416,18 @@ func (d *Daemon) NextDigest(ctx context.Context) (control.ClusterDigest, error) 
 			d.core.Unlock()
 			return control.ClusterDigest{}, err
 		}
-		if d.digest != nil {
-			digest := *d.digest
-			d.digest = nil
+		if h.digest != nil {
+			digest := *h.digest
+			h.digest = nil
 			d.core.Unlock()
 			return digest, nil
 		}
 		err, changed := d.core.TerminalLocked(), d.core.ChangedLocked()
+		if err != nil {
+			err = expired(err)
+		} else if !d.core.OwnsLocked(m.monitor.Session()) {
+			err = expired(m.monitor.Session().Err())
+		}
 		d.core.Unlock()
 		if err != nil {
 			return control.ClusterDigest{}, err
@@ -423,13 +441,15 @@ func (d *Daemon) NextDigest(ctx context.Context) (control.ClusterDigest, error) 
 }
 
 // SendBeacon queues one MMgrBeacon with this daemon's global ID, name and
-// FSID on the current MON session, waiting under ctx for one to be ready.
-// ctx bounds only that wait and queue admission: once SendBeacon returns
+// FSID on this MON session only. Expired handles return ErrMonitorExpired.
+// ctx bounds only queue admission: once SendBeacon returns
 // nil, canceling ctx no longer discards the beacon, which the session writer
 // sends in order unless the session fails first. Success is not MON
 // acceptance: MON never acknowledges a beacon, and an unchanged beacon need
 // not change the map. A frame-size violation is messenger.ErrLimitExceeded.
-func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
+func (m *MonitorSession) SendBeacon(ctx context.Context, beacon Beacon) error {
+	d := m.daemon
+
 	limit := d.core.Options().MaxFrameSize
 	d.core.Lock()
 	nameBytes := len(d.core.IdentityLocked().Name)
@@ -444,37 +464,37 @@ func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
 	for _, client := range beacon.Clients {
 		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: slices.Clone(client.Addresses)})
 	}
-	for {
-		d.core.Lock()
-		err, changed := d.core.TerminalLocked(), d.core.ChangedLocked()
-		s, ready := d.core.MonitorLocked()
-		identity := d.core.IdentityLocked()
-		content.GlobalID, content.Name, content.FSID = identity.GlobalID, identity.Name, d.core.FSIDLocked()
-		d.core.Unlock()
-		if err != nil {
-			return err
-		}
-		if s != nil && ready && s.Err() == nil {
-			message, err := maps.EncodeMgrBeacon(content, limit)
-			if err != nil || uint64(len(message.Front))+41 > uint64(limit) {
-				return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
-			}
-			// A beacon's caller commonly cancels its context on return; an
-			// ordinary Send would let the writer discard it as abandoned.
-			if err := s.SendControl(ctx, message); err != nil {
-				return err
-			}
-			d.core.Lock()
-			d.advertised = slices.Clone(beacon.Addresses)
-			d.core.Unlock()
-			return nil
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ctx.Err()
+	d.core.Lock()
+	s := m.monitor.Session()
+	cause := d.core.TerminalLocked()
+	if cause == nil && !d.core.OwnsLocked(s) {
+		cause = s.Err()
+		if cause == nil {
+			cause = messenger.ErrClosed
 		}
 	}
+	identity := d.core.IdentityLocked()
+	content.GlobalID, content.Name, content.FSID = identity.GlobalID, identity.Name, d.core.FSIDLocked()
+	d.core.Unlock()
+	if cause != nil {
+		return expired(cause)
+	}
+	message, err := maps.EncodeMgrBeacon(content, limit)
+	if err != nil || uint64(len(message.Front))+41 > uint64(limit) {
+		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
+	}
+	// A beacon's caller commonly cancels its context on return; an
+	// ordinary Send would let the writer discard it as abandoned.
+	if err := s.SendControl(ctx, message); err != nil {
+		if s.Err() != nil {
+			return expired(s.Err())
+		}
+		return err
+	}
+	d.core.Lock()
+	d.advertised = slices.Clone(beacon.Addresses)
+	d.core.Unlock()
+	return nil
 }
 
 // managerAddressSize is the encoded size of one entity_addr_t

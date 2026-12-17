@@ -199,7 +199,10 @@ func startBeaconLoop(daemon *mgr.Daemon, beacon mgr.Beacon) *beaconLoop {
 			current := l.beacon
 			l.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			err := daemon.SendBeacon(ctx, current)
+			monitor, err := daemon.Monitor(ctx)
+			if err == nil {
+				err = monitor.SendBeacon(ctx, current)
+			}
 			cancel()
 			l.mu.Lock()
 			if err != nil {
@@ -243,7 +246,11 @@ func (l *beaconLoop) close() error {
 func nextMgrEvent(t *testing.T, ctx context.Context, daemon *mgr.Daemon, label string, ok func(mgr.MapEvent) bool) mgr.MapEvent {
 	t.Helper()
 	for {
-		event, err := daemon.NextMgrMap(ctx)
+		monitor, err := daemon.Monitor(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		event, err := monitor.NextMgrMap(ctx)
 		if err != nil {
 			t.Fatalf("MgrMap event %s: %v", label, err)
 		}
@@ -577,7 +584,11 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 
 	// A premature available beacon from a non-active daemon.
 	premature := []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
-	if err := daemon.SendBeacon(ctx, mgr.Beacon{Available: true, Addresses: premature}); err != nil {
+	monitor, err := daemon.Monitor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := monitor.SendBeacon(ctx, mgr.Beacon{Available: true, Addresses: premature}); err != nil {
 		t.Fatal(err)
 	}
 	null := nextMgrEvent(t, ctx, daemon, "null map", func(e mgr.MapEvent) bool { return e.Null })

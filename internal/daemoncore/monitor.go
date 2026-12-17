@@ -20,7 +20,7 @@ import (
 type MonitorSession[T any] struct {
 	daemon     *Daemon
 	session    *messenger.Session
-	inbound    *daemon.Queue[T]
+	Delivery   any // Session-local queue or role-specific inbox.
 	generation uint64
 	endpoint   string
 	features   uint64
@@ -41,7 +41,7 @@ func OpenMonitor[T any](ctx context.Context, d *Daemon, expire func(error) error
 	}
 	s := &MonitorSession[T]{daemon: d, session: h.Session, generation: h.Generation, endpoint: h.Endpoint, features: h.Features, expire: expire}
 	if h.Inbound != nil {
-		s.inbound = h.Inbound.(*daemon.Queue[T])
+		s.Delivery = h.Inbound
 	}
 	return s, nil
 }
@@ -65,7 +65,7 @@ func (s *MonitorSession[T]) Session() *messenger.Session { return s.session }
 // session ended and its queue drained, the refusal expire builds from the
 // session's cause. ctx bounds only this wait.
 func (s *MonitorSession[T]) Next(ctx context.Context) (T, error) {
-	return s.inbound.Next(ctx, s.session, s.expire)
+	return s.Delivery.(*daemon.Queue[T]).Next(ctx, s.session, s.expire)
 }
 
 // Limit is the daemon's frame limit, the bound of every encoded send.
