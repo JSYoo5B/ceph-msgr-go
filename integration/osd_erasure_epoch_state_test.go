@@ -263,7 +263,7 @@ type ecEpochRun struct {
 // fixtureControl runs one daemon control through the native fixture's
 // control directory.
 func fixtureControl(ctx context.Context, action, daemon, name string) error {
-	return testcluster.ControlDaemon(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), action, daemon, name)
+	return testcluster.ControlDaemon(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), testcluster.DaemonAction(action), daemon, name)
 }
 
 func startECEpochRun(t *testing.T, width erasureWidth, timeout time.Duration) *ecEpochRun {

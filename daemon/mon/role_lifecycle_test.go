@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"net"
 	"net/netip"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -849,7 +850,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()
-		allocated := daemontest.AllocatedBytes(func() {
+		allocated := alloctest.Bytes(1, func() {
 			for range refused {
 				if err := send(); !errors.Is(err, messenger.ErrNotSent) {
 					t.Errorf("%s: %v", stage, err)

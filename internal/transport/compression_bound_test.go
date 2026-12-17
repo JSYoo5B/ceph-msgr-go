@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"runtime"
+
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -48,12 +49,10 @@ func readAllocating(t *testing.T, method CompressionAlgorithm, onwire []byte, li
 	if err := r.EnableCompression(method); err != nil {
 		t.Fatal(err)
 	}
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f, err := r.Read()
-	runtime.ReadMemStats(&after)
-	return f, after.TotalAlloc - before.TotalAlloc, err
+	var err error
+	var f Frame
+	measured := alloctest.Bytes(1, func() { f, err = r.Read() })
+	return f, measured, err
 }
 
 // A compressed segment's declared original length (zstd's 4-byte prefix,

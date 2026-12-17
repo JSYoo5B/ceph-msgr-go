@@ -6,10 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"net"
 	"net/netip"
 	"os"
-	"runtime"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -300,19 +301,6 @@ func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
 	}
 }
 
-// allocatedPerCall is the heap bytes f allocates per call, averaged over
-// ten calls; the daemon's own workers add only small noise.
-func allocatedPerCall(f func()) uint64 {
-	runtime.GC()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range 10 {
-		f()
-	}
-	runtime.ReadMemStats(&after)
-	return (after.TotalAlloc - before.TotalAlloc) / 10
-}
-
 // TestCallerContentIsBoundedBeforeCopying walks the field list of the two
 // MON send paths (SendBeacon and SendReport; see mgrBeaconLowerBound and
 // mgr.MonMgrReportFrameSize) under a 64 KiB frame limit. Each collection
@@ -413,7 +401,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	for _, r := range rows {
 		var err error
-		bytes := allocatedPerCall(func() { err = r.send() })
+		bytes := alloctest.Bytes(10, func() { err = r.send() })
 		if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, messenger.ErrNotSent) {
 			t.Errorf("%s: %v", r.field, err)
 		}
@@ -424,7 +412,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	// Repeats of one tag fit after deduplication and are sent as that tag.
 	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
-	bytes := allocatedPerCall(func() {
+	bytes := alloctest.Bytes(10, func() {
 		if err := d.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
 		}

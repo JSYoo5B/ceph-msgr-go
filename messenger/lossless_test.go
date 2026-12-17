@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
-	"runtime"
+
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -523,16 +524,6 @@ func TestLosslessDecisions(t *testing.T) {
 	}
 }
 
-// allocatedBytes reports the bytes the process allocated while f ran.
-func allocatedBytes(f func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f()
-	runtime.ReadMemStats(&after)
-	return after.TotalAlloc - before.TotalAlloc
-}
-
 // A Send refused by the queue bound copies nothing (SPEC: bulk inputs are
 // copied only after admission), and the slot it was refused for is free
 // again once the queue drains.
@@ -562,7 +553,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const refused = 16
-	allocated := allocatedBytes(func() {
+	allocated := alloctest.Bytes(1, func() {
 		for range refused {
 			if _, err := la.Send(context.Background(), generation, big); !errors.Is(err, ErrNotSent) || !errors.Is(err, wire.ErrLimit) {
 				t.Errorf("send over the queue bound: %v", err)

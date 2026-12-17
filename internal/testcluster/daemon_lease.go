@@ -141,6 +141,9 @@ func (l *DaemonLease) Pause(ctx context.Context) (DaemonLeaseRecord, error) {
 	return r, err
 }
 
+// EndReason is a single lease protocol token.
+type EndReason string
+
 // End ends the lease, why being "resume", "cancel", "cleanup" or "kill", and
 // returns the fixture's ended record. With "kill" the fixture SIGKILLs the
 // paused daemon instead of resuming it (DaemonLeaseKilled), so it does not
@@ -150,11 +153,16 @@ func (l *DaemonLease) Pause(ctx context.Context) (DaemonLeaseRecord, error) {
 // that is still on its way from running, and then waits for the ended
 // acknowledgement under ctx. The lease is settled only when End returns
 // that record.
-func (l *DaemonLease) End(ctx context.Context, why string) (DaemonLeaseRecord, error) {
+func (l *DaemonLease) End(ctx context.Context, why EndReason) (DaemonLeaseRecord, error) {
+	switch why {
+	case "resume", "cancel", "cleanup", "kill":
+	default:
+		return DaemonLeaseRecord{}, fmt.Errorf("invalid lease end reason %q", why)
+	}
 	if r, ok, err := l.Ended(); err != nil || ok {
 		return r, err
 	}
-	if _, err := publishRequest(l.control, "end-daemon-lease", nil, []string{strconv.FormatInt(l.ID, 10), why}); err != nil {
+	if _, err := publishRequest(l.control, "end-daemon-lease", nil, []string{strconv.FormatInt(l.ID, 10), string(why)}); err != nil {
 		return DaemonLeaseRecord{}, err
 	}
 	path, err := waitControl(ctx, l.control, l.ack(DaemonLeaseEnded))

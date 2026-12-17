@@ -5,10 +5,11 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"reflect"
-	"runtime"
+
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -657,11 +658,8 @@ func TestPeerEncodersRefuseOversizedContentBeforeBuilding(t *testing.T) {
 			if err := encode(); !errors.Is(err, cephmds.ErrPeerMessageContent) || !errors.Is(err, wire.ErrLimit) {
 				t.Fatal(err)
 			}
-			var before, after runtime.MemStats
-			runtime.ReadMemStats(&before)
-			_ = encode()
-			runtime.ReadMemStats(&after)
-			if grown := after.TotalAlloc - before.TotalAlloc; grown > limit/4 {
+			measured := alloctest.Bytes(1, func() { _ = encode() })
+			if grown := measured; grown > limit/4 {
 				t.Fatalf("%d bytes allocated before the refusal", grown)
 			}
 		})

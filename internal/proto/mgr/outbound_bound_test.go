@@ -2,7 +2,8 @@ package mgr
 
 import (
 	"errors"
-	"runtime"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
+
 	"strconv"
 	"strings"
 	"testing"
@@ -14,19 +15,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// allocatedPerCall is the heap bytes f allocates per call, averaged over
-// ten calls.
-func allocatedPerCall(f func()) uint64 {
-	runtime.GC()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range 10 {
-		f()
-	}
-	runtime.ReadMemStats(&after)
-	return (after.TotalAlloc - before.TotalAlloc) / 10
-}
 
 // TestMonMgrReportFrameSizeIsExact: the early bound is the encoded frame's
 // size, so it neither admits an oversized report nor refuses one that fits.
@@ -69,7 +57,7 @@ func TestOversizedReportIsRefusedBeforeCopying(t *testing.T) {
 		"entries":  {Digest: digest, HealthChecks: make([]cephmgr.HealthCheck, 1<<16)},
 	} {
 		var err error
-		bytes := allocatedPerCall(func() { _, err = EncodeMonMgrReport(r, 4096) })
+		bytes := alloctest.Bytes(10, func() { _, err = EncodeMonMgrReport(r, 4096) })
 		if !errors.Is(err, wire.ErrLimit) {
 			t.Fatal(name, err)
 		}
@@ -132,7 +120,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	for _, r := range rows {
 		var err error
-		bytes := allocatedPerCall(func() { err = r.call() })
+		bytes := alloctest.Bytes(10, func() { err = r.call() })
 		if !errors.Is(err, wire.ErrLimit) && !errors.Is(err, ErrServiceRegistration) {
 			t.Errorf("%s: %v", r.field, err)
 		}

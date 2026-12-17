@@ -124,7 +124,7 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 			return
 		}
 		for _, action := range []string{"kill", "start"} {
-			if err := testcluster.ControlDaemon(restore, dir, action, "osd", frozen); err != nil {
+			if err := testcluster.ControlDaemon(restore, dir, testcluster.DaemonAction(action), "osd", frozen); err != nil {
 				t.Error(action, err)
 				return
 			}

@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -39,7 +40,7 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 		"map share entries": func() error { return s.SendOSDMap(ctx, share) },
 	} {
 		var err error
-		if n := daemontest.AllocatedBytes(func() { err = send() }); n > 64<<10 {
+		if n := alloctest.Bytes(1, func() { err = send() }); n > 64<<10 {
 			t.Fatalf("%s: %d bytes allocated before the refusal", name, n)
 		}
 		if !errors.Is(err, messenger.ErrNotSent) {

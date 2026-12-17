@@ -218,9 +218,15 @@ func TestDaemonLeaseCancellationAtEachStep(t *testing.T) {
 // before anything is published instead of waiting out its context.
 func TestPauseIsNotADaemonAction(t *testing.T) {
 	dir := t.TempDir()
-	for _, action := range []string{"pause", "resume"} {
+	for _, action := range []DaemonAction{"pause", "resume"} {
 		if err := ControlDaemon(context.Background(), dir, action, "osd", "1"); err == nil || !strings.Contains(err.Error(), "daemon lease") {
 			t.Fatal(action, err)
+		}
+		if err := ControlDaemonInput(t.Context(), dir, action, "osd", "1"); err == nil {
+			t.Fatal("input bypassed lease")
+		}
+		if _, err := NewDaemonLease(dir, "osd", "1", time.Now()).End(t.Context(), "cancel kill"); err == nil {
+			t.Fatal("accepted multiple reason tokens")
 		}
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
