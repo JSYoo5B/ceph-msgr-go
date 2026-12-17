@@ -606,7 +606,7 @@ func TestCephFSCompletedCreateConversion(t *testing.T) {
 		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpGetattr, false},
 		{Request{Op: cephmds.OpMkdir, Retry: 1}, cephmds.OpLookup, false},
 		{Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
-		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry | mdsproto.RequestFlagReplay}, cephmds.OpLookup, false},
+		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry | cephmds.RequestFlagReplay}, cephmds.OpLookup, false},
 		{Request{Op: cephmds.OpCreate, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
 		{Request{Op: cephmds.OpRename, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
 	} {

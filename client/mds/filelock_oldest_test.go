@@ -3,11 +3,12 @@ package mds
 import (
 	"context"
 	"encoding/binary"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -163,7 +164,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 		t.Fatal("replayed ordinary changed its TID or wire format", ordinaryFrame, err)
 	}
 	filelockOldestWant(t, "replayed ordinary after reconnect lock", ordinaryWire, ordinary.Transaction())
-	if lockWire.Flags&mdsproto.RequestFlagReplay != 0 || lockWire.Retry != 1 || ordinaryWire.Flags&mdsproto.RequestFlagReplay == 0 || ordinaryWire.Retry != 1 || ordinaryWire.Stamp != original.Stamp {
+	if lockWire.Flags&cephmds.RequestFlagReplay != 0 || lockWire.Retry != 1 || ordinaryWire.Flags&cephmds.RequestFlagReplay == 0 || ordinaryWire.Retry != 1 || ordinaryWire.Stamp != original.Stamp {
 		t.Fatal("oldest exception changed explicit replay policy, attempts or stamp", lockWire, ordinaryWire)
 	}
 	if reconnect := peer.next(t); reconnect.Type != ceph.ClientReconnectMessage {

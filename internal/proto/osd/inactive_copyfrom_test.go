@@ -52,10 +52,10 @@ func inactiveCopyFromEncoders() map[string]func(Request) (message.Message, error
 			return EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 		},
 		"v8": func(r Request) (message.Message, error) {
-			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, wire.DefaultLimit)
+			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, wire.DefaultLimit)
 		},
 		"v9": func(r Request) (message.Message, error) {
-			return EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v9UnitFeatures, wire.DefaultLimit)
+			return EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v9UnitFeatures, wire.DefaultLimit)
 		},
 	}
 }

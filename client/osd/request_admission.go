@@ -1,9 +1,10 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -11,249 +12,90 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-// Validate this capability before shared-slot admission, monitor readiness or
-// TID allocation. Ordinary requests retain their existing validation path.
-func (o *Connection) validateIgnoreCache(request Request) error {
-	if !request.IgnoreCache {
-		return nil
-	}
-	// A cache-tier operation has its own contract (validateCacheOperation),
-	// and so does a manifest tier operation (validateTierOperation).
-	if len(request.Operations) == 1 && osdproto.IsCacheOperation(uint16(request.Operations[0].Code)) {
-		return nil
-	}
-	for _, op := range request.Operations {
-		if osdproto.IsTierOperation(uint16(op.Code)) {
-			return nil
-		}
-	}
-	if !o.client.options.EnableOSDCachePools {
-		return fmt.Errorf("%w: IgnoreCache requires EnableOSDCachePools", ceph.ErrFeatures)
-	}
-	if request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure {
-		return fmt.Errorf("%w: IgnoreCache refuses resubmission and erasure-coded placement", osdproto.ErrRequest)
-	}
-	input := osdproto.Request{IgnoreCache: true, ReadSnap: request.ReadSnapshot,
-		SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext,
-		BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect,
-		OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, RetryAttempt: request.RetryAttempt}
-	if len(request.Operations) == 1 {
-		op := request.Operations[0]
-		input.Operations = []osdproto.Operation{{Code: uint16(op.Code), Flags: uint32(op.Flags), TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence}}
-	}
-	if err := osdproto.ValidateIgnoreCache(input, o.features); err != nil {
-		if errors.Is(err, osdproto.ErrFeatures) {
-			return fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
-		}
-		return err
-	}
-	return nil
-}
-
-// validateCopyFromCacheFlags refuses the cache-tier source-read flags of a
-// copy unless the client opted into cache pools, before shared-slot
-// admission, monitor readiness or TID allocation, like the IgnoreCache
-// request flag. The copy's own validator checks every other input.
-func (o *Connection) validateCopyFromCacheFlags(request Request) error {
-	for _, op := range request.Operations {
-		if (op.CopyFrom.SourceIgnoreOverlay || op.CopyFrom.SourceIgnoreCache) && !o.client.options.EnableOSDCachePools {
-			return fmt.Errorf("%w: the copy source cache flags require EnableOSDCachePools", ceph.ErrFeatures)
-		}
-	}
-	return nil
-}
-
-// validateSetChunk applies the SET_CHUNK contract before shared-slot
-// admission, monitor readiness or TID allocation. Requests without
-// SetChunk only refuse a Chunk input.
-func (o *Connection) validateSetChunk(request Request) error {
-	chunk := false
-	for _, op := range request.Operations {
-		if op.Code != SetChunk && op.Chunk != (ChunkInput{}) {
-			return fmt.Errorf("%w: a chunk input belongs to OSDSetChunk alone", osdproto.ErrRequest)
-		}
-		chunk = chunk || op.Code == SetChunk
-	}
-	if !chunk {
-		return nil
-	}
-	if request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure {
-		return fmt.Errorf("%w: OSDSetChunk refuses resubmission and erasure-coded placement", osdproto.ErrRequest)
-	}
-	input := osdproto.Request{MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
-		Object: request.Object.Name, Locator: cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		ReadSnap: request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots,
-		OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce,
-		BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect,
-		OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache,
-		IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
-	for _, op := range request.Operations {
-		// SET_CHUNK carries only its flag and chunk input: every other field
-		// must be zero, refused here rather than after slot admission.
-		if op.Code == SetChunk && !reflect.DeepEqual(op, Operation{Code: op.Code, Flags: op.Flags, Chunk: op.Chunk}) {
-			return fmt.Errorf("%w: OSDSetChunk carries only its flag and chunk input", osdproto.ErrRequest)
-		}
-		input.Operations = append(input.Operations, osdproto.Operation{Code: uint16(op.Code), Flags: uint32(op.Flags), SetChunk: setChunkWireInput(op)})
-	}
-	if err := osdproto.ValidateSetChunkRequest(input); err != nil {
-		return err
-	}
-	// The frame bound is enforced again by the encoder.
-	_, _, err := osdproto.ValidateOperations(input.Operations, ^uint32(0))
-	return err
-}
-
-// validateTierOperation applies the manifest tier-operation contract before
-// shared-slot admission, monitor readiness or TID allocation. Requests without
-// a tier opcode are unaffected.
-func (o *Connection) validateTierOperation(request Request) error {
-	tier := false
-	for _, op := range request.Operations {
-		if osdproto.IsTierOperation(uint16(op.Code)) {
-			if len(request.Operations) != 1 {
-				return cephosd.ErrOperation
-			}
-			tier = true
-			break
-		}
-	}
-	if !tier {
-		return nil
-	}
-	if request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure {
-		return fmt.Errorf("%w: tier operations refuse resubmission and erasure-coded placement", osdproto.ErrRequest)
-	}
-	input := osdproto.Request{MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
-		ReadSnap: request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots,
-		OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce,
-		BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect,
-		OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache,
-		IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
-	op := request.Operations[0]
-	if !reflect.DeepEqual(op, Operation{Code: op.Code}) {
-		return fmt.Errorf("%w: tier operations carry no flags or input", cephosd.ErrOperation)
-	}
-	input.Operations = []osdproto.Operation{{Code: uint16(op.Code)}}
-	if err := osdproto.ValidateTierRequest(input); err != nil {
-		return err
-	}
-	_, _, err := osdproto.ValidateOperations(input.Operations, ^uint32(0))
-	return err
-}
-
-// validateCacheOperation applies the cache-operation contract before
-// shared-slot admission, monitor readiness or TID allocation. Requests without
-// a cache opcode only refuse IgnoreOverlay, which a tier operation's own
-// contract checks instead.
-func (o *Connection) validateCacheOperation(request Request) error {
-	cache, tier := false, false
-	for _, op := range request.Operations {
-		cache = cache || osdproto.IsCacheOperation(uint16(op.Code))
-		tier = tier || osdproto.IsTierOperation(uint16(op.Code))
-	}
-	if !cache && (!request.IgnoreOverlay || tier) {
-		return nil
-	}
-	if cache && !o.client.options.EnableOSDCachePools {
-		return fmt.Errorf("%w: cache-tier operations require EnableOSDCachePools", ceph.ErrFeatures)
-	}
-	if cache && (request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure) {
-		return fmt.Errorf("%w: cache-tier operations refuse resubmission and erasure-coded placement", osdproto.ErrRequest)
-	}
-	input := osdproto.Request{ReadSnap: request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots,
-		OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce,
-		BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect,
-		OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache,
-		IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
-	for _, op := range request.Operations {
-		// A cache operation is inputless and flagless: every other field
-		// must be zero, refused here rather than after slot admission.
-		if osdproto.IsCacheOperation(uint16(op.Code)) && !reflect.DeepEqual(op, Operation{Code: op.Code}) {
-			return fmt.Errorf("%w: cache-tier operations carry no flags or input", cephosd.ErrOperation)
-		}
-		input.Operations = append(input.Operations, osdproto.Operation{Code: uint16(op.Code)})
-	}
-	if err := osdproto.ValidateCacheRequest(input, o.features); err != nil {
-		if errors.Is(err, osdproto.ErrFeatures) {
-			return fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
-		}
-		return err
-	}
-	return nil
-}
-
-// Only the explicit new snapshot flag takes this early preflight. Ordinary
-// requests keep their existing complete validation/encoding path. Operation
-// codes and CALL modes suffice to classify snapshot applicability; the full
-// opcode, payload and compound validators still run before transmission.
-func (o *Connection) validateEnforceSnapContext(request Request) error {
-	if !request.EnforceSnapContext {
-		return nil
-	}
+func (o *Connection) requestInput(request Request) (osdproto.Request, error) {
 	if len(request.Operations) == 0 || len(request.Operations) > osdproto.MaxOperations {
-		return osdproto.ErrRequest
+		return osdproto.Request{}, osdproto.ErrRequest
 	}
-	input := osdproto.Request{EnforceSnapContext: true, ReadSnap: request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence,
-		Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, Operations: make([]osdproto.Operation, len(request.Operations))}
+	if err := osdOmapEntryBound(request.Operations, o.client.options.MaxFrameSize); err != nil {
+		return osdproto.Request{}, err
+	}
+	input, err := wireRequest(request)
+	if err != nil {
+		return input, err
+	}
+	if err := o.checkTargetOptions(request, input); err != nil {
+		return input, err
+	}
+	return input, osdproto.ValidateEnforceSnapContext(input, o.client.options.MaxFrameSize)
+}
+func wireRequest(request Request) (osdproto.Request, error) {
+	input := osdproto.Request{
+		ClientInc:        request.ClientIncarnation,
+		MTimeSeconds:     request.ModificationTime.Seconds,
+		MTimeNanoseconds: request.ModificationTime.Nanoseconds,
+		MapEpoch:         request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
+		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
+		Operations: make([]osdproto.Operation, len(request.Operations)),
+		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache, IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
 	for i, op := range request.Operations {
-		input.Operations[i] = osdproto.Operation{Code: uint16(op.Code), Class: osdproto.ClassInput{Mode: uint8(op.Class.Mode)}}
+		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
+			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to OSDSetRedirect alone", osdproto.ErrRequest)
+		}
+		w := wireOperation(op)
+		w.AllocHint = osdproto.AllocHintInput{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: uint32(op.AllocHint.Flags)}
+		w.Watch = op.Watch
+		w.SparseRead = osdproto.SparseReadInput{MaxOutputBytes: op.SparseRead.MaxOutputBytes}
+		w.MapExt = osdproto.MapExtInput{MaxOutputBytes: op.MapExt.MaxOutputBytes}
+		w.Checksum = op.Checksum
+		w.ListWatchers = osdproto.ListWatchersInput{MaxOutputBytes: op.ListWatchers.MaxOutputBytes}
+		w.CopyFrom = copyFromWireInput(op)
+		w.SetChunk = setChunkWireInput(op)
+		w.Snap, w.ListSnaps = op.Snapshot, osdproto.ListSnapsInput{MaxOutputBytes: op.ListSnapshots.MaxOutputBytes}
+		input.Operations[i] = w
 	}
-	return osdproto.ValidateEnforceSnapContext(input, o.client.options.MaxFrameSize)
+
+	return input, nil
 }
 
-// The compound checksum subset is head-only; the sparse-read subset reads the
-// head or a read snapshot, without a SnapContext. Both are caller-targeted at
-// a replicated primary. This projection adds no policy to other vectors.
-func (o *Connection) validateChecksumCompound(request Request) error {
-	if len(request.Operations) < 2 {
-		return nil
-	}
-	checksum, sparse := false, false
+// checkTargetOptions enforces client opt-ins and local resubmission constraints.
+// The protocol layer owns wire flags, operation combinations and budgets.
+func (o *Connection) checkTargetOptions(request Request, input osdproto.Request) error {
+	restricted := request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure
+	tier := osdproto.IsTierRequest(input.Operations)
 	for _, op := range request.Operations {
-		checksum = checksum || op.Code == Checksum
-		sparse = sparse || op.Code == SparseRead
-	}
-	if !checksum && !sparse {
-		return nil
-	}
-	if len(request.Operations) > osdproto.MaxOperations {
-		return osdproto.ErrRequest
-	}
-	if request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure {
-		return osdproto.ErrRequest
-	}
-	input := osdproto.Request{ReadSnap: request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots,
-		OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext,
-		BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, RetryAttempt: request.RetryAttempt,
-		Operations: make([]osdproto.Operation, len(request.Operations))}
-	for i, op := range request.Operations {
-		input.Operations[i] = osdproto.Operation{Code: uint16(op.Code), Flags: uint32(op.Flags), TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence}
-	}
-	if err := osdproto.ValidateChecksumCompoundRequest(input); err != nil {
-		return err
-	}
-	return osdproto.ValidateSparseReadCompoundRequest(input)
-}
-
-// validateErasureReexecution refuses, for an erasure-coded placement, a
-// vector whose extent read the primary completes asynchronously beside an
-// operation with output: the pinned EC primary runs the vector again after
-// the read and can return that output once per run (osdproto.ErasureReexecutedVector).
-func (o *Connection) validateErasureReexecution(request Request) error {
-	if request.Placement == nil || !request.Placement.Erasure || len(request.Operations) < 2 {
-		return nil
-	}
-	if len(request.Operations) > osdproto.MaxOperations {
-		return osdproto.ErrRequest
-	}
-	ops := make([]osdproto.Operation, len(request.Operations))
-	for i, op := range request.Operations {
-		ops[i] = osdproto.Operation{Code: uint16(op.Code)}
-	}
-	if osdproto.ErasureReexecutedVector(ops) {
-		return fmt.Errorf("%w: an erasure-coded primary can repeat the output of an operation beside an extent read", cephosd.ErrOperation)
+		cache := osdproto.IsCacheOperation(uint16(op.Code))
+		if !o.client.options.EnableOSDCachePools && (cache || request.IgnoreCache && !tier || op.CopyFrom.SourceIgnoreOverlay || op.CopyFrom.SourceIgnoreCache) {
+			return fmt.Errorf("%w: cache operations require EnableOSDCachePools", ceph.ErrFeatures)
+		}
+		if restricted && (cache || tier || request.IgnoreCache || op.Code == SetChunk || len(input.Operations) > 1 && (op.Code == Checksum || op.Code == SparseRead)) {
+			return osdproto.ErrRequest
+		}
 	}
 	return nil
+}
+
+func selectEncoder[T any](profile control.OSDProfile, v6, v8, v9 T) T {
+	if profile.RequestV9() {
+		return v9
+	}
+	if profile.ReplicatedPG() {
+		return v8
+	}
+	return v6
+}
+
+func (o *Connection) prepare(input osdproto.Request, placement *Placement) (osdproto.PreparedRequest, error) {
+	r := osdproto.RoutedRequest{Request: input, Shard: -1}
+	if placement != nil {
+		r.PG = osdproto.PG{Pool: placement.PG.Pool, Seed: placement.PG.Seed}
+		r.Shard = placement.wireShard()
+	}
+	version := selectEncoder[uint16](o.client.options.OSDProfile, 6, 8, 9)
+	prepared, err := osdproto.PrepareRequest(r, o.features, o.client.options.MaxFrameSize, version)
+	if errors.Is(err, osdproto.ErrFeatures) {
+		err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
+	}
+	return prepared, err
 }
 
 // osdOmapEntryBound applies osdproto.OmapEntryBound to the OMAP maps of ops.

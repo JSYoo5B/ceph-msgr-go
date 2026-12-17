@@ -99,7 +99,7 @@ var tentacleCephFSFeatures = []struct {
 	// session.
 	{"notify_session_state", deferred},
 	// op_getvxattr: Server::handle_client_getvxattr does not read the bit.
-	// CEPH_MDS_OP_GETVXATTR (OpGetVxattr) travels through raw Submit with the
+	// CEPH_MDS_OP_GETVXATTR (cephmds.OpGetVxattr) travels through raw Submit with the
 	// inode as the path and the vxattr name as the second path; the reply
 	// extra is a v1/compat1 envelope around the text, or the result is
 	// -ENODATA. The consumer picks the vxattr, checks the MDS advertisement
@@ -136,7 +136,7 @@ var tentacleCephFSFeatures = []struct {
 	// and the opt-in creation on a directory whose fragment rank 1 holds.
 	{"charmap", optIn},
 	// blockdiff: Server::handle_client_file_blockdiff does not read the bit.
-	// CEPH_MDS_OP_FILE_BLOCKDIFF (OpFileBlockdiff) travels through raw Submit
+	// CEPH_MDS_OP_FILE_BLOCKDIFF (cephmds.OpFileBlockdiff) travels through raw Submit
 	// with the scan index and page size in the arguments and the two
 	// snapshot files as paths; the reply extra is BlockDiff (rval, next scan
 	// index, extents). Snapshot selection, paging and block mapping are the

@@ -1,21 +1,26 @@
 package mds
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"context"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 var (
-	// ErrSessionExists indicates that the MDS connection already owns a CephFS session.
+	// ErrSessionNotOpen rejects operations before OPEN or during shutdown.
+	ErrSessionNotOpen = errors.New("ceph: MDS session is not open")
+	// ErrSessionExists rejects a second session on one connection.
 	ErrSessionExists = errors.New("ceph: MDS connection already owns a CephFS session")
 	// ErrSessionActive refuses a second connection or session at an MDS
 	// address where this client's CephFS session is active or was never
@@ -24,9 +29,9 @@ var (
 	// session is reattached only by ReconnectSession on a new connection to
 	// a new incarnation (another address) of the same rank.
 	ErrSessionActive = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
-	// ErrSessionClosed indicates that the MDS closed the CephFS session.
+	// ErrSessionClosed reports a confirmed MDS close.
 	ErrSessionClosed = errors.New("ceph: MDS closed the CephFS session")
-	// ErrSessionOverflow reports overflow of the CephFS session event queue.
+	// ErrSessionOverflow reports loss due to a full event queue.
 	ErrSessionOverflow = errors.New("ceph: CephFS session event queue overflow")
 )
 
@@ -49,12 +54,13 @@ func (e *SessionRejectedError) Error() string {
 type SessionState uint8
 
 const (
+	// SessionOpening awaits OPEN.
 	SessionOpening SessionState = iota + 1
-	// SessionOpen denotes the open session state.
+	// SessionOpen has received OPEN.
 	SessionOpen
-	// SessionStale denotes the stale session state.
+	// SessionStale requires renewal after STALE.
 	SessionStale
-	// SessionClosing denotes the closing session state.
+	// SessionClosing awaits CLOSE.
 	SessionClosing
 	// Terminal states. Closed and Rejected are confirmed by the MDS. Lost means
 	// the connection's Messenger session ended first (see Connection: a
@@ -62,10 +68,11 @@ const (
 	// autoclose eviction of an expired session, ends the transport and so
 	// reports Lost, not Closed. The remote session may remain open until the
 	// MDS times it out (stale, then autoclose eviction, usually blocklisting).
+	// SessionClosed records a confirmed close.
 	SessionClosed
-	// SessionRejected denotes the rejected session state.
+	// SessionRejected records an explicit refusal.
 	SessionRejected
-	// SessionLost denotes the lost session state.
+	// SessionLost leaves remote closure uncertain.
 	SessionLost
 )
 
@@ -142,7 +149,7 @@ type SessionOptions struct {
 // flush TID of FLUSH_ACK), Lease (0x311), Snap (0x312) or Quota (0x314).
 type SessionEvent struct {
 	// Arrival orders every reply, push and session event of this session in
-	// receive order (shared with Reply.Arrival), starting at 1.
+	// receive order (shared with Reply.Arrival), with gaps for internally handled messages.
 	Arrival            uint64
 	Type               uint16
 	Transaction        uint64
@@ -215,7 +222,8 @@ type Session struct {
 	closeSent bool
 	// queued records that REQUEST_OPEN entered the ordered writer; from then on
 	// the MDS may hold the session even if the transport ends.
-	queued bool
+	queued    bool
+	admitting bool
 	// requests tracks submitted CephFS metadata requests by TID.
 	requests map[uint64]*RequestCall
 	// requestAdmission serializes metadata request and REQUEST_CLOSE queue
@@ -283,26 +291,20 @@ func (s *Session) Next(ctx context.Context) (SessionEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return SessionEvent{}, err
 	}
-	for {
+	return client.NextStreamItem(ctx, nil, nil, func() (SessionEvent, bool, <-chan struct{}, error) {
 		s.mu.Lock()
+		defer s.mu.Unlock()
 		if len(s.events) != 0 {
 			event := s.events[0]
 			s.events[0] = SessionEvent{}
 			s.events = s.events[1:]
-			s.mu.Unlock()
-			return event, nil
+			return event, true, nil, nil
 		}
-		state, err, changed := s.state, s.err, s.changed
-		s.mu.Unlock()
-		if state.terminal() {
-			return SessionEvent{}, err
+		if s.state.terminal() {
+			return SessionEvent{}, false, nil, s.err
 		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return SessionEvent{}, ctx.Err()
-		}
-	}
+		return SessionEvent{}, false, s.changed, nil
+	}, nil)
 }
 
 func cloneOpenInfo(in SessionOpenInfo) SessionOpenInfo {

@@ -3,9 +3,10 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -132,14 +133,14 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 			}
 			switch tc.ops[0].Code {
 			case ceph.OSDOpRollback:
-				if r.Operations[0].Snap != 4 || ValidateRollbackReply(snapNativeRollback, r.Operations[0]) != nil {
+				if r.Operations[0].Snap != 4 || validateRollbackReply(snapNativeRollback, r.Operations[0]) != nil {
 					t.Fatal("native ROLLBACK echo rejected", r.Operations[0])
 				}
-				if ValidateRollbackReply(Operation{Code: ceph.OSDOpRollback, Snap: 3}, r.Operations[0]) == nil {
+				if validateRollbackReply(Operation{Code: ceph.OSDOpRollback, Snap: 3}, r.Operations[0]) == nil {
 					t.Fatal("native ROLLBACK echo accepted for another snap id")
 				}
 			case ceph.OSDOpListSnaps:
-				if err := ValidateListSnapsReply(snapNativeList, r.Operations[0], true); err != nil {
+				if err := validateListSnapsReply(snapNativeList, r.Operations[0], outputPolicy{success: true}); err != nil {
 					t.Fatal("native listing rejected", err)
 				}
 				list, err := DecodeSnapList(r.Operations[0].Data)
@@ -161,7 +162,7 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 				}
 				small := snapNativeList
 				small.ListSnaps.MaxOutputBytes = 179
-				if ValidateListSnapsReply(small, r.Operations[0], true) == nil {
+				if validateListSnapsReply(small, r.Operations[0], outputPolicy{success: true}) == nil {
 					t.Fatal("native listing accepted above the local budget")
 				}
 			case ceph.OSDOpRead:

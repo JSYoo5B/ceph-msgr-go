@@ -18,7 +18,7 @@ func osdCommandReply(transaction uint64, code int32, msg string, data []byte) me
 	e := wire.Encoder{}
 	e.U32(uint32(code))
 	e.String(msg)
-	return message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: transaction, Front: e.Data, Data: data}
 }
 
 // decodeOSDTell independently reads the MCommand front written by the
@@ -33,7 +33,7 @@ func decodeOSDTell(t *testing.T, m message.Message) ([16]byte, []string) {
 	for i := range commands {
 		commands[i] = d.String()
 	}
-	if err := d.Done(); err != nil || m.Type != ceph.TellCommandMessage || m.Version != 1 {
+	if err := d.Done(); err != nil || m.Type != ceph.TellCommandMessage || m.Version != 1 || m.CompatVersion != 1 {
 		t.Fatal("client sent an invalid MCommand", m.Type, m.Version, err)
 	}
 	return fsid, commands
@@ -163,6 +163,11 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 		{name: "truncated reply front", reply: func(id uint64) message.Message {
 			m := osdCommandReply(id, 0, "status", nil)
 			m.Front = m.Front[:6]
+			return m
+		}, invalid: true},
+		{name: "unset reply compatibility", reply: func(id uint64) message.Message {
+			m := osdCommandReply(id, 0, "", nil)
+			m.CompatVersion = 0
 			return m
 		}, invalid: true},
 		{name: "unsupported reply compatibility", reply: func(id uint64) message.Message {

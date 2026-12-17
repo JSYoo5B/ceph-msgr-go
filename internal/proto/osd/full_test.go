@@ -9,7 +9,7 @@ import (
 )
 
 func TestFullFlagsEncodeV6V8AndRefuseMisuse(t *testing.T) {
-	flagsOf := func(version int, r V8Request) (uint32, error) {
+	flagsOf := func(version int, r RoutedRequest) (uint32, error) {
 		if version == 6 {
 			m, err := EncodeRequest(r.Request, oracleFeatures, 1024)
 			if err != nil {
@@ -40,7 +40,7 @@ func TestFullFlagsEncodeV6V8AndRefuseMisuse(t *testing.T) {
 		both.FullTry, both.FullForce = true, true
 		read := nativeV8Request("read")
 		read.FullTry = true
-		for name, r := range map[string]V8Request{"both": both, "read vector": read} {
+		for name, r := range map[string]RoutedRequest{"both": both, "read vector": read} {
 			if _, err := flagsOf(version, r); !errors.Is(err, ErrRequest) {
 				t.Fatal("misuse accepted", name, version, err)
 			}
@@ -49,7 +49,7 @@ func TestFullFlagsEncodeV6V8AndRefuseMisuse(t *testing.T) {
 }
 
 func TestReplicaReadFlagsEncodeAndRefuseUnsafeVectors(t *testing.T) {
-	flagsOf := func(version int, r V8Request) (uint32, error) {
+	flagsOf := func(version int, r RoutedRequest) (uint32, error) {
 		if version == 6 {
 			m, err := EncodeRequest(r.Request, oracleFeatures, 1024)
 			if err != nil {
@@ -69,10 +69,10 @@ func TestReplicaReadFlagsEncodeAndRefuseUnsafeVectors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, edit := range map[string]func(*V8Request){
-			"balance":  func(r *V8Request) { r.BalanceReads = true },
-			"localize": func(r *V8Request) { r.LocalizeReads = true },
-			"both":     func(r *V8Request) { r.BalanceReads, r.LocalizeReads = true, true },
+		for name, edit := range map[string]func(*RoutedRequest){
+			"balance":  func(r *RoutedRequest) { r.BalanceReads = true },
+			"localize": func(r *RoutedRequest) { r.LocalizeReads = true },
+			"both":     func(r *RoutedRequest) { r.BalanceReads, r.LocalizeReads = true, true },
 		} {
 			r := read
 			edit(&r)
@@ -108,7 +108,7 @@ func TestReplicaReadFlagsEncodeAndRefuseUnsafeVectors(t *testing.T) {
 
 func TestRetryAttemptSetsRetryFlagAndIsBounded(t *testing.T) {
 	for _, version := range []int{6, 8} {
-		encode := func(r V8Request) (uint32, error) {
+		encode := func(r RoutedRequest) (uint32, error) {
 			if version == 6 {
 				m, err := EncodeRequest(r.Request, oracleFeatures, 1024)
 				if err != nil {

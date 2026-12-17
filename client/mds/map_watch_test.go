@@ -625,10 +625,10 @@ func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 	}
 	monMDSMapsTestBarrier(t, ctx, c)
 	disabled := controltest.Dial(t, ctx, controltest.Options(t, 20, [16]byte{1}))
-	if _, err := WatchFSMapUser(ctx, disabled, FSMapUserOptions{}); !errors.Is(err, ceph.ErrFeatures) {
+	if _, err := WatchFSMapUser(ctx, disabled, FSMapUserOptions{}); !errors.Is(err, ErrDisabled) || !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal(err)
 	}
-	if _, err := WatchMaps(ctx, disabled, 0, MapOptions{}); !errors.Is(err, ceph.ErrFeatures) {
+	if _, err := WatchMaps(ctx, disabled, 0, MapOptions{}); !errors.Is(err, ErrDisabled) || !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal(err)
 	}
 }
@@ -751,7 +751,7 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 			client.Of(c).Mu.Unlock()
 			stream, err := WatchMaps(ctx, c, 7, MapOptions{})
 			if counter == "watch" {
-				if !errors.Is(err, ErrMapEpochExhausted) {
+				if !errors.Is(err, ErrMapCounterExhausted) {
 					t.Fatal(err)
 				}
 			} else {
@@ -759,7 +759,7 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer cleanuptest.Close(stream)
-				if _, err := stream.Next(ctx); !errors.Is(err, ErrMapEpochExhausted) {
+				if _, err := stream.Next(ctx); !errors.Is(err, ErrMapCounterExhausted) {
 					t.Fatal(err)
 				}
 			}

@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -124,7 +125,7 @@ func TestDecodeFreshNativeAllocHintReplies(t *testing.T) {
 					if op.AllocHint != requested.AllocHint {
 						t.Fatal("native union echo differs from the submitted hint", op.AllocHint)
 					}
-					if err := ValidateAllocHintReply(requested, op); err != nil {
+					if err := validateAllocHintReply(requested, op); err != nil {
 						t.Fatal("native SETALLOCHINT reply rejected by strict wire validation", err)
 					}
 					continue
@@ -147,7 +148,7 @@ func TestDecodeFreshNativeAllocHintReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateAllocHintReply(allocHintNativeOperation(AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags &^ 1024}), r.Operations[0]); err == nil {
+	if err := validateAllocHintReply(allocHintNativeOperation(AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags &^ 1024}), r.Operations[0]); err == nil {
 		t.Fatal("native max hint echo accepted for a different requested flag set")
 	}
 	tail := m

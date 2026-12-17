@@ -64,14 +64,14 @@ func EncodeServerCaps(c cephmds.Caps, tid uint64, features uint64, limit uint32)
 		uint64(len(c.FscryptAuth)), uint64(len(c.FscryptFile)), uint64(len(c.Layout.PoolNamespace))); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(ceph.ClientCapsMessage, capsVersion, 1, tid, encodeCapsFront(c), bytes.Clone(c.Xattrs), nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientCapsMessage, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}, limit)
 }
 
 // decodeServerCaps decodes a client's MClientCaps 12/1 (UPDATE, FLUSH,
 // FLUSHSNAP, RELEASE, DROP and the rest) on a session with FLOCK and
 // EXPORT_PEER; the xattr blob must exactly fill the middle segment.
 func decodeServerCaps(m message.Message, features uint64, limit uint32) (cephmds.Caps, error) {
-	if err := serverEnvelope(m, ceph.ClientCapsMessage, limit, true, false, [2]uint16{capsVersion, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientCapsMessage, limit: limit, middle: true, data: false, versions: [][2]uint16{{capsVersion, 1}}}); err != nil {
 		return cephmds.Caps{}, err
 	}
 	if err := checkCapsForm(features); err != nil {
@@ -88,7 +88,7 @@ func decodeServerCaps(m message.Message, features uint64, limit uint32) (cephmds
 }
 
 func decodeServerCapRelease(m message.Message, limit uint32) (cephmds.CapRelease, error) {
-	if err := serverEnvelope(m, ceph.ClientCapReleaseMessage, limit, false, false, [2]uint16{2, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientCapReleaseMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{2, 1}}}); err != nil {
 		return cephmds.CapRelease{}, err
 	}
 	items, barrier, err := DecodeCapRelease(m, limit)
@@ -101,7 +101,7 @@ func decodeServerCapRelease(m message.Message, limit uint32) (cephmds.CapRelease
 // decodeServerLease decodes a client's MClientLease 1/1 (a stock client
 // sends RELEASE and RENEW).
 func decodeServerLease(m message.Message, limit uint32) (cephmds.Lease, error) {
-	if err := serverEnvelope(m, ceph.ClientLeaseMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientLeaseMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{1, 1}}}); err != nil {
 		return cephmds.Lease{}, err
 	}
 	l, err := DecodeLease(m, limit)
@@ -114,7 +114,7 @@ func EncodeServerLease(l cephmds.Lease, limit uint32) (message.Message, error) {
 	if err := serverWithin(limit, uint64(len(l.DentryName))); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(ceph.ClientLeaseMessage, 1, 1, 0, EncodeLease(l).Front, nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: EncodeLease(l).Front}, limit)
 }
 
 // EncodeSnap builds MClientSnap 1/1 (ceph_mds_snap_head, the split inodes and
@@ -139,7 +139,7 @@ func EncodeSnap(s cephmds.Snap, limit uint32) (message.Message, error) {
 		e.U64(v)
 	}
 	e.Raw(s.Trace)
-	return serverMessage(ceph.ClientSnapMessage, 1, 1, 0, e.Data, nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data}, limit)
 }
 
 // EncodeQuota builds MClientQuota 1/1 (the inode, its recursive statistics
@@ -155,7 +155,7 @@ func EncodeQuota(q cephmds.Quota, limit uint32) (message.Message, error) {
 	b.U64(uint64(q.MaxBytes))
 	b.U64(uint64(q.MaxFiles))
 	e.Struct(1, 1, b.Data)
-	return serverMessage(ceph.ClientQuotaMessage, 1, 1, 0, e.Data, nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: e.Data}, limit)
 }
 
 // clientMetricVersions is each metric type a pinned client encodes (0 CAP_INFO
@@ -172,7 +172,7 @@ var clientMetricVersions = map[uint32][2]uint8{
 // a u32 type and the payload's envelope at that type's pinned version and
 // compat. Payload bodies stay raw, bounded by the frame.
 func decodeClientMetrics(m message.Message, limit uint32) (cephmds.ClientMetrics, error) {
-	if err := serverEnvelope(m, ceph.ClientMetricsMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientMetricsMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{1, 1}}}); err != nil {
 		return cephmds.ClientMetrics{}, err
 	}
 	d := cloneFront(m)
@@ -198,7 +198,7 @@ func decodeClientMetrics(m message.Message, limit uint32) (cephmds.ClientMetrics
 // segment: 5/4, or 3/3 on a session with MDSENC. The v2 and v1 forms of
 // sessions without MDSENC are not implemented.
 func decodeServerReconnect(m message.Message, features uint64, limit uint32) (cephmds.InboundReconnect, error) {
-	if err := serverEnvelope(m, ceph.ClientReconnectMessage, limit, false, true, [2]uint16{reconnectVersion, reconnectCompat}, [2]uint16{3, 3}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientReconnectMessage, limit: limit, middle: false, data: true, versions: [][2]uint16{{reconnectVersion, reconnectCompat}, {3, 3}}}); err != nil {
 		return cephmds.InboundReconnect{}, err
 	}
 	if len(m.Front) != 0 {
@@ -240,7 +240,7 @@ func CheckReconnectVersion(version uint16, mdsFeatures []byte) error {
 }
 
 func decodeServerReclaim(m message.Message, limit uint32) (cephmds.Reclaim, error) {
-	if err := serverEnvelope(m, ceph.ClientReclaimMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientReclaimMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{1, 1}}}); err != nil {
 		return cephmds.Reclaim{}, err
 	}
 	d := cloneFront(m)
@@ -278,5 +278,5 @@ func EncodeReclaimReply(r cephmds.ReclaimReply, features uint64, limit uint32) (
 	e.U32(uint32(r.Result))
 	e.U32(r.Epoch)
 	codec.EncodeAddresses(&e, r.Addresses)
-	return serverMessage(ceph.ClientReclaimReplyMessage, 1, 1, 0, e.Data, nil, nil, limit)
+	return serverMessage(message.Message{Type: ceph.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}, limit)
 }

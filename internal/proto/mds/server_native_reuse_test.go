@@ -21,10 +21,9 @@ import (
 // FLOCK, EXPORT_PEER and MDS_INLINE_DATA where they matter. The tests below
 // use them unchanged; mds-server-native-provenance.json holds the rest.
 
-// TestDecodeClientInboundExistingNativeVectors decodes the stock client's
-// messages with DecodeClientInbound, compares the result with the
-// independent CLIENT-side verification decoders, and re-encodes it to the
-// native bytes.
+// TestDecodeClientInboundExistingNativeVectors compares DecodeClientInbound
+// with the client-side views and checks re-encoding against native bytes.
+// Both MClientRequest views share the same request decoder.
 func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 	type vector struct {
 		m     message.Message

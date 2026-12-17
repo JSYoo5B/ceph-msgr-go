@@ -2,9 +2,10 @@ package osd
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -42,9 +43,9 @@ func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
 		for _, version := range []uint16{8, 9} {
 			var err error
 			if version == 8 {
-				_, err = EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit)
+				_, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit)
 			} else {
-				_, err = EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[9], wire.DefaultLimit)
+				_, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[9], wire.DefaultLimit)
 			}
 			if err != nil {
 				t.Fatalf("%#x refused by the v%d encoder: %v", code, version, err)
@@ -118,14 +119,14 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 			if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("invalid tier request encoded", err)
 			}
-			if _, err := EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			if _, err := EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("invalid tier request encoded by v8", err)
 			}
 		})
 	}
 	// An erasure-coded shard is never targeted.
 	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
-		if _, err := EncodeRequestV8(V8Request{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+		if _, err := EncodeRequestV8(RoutedRequest{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 			t.Fatalf("%#x encoded for an erasure-coded shard: %v", code, err)
 		}
 	}
@@ -144,7 +145,7 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 
 func TestTierFlushDeferredSuccessIsNarrow(t *testing.T) {
 	flush := []Operation{{Code: ceph.OSDOpTierFlush}}
-	if !TierFlushDeferredSuccess(flush, 0, -11) {
+	if !tierFlushDeferredSuccess(flush, 0, -11) {
 		t.Fatal("observed dedup flush success refused")
 	}
 	for name, c := range map[string]struct {
@@ -162,7 +163,7 @@ func TestTierFlushDeferredSuccessIsNarrow(t *testing.T) {
 		"no operation":    {nil, 0, -11},
 		"in-progress hit": {flush, 0, -115},
 	} {
-		if TierFlushDeferredSuccess(c.ops, c.aggregate, c.perOp) {
+		if tierFlushDeferredSuccess(c.ops, c.aggregate, c.perOp) {
 			t.Error("contradictory tier reply accepted:", name)
 		}
 	}

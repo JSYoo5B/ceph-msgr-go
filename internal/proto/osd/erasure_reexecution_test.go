@@ -69,7 +69,7 @@ func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
 	}
 	encoders := map[string]func(Request, int8) (message.Message, error){
 		"v8": func(r Request, shard int8) (message.Message, error) {
-			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: shard}, v8OracleFeatures, wire.DefaultLimit)
+			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: shard}, v8OracleFeatures, wire.DefaultLimit)
 		},
 	}
 	for version, encode := range encoders {

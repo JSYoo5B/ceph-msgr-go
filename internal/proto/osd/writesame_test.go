@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -20,7 +21,7 @@ func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
 			r := nativeV8Request("mutation")
 			r.Operations = []Operation{{Code: ceph.OSDOpWriteSame, Offset: 0xfedcba9876543200, Length: 12, Data: []byte{0, 255, 'x'}}}
 			r.SnapSeq, r.Snaps, r.OrderSnap = 7, []uint64{7, 5}, true
-			encode := func(r V8Request) (message.Message, error) {
+			encode := func(r RoutedRequest) (message.Message, error) {
 				if version == 6 {
 					return EncodeRequest(r.Request, oracleFeatures, 1024)
 				}
@@ -47,7 +48,7 @@ func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
 			if m.Data[0] != 0 {
 				t.Fatal("pattern borrowed caller memory")
 			}
-			for _, edit := range []func(*V8Request){func(r *V8Request) { r.ReadSnap = 1 }, func(r *V8Request) { r.ReadSnap = SnapDir }, func(r *V8Request) { r.Snaps = []uint64{5, 7} }, func(r *V8Request) { r.Operations[0].TruncateSize = 4; r.Operations[0].TruncateSequence = 2 }} {
+			for _, edit := range []func(*RoutedRequest){func(r *RoutedRequest) { r.ReadSnap = 1 }, func(r *RoutedRequest) { r.ReadSnap = SnapDir }, func(r *RoutedRequest) { r.Snaps = []uint64{5, 7} }, func(r *RoutedRequest) { r.Operations[0].TruncateSize = 4; r.Operations[0].TruncateSequence = 2 }} {
 				bad := r
 				bad.Operations = append([]Operation(nil), r.Operations...)
 				edit(&bad)
@@ -183,7 +184,7 @@ func TestWriteSameReplyUnionIsIndependentOfExtentTruncate(t *testing.T) {
 		if op.WriteSamePatternLength != 3 || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Result != -27 || op.Length != 12 || op.Offset != 17 {
 			t.Fatal("pattern aliased extent union", op)
 		}
-		if err := ValidateWriteSameReply(Operation{Code: ceph.OSDOpWriteSame, Offset: 17, Length: 12, Data: []byte{1, 2, 3}}, op); err != nil {
+		if err := validateWriteSameReply(Operation{Code: ceph.OSDOpWriteSame, Offset: 17, Length: 12, Data: []byte{1, 2, 3}}, op); err != nil {
 			t.Fatal(err)
 		}
 		bad := m

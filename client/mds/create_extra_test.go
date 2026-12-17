@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -50,7 +51,7 @@ func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 	if !FeatureBitsetHas(ClientFeatures(c), ceph.CephFSFeatureDelegIno) || FeatureBitsetHas(SessionClientFeatures(), ceph.CephFSFeatureDelegIno) {
 		t.Fatal("DELEG_INO must be declared by the CephFS profile only")
 	}
-	for _, flags := range []uint32{mdsproto.RequestFlagAsync, mdsproto.RequestFlagAsync | cephmds.RequestFlagWantDentry, mdsproto.RequestFlagAsync | mdsproto.RequestFlagReplay} {
+	for _, flags := range []uint32{cephmds.RequestFlagAsync, cephmds.RequestFlagAsync | cephmds.RequestFlagWantDentry, cephmds.RequestFlagAsync | cephmds.RequestFlagReplay} {
 		if call, err := s.Submit(ctx, Request{Op: cephmds.OpCreate, Flags: flags, Path: cephmds.FilePath{Ino: 1, Path: "async"}}); err == nil || call != nil {
 			t.Fatal("ASYNC request admitted", flags)
 		}

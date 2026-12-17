@@ -87,12 +87,12 @@ func TestOperationVectorMatchesNativeAcrossRequestVersions(t *testing.T) {
 			if !bytes.Equal(v6.Data, data) {
 				t.Fatal("v6 data differs from the retained native vector")
 			}
-			v8Input := V8Request{Request: r, PG: PG{Pool: uint64(r.Locator.Pool), Seed: 0x44}, Shard: -1}
+			v8Input := RoutedRequest{Request: r, PG: PG{Pool: uint64(r.Locator.Pool), Seed: 0x44}, Shard: -1}
 			v8, err := EncodeRequestV8(v8Input, v8OracleFeatures, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
-			v9, err := EncodeRequestV9(V9Request(v8Input), v9UnitFeatures, wire.DefaultLimit)
+			v9, err := EncodeRequestV9(v8Input, v9UnitFeatures, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,12 +125,12 @@ func TestOperationVectorMatchesNativeAcrossRequestVersions(t *testing.T) {
 // budget on top of its envelope estimate.
 func TestOperationReplyBudgetIsSharedByRequestVersions(t *testing.T) {
 	r := xattrNativeRequest()
-	v8Input := V8Request{Request: r, PG: PG{Pool: uint64(r.Locator.Pool), Seed: 0x44}, Shard: -1}
+	v8Input := RoutedRequest{Request: r, PG: PG{Pool: uint64(r.Locator.Pool), Seed: 0x44}, Shard: -1}
 	encode := map[string]func(uint32) error{
 		"v6": func(limit uint32) error { _, err := EncodeRequest(r, oracleFeatures, limit); return err },
 		"v8": func(limit uint32) error { _, err := EncodeRequestV8(v8Input, v8OracleFeatures, limit); return err },
 		"v9": func(limit uint32) error {
-			_, err := EncodeRequestV9(V9Request(v8Input), v9UnitFeatures, limit)
+			_, err := EncodeRequestV9(v8Input, v9UnitFeatures, limit)
 			return err
 		},
 	}

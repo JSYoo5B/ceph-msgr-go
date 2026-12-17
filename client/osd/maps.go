@@ -1,6 +1,8 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"context"
 	"errors"
 	"fmt"
@@ -46,53 +48,16 @@ type queuedOSDMap struct {
 // wait, and an already canceled context consumes nothing. Accepted batches
 // drain before the stable terminal cause of a failed or closed connection.
 func (o *Connection) NextMap(ctx context.Context) (MapBatch, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return MapBatch{}, err
-		}
-		c := o.client
-		c.core.Mu.Lock()
+	return client.NextStreamItem(ctx, o.client.core, o.ctx, func() (MapBatch, bool, <-chan struct{}, error) {
 		if len(o.mapQueue) != 0 {
 			next := o.mapQueue[0]
 			o.mapQueue[0] = queuedOSDMap{}
 			o.mapQueue = o.mapQueue[1:]
 			o.mapBytes -= next.bytes
-			c.core.Mu.Unlock()
-			return next.batch, nil
+			return next.batch, true, nil, nil
 		}
-		terminal, changed, s := o.mapTerminal, o.mapChanged, o.session
-		c.core.Mu.Unlock()
-		if terminal != nil {
-			return MapBatch{}, terminal
-		}
-		// Session.Err is inspected outside the client lock. Fail publishes
-		// its cause before potentially delayed connection cleanup/onClose.
-		if s != nil {
-			if err := s.Err(); err != nil {
-				o.stopMaps(err)
-				continue
-			}
-		}
-		if s == nil && o.ctx.Err() != nil {
-			o.stopMaps(messenger.ErrClosed)
-			continue
-		}
-		var done <-chan struct{}
-		baseDone := o.ctx.Done()
-		if s != nil {
-			done = s.Done()
-			// Close owns session failure. Wait for its arbitration rather
-			// than fixing messenger.ErrClosed before a concurrent network failure.
-			baseDone = nil
-		}
-		select {
-		case <-changed:
-		case <-done:
-		case <-baseDone:
-		case <-ctx.Done():
-			return MapBatch{}, ctx.Err()
-		}
-	}
+		return MapBatch{}, false, o.mapChanged, o.mapTerminal
+	}, o.stopMaps, o.session)
 }
 
 func (o *Connection) signalMapsLocked() {

@@ -1,6 +1,8 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"bytes"
 	"context"
 	"errors"
@@ -215,51 +217,21 @@ func (o *Connection) NextBackoff(ctx context.Context) (BackoffEvent, error) {
 	if !o.client.options.OSDProfile.ReplicatedPG() {
 		return BackoffEvent{}, ceph.ErrFeatures
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return BackoffEvent{}, err
-		}
-		c := o.client
-		c.core.Mu.Lock()
-		b, s := o.backoffsLocked(), o.session
-		c.core.Mu.Unlock()
+	o.client.core.Mu.Lock()
+	b := o.backoffsLocked()
+	o.client.core.Mu.Unlock()
+	return client.NextStreamItem(ctx, o.client.core, o.ctx, func() (BackoffEvent, bool, <-chan struct{}, error) {
 		b.mu.Lock()
+		defer b.mu.Unlock()
 		if len(b.queue) > 0 {
 			next := b.queue[0]
 			b.queue[0] = queuedOSDBackoff{}
 			b.queue = b.queue[1:]
 			b.bytes -= next.bytes
-			b.mu.Unlock()
-			return next.event, nil
+			return next.event, true, nil, nil
 		}
-		terminal, changed := b.terminal, b.changed
-		b.mu.Unlock()
-		if terminal != nil {
-			return BackoffEvent{}, terminal
-		}
-		if s != nil {
-			if err := s.Err(); err != nil {
-				b.stop(err)
-				continue
-			}
-		} else if o.ctx.Err() != nil {
-			b.stop(messenger.ErrClosed)
-			continue
-		}
-		var done <-chan struct{}
-		baseDone := o.ctx.Done()
-		if s != nil {
-			done = s.Done()
-			baseDone = nil
-		}
-		select {
-		case <-changed:
-		case <-done:
-		case <-baseDone:
-		case <-ctx.Done():
-			return BackoffEvent{}, ctx.Err()
-		}
-	}
+		return BackoffEvent{}, false, b.changed, b.terminal
+	}, b.stop, o.session)
 }
 
 // AckBackoff queues one explicit ACK_BLOCK using the retained original PG,

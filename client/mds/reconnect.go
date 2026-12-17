@@ -17,7 +17,7 @@ import (
 
 // ErrSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
 // the MDS was not in its reconnect phase, refused sessions, or no longer held
-// the session. It wraps ErrSessionClosed.
+// the session. The returned error joins this sentinel with ErrSessionClosed.
 var ErrSessionReconnectDenied = errors.New("ceph: MDS denied the CephFS session reconnect")
 
 // ReconnectCapFlush is one pending dirty cap message the caller explicitly
@@ -272,9 +272,9 @@ func resubmissions(previous *Session, chosen []*RequestCall) ([]resubmission, er
 		request.Retry++
 		request.Releases = nil
 		if first != nil && !first.Safe {
-			request.Flags |= mdsproto.RequestFlagReplay
+			request.Flags |= cephmds.RequestFlagReplay
 			if first.IsTarget {
-				if trace, err := mdsproto.DecodeTrace(first.Trace, first.IsDentry, true); err == nil && trace.Target != nil {
+				if trace, err := mdsproto.DecodeTrace(first.Trace, mdsproto.TraceShape{Dentry: first.IsDentry, Target: true}); err == nil && trace.Target != nil {
 					request.ino = trace.Target.Ino
 				}
 			}
@@ -323,7 +323,7 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 	}
 	var messages []message.Message
 	emit := func(chunk []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool) error {
-		message, err := mdsproto.EncodeReconnect(chunk, realms, more)
+		message, err := mdsproto.EncodeOrderedReconnect(chunk, realms, more)
 		if err != nil {
 			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))
 		}

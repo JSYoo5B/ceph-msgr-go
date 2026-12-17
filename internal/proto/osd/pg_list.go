@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"math"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -185,60 +186,7 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (messag
 	if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&(featureNewOSDOp|featureNewOSDReply) != 0 {
 		return message.Message{}, ErrFeatures
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if r.MapEpoch == 0 || r.PG.Pool > math.MaxInt64 || r.Count == 0 && r.scrub == nil || r.MaxOutputBytes < MinPGListBytes || r.MaxOutputBytes > limit {
-		return message.Message{}, ErrRequest
-	}
-	cursor := r.Cursor
-	if len(cursor) == 0 {
-		cursor = initialPGCursor()
-	}
-	code, payload, err := pgListPayload(r, cursor)
-	if err != nil {
-		return message.Message{}, err
-	}
-	if _, err := boundedBytes(limit, 227, uint64(len(r.Namespace)), uint64(len(payload))); err != nil {
-		return message.Message{}, err
-	}
-	if _, err := boundedBytes(limit, 232, uint64(r.MaxOutputBytes)); err != nil {
-		return message.Message{}, err
-	}
-	if _, err := DecodePGCursor(cursor); err != nil && r.scrub == nil {
-		return message.Message{}, err
-	}
-	e := wire.Encoder{}
-	e.U32(r.ClientInc)
-	e.U32(r.MapEpoch)
-	e.U32(uint32(FlagRead | cephosd.FlagOnDisk | FlagReturnVec | flagPGOp))
-	e.U32(0)
-	e.U32(0)
-	e.U64(0)
-	e.U32(0)
-	encodeLocator(&e, cephosd.Locator{Pool: int64(r.PG.Pool), Namespace: r.Namespace, Hash: int64(r.PG.Seed)})
-	encodePG(&e, r.PG)
-	e.String("")
-	e.U16(1)
-	e.U16(code)
-	e.U32(0)
-	e.U64(r.Count) // pgls.count; zero for SCRUBLS
-	e.U32(r.StartEpoch)
-	e.U64(0)
-	e.U64(0)
-	e.U32(uint32(len(payload)))
-	e.U64(cephosd.NoSnap)
-	e.U64(0)
-	e.U32(0)
-	e.U32(0)
-	e.U64(features)
-	id := wire.Encoder{}
-	id.U8(0)
-	id.U64(0)
-	id.U64(0)
-	id.U32(0)
-	e.Struct(2, 2, id.Data)
-	return message.Message{Type: ceph.OSDOpMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
+	return encodePGList(r, features, limit, 6)
 }
 
 func ValidatePGListReply(r PGListRequest, reply Reply, redirect bool) error {

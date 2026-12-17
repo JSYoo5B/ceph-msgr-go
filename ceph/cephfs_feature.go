@@ -28,3 +28,12 @@ const (
 	// CephFSFeatureCharmap is CEPHFS_FEATURE_CHARMAP.
 	CephFSFeatureCharmap = 22
 )
+
+const (
+	// CephFSFeatureLuminous is CEPHFS_FEATURE_LUMINOUS.
+	CephFSFeatureLuminous = 7
+	// CephFSFeatureOpGetVxattr is CEPHFS_FEATURE_OP_GETVXATTR.
+	CephFSFeatureOpGetVxattr = 17
+	// CephFSFeatureBlockdiff is CEPHFS_FEATURE_BLOCKDIFF.
+	CephFSFeatureBlockdiff = 23
+)

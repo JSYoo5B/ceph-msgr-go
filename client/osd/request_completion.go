@@ -25,6 +25,11 @@ func (o *Connection) operationError(err error) error {
 // decoded sparse-read, extent, checksum, watcher and snapshot data, and the
 // redirect locator flattened into Redirect.
 func publicOSDReply(r osdproto.Reply) Reply {
+	result := rawOSDReply(r)
+	result.fillOutputs(r)
+	return result
+}
+func rawOSDReply(r osdproto.Reply) Reply {
 	result := Reply{Object: r.Object, PG: PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Flags: r.Flags,
 		Code: r.Result, MapEpoch: r.MapEpoch, RetryAttempt: r.RetryAttempt, UserVersion: r.UserVersion,
 		LegacyVersion: Version{Epoch: r.LegacyVersion.Epoch, Version: r.LegacyVersion.Version},
@@ -34,7 +39,7 @@ func publicOSDReply(r osdproto.Reply) Reply {
 			Hash: r.Redirect.Locator.Hash, Object: r.Redirect.Object, LegacyInstructions: r.Redirect.LegacyInstructions}}
 	result.Operations = make([]OperationResult, len(r.Operations))
 	for i, op := range r.Operations {
-		result.Operations[i] = OperationResult{WriteSamePatternLength: op.WriteSamePatternLength, CopyFromVersion: op.CopyFrom.Version, CopyFromSnapshot: op.CopyFrom.Snap, Code: Opcode(op.Code), Flags: op.Flags,
+		result.Operations[i] = OperationResult{WriteSamePatternLength: op.WriteSamePatternLength, CopyFromVersion: op.CopyFrom.Version, CopyFromSnapshot: op.CopyFrom.Snap, Code: Opcode(op.Code), Flags: OperationFlags(op.Flags),
 			Offset: op.Offset, Length: op.Length, TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence,
 			PayloadLength: op.PayloadLength, Result: op.Result, Data: op.Data,
 			Xattr:     op.Xattr,
@@ -42,6 +47,11 @@ func publicOSDReply(r osdproto.Reply) Reply {
 			AllocHint: AllocHint{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: AllocHintFlags(op.AllocHint.Flags)},
 			Watch:     op.Watch,
 			Snapshot:  op.Snap, Checksum: ChecksumResult{ChunkSize: op.Checksum.ChunkSize, Type: op.Checksum.Type}}
+	}
+	return result
+}
+func (result *Reply) fillOutputs(r osdproto.Reply) {
+	for i, op := range r.Operations {
 		if op.Code == ceph.OSDOpSparseRead && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].SparseRead = publicSparseRead(op.Data)
 		}
@@ -61,5 +71,4 @@ func publicOSDReply(r osdproto.Reply) Reply {
 			result.Operations[i].Dirty = op.Data[0] != 0
 		}
 	}
-	return result
 }

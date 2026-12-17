@@ -33,7 +33,7 @@ func IsWatchOperation(code uint16) bool {
 	return code == ceph.OSDOpWatch || code == ceph.OSDOpNotify || code == ceph.OSDOpNotifyAck
 }
 
-func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) {
+func validateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) {
 	limit = codec.Limit(limit)
 	if !IsWatchOperation(op.Code) {
 		return 0, 0, cephosd.ErrOperation
@@ -41,7 +41,7 @@ func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	if op.Flags != 0 {
 		return 0, 0, cephosd.ErrOperation
 	}
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
+	if op.Offset != 0 || op.Length != 0 {
 		return 0, 0, ErrRequest
 	}
 	w := op.Watch
@@ -93,7 +93,7 @@ func EncodeWatchUnion(e *wire.Encoder, op Operation) {
 	}
 }
 
-func DecodeWatchUnion(d *wire.Decoder, code uint16) cephosd.WatchInput {
+func decodeWatchUnion(d *wire.Decoder, code uint16) cephosd.WatchInput {
 	var w cephosd.WatchInput
 	n := uint32(28)
 	if code == ceph.OSDOpWatch {
@@ -116,7 +116,7 @@ func DecodeWatchUnion(d *wire.Decoder, code uint16) cephosd.WatchInput {
 	return w
 }
 
-func AppendWatchData(dst []byte, op Operation) []byte {
+func appendWatchData(dst []byte, op Operation) []byte {
 	e := wire.Encoder{Data: dst}
 	switch op.Code {
 	case ceph.OSDOpNotify:
@@ -131,7 +131,7 @@ func AppendWatchData(dst []byte, op Operation) []byte {
 	return e.Data
 }
 
-func WatchDataBytes(op Operation) uint64 {
+func watchDataBytes(op Operation) uint64 {
 	switch op.Code {
 	case ceph.OSDOpNotify:
 		return 12 + uint64(len(op.Data))
@@ -141,7 +141,12 @@ func WatchDataBytes(op Operation) uint64 {
 	return 0
 }
 
-func ValidateWatchReply(requested Operation, reply OperationResult, success bool) error {
+// validateWatchReply checks the echoed operation and its permitted output.
+func validateWatchReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	w := requested.Watch
 	if requested.Code == ceph.OSDOpNotify {
 		w = cephosd.WatchInput{Cookie: w.Cookie}

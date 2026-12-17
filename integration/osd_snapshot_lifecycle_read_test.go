@@ -418,7 +418,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		for i, op := range vector {
 			got := reply.Operations[i]
 			length, extents, want := sparseReadCompoundExpect(op, m.Full, m.State.Data)
-			if got.Code != op.Code || got.Flags != uint32(op.Flags) || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
+			if got.Code != op.Code || got.Flags != op.Flags || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 				t.Fatalf("%s %s@%d: per-op %d union/result differs from the native model: %+v, length %d", phase, object, snap, i, got, length)
 			}
 			if op.Code == osd.Read {

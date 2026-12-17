@@ -100,14 +100,15 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 			}
 		})
 	}
-	o := backoffUnitConnection()
+	o := preflightConnection()
+	o.client.options.MaxFrameSize = 16384
 	r := sparseReadCompoundInput()
 	r.Placement = &Placement{Erasure: true}
-	if err := o.validateChecksumCompound(r); !errors.Is(err, osdproto.ErrRequest) {
+	if err := o.checkOptions(r); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("erasure compound admitted", err)
 	}
 	r.Operations = r.Operations[:1]
-	if err := o.validateChecksumCompound(r); err != nil {
+	if err := o.checkOptions(r); err != nil {
 		t.Fatal("standalone preflight changed", err)
 	}
 }

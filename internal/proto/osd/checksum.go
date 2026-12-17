@@ -2,10 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -30,7 +31,7 @@ func validateChecksumOperation(op Operation, limit uint32) error {
 	if width == 4 && op.Checksum.Seed > math.MaxUint32 {
 		return ErrRequest
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 || op.Version != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 {
 		return ErrRequest
 	}
 	if op.Checksum.ChunkSize != 0 && op.Length%uint64(op.Checksum.ChunkSize) != 0 {
@@ -121,7 +122,12 @@ func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
 	return values, nil
 }
 
-func ValidateChecksumReply(requested Operation, reply OperationResult, success bool) error {
+// validateChecksumReply checks the echoed operation and its permitted output.
+func validateChecksumReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpChecksum || checksumWidth(requested.Checksum.Type) == 0 {
 		return cephosd.ErrOperation
 	}
@@ -129,9 +135,6 @@ func ValidateChecksumReply(requested Operation, reply OperationResult, success b
 		return errors.New("OSD checksum reply differs from submitted extent or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed checksum returned output")
-		}
 		return nil
 	}
 	// do_checksum returns immediately with the original union and no output

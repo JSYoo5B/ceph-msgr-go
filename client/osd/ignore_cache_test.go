@@ -66,10 +66,7 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
-				o := backoffUnitConnection()
-				o.client.options.OSDProfile = profile
-				o.client.options.EnableOSDCachePools = true
-				o.features |= osdproto.FeatureCachePool
+				o := cachePreflightConnection(profile)
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
 				// A local capability refusal must never wait for or consume this token.
 				o.client.core.Calls = make(chan struct{}, 1)
@@ -90,31 +87,45 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 }
 
+func cachePreflightConnection(profile control.OSDProfile) *Connection {
+	o := backoffUnitConnection()
+	o.client.options.OSDProfile = profile
+	o.client.options.EnableOSDCachePools = true
+	o.features = nativeReplyV8Connection(profile).features | osdproto.FeatureCachePool
+	if profile.RequestV9() {
+		o.features = nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8).features | 1<<49 | osdproto.FeatureCachePool
+	}
+	return o
+}
+
 func profileNameForCacheTest(p control.OSDProfile) string {
 	return []string{"v6", "v8", "reply-v8", "v9"}[p]
 }
 
 func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
-	o := backoffUnitConnection()
+	o := preflightConnection()
 	o.client.options.EnableOSDCachePools = true
 	o.features |= osdproto.FeatureCachePool
 	for _, code := range []Opcode{Stat, Read, WriteFull, Delete} {
 		r := Request{IgnoreCache: true, Operations: []Operation{{Code: code}}, ReadSnapshot: cephosd.NoSnap}
-		if err := o.validateIgnoreCache(r); err != nil {
+		if code == Read {
+			r.Operations[0].Length = 1
+		}
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("supported head operation refused", code, err)
 		}
 		r.Placement = &Placement{Erasure: true}
-		if err := o.validateIgnoreCache(r); err == nil {
+		if err := o.checkOptions(r); err == nil {
 			t.Fatal("EC bypass admitted")
 		}
 		r.IgnoreCache = false
-		if err := o.validateIgnoreCache(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("ordinary EC request policy changed", err)
 		}
 	}
 	o.client.options.EnableOSDCachePools = false
-	o.features = 0
-	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Append}}, RetryAttempt: 1}); err != nil {
+	o.features &^= osdproto.FeatureCachePool
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Append, Length: 1, Data: []byte{1}}}, RetryAttempt: 1}); err != nil {
 		t.Fatal("ordinary request validation changed", err)
 	}
 }
@@ -345,14 +356,11 @@ func TestOSDCacheOperationPreflight(t *testing.T) {
 		CacheUnpin:    {IgnoreCache: true},
 	}
 	for code, r := range native {
-		o := backoffUnitConnection()
+		o := preflightConnection()
 		o.client.options.EnableOSDCachePools = true
 		o.features |= osdproto.FeatureCachePool
 		r.Operations = []Operation{{Code: code}}
-		if err := o.validateIgnoreCache(r); err != nil {
-			t.Fatal("IgnoreCache preflight refused a cache operation", code, err)
-		}
-		if err := o.validateCacheOperation(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("native cache flag set refused", code, err)
 		}
 		for name, edit := range map[string]func(*Connection, *Request){
@@ -365,20 +373,20 @@ func TestOSDCacheOperationPreflight(t *testing.T) {
 			},
 			"wrong-locks": func(o *Connection, r *Request) { r.SkipRWLocks = !r.SkipRWLocks },
 		} {
-			o, r := backoffUnitConnection(), r
+			o, r := preflightConnection(), r
 			o.client.options.EnableOSDCachePools = true
 			o.features |= osdproto.FeatureCachePool
 			edit(o, &r)
-			if err := o.validateCacheOperation(r); err == nil {
+			if err := o.checkOptions(r); err == nil {
 				t.Fatal("invalid cache request passed preflight", code, name)
 			}
 		}
 	}
-	o := backoffUnitConnection()
-	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read}}}); err != nil {
+	o := preflightConnection()
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Read, Length: 1}}}); err != nil {
 		t.Fatal("ordinary request policy changed", err)
 	}
-	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read}}, IgnoreOverlay: true}); err == nil {
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}); err == nil {
 		t.Fatal("IgnoreOverlay admitted outside a cache operation")
 	}
 }
@@ -387,8 +395,13 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	edits := map[string]func(*Connection, *Request){
 		"default-deny":    func(o *Connection, r *Request) { o.client.options.EnableOSDCachePools = false },
 		"missing-feature": func(o *Connection, r *Request) { o.features &^= osdproto.FeatureCachePool },
-		"no-overlay":      func(o *Connection, r *Request) { r.IgnoreOverlay = false },
-		"skip-locks":      func(o *Connection, r *Request) { r.SkipRWLocks = true },
+		"pin-without-feature": func(o *Connection, r *Request) {
+			r.Operations[0].Code = CachePin
+			r.IgnoreCache, r.IgnoreOverlay = false, false
+			o.features &^= osdproto.FeatureCachePool
+		},
+		"no-overlay": func(o *Connection, r *Request) { r.IgnoreOverlay = false },
+		"skip-locks": func(o *Connection, r *Request) { r.SkipRWLocks = true },
 		"compound": func(o *Connection, r *Request) {
 			r.Operations = append(r.Operations, Operation{Code: Stat})
 		},
@@ -404,10 +417,7 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
-				o := backoffUnitConnection()
-				o.client.options.OSDProfile = profile
-				o.client.options.EnableOSDCachePools = true
-				o.features |= osdproto.FeatureCachePool
+				o := cachePreflightConnection(profile)
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}

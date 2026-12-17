@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -69,7 +70,7 @@ func TestDecodeFreshNativeOmapReplies(t *testing.T) {
 				if op.Result != 0 || op.Flags != tc.ops[i].Flags {
 					t.Fatal("native OMAP reply changed per-op result/flags", op)
 				}
-				if err := ValidateOmapReply(tc.ops[i], op, true); err != nil {
+				if err := validateOmapReply(tc.ops[i], op, outputPolicy{success: true}); err != nil {
 					t.Fatal("native OMAP output rejected by strict bounded wire validation", err)
 				}
 				joined = append(joined, op.Data...)

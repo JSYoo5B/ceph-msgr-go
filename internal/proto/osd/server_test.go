@@ -15,7 +15,7 @@ import (
 
 func serverTestRequest(t *testing.T) message.Message {
 	t.Helper()
-	m, err := EncodeRequestV9(V9Request{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: Request{
+	m, err := EncodeRequestV9(RoutedRequest{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: Request{
 		ClientInc: 7, MapEpoch: 77, Locator: cephosd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "o", Hash: 0x15,
 		Operations: []Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 3, Data: []byte("abc")}, {Code: ceph.OSDOpRead, Length: 8}},
 	}}, ^uint64(0), 0)

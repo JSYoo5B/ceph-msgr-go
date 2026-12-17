@@ -1,9 +1,10 @@
 package osd
 
 import (
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -64,12 +65,11 @@ type SetChunkInput struct {
 // validateSetChunkOperation admits one standalone SET_CHUNK with exactly the
 // WITH_REFERENCE per-operation flag and an offset-zero, non-empty source
 // extent. It contributes READ, as the native read submission does.
-func validateSetChunkOperation(op Operation, total int, limit uint32) (uint64, uint64, error) {
-	if total != 1 || op.Flags != OpWithReference {
+func validateSetChunkOperation(op Operation, limit uint32) (uint64, uint64, error) {
+	if op.Flags != OpWithReference {
 		return 0, 0, cephosd.ErrOperation
 	}
-	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Version != 0 ||
-		op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 {
 		return 0, 0, ErrRequest
 	}
 	in := op.SetChunk
