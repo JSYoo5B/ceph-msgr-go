@@ -1,6 +1,8 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"context"
 	"encoding/binary"
 	"errors"
@@ -281,38 +283,16 @@ func (w *WatchStream) Close() error { w.finish(messenger.ErrClosed); return nil 
 // Next consumes one event at most once, including with concurrent waiters.
 // Canceling the local wait consumes nothing and sends no remote operation.
 func (w *WatchStream) Next(ctx context.Context) (WatchEvent, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return WatchEvent{}, err
-		}
-		c := w.connection.client
-		c.core.Mu.Lock()
+	return client.NextStreamItem(ctx, w.connection.client.core, w.connection.ctx, func() (WatchEvent, bool, <-chan struct{}, error) {
 		if len(w.queue) > 0 {
 			q := w.queue[0]
 			w.queue[0] = queuedOSDWatchEvent{}
 			w.queue = w.queue[1:]
 			w.bytes -= q.bytes
-			c.core.Mu.Unlock()
-			return q.event, nil
+			return q.event, true, nil, nil
 		}
-		terminal, changed, s := w.terminal, w.changed, w.connection.session
-		c.core.Mu.Unlock()
-		if terminal != nil {
-			return WatchEvent{}, terminal
-		}
-		if s != nil {
-			if err := s.Err(); err != nil {
-				w.finish(err)
-				continue
-			}
-		}
-		select {
-		case <-changed:
-		case <-s.Done():
-		case <-ctx.Done():
-			return WatchEvent{}, ctx.Err()
-		}
-	}
+		return WatchEvent{}, false, w.changed, w.terminal
+	}, w.finish, w.connection.session)
 }
 
 func (o *Connection) stopWatch(err error) {

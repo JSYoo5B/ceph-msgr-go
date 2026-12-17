@@ -1,15 +1,18 @@
 package mds
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"context"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"slices"
 	"sync"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -276,26 +279,20 @@ func (s *Session) Next(ctx context.Context) (SessionEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return SessionEvent{}, err
 	}
-	for {
+	return client.NextStreamItem(ctx, nil, nil, func() (SessionEvent, bool, <-chan struct{}, error) {
 		s.mu.Lock()
+		defer s.mu.Unlock()
 		if len(s.events) != 0 {
 			event := s.events[0]
 			s.events[0] = SessionEvent{}
 			s.events = s.events[1:]
-			s.mu.Unlock()
-			return event, nil
+			return event, true, nil, nil
 		}
-		state, err, changed := s.state, s.err, s.changed
-		s.mu.Unlock()
-		if state.terminal() {
-			return SessionEvent{}, err
+		if s.state.terminal() {
+			return SessionEvent{}, false, nil, s.err
 		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return SessionEvent{}, ctx.Err()
-		}
-	}
+		return SessionEvent{}, false, s.changed, nil
+	}, nil)
 }
 
 func cloneOpenInfo(in SessionOpenInfo) SessionOpenInfo {
