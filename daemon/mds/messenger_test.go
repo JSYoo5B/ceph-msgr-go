@@ -141,7 +141,7 @@ func startMDSNode(t *testing.T, name string, gid uint64, addresses []ceph.Addres
 		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
 				client, peer := net.Pipe()
-				go f.Serve(peer)
+				f.Serve(peer)
 				return client, nil
 			}
 			var dialer net.Dialer

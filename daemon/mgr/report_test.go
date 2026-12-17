@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"net/netip"
 	"os"
@@ -429,7 +430,21 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	if err != nil || !slices.Equal(single.Front, deduplicated.Front) {
 		t.Fatal("65,536 repeats of one tag did not encode as the single tag", err)
 	}
-	waitBeaconCount(t, f, 10)
+	// A distinct final beacon fences every earlier send on this session.
+	if err := d.SendBeacon(ctx, Beacon{Available: true}); err != nil {
+		t.Fatal(err)
+	}
+	clienttest.WaitFor(t, ctx, "ordered final beacon", func() bool {
+		f.Mu.Lock()
+		defer f.Mu.Unlock()
+		return len(f.Beacons) > 0 && f.Beacons[len(f.Beacons)-1].Available
+	})
+	f.Mu.Lock()
+	n := len(f.Beacons)
+	f.Mu.Unlock()
+	if n != 11 {
+		t.Fatalf("received %d beacons, want ten repeated-tag beacons and one marker", n)
+	}
 	if len(f.ReceivedReports()) != 0 {
 		t.Fatal("refused report reached the MON")
 	}
@@ -440,11 +455,11 @@ func waitBeaconCount(t *testing.T, f *daemontest.FakeMon, want int) {
 		f.Mu.Lock()
 		n := len(f.Beacons)
 		f.Mu.Unlock()
-		if n == want {
+		if n >= want {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("repeated-tag beacons received", n)
+			t.Fatalf("received %d beacons, want at least %d", n, want)
 		}
 	}
 }

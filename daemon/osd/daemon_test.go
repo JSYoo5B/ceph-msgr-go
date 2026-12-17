@@ -93,7 +93,7 @@ func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
 				client, peer := net.Pipe()
-				go f.Serve(peer)
+				f.Serve(peer)
 				return client, nil
 			}
 			var d net.Dialer
@@ -562,7 +562,7 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
 				client, peer := net.Pipe()
-				go f.Serve(peer)
+				f.Serve(peer)
 				return client, nil
 			}
 			mu.Lock()

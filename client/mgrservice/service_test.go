@@ -356,6 +356,7 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 			t.Fatal("the open was not sent exactly once")
 		}
 		// The failed handle released its identity, but nothing re-opens it implicitly.
+		<-time.After(2 * time.Second)
 		synctest.Wait()
 		if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
 			t.Fatal("the library resent the open")
@@ -416,6 +417,7 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 			t.Fatal("close on a failed handle:", err)
 		}
 		connects := peerMGR.connections()
+		<-time.After(2 * time.Second)
 		synctest.Wait()
 		if peerMGR.connections() != connects || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 {
 			t.Fatal("the library re-registered on its own after failover")

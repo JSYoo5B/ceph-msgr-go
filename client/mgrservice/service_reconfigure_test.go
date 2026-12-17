@@ -103,6 +103,7 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 			t.Fatal("close reconfigured session", err)
 		}
 		before = serviceAutomaticReports(peerMGR)
+		<-time.After(2 * time.Second)
 		synctest.Wait()
 		peerMGR.mu.Lock()
 		dials := peerMGR.connects

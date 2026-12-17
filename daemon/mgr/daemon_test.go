@@ -430,7 +430,14 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 					return release, fsid
 				}
 			}
-			d, err := Dial(context.Background(), mgrOptions(f))
+			opts := mgrOptions(f)
+			dial := opts.DialContext
+			var attempts atomic.Int32
+			opts.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				attempts.Add(1)
+				return dial(ctx, network, addr)
+			}
+			d, err := Dial(context.Background(), opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -460,17 +467,15 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 			if _, err := d.NextMgrMap(ctx); !test.cause(err) {
 				t.Fatal("waits do not report the cause", err)
 			}
-			// No retry as MON loss: no session after the failing one.
-			_ = d.Close() // Join the session workers before counting attempts.
-			f.Mu.Lock()
-			sessions := len(f.Conns)
-			f.Mu.Unlock()
+			// Close joins the dial loop even if a retry never authenticated.
+			_ = d.Close()
+			sessions := int(attempts.Load())
 			want := 1
 			if test.reconnect {
 				want = 2
 			}
 			if sessions != want {
-				t.Fatalf("%d MON sessions, want %d", sessions, want)
+				t.Fatalf("%d MON dial attempts, want %d", sessions, want)
 			}
 		})
 	}
