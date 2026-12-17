@@ -3,6 +3,7 @@ package osd
 import (
 	"cmp"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -32,10 +33,10 @@ func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err erro
 	}
 	b.PaxosVersion = codec.DecodePaxos(d)
 	b.Superblock = codec.RawStructure(d, superblockVersion)
-	b.HBBackAddrs = ceph.DecodeAddresses(d)
-	b.ClusterAddrs = ceph.DecodeAddresses(d)
+	b.HBBackAddrs = codec.DecodeAddresses(d)
+	b.ClusterAddrs = codec.DecodeAddresses(d)
 	b.BootEpoch = d.U32()
-	b.HBFrontAddrs = ceph.DecodeAddresses(d)
+	b.HBFrontAddrs = codec.DecodeAddresses(d)
 	b.Metadata = codec.DecodeSortedStringMap(d)
 	b.OSDFeatures = d.U64()
 	return b, codec.MonDone(d)
@@ -63,7 +64,7 @@ func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, er
 	f.PaxosVersion = codec.DecodePaxos(d)
 	f.FSID = codec.DecodeFSID(d)
 	f.TargetOSD = int32(d.U32())
-	f.TargetAddrs = ceph.DecodeAddresses(d)
+	f.TargetAddrs = codec.DecodeAddresses(d)
 	f.Epoch = d.U32()
 	f.Flags = d.U8()
 	f.FailedFor = int32(d.U32())

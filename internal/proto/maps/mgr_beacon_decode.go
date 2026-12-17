@@ -2,8 +2,10 @@ package maps
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -36,7 +38,7 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, pax
 	paxosVersion = d.U64()
 	d.U16()
 	d.U64()
-	b.ServerAddresses = ceph.DecodeAddresses(d)
+	b.ServerAddresses = codec.DecodeAddresses(d)
 	b.GlobalID = d.U64()
 	b.Available = d.Bool()
 	b.Name = d.String()
@@ -63,7 +65,7 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, pax
 	n = d.Count(5, 65536)
 	addrs := make([][]ceph.Address, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		addrs = append(addrs, ceph.DecodeAddresses(d))
+		addrs = append(addrs, codec.DecodeAddresses(d))
 	}
 	names = decodeModuleOptionStrings(d)
 	if d.Err() == nil && len(names) != len(addrs) {

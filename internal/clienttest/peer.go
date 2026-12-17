@@ -8,6 +8,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -15,12 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"io"
-	"net"
-	"net/netip"
-	"strings"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -206,7 +207,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	}
 	hello := wire.Encoder{}
 	hello.U8(cfg.Role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+	codec.EncodeAddress(&hello, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 	if err := write(transport.Hello, hello.Data); err != nil {
 		return nil, nil, err
 	}
@@ -415,8 +416,8 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		return nil, nil, err
 	}
 	clientIdent := wire.NewDecoder(p)
-	clientAddresses := ceph.DecodeAddresses(clientIdent)
-	target := ceph.DecodeAddress(clientIdent)
+	clientAddresses := codec.DecodeAddresses(clientIdent)
+	target := codec.DecodeAddress(clientIdent)
 	if err := clientIdent.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -441,7 +442,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		addresses = []ceph.Address{target}
 	}
 	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, addresses)
+	codec.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
 	features := policy.Features

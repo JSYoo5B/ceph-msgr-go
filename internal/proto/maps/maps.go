@@ -3,8 +3,10 @@ package maps
 import (
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -60,7 +62,7 @@ func DecodeMon(front []byte) (Mon, error) {
 		name := p.String()
 		_, info := p.Struct(6)
 		infoName := info.String()
-		addrs := ceph.DecodeAddresses(info)
+		addrs := codec.DecodeAddresses(info)
 		p.Fail(info.Err())
 		if err := p.Err(); err != nil {
 			return Mon{}, err
@@ -154,7 +156,7 @@ func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 		return m, wire.ErrVersion
 	}
 	m.Epoch = p.U32()
-	all := ceph.DecodeAddresses(p)
+	all := codec.DecodeAddresses(p)
 	m.GlobalID = p.U64()
 	m.Available = p.Bool()
 	m.Name = p.String()
@@ -225,7 +227,7 @@ func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 	if v >= 11 {
 		n := p.Count(5, 65536) // address vectors, not MGR connection targets
 		for i := 0; i < n && p.Err() == nil; i++ {
-			addresses := ceph.DecodeAddresses(p)
+			addresses := codec.DecodeAddresses(p)
 			if p.Err() == nil {
 				m.Clients = append(m.Clients, cephmaps.MgrClient{Addresses: addresses})
 			}

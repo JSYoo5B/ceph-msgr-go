@@ -7,14 +7,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -1042,7 +1044,7 @@ func (l *Link) firstFrame(attempt uint64) (transport.Frame, error) {
 
 func (l *Link) reconnectFrameLocked() transport.Frame {
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, l.reg.config.Addresses)
+	codec.EncodeAddresses(&e, l.reg.config.Addresses)
 	e.U64(l.clientCookie)
 	e.U64(l.serverCookie)
 	e.U64(l.globalSeq)
@@ -1067,8 +1069,8 @@ func (l *Link) clientIdentLocked() (transport.Frame, error) {
 	}
 	l.identName, l.identEpoch = name, epoch
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, cfg.Addresses)
-	l.target.Encode(&e)
+	codec.EncodeAddresses(&e, cfg.Addresses)
+	codec.EncodeAddress(&e, l.target)
 	e.U64(name)
 	e.U64(l.globalSeq)
 	e.U64(cfg.Supported)
@@ -1091,7 +1093,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 	}
 	switch f.Tag {
 	case transport.ServerIdent:
-		addresses := ceph.DecodeAddresses(d)
+		addresses := codec.DecodeAddresses(d)
 		gid, globalSeq := d.U64(), d.U64()
 		supported, required := d.U64(), d.U64()
 		flags, cookie := d.U64(), d.U64()
@@ -1203,7 +1205,7 @@ type reconnectRequest struct {
 // resumed reports a claimed session (RECONNECT_OK follows).
 func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, error) {
 	var rc reconnectRequest
-	rc.addresses = ceph.DecodeAddresses(d)
+	rc.addresses = codec.DecodeAddresses(d)
 	rc.clientCookie, rc.serverCookie = d.U64(), d.U64()
 	rc.globalSeq, rc.connectSeq, rc.messageSeq = d.U64(), d.U64(), d.U64()
 	if err := d.Done(); err != nil {

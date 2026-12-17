@@ -5,13 +5,15 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -342,7 +344,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	a.peer.PeerType = d.U8()
-	a.peer.SeenAs = ceph.DecodeAddress(d)
+	a.peer.SeenAs = codec.DecodeAddress(d)
 	if err := d.Done(); err != nil {
 		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
@@ -436,13 +438,13 @@ func u64Payload(v uint64) []byte {
 func (a *acceptor) helloPayload() []byte {
 	e := wire.Encoder{}
 	e.U8(a.policy.Self)
-	a.socketPeer.Encode(&e)
+	codec.EncodeAddress(&e, a.socketPeer)
 	return e.Data
 }
 
 func (a *acceptor) serverIdentPayload() []byte {
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, a.policy.Addresses)
+	codec.EncodeAddresses(&e, a.policy.Addresses)
 	e.U64(a.policy.ServerID)
 	e.U64(a.peer.ServerGlobalSeq)
 	e.U64(a.masks.Supported)
@@ -648,7 +650,7 @@ func (a *acceptor) identify(refused *bool) error {
 				}
 				continue
 			}
-			ceph.DecodeAddresses(d)
+			codec.DecodeAddresses(d)
 			for range 5 {
 				d.U64() // client and server cookies, global, connect and message sequences
 			}
@@ -667,8 +669,8 @@ func (a *acceptor) identify(refused *bool) error {
 			return fmt.Errorf("%w: tag %d during identification", message.ErrFrame, f.Tag)
 		}
 		p := &a.peer
-		p.Addresses = ceph.DecodeAddresses(d)
-		p.Target = ceph.DecodeAddress(d)
+		p.Addresses = codec.DecodeAddresses(d)
+		p.Target = codec.DecodeAddress(d)
 		p.PeerID, p.PeerGlobalSeq = d.U64(), d.U64()
 		p.PeerSupported, p.PeerRequired = d.U64(), d.U64()
 		p.PeerFlags, p.PeerCookie = d.U64(), d.U64()

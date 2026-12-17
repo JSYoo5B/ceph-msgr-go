@@ -3,10 +3,12 @@ package mds
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -47,7 +49,7 @@ func reclaimReplyMessage(result int32, epoch uint32, addrs []ceph.Address) messa
 	e := wire.Encoder{}
 	e.U32(uint32(result))
 	e.U32(epoch)
-	ceph.EncodeAddresses(&e, addrs)
+	codec.EncodeAddresses(&e, addrs)
 	return message.Message{Type: ceph.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 

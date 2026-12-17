@@ -39,9 +39,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"slices"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -281,13 +282,13 @@ func (e *MonEncoder) Addresses(addrs []ceph.Address) {
 		return
 	}
 	var w wire.Encoder
-	ceph.EncodeAddresses(&w, addrs)
+	EncodeAddresses(&w, addrs)
 	e.Raw(w.Data)
 }
 
 func (e *MonEncoder) Address(a ceph.Address) {
 	var w wire.Encoder
-	a.Encode(&w)
+	EncodeAddress(&w, a)
 	e.Raw(w.Data)
 }
 

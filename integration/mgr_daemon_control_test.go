@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
@@ -306,7 +308,7 @@ func readConnectorHello(conn net.Conn) connectorHello {
 	}
 	d := wire.NewDecoder(frame.Segments[0])
 	h.Entity, h.HasEntity = d.U8(), true
-	h.Target = ceph.DecodeAddress(d)
+	h.Target = codec.DecodeAddress(d)
 	h.Err = d.Done()
 	return h
 }

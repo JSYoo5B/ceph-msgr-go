@@ -8,16 +8,18 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
 	"slices"
 	"sync/atomic"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -486,7 +488,7 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address,
 func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uint8) (ceph.Address, error) {
 	hello := wire.Encoder{}
 	hello.U8(self)
-	target.Encode(&hello)
+	codec.EncodeAddress(&hello, target)
 	if err := c.write(transport.Hello, hello.Data); err != nil {
 		return ceph.Address{}, err
 	}
@@ -499,7 +501,7 @@ func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uin
 	}
 	hd := wire.NewDecoder(f.Segments[0])
 	peerRole := hd.U8()
-	myAddr := ceph.DecodeAddress(hd)
+	myAddr := codec.DecodeAddress(hd)
 	if err = hd.Done(); err != nil {
 		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
@@ -724,8 +726,8 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		name = config.Name
 	}
 	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, presented)
-	target.Encode(&ident)
+	codec.EncodeAddresses(&ident, presented)
+	codec.EncodeAddress(&ident, target)
 	ident.U64(name)
 	ident.U64(globalSeq)
 	supportedFeatures, requiredFeatures := config.Supported, config.Required
@@ -776,7 +778,7 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		return admission{}, fmt.Errorf("%w: expected server ident, got %d", message.ErrFrame, f.Tag)
 	}
 	id := wire.NewDecoder(f.Segments[0])
-	serverAddresses := ceph.DecodeAddresses(id)
+	serverAddresses := codec.DecodeAddresses(id)
 	serverID := id.U64()
 	id.U64()
 	supported, required := id.U64(), id.U64()
@@ -843,7 +845,7 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 	state.ConnectSeq++
 	for range 8 {
 		e := wire.Encoder{}
-		ceph.EncodeAddresses(&e, state.Addresses)
+		codec.EncodeAddresses(&e, state.Addresses)
 		e.U64(state.ClientCookie)
 		e.U64(state.ServerCookie)
 		e.U64(state.GlobalSeq)
