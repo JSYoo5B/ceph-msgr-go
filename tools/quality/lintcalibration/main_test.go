@@ -253,7 +253,7 @@ func TestReportKeepsOverlapOnRealBinary(t *testing.T) {
 
 // The regular repository configuration is not the calibration configuration.
 func TestEmbeddedConfigPinsFilters(t *testing.T) {
-	cfg := string(calibrationConfig)
+	cfg := strings.ReplaceAll(string(calibrationConfig), "\r\n", "\n")
 	for _, line := range []string{"uniq-by-line: false", "max-issues-per-linter: 0", "max-same-issues: 0", "default: none", "relative-path-mode: gomod"} {
 		if !strings.Contains(cfg, line) {
 			t.Errorf("embedded configuration lacks %q", line)
