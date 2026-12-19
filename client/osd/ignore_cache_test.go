@@ -165,34 +165,33 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					} else {
 						// A private MON explicitly requests its map. The general
 						// command mock would misclassify MGetMap as a command.
-						go func() {
+						peertest.Run(t, server, func() error {
 							defer cleanuptest.Close(server)
 							r, w, err := clienttest.Authenticate(server, cfg)
 							if err != nil {
-								peertest.Check(t, err)
-								return
+								return err
 							}
 							for {
 								frame, err := r.Read()
 								if err != nil {
-									return
+									return err
 								}
 								if frame.Tag != transport.Message {
 									continue
 								}
 								msg, err := transport.DecodeMessage(frame)
 								if err != nil {
-									return
+									return err
 								}
 								if msg.Type != mon.GetMonMap().Type {
 									continue
 								}
 								mapReply := message.Message{Type: ceph.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: clienttest.MonMap(20, [16]byte{1})}
 								if err := w.Write(transport.MessageFrame(mapReply)); err != nil {
-									return
+									return err
 								}
 							}
-						}()
+						})
 					}
 					return client, nil
 				}
@@ -200,7 +199,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 				osdID := osdDials.Add(1) - 1
 				peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 				peers <- peer
-				go func() {
+				peertest.Run(t, server, func() error {
 					defer close(peer.done)
 					defer cleanuptest.Close(server)
 					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
@@ -217,25 +216,24 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						return clienttest.TransportFeatures(tag, p, mask)
 					}})
 					if err != nil {
-						peertest.Check(t, err)
-						return
+						return err
 					}
 					peer.writer = w
 					for {
 						frame, err := r.Read()
 						if err != nil {
-							return
+							return err
 						}
 						if frame.Tag != transport.Message {
 							continue
 						}
 						m, err := transport.DecodeMessage(frame)
 						if err != nil {
-							return
+							return err
 						}
 						peer.requests <- m
 					}
-				}()
+				})
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

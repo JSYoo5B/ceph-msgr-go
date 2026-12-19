@@ -43,7 +43,7 @@ type fakeMDSMgr struct {
 	conns    chan *daemontest.FakeMonConn
 }
 
-func (g *fakeMDSMgr) serve(t testing.TB, conn net.Conn, gid uint64) {
+func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) error {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident daemontest.ClientIdent
@@ -53,8 +53,7 @@ func (g *fakeMDSMgr) serve(t testing.TB, conn net.Conn, gid uint64) {
 		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
-		peertest.Check(t, err)
-		return
+		return err
 	}
 	g.mu.Lock()
 	g.idents = append(g.idents, ident)
@@ -69,14 +68,14 @@ func (g *fakeMDSMgr) serve(t testing.TB, conn net.Conn, gid uint64) {
 	for {
 		frame, err := r.Read()
 		if err != nil {
-			return
+			return err
 		}
 		if frame.Tag != transport.Message {
 			continue
 		}
 		m, err := transport.DecodeMessage(frame)
 		if err != nil {
-			return
+			return err
 		}
 		g.mu.Lock()
 		g.received = append(g.received, m)
@@ -94,7 +93,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 				return monitors(ctx, network, endpoint)
 			}
 			client, peer := net.Pipe()
-			go peerMGR.serve(t, peer, 50)
+			peertest.Run(t, peer, func() error { return peerMGR.serve(peer, 50) })
 			return client, nil
 		}
 	})

@@ -49,33 +49,32 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *Connection, *osdTestP
 		dials.Add(1)
 		peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 16), done: make(chan struct{})}
 		peers <- peer
-		go func() {
+		peertest.Run(t, server, func() error {
 			defer close(peer.done)
 			defer cleanuptest.Close(server)
 			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<56|1<<57)
 			}})
 			if err != nil {
-				peertest.Check(t, err)
-				return
+				return err
 			}
 			peer.writer = w
 			close(ready)
 			for {
 				frame, err := r.Read()
 				if err != nil {
-					return
+					return err
 				}
 				if frame.Tag != transport.Message {
 					continue
 				}
 				m, err := transport.DecodeMessage(frame)
 				if err != nil {
-					return
+					return err
 				}
 				peer.requests <- m
 			}
-		}()
+		})
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

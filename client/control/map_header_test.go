@@ -89,34 +89,33 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 
 // Unlike mockDaemon's normal version-1 sender, this peer preserves the exact
 // map headers under test after completing CephX and secure authentication.
-func mapHeaderPeer(t testing.TB, conn net.Conn, messages []message.Message, sent *atomic.Uint32) {
+func mapHeaderPeer(conn net.Conn, messages []message.Message, sent *atomic.Uint32) error {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Role: 1})
 	if err != nil {
-		peertest.Check(t, err)
-		return
+		return err
 	}
-	drained := make(chan struct{})
+	drained := make(chan error, 1)
 	go func() {
-		defer close(drained)
 		for {
 			if _, err := r.Read(); err != nil {
+				drained <- err
 				return
 			}
 		}
 	}()
-	defer func() { _ = conn.Close(); <-drained }()
 	for i, message := range messages {
 		message.Sequence, message.Priority = uint64(i+1), 127
 		if err := w.Write(transport.MessageFrame(message)); err != nil {
-			return
+			_ = conn.Close()
+			break
 		}
 		if sent != nil {
 			sent.Add(1)
 		}
 	}
-	<-drained
+	return <-drained
 }
 
 func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
@@ -129,10 +128,12 @@ func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
 					return dial(ctx, network, endpoint)
 				}
 				client, peer := net.Pipe()
-				go mapHeaderPeer(t, peer, []message.Message{
-					{Type: ceph.MgrMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MgrMap(1, 99, 6800)},
-					{Type: ceph.MonMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
-				}, nil)
+				peertest.Run(t, peer, func() error {
+					return mapHeaderPeer(peer, []message.Message{
+						{Type: ceph.MgrMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+						{Type: ceph.MonMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
+					}, nil)
+				})
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -185,7 +186,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 							messages[i].Version, messages[i].CompatVersion = 2, 2
 						}
 					}
-					go mapHeaderPeer(t, peer, messages, &delivered)
+					peertest.Run(t, peer, func() error { return mapHeaderPeer(peer, messages, &delivered) })
 					return client, nil
 				}
 				if strings.HasSuffix(endpoint, ":6800") {
