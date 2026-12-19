@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
@@ -49,8 +48,8 @@ func (c *Core) openManager(ctx context.Context, binding *ManagerBinding, h *Mana
 		return nil, err
 	}
 	defer release()
-	var refusal ManagerRefusal
-	defer func() { err = refusal.Ended(ctx, err) }()
+	var refusal serviceRefusal
+	defer func() { err = refusal.ended(ctx, err) }()
 retryManager:
 	for {
 		if err := ctx.Err(); err != nil {
@@ -156,7 +155,7 @@ retryManager:
 			return s, nil
 		}
 		if len(failures) > 0 {
-			if err := c.AwaitManagerRefusal(ctx, changed, &refusal, failures); err != nil {
+			if err := c.awaitServiceRefusal(ctx, changed, &refusal, failures); err != nil {
 				return nil, err
 			}
 		}
@@ -198,74 +197,6 @@ func (c *Core) newManagerSession(tr *messenger.Transport, selected ManagerBindin
 	}
 	return s, nil
 }
-
-// ManagerRefusal is the refusal state of one MGR setup across the attempts it
-// makes before writing a command: the next backoff and the last refusal.
-type ManagerRefusal struct {
-	backoff time.Duration
-	last    error
-}
-
-// Ended returns err joined with the last refusal when err is the end of ctx,
-// so a setup that ends while it presents a refused authorizer again returns
-// both causes, wherever in the next attempt the context ended.
-func (r *ManagerRefusal) Ended(ctx context.Context, err error) error {
-	if err == nil || r.last == nil || ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
-		return err
-	}
-	return errors.Join(err, r.last)
-}
-
-// AwaitManagerRefusal decides what an MGR setup does after every address of
-// one MgrMap snapshot failed without writing a command; failures holds one
-// failure per address. Only a snapshot in which the MGR refused the
-// authorizer at every address is waited out: a stock MGR verifies authorizers
-// with rotating service secrets it fetches from the MON, so right after a MON
-// election it refuses a ticket sealed under a secret it has not fetched yet,
-// and a stock client's messenger presents the authorizer again. The setup
-// keeps that session-establishment behavior: it records the refusal, pauses
-// for backoff (or until a client change) and returns nil, so the caller
-// resolves MON admission, the MgrMap and tickets again; a genuine MON
-// rejection then ends the setup through Monitor. If any address failed
-// otherwise, the joined failures are returned unchanged. The end of ctx is
-// returned as is; the caller joins the last refusal with ManagerRefusal.Ended.
-func (c *Core) AwaitManagerRefusal(ctx context.Context, changed <-chan struct{}, refusal *ManagerRefusal, failures []error) error {
-	failed := errors.Join(failures...)
-	for _, err := range failures {
-		var refused *ceph.AuthenticationError
-		if !errors.As(err, &refused) {
-			return failed
-		}
-	}
-	refusal.last = failed
-	if refusal.backoff <= 0 {
-		refusal.backoff = managerRefusalInitialBackoff
-	}
-	timer := time.NewTimer(refusal.backoff)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-changed:
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-c.Ctx.Done():
-		return messenger.ErrClosed
-	}
-	refusal.backoff = min(2*refusal.backoff, managerRefusalMaxBackoff)
-	return nil
-}
-
-// A stock client's messenger retries a connection whose authentication the
-// MGR refused, from ms_initial_backoff (0.2 s) doubling to ms_max_backoff
-// (15 s): ProtocolV2::handle_auth_bad_method faults the connection while it is
-// still connecting, and ProtocolV2::_fault reconnects a connecting lossy
-// connection with that backoff instead of resetting it
-// (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
-// ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in).
-const (
-	managerRefusalInitialBackoff = 200 * time.Millisecond
-	managerRefusalMaxBackoff     = 15 * time.Second
-)
 
 // BeginManagerSetup serializes command and service connection setup. An
 // admitted setup belongs to the client before its session is attached, so

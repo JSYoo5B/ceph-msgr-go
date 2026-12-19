@@ -96,6 +96,9 @@ type Connection struct {
 // handle's lifetime. It does not discover an address, calculate placement, or
 // advertise the MON-only CRUSH admission exception. Unsupported OSD feature
 // requirements fail with ceph.ErrFeatures before object transmission.
+// While the MON admits the client, Open retries a refused service
+// authorizer with backoff. Bound ctx to limit this wait. If ctx ends
+// during retry, the error includes the last refusal.
 func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {

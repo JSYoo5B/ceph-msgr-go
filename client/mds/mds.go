@@ -97,6 +97,9 @@ type Connection struct {
 // nonce. ErrTargetChanged requires closing the old handle first. ErrAddressInUse
 // and ErrSessionActive protect occupied addresses. ErrConnectionLimit means
 // the configured slots are full. ErrDisabled means EnableMDS was omitted.
+// While the MON admits the client, Open retries a refused service
+// authorizer with backoff. Bound ctx to limit this wait. If ctx ends
+// during retry, the error includes the last refusal.
 func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
