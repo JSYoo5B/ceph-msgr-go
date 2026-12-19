@@ -97,6 +97,9 @@ type Connection struct {
 // nonce. ErrTargetChanged requires closing the old handle first. ErrAddressInUse
 // and ErrSessionActive protect occupied addresses. ErrConnectionLimit means
 // the configured slots are full. ErrDisabled means EnableMDS was omitted.
+// While the MON admits the client, Open retries a refused service
+// authorizer with backoff. Bound ctx to limit this wait. If ctx ends
+// during retry, the error includes the last refusal.
 func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
@@ -145,7 +148,7 @@ func (m *Connection) open(ctx context.Context) error {
 	c := m.client
 	return c.core.ConnectTarget(ctx, m.targetState(), ceph.EntityTypeMDS, func(linked context.Context, authorizer *cephx.Authorizer) (*messenger.Transport, error) {
 		return c.openFreshMDS(linked, m.address, m.target.Rank, policy.ServiceAuth{Authorizer: authorizer})
-	}, func(tr *messenger.Transport, id uint64) (*messenger.Session, func()) {
+	}, func(tr *messenger.Transport, id uint64) (messenger.Config, func(*messenger.Session)) {
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextMDSTransaction
 		if c.options.EnableCephFS {
@@ -156,9 +159,7 @@ func (m *Connection) open(ctx context.Context) error {
 		}
 		config.OnMessage = m.dispatchMDSMessage
 		config.OnClose = m.mdsTransportEnded
-		s := messenger.New(tr, config)
-
-		return s, func() {
+		return config, func(s *messenger.Session) {
 			m.session, m.features, m.globalID = s, tr.Features, id
 		}
 	})
