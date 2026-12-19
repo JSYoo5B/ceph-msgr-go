@@ -27,7 +27,7 @@ class AutomaticNativeTests(unittest.TestCase):
     def test_native_job_names(self):
         ids = ["osd.aes.ip6.t-write", "osd.aes.ip4.t-write"]
         self.assertEqual(native_job_names.batch_names(ids), {ids[0]: "0 write", ids[1]: "1 write"})
-        self.assertEqual(native_job_names.label(automatic.BASELINE), "mgrservicecoldbootstrap")
+        self.assertEqual(native_job_names.label(automatic.BASELINE), "mgr-service coldbootstrap")
         self.assertEqual(native_job_names.label("mon-mgr.aes256k.ip4"), "mon-mgr.aes256k.ip4")
         self.assertEqual(native_job_names.label("mds.aes.ip4.t-suite-abcdef"), "mds suite-abcdef")
         self.assertEqual(native_job_names.label("osd.aes.ip4.suite-part-1-of-3"), "osd 1-of-3")

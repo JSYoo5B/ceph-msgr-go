@@ -8,6 +8,8 @@ def label(scenario):
     profile, _, test = scenario.partition(".t-")
     group = profile.partition(".")[0]
     if test:
+        if group in ("osd-cache-pools", "mgr-service"):
+            return group + " " + test.removeprefix(group.replace("-", ""))
         if test.startswith("suite-"):
             return group + " " + test
         return test

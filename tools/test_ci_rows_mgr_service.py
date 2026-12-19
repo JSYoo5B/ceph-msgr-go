@@ -7,12 +7,15 @@ import re
 import unittest
 
 import ci_row_catalog
+import native_job_names
 
 
 class MgrServiceRowsTest(ci_row_catalog.RowsTestCase):
     def test_mgr_service_rows_require_explicit_opt_in_and_only_the_declared_test(self):
         self.assert_forwarded("mgr_service", "CEPH_MSGR_TEST_MGR_SERVICE", "0")
-        self.assertIn("matrix.mgr_service == '1' && 'MGR-service ' || ''", self.workflow)
+        for entry in self.entries:
+            if entry["params"].get("mgr_service") == "1":
+                self.assertTrue(native_job_names.label(entry["id"]).startswith("mgr-service "), entry["id"])
         rows = [row for row in self.rows if row.get("mgr_service") == "1"]
         common = {
             "stress": "", "osd": "1", "osd_store": "memstore", "osd_replicas": "1",
