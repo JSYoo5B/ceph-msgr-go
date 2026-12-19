@@ -227,10 +227,32 @@ class StartupPolicyTest(unittest.TestCase):
 
 
 class CommandDiagnosticsTest(unittest.TestCase):
+    def test_download_progress_is_logged_outside_the_dependency_graph(self):
+        progress = "go: downloading github.com/klauspost/compress v1.18.7"
+        graph = graph_output(product_graph())
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "bootstrap.log"
+
+            def execute(args, *, capture):
+                if args[:2] == ["go", "env"]:
+                    return subprocess.CompletedProcess(args, 0, stdout='{"CGO_ENABLED":"0","GOWORK":"off"}')
+                self.assertEqual(args[:2], ["go", "list"])
+                script = "import sys; print(sys.argv[1], file=sys.stderr); print(sys.argv[2])"
+                return verifier.command([sys.executable, "-c", script, progress, graph],
+                                        cwd=directory, env=os.environ, capture=capture, log=log)
+
+            evidence = verifier.product_dependencies.check(execute)
+            self.assertEqual(evidence["external_modules"],
+                             [{"path": "github.com/klauspost/compress", "version": "v1.18.7"}])
+            _, output = log.read_text(encoding="utf-8").split("\n", 1)
+            self.assertIn(progress, output)
+            self.assertIn(graph, output)
+
     def test_failed_command_preserves_combined_output_before_raising(self):
         args = ["wsl.exe", "--distribution", "test fixture", "--", "bash", "fixture.sh"]
         combined = "fixture setup started\nWSL could not start the distribution\n"
-        result = subprocess.CompletedProcess(args, 23, stdout=combined)
+        result = subprocess.CompletedProcess(args, 23, stdout="fixture setup started\n",
+                                             stderr="WSL could not start the distribution\n")
         console = io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "bootstrap.log"
@@ -241,7 +263,7 @@ class CommandDiagnosticsTest(unittest.TestCase):
                                      timeout=17, capture=True, log=log)
             self.assertEqual(raised.exception.returncode, 23)
             self.assertEqual(raised.exception.cmd, args)
-            self.assertEqual(raised.exception.output, combined)
+            self.assertEqual(raised.exception.output + raised.exception.stderr, combined)
             self.assertEqual(console.getvalue(), combined)
             recorded = log.read_text(encoding="utf-8")
             prefix, command, output = recorded.split("\n", 2)
@@ -250,7 +272,7 @@ class CommandDiagnosticsTest(unittest.TestCase):
             self.assertEqual(output, combined)
             run.assert_called_once_with(args, cwd=directory, env={"CGO_ENABLED": "0"},
                                         check=False, timeout=17, stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+                                        stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
 
     def test_successful_capture_preserves_parseable_stdout_and_quietly_logs(self):
         args = ["go", "env", "-json", "GOHOSTOS", "GOHOSTARCH", "CGO_ENABLED"]
@@ -272,7 +294,7 @@ class CommandDiagnosticsTest(unittest.TestCase):
             self.assertEqual(recorded, output)
             run.assert_called_once_with(args, cwd=directory, env={"GOTOOLCHAIN": "local"},
                                         check=False, timeout=300, stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+                                        stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
 
 
 class OwnedTestProcessTest(unittest.TestCase):

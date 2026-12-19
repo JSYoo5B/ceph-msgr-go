@@ -124,13 +124,14 @@ def native_environment():
 
 def command(args, *, cwd, env, timeout=300, capture=False, log=None):
     result = subprocess.run(args, cwd=cwd, env=env, check=False, timeout=timeout,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE if capture else subprocess.STDOUT,
                             encoding="utf-8", errors="replace")
+    diagnostics = result.stdout + (result.stderr or "")
     if log is not None:
         with log.open("a", encoding="utf-8") as output:
-            output.write(json.dumps(args) + "\n" + result.stdout)
+            output.write(json.dumps(args) + "\n" + diagnostics)
     if not capture or result.returncode:
-        print(result.stdout, end="", flush=True)
+        print(diagnostics, end="", flush=True)
     result.check_returncode()
     return result
 
