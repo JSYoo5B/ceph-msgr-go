@@ -132,7 +132,7 @@ func (o *Connection) open(ctx context.Context) error {
 			Auth:    policy.ServiceAuth{Authorizer: authorizer},
 			Profile: policy.Profile{OSDCache: c.options.EnableOSDCachePools, PG: c.options.OSDProfile.ReplicatedPG(), Reply: c.options.OSDProfile.ReplyV8(), Request: c.options.OSDProfile.RequestV9()},
 		})
-	}, func(tr *messenger.Transport, id uint64) (*messenger.Session, func()) {
+	}, func(tr *messenger.Transport, id uint64) (messenger.Config, func(*messenger.Session)) {
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
 		if o.client.options.OSDProfile.ReplicatedPG() {
@@ -153,9 +153,8 @@ func (o *Connection) open(ctx context.Context) error {
 			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
 		}
 		config.OnClose = func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) }
-		s = messenger.New(tr, config)
-
-		return s, func() {
+		return config, func(session *messenger.Session) {
+			s = session
 			o.session, o.features, o.globalID, o.compression = s, tr.Features, id, tr.Compression
 			if o.client.options.OSDProfile.ReplicatedPG() {
 				b := o.backoffsLocked()

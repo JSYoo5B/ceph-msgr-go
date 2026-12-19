@@ -162,7 +162,7 @@ func NextTargetTransaction(next *atomic.Uint64) (uint64, error) {
 
 // ConnectTarget obtains a current ticket and publishes the session only if
 // the authenticated identity is still current. The publish callback runs under Mu.
-func (c *Core) ConnectTarget(ctx context.Context, state TargetState, role uint32, dial func(context.Context, *cephx.Authorizer) (*messenger.Transport, error), start func(*messenger.Transport, uint64) (*messenger.Session, func())) error {
+func (c *Core) ConnectTarget(ctx context.Context, state TargetState, role uint32, dial func(context.Context, *cephx.Authorizer) (*messenger.Transport, error), configure func(*messenger.Transport, uint64) (messenger.Config, func(*messenger.Session))) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -196,11 +196,25 @@ func (c *Core) ConnectTarget(ctx context.Context, state TargetState, role uint32
 			_ = tr.Conn.Close()
 			return fmt.Errorf("%w: target authenticated a different client identity", transport.ErrAuthentication)
 		}
-		s, publish := start(tr, auth.GlobalID)
+		config, publish := configure(tr, auth.GlobalID)
+		// New can fail synchronously and stale sessions never start. Only
+		// Attach starts workers, after publication under Mu.
+		published := false
+		onClose := config.OnClose
+		config.OnClose = func(err error) {
+			if published && onClose != nil {
+				onClose(err)
+			}
+		}
+		s := messenger.New(tr, config)
+		if err := s.Err(); err != nil {
+			return err
+		}
 		c.Mu.Lock()
 		stale := c.Closed || *state.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID
 		if !stale {
-			publish()
+			publish(s)
+			published = true
 			stale = !c.Attach(s)
 		}
 		c.Mu.Unlock()
