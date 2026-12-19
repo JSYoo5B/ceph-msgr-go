@@ -1,4 +1,4 @@
-name: Fixed-commit qualification and native replay
+name: Qualification and replay
 run-name: ${{ inputs.mode }} ${{ inputs.sha }}
 
 on:

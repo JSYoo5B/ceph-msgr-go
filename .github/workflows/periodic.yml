@@ -1,4 +1,4 @@
-name: Periodic interoperability coverage
+name: Periodic coverage
 
 # Daily sample or manual full run of the scenario catalog on the default branch, independent of
 # pull-request selection. The plan's native jobs run in batches of at most 256
@@ -29,7 +29,7 @@ env:
 
 jobs:
   plan:
-    name: Freeze the coverage plan
+    name: Plan
     # Only this controller's own default-branch revision may refresh caches.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -144,7 +144,7 @@ jobs:
       ref: ${{ github.workflow_sha }}
 
   checks:
-    name: Platform checks
+    name: Platform
     if: needs.plan.outputs.deferred != 'true'
     needs: plan
     uses: ./.github/workflows/platform-checks.yml
@@ -154,7 +154,7 @@ jobs:
       ref: ${{ github.workflow_sha }}
 
   summary:
-    name: Planned coverage verdict
+    name: Verdict
     needs: [plan, ceph, checks]
     if: always() && needs.plan.outputs.deferred != 'true'
     runs-on: ubuntu-24.04

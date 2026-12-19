@@ -1,4 +1,4 @@
-name: Selected platform checks
+name: Platform checks
 
 # The caller limits the cache token to read for every selected revision.
 # The periodic caller on its own revision can still refresh these caches.
@@ -171,7 +171,7 @@ jobs:
   # Fixture development tools without a running cluster.
   fixture-tools:
     if: contains(fromJSON(inputs.matrix).fixed, 'fixture-tools')
-    name: Fixture development tools (${{ matrix.os }})
+    name: Fixture tools (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -440,7 +440,7 @@ jobs:
   # Windows binaries against a real Tentacle MON and MGR (aes256k, secure, IPv4 relay).
   windows-ceph:
     if: contains(fromJSON(inputs.matrix).fixed, 'windows-ceph')
-    name: Windows native Ceph 20.2.4 (MON/MGR, OSD and MDS sessions over the IPv4 relay)
+    name: Windows Ceph (IPv4 relay)
     needs: capacity
     runs-on: windows-2025
     # The WSL import, the three fixtures and a reserve for the other steps

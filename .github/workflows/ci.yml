@@ -45,6 +45,7 @@ env:
 jobs:
   changes:
     uses: ./.github/workflows/change-plan.yml
+    name: Basic
 
   basic:
     needs: changes

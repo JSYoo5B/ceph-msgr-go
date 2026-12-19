@@ -1,4 +1,4 @@
-name: Advisory Linux ARM64 interoperability
+name: ARM64 advisory
 
 on:
   pull_request:
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   changes:
+    name: ARM64 selection
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     cache-mode: read
@@ -41,7 +42,7 @@ jobs:
         run: python3 tools/automatic_native.py changes >> "$GITHUB_OUTPUT"
 
   native:
-    name: ARM64 advisory
+    name: ARM64
     needs: changes
     if: needs.changes.outputs.selected == 'true'
     cache-mode: read

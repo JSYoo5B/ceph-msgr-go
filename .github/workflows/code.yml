@@ -29,6 +29,7 @@ env:
 jobs:
   changes:
     uses: ./.github/workflows/change-plan.yml
+    name: Quality
 
   lint:
     needs: changes
