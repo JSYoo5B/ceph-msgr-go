@@ -411,8 +411,27 @@ func TestMDSPeerSessionResumesWithoutDuplicates(t *testing.T) {
 	if s := server.State(); s.Generation != 1 || s.Resets != 0 {
 		t.Fatalf("mds.a after the break %+v", s)
 	}
-	if st := p.a.messenger.State(); st.Accepted != 1 || st.Continued == 0 {
+	if st := stateAfterHandshakes(t, daemontest.Bounded(t), p.a.messenger); st.Accepted != 1 || st.Continued == 0 {
 		t.Fatalf("mds.a state %+v", st)
+	}
+}
+
+// Delivery can precede the accept handler's accounting. It updates the
+// counters and finishes the handshake under the same lock before signaling.
+func stateAfterHandshakes(t *testing.T, ctx context.Context, m *Messenger) MessengerState {
+	t.Helper()
+	for {
+		m.mu.Lock()
+		pending, changed := m.admission.Handshakes, m.changed
+		m.mu.Unlock()
+		if pending == 0 {
+			return m.State()
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("waiting for handshake accounting: %v, state %+v", ctx.Err(), m.State())
+		}
 	}
 }
 
@@ -497,7 +516,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 			break
 		}
 	}
-	if st := p.a.messenger.State(); st.Accepted != 1 || st.Continued != 1 || st.Peers != 1 {
+	if st := stateAfterHandshakes(t, daemontest.Bounded(t), p.a.messenger); st.Accepted != 1 || st.Continued != 1 || st.Peers != 1 {
 		t.Fatalf("mds.a state %+v", st)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -813,7 +832,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if st := s.State(); st.Generation != 1 || st.Resumes == 0 || st.Resets != 0 || m.Resumes() != 1 {
 		t.Fatalf("after the resumption %+v %d", st, m.Resumes())
 	}
-	if st := n.messenger.State(); st.Accepted != 1 || st.Clients != 1 || st.Continued == 0 {
+	if st := stateAfterHandshakes(t, ctx, n.messenger); st.Accepted != 1 || st.Clients != 1 || st.Continued == 0 {
 		t.Fatalf("messenger state %+v", st)
 	}
 

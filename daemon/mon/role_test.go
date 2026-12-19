@@ -227,6 +227,25 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	}
 }
 
+// Delivery can precede the accept handler's accounting. It updates the
+// counters and finishes the handshake under the same lock before signaling.
+func stateAfterHandshakes(t *testing.T, ctx context.Context, l *Listener) ListenerState {
+	t.Helper()
+	for {
+		l.mu.Lock()
+		pending, changed := l.admission.Handshakes, l.changed
+		l.mu.Unlock()
+		if pending == 0 {
+			return l.State()
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("waiting for handshake accounting: %v, state %+v", ctx.Err(), l.State())
+		}
+	}
+}
+
 func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	secret := monTestKey(t, cephx.AES256K, 0x41)
 	keys := &fixedKeyServer{}
@@ -268,7 +287,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	if state := pa.State(); state.Resumes != 1 || state.Resets != 0 {
 		t.Fatalf("state.Resumes %d state.Resets %d", state.Resumes, state.Resets)
 	}
-	if s := b.listener.State(); s.Accepted != 1 || s.Continued != 1 {
+	if s := stateAfterHandshakes(t, ctx, b.listener); s.Accepted != 1 || s.Continued != 1 {
 		t.Fatalf("listener %+v", s)
 	}
 	// A monitor holding another mon. secret is refused by AUTH_BAD_METHOD.
