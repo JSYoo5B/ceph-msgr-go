@@ -454,10 +454,15 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				t.Fatalf("resubmission completed outside the observation window: %s", elapsed)
 			}
 			t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %+v attempt %d epoch %d operations %+v", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, reply.ReplayVersion, reply.RetryAttempt, reply.MapEpoch, reply.Operations)
-			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 ||
+			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != retry.RetryAttempt ||
 				reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != fresh.Epoch ||
-				reply.Submission.GlobalID != sub.GlobalID || reply.Submission.ClientIncarnation != sub.ClientIncarnation || reply.Submission.Attempt != sub.Attempt {
-				t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.Submission.MapEpoch)
+				reply.Submission.GlobalID != sub.GlobalID || reply.Submission.ClientIncarnation != sub.ClientIncarnation || reply.Submission.Attempt != retry.RetryAttempt {
+				t.Fatalf("resubmission receipt differs: tid %d code %d flags %#x retry %d, "+
+					"submission tid %d epoch %d global ID %d incarnation %d attempt %d; "+
+					"want both tids %d code 0 ONDISK set, epoch %d global ID %d incarnation %d and both attempts %d",
+					reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt,
+					reply.Submission.Transaction, reply.Submission.MapEpoch, reply.Submission.GlobalID, reply.Submission.ClientIncarnation, reply.Submission.Attempt,
+					sub.Transaction, fresh.Epoch, sub.GlobalID, sub.ClientIncarnation, retry.RetryAttempt)
 			}
 			time.Sleep(300 * time.Millisecond)
 			final = poolObserve(t, ctx, 1, object, "", "")
