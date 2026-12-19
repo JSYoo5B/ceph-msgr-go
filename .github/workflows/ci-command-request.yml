@@ -44,7 +44,7 @@ env:
 jobs:
   request:
     cache-mode: read
-    name: Check the request
+    name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
@@ -241,7 +241,7 @@ jobs:
 
   run:
     cache-mode: read
-    name: Scenarios
+    name: Native
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:
@@ -260,7 +260,7 @@ jobs:
       ref: ${{ needs.request.outputs.sha }}
 
   verdict:
-    name: Native aggregate verdict
+    name: Native verdict
     needs: [request, run]
     if: always() && needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     runs-on: ubuntu-24.04
@@ -293,7 +293,7 @@ jobs:
 
   checks:
     cache-mode: read
-    name: Selected platform checks
+    name: Platform
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.has_checks == 'true'
     permissions:
@@ -305,7 +305,7 @@ jobs:
       ref: ${{ needs.request.outputs.sha }}
 
   report:
-    name: Report the result
+    name: Report
     needs: [request, run, verdict, checks]
     if: always() && needs.request.outputs.accepted == 'true'
     runs-on: ubuntu-24.04

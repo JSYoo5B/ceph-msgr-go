@@ -10,7 +10,6 @@ planner's refusal of every other routed row shape.
 import contextlib
 import io
 import os
-import re
 import subprocess
 import tempfile
 import unittest
@@ -76,22 +75,11 @@ class RGWRowsTest(ci_row_catalog.RowsTestCase):
         # product suites never stand in for it.
         self.assertEqual(len(plan.selector_problems(routed, plan.suite_tests())), len(gate.TESTS))
 
-    def test_routed_job_name_shows_the_checkpoint_cluster(self):
-        # The controller-profile fields of the ordinary job name (MGR count,
-        # OSD, store, profile) fall back to controller defaults that a routed
-        # checkpoint never uses, so a routed job gets its own name: the row
-        # and the fixed cluster rgwNativeStartFixture starts.
-        # Campaigns use the unique scenario ID expected by release evidence.
-        # Preserve both detailed formats for ordinary reviewer and periodic jobs.
-        match = re.search(r"^    name: \$\{\{ inputs\.campaign && matrix\.scenario \|\| matrix\.rgw_native == '1' && format\('([^']*)', ([^)]*)\) \|\| format\('([^']*)', ", self.workflow, re.M)
-        self.assertIsNotNone(match)
-        routed, args, ordinary = match.groups()
-        self.assertEqual(args.split(", "), ["matrix.scenario", "matrix.key", "matrix.service", "matrix.family", "matrix.managers || '1'"])
-        self.assertIn("MON=1, MGR={4}, OSD=1 BlueStore, gateway=1", routed)
-        self.assertIn("secure", routed)
-        for unused in ("OSD={", "store=", "profile=", "replicas="):
-            self.assertNotIn(unused, routed)
-        self.assertNotIn("RGW", ordinary)
+    def test_routed_job_summary_shows_the_checkpoint_cluster(self):
+        self.assertIn("RGW_MANAGERS: ${{ matrix.rgw_native == '1' && (matrix.managers || '1') || '' }}", self.workflow)
+        self.assertIn('if test -n "$RGW_MANAGERS"; then', self.workflow)
+        self.assertIn('echo "RGW checkpoint (secure, MON=1, MGR=$RGW_MANAGERS, OSD=1 BlueStore, gateway=1)" '
+                      '>> "$GITHUB_STEP_SUMMARY"', self.workflow)
 
     def test_env_exports_the_routing_flag(self):
         for sid, value in ((CHECKPOINT_ROW, "1"), (BACKEND_FAULT_ROW, "1"), ("mon-ping.aes.ip4.crc.host.t-monping", "0")):

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import automatic_native as automatic
 import ci_change_plan
+import native_job_names
 import native_test_results
 import native_verdict
 import posix_bash
@@ -22,6 +23,19 @@ class AutomaticNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rows = scenario_plan.load_catalog()
+
+    def test_native_job_names(self):
+        ids = ["osd.aes.ip6.t-write", "osd.aes.ip4.t-write"]
+        self.assertEqual(native_job_names.batch_names(ids), {ids[0]: "0 write", ids[1]: "1 write"})
+        self.assertEqual(native_job_names.label(automatic.BASELINE), "mgr-service coldbootstrap")
+        self.assertEqual(native_job_names.label("mon-mgr.aes256k.ip4"), "mon-mgr.aes256k.ip4")
+        self.assertEqual(native_job_names.label("mds.aes.ip4.t-suite-abcdef"), "mds suite-abcdef")
+        self.assertEqual(native_job_names.label("osd.aes.ip4.suite-part-1-of-3"), "osd 1-of-3")
+        job = dict(jobs((WORKFLOWS / "native-scenarios.yml").read_text()))["ceph"]
+        self.assertIn("    name: ${{ inputs.campaign && matrix.scenario || "
+                      "fromJSON(needs.capacity.outputs.names || '{}')[matrix.scenario] || matrix.scenario }}"
+                      "${{ !inputs.campaign && matrix.sequence_rows && format(' ({0} rows)', matrix.sequence_rows) || '' }}",
+                      job.splitlines())
 
     def test_baseline_requires_the_exact_parent(self):
         plan = automatic.build("baseline", self.rows)

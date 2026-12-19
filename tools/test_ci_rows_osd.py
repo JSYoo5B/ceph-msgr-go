@@ -10,6 +10,7 @@ import re
 import unittest
 
 import ci_row_catalog
+import native_job_names
 from ci_row_catalog import ROOT
 
 
@@ -123,7 +124,9 @@ class OSDRowsTest(ci_row_catalog.RowsTestCase):
 
     def test_cache_pool_rows_require_explicit_opt_in_and_only_the_declared_test(self):
         self.assert_forwarded("osd_cache_pools", "CEPH_MSGR_TEST_OSD_CACHE_POOLS", "0")
-        self.assertIn("matrix.osd_cache_pools == '1' && 'OSD-cache-pools ' || ''", self.workflow)
+        for entry in self.entries:
+            if entry["params"].get("osd_cache_pools") == "1":
+                self.assertTrue(native_job_names.label(entry["id"]).startswith("osd-cache-pools "), entry["id"])
         rows = [row for row in self.rows if row.get("osd_cache_pools") == "1"]
         common = {
             "stress": "", "osd": "1", "osd_store": "bluestore", "osd_replicas": "1",

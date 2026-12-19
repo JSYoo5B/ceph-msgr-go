@@ -49,7 +49,7 @@ jobs:
       demand: ${{ needs.checkpoints.outputs.tests }}
 
   checkpoints:
-    name: List the checkpoints the result gate verifies
+    name: List checkpoints
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

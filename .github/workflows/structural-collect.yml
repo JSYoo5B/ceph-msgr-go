@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   collect:
-    name: Collect structural review evidence
+    name: Collect metrics
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:

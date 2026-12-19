@@ -1,4 +1,4 @@
-name: Controlled native failure archive
+name: Diagnostics proof
 
 on:
   workflow_dispatch:

@@ -44,7 +44,7 @@ jobs:
       demand: '["crc","secure"]'
 
   unit:
-    name: Capture analyzer unit tests (synthetic)
+    name: Analyzer unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

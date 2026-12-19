@@ -66,7 +66,7 @@ Before updating the existing ruleset, run
 `python3 .github/scripts/main_rules.py ready` and confirm every open pull
 request receives every context, including Dependabot updates. For each head,
 match the reported run, attempt, job and result to the latest pull request
-run of Basic CI, Code quality or Pull request interoperability, respectively
+run of Basic CI, Code quality or PR native, respectively
 from `ci.yml`, `code.yml` or `native-baseline.yml`. A job from another
 workflow cannot fill a gap. The separate Required requested CI entry
 shows the latest commit status ID, state and description. Its publisher
