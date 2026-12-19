@@ -90,8 +90,8 @@ class NativeBuilderTests(unittest.TestCase):
     @mock.patch("native_builder.urllib.request.urlopen")
     def test_cold_archive_retries_then_reuses_cache(self, fetch, sleep, now):
         fetch.side_effect = [
-            HTTPError("", 403, "", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "105"}, None),
-            HTTPError("", 429, "", {"Retry-After": "9"}, None),
+            HTTPError("", 403, "", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "105"}, io.BytesIO()),
+            HTTPError("", 429, "", {"Retry-After": "9"}, io.BytesIO()),
             io.BytesIO(b"archive"),
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -115,7 +115,7 @@ class NativeBuilderTests(unittest.TestCase):
             ]:
                 with self.subTest(code=code, headers=headers):
                     fetch.reset_mock()
-                    fetch.side_effect = HTTPError("", code, "", headers, None)
+                    fetch.side_effect = HTTPError("", code, "", headers, io.BytesIO())
                     with self.assertRaises(HTTPError):
                         native_builder.fetch_archive(path, "ceph/fmt", "revision")
                     self.assertEqual(fetch.call_count, attempts)
