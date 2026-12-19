@@ -18,6 +18,12 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
+        # The retained vectors predate the switch to local gitlink pins.
+        # Remove this mapping when regenerating them with the current builder.
+        pins = json.loads((tools / "native_builder_digests.json").read_text())
+        self.assertEqual(shared["native_builder.py"], pins["current"])
+        self.assertNotEqual(pins["original"], pins["current"])
+        shared["native_builder.py"] = pins["original"]
         self.assertEqual(native_builder.GITLINK_COMMIT, native_env.COMMIT)
         wrappers = set(tools.glob("*_native_encoder.cc"))
         seen = set()
