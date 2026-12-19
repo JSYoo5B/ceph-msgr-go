@@ -50,7 +50,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 			dials.Add(1)
 			p := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 			peers <- p
-			go func() {
+			peertest.Run(t, server, func() error {
 				defer close(p.done)
 				defer cleanuptest.Close(p.conn)
 				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
@@ -60,25 +60,24 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 					return p
 				}})
 				if err != nil {
-					peertest.Check(t, err)
-					return
+					return err
 				}
 				p.writer = writer
 				for {
 					f, err := reader.Read()
 					if err != nil {
-						return
+						return err
 					}
 					if f.Tag != transport.Message {
 						continue
 					}
 					m, err := transport.DecodeMessage(f)
 					if err != nil {
-						return
+						return err
 					}
 					p.requests <- m
 				}
-			}()
+			})
 		} else {
 			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.ReplicatedPG() {
