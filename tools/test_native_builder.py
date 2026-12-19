@@ -1,8 +1,12 @@
 """Source pins and version-specific behavior of the offline encoders."""
+import io
 import json
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
+from unittest import mock
+from urllib.error import HTTPError
 
 import native_builder
 import native_env
@@ -14,6 +18,7 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
+        self.assertEqual(native_builder.GITLINK_COMMIT, native_env.COMMIT)
         wrappers = set(tools.glob("*_native_encoder.cc"))
         seen = set()
         for path in (tools.parent / "internal").glob("**/testdata/**/*.json"):
@@ -24,6 +29,10 @@ class NativeBuilderTests(unittest.TestCase):
                 self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
                 self.assertEqual(proof["image"], native_env.IMAGE)
                 self.assertEqual(proof["bootstrap_sources_sha256"], shared)
+                modules = proof["pinned_submodules"]
+                self.assertEqual(native_builder.GITLINKS, {
+                    name: (entry["repository"], entry["commit"]) for name, entry in modules.items()
+                })
                 stem = path.name.split("-native")[0].replace("-", "_")
                 if path.name == "provenance.json":
                     stem = "osd_request_v9"
@@ -45,6 +54,79 @@ class NativeBuilderTests(unittest.TestCase):
                         driver = base
                 self.assertEqual(proof["build_driver_sha256"], native_builder.digest(driver))
         self.assertEqual(seen, wrappers)
+
+    @mock.patch("native_builder.urllib.request.urlopen")
+    def test_cold_sdk_fetches_only_pinned_archives(self, fetch):
+        def archive(url, timeout):
+            revision = url.rsplit("/", 1)[1]
+            stream = io.BytesIO()
+            with tarfile.open(fileobj=stream, mode="w:gz") as out:
+                out.addfile(tarfile.TarInfo(f"ceph-{revision}/src/CMakeLists.txt"))
+            stream.seek(0)
+            return stream
+
+        fetch.side_effect = archive
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real_file = Path.is_file
+
+            def available(path):
+                return str(path) in ("/.dockerenv", "/opt/rh/gcc-toolset-14/root/usr/bin/g++") or real_file(path)
+
+            with mock.patch.object(Path, "is_file", available), mock.patch.object(
+                    native_builder, "register_target", side_effect=StopIteration):
+                for _ in range(2):
+                    with self.assertRaises(StopIteration):
+                        native_builder.build_sdk(root, root / "wrapper.cc", "target", "output", run=mock.Mock())
+            for path in native_builder.GITLINKS:
+                self.assertTrue((root / ("ceph-" + native_env.COMMIT) / path / "src/CMakeLists.txt").is_file())
+        pins = [("ceph/ceph", native_env.COMMIT), *native_builder.GITLINKS.values()]
+        self.assertEqual(fetch.call_args_list, [
+            mock.call(f"https://codeload.github.com/{repo}/tar.gz/{sha}", timeout=60) for repo, sha in pins
+        ])
+
+    @mock.patch("native_builder.time.time", return_value=100)
+    @mock.patch("native_builder.time.sleep")
+    @mock.patch("native_builder.urllib.request.urlopen")
+    def test_cold_archive_retries_then_reuses_cache(self, fetch, sleep, now):
+        fetch.side_effect = [
+            HTTPError("", 403, "", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "105"}, None),
+            HTTPError("", 429, "", {"Retry-After": "9"}, None),
+            io.BytesIO(b"archive"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.tar.gz"
+            for _ in range(2):
+                native_builder.fetch_archive(path, "ceph/ceph", native_env.COMMIT)
+            self.assertEqual(path.read_bytes(), b"archive")
+        url = "https://codeload.github.com/ceph/ceph/tar.gz/" + native_env.COMMIT
+        self.assertEqual(fetch.call_args_list, [mock.call(url, timeout=60)] * 3)
+        self.assertEqual(sleep.call_args_list, [mock.call(6), mock.call(9)])
+
+    @mock.patch("native_builder.time.sleep")
+    @mock.patch("native_builder.urllib.request.urlopen")
+    def test_archive_failure_never_populates_cache(self, fetch, sleep):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "module.tar.gz"
+            for code, headers, attempts in [
+                (403, {}, 1), (404, {"Retry-After": "2"}, 1),
+                (429, {"Retry-After": "31"}, 1), (429, {"Retry-After": "bad"}, 1),
+                (429, {}, 3),
+            ]:
+                with self.subTest(code=code, headers=headers):
+                    fetch.reset_mock()
+                    fetch.side_effect = HTTPError("", code, "", headers, None)
+                    with self.assertRaises(HTTPError):
+                        native_builder.fetch_archive(path, "ceph/fmt", "revision")
+                    self.assertEqual(fetch.call_count, attempts)
+                    self.assertFalse(path.exists())
+            self.assertEqual(sleep.call_args_list, [mock.call(1), mock.call(2)])
+            stream = io.BytesIO(b"partial")
+            stream.read = mock.Mock(side_effect=[b"partial", OSError("interrupted")])
+            fetch.side_effect = [stream]
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                native_builder.fetch_archive(path, "ceph/fmt", "revision")
+            self.assertEqual(list(path.parent.iterdir()), [])
 
     def test_cached_target_binds_all_native_sources(self):
         with tempfile.TemporaryDirectory() as directory:

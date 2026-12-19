@@ -2,7 +2,7 @@
   "binary_sha256": "f10e0a7931298974740c68cc9ca92bd9470ccc8a83facf23d6702fb17a6c5ed7",
   "blob_proof_scope": "the flock blob uses the native ceph_filelock encoder in the Client::_encode_filelocks layout and is decoded natively in the Server::recover_filelocks layout; MClientReconnect carries it opaquely",
   "bootstrap_sources_sha256": {
-    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_builder.py": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"

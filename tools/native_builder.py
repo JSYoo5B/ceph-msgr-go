@@ -3,7 +3,6 @@ import argparse
 from typing import NamedTuple
 import tempfile
 from native_env import COMMIT, IMAGE
-import configparser
 import hashlib
 import json
 import os
@@ -13,11 +12,63 @@ import re
 import shutil
 import subprocess
 import tarfile
+import time
+import urllib.error
 import urllib.request
 
 SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h",
                 "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc",
                 "src/msg/async/frames_v2.h", "src/common/tracer.h")
+
+
+# Ceph v20.2.4. Refresh from .gitmodules and git ls-tree -r <commit>
+# (mode 160000) together. Cold builds need only public codeload archives.
+GITLINK_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+GITLINKS = {
+    "src/BLAKE3": ("BLAKE3-team/BLAKE3", "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210"),
+    "src/erasure-code/jerasure/gf-complete": ("ceph/gf-complete", "7e61b44404f0ed410c83cfd3947a52e88ae044e1"),
+    "src/erasure-code/jerasure/jerasure": ("ceph/jerasure", "96c76b89d661c163f65a014b8042c9354ccf7f31"),
+    "src/fmt": ("ceph/fmt", "0c9fce2ffefecfdce794e1859584e25877b7b592"),
+    "src/isa-l": ("ceph/isa-l", "bee5180a1517f8b5e70b02fcd66790c623536c5d"),
+    "src/rocksdb": ("ceph/rocksdb", "9fa4990159853479a222244574ca41202e4c95c1"),
+    "src/xxHash": ("ceph/xxHash", "bbb27a5efb85b92a0486cf361a8635715a53f6ba"),
+    "src/zstd": ("facebook/zstd", "b706286adbba780006a47ef92df0ad7a785666b6"),
+}
+
+
+def fetch_archive(path, repository, revision):
+    if path.is_file():
+        return
+    url = f"https://codeload.github.com/{repository}/tar.gz/{revision}"
+    for attempt in range(3):
+        try:
+            response = urllib.request.urlopen(url, timeout=60)
+        except urllib.error.HTTPError as error:
+            error.close()
+            headers = error.headers or {}
+            limited = headers.get("X-RateLimit-Remaining") == "0"
+            retry = headers.get("Retry-After")
+            if attempt == 2 or not (error.code == 429 or (error.code == 403 and (limited or retry))):
+                raise
+            # Respect the server's minimum wait or fail within the build budget.
+            try:
+                delay = int(retry) if retry else 2 ** attempt
+                if (limited or error.code == 429) and "X-RateLimit-Reset" in headers:
+                    delay = max(delay, int(headers["X-RateLimit-Reset"]) - int(time.time()) + 1)
+            except ValueError:
+                raise error from None
+            if not 0 <= delay <= 30:
+                raise
+            time.sleep(max(1, delay))
+            continue
+        partial = path.with_suffix(".part")
+        try:
+            with response, partial.open("wb") as out:
+                shutil.copyfileobj(response, out, 8 << 20)
+            partial.replace(path)
+        finally:
+            partial.unlink(missing_ok=True)
+        return
 
 
 def digest(path):
@@ -124,9 +175,9 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     checkout = root / ("ceph-" + COMMIT)
     (root / "stage.txt").write_text("pinned-codeload-source\n")
     print("STEP pinned-codeload-source", flush=True)
-    if not archive.is_file():
-        with urllib.request.urlopen("https://codeload.github.com/ceph/ceph/tar.gz/" + COMMIT, timeout=60) as response, archive.open("wb") as out:
-            shutil.copyfileobj(response, out, 8 << 20)
+    if COMMIT != GITLINK_COMMIT:
+        raise RuntimeError("refresh native gitlinks for the pinned Ceph commit")
+    fetch_archive(archive, "ceph/ceph", COMMIT)
     if not checkout.is_dir():
         with tarfile.open(archive, "r:gz") as source:
             members = []
@@ -159,38 +210,10 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     # generated metadata serves Ceph's version-header generator, not proof of
     # a downloaded release tag. Archive hash/URL and gitlink hashes are retained.
     (checkout / "src/.git_version").write_text(COMMIT + "\nv20.2.4\n")
-    config = configparser.ConfigParser()
-    config.read(checkout / ".gitmodules")
-    modules = {}
-    for section in config.sections():
-        path, url = config[section]["path"], config[section]["url"]
-        if url.endswith(".git"):
-            url = url[:-4]
-        if url.startswith("https://github.com/"):
-            modules[path] = url.removeprefix("https://github.com/") if hasattr(url, "removeprefix") else url[len("https://github.com/"):]
-    treecache = root / "pinned-git-tree.json"
-    if not treecache.is_file():
-        request = urllib.request.Request("https://api.github.com/repos/ceph/ceph/git/trees/" + COMMIT + "?recursive=1", headers={"User-Agent": "Ceph-offline-encoder-fixture"})
-        with urllib.request.urlopen(request, timeout=60) as response:
-            treecache.write_bytes(response.read())
-    tree = json.loads(treecache.read_bytes())
-    if tree.get("truncated"):
-        raise RuntimeError("pinned native source git tree is truncated")
-    links = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["mode"] == "160000"}
     source_modules = {}
-    # These libraries appear in native common/codec include paths or eagerly
-    # configured CMake subdirectories even when daemon targets are not built.
-    needed = ("src/fmt", "src/BLAKE3", "src/rapidjson", "src/xxHash", "src/rocksdb", "src/zstd", "src/isa-l",
-              "src/isa-l_crypto", "src/erasure-code/jerasure/jerasure",
-              "src/erasure-code/jerasure/gf-complete")
-    for path in needed:
-        if path not in modules or path not in links:
-            continue
-        repo, sha = modules[path], links[path]
+    for path, (repo, sha) in GITLINKS.items():
         tar = root / (sha + ".tar.gz")
-        if not tar.is_file():
-            with urllib.request.urlopen("https://codeload.github.com/" + repo + "/tar.gz/" + sha, timeout=60) as response, tar.open("wb") as out:
-                shutil.copyfileobj(response, out, 8 << 20)
+        fetch_archive(tar, repo, sha)
         destination = checkout / path
         destination.mkdir(parents=True, exist_ok=True)
         if not any(destination.iterdir()):
