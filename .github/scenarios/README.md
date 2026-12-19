@@ -83,7 +83,7 @@ way, in files of its own:
 - `integration/fixture/rgw_native_<name>_test.go`: a routed RGW checkpoint,
   a `TestRGWNative<Name>Integration` test of the fixture module with its
   `//scenario:row ... rgw_native=1` declaration. A checkpoint that owns two
-  managers declares `managers=2` so the routed job name reports its actual
+  managers declares `managers=2` so the routed job summary reports its actual
   fixture size; existing single-manager checkpoints omit it.
 - `tools/rgw_native_gate_<name>.py`: that checkpoint's receipt check
   (`tools/rgw_native_gate.py`).
@@ -240,6 +240,12 @@ gh workflow run release.yml --ref main -f mode=replay -f sha="$sha" \
 ```
 
 ## Requesting native CI
+
+Native job names start with the zero-based job index within the batch,
+matching the artifact index, followed by the test or profile. A fixture
+sequence shows its first test and row count. The job summary lists the
+full scenario IDs. Qualification, replay and discovery keep exact IDs in
+job names for evidence matching.
 
 ```
 /ci run [arch:arm64] <scenario-id | group:<group> | unit | fixture-tools | race | fuzz | windows-ceph | all> ...

@@ -13,6 +13,8 @@ on:
         type: number
         default: 0
     outputs:
+      names:
+        value: ${{ jobs.allocate.outputs.names }}
       permits:
         value: ${{ jobs.allocate.outputs.permits }}
 
@@ -31,13 +33,21 @@ jobs:
       queue: max
     outputs:
       permits: ${{ steps.choose.outputs.permits }}
+      names: ${{ steps.labels.outputs.names }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-          sparse-checkout: tools/native_capacity.py
+          sparse-checkout: |
+            tools/native_capacity.py
+            tools/native_job_names.py
           sparse-checkout-cone-mode: false
+      - id: labels
+        if: inputs.family == 'scenario'
+        env:
+          DEMAND: ${{ inputs.demand }}
+        run: python3 tools/native_job_names.py >> "$GITHUB_OUTPUT"
       - id: choose
         env:
           GH_TOKEN: ${{ github.token }}
