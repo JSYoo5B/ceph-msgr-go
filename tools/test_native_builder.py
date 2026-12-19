@@ -77,7 +77,7 @@ class NativeBuilderTests(unittest.TestCase):
             real_file = Path.is_file
 
             def available(path):
-                return str(path) in ("/.dockerenv", "/opt/rh/gcc-toolset-14/root/usr/bin/g++") or real_file(path)
+                return path.as_posix() in ("/.dockerenv", "/opt/rh/gcc-toolset-14/root/usr/bin/g++") or real_file(path)
 
             with mock.patch.object(Path, "is_file", available), mock.patch.object(
                     native_builder, "register_target", side_effect=StopIteration):
