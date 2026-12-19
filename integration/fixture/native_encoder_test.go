@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,10 +25,13 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := receipt["bootstrap_sources_sha256"].(map[string]any)
+	if err := verifyEncoderInputs("../../tools", receipt); err == nil || !strings.Contains(err.Error(), "native_builder.py") {
+		t.Fatalf("live verification did not reject the retained builder: %v", err)
+	}
 	const header = "native_features.h"
 	digest := inputs[header]
 	inputs[header] = strings.Repeat("0", 64)
-	if err := verifyEncoderInputs("../../tools", receipt); err == nil || !strings.Contains(err.Error(), header) {
+	if err := verifyRetainedInputs(inputs); err == nil || !strings.Contains(err.Error(), header) {
 		t.Fatalf("stale feature header accepted: %v", err)
 	}
 	inputs[header] = digest
@@ -149,7 +153,28 @@ func decodeEncoderReceipt(data []byte, proof *map[string]any) error {
 	if err := decoder.Decode(proof); err != nil {
 		return err
 	}
-	return verifyEncoderInputs("../../tools", *proof)
+	inputs, _ := (*proof)["bootstrap_sources_sha256"].(map[string]any)
+	return verifyRetainedInputs(inputs)
+}
+
+// Check the original producer before testing the live verifier against the
+// pinned checkout. Keep the receipt intact even when tests re-encode it.
+func verifyRetainedInputs(inputs map[string]any) error {
+	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	if err != nil {
+		return err
+	}
+	var pins struct{ Original, Current string }
+	if err := json.Unmarshal(raw, &pins); err != nil {
+		return err
+	}
+	const builder = "native_builder.py"
+	if pins.Original == "" || pins.Original == pins.Current || inputs[builder] != pins.Original {
+		return fmt.Errorf("unexpected retained builder digest")
+	}
+	current := maps.Clone(inputs)
+	current[builder] = pins.Current
+	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
 }
 
 func currentToolDigest(t *testing.T, file string) string {
