@@ -593,7 +593,7 @@ class WorkflowGoCacheTest(unittest.TestCase):
         self.assertEqual(restored[("ci.yml", "fixture-static")], ("fixture", "fixture"))
         self.assertEqual(restored[("platform-checks.yml", "unit")][1], "platform-unit-${{ matrix.go }}")
         self.assertEqual(restored[("code.yml", "vulnerabilities")][1], "vuln-${{ matrix.id }}")
-        for reader in (("native-scenarios.yml", "ceph"), ("rgw-native.yml", "native"), ("periodic.yml", "plan")):
+        for reader in (("native-scenarios.yml", "ceph"), ("rgw-native.yml", "native"), ("periodic.yml", "prepare")):
             self.assertEqual(restored[reader], ("fixture", None))
         for writer in ("basic", "fixture-static"):
             self.assertEqual(prune_problems("ci.yml", workflows["ci.yml"], writer), [])

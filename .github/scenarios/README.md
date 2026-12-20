@@ -274,8 +274,17 @@ Eight of 21 slots go to the least observed rows, with random tie breaking.
 The remaining 13 are drawn uniformly without replacement from the rest.
 An absent history branch starts all counts at zero. Read errors stop planning.
 
-The first attempt freezes `native-plan-<run>` for 30 days. A rerun of the
-planner downloads it by run ID and fails if it is missing. A scheduled run
+Attempt one hands the selection to the Plan job through the 30-day
+`native-plan-<run>` artifact. A full rerun can remove that artifact.
+Before dispatch or deferral, Plan freezes the selection on the protected
+`scenario-history` branch in `plans/<run>.json`, bound to the run ID and
+source commit. Both scheduled and manual runs use this store. A rerun reads
+the original plan without drawing or uploading again. A missing or conflicting
+plan fails the run. If the first attempt failed before persistence, start a
+new run. Verdict and History independently retrieve the plan and compare
+its SHA-256 digest with the dispatched selection.
+
+A scheduled run
 defers both matrices when `release.yml` is active, including rehearsals and
 replays. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
@@ -364,11 +373,11 @@ A job's artifacts are named by its batch and its index within the batch
 (`scenario-<run>-<attempt>-<batch>-<index>-<scenario>`, and likewise
 `ceph-diagnostics-` and `native-success-`), and only the first job of the
 first batch writes the scheduled run's shared image cache. A read-only
-verdict job then reads the plan the run dispatched (its `native-plan-<run>`
-artifact) and every `scenario-*` result, and `tools/native_verdict.py`
-requires exactly one accepted result on the requested commit for every
-planned job; a missing, failed, skipped or canceled job fails the request or
-the periodic run.
+verdict job reads every `scenario-*` result and the dispatched plan. It
+uses the `native-plan-<run>` artifact for requests and the protected branch
+for periodic runs. `tools/native_verdict.py` requires exactly one accepted
+result on the requested commit for every planned job. A missing, failed,
+skipped or canceled job fails the request or the periodic run.
 
 ### Native failures and retention
 
@@ -416,17 +425,18 @@ satisfy a native scenario request.
 The scheduled `periodic.yml` run on `main` has a separate History job.
 It records Linux native jobs (including fixture sequences), the race run
 and each Windows relay fixture. Manual dispatches, pull requests and release
-qualification do not write this history. Their verdicts and the periodic
-coverage verdict never consult it.
+qualification do not publish observations. Verdicts never consult
+observations or classifications.
 
-Before the first scheduled run, a repository administrator applies
+Before the first periodic run, a repository administrator applies
 [`scenario-history.json`](../rulesets/scenario-history.json) as a branch
 ruleset. The writer checks the effective `rules/branches/scenario-history`
 for deletion and non-fast-forward protection and refuses to publish if
 either is missing. It creates the orphan branch on the first successful
 push and retries racing pushes by reading the new tip and merging the data.
-The scheduled workflow revision supplies the writer. Only this job receives
-repository write permission in the periodic workflow.
+Only Plan and History receive repository write permission. Both use the
+workflow revision on main and check the same branch protection before
+writing. A plan alone creates no observations and leaves counters unchanged.
 
 On `scenario-history`, `runs/<run>-<attempt>.json` holds an immutable array
 of `ceph-msgr-scenario-history/v1` rows. The key is the run ID, attempt,
