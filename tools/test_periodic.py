@@ -60,7 +60,20 @@ class PeriodicTests(unittest.TestCase):
         self.assertIn("if: github.run_attempt != '1'", planner)
         self.assertEqual(planner.count("name: native-plan-${{ github.run_id }}"), 2)
         self.assertNotIn("overwrite:", planner)
-        self.assertEqual(planner.count("if: github.run_attempt == '1'"), 3)
+        prepare, writer = planner.split("\n  plan:\n")
+        self.assertEqual(prepare.count("if: github.run_attempt == '1'"), 3)
+        self.assertIn("needs: prepare", writer)
+        self.assertIn("Download the initial selection\n        if: github.run_attempt == '1'", writer)
+        self.assertIn("Persist the selection before dispatch or deferral\n        if: github.run_attempt == '1'", writer)
+        self.assertLess(writer.index("periodic_plan.py freeze"), writer.index("periodic.py gate"))
+        recovery = writer.split("if: github.run_attempt != '1'")[1].split("      - name:")[0]
+        self.assertIn("periodic_plan.py recover", recovery)
+        self.assertNotIn("download-artifact", recovery)
+        for job in ("summary", "history"):
+            body = workflow.split(f"\n  {job}:\n")[1].split("\n  history:\n")[0]
+            self.assertNotIn("name: native-plan-", body)
+            self.assertIn("periodic_plan.py recover", body)
+            self.assertIn("EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.digest }}", body)
         self.assertIn("github.event_name == 'workflow_dispatch'\n        run: python3 tools/scenario_plan.py plan --select all", planner)
         self.assertIn("python3 tools/periodic.py gate", planner)
         self.assertEqual(workflow.count("yield_to_release: ${{ github.event_name == 'schedule' }}"), 2)

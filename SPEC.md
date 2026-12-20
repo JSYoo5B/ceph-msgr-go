@@ -112,7 +112,8 @@ declarations beside the native tests) whose tests exercise it; an item that
 no row exercises has no native evidence. Run results live in PR bodies,
 issue comments and CI results. The separate orphan branch `scenario-history`
 keeps normalized scheduled native observations and their same-configuration
-statistics outside the source tree. History is diagnostic only. A classification
+statistics outside the source tree. It also stores frozen periodic plans
+for reruns. Observation history is diagnostic only. A classification
 does not execute a test or establish every semantic promise of an advertised
 feature bit.
 
