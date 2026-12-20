@@ -1,5 +1,6 @@
 import copy
 from contextlib import redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 import native_terminal
 import periodic
+import periodic_plan
 import scenario_history as history
 import windows_interop
 
@@ -177,6 +179,53 @@ class HistoryTests(unittest.TestCase):
             stats = summary["configs"][row(1)["config"]]["tests"][TEST]
             self.assertEqual(stats["classification"], "suspected_intermittent")
             self.assertEqual(stats["first_failure"], [17, 1])
+
+    def test_full_rerun_without_any_attempt_one_artifacts(self):
+        remote = str(self.root / "example.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        data = (json.dumps(PLAN, separators=(",", ":")) + "\n").encode()
+        env = dict(GITHUB_REF="refs/heads/main", GITHUB_REPOSITORY="example",
+                   GITHUB_SERVER_URL=str(self.root), GITHUB_SHA=SOURCE["commit"],
+                   GITHUB_RUN_ID="17", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="schedule")
+        path = self.root / "native-plan.json"
+
+        def command(action):
+            with patch("sys.argv", ["periodic_plan", action, str(path)]):
+                periodic_plan.main()
+
+        with patch.dict(os.environ, env, clear=False), patch.object(history, "require_protection") as rules:
+            path.write_bytes(data)
+            command("freeze")
+            rules.assert_called_once_with("example")
+            path.unlink()
+            self.assertEqual(periodic.counters(remote), {})
+            history.publish(remote, [row(1, "PASS")], (17, 1))
+            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            with self.assertRaisesRegex(ValueError, "attempt one"):
+                command("freeze")
+            command("recover")
+            self.assertEqual(path.read_bytes(), data)
+            os.environ["EXPECTED_PLAN_DIGEST"] = hashlib.sha256(data).hexdigest()
+            command("recover")
+            history.publish(remote, [row(2, "PASS")], (17, 2))
+            self.assertEqual(periodic.counters(remote), {"suite.a": 2, "suite.b": 2})
+            os.environ.update(GITHUB_RUN_ID="18", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch")
+            command("freeze")
+            self.assertEqual(periodic.counters(remote), {"suite.a": 2, "suite.b": 2})
+            os.environ["GITHUB_REF"] = "refs/heads/topic"
+            with self.assertRaisesRegex(ValueError, "main"):
+                command("freeze")
+
+        sha = SOURCE["commit"]
+        periodic_plan.freeze(remote, 17, sha, data)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            periodic_plan.freeze(remote, 17, sha, data.replace(b"suite.b", b"suite.c"))
+        for wrong_sha, digest in (("e" * 40, None), (sha, "0" * 64)):
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                periodic_plan.recover(remote, 17, wrong_sha, digest)
+        with self.assertRaises(subprocess.CalledProcessError):
+            periodic_plan.recover(remote, 19, sha)
+        self.assertEqual(periodic_plan.recover(remote, 17, sha), data)
 
     def test_only_protected_scheduled_history_may_publish(self):
         rules = json.loads((ROOT / ".github/rulesets/scenario-history.json").read_text())

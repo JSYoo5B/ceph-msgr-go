@@ -276,6 +276,16 @@ def publish(remote, rows, current):
     """Start without parents or fast-forward the history tip. Re-read after a race."""
     if not rows:
         raise ValueError("no scheduled native receipts")
+
+    def update(directory):
+        ingest(directory, rows, current)
+        return sorted({"runs/%d-%d.json" % order(row) for row in rows}) + ["summary.json"]
+
+    append(remote, "Record scheduled native run %d attempt %d" % current, update)
+
+
+def append(remote, message, update):
+    """Apply an idempotent data-only update to the latest protected tip."""
     for retry in range(3):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -293,26 +303,32 @@ def publish(remote, rows, current):
                 # Never check out source files or symlinks from the history branch.
                 tree = git("ls-tree", "-r", "FETCH_HEAD").stdout.splitlines()
                 if not tree or not all(re.fullmatch(
-                        r"100644 blob [0-9a-f]{40}\t(summary\.json|runs/[0-9]+-[0-9]+\.json)", line)
+                        r"100644 blob [0-9a-f]{40}\t(summary\.json|plans/[0-9]+\.json|runs/[0-9]+-[0-9]+\.json)", line)
                         for line in tree):
                     raise ValueError("unexpected history tree")
                 git("checkout", "-q", "--detach", "FETCH_HEAD")
             elif probe.returncode != 2:
                 probe.check_returncode()
-            ingest(directory, rows, current)
-            files = sorted({"runs/%d-%d.json" % order(row) for row in rows})
-            git("add", "--", *files, "summary.json")
+            git("add", "--", *update(directory))
             if git("diff", "--cached", "--quiet", check=False).returncode == 0:
                 return
             git("-c", "user.name=github-actions[bot]", "-c",
                 "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                "commit", "-q", "-m", "Record scheduled native run %d attempt %d" % current)
+                "commit", "-q", "-m", message)
             pushed = git("push", "-q", "origin", "HEAD:" + REF, check=False)
             if not pushed.returncode:
                 return
             if retry == 2:
                 pushed.check_returncode()
             time.sleep(2 ** retry)
+
+
+def require_protection(repo):
+    # The effective rules endpoint also evaluates a branch before it exists.
+    rules = subprocess.check_output(["gh", "api", f"repos/{repo}/rules/branches/{BRANCH}",
+                                     "--paginate", "--jq", ".[].type"], text=True, timeout=60)
+    if not {"deletion", "non_fast_forward"} <= set(rules.splitlines()):
+        raise ValueError("enable the scenario-history ruleset before publishing")
 
 
 def main():
@@ -326,11 +342,7 @@ def main():
     if env["GITHUB_EVENT_NAME"] != "schedule" or env["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("only the scheduled main run may publish")
     repo = env["GITHUB_REPOSITORY"]
-    # The effective rules endpoint also evaluates a branch before it exists.
-    rules = subprocess.check_output(["gh", "api", f"repos/{repo}/rules/branches/{BRANCH}",
-                                     "--paginate", "--jq", ".[].type"], text=True, timeout=60)
-    if not {"deletion", "non_fast_forward"} <= set(rules.splitlines()):
-        raise ValueError("enable the scenario-history ruleset before publishing")
+    require_protection(repo)
     source = {"tree": checked(SHA, env["TESTED_TREE"]), "commit": checked(SHA, env["TESTED_SHA"]),
               "controller": checked(SHA, env["CONTROLLER_SHA"])}
     current = int(env["GITHUB_RUN_ID"]), int(env["GITHUB_RUN_ATTEMPT"])
