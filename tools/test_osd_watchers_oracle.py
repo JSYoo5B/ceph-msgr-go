@@ -197,6 +197,52 @@ class WatcherScopeTests(unittest.TestCase):
             oracle.run("stop", self.root, self.out)
         self.assertFalse((self.out / (oracle.NAME + "-stop-" + OLD)).exists())
 
+    def test_stop_waits_for_publication_of_the_same_scope(self):
+        for stem in (oracle.NAME + "-status", oracle.scope_name(OLD, "status")):
+            with self.subTest(stem=stem):
+                (self.out / (oracle.NAME + "-stop-" + OLD)).unlink(missing_ok=True)
+                self.seed(scope(stopped=False))
+
+                def publish_after_gap(_):
+                    self.assertTrue((self.out / (oracle.NAME + "-stop-" + OLD)).exists())
+                    if sleep.call_count == 1:
+                        (self.out / (stem + ".json")).unlink()
+                    else:
+                        self.seed(scope())
+
+                with patch.object(oracle.time, "sleep", side_effect=publish_after_gap) as sleep:
+                    oracle.run("stop", self.root, self.out)
+                self.assertEqual(sleep.call_count, 2)
+                self.assertEqual(oracle.omap.read_json(self.out / (oracle.NAME + "-result.json")), scope())
+
+    def test_stop_missing_status_is_bounded_and_requires_initial_admission(self):
+        with self.assertRaises(FileNotFoundError):
+            oracle.run("stop", self.root, self.out)
+        self.seed(scope(stopped=False))
+        path = self.out / (oracle.NAME + "-status.json")
+        with patch.object(oracle.time, "sleep", side_effect=lambda _: path.unlink(missing_ok=True)), \
+                patch.object(oracle.time, "monotonic", side_effect=[0, 1, 31]), \
+                self.assertRaises(TimeoutError):
+            oracle.run("stop", self.root, self.out)
+        self.assertFalse((self.out / (oracle.NAME + "-result.json")).exists())
+
+    def test_stop_rejects_replaced_or_corrupt_status_immediately(self):
+        for replacement in (scope(NEW), scope(OLD, NEXT_OBJECT), None):
+            with self.subTest(replacement=replacement):
+                (self.out / (oracle.NAME + "-result.json")).unlink(missing_ok=True)
+                self.seed(scope(stopped=False))
+
+                def replace(_):
+                    if replacement is None:
+                        (self.out / (oracle.NAME + "-status.json")).write_bytes(b"{")
+                    else:
+                        oracle.omap.publish(self.out, oracle.NAME + "-status", replacement)
+
+                with patch.object(oracle.time, "sleep", side_effect=replace) as sleep, self.assertRaises(ValueError):
+                    oracle.run("stop", self.root, self.out)
+                sleep.assert_called_once()
+                self.assertFalse((self.out / (oracle.NAME + "-result.json")).exists())
+
     def test_worker_unwatches_and_shuts_down_before_completion_receipt(self):
         for fail_shutdown in (False, True):
             with self.subTest(fail_shutdown=fail_shutdown):
