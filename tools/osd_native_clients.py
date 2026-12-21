@@ -48,6 +48,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -127,6 +128,38 @@ def verify(root, clients):
     return checked
 
 
+# Leave ten minutes of the workflow step for source preparation, CMake,
+# compilation, auditing and staging even on a slow package repository.
+PACKAGE_SECONDS = 25 * 60
+
+
+def install_packages(argv, cwd, env):
+    # Keep the pinned package and repository selection from native_builder.
+    # Record only the phase in CI, since mirror diagnostics can contain URLs.
+    label = "development-packages"
+    (cwd / "stage.txt").write_text(label + "\n")
+    print("STEP " + label, flush=True)
+    started = time.monotonic()
+    command = [argv[0], "--setopt=max_parallel_downloads=10", *argv[1:]]
+    env = dict(os.environ if env is None else env, LC_ALL="C", PYTHONUNBUFFERED="1")
+    with (cwd / (label + ".log")).open("w+", errors="replace") as log:
+        try:
+            result = subprocess.run(command, cwd=cwd, env=env, stdout=log,
+                                    stderr=subprocess.STDOUT, timeout=PACKAGE_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise ClientError("development-packages timed out") from None
+        finally:
+            log.seek(0)
+            phase = "no progress marker"
+            for line in log:
+                for marker in ("Dependencies resolved", "Downloading Packages", "Running transaction", "Complete!"):
+                    if line.startswith(marker):
+                        phase = marker
+            print("development-packages: %ds, last phase: %s" % (time.monotonic() - started, phase), flush=True)
+    if result.returncode:
+        raise ClientError("development-packages exit=%d" % result.returncode)
+
+
 def prepare(work, wrapper):
     """The pinned encoder preparation, stopped after Ceph's CMake configuration."""
     import osd_alloc_hint_native_encoder as encoder
@@ -137,6 +170,8 @@ def prepare(work, wrapper):
     run = encoder.command
 
     def until_configured(argv, cwd, label, env=None):
+        if label == "development-packages":
+            return install_packages(argv, cwd, env)
         output = run(argv, cwd, label, env)
         if label == CONFIGURED:
             raise Configured()

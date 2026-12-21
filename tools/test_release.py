@@ -125,11 +125,11 @@ class Planning(unittest.TestCase):
     def test_replay_reserves_one_client_build_per_staging_job_and_repetition(self):
         staged = [row["id"] for row in self.catalog["scenarios"]
                   if row["params"].get("osd_native_clients") == "1"]
-        # Four 65-minute jobs fit ten times. A fifth would fit only if
+        # Three 80-minute jobs fit ten times. A fourth would fit only if
         # the client build were free or charged just once per row.
-        release.build(SHA, self.catalog, "replay", staged[:4], 10)
+        release.build(SHA, self.catalog, "replay", staged[:3], 10)
         with self.assertRaisesRegex(ValueError, "3000 job-minutes"):
-            release.build(SHA, self.catalog, "replay", staged[:5], 10)
+            release.build(SHA, self.catalog, "replay", staged[:4], 10)
 
     def test_observations_never_substitute_for_each_other(self):
         row = release.ARM64[0]
