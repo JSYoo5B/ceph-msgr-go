@@ -337,8 +337,8 @@ func (s *mgrIsolation) answer(ctx context.Context, p *presence.Peer, c *presence
 }
 
 // listenerWorkers counts goroutines running the listener's own workers
-// (its accept loop and handshakes, including each published session's
-// monitor, which runs that session's Wait). Application calls into the
+// (its accept loop, handshakes and the monitor that finishLocked starts
+// for each published session to run its Wait). Application calls into the
 // listener (Accept, Next, Reply) are not counted.
 func listenerWorkers() int {
 	buf := make([]byte, 1<<20)
@@ -352,7 +352,9 @@ func listenerWorkers() int {
 	}
 	count := 0
 	for _, g := range strings.Split(string(buf), "\n\n") {
-		if strings.Contains(g, "daemoncore.(*Listener).serve") || strings.Contains(g, "daemoncore.(*Listener).handshake") {
+		if strings.Contains(g, "daemoncore.(*Listener).serve") ||
+			strings.Contains(g, "daemoncore.(*Listener).handshake") ||
+			strings.Contains(g, "daemoncore.(*Listener).finishLocked") {
 			count++
 		}
 	}
