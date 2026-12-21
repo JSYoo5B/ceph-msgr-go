@@ -230,6 +230,8 @@ candidate afresh. A documented known issue cannot turn a failed job green.
 For diagnosis, supply native row IDs or native groups and an optional
 architecture as for a reviewer request. Repetition takes 1 to 10 rounds,
 at most 100 native jobs and 3000 planned native job-minutes in total.
+Each repetition counts the full build allowance for jobs staging OSD clients,
+even if the cache later supplies them.
 Each round is an independent batch in `qualification-plan-<run>`, with
 one-based `repetition_id`. Its zero-based batch number identifies the
 corresponding scenario artifacts. No round substitutes for another.
@@ -336,10 +338,17 @@ the check before merge.
 
 ### Long rows
 
-An ordinary native job has 45 minutes and a fixture sequence 120; the
-fixture runner derives its test deadline from that budget. A row whose
-measured interval does not fit is a long row: its parameter value is listed
-in `LONG_ROW_MINUTES` of the trusted `tools/scenario_plan.py`, and
+An ordinary native attempt has 45 minutes and a fixture sequence 120.
+A job staging native OSD clients reserves another 20 minutes once per job
+for a possible build. The ordinary job limit is then 65 minutes, or 110
+for qualification with its second 45-minute window. The fixture deadline
+includes the extra 20 minutes only if the clients were rebuilt. A verified
+cache hit keeps the original deadline. Both paths still charge other setup
+and reserve time for cleanup and reporting.
+
+A row whose measured interval exceeds the ordinary window is a long row.
+The trusted `tools/scenario_plan.py` lists its parameter value in
+`LONG_ROW_MINUTES`, and
 `native-scenarios.yml` honors exactly the listed budgets. Today these are the
 two 60-minute OSD soak rows (`osd_soak=60m`), 90 minutes each:
 
@@ -609,8 +618,10 @@ Manual dispatch takes the same selectors
   pinned index (`image=`) is refused because only the pinned index is known
   to carry linux/arm64.
 - It plans at most 3 jobs, each one row on its own fixture (no fixture
-  sequence) with the ordinary 45-minute budget: at most 135 job-minutes per
-  request. A larger arm64 selection is several requests, which the request
+  sequence) with 45 minutes each plus 20 minutes per job staging OSD
+  clients. The three representative rows reserve 155 job-minutes including
+  one build. Three staging jobs reserve at most 195 job-minutes.
+  A larger arm64 selection is several requests, which the request
   queue serves one after another.
 - Its jobs only restore the Go caches: entries are keyed by the runner's OS
   and architecture (`tools/go_cache.py`) and only amd64 default-branch runs

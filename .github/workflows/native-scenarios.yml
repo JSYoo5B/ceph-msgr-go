@@ -71,11 +71,15 @@ jobs:
     # (tools/test_scenario_plan_architectures.py).
     needs: capacity
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    # A fixture sequence runs up to eight rows' tests on one fixture. A long
-    # row's job carries the planner's job_minutes (scenario_plan.py
-    # LONG_ROW_MINUTES); only the values listed here are honored. The run
-    # step's JOB_BUDGET_MINUTES repeats this expression (tools/test_native_job_budget.py).
-    timeout-minutes: ${{ inputs.release_retry && (matrix.job_minutes == '90' && 180 || (matrix.test_sequence && 240 || 90)) || matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
+    # The cache outcome is unknown when the job starts. Reserve one build
+    # for jobs staging OSD clients, even when qualification gets two test
+    # windows. Only a successful rebuild extends the runner's deadlines.
+    timeout-minutes: >-
+      ${{ matrix.osd_native_clients == '1' &&
+          (inputs.release_retry && (matrix.job_minutes == '90' && 200 || matrix.test_sequence && 260 || 110) ||
+                                   (matrix.job_minutes == '90' && 110 || matrix.test_sequence && 140 || 65)) ||
+          (inputs.release_retry && (matrix.job_minutes == '90' && 180 || matrix.test_sequence && 240 || 90) ||
+                                   (matrix.job_minutes == '90' && 90 || matrix.test_sequence && 120 || 45)) }}
     env:
       GOPROXY: 'https://proxy.golang.org|direct'
       CGO_ENABLED: '0'
@@ -276,11 +280,9 @@ jobs:
       # clients (tools/osd_native_clients.py): from a cache entry keyed by
       # their inputs when it passes the fixture's staging check against the
       # tested revision, otherwise built from the tested revision in a
-      # container of the pinned image. A client needs the pinned source's
-      # headers and CMake configuration and the image's librados, not the
-      # ceph-common build of the encoder vectors, so a build from nothing
-      # stays far below the encoder driver's 900-second step limit. Like the
-      # image cache, only the scheduled default-branch run writes an entry.
+      # container of the pinned image. Only the scheduled default-branch
+      # run writes an entry. A rejected entry uses the same build allowance
+      # as a miss.
       - name: Name the native OSD clients' cache entry
         id: clients_key
         if: matrix.osd_native_clients == '1'
@@ -418,19 +420,18 @@ jobs:
           # one keep POST_RUN_RESERVE seconds. The runner derives its suites'
           # -test.timeout from this deadline (integration/fixture/job_budget.go).
           POST_RUN_RESERVE=180
-          if ! [[ "$JOB_STARTED" =~ ^[1-9][0-9]*$ && "$JOB_BUDGET_MINUTES" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::job clock '$JOB_STARTED' or budget '$JOB_BUDGET_MINUTES' is not a positive integer"
+          if ! [[ "$JOB_STARTED" =~ ^[1-9][0-9]*$ && "$ATTEMPT_MINUTES" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::job clock '$JOB_STARTED' or budget '$ATTEMPT_MINUTES' is not a positive integer"
             exit 1
           fi
-          export CEPH_MSGR_JOB_DEADLINE=$((JOB_STARTED + JOB_BUDGET_MINUTES * 60 - POST_RUN_RESERVE))
+          export CEPH_MSGR_JOB_DEADLINE=$((JOB_STARTED + (BUILD_MINUTES + ATTEMPT_MINUTES) * 60 - POST_RUN_RESERVE))
           if test "$CEPH_MSGR_JOB_DEADLINE" -le "$(date +%s)"; then
             echo "::error::the job budget is spent before the fixture runner starts"
             exit 1
           fi
-          # Leave a second independent budget for the qualification retry.
+          # The retry reuses the staged clients and gets one more test window.
           if test "$RELEASE_RETRY" = true; then
-            export RETRY_DEADLINE=$CEPH_MSGR_JOB_DEADLINE
-            export CEPH_MSGR_JOB_DEADLINE=$((JOB_STARTED + JOB_BUDGET_MINUTES * 30 - POST_RUN_RESERVE))
+            export RETRY_DEADLINE=$((CEPH_MSGR_JOB_DEADLINE + ATTEMPT_MINUTES * 60))
           fi
           # Only the runner receives the row's fixture inputs: the trusted
           # helper forwards each matrix parameter p as CEPH_MSGR_TEST_<P>
@@ -457,8 +458,8 @@ jobs:
           TESTED_SHA: ${{ inputs.ref || github.sha }}
           RELEASE_RETRY: ${{ inputs.release_retry }}
           MATRIX_JSON: ${{ toJSON(matrix) }}
-          # The job's timeout-minutes, verbatim, and the start of its clock.
-          JOB_BUDGET_MINUTES: ${{ inputs.release_retry && (matrix.job_minutes == '90' && 180 || (matrix.test_sequence && 240 || 90)) || matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
+          ATTEMPT_MINUTES: ${{ matrix.job_minutes == '90' && 90 || matrix.test_sequence && 120 || 45 }}
+          BUILD_MINUTES: ${{ steps.clients_build.outcome == 'success' && 20 || 0 }}
           JOB_STARTED: ${{ steps.job_clock.outputs.started }}
           # The result gate's own inputs: the selector, a fixture sequence
           # (tools/scenario_plan.py plan, integration/fixture/sequence.go),

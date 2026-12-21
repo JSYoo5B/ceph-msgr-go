@@ -126,7 +126,8 @@ another image than the pinned one are refused with it, so a broad request
 and the periodic run never place a row on another architecture, and every
 planned job can record the architecture observations its result needs. Its
 rows are never grouped into a fixture sequence, so each runs one fixture in
-an ordinary 45-minute job, and every job carries the planner key arch,
+a 45-minute test window plus any native OSD client build allowance.
+Every job carries the planner key arch,
 which native-scenarios.yml maps to the listed runner label
 (tools/test_scenario_plan_architectures.py) and the evidence collector
 records (native_evidence.py). Rows never declare an architecture: the same
@@ -215,13 +216,14 @@ SEQUENCE_PARAMS = ("test_sequence", "scenarios", "sequence_rows")
 LONG_ROW_MINUTES = {("osd_soak", "60m"): "90"}
 # The planner's job budget key, a native_env.PLANNER_KEYS member.
 JOB_MINUTES = "job_minutes"
+# Reserve the native-scenarios.yml build step once per staging job.
+OSD_CLIENT_BUILD_MINUTES = 20
 # Runner architectures other than the default amd64: {name: (runner label,
 # most jobs one request plans)}. A request chooses one with an arch:<name>
 # selector and names its rows by identifier (see the module docstring).
 # native-scenarios.yml maps the planner key ARCH to exactly these labels
-# (tools/test_scenario_plan_architectures.py), and an architecture job keeps
-# the ordinary 45-minute budget, so arm64 costs at most 3 x 45 = 135
-# job-minutes per request.
+# (tools/test_scenario_plan_architectures.py). The three arm64 jobs keep
+# 135 test minutes in total, plus one build allowance per staging job.
 ARCHITECTURES = {"arm64": ("ubuntu-24.04-arm", 3)}
 DEFAULT_ARCHITECTURE = "amd64"
 # The planner's architecture key, a native_env.PLANNER_KEYS member.

@@ -113,7 +113,11 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
         if arch:
             jobs = [dict(job, arch=arch) for job in jobs]
         require(len(jobs) * repetitions <= MAX_JOBS, "more than 100 jobs")
-        require(sum(int(job.get("job_minutes", 45)) for job in jobs) * repetitions <= MAX_MINUTES,
+        # Replay runs one row per job. Charge every repetition for a cold cache.
+        minutes = sum(int(job.get(planner.JOB_MINUTES, 45)) +
+                      (planner.OSD_CLIENT_BUILD_MINUTES if job.get("osd_native_clients") == "1" else 0)
+                      for job in jobs)
+        require(minutes * repetitions <= MAX_MINUTES,
                 "more than 3000 job-minutes")
         batches = [{"batch": i, "include": jobs, "repetition_id": i + 1} for i in range(repetitions)]
     else:
