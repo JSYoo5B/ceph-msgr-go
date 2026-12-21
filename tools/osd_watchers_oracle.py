@@ -68,10 +68,13 @@ def validate_scope(status, metadata):
     return status
 
 
-def current_scope(out, metadata):
+def current_scope(out, metadata, expected=None):
     current = validate_scope(omap.read_json(out / (NAME + "-status.json")), metadata)
+    identity = ("token", "ownership", "object")
+    if expected is not None and any(current[k] != expected[k] for k in identity):
+        raise ValueError("watcher scope changed during stop")
     status = validate_scope(omap.read_json(out / (scope_name(current["token"], "status") + ".json")), metadata)
-    if any(status.get(k) != current.get(k) for k in ("token", "ownership", "object")):
+    if any(status[k] != current[k] for k in identity):
         raise ValueError("watcher current scope differs from its token receipt")
     return status
 
@@ -216,10 +219,15 @@ def run(action, root, out):
             (out / (NAME + "-stop-" + token)).touch()
             deadline = time.monotonic() + 30
             while not status["stopped"]:
-                if time.monotonic() > deadline:
-                    raise TimeoutError("native watcher cleanup deadline")
                 time.sleep(.1)
-                status = current_scope(out, metadata)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("native watcher cleanup deadline")
+                # Either receipt can be briefly absent during publication on
+                # a shared mount. Only retry reads after signaling this scope.
+                try:
+                    status = current_scope(out, metadata, expected=status)
+                except FileNotFoundError:
+                    continue
             if not completed(status):
                 raise RuntimeError("native watcher cleanup failed")
             omap.publish(out, NAME + "-result", status)
