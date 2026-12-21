@@ -3,12 +3,15 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"testing"
-	"time"
 )
 
 // The OSD ends a registration with a DISCONNECT event while the watcher's
@@ -65,19 +68,18 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		t.Fatal("owned watch objects differ", seeded.Objects)
 	}
 	globalID := c.Snapshot().GlobalID
-	expectDisconnect := func(t *testing.T, w *osd.Watch, within time.Duration) time.Duration {
+	expectDisconnect := func(t *testing.T, w *osd.Watch, within time.Duration, verify func() error) time.Duration {
 		t.Helper()
-		started := time.Now()
 		wait, stop := context.WithTimeout(ctx, within)
 		defer stop()
-		event, err := w.Next(wait)
+		event, elapsed, err := observeWatchDisconnect(wait, w.Next, verify)
 		if err != nil || event.Opcode != cephosd.WatchEventDisconnect || event.Cookie != w.Cookie() || event.GlobalID != globalID {
 			t.Fatalf("expected a DISCONNECT event for cookie %d: %+v %v", w.Cookie(), event, err)
 		}
 		if _, err := w.Next(ctx); !errors.Is(err, osd.ErrWatchDisconnected) {
 			t.Fatal("the handle did not end after DISCONNECT", err)
 		}
-		return time.Since(started)
+		return elapsed
 	}
 
 	t.Run("timeout without pings", func(t *testing.T) {
@@ -94,16 +96,18 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 			t.Fatal("watch", err)
 		}
 		defer cleanuptest.Close(w)
-		listed, err := watchReconnectList(ctx, name)
-		if err != nil || len(listed.Entries) != 1 || listed.Entries[0].GlobalID != globalID || listed.Entries[0].Cookie != w.Cookie() {
-			t.Fatal("native watcher list before the timeout differs", listed, err)
-		}
-		// No Ping is sent: the OSD's watch timer expires while connected.
-		elapsed := expectDisconnect(t, w, 60*time.Second)
+		// No Ping is sent. Start observing immediately after registration.
+		elapsed := expectDisconnect(t, w, 60*time.Second, func() error {
+			listed, err := watchReconnectList(ctx, name)
+			if err != nil || len(listed.Entries) != 1 || listed.Entries[0].GlobalID != globalID || listed.Entries[0].Cookie != w.Cookie() {
+				return fmt.Errorf("native watcher list before the timeout differs: %+v %v", listed, err)
+			}
+			return nil
+		})
 		if elapsed < (timeout-1)*time.Second {
 			t.Fatalf("DISCONNECT after %s, before the %ds timeout", elapsed, timeout)
 		}
-		listed, err = watchReconnectList(ctx, name)
+		listed, err := watchReconnectList(ctx, name)
 		if err != nil || len(listed.Entries) != 0 {
 			t.Fatal("native watcher list still holds the timed-out registration", listed, err)
 		}
@@ -151,10 +155,66 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if _, err := d.Request(ctx, remove); err != nil {
 			t.Fatal("delete by the other client", err)
 		}
-		elapsed := expectDisconnect(t, w, 20*time.Second)
+		elapsed := expectDisconnect(t, w, 20*time.Second, nil)
 		if state := owned(ctx, "observe", omapWriteInput{Object: name}).State; state.Code != -2 {
 			t.Fatal("native object survived the delete", state.Code)
 		}
 		t.Logf("DISCONNECT %s after the other client's delete", elapsed.Round(time.Millisecond))
+	})
+}
+
+// Time the first Next independently of the native list. A slow list must
+// neither shorten the measured interval nor mask an early queued event.
+func observeWatchDisconnect(ctx context.Context, next func(context.Context) (osd.WatchEvent, error), verify func() error) (osd.WatchEvent, time.Duration, error) {
+	started := time.Now()
+	if verify == nil {
+		event, err := next(ctx)
+		return event, time.Since(started), err
+	}
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var event osd.WatchEvent
+	var elapsed time.Duration
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		event, err = next(wait)
+		elapsed = time.Since(started)
+	}()
+	if checkErr := verify(); checkErr != nil {
+		cancel()
+		<-done
+		return osd.WatchEvent{}, 0, checkErr
+	}
+	<-done
+	return event, elapsed, err
+}
+
+func TestWatchDisconnectObservation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, delay := range []time.Duration{5 * time.Second, 3 * time.Second} {
+			next := func(context.Context) (osd.WatchEvent, error) {
+				time.Sleep(delay)
+				return osd.WatchEvent{Cookie: 7}, nil
+			}
+			verified := false
+			event, elapsed, err := observeWatchDisconnect(t.Context(), next, func() error {
+				time.Sleep(4*time.Second + time.Millisecond)
+				verified = true
+				return nil
+			})
+			if !verified || err != nil || event.Cookie != 7 || elapsed != delay {
+				t.Fatalf("disconnect after %s with delayed list: verified=%t event=%+v elapsed=%s err=%v", delay, verified, event, elapsed, err)
+			}
+		}
+		failure := errors.New("registration missing")
+		_, _, err := observeWatchDisconnect(t.Context(), func(ctx context.Context) (osd.WatchEvent, error) {
+			<-ctx.Done()
+			return osd.WatchEvent{}, ctx.Err()
+		}, func() error { return failure })
+		if !errors.Is(err, failure) {
+			t.Fatal("lost registration failure", err)
+		}
 	})
 }
