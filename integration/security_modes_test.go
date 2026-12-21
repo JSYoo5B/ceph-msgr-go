@@ -243,10 +243,18 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 			t.Fatal("MGR mode rejection changed MON admission or identity", state)
 		}
 	}
-	assertRejection(c.WaitMgrReady(ctx))
+	// Each refused setup retries until its own deadline and returns the
+	// last authentication rejection with the context error. Keep the
+	// parent live for the MON probes and the secure MGR restart.
+	waitCtx, stopWait := context.WithTimeout(ctx, 5*time.Second)
+	waitErr := c.WaitMgrReady(waitCtx)
+	stopWait()
+	assertRejection(waitErr)
 	assertOffers()
 	checkMonitor()
-	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	commandCtx, stopCommand := context.WithTimeout(ctx, 5*time.Second)
+	result, err := c.MgrCommand(commandCtx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	stopCommand()
 	assertRejection(err)
 	if result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 		t.Fatal("rejected MGR setup produced an application command reply", result.Code, len(result.Message), len(result.Data))

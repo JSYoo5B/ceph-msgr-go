@@ -86,14 +86,28 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		injectDataError(t, ctx, route.Acting[1], object, 1)
 		ops := []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}
 		reply, err := o.Request(ctx, r.request(route, opsOf(ops)...))
-		asked := 0
-		for _, osdID := range parity {
-			n := ecSubreads(t, ctx, osdID, object)
-			t.Logf("parity osd.%d holds %d sub-reads of the head after the Go read", osdID, n)
-			asked += n
-		}
-		if asked == 0 {
-			t.Fatal("no parity shard was asked for the head; the data shard's error was not seen")
+		// The OSD publishes completed sub-reads asynchronously. Observe
+		// only the original Go request until at least one parity read
+		// appears, before the native comparison can add its own reads.
+		deadline := time.Now().Add(historicPublish)
+		for {
+			asked := 0
+			for _, osdID := range parity {
+				n := ecSubreads(t, ctx, osdID, object)
+				t.Logf("parity osd.%d holds %d sub-reads of the head after the Go read", osdID, n)
+				asked += n
+			}
+			if asked > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no parity shard was asked for the head; the data shard's error was not seen")
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(500 * time.Millisecond):
+			}
 		}
 		native := nativeReadCompoundRun(t, ctx, 1, object, ops)
 		t.Logf("Go %s; native aggregate %d", rcSummary(ops, reply), native.Native.Aggregate)
