@@ -1,10 +1,7 @@
-"""The native job's one time budget reaches the fixture runner.
+"""Check native job limits, first-attempt deadlines and the qualification retry.
 
-The native workflow bounds each job with timeout-minutes and gives the
-fixture runner the job's end, less the reserve of the steps after the run
-step, as CEPH_MSGR_JOB_DEADLINE (integration/fixture/job_budget.go). These
-checks keep the run step's copy of the budget equal to the job's, the clock
-first, and the variable the one the fixture reads.
+Jobs staging native OSD clients reserve a build before cache lookup. Only
+a rebuild extends the fixture deadline, once for both attempts combined.
 """
 import re
 import time
@@ -12,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import posix_bash
+import scenario_plan as plan
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "native-scenarios.yml"
@@ -36,14 +34,28 @@ class NativeJobBudgetTests(unittest.TestCase):
         # launcher, which runs no block without an installed distribution.
         cls.bash = posix_bash.resolve()
 
-    def test_the_run_step_copies_the_job_timeout_verbatim(self):
+    def test_job_limit_covers_one_build_and_each_attempt(self):
         text = job_text()
-        job = re.findall(r"(?m)^    timeout-minutes: (.+)$", text)
-        self.assertEqual(len(job), 1, job)
         run = step(text, "Real MON, MGR and opt-in OSD protocol verification")
-        copy = re.findall(r"(?m)^          JOB_BUDGET_MINUTES: (.+)$", run)
-        self.assertEqual(copy, job, "the run step's budget differs from the job's timeout-minutes")
+        build = step(text, "Build the native OSD clients")
+        minutes = plan.OSD_CLIENT_BUILD_MINUTES
+        self.assertIn("timeout-minutes: %d\n" % minutes, build)
+        self.assertIn("if: matrix.osd_native_clients == '1' && steps.clients_cached.outputs.ready != 'true'", build)
+        self.assertIn("BUILD_MINUTES: ${{ steps.clients_build.outcome == 'success' && %d || 0 }}" % minutes, run)
         self.assertIn("JOB_STARTED: ${{ steps.job_clock.outputs.started }}", run)
+        self.assertIn("RELEASE_RETRY: ${{ inputs.release_retry }}", run)
+
+        def budget(attempts, extra):
+            return ("matrix.job_minutes == '90' && %d || matrix.test_sequence && %d || %d"
+                    % (90 * attempts + extra, 120 * attempts + extra, 45 * attempts + extra))
+
+        def limits(extra):
+            return "(inputs.release_retry && (%s) || (%s))" % (budget(2, extra), budget(1, extra))
+
+        self.assertIn("ATTEMPT_MINUTES: ${{ %s }}" % budget(1, 0), run)
+        timeout = text.split("    timeout-minutes: >-\n", 1)[1].split("\n    env:", 1)[0]
+        self.assertEqual(" ".join(timeout.split()),
+                         "${{ matrix.osd_native_clients == '1' && %s || %s }}" % (limits(minutes), limits(0)))
 
     def test_the_clock_starts_before_every_other_step(self):
         text = job_text()
@@ -58,7 +70,7 @@ class NativeJobBudgetTests(unittest.TestCase):
         reserve = re.findall(r"(?m)^          POST_RUN_RESERVE=(\d+)$", run)
         self.assertEqual(len(reserve), 1)
         self.assertGreaterEqual(int(reserve[0]), 60)
-        export = "export CEPH_MSGR_JOB_DEADLINE=$((JOB_STARTED + JOB_BUDGET_MINUTES * 60 - POST_RUN_RESERVE))"
+        export = "export CEPH_MSGR_JOB_DEADLINE=$((JOB_STARTED + (BUILD_MINUTES + ATTEMPT_MINUTES) * 60 - POST_RUN_RESERVE))"
         self.assertEqual(run.count(export), 1)
         self.assertLess(run.index(export), run.index("integration/run.sh"))
         fixture = FIXTURE_BUDGET.read_text(encoding="utf-8")
@@ -69,22 +81,35 @@ class NativeJobBudgetTests(unittest.TestCase):
         run = step(job_text(), "Real MON, MGR and opt-in OSD protocol verification")
         lines = [line[10:] for line in run.splitlines()]
         start = next(i for i, line in enumerate(lines) if line.startswith("POST_RUN_RESERVE="))
-        export = next(i for i, line in enumerate(lines) if line.startswith("export CEPH_MSGR_JOB_DEADLINE="))
-        end = next(i for i in range(export, len(lines)) if lines[i] == "fi")
+        retry = next(i for i, line in enumerate(lines) if "export RETRY_DEADLINE=" in line)
+        end = next(i for i in range(retry, len(lines)) if lines[i] == "fi")
         return "\n".join(lines[start:end + 1])
 
-    def run_block(self, started, minutes):
-        script = self.deadline_block() + '\nprintf %s "$CEPH_MSGR_JOB_DEADLINE"'
-        return self.bash.run(script, {"JOB_STARTED": started, "JOB_BUDGET_MINUTES": minutes})
+    def run_block(self, started, minutes, built=0, retry=False):
+        script = self.deadline_block() + '\nprintf "%s %s" "$CEPH_MSGR_JOB_DEADLINE" "${RETRY_DEADLINE:-}"'
+        return self.bash.run(script, {"JOB_STARTED": started, "ATTEMPT_MINUTES": minutes,
+                                      "BUILD_MINUTES": str(built), "RELEASE_RETRY": str(retry).lower()})
 
-    def test_the_deadline_arithmetic_is_the_job_end_less_the_reserve(self):
+    def test_build_allowance_extends_only_the_first_window(self):
         reserve = int(re.search(r"POST_RUN_RESERVE=(\d+)", self.deadline_block())[1])
-        now = int(time.time())
-        for minutes in ("45", "90", "120"):
-            with self.subTest(minutes=minutes):
-                result = self.run_block(str(now), minutes)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(int(result.stdout), now + int(minutes) * 60 - reserve)
+        # Reproduce a 17-minute build. The job clock must still include
+        # all other setup, and a cache hit gets no extra fixture time.
+        started = int(time.time()) - 17 * 60
+        for minutes in (45, 90, 120):
+            for built in (0, plan.OSD_CLIENT_BUILD_MINUTES):
+                for retry in (False, True):
+                    with self.subTest(minutes=minutes, built=built, retry=retry):
+                        result = self.run_block(str(started), str(minutes), built, retry)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        first = started + (minutes + built) * 60 - reserve
+                        expected = [first, first + minutes * 60] if retry else [first]
+                        self.assertEqual(list(map(int, result.stdout.split())), expected)
+
+    def test_retry_cannot_hide_a_spent_first_window(self):
+        started = int(time.time()) - 65 * 60
+        result = self.run_block(str(started), "45", 20, True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("the job budget is spent", result.stdout)
 
     def test_a_missing_clock_or_a_spent_budget_stops_before_the_runner(self):
         now = int(time.time())

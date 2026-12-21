@@ -64,18 +64,14 @@ class LongRowTests(unittest.TestCase):
 
     def test_the_workflow_honors_exactly_the_listed_budgets(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        job = re.findall(r"(?m)^    timeout-minutes: (.+)$", text)
-        self.assertEqual(len(job), 1)
-        retry, ordinary = job[0].split(")) || ", 1)
-        self.assertTrue(retry.startswith("${{ inputs.release_retry && ("))
-        pattern = r"matrix\.job_minutes == '(\d+)' && (\d+)"
-        honored = re.findall(pattern, ordinary)
-        self.assertEqual(re.findall(pattern, retry), [(quoted, str(2 * int(bare))) for quoted, bare in honored])
+        windows = re.findall(r"(?m)^          ATTEMPT_MINUTES: (.+)$", text)
+        self.assertEqual(len(windows), 1)
+        honored = re.findall(r"matrix\.job_minutes == '(\d+)' && (\d+)", windows[0])
         self.assertTrue(all(quoted == bare for quoted, bare in honored), honored)
         self.assertEqual(sorted(quoted for quoted, _ in honored), sorted(set(plan.LONG_ROW_MINUTES.values())))
         for minutes in plan.LONG_ROW_MINUTES.values():
             # #305: at most 90 minutes per workload; GitHub's own job limit is 360.
-            self.assertLessEqual(int(minutes), 180)
+            self.assertLessEqual(2 * int(minutes) + plan.OSD_CLIENT_BUILD_MINUTES, 360)
 
 
 if __name__ == "__main__":

@@ -35,9 +35,9 @@ ARM64_ROWS = [
     "osd.aes256k.ip4.osd-store-bluestore",
     "mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7",
 ]
-# The ordinary job budget an architecture job keeps (native-scenarios.yml).
+# The test window an architecture job keeps (native-scenarios.yml).
 ORDINARY_MINUTES = 45
-# The budget #306 froze for the Linux arm64 set: 3 jobs, 135 job-minutes.
+# The test budget for the three Linux arm64 jobs excludes client builds.
 ARM64_BUDGET_MINUTES = 135
 
 
@@ -208,10 +208,10 @@ class ArchitectureSelectionTests(unittest.TestCase):
 
     def test_the_budget_of_an_architecture_request(self):
         # An architecture job is neither a sequence nor a long row, so it
-        # keeps the ordinary budget, and the job limit bounds the request.
-        timeout = re.findall(r"(?m)^    timeout-minutes: (.+)$", job_text())
+        # keeps the ordinary test window even on a cache miss.
+        timeout = re.findall(r"(?m)^          ATTEMPT_MINUTES: (.+)$", job_text())
         self.assertEqual(len(timeout), 1)
-        self.assertTrue(timeout[0].endswith("|| %d) }}" % ORDINARY_MINUTES), timeout[0])
+        self.assertTrue(timeout[0].endswith("|| %d }}" % ORDINARY_MINUTES), timeout[0])
         self.assertEqual(plan.ARCHITECTURES["arm64"][1] * ORDINARY_MINUTES, ARM64_BUDGET_MINUTES)
         for name, (_, limit) in plan.ARCHITECTURES.items():
             with self.subTest(architecture=name):
