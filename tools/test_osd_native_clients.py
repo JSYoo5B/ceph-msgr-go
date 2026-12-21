@@ -1,7 +1,10 @@
 """Tests of the native OSD client builder (tools/osd_native_clients.py) and
 of the native workflow steps that stage its clients."""
+import contextlib
 import hashlib
+import io
 import json
+import subprocess
 from pathlib import Path
 import re
 import tempfile
@@ -110,24 +113,56 @@ class PreparationTest(unittest.TestCase):
         def build(root, wrapper, build_target="", output_name="", status=None):
             module.target = build_target
             for label in labels:
-                module.command([], root, label)
+                module.command(["dnf", "install", "cmake"], root, label)
         module.build = build
         return module, ran
 
     def test_the_preparation_stops_after_the_cmake_configuration(self):
         module, ran = self.encoder(["development-packages", clients.CONFIGURED, "native-encoder-compilation"])
         original = module.command
-        with mock.patch.dict("sys.modules", {"osd_alloc_hint_native_encoder": module}):
+        with mock.patch.dict("sys.modules", {"osd_alloc_hint_native_encoder": module}), \
+                mock.patch.object(clients, "install_packages", side_effect=lambda *args: ran.append("development-packages")):
             clients.prepare(Path("/work"), Path("/tools/osd_writesame_native_encoder.cc"))
         self.assertEqual(ran, ["development-packages", clients.CONFIGURED])
         self.assertIs(module.command, original)
         self.assertEqual(module.target, clients.PREPARED_TARGET)
 
     def test_a_preparation_without_the_configuration_is_refused(self):
-        module, _ = self.encoder(["development-packages"])
-        with mock.patch.dict("sys.modules", {"osd_alloc_hint_native_encoder": module}):
+        module, ran = self.encoder(["development-packages"])
+        with mock.patch.dict("sys.modules", {"osd_alloc_hint_native_encoder": module}), \
+                mock.patch.object(clients, "install_packages", side_effect=lambda *args: ran.append("development-packages")):
             with self.assertRaisesRegex(clients.ClientError, clients.CONFIGURED):
                 clients.prepare(Path("/work"), Path("/tools/x.cc"))
+
+    def test_install_keeps_package_inputs_and_bounds_parallelism(self):
+        args = ["dnf", "--disablerepo=*", "install", "cmake"]
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(subprocess, "run") as run:
+            run.return_value.returncode = 0
+            clients.install_packages(args, Path(root), None)
+            self.assertEqual(run.call_args.args[0], ["dnf", "--setopt=max_parallel_downloads=10", *args[1:]])
+            self.assertEqual(run.call_args.kwargs["timeout"], 25 * 60)
+            self.assertEqual(run.call_args.kwargs["env"]["PYTHONUNBUFFERED"], "1")
+
+    def test_failed_install_prevents_configuration_and_reports_only_the_phase(self):
+        def timeout(*args, **kwargs):
+            kwargs["stdout"].write("Downloading Packages: private details\n")
+            raise subprocess.TimeoutExpired("dnf", 1500)
+
+        for failure in (timeout, lambda *a, **kw: subprocess.CompletedProcess([], 1)):
+            module, ran = self.encoder(["development-packages", clients.CONFIGURED])
+            original = module.command
+            output = io.StringIO()
+            with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(output), \
+                    mock.patch.dict("sys.modules", {"osd_alloc_hint_native_encoder": module}), \
+                    mock.patch.object(subprocess, "run", side_effect=failure):
+                with self.assertRaisesRegex(clients.ClientError, "timed out" if failure is timeout else "exit=1"):
+                    clients.prepare(Path(root), Path("wrapper.cc"))
+                self.assertEqual((Path(root) / "stage.txt").read_text(), "development-packages\n")
+            self.assertEqual(ran, [])
+            self.assertIs(module.command, original)
+            if failure is timeout:
+                self.assertIn("Downloading Packages", output.getvalue())
+                self.assertNotIn("private details", output.getvalue())
 
     def test_every_client_test_has_its_client(self):
         self.assertEqual(set(native_test_results.STAGED_CLIENT_TESTS.values()),

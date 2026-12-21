@@ -76,8 +76,8 @@ jobs:
     # windows. Only a successful rebuild extends the runner's deadlines.
     timeout-minutes: >-
       ${{ matrix.osd_native_clients == '1' &&
-          (inputs.release_retry && (matrix.job_minutes == '90' && 200 || matrix.test_sequence && 260 || 110) ||
-                                   (matrix.job_minutes == '90' && 110 || matrix.test_sequence && 140 || 65)) ||
+          (inputs.release_retry && (matrix.job_minutes == '90' && 215 || matrix.test_sequence && 275 || 125) ||
+                                   (matrix.job_minutes == '90' && 125 || matrix.test_sequence && 155 || 80)) ||
           (inputs.release_retry && (matrix.job_minutes == '90' && 180 || matrix.test_sequence && 240 || 90) ||
                                    (matrix.job_minutes == '90' && 90 || matrix.test_sequence && 120 || 45)) }}
     env:
@@ -311,7 +311,7 @@ jobs:
       - name: Build the native OSD clients
         id: clients_build
         if: matrix.osd_native_clients == '1' && steps.clients_cached.outputs.ready != 'true'
-        timeout-minutes: 20
+        timeout-minutes: 35
         env:
           IMAGE: ${{ steps.preserve_tools.outputs.image }}
         run: |
@@ -459,7 +459,7 @@ jobs:
           RELEASE_RETRY: ${{ inputs.release_retry }}
           MATRIX_JSON: ${{ toJSON(matrix) }}
           ATTEMPT_MINUTES: ${{ matrix.job_minutes == '90' && 90 || matrix.test_sequence && 120 || 45 }}
-          BUILD_MINUTES: ${{ steps.clients_build.outcome == 'success' && 20 || 0 }}
+          BUILD_MINUTES: ${{ steps.clients_build.outcome == 'success' && 35 || 0 }}
           JOB_STARTED: ${{ steps.job_clock.outputs.started }}
           # The result gate's own inputs: the selector, a fixture sequence
           # (tools/scenario_plan.py plan, integration/fixture/sequence.go),

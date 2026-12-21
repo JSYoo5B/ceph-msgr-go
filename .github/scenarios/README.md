@@ -339,12 +339,19 @@ the check before merge.
 ### Long rows
 
 An ordinary native attempt has 45 minutes and a fixture sequence 120.
-A job staging native OSD clients reserves another 20 minutes once per job
-for a possible build. The ordinary job limit is then 65 minutes, or 110
+A job staging native OSD clients reserves another 35 minutes once per job
+for a possible build. The ordinary job limit is then 80 minutes, or 125
 for qualification with its second 45-minute window. The fixture deadline
-includes the extra 20 minutes only if the clients were rebuilt. A verified
+includes the extra 35 minutes only if the clients were rebuilt. A verified
 cache hit keeps the original deadline. Both paths still charge other setup
 and reserve time for cleanup and reporting.
+
+Within that 35-minute step, package installation has a 25-minute limit
+and can download up to ten packages concurrently. This leaves at least
+ten minutes of the step budget before container overhead for fetching
+sources, configuring Ceph, compiling and verifying the four clients.
+A package timeout reports the last observed phase and fails preparation
+before the fixture starts. It cannot trigger a test retry.
 
 A row whose measured interval exceeds the ordinary window is a long row.
 The trusted `tools/scenario_plan.py` lists its parameter value in
@@ -618,9 +625,9 @@ Manual dispatch takes the same selectors
   pinned index (`image=`) is refused because only the pinned index is known
   to carry linux/arm64.
 - It plans at most 3 jobs, each one row on its own fixture (no fixture
-  sequence) with 45 minutes each plus 20 minutes per job staging OSD
-  clients. The three representative rows reserve 155 job-minutes including
-  one build. Three staging jobs reserve at most 195 job-minutes.
+  sequence) with 45 minutes each plus 35 minutes per job staging OSD
+  clients. The three representative rows reserve 170 job-minutes including
+  one build. Three staging jobs reserve at most 240 job-minutes.
   A larger arm64 selection is several requests, which the request
   queue serves one after another.
 - Its jobs only restore the Go caches: entries are keyed by the runner's OS

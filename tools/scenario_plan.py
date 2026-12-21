@@ -217,7 +217,7 @@ LONG_ROW_MINUTES = {("osd_soak", "60m"): "90"}
 # The planner's job budget key, a native_env.PLANNER_KEYS member.
 JOB_MINUTES = "job_minutes"
 # Reserve the native-scenarios.yml build step once per staging job.
-OSD_CLIENT_BUILD_MINUTES = 20
+OSD_CLIENT_BUILD_MINUTES = 35
 # Runner architectures other than the default amd64: {name: (runner label,
 # most jobs one request plans)}. A request chooses one with an arch:<name>
 # selector and names its rows by identifier (see the module docstring).

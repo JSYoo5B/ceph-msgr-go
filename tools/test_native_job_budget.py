@@ -10,6 +10,7 @@ from pathlib import Path
 
 import posix_bash
 import scenario_plan as plan
+import osd_native_clients
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "native-scenarios.yml"
@@ -39,6 +40,7 @@ class NativeJobBudgetTests(unittest.TestCase):
         run = step(text, "Real MON, MGR and opt-in OSD protocol verification")
         build = step(text, "Build the native OSD clients")
         minutes = plan.OSD_CLIENT_BUILD_MINUTES
+        self.assertGreaterEqual(minutes * 60 - osd_native_clients.PACKAGE_SECONDS, 10 * 60)
         self.assertIn("timeout-minutes: %d\n" % minutes, build)
         self.assertIn("if: matrix.osd_native_clients == '1' && steps.clients_cached.outputs.ready != 'true'", build)
         self.assertIn("BUILD_MINUTES: ${{ steps.clients_build.outcome == 'success' && %d || 0 }}" % minutes, run)
@@ -106,8 +108,8 @@ class NativeJobBudgetTests(unittest.TestCase):
                         self.assertEqual(list(map(int, result.stdout.split())), expected)
 
     def test_retry_cannot_hide_a_spent_first_window(self):
-        started = int(time.time()) - 65 * 60
-        result = self.run_block(str(started), "45", 20, True)
+        started = int(time.time()) - 80 * 60
+        result = self.run_block(str(started), "45", plan.OSD_CLIENT_BUILD_MINUTES, True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("the job budget is spent", result.stdout)
 
