@@ -352,7 +352,7 @@ func listenerWorkers() int {
 	}
 	count := 0
 	for _, g := range strings.Split(string(buf), "\n\n") {
-		if strings.Contains(g, "presence.(*Listener).serve") || strings.Contains(g, "presence.(*Listener).handshake") {
+		if strings.Contains(g, "daemoncore.(*Listener).serve") || strings.Contains(g, "daemoncore.(*Listener).handshake") {
 			count++
 		}
 	}
