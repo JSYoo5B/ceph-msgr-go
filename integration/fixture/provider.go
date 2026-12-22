@@ -284,8 +284,8 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 		// AUTH ticket when it resumes.
 		auth = 120 * time.Second
 	}
-	if p.admits(capOSDLongTickets) {
-		// This placement-only recipe can spend tens of seconds in native
+	if p.admits(capOSDLongTickets) || p.admits(capPeeringFaults) {
+		// Placement and peering restarts can spend tens of seconds in native
 		// controls. A 12 s ticket leaves only 3 s at renewal, less than one
 		// 10 s MON setup attempt. Give both reclaim and OSD service proofs
 		// the same window already used by other long-control profiles.
