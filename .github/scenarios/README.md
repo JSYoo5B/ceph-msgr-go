@@ -275,13 +275,27 @@ gh workflow run ci-command.yml --ref main \
 
 ### Periodic coverage
 
-Dispatch `gh workflow run periodic.yml --ref main` for the default catalog
-(all except long rows) and every check suite. Every day at 03:17 UTC, the same
-workflow keeps every fixed check and samples up to 21 default native rows on main.
+Dispatch `gh workflow run periodic.yml` on the repository default branch
+for the default catalog (all except long rows) and every check suite.
+Every day at 03:17 UTC, the workflow keeps every fixed check and samples
+up to 21 default native rows there.
 With six parallel jobs, 21 rows take four waves before fixture sharing.
 Eight of 21 slots go to the least observed rows, with random tie breaking.
 The remaining 13 are drawn uniformly without replacement from the rest.
 An absent history branch starts all counts at zero. Read errors stop planning.
+
+The source follows the repository default from `main` to `develop`. Other
+defaults and non-default refs are ineligible. Plan and History check the
+current default again before writing because a rerun retains its event.
+Read-only recovery still uses the original run ID and commit. An old-source
+rerun cannot publish observations after the switch.
+
+For cutover or rollback, first drain periodic runs and make sure both
+branches contain these guards. Change the repository default to `develop`
+for cutover or back to `main` for rollback. Check the next scheduled run's
+ref and commit. Keep the same protected `scenario-history` branch, plans,
+attempt files and counters. Never reset or copy the history. Start a fresh
+run on the active branch if an old writer was refused.
 
 Attempt one hands the selection to the Plan job through the 30-day
 `native-plan-<run>` artifact. A full rerun can remove that artifact.
@@ -451,7 +465,7 @@ satisfy a native scenario request.
 
 ### Scheduled native history
 
-The scheduled `periodic.yml` run on `main` has a separate History job.
+The scheduled `periodic.yml` run on the default branch has a separate History job.
 It records Linux native jobs (including fixture sequences), the race run
 and each Windows relay fixture. Manual dispatches, pull requests and release
 qualification do not publish observations. Verdicts never consult
@@ -464,7 +478,7 @@ for deletion and non-fast-forward protection and refuses to publish if
 either is missing. It creates the orphan branch on the first successful
 push and retries racing pushes by reading the new tip and merging the data.
 Only Plan and History receive repository write permission. Both use the
-workflow revision on main and check the same branch protection before
+default branch workflow revision and check the same branch protection before
 writing. A plan alone creates no observations and leaves counters unchanged.
 
 On `scenario-history`, `runs/<run>-<attempt>.json` holds an immutable array

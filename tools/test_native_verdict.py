@@ -412,6 +412,8 @@ def evaluate(expression, context):
             expect(")")
             if name == "always":
                 return True
+            if name == "format":
+                return arguments[0].format(*arguments[1:])
             if name == "fromJSON":
                 return json.loads(arguments[0])
             raise AssertionError("function %s" % name)
@@ -476,6 +478,33 @@ class ExpressionTests(unittest.TestCase):
                 outputs["accepted"] = "false"
                 for job in ("run", "verdict", "checks"):
                     self.assertFalse(truthy(evaluate(job_condition(text, job), context)), job)
+
+    def test_periodic_source_and_deferral(self):
+        text = (WORKFLOWS / "periodic.yml").read_text()
+        platform = (WORKFLOWS / "platform-checks.yml").read_text()
+        receipts = re.findall(r"^      - name: (?:Extract observed native parent results for scheduled history|"
+                              r"Keep compact platform history input)\n        if: (.*)$", platform, re.M)
+        self.assertEqual(len(receipts), 4)
+        for branch in ("main", "develop", "topic"):
+            for ref in ("main", "develop", "topic"):
+                for event in ("schedule", "workflow_dispatch", "pull_request"):
+                    github = dict(event_name=event, ref=f"refs/heads/{ref}", workflow_sha=SHA,
+                                  event={"repository": {"default_branch": branch}})
+                    plan_job = dict(result="success", outputs={})
+                    ctx = dict(github=github, needs={"plan": plan_job}, inputs={"ref": SHA})
+                    allowed = branch == ref and branch != "topic" and event != "pull_request"
+                    scheduled = allowed and event == "schedule"
+                    for job in ("prepare", "plan"):
+                        self.assertEqual(evaluate(job_condition(text, job), ctx), allowed)
+                    self.assertEqual(evaluate(job_condition(text, "history"), ctx), scheduled)
+                    for condition in receipts:
+                        self.assertEqual(evaluate(condition, ctx), scheduled)
+                    ctx["inputs"]["ref"] = CONTROLLER
+                    for condition in receipts:
+                        self.assertFalse(evaluate(condition, ctx))
+                    plan_job["outputs"]["deferred"] = "true"
+                    for job in ("ceph", "checks", "summary", "history"):
+                        self.assertFalse(evaluate(job_condition(text, job), ctx))
 
     def test_periodic_conditions_follow_the_plan(self):
         text = (WORKFLOWS / "periodic.yml").read_text(encoding="utf-8")

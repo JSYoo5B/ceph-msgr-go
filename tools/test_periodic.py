@@ -28,6 +28,8 @@ class PeriodicTests(unittest.TestCase):
     def test_catalog_draw_uses_default_rows_and_every_platform_suite(self):
         doc = plan.load_catalog_document()
         eligible, _ = plan.select(doc["scenarios"], ["all"])
+        manual, _ = plan.select(doc["scenarios"] + plan.fixed_entries(doc), ["all"])
+        self.assertEqual(manual, eligible + plan.fixed_entries(doc))
         ids = periodic.sample([r["id"] for r in eligible], {}, random.Random("run"))
         entries, _ = plan.select(doc["scenarios"] + plan.fixed_entries(doc), ids + ["group:checks"])
         frozen = plan.dispatch(plan.matrix(entries, plan.plan_sources()))
@@ -75,6 +77,8 @@ class PeriodicTests(unittest.TestCase):
             self.assertIn("periodic_plan.py recover", body)
             self.assertIn("EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.digest }}", body)
         self.assertIn("github.event_name == 'workflow_dispatch'\n        run: python3 tools/scenario_plan.py plan --select all", planner)
+        self.assertIn("id: release\n        if: github.event_name == 'schedule'", planner)
+        self.assertIn("id: plan\n        if: steps.release.outputs.deferred != 'true'", planner)
         self.assertIn("python3 tools/periodic.py gate", planner)
         self.assertEqual(workflow.count("yield_to_release: ${{ github.event_name == 'schedule' }}"), 2)
         for name, count in (("native-scenarios", 1), ("platform-checks", 2)):

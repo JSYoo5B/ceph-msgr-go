@@ -25,11 +25,11 @@ JOB = dict(scenario="suite.a", scenarios="suite.a suite.b", runtime="host", mode
 PLAN = dict(batch_ids=[0], batches=[dict(batch=0, include=[JOB])], fixed=["race", "windows-ceph"])
 
 
-def row(attempt, status="FAIL", **changes):
+def row(attempt, status="FAIL", *, run=17, source=SOURCE, **changes):
     report = dict(scenarios=["suite.a", "suite.b"], image=IMAGE, image_id=IMAGE_ID,
                   arch="amd64", go_version="1.27.5", tests={TEST: status}, inputs={})
     report.update(changes)
-    return history.normalize((17, attempt, "native"), SOURCE, report, JOB, {
+    return history.normalize((run, attempt, "native"), source, report, JOB, {
         "result": "failure" if status == "FAIL" else "success",
         "test_evidence": "completed", "test_result": "failed" if status == "FAIL" else "passed"})
 
@@ -184,7 +184,7 @@ class HistoryTests(unittest.TestCase):
         remote = str(self.root / "example.git")
         subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
         data = (json.dumps(PLAN, separators=(",", ":")) + "\n").encode()
-        env = dict(GITHUB_REF="refs/heads/main", GITHUB_REPOSITORY="example",
+        env = dict(PERIODIC_DEFAULT_BRANCH="main", GITHUB_REF="refs/heads/main", GITHUB_REPOSITORY="example",
                    GITHUB_SERVER_URL=str(self.root), GITHUB_SHA=SOURCE["commit"],
                    GITHUB_RUN_ID="17", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="schedule")
         path = self.root / "native-plan.json"
@@ -209,11 +209,29 @@ class HistoryTests(unittest.TestCase):
             command("recover")
             history.publish(remote, [row(2, "PASS")], (17, 2))
             self.assertEqual(periodic.counters(remote), {"suite.a": 2, "suite.b": 2})
-            os.environ.update(GITHUB_RUN_ID="18", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch")
+            os.environ.update(PERIODIC_DEFAULT_BRANCH="develop", GITHUB_REF="refs/heads/develop",
+                              GITHUB_RUN_ID="18", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch")
             command("freeze")
             self.assertEqual(periodic.counters(remote), {"suite.a": 2, "suite.b": 2})
-            os.environ["GITHUB_REF"] = "refs/heads/topic"
-            with self.assertRaisesRegex(ValueError, "main"):
+            os.environ.update(GITHUB_RUN_ID="20", GITHUB_EVENT_NAME="schedule", GITHUB_SHA="d" * 40)
+            command("freeze")
+            output = self.root / "gate"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), patch("sys.argv", ["periodic", "gate"]), \
+                    patch.object(periodic, "release_active", return_value=True), redirect_stdout(io.StringIO()):
+                periodic.main()
+            self.assertEqual(output.read_text(), "deferred=true\n")
+            self.assertEqual(periodic.counters(remote), {"suite.a": 2, "suite.b": 2})
+            path.unlink()
+            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            command("recover")
+            self.assertEqual(path.read_bytes(), data)
+            observation = row(2, "PASS", run=20, source=dict(SOURCE, commit="d" * 40, controller="d" * 40))
+            history.publish(remote, [observation], (20, 2))
+            self.assertEqual(periodic.counters(remote), {"suite.a": 3, "suite.b": 3})
+            with self.assertRaisesRegex(ValueError, "conflicting"):
+                history.publish(remote, [row(1)], (17, 1))
+            os.environ.update(GITHUB_REF="refs/heads/topic", GITHUB_RUN_ATTEMPT="1")
+            with self.assertRaisesRegex(ValueError, "default branch"):
                 command("freeze")
 
         sha = SOURCE["commit"]
@@ -227,33 +245,54 @@ class HistoryTests(unittest.TestCase):
             periodic_plan.recover(remote, 19, sha)
         self.assertEqual(periodic_plan.recover(remote, 17, sha), data)
 
+    def test_periodic_source_before_and_after_cutover(self):
+        for branch, other in (("main", "develop"), ("develop", "main")):
+            env = dict(PERIODIC_DEFAULT_BRANCH=branch, GITHUB_REF=f"refs/heads/{branch}",
+                       GITHUB_EVENT_NAME="schedule")
+            history.require_periodic_source(env)
+            manual = dict(env, GITHUB_EVENT_NAME="workflow_dispatch")
+            history.require_periodic_source(manual, allow_manual=True)
+            with self.assertRaises(ValueError):
+                history.require_periodic_source(manual)
+            for invalid in (dict(env, GITHUB_REF=f"refs/heads/{other}"),
+                            dict(env, GITHUB_EVENT_NAME="pull_request"),
+                            dict(env, PERIODIC_DEFAULT_BRANCH="topic", GITHUB_REF="refs/heads/topic")):
+                for manual_allowed in (True, False):
+                    with self.assertRaises(ValueError):
+                        history.require_periodic_source(invalid, allow_manual=manual_allowed)
+            with patch.dict(os.environ, env), patch("scenario_history.subprocess.check_output",
+                                                    side_effect=[branch, "deletion\nnon_fast_forward", other]):
+                history.require_protection("example/native")
+                with self.assertRaisesRegex(ValueError, "no longer"):
+                    history.require_protection("example/native")
+
     def test_only_protected_scheduled_history_may_publish(self):
         rules = json.loads((ROOT / ".github/rulesets/scenario-history.json").read_text())
         self.assertEqual(rules["conditions"]["ref_name"], {"include": [history.REF], "exclude": []})
         self.assertEqual({rule["type"] for rule in rules["rules"]}, {"deletion", "non_fast_forward"})
         self.assertEqual((rules["enforcement"], rules["bypass_actors"]), ("active", []))
         with patch.dict(os.environ, dict(GITHUB_EVENT_NAME="schedule", GITHUB_REF="refs/heads/main",
-                                         GITHUB_REPOSITORY="example/native")), patch("sys.argv", ["history", "publish"]), \
-                patch("scenario_history.subprocess.check_output", return_value="deletion\n") as api:
+                                         GITHUB_REPOSITORY="example/native", PERIODIC_DEFAULT_BRANCH="main",
+                                         GITHUB_SHA="a" * 40, TESTED_SHA="a" * 40, CONTROLLER_SHA="a" * 40)), patch("sys.argv", ["history", "publish"]), \
+                patch("scenario_history.subprocess.check_output", side_effect=["main\n", "deletion\n"]) as api:
             with self.assertRaisesRegex(ValueError, "ruleset"):
                 history.main()
             self.assertIn("repos/example/native/rules/branches/scenario-history", api.call_args.args[0])
             os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
             with self.assertRaisesRegex(ValueError, "only the scheduled"):
                 history.main()
-            api.assert_called_once()
+            self.assertEqual(api.call_count, 2)
         workflow = (ROOT / ".github/workflows/periodic.yml").read_text()
         before, writer = workflow.split("\n  history:\n")
         prepare, planner = before.split("\n  plan:\n")
         planner, consumers = planner.split("\n  ceph:\n")
         self.assertNotIn("contents: write", prepare + consumers)
         self.assertEqual(planner.count("contents: write"), 1)
-        self.assertIn("if: github.ref == 'refs/heads/main'", planner)
+        self.assertIn("PERIODIC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}", prepare)
         self.assertIn("ref: ${{ github.workflow_sha }}", planner)
         self.assertIn("persist-credentials: false", planner)
         self.assertNotIn("setup-go", planner)
         self.assertIn("tools/periodic_plan.py freeze", planner)
-        self.assertIn("if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'", writer)
         self.assertIn("ref: ${{ github.workflow_sha }}", writer)
         self.assertIn("persist-credentials: false", writer)
         self.assertIn("run: python3 tools/scenario_history.py publish", writer)
