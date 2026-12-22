@@ -14,7 +14,7 @@ NEW = "b" * 40
 
 
 def event(verb="require", selectors="unit", **changes):
-    env = dict(SHA=HEAD, VERB=verb, NUMBER="1", COMMENT_ID="20", SELECTORS=selectors,
+    env = dict(SHA=HEAD, BASE="develop", VERB=verb, NUMBER="1", COMMENT_ID="20", SELECTORS=selectors,
                GITHUB_EVENT_NAME="issue_comment", GITHUB_RUN_ID="100", GITHUB_RUN_ATTEMPT="1",
                STATE="success", EXPECTED_NATIVE="false", EXPECTED_CHECKS='{"fixed":["unit"]}',
                PLATFORM_RUN="success", PLATFORM_JOBS='{"unit":{"result":"success"}}')
@@ -25,7 +25,7 @@ def event(verb="require", selectors="unit", **changes):
 class API(gate.GitHub):
     def __init__(self):
         super().__init__("o/r")
-        self.pulls = {n: dict(number=n, head=dict(sha=HEAD, repo=dict(full_name=self.repo)), state="open")
+        self.pulls = {n: dict(number=n, base=dict(ref="develop"), head=dict(sha=HEAD, repo=dict(full_name=self.repo)), state="open")
                       for n in (1, 2)}
         self.records = {1: [], 2: []}
         self.writes = []
@@ -127,6 +127,55 @@ class RequiredTests(unittest.TestCase):
         self.check("success", NEW)
         gate.apply(self.api, dict(retry, COMMENT_ID="20", STATE="failure"), "result")
         self.check("success", NEW)
+
+    def test_retarget_requires_fresh_attempt_even_on_shared_head(self):
+        gate.apply(self.api, event(), "register")
+        gate.apply(self.api, event(), "result")
+        self.check("success")
+        self.api.pulls[1]["base"]["ref"] = "support/0.1"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        retry = event("retry", "", BASE="support/0.1", COMMENT_ID="21", GITHUB_RUN_ID="101")
+        gate.apply(self.api, retry, "prepare")
+        self.out.assert_called_with(selectors="unit", note="")
+        retry["SELECTORS"] = "unit"
+        gate.apply(self.api, retry, "register")
+        gate.apply(self.api, dict(retry, BASE="develop"), "result")
+        self.check("pending")
+        gate.apply(self.api, retry, "result")
+        self.check("success")
+
+    def test_retarget_during_planning_or_execution(self):
+        self.api.pulls[1]["base"]["ref"] = "main"
+        with self.assertRaisesRegex(ValueError, "changed while planning"):
+            gate.apply(self.api, event(), "register")
+        self.assertFalse(self.api.writes)
+        gate.apply(self.api, event(BASE="main"), "register")
+        self.api.pulls[1]["base"]["ref"] = "develop"
+        gate.apply(self.api, event(BASE="main"), "result")
+        self.check("pending")
+        gate.apply(self.api, event("drop", COMMENT_ID="21"), "register")
+        self.check("success")
+        gate.apply(self.api, event(COMMENT_ID="22"), "register")
+        gate.apply(self.api, event(BASE="main"), "result")
+        self.check("pending")
+
+    def test_legacy_pass_needs_a_bound_retry(self):
+        for phase in ("register", "result"):
+            gate.apply(self.api, event(), phase)
+        for comment in self.api.records[1]:
+            record = gate.ledger([comment], 1)[0]
+            del record["base"]
+            record["v"] = 1
+            comment["body"] = gate.line(record)
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        self.api.pulls[1]["base"]["ref"] = None
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        self.api.pulls[1]["base"]["ref"] = "develop"
+        gate.apply(self.api, event("retry", "", COMMENT_ID="21"), "prepare")
+        self.out.assert_called_with(selectors="unit", note="")
 
     def test_retry_preserves_the_original_architecture_and_rotates(self):
         gate.apply(self.api, event(selectors="arch:arm64 row"), "register")

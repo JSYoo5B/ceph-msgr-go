@@ -21,6 +21,11 @@ on:
         required: false
         type: string
         default: ''
+      branch:
+        description: Optional manual branch selection
+        required: false
+        type: string
+        default: ''
       pull_request:
         description: Manual selection's pull request number (empty for a comment request)
         required: false
@@ -59,6 +64,7 @@ jobs:
       accepted: ${{ steps.verdict.outputs.accepted == 'true' && (steps.parse.outputs.verb == 'run' || (steps.parse.outputs.verb != 'drop' && steps.register.outputs.settled == 'true')) }}
       verb: ${{ steps.parse.outputs.verb }}
       sha: ${{ steps.pull.outputs.sha }}
+      base: ${{ steps.pull.outputs.base }}
       matrix: ${{ steps.plan.outputs.matrix }}
       native: ${{ steps.plan.outputs.native }}
       has_checks: ${{ steps.plan.outputs.has_checks }}
@@ -79,6 +85,7 @@ jobs:
           IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DISPATCH_BRANCH: ${{ inputs.branch }}
           DISPATCH_PR: ${{ inputs.pull_request }}
           DISPATCH_SELECTORS: ${{ inputs.selectors }}
         run: python3 tools/ci_command.py request
@@ -90,12 +97,14 @@ jobs:
           NUMBER: ${{ steps.parse.outputs.number }}
           TARGET: ${{ steps.parse.outputs.target }}
         run: |
-          if test "$TARGET" = main; then
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if test "$TARGET" != pull; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq '.object.sha')
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            printf 'sha=%s\nbase=%s\n' "$sha" "$TARGET" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" \
-            --jq '"sha=\(.head.sha)\nhead_repo=\(.head.repo.full_name // "")\nbase_repo=\(.base.repo.full_name)\nstate=\(.state)"' \
+            --jq '"sha=\(.head.sha)\nbase=\(.base.ref)\nhead_repo=\(.head.repo.full_name // "")\nbase_repo=\(.base.repo.full_name)\nstate=\(.state)"' \
             > "$RUNNER_TEMP/pull-head.txt"; then
             echo 'exists=false' >> "$GITHUB_OUTPUT"
             echo 'reason=pull request metadata is unavailable' >> "$GITHUB_OUTPUT"
@@ -118,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.pull.outputs.sha }}
+          BASE: ${{ steps.pull.outputs.base }}
           NUMBER: ${{ steps.parse.outputs.number }}
           COMMENT_ID: ${{ github.event.comment.id }}
           VERB: ${{ steps.parse.outputs.verb }}
@@ -132,7 +142,7 @@ jobs:
       # workflow's own platform-checks.yml, which runs them.
       - name: Resolve the selectors against the tested revision
         id: plan
-        if: steps.parse.outputs.command == 'accepted' && (steps.parse.outputs.target == 'main' || steps.pullcheck.outputs.pull == 'accepted') && steps.parse.outputs.verb != 'drop' && steps.prepare.outputs.note == ''
+        if: steps.parse.outputs.command == 'accepted' && (steps.parse.outputs.target != 'pull' || steps.pullcheck.outputs.pull == 'accepted') && steps.parse.outputs.verb != 'drop' && steps.prepare.outputs.note == ''
         env:
           SELECTORS: ${{ steps.prepare.outputs.selectors || steps.parse.outputs.selectors }}
           SHA: ${{ steps.pull.outputs.sha }}
@@ -215,6 +225,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.pull.outputs.sha }}
+          BASE: ${{ steps.pull.outputs.base }}
           NUMBER: ${{ steps.parse.outputs.number }}
           COMMENT_ID: ${{ github.event.comment.id }}
           VERB: ${{ steps.parse.outputs.verb }}
@@ -342,6 +353,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.request.outputs.number }}
           REQUEST_SOURCE: ${{ github.event_name }}
+          BASE: ${{ needs.request.outputs.base }}
           VERB: ${{ needs.request.outputs.verb }}
           SHA: ${{ needs.request.outputs.sha }}
           SELECTORS: ${{ needs.request.outputs.selectors }}
@@ -374,8 +386,8 @@ jobs:
           # The request-specific status exists; the caller's notice job is not needed.
           echo "reported=true" >> "$GITHUB_OUTPUT"
           echo "state=$state" >> "$GITHUB_OUTPUT"
-          printf 'CI selection `%s` (%s) on commit `%s`: **%s** (%s).\n\nRun: %s\n\nThe result belongs to this exact commit; later pushes need a new request. Baseline checks run independently. Per-scenario results are in the run'"'"'s `scenario-*` artifacts.\n' \
-            "$SELECTORS" "$REQUEST_SOURCE" "$SHA" "$RESULT" "$description" "$RUN_URL" > "$RUNNER_TEMP/final.md"
+          printf 'CI selection `%s` (%s, target `%s`) on commit `%s`: **%s** (%s).\n\nRun: %s\n\nThe result belongs to this exact commit; retargets and later pushes need a new request. Baseline checks run independently. Per-scenario results are in the run'"'"'s `scenario-*` artifacts.\n' \
+            "$SELECTORS" "$REQUEST_SOURCE" "$BASE" "$SHA" "$RESULT" "$description" "$RUN_URL" > "$RUNNER_TEMP/final.md"
           cat "$RUNNER_TEMP/final.md" >> "$GITHUB_STEP_SUMMARY"
           if test -n "$NUMBER"; then
             gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/final.md"
@@ -386,6 +398,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.request.outputs.sha }}
+          BASE: ${{ needs.request.outputs.base }}
           NUMBER: ${{ needs.request.outputs.number }}
           COMMENT_ID: ${{ github.event.comment.id }}
           VERB: ${{ needs.request.outputs.verb }}
