@@ -1,4 +1,4 @@
-// Package osd implements the bounded Tentacle wire codecs for object requests,
+// Package osd implements the bounded wire codecs for object requests,
 // server replies, peering, replication, EC sub-operations, heartbeat,
 // daemon control and MON service messages. It does not discover or route objects.
 //

@@ -59,8 +59,8 @@ var ErrRotating = errors.New("cephx: invalid rotating secrets reply")
 // ticket.
 var ErrMonPeerSecret = errors.New("cephx: invalid MON-role authorizer secret")
 
-// ErrRelease refuses a monitor whose minimum release is earlier than
-// Tentacle, the earliest release family this library supports.
+// ErrRelease indicates that the MonMap minimum monitor release is below
+// the current admission threshold of 20.
 var ErrRelease = errors.New("ceph: monitor minimum release is earlier than Tentacle")
 
 // ErrDaemonClientContent refuses daemon content the pinned encoder could not
