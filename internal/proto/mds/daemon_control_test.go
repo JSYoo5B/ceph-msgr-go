@@ -66,7 +66,6 @@ func TestBeaconRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 		"health null type":      func(b *cephmds.Beacon) { b.Health[0].Type = 0 },
 		"health severity":       func(b *cephmds.Beacon) { b.Health[0].Severity = 3 },
 		"sys_info in standby":   func(b *cephmds.Beacon) { b.State = cephmds.StateStandby },
-		"too many metrics":      func(b *cephmds.Beacon) { b.Health = make([]cephmds.HealthMetric, MaxHealthMetrics+1) },
 		"exceeds a frame limit": func(b *cephmds.Beacon) { b.Name = string(make([]byte, 5000)) },
 	} {
 		b := testBeacon(cephmds.StateBoot)
@@ -74,6 +73,21 @@ func TestBeaconRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 		if _, err := EncodeBeacon(b, 4096); !errors.Is(err, cephmds.ErrDaemonControlContent) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestBeaconHealthMetricLimit(t *testing.T) {
+	b := testBeacon(cephmds.StateBoot)
+	b.Health = make([]cephmds.HealthMetric, MaxHealthMetrics)
+	for i := range b.Health {
+		b.Health[i].Type = 1
+	}
+	if _, err := EncodeBeacon(b, 0); err != nil {
+		t.Fatal("at limit", err)
+	}
+	b.Health = append(b.Health, b.Health[0])
+	if _, err := EncodeBeacon(b, 0); !errors.Is(err, cephmds.ErrDaemonControlContent) {
+		t.Fatal("too many metrics", err)
 	}
 }
 

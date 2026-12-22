@@ -146,7 +146,7 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 			for n := 0; n < len(m.Front); n++ {
 				short := m
 				short.Front = m.Front[:n]
-				if _, err := c.decode(short, monTestLimit); err == nil && n != c.optional {
+				if _, err := c.decode(short, monTestLimit); err == nil && (c.optional == 0 || n != c.optional) {
 					t.Fatalf("truncated to %d admitted", n)
 				}
 			}
