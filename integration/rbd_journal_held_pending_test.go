@@ -19,8 +19,9 @@ import (
 )
 
 // The pending-append cells extend the held-request cells of
-// the RBD journal held tests to several appends of the one Go lock owner that
-// are held in the cluster at once, each with its own recorded outcome and its
+// TestCephRBDJournalReplicaHoldIntegration to several appends of the one Go
+// lock owner that are held in the cluster at once, each
+// with its own recorded outcome and its
 // own native postcondition, and continue the dead-primary cell with a
 // primary that is started again. The appends are entries 0, 1, ... of the
 // subject's tag, one per journal object 0, 1, ... of object set 0 (splay
@@ -51,16 +52,15 @@ import (
 // Consumer choices kept explicit here are the number of appends and which of
 // them is held for its map, which local wait is canceled, the paused
 // replica, the watch timeout of the restart cells and the nodown flag of the
-// pre-down restart cells. A fenced owner while several appends are held is
-// the fenced pending cells of the RBD journal fenced pending tests. Not
+// pre-down restart cells. TestCephRBDJournalFencedPendingHoldIntegration fences
+// the owner while several appends are held. Not
 // covered: a PG log trimmed past the entries, appends to several PGs of the
 // journal pool at once, and an erasure-coded pool in the restart cell whose
 // primary is marked down by its peers. The erasure rollback cell
 // (TestCephRBDJournalErasureRollbackIntegration) forces the rolled-back branch this
 // file's erasure-coded pre-down restart leaves to the cluster.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalPendingHoldIntegration holds three appends of the
 // subject at the primary P at once. Right after a watch ping the subject

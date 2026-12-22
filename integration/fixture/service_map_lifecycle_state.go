@@ -23,7 +23,7 @@ import (
 //
 //   - the MgrMap and the quorum with its leader, read through any MON;
 //   - the ServiceMap each MON holds, read from that MON alone: `status`
-//     over a handle bound to the MON's rank (the service map MON binding helpers; the
+//     over a handle bound to the MON's rank (serviceMapMonBoundRead; the
 //     pinned ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc handles `status` on a
 //     peon without forwarding it and dumps MgrStatMonitor's map), reduced to
 //     its epoch and the daemons of the ceph-msgr service. A read is kept as

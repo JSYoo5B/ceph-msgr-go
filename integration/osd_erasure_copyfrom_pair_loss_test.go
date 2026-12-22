@@ -142,7 +142,8 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // ECCommon::cache_ready (src/osd/ECCommon.cc:773-916), so no shard
 // transaction of the copy exists when the primary is lost; a replicated
 // destination needs the BlueStore commit stall of
-// the OSD COPY_FROM precommit tests instead. The same hold runs with the copy
+// TestCephOSDCopyFromPrecommitLossIntegration instead. The same hold runs with
+// the copy
 // pinned to the source write, which the resubmission keeps, and with a
 // destination replica or the frozen shard itself lost instead of the
 // primary, each unversioned and pinned: the copy and the blocker are
@@ -156,7 +157,8 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // compare bytes/xattrs/version/mtime, inspect the serving primary's PG log and
 // check a fresh-session read plus delayed native readback after recovery.
 // Those live PG-log observations do not prove every shard's history; the
-// offline per-shard capture of the OSD erasure COPY_FROM loss history tests
+// offline per-shard capture of
+// TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration
 // does that for the two destination-primary losses.
 //
 // After recovery both pool placements are checked again, source and destination
@@ -165,7 +167,7 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // The fixture restores owned daemon/flag state and removes both pools/profiles.
 // The same cells run on two more width pairs,
 // and copies from a snapshot on this pair in
-// the OSD erasure COPY_FROM snapshot loss tests.
+// TestCephOSDErasureOptimizedCopyFromErasureToErasureSnapshotLossIntegration.
 //
 //scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD

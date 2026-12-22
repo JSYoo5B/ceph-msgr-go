@@ -393,8 +393,7 @@ func rbdLockLockInputFor(cookie, tag string) []byte {
 }
 
 // rbdLockWrongCookie is the cookie of the negative object-map update: librbd
-// locks the object map with an empty cookie (the RBD lock helpers
-// sends the same native vector).
+// locks the object map with an empty cookie.
 const rbdLockWrongCookie = "ceph-msgr-wrong-cookie"
 
 // rbdLockSetIDNames are the id objects and image ids of the librbd-form

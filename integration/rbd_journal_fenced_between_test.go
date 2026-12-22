@@ -34,8 +34,7 @@ import "testing"
 // covers too since every connection presents the subject's one address
 // nonce, are the fenced spread cell's (TestCephRBDJournalErasureFencedSpreadIntegration).
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalFencedBetweenIntegration fences the subject between two
 // of its appends. After a watch ping the subject leases a pause of the last

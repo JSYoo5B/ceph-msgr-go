@@ -1265,8 +1265,8 @@ func TestJudgeNoRollForward(t *testing.T) {
 
 // A stalled held-phase read must not keep the paused shard frozen. The
 // fixture ends a lease by the deadline its pause request carries, beside a
-// still running oracle request (the daemon lease helpers;
-// TestDaemonLeaseExpiresBesideAStalledOwnedPoolOracle); on the test side the
+// still running oracle request
+// (TestDaemonLeaseExpiresBesideAStalledOwnedPoolOracle); on the test side the
 // held phase ends the reserve before it, a read under it is abandoned there,
 // and the test's resume is published and settled while the read is still
 // outstanding. The test plays the fixture on a real control directory.

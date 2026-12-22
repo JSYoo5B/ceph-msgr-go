@@ -22,8 +22,9 @@ import (
 // three-chunk OMAP source whose destination primary or third OSD is lost
 // before its last chunk, and head, versioned and snapshot sources that
 // change between two chunks. The barrier of
-// the OSD COPY_FROM multichunk loss tests is generalized: instead of a held
-// source write, the source primary itself is frozen while each copy-get is
+// TestCephOSDCopyFromMultiChunkPrimaryLossIntegration is generalized: instead
+// of a held source write, the source primary itself is
+// frozen while each copy-get is
 // in flight, so the barrier can step one chunk at a time and holds a
 // snapshot source too. The pinned source (Ceph v20.2.4) gives it its
 // meaning:

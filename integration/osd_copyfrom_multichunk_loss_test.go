@@ -415,10 +415,10 @@ type copyChunkLossReceipt struct {
 //
 // Three-chunk OMAP sources, the third OSD lost between chunks and versioned
 // or snapshot sources changed between chunks are in
-// the OSD COPY_FROM multichunk sources tests, and erasure-coded destinations,
-// including a loss before the primary's local commit of the final copy
-// transaction, in the OSD erasure COPY_FROM sources tests, and that loss on a
-// replicated destination in the OSD COPY_FROM precommit tests. Not verified:
+// TestCephOSDCopyFromThreeChunkLossIntegration and
+// TestCephOSDCopyFromChunkSourceChangeIntegration. For loss before the primary
+// commits the final transaction, see copyErasureHeldCommitLoss for EC and
+// TestCephOSDCopyFromPrecommitLossIntegration for replication. Not verified:
 // the legacy one-PG pools.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfrommultichunkloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

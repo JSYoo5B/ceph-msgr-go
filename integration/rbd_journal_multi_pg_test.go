@@ -93,8 +93,7 @@ import (
 // the messenger read do not depend on the backend), a fence while the lock's
 // own primary is paused, and IP-wide or range blocklist entries.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalMultiPGHoldIntegration holds entries 0 and 1 in two PGs
 // of the replicated two-PG journal pool. After a watch ping the subject

@@ -12,8 +12,8 @@ import (
 
 // Synthetic checks of the MON-role CephX pieces against this package's own client
 // and verifier. They show
-// the halves agree with each other and refuse altered input; agreement with
-// native code is the MON role native tests.
+// the halves agree with each other and refuse altered input;
+// TestMonRoleNativeTranscript checks agreement with native code.
 
 func testKey(t *testing.T, kind uint16, fill byte) Key {
 	t.Helper()

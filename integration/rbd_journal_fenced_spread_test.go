@@ -37,8 +37,7 @@ import "testing"
 // covered: journal appends to several PGs of the journal pool at once, which
 // the multi-PG cells cover, and IP-wide or range blocklist entries.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalErasureFencedSpreadIntegration fences the subject while
 // its append waits at the erasure-coded journal PG's primary P on a

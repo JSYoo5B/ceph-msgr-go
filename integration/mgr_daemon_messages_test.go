@@ -488,7 +488,7 @@ func fsidString(f [16]byte) string {
 // global ID to its six verified requests and 10758 data bytes. Each phase
 // observes explicit empty-variant query withdrawal with fresh native I/O
 // and schema-fenced empty reports. See
-// the MGR perf metrics tests and tools/osd_pool_mode_mgrperf_oracle.py.
+// mgrPerfLive and mgrPerfWorkload.
 //
 // Not verified here: MMgrUpdate (only a stock MON sends it, after its own
 // version changes; native vectors and synthetic tests cover it), MDS

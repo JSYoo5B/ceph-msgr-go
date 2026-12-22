@@ -12,7 +12,8 @@ import (
 )
 
 // The fenced-hold and pre-down restart journal sequences extend the
-// held-request sequences of the RBD journal held helpers on the same three-OSD
+// held-request sequences in fixtureCluster.rbdJournalHeldControl on the same
+// three-OSD
 // topology:
 //
 //   - fenced hold: the replica hold, and while the Go lock owner's append

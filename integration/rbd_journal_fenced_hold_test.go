@@ -16,8 +16,9 @@ import (
 )
 
 // The fenced-hold cells continue the replica hold of
-// the RBD journal held tests: the subject's append is applied at the primary P
-// and waits there for a paused replica (or, on the erasure-coded journal
+// TestCephRBDJournalReplicaHoldIntegration: the subject's append is applied at
+// the primary P and waits there for a paused replica
+// (or, on the erasure-coded journal
 // pool, a paused shard) when the subject is fenced. The fence is librbd's:
 // the exact address of the subject's lock record goes into the OSDMap
 // blocklist, as librbd/managed_lock/BreakRequest.cc send_blocklist does,
@@ -53,7 +54,7 @@ import (
 //     erasure-coded pool the fixture first makes the journal PG's acting
 //     primary the header's with a primary override (`osd primary-temp`),
 //     which leaves every shard in its slot.
-// TestCephRBDJournalErasureFencedSpreadIntegration and
+//     TestCephRBDJournalErasureFencedSpreadIntegration and
 //     TestCephRBDJournalMultiPGFencedIntegration cover other connections.
 //
 // The subject never resends the append, never applies or commits its
@@ -66,8 +67,7 @@ import (
 // fenced owner (the fenced pending cells), and IP-wide or range blocklist
 // entries.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalFencedHoldIntegration fences the subject while its
 // append waits at P. After a watch ping the subject leases a pause of the

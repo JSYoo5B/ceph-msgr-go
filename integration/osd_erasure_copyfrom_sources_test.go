@@ -19,8 +19,8 @@ import (
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from an optimized erasure-coded
 // source, and a loss between the chunks of a copy onto an optimized
-// erasure-coded destination. The barrier is holdAtChunk of
-// the OSD COPY_FROM multichunk sources tests. The pinned source (Ceph v20.2.4)
+// erasure-coded destination. The barrier is holdAtChunk. The pinned source
+// (Ceph v20.2.4)
 // gives the cells their meaning:
 //
 //   - do_copy_get (src/osd/PrimaryLogPG.cc:9295-9486) on an erasure-coded
@@ -83,7 +83,9 @@ func (c copyErasureSourceCell) label() string {
 // and a fresh session reads the seed. The source head is natively the write.
 //
 // Snapshot sources and removals of the erasure-coded source, and copies onto
-// an erasure-coded destination, are in the OSD erasure COPY_FROM snapshots tests.
+// an erasure-coded destination, are in
+// TestCephOSDErasureOptimizedK2M2CopyFromSnapshotSourceIntegration and
+// TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration.
 // Not verified: other widths and plugins as sources and unoptimized EC
 // sources.
 //

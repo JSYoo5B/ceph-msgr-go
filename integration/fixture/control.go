@@ -278,7 +278,7 @@ type controlPoll func(c *fixtureCluster, ctx context.Context, out string) error
 // requests pending at once, and then only for which of them runs before the
 // first failure stops the loop. The controls that existed when the
 // hand-written sequence became declarations keep that sequence through a
-// frozen rank (recordedControlOrder in the control order tests pins it), so no
+// frozen rank (recordedControlOrder pins it), so no
 // existing behaviour moved. A control added later has no earlier position any
 // test could rely on: it declares controlAfterRanked and runs after every
 // ranked control, ordered by its unique name, so adding one edits no list.

@@ -415,7 +415,7 @@ func TestCephOSDHeartbeatClusterNetworkIntegration(t *testing.T) {
 // recipe logged on
 // quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9;
 // the other lines are the provider's parser sample
-// (the OSD heartbeat fixture tests, v1.0.1) with their
+// (ceph-testcontainers-go v1.0.1, TestParseOSDHeartbeatRecords) with their
 // time stamps and the epoch changed to that run's.
 var heartbeatClusterLogSample = []string{
 	"2026-12-01T07:11:02.216817+0000 mon.a (mon.0) 179 : cluster [INF] osd.2 failed (root=default,host=osd-2) (2 reporters from different host after 29.000055 >= grace 20.000000)",

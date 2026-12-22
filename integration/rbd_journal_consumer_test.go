@@ -92,8 +92,7 @@ import (
 // into another image, a Go client that reconnects, and trimming on several
 // OSDs.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournalconsumer key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-consumer
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournalconsumer key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-consumer
@@ -221,7 +220,7 @@ type rbdJournalConsumerSteps struct {
 }
 
 // rbdJournalConsumerPhaseOf projects one producer phase: the header from its
-// exec outputs (the RBD journal helpers journal_calls order), the objects and the
+// exec outputs (in the order used by journal_calls), the objects and the
 // entries decoded from its binary view.
 func rbdJournalConsumerPhaseOf(dir string, p nativeRBDJournalProducePhase) (*rbdJournalConsumerPhase, []byte, error) {
 	v := &rbdJournalConsumerPhase{Phase: p.Phase, IsOwner: p.IsOwner, Entries: []rbdJournalPosition{}, Events: len(p.Events)}

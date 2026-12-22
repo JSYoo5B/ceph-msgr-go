@@ -38,8 +38,7 @@ import "testing"
 // TestCephRBDJournalMultiPGFencedIntegration covers concurrent appends
 // to several PGs of the journal pool.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalFencedPendingHoldIntegration fences the subject while
 // three of its appends wait at P. After a watch ping the subject leases a

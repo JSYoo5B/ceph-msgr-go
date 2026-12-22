@@ -16,7 +16,6 @@ import (
 // entity name with their own global IDs. Only the owned MONs' local "sessions"
 // admin socket command tells them apart. The observation and classification
 // follow the ceph-testcontainers-go v0.3.0 recipe (MIT,
-// the manager transition integration test helpers
 // decodeMgrSessions/beaconSources and docs/guides/messenger-client-fixtures.md
 // "MGR MonClients"); the code here is written for this fixture. The reads go
 // through the public ceph-testcontainers-go MonitorContainer.AdminSocket

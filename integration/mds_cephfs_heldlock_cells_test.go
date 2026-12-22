@@ -19,8 +19,8 @@ import (
 // blob. Each cell runs runCephFSRecovery with its own recipe on a fresh
 // metadata fixture, because the recipe performs the fixture's only owned MDS
 // restart, and each is its own acceptance result. The lock requests are raw
-// SETFILELOCK/GETFILELOCK arguments and the blobs the test-only builder of
-// the MDS CephFS heldflock tests; the product implements no lock policy.
+// SETFILELOCK/GETFILELOCK arguments. cephfsFilelockBlob builds the blobs. The
+// product implements no lock policy.
 
 // heldLockStep is one SETFILELOCK of a recipe before the restart: an acquire
 // of Lock with its own type, or with Unlock an unlock of Lock's range.

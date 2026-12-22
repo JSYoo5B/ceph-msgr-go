@@ -18,7 +18,7 @@ import (
 )
 
 // What else a failed read of the ServiceMap lifecycle cell reports, beside
-// the later samples of the integration service map samples tests:
+// the later samples collected by serviceLifecycleObserve:
 //
 //   - the Go side at the failure: the MON the watch is registered on, the MON
 //     it last registered on, the client's MON session and its admission, the

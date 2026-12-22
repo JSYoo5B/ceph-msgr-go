@@ -17,7 +17,8 @@ import (
 
 // Helpers of the backend-fault checkpoint (TestRGWNativeBackendFaultIntegration).
 // Everything here is cluster-free except the bounded native command wrapper;
-// the parsers and predicates have unit tests in the RGW native fault unit tests.
+// TestRGWNativeFaultMapParsers and TestRGWNativeFaultReceptionPredicates cover
+// parsing and reception checks.
 
 // The outcome classes of one S3 request that overlapped a backend fault. The
 // class records only what the HTTP exchange returned; the native postcondition

@@ -24,8 +24,8 @@ import (
 // A ceph-mgr runs several MonClients, so a "(13) Permission denied" line in its
 // own log does not say which one was refused (ceph-testcontainers-go v0.3.0
 // docs/guides/messenger-client-fixtures.md, "MGR MonClients"). The gate
-// therefore attributes like the preparation backend (the manager preparation helpers,
-// managerActionOtherClient): an owned MGR counts as stale only when an owned
+// therefore attributes like the preparation backend (managerActionOtherClient):
+// an owned MGR counts as stale only when an owned
 // MON refused the reclaim of the GID its MgrMap registration holds, when it is
 // missing from the MgrMap, or when no owned MON holds its beacon session (con
 // type "mgr", MgrMap GID as global ID). A module client's refusal, attributed

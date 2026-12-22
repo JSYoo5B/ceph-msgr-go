@@ -12,8 +12,8 @@ import (
 
 // DATA keeps its own one-restart journal and target: it does not activate the
 // recovery profile or share that profile's mutable scope. The closed flow uses
-// the same native semantics and source provenance documented in
-// the MDS CephFS recovery helpers (mdsFreshSource, LGPL-2.1 references; no native code
+// the same native semantics and source provenance as the recovery fixture
+// (mdsFreshSource, LGPL-2.1 references; no native code
 // copied): exact-GID fail, respawn, rank-0 adoption and old-incarnation fencing.
 
 func (c *fixtureCluster) mdsCephFSDataRankStatus(ctx context.Context) (mdsCephFSRankStatus, error) {
