@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -239,6 +240,23 @@ func TestClassifyAuthBundleTargetAndRefusedClient(t *testing.T) {
 	bundle.Rejection = authBundleRejection{}
 	if verdict := classifyAuthBundle(bundle); verdict.Complete {
 		t.Fatal("bundle without a rejection is complete")
+	}
+}
+
+func TestAuthEpochClientRequest(t *testing.T) {
+	data, err := os.ReadFile("testdata/auth-epoch-request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := decodeAuthBundleRequest(base64.RawURLEncoding.EncodeToString(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateAuthBundleRequest(request, profile{authEpoch: true, fsid: "f5000000-0000-0000-0000-000000000000"}, []string{"a", "b", "c"}, []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if request.Rejection.Result != -13 || len(request.Tickets) != 1 || request.Tickets[0].Service != 16 || request.Rejection.TicketLabel != request.Tickets[0].Label {
+		t.Fatal("rejection lost installed ticket identity")
 	}
 }
 
