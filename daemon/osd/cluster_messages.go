@@ -42,6 +42,16 @@ func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 			v, err = decoded(osdproto.DecodeOSDRepScrub(m, limit))
 		case ceph.OSDRepScrubMapMessage:
 			v, err = decoded(osdproto.DecodeOSDRepScrubMap(m, limit))
+		case ceph.OSDPGPushReplyMessage:
+			v, err = decoded(osdproto.DecodeOSDPGPushReply(m, limit))
+		case ceph.OSDPGPullMessage:
+			v, err = decoded(osdproto.DecodeOSDPGPull(m, limit))
+		case ceph.OSDPGPushMessage:
+			v, err = decoded(osdproto.DecodeOSDPGPush(m, limit))
+		case ceph.OSDPGBackfillMessage:
+			v, err = decoded(osdproto.DecodeOSDPGBackfill(m, limit))
+		case ceph.OSDPGScanMessage:
+			v, err = decoded(osdproto.DecodeOSDPGScan(m, limit))
 		case ceph.OSDPGTrimMessage:
 			v, err = decoded(osdproto.DecodeOSDPGTrim(m, limit))
 		case ceph.OSDPGLeaseMessage:
@@ -104,6 +114,11 @@ type ClusterMessage struct {
 	ScrubReserve          *cephosd.OSDScrubReserve
 	RepScrub              *cephosd.OSDRepScrub
 	RepScrubMap           *cephosd.OSDRepScrubMap
+	PushReply             *cephosd.OSDPGPushReply
+	Pull                  *cephosd.OSDPGPull
+	Push                  *cephosd.OSDPGPush
+	Backfill              *cephosd.OSDPGBackfill
+	Scan                  *cephosd.OSDPGScan
 	Trim                  *cephosd.OSDPGTrim
 	Lease                 *cephosd.OSDPGLease
 	LeaseAck              *cephosd.OSDPGLeaseAck
@@ -209,6 +224,16 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 		out.RepScrub = v
 	case *cephosd.OSDRepScrubMap:
 		out.RepScrubMap = v
+	case *cephosd.OSDPGPushReply:
+		out.PushReply = v
+	case *cephosd.OSDPGPull:
+		out.Pull = v
+	case *cephosd.OSDPGPush:
+		out.Push = v
+	case *cephosd.OSDPGBackfill:
+		out.Backfill = v
+	case *cephosd.OSDPGScan:
+		out.Scan = v
 	case *cephosd.OSDPGTrim:
 		out.Trim = v
 	case *cephosd.OSDPGLease:
@@ -251,6 +276,11 @@ type ClusterOutbound struct {
 	ScrubReserve          *cephosd.OSDScrubReserve
 	RepScrub              *cephosd.OSDRepScrub
 	RepScrubMap           *cephosd.OSDRepScrubMap
+	PushReply             *cephosd.OSDPGPushReply
+	Pull                  *cephosd.OSDPGPull
+	Push                  *cephosd.OSDPGPush
+	Backfill              *cephosd.OSDPGBackfill
+	Scan                  *cephosd.OSDPGScan
 	Trim                  *cephosd.OSDPGTrim
 	Lease                 *cephosd.OSDPGLease
 	LeaseAck              *cephosd.OSDPGLeaseAck
@@ -289,6 +319,11 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 	pick(o.ScrubReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDScrubReserve(*o.ScrubReserve, limit) })
 	pick(o.RepScrub != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepScrub(*o.RepScrub, limit) })
 	pick(o.RepScrubMap != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepScrubMap(*o.RepScrubMap, limit) })
+	pick(o.PushReply != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPushReply(*o.PushReply, limit) })
+	pick(o.Pull != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPull(*o.Pull, limit) })
+	pick(o.Push != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPush(*o.Push, limit) })
+	pick(o.Backfill != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGBackfill(*o.Backfill, limit) })
+	pick(o.Scan != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGScan(*o.Scan, limit) })
 	pick(o.Trim != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGTrim(*o.Trim, limit) })
 	pick(o.Lease != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLease(*o.Lease, limit) })
 	pick(o.LeaseAck != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLeaseAck(*o.LeaseAck, limit) })

@@ -466,3 +466,18 @@ const (
 	// version 1.
 	WatchNotifyMessage uint16 = 44
 )
+
+// OSDPGScanMessage identifies MOSDPGScan on the OSD cluster messenger.
+const OSDPGScanMessage uint16 = 94
+
+// OSDPGBackfillMessage identifies MOSDPGBackfill on the OSD cluster messenger.
+const OSDPGBackfillMessage uint16 = 95
+
+// OSDPGPushMessage identifies MOSDPGPush on the OSD cluster messenger.
+const OSDPGPushMessage uint16 = 105
+
+// OSDPGPullMessage identifies MOSDPGPull on the OSD cluster messenger.
+const OSDPGPullMessage uint16 = 106
+
+// OSDPGPushReplyMessage identifies MOSDPGPushReply on the OSD cluster messenger.
+const OSDPGPushReplyMessage uint16 = 107

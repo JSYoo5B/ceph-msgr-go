@@ -1,0 +1,328 @@
+package osd
+
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
+
+// Wire layout determined from Ceph v20.2.4 src/messages/MOSDPG{Pull,
+// Push,PushReply,Scan,Backfill}.h and src/osd/osd_types.cc.
+var (
+	pullHeader      = osdPeerHeader{typ: ceph.OSDPGPullMessage, version: 3, compat: 2}
+	pushHeader      = osdPeerHeader{typ: ceph.OSDPGPushMessage, version: 4, compat: 2}
+	pushReplyHeader = osdPeerHeader{typ: ceph.OSDPGPushReplyMessage, version: 3, compat: 2}
+	scanHeader      = osdPeerHeader{typ: ceph.OSDPGScanMessage, version: 2, compat: 2, data: true}
+	backfillHeader  = osdPeerHeader{typ: ceph.OSDPGBackfillMessage, version: 3, compat: 3}
+)
+
+func readProgress(d *wire.Decoder) c.RecoveryProgress {
+	p := exactStructure(d, 1, 1)
+	v := c.RecoveryProgress{First: p.Bool(), DataComplete: p.Bool(), DataTo: p.U64(), OmapTo: p.String(), OmapComplete: p.Bool()}
+	exactEnd(d, p)
+	return v
+}
+func writeProgress(e *wire.Encoder, v c.RecoveryProgress) {
+	encodeStructure(e, 1, 1, func(p *wire.Encoder) {
+		encodeBool(p, v.First)
+		encodeBool(p, v.DataComplete)
+		p.U64(v.DataTo)
+		p.String(v.OmapTo)
+		encodeBool(p, v.OmapComplete)
+	})
+}
+func recoveryInfo(d *wire.Decoder) []byte {
+	b := codec.RawStructure(d, 3)
+	if len(b) >= 2 && (b[0] != 3 || b[1] != 1) {
+		d.Fail(wire.ErrVersion)
+	}
+	return b
+}
+
+func readBatch[T any](m message.Message, h osdPeerHeader, limit uint32, b *c.RecoveryBatch, read func(*wire.Decoder) T, repair *bool) ([]T, error) {
+	d, err := osdPeerDecoder(m, h, limit)
+	if err != nil {
+		return nil, err
+	}
+	b.PG.PG = DecodePGID(d)
+	b.MapEpoch = d.U32()
+	n := d.Count(45, maxOSDPeerEntries)
+	var ops []T
+	for range n {
+		p := exactStructure(d, 1, 1)
+		v := read(p)
+		exactEnd(d, p)
+		if d.Err() != nil {
+			return nil, d.Err()
+		}
+		ops = append(ops, v)
+	}
+	b.Cost = d.U64()
+	b.PG.Shard = int8(d.U8())
+	b.From = decodeExactPGShard(d)
+	b.MinEpoch = d.U32()
+	if repair != nil {
+		*repair = d.Bool()
+	}
+	return ops, d.Done()
+}
+
+func readEntries(d *wire.Decoder) []c.RecoveryEntry {
+	var out []c.RecoveryEntry
+	for range d.Count(8, maxOSDPeerEntries) {
+		k := d.String()
+		v := d.Bytes()
+		if d.Err() != nil {
+			break
+		}
+		out = append(out, c.RecoveryEntry{Key: k, Value: v})
+	}
+	return out
+}
+
+func validExtents(v c.RecoveryPush) bool {
+	left := uint64(len(v.Data))
+	var end uint64
+	for _, x := range v.Included {
+		if x.Length == 0 || x.Length > left || x.Offset < end || x.Offset+x.Length < x.Offset {
+			return false
+		}
+		end = x.Offset + x.Length
+		left -= x.Length
+	}
+	return left == 0
+}
+
+func readPush(p *wire.Decoder) c.RecoveryPush {
+	v := c.RecoveryPush{Object: decodeHObject(p), Version: DecodeEVersion(p), Data: p.Bytes()}
+	for range p.Count(16, maxOSDPeerEntries) {
+		v.Included = append(v.Included, c.RecoveryExtent{Offset: p.U64(), Length: p.U64()})
+	}
+	if !validExtents(v) {
+		p.Fail(message.ErrFrame)
+	}
+	v.OmapHeader = p.Bytes()
+	v.Omap = readEntries(p)
+	v.Attributes = readEntries(p)
+	v.Info = recoveryInfo(p)
+	v.After = readProgress(p)
+	v.Before = readProgress(p)
+	return v
+}
+
+func DecodeOSDPGPush(m message.Message, l uint32) (v c.OSDPGPush, err error) {
+	v.Pushes, err = readBatch(m, pushHeader, l, &v.RecoveryBatch, readPush, &v.Repair)
+	return
+}
+func DecodeOSDPGPull(m message.Message, l uint32) (v c.OSDPGPull, err error) {
+	v.Pulls, err = readBatch(m, pullHeader, l, &v.RecoveryBatch, func(p *wire.Decoder) c.RecoveryPull {
+		return c.RecoveryPull{Object: decodeHObject(p), Info: recoveryInfo(p), Progress: readProgress(p)}
+	}, nil)
+	return
+}
+func DecodeOSDPGPushReply(m message.Message, l uint32) (v c.OSDPGPushReply, err error) {
+	v.Objects, err = readBatch(m, pushReplyHeader, l, &v.RecoveryBatch, decodeHObject, nil)
+	return
+}
+
+// Account for each variable field before constructing any operation.
+type recoveryBudget struct {
+	remaining uint64
+	err       error
+}
+
+func (b *recoveryBudget) take(n int) {
+	if uint64(n) > b.remaining {
+		b.err = wire.ErrLimit
+		return
+	}
+	b.remaining -= uint64(n)
+}
+func (b *recoveryBudget) info(raw []byte) {
+	b.take(len(raw))
+	if b.err == nil && (len(raw) < 6 || raw[0] != 3 || raw[1] != 1 || !codec.CheckRawStructure(raw, 3)) {
+		b.err = c.ErrOSDPeerContent
+	}
+}
+
+func writeBatch[T any](h osdPeerHeader, l uint32, b c.RecoveryBatch, ops []T, check func(*recoveryBudget, T), write func(*wire.Encoder, T), repair *bool) (message.Message, error) {
+	budget := recoveryBudget{remaining: uint64(codec.Limit(l))}
+	budget.take(41 + 17 + 4 + 4 + 8 + 1 + 11 + 4)
+	if repair != nil {
+		budget.take(1)
+	}
+	if len(ops) > maxOSDPeerEntries {
+		return message.Message{}, wire.ErrLimit
+	}
+	for _, op := range ops {
+		budget.take(6)
+		check(&budget, op)
+		if budget.err != nil {
+			return message.Message{}, budget.err
+		}
+	}
+	e := new(wire.Encoder)
+	EncodePGID(e, b.PG.PG)
+	e.U32(b.MapEpoch)
+	e.U32(uint32(len(ops)))
+	for _, op := range ops {
+		encodeStructure(e, 1, 1, func(p *wire.Encoder) { write(p, op) })
+	}
+	e.U64(b.Cost)
+	e.U8(uint8(b.PG.Shard))
+	encodePGShard(e, b.From)
+	e.U32(b.MinEpoch)
+	if repair != nil {
+		encodeBool(e, *repair)
+	}
+	return osdPeerMessage(h, osdPeerPriorityDefault, 0, e, nil, nil, l)
+}
+
+func checkPush(b *recoveryBudget, v c.RecoveryPush) {
+	b.take(hobjectWireSize(v.Object) + 12 + 20 + 42)
+	b.take(len(v.Data))
+	b.take(len(v.OmapHeader))
+	b.take(len(v.Before.OmapTo))
+	b.take(len(v.After.OmapTo))
+	b.info(v.Info)
+	if len(v.Included) > maxOSDPeerEntries {
+		b.err = wire.ErrLimit
+		return
+	}
+	b.take(16 * len(v.Included))
+	if b.err != nil {
+		return
+	}
+	if !validExtents(v) {
+		b.err = c.ErrOSDPeerContent
+		return
+	}
+	for _, entries := range [][]c.RecoveryEntry{v.Omap, v.Attributes} {
+		if len(entries) > maxOSDPeerEntries {
+			b.err = wire.ErrLimit
+			return
+		}
+		for _, entry := range entries {
+			b.take(8)
+			b.take(len(entry.Key))
+			b.take(len(entry.Value))
+			if b.err != nil {
+				return
+			}
+		}
+	}
+}
+func writePush(p *wire.Encoder, v c.RecoveryPush) {
+	encodeHObject(p, v.Object)
+	encodeEVersion(p, v.Version)
+	p.Bytes(v.Data)
+	p.U32(uint32(len(v.Included)))
+	for _, x := range v.Included {
+		p.U64(x.Offset)
+		p.U64(x.Length)
+	}
+	p.Bytes(v.OmapHeader)
+	for _, entries := range [][]c.RecoveryEntry{v.Omap, v.Attributes} {
+		p.U32(uint32(len(entries)))
+		for _, entry := range entries {
+			p.String(entry.Key)
+			p.Bytes(entry.Value)
+		}
+	}
+	p.Raw(v.Info)
+	writeProgress(p, v.After)
+	writeProgress(p, v.Before)
+}
+func EncodeOSDPGPush(v c.OSDPGPush, l uint32) (message.Message, error) {
+	return writeBatch(pushHeader, l, v.RecoveryBatch, v.Pushes, checkPush, writePush, &v.Repair)
+}
+func EncodeOSDPGPull(v c.OSDPGPull, l uint32) (message.Message, error) {
+	return writeBatch(pullHeader, l, v.RecoveryBatch, v.Pulls, func(b *recoveryBudget, x c.RecoveryPull) {
+		b.take(hobjectWireSize(x.Object) + 21)
+		b.take(len(x.Progress.OmapTo))
+		b.info(x.Info)
+	}, func(p *wire.Encoder, x c.RecoveryPull) {
+		encodeHObject(p, x.Object)
+		p.Raw(x.Info)
+		writeProgress(p, x.Progress)
+	}, nil)
+}
+func EncodeOSDPGPushReply(v c.OSDPGPushReply, l uint32) (message.Message, error) {
+	return writeBatch(pushReplyHeader, l, v.RecoveryBatch, v.Objects, func(b *recoveryBudget, x c.HObject) { b.take(hobjectWireSize(x)) }, encodeHObject, nil)
+}
+
+func rangePrefix(op, epoch, query uint32, pg c.SPGID) *wire.Encoder {
+	e := new(wire.Encoder)
+	e.U32(op)
+	e.U32(epoch)
+	e.U32(query)
+	EncodePGID(e, pg.PG)
+	return e
+}
+func EncodeOSDPGScan(v c.OSDPGScan, l uint32) (message.Message, error) {
+	if v.Op != 2 && (v.Op != 1 || len(v.Digest) != 0) {
+		return message.Message{}, c.ErrOSDPeerContent
+	}
+	if err := osdPeerBound(l, hobjectWireSize(v.Begin), hobjectWireSize(v.End), len(v.Digest)); err != nil {
+		return message.Message{}, err
+	}
+	e := rangePrefix(v.Op, v.MapEpoch, v.QueryEpoch, v.PG)
+	encodeHObject(e, v.Begin)
+	encodeHObject(e, v.End)
+	encodePGShard(e, v.From)
+	e.U8(uint8(v.PG.Shard))
+	return osdPeerMessage(scanHeader, osdPeerPriorityDefault, 0, e, nil, v.Digest, l)
+}
+func DecodeOSDPGScan(m message.Message, l uint32) (v c.OSDPGScan, err error) {
+	d, err := osdPeerDecoder(m, scanHeader, l)
+	if err != nil {
+		return v, err
+	}
+	v.Op = d.U32()
+	v.MapEpoch = d.U32()
+	v.QueryEpoch = d.U32()
+	v.PG.PG = DecodePGID(d)
+	v.Begin = decodeHObject(d)
+	v.End = decodeHObject(d)
+	v.From = decodeExactPGShard(d)
+	v.PG.Shard = int8(d.U8())
+	v.Digest = m.Data
+	if v.Op != 2 && (v.Op != 1 || len(v.Digest) != 0) {
+		d.Fail(message.ErrFrame)
+	}
+	return v, d.Done()
+}
+func EncodeOSDPGBackfill(v c.OSDPGBackfill, l uint32) (message.Message, error) {
+	if err := osdPeerBound(l, hobjectWireSize(v.Last), len(v.LegacyStats), len(v.Stats)); err != nil {
+		return message.Message{}, err
+	}
+	if v.Op < 2 || v.Op > 4 || !codec.CheckRawStructure(v.LegacyStats, 2) || !codec.CheckRawStructure(v.Stats, 30) {
+		return message.Message{}, c.ErrOSDPeerContent
+	}
+	e := rangePrefix(v.Op, v.MapEpoch, v.QueryEpoch, v.PG)
+	encodeHObject(e, v.Last)
+	e.Raw(v.LegacyStats)
+	e.Raw(v.Stats)
+	e.U8(uint8(v.PG.Shard))
+	return osdPeerMessage(backfillHeader, osdPeerPriorityDefault, 0, e, nil, nil, l)
+}
+func DecodeOSDPGBackfill(m message.Message, l uint32) (v c.OSDPGBackfill, err error) {
+	d, err := osdPeerDecoder(m, backfillHeader, l)
+	if err != nil {
+		return v, err
+	}
+	v.Op = d.U32()
+	v.MapEpoch = d.U32()
+	v.QueryEpoch = d.U32()
+	v.PG.PG = DecodePGID(d)
+	v.Last = decodeHObject(d)
+	v.LegacyStats = codec.RawStructure(d, 2)
+	v.Stats = codec.RawStructure(d, 30)
+	v.PG.Shard = int8(d.U8())
+	if v.Op < 2 || v.Op > 4 {
+		d.Fail(message.ErrFrame)
+	}
+	return v, d.Done()
+}
