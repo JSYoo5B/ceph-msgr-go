@@ -328,7 +328,7 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 		{"statfs-reply", policy.MonClientPeerFeatures, cephmon.StatfsReplyResult{FSID: monNativeFSID, Version: 24, KB: 1000,
 			KBUsed: 10, KBAvail: 990, Objects: 3}},
 		{"pool-op-reply", policy.MonClientPeerFeatures, cephmon.MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
-			Code: uint32(0xffffffef), Epoch: 25}},
+			Code: -17, Epoch: 25}},
 		{"pool-op-reply-data", policy.MonClientPeerFeatures, cephmon.MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
 			Epoch: 25, Response: []byte("snap")}},
 		{"get-pool-stats-reply", policy.MonClientPeerFeatures, cephmon.MonGetPoolStatsReply{PaxosVersion: 27, FSID: monNativeFSID,
