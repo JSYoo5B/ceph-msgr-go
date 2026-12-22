@@ -8,8 +8,9 @@ permissions:
   contents: read
   actions: read
 
+# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
-  group: native-baseline-${{ github.event.pull_request.number }}
+  group: native-baseline-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:

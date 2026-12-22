@@ -100,13 +100,8 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 			if asked > 0 {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgainOrFail(t, ctx, deadline, 500*time.Millisecond, "parity shard request") {
 				t.Fatal("no parity shard was asked for the head; the data shard's error was not seen")
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			case <-time.After(500 * time.Millisecond):
 			}
 		}
 		native := nativeReadCompoundRun(t, ctx, 1, object, ops)

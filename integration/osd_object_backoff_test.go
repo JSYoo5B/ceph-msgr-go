@@ -559,10 +559,9 @@ samePGPair:
 				evidence.GoAck = &a
 			}
 		}
-		if evidence.GoAck != nil || time.Now().After(deadline) {
+		if evidence.GoAck != nil || !pollAgain(deadline, time.Second) {
 			break
 		}
-		time.Sleep(time.Second)
 	}
 	if evidence.GoAck == nil {
 		t.Fatal("native history lacks the Go original-epoch ACK_BLOCK for the object")
@@ -580,7 +579,7 @@ samePGPair:
 		if r.Native.Finished {
 			t.Fatal("native append completed while the stale replica was frozen", r.Native)
 		}
-		if len(r.Native.Backoffs) != 0 || time.Now().After(deadline) {
+		if len(r.Native.Backoffs) != 0 || !pollAgain(deadline, 0) {
 			break
 		}
 	}
@@ -728,10 +727,9 @@ samePGPair:
 		for _, op := range r.Ops {
 			found = found || objectBackoffHeldDegraded(op, goClient)
 		}
-		if found || time.Now().After(deadline) {
+		if found || !pollAgain(deadline, 500*time.Millisecond) {
 			break
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	held := false
 	for _, op := range evidence.HeldOps {

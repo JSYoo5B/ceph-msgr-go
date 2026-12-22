@@ -664,8 +664,10 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	// Renewal: tickets renewed in session and rotating secrets refreshed
 	// while the daemon stays a standby.
 	renewed := time.Now().Add(3*ttl + time.Minute)
-	for daemon.State().Renewals == 0 && time.Now().Before(renewed) {
-		time.Sleep(time.Second)
+	for daemon.State().Renewals == 0 {
+		if !pollAgain(renewed, time.Second) {
+			break
+		}
 	}
 	keysAfter, err := daemon.WaitRotatingKeys(ctx, keysBefore.Generation)
 	if s := daemon.State(); err != nil || s.Renewals == 0 || s.Err != nil {

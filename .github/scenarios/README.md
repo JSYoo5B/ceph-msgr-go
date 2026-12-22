@@ -786,7 +786,7 @@ row, group or `all` selector is refused with a request to merge the default
 branch. Conversely, a default branch from before that change cannot plan the
 rows of a revision that declares them.
 
-Only a same-repository pull request that changes nothing but `README.md`
+Only a same-repository pull request into `develop` that changes nothing but `README.md`
 may skip Basic CI, Code quality and the native baseline under `tools/ci_change_plan.py`. The notices
 feed `tools/test_notices.py` and require checks. A skip is not success evidence.
 

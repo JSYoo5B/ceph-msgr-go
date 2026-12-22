@@ -109,17 +109,50 @@ func stockFixture(t *testing.T, listener bool) string {
 
 // pollAgain allows a final observation after sleeping up to the deadline.
 func pollAgain(deadline time.Time, interval time.Duration) bool {
+	return pollAgainContext(context.Background(), deadline, interval)
+}
+
+// A zero interval checks the budget when the observation itself blocks.
+func pollAgainContext(ctx context.Context, deadline time.Time, interval time.Duration) bool {
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return false
 	}
-	time.Sleep(min(remaining, interval))
-	return true
+	if interval <= 0 {
+		return ctx.Err() == nil
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(min(remaining, interval)):
+		return ctx.Err() == nil
+	}
+}
+
+// Stop on cancellation before the caller reports a local observation timeout.
+func pollAgainOrFail(t *testing.T, ctx context.Context, deadline time.Time, interval time.Duration, what string) bool {
+	t.Helper()
+	again := pollAgainContext(ctx, deadline, interval)
+	if err := ctx.Err(); err != nil {
+		t.Fatal(what, err)
+	}
+	return again
 }
 
 func TestPollAgainAllowsOneFinalObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
 		deadline := time.Now().Add(time.Second)
+		if pollAgainContext(ctx, deadline, time.Minute) {
+			t.Fatal("retried after cancellation")
+		}
+		during, stop := context.WithCancel(t.Context())
+		defer stop()
+		time.AfterFunc(time.Millisecond, stop)
+		if pollAgainContext(during, deadline, time.Minute) || during.Err() != context.Canceled || !time.Now().Before(deadline) {
+			t.Fatal("did not stop during a cancelled pause")
+		}
 		if !pollAgain(deadline, time.Minute) || !time.Now().Equal(deadline) {
 			t.Fatal("expected a final observation at the deadline")
 		}

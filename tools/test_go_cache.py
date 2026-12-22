@@ -310,15 +310,18 @@ class DropTest(unittest.TestCase):
                   # namespace or the default branch goes.
                   entry(3, OLD, "t"), entry(4, "go-v1+exp4-basic-Linux-X64-ubuntu24-", "t"),
                   entry(5, "go-v1+exp408-basic-x", "t", ref="refs/pull/7/merge")]
+        for item in listed[:2]:
+            item["ref"] = "refs/heads/develop"
+        listed.append(entry(6, listed[0]["key"], "t"))
         asked, deleted = [], []
 
         def list_entries(repository, ref, scope):
             asked.append((repository, ref, scope))
             return listed
-        with contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(subprocess, "check_output", return_value="develop\n"), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(go_cache.drop("o/r", "exp408", list_entries, deleted.append), [1, 2])
         self.assertEqual(deleted, [1, 2])
-        self.assertEqual(asked, [("o/r", "refs/heads/main", "go-v1+exp408-")])
+        self.assertEqual(asked, [("o/r", "refs/heads/develop", "go-v1+exp408-")])
 
     def test_production_and_malformed_namespaces_are_refused(self):
         def refuse(*_):

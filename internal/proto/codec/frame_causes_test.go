@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -12,6 +13,18 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
+
+func TestFrontDecoderDataPolicy(t *testing.T) {
+	h := codec.Header{Type: ceph.MgrOpenMessage, Version: 1, Compat: 1}
+	m := message.Message{Type: h.Type, Version: 1, CompatVersion: 1, Data: []byte{1}}
+	if _, err := codec.FrontDecoder(m, h, 0); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("undeclared data", err)
+	}
+	h.Data = true
+	if _, err := codec.FrontDecoder(m, h, 0); err != nil {
+		t.Fatal("declared data", err)
+	}
+}
 
 func checkLimit[T any](t *testing.T, m message.Message, decode func(message.Message, uint32) (T, error)) {
 	t.Helper()

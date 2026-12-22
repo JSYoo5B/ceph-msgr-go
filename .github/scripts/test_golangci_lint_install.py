@@ -82,6 +82,18 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "version mismatch"):
             lint.install(self.temp, self.pin)
 
+    def test_archive_restore_is_unconditional_and_save_tracks_the_default_branch(self):
+        action = (ROOT / ACTION / "action.yml").read_text()
+        restore, save = action.split("    - name: Save a verified download from the default branch\n")
+        self.assertIn("uses: actions/cache/restore@", restore)
+        self.assertNotIn("if:", restore)
+        self.assertTrue(save.startswith(
+            "      if: steps.archive.outputs.cache-hit != 'true' && "
+            "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && "
+            "(github.event_name == 'push' || github.event_name == 'schedule' || "
+            "github.event_name == 'workflow_dispatch')\n"
+            "      uses: actions/cache/save@"))
+
     def test_only_the_shared_installer_supplies_the_linter(self):
         pin = json.loads(lint.PIN.read_text())
         self.assertRegex(pin["version"], r"^\d+\.\d+\.\d+$")

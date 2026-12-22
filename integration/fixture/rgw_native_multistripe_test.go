@@ -286,24 +286,15 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 		t.Fatal("explicit GC process:", err)
 	}
 	stopGC()
-	cleanupDeadline := time.Now().Add(30 * time.Second)
-	for {
+	if err := rgwNativeWaitFor(ctx, 30*time.Second, 500*time.Millisecond, "GC removal of queued tails", func(ctx context.Context) (bool, error) {
 		remaining := rgwNativeLines(rgwNativeExec(t, ctx, control, "rados", "-p", dataPool, "ls"))
 		gone := true
 		for _, tail := range tails {
 			gone = gone && !slices.Contains(remaining, tail)
 		}
-		if gone && len(rgwNativeGCQueue(t, ctx, gateway, dataPool, bucketInfo.Marker, manifest.Objects())) == 0 {
-			break
-		}
-		if time.Now().After(cleanupDeadline) {
-			t.Fatal("GC action did not remove the queued tails within its observation bound")
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(500 * time.Millisecond):
-		}
+		return gone && len(rgwNativeGCQueue(t, ctx, gateway, dataPool, bucketInfo.Marker, manifest.Objects())) == 0, nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	request(http.MethodDelete, "/"+bucket, nil, http.StatusNoContent, rgwNativeDefaultResponseLimit)
 	if err := user.Remove(ctx); err != nil {

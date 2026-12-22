@@ -225,7 +225,7 @@ func EncodeMonPoolOpReply(r cephmon.MonPoolOpReply, limit uint32) (message.Messa
 	e := codec.NewMonEncoder(limit)
 	codec.PaxosPrefix(e, r.PaxosVersion)
 	e.Raw(r.FSID[:])
-	e.U32(r.Code)
+	e.U32(uint32(r.Code))
 	e.U32(r.Epoch)
 	e.Bool(len(r.Response) > 0)
 	if len(r.Response) > 0 {

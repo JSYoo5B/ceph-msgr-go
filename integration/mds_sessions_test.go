@@ -1209,10 +1209,9 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			if after.session(gid) == nil && after.blocked(victim.Address) != nil {
 				break
 			}
-			if time.Since(silenced) > 150*time.Second {
+			if !pollAgain(silenced.Add(150*time.Second), 5*time.Second) {
 				t.Fatal("the MDS did not evict the silent session", after.session(gid))
 			}
-			time.Sleep(5 * time.Second)
 		}
 		evicted := time.Since(silenced)
 		armed.Store(false)

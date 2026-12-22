@@ -188,7 +188,7 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 			select {
 			case err := <-result:
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, message.ErrFrame) {
+				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 					t.Fatal("malformed current MON log hid started command uncertainty/provenance", err)
 				}
 			case <-ctx.Done():

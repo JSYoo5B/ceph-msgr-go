@@ -39,11 +39,38 @@ scanner stream and [policy](AGENTS.md#quality-checks) report.
 Only pull request runs supply the job contexts in the table. A documentation
 exemption records a skip and supplies no test evidence.
 
-Basic CI, Code quality and structural collection run on open, synchronize,
-reopen and edit. This repeats both change plans and all applicable work
-after a base change, at the cost of repeating it on title and body edits
-too. A newer run can cancel an older run for that pull request. Basic CI
-keeps push, schedule and individual manual dispatches separate.
+### Branch and checkout selection
+
+Basic CI and Code quality use the same job names on each route. The full
+set is the build, fixture and tooling jobs above, all three lint modules
+and every vulnerability scan in [the context list](.github/rulesets/main.json).
+Branch eligibility for publication is a [separate decision](docs/contributing/releasing.md).
+
+| Event | Tested checkout (event SHA) | Basic and quality jobs |
+| --- | --- | --- |
+| Work branch into `develop` | PR test merge | Full set unless the documentation exemption applies |
+| `develop` into `main` | PR test merge | Full set |
+| Work branch into `support/0.MINOR` | PR test merge | Full set |
+| PR retarget | New target's test merge | Recompute for the new target |
+| Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
+
+All PR targets receive feedback. Only a same-repository PR into `develop`
+can qualify for the [documentation exemption](.github/scenarios/README.md#required-pull-request-checks).
+The native baseline uses the same decision. ARM64 selection still checks
+platform-sensitive changes independently. Both use the event base's tools.
+
+Basic CI, Code quality, PR native, ARM64 and structural collection run on
+open, synchronize, reopen and edit. A base change supersedes runs in the shared PR
+group. Title and body edits run in independent groups. They cannot cancel
+other checks and may finish against an older test merge after a retarget.
+Check the event base and test merge SHA before using a result, even when
+the head SHA and context name match. Basic CI keeps push, schedule and
+manual dispatches separate.
+
+Only a push, schedule or dispatch testing the repository default branch's
+own revision can publish shared Go caches. The verified linter archive also
+follows the default branch on those three events. Other branch pushes, PRs and
+jobs testing a different revision can restore caches only.
 
 The structural report is advisory. If only the target commit changed, the
 publisher checks the archive and digests, withdraws an older report and

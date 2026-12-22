@@ -458,7 +458,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	_ = peer.Close()
 	refusalDeadline := time.Now().Add(90 * time.Second)
 	for refused := false; !refused; {
-		if time.Now().After(refusalDeadline) {
+		if !pollAgain(refusalDeadline, 0) {
 			t.Fatalf("osd.0 never offered only %s: %+v", other, listener.State())
 		}
 		wait, stop := context.WithTimeout(ctx, 2*time.Second)

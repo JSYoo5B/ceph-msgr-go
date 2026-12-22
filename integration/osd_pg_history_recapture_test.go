@@ -207,15 +207,10 @@ func settlePGPlacement(t *testing.T, ctx context.Context, slot int, object strin
 			t.Logf("placement of %s settled at epoch %d after the rejected capture at epochs %d to %d", object, now.Epoch, rejected.Before.Epoch, rejected.After.Epoch)
 			return now
 		}
-		if time.Now().After(deadline) {
+		if !pollAgainOrFail(t, ctx, deadline, pgHistorySettleInterval, "placement stability") {
 			t.Fatalf("the placement of %s did not settle within %s after the rejected capture: last %+v", object, pgHistorySettleBudget, now)
 		}
 		previous = &now
-		select {
-		case <-ctx.Done():
-			t.Fatal("the stability barrier ended with its context:", ctx.Err())
-		case <-time.After(pgHistorySettleInterval):
-		}
 	}
 }
 

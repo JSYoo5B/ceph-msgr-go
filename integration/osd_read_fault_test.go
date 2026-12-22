@@ -135,12 +135,11 @@ func historicOp(t *testing.T, ctx context.Context, osdID int32, object string, s
 			}
 			return op
 		}
-		if err != errHistoricAbsent || time.Now().After(deadline) || ctx.Err() != nil {
+		if err != errHistoricAbsent || !pollAgainContext(ctx, deadline, 500*time.Millisecond) {
+			if err == errHistoricAbsent && ctx.Err() != nil {
+				t.Fatal("historic operation lookup", ctx.Err())
+			}
 			t.Fatalf("osd.%d history after %d reads: %v on %s; ops of the object: %s", osdID, reads, err, object, historicSummary(r.Ops))
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }
