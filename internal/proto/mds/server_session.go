@@ -2,10 +2,10 @@ package mds
 
 import (
 	"bytes"
-	"sort"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -114,16 +114,7 @@ func encodeSessionFront(s cephmds.ClientSession) []byte {
 	if sessionVersion(s) == 1 {
 		return e.Data
 	}
-	keys := make([]string, 0, len(s.Metadata))
-	for k := range s.Metadata {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	e.U32(uint32(len(keys)))
-	for _, k := range keys {
-		e.String(k)
-		e.String(s.Metadata[k])
-	}
+	codec.EncodeSortedStringMap(&e, s.Metadata)
 	e.Bytes(s.SupportedFeatures)
 	metric := wire.Encoder{}
 	metric.Bytes(s.MetricFlags)

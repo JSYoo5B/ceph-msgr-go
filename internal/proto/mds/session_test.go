@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -110,6 +111,25 @@ func TestDecodeClientSessionVersions(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.CapAuths, []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}) {
 		t.Fatalf("cap auths = %+v", got.CapAuths)
+	}
+}
+
+func TestDecodeClientSessionMetadata(t *testing.T) {
+	for _, count := range []int{0, int(MaxSessionMetadata)} {
+		metadata := make(map[string]string, count)
+		for i := range count {
+			metadata[fmt.Sprint(i)] = "v"
+		}
+		got, err := DecodeClientSession(EncodeRequestOpen(metadata, ClientFeatures), 0)
+		if err != nil || !reflect.DeepEqual(got.Metadata, metadata) {
+			t.Fatalf("metadata count %d: got %d, nil=%t, err=%v", count, len(got.Metadata), got.Metadata == nil, err)
+		}
+	}
+	m := EncodeRequestOpen(map[string]string{"a": "1", "b": "2"}, ClientFeatures)
+	// Keep the entire v7 trailer valid and change only the first key.
+	m.Front[SessionHeadBytes+4+4] = 'c'
+	if got, err := DecodeClientSession(m, 0); !errors.Is(err, ErrSession) || got.Metadata != nil {
+		t.Fatalf("descending metadata keys: %+v, %v", got, err)
 	}
 }
 

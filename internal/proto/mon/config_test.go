@@ -86,6 +86,9 @@ func TestDecodeConfigMalformedInputPublishesNothing(t *testing.T) {
 		modify func(*message.Message)
 		cause  error
 	}{
+		{"descending keys", func(m *message.Message) {
+			m.Front = prototest.Hex(t, `02000000 01000000 62 00000000 01000000 61 00000000`)
+		}, nil},
 		{"wrong message", func(m *message.Message) { m.Type = ceph.GetConfigMessage }, nil},
 		{"zero message version", func(m *message.Message) { m.Version, m.CompatVersion = 0, 0 }, wire.ErrVersion},
 		{"unsupported compatibility", func(m *message.Message) { m.Version, m.CompatVersion = 2, 2 }, wire.ErrVersion},
@@ -122,7 +125,7 @@ func TestDecodeConfigIndependentCountAndFrameBounds(t *testing.T) {
 	front := binary.LittleEndian.AppendUint32(nil, 65536)
 	for i := uint32(0); i < 65536; i++ {
 		front = binary.LittleEndian.AppendUint32(front, 4)
-		front = binary.LittleEndian.AppendUint32(front, i)
+		front = binary.BigEndian.AppendUint32(front, i) // Opaque key bytes must ascend across 255 -> 256.
 		front = binary.LittleEndian.AppendUint32(front, 0)
 	}
 	config, err := DecodeConfig(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+41))

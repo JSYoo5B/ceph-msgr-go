@@ -4,6 +4,7 @@ import (
 	"bytes"
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -107,16 +108,8 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	s.DirPin = int32(b.U32())
 	s.SnapBTime = decodeTime(b)
 	s.RSnaps = int64(b.U64())
-	n = b.Count(8, MaxSnapMetadata)
-	if n != 0 {
-		s.SnapMetadata = make(map[string]string, n)
-	}
-	for range n {
-		k, v := b.String(), b.String()
-		if _, exists := s.SnapMetadata[k]; exists {
-			b.Fail(ErrRequest)
-		}
-		s.SnapMetadata[k] = v
+	if metadata := codec.DecodeSortedStringMap(b, MaxSnapMetadata, ErrRequest); len(metadata) != 0 {
+		s.SnapMetadata = metadata
 	}
 	s.Fscrypt = b.Bool()
 	s.FscryptAuth, s.FscryptFile = cloneOrNil(b.Bytes()), cloneOrNil(b.Bytes())

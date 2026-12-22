@@ -6,7 +6,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sort"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -116,16 +115,7 @@ func sessionMessage(version uint16, front []byte) message.Message {
 func EncodeRequestOpen(metadata map[string]string, features []byte) message.Message {
 	e := wire.Encoder{}
 	encodeHead(&e, cephmds.SessionRequestOpen, 0)
-	keys := make([]string, 0, len(metadata))
-	for k := range metadata {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	e.U32(uint32(len(keys)))
-	for _, k := range keys {
-		e.String(k)
-		e.String(metadata[k])
-	}
+	codec.EncodeSortedStringMap(&e, metadata)
 	e.Bytes(features)
 	metric := wire.Encoder{}
 	metric.Bytes(nil)
@@ -173,21 +163,13 @@ func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.Clien
 	result.MaxCaps, result.MaxLeases = d.U32(), d.U32()
 	result.OldestClientTID = NoOldestClientTID
 	if m.Version == 7 {
-		n := d.Count(8, MaxSessionMetadata)
-		result.Metadata = make(map[string]string, n)
-		for range n {
-			k, v := d.String(), d.String()
-			if _, exists := result.Metadata[k]; exists {
-				d.Fail(ErrSession)
-			}
-			result.Metadata[k] = v
-		}
+		result.Metadata = codec.DecodeSortedStringMap(d, MaxSessionMetadata, ErrSession)
 		result.SupportedFeatures = decodeBitset(d)
 		metric := currentStruct(d, 1, 1)
 		result.MetricFlags = decodeBitset(metric)
 		d.Fail(metric.Done())
 		result.Flags = d.U32()
-		n = d.Count(6+6+8+4+4+4+1+2, MaxSessionCapAuths)
+		n := d.Count(6+6+8+4+4+4+1+2, MaxSessionCapAuths)
 		result.CapAuths = make([]cephmds.CapAuth, n)
 		for i := range result.CapAuths {
 			auth := currentStruct(d, 1, 1)
