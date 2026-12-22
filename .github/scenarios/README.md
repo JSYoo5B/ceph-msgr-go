@@ -827,9 +827,9 @@ row, group or `all` selector is refused with a request to merge the default
 branch. Conversely, a default branch from before that change cannot plan the
 rows of a revision that declares them.
 
-Only a same-repository pull request into `develop` that changes nothing but `README.md`
-may skip Basic CI, Code quality and the native baseline under `tools/ci_change_plan.py`. The notices
-feed `tools/test_notices.py` and require checks. A skip is not success evidence.
+Only same-repository PRs into `develop` can qualify for a documentation
+skip. No current candidate qualifies. Scenario validation reads the root
+README and the notices feed `tools/test_notices.py`.
 
 ## Required pull request checks
 
@@ -866,3 +866,50 @@ has to be renewed for the new one. If that one attempt starts nothing,
 record the cause as unresolved and go back to the checks above instead of
 pushing again. Never create a status for a required context by hand or relax
 the ruleset to get a merge through.
+
+### Extended PR checks
+
+The separate Extended native advisory workflow runs on PR test merges.
+The event base's `tools/automatic_native.py` pins one ID per area in
+`EXTENDED`. Its plan summary names each ID and the first matching reason.
+Basic CI group suggestions and manual requests remain independent.
+Neither the required baseline nor release qualification uses this filter.
+
+| Example change | Extra selections | Extra scenario jobs | Runner minutes at timeout |
+| --- | --- | ---: | ---: |
+| Root README content | none | 0 | 0 |
+| client/control or client/mgrservice, internal/proto/mon or mgr | MON/MGR stress | 1 | 45 |
+| client/osd or internal/proto/osd | OSD object backoff failover | 1 | 45 |
+| client/mds or internal/proto/mds | MDS sessions | 1 | 45 |
+| MDS reconnect | sessions and CephFS fcntl recovery | 2 | 90 |
+| Shared fixture, common dependency or unknown path | all four | 4 | 180 |
+
+These are incremental Linux scenario job timeout budgets, excluding orchestration
+and queueing. The previous baseline alone adds zero extended minutes. Actual
+billed time depends on execution. Paths containing recover, reconnect, failover
+or backfill add the recovery representative. Deletions use the old path and
+renames contribute both paths. Only regular Markdown content edits are ignored.
+An empty or unverifiable comparison selects all four.
+
+### Advisory Go references
+
+For modified integration test files, the change plan compares function
+declarations with the base and follows identifiers back through callers
+to tests and the rows declared beside them. The summary shows up to 50
+entries, reserving up to 25 each for recommendations and unresolved cases.
+Unused slots go to the other category. The JSON artifact retains every chain
+and unresolved reason.
+For example, changing `objectBackoffControl` in
+`integration/osd_object_backoff_test.go` suggests every group by path.
+The declaration report traces it to
+`TestCephOSDObjectBackoffFailoverIntegration` and its two OSD rows
+(IPv4 host and IPv6 container). Reviewers can request those IDs directly.
+
+This is a syntax heuristic within the integration test package. Name
+collisions can add edges. Tracing stops at methods and ambiguous declarations
+and reports them as unresolved because names cannot identify receivers.
+Dynamic dispatch, package initializers, other
+packages and implicit suite membership can hide edges. File or declaration
+moves, deletions, build tags and unresolved calls retain broad advice.
+The base parser reads source as data without building PR packages. Parser
+failure retains the path plan. These hints never control automatic checks.

@@ -40,13 +40,15 @@ class ChangePlanTests(unittest.TestCase):
         args.update(kwargs)
         return plan.plan(self.root, **args)
 
-    def test_only_audited_regular_content_modification_can_skip(self):
-        self.write('README.md', 'after\n')
+    def test_readme_validation_runs_on_develop_and_main(self):
+        self.write('README.md', 'scenario_plan.py env missing-row\n')
         self.commit()
         result = self.result()
-        self.assertTrue(result['docs_only'])
-        self.assertFalse(any(r['recommended'] for r in result['groups']))
-        self.assertIn('not executed', result['reason'])
+        self.assertFalse(result['docs_only'])
+        self.assertFalse(self.result(target="main")["docs_only"])
+        self.assertEqual(result["documentation_inputs"], ["README.md"])
+        docs = [(p.name, p.read_text()) for p in plan.scenario_plan.documentation_files(self.root)]
+        self.assertIn("unknown scenario missing-row", str(plan.scenario_plan.reproduction_problems(docs, [])))
         for kwargs in ({'fork':True}, {'event':'schedule'}, {'event':'workflow_dispatch'}, {'base':'missing'}, {'head':'f'*40}):
             with self.subTest(kwargs=kwargs):
                 result = self.result(**kwargs)
@@ -66,17 +68,16 @@ class ChangePlanTests(unittest.TestCase):
                 merge = self.git("rev-parse", "HEAD")
                 result = self.result(base=base, head=head, target=target)
                 self.assertEqual(result["checkout"], merge)
-                self.assertEqual(result["docs_only"], target == "develop")
+                self.assertFalse(result["docs_only"])
                 pushed = self.result(event="push", target="", base="", head="")
                 self.assertEqual(pushed["checkout"], merge)
                 self.assertFalse(pushed["docs_only"])
 
-    def test_checkout_allows_only_root_readme(self):
-        consumers = plan.documentation_consumers(plan.ROOT)
-        self.assertEqual(plan.UNREAD_DOCS - consumers, {"README.md"})
-        self.write("tools/guide.py", 'guide = root / ".github" / "scenarios" / "README.md"')
-        self.commit()
-        self.assertEqual(plan.documentation_consumers(self.root), set())
+    def test_validation_inputs_cannot_skip(self):
+        inputs = {p.relative_to(plan.ROOT).as_posix()
+                  for p in plan.scenario_plan.documentation_files(plan.ROOT)}
+        self.assertIn("README.md", inputs)
+        self.assertFalse((plan.DOC_CANDIDATES - plan.documentation_consumers(plan.ROOT)) & inputs)
 
     def test_consumed_document_contract_and_unknown_path_run_checks(self):
         self.write('README.md', 'after\n')
@@ -171,6 +172,32 @@ class ChangePlanTests(unittest.TestCase):
             self.assertIn("if: needs.changes.outputs.docs_only != 'true'",section)
         for file in ('release.yml','periodic.yml','ci-command.yml','ci-command-request.yml','native-scenarios.yml','platform-checks.yml'):
             self.assertNotIn('docs_only',(root/file).read_text())
+
+    def test_helper_report_keeps_group_recommendations(self):
+        path = 'integration/shared_test.go'
+        self.write(path, 'package sample\nfunc shared() { println(1) }\n')
+        self.write('integration/rows_test.go', 'package sample\n' +
+                   (self.root/'integration/rows_test.go').read_text().replace('{}', '{ shared() }', 1))
+        base = self.commit()
+        self.write(path, 'package sample\nfunc shared() { println(2) }\n')
+        self.commit()
+        result = self.result(base=base)
+        self.assertTrue(all(row["recommended"] for row in result["groups"]))
+        self.assertIn("mon-mgr.aes via shared → TestCeph0Integration", plan.summary(result))
+        self.git("mv", path, "integration/moved_test.go")
+        self.commit()
+        self.assertIn("Unresolved", plan.summary(self.result(base=base)))
+
+    def test_summary_reserves_room_for_chains_and_unresolved_reasons(self):
+        result = self.result()
+        row = dict(scenario="osd.aes", chain=["shared", "TestCephExampleIntegration"])
+        for count, shown in ((1, 1), (60, 25)):
+            result["go_impact"] = dict(recommendations=[row] * count, unresolved=["unknown"] * 60)
+            summary = plan.summary(result)
+            self.assertEqual(summary.count("osd.aes via shared → TestCephExampleIntegration"), shown)
+            self.assertEqual(summary.count("Unresolved — unknown"), 50 - shown)
+            self.assertIn("%d more recommendations and %d more unresolved entries"
+                          % (count - shown, 10 + shown), summary)
 
 
 if __name__=='__main__':

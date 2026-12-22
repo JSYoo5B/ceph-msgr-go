@@ -149,3 +149,28 @@ class AutomaticNativeTests(unittest.TestCase):
                                          marker in blobs)
         with patch.object(ci_change_plan, "changes", side_effect=ValueError("unproven")):
             self.assertTrue(automatic.arm_selected(ROOT, "pull_request", "", ""))
+
+    def test_extended_union_and_fallback(self):
+        ids = automatic.EXTENDED
+        for paths, areas in (
+            (["client/control/client.go"], ["control"]),
+            (["client/osd/backfill.go"], ["osd", "recovery"]),
+            (["internal/proto/mds/reconnect.go"], ["mds", "recovery"]),
+            (["client/osd/old.go", "client/mds/new.go"], ["osd", "mds"]),
+            (["integration/fixture/main.go"], ids),
+            (["internal/session/shared.go"], ids),
+            (["unknown"], ids),
+            ([], ids),
+        ):
+            entries = [{"path": path, "status": status} for path, status in zip(paths, "DA")]
+            result = automatic.extended(entries)
+            self.assertEqual(set(result), {ids[k] for k in areas})
+            self.assertTrue(all(result.values()))
+        doc = dict(path="README.md", status="M", old_mode="100644", new_mode="100644")
+        self.assertEqual(automatic.extended([doc]), {})
+        self.assertEqual(len(automatic.extended([doc, {"path": "unknown"}])), 4)
+        plan = automatic.build("extended", self.rows, tuple(ids.values()))
+        self.assertEqual(plan["batch_ids"], [0])
+        self.assertNotIn(automatic.BASELINE, ids.values())
+        with self.assertRaises(ValueError):
+            automatic.build("extended", self.rows, ("all",))
