@@ -115,5 +115,5 @@ func encodeOptionalStringMap(e *wire.Encoder, m map[string]string) {
 		return
 	}
 	e.U8(1)
-	encodeServiceMap(e, m)
+	codec.EncodeSortedStringMap(e, m)
 }

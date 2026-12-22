@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/binary"
 	"fmt"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
@@ -126,8 +125,6 @@ func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
 	return sum
 }
 
-func f64(d *wire.Decoder) float64 { return math.Float64frombits(d.U64()) }
-
 func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 	v, p := d.Struct(30)
 	atLeast(d, "pg_stat_t", v, 30)
@@ -183,9 +180,9 @@ func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 	s.ScrubSchedStatus = p.U16()
 	s.ScrubActive, s.ScrubDeep, s.ScrubPeriodic = p.Bool(), p.Bool(), p.Bool()
 	s.ObjectsScrubbed = int64(p.U64())
-	s.ScrubDuration = f64(p)
+	s.ScrubDuration = codec.DecodeFloat64(p)
 	s.ObjectsTrimmed = int64(p.U64())
-	s.SnapTrimDuration = f64(p)
+	s.SnapTrimDuration = codec.DecodeFloat64(p)
 	s.LogDupsSize = int64(p.U64())
 	s.ScrubOSDToRespond = p.U16()
 	s.ScrubOrdinalOfRequestedReplica, s.ScrubNumToReserve = p.U8(), p.U8()
@@ -216,7 +213,7 @@ func decodeOSDStat(d *wire.Decoder) cephmgr.OSDStat {
 	s.Statfs = decodeStoreStatfs(p)
 	n := p.Count(8, codec.MaxMgrMapEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		s.Alerts = append(s.Alerts, cephmgr.OSDAlerts{Index: int32(p.U32()), Alerts: codec.DecodeSortedStringMap(p)})
+		s.Alerts = append(s.Alerts, cephmgr.OSDAlerts{Index: int32(p.U32()), Alerts: codec.DecodeSortedStringMap(p, codec.MaxMgrMapEntries, nil)})
 	}
 	s.NumShardsRepaired = p.U64()
 	s.NumOSDs, s.NumPerPoolOSDs, s.NumPerPoolOmapOSDs = p.U32(), p.U32(), p.U32()

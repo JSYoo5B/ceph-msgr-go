@@ -261,7 +261,7 @@ func checkPoolStats(b []byte, limit uint32) bool {
 			return false
 		}
 		previous = name
-		codec.RawStructure(d, poolStatVersion)
+		d.Struct(poolStatVersion)
 	}
 	return d.Done() == nil
 }
@@ -338,7 +338,7 @@ func DecodeMonGetConfig(m message.Message, limit uint32) (g cephmon.MonGetConfig
 // configuration, keys ascending.
 func EncodeMonConfig(config map[string]string, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
-	e.StringMap(config)
+	codec.EncodeSortedStringMap(e, config)
 	return e.Message(codec.Header{Type: ceph.ConfigMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -62,19 +61,6 @@ func compareSPGID(a, b cephosd.SPGID) int {
 	return cmp.Or(ComparePGID(a.PG, b.PG), cmp.Compare(a.Shard, b.Shard))
 }
 
-func encodeSortedStringMap(e *wire.Encoder, m map[string]string) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	e.U32(uint32(len(keys)))
-	for _, k := range keys {
-		e.String(k)
-		e.String(m[k])
-	}
-}
-
 func checkAddresses(what string, addrs []ceph.Address) error {
 	if len(addrs) > MaxOSDControlEntries {
 		return fmt.Errorf("%w: %s has too many addresses", cephosd.ErrOSDControlContent, what)
@@ -108,7 +94,7 @@ func EncodeOSDBoot(b cephosd.OSDBoot, limit uint32) (message.Message, error) {
 	codec.EncodeAddresses(&e, b.ClusterAddrs)
 	e.U32(b.BootEpoch)
 	codec.EncodeAddresses(&e, b.HBFrontAddrs)
-	encodeSortedStringMap(&e, b.Metadata)
+	codec.EncodeSortedStringMap(&e, b.Metadata)
 	e.U64(b.OSDFeatures)
 	return OSDControl(codec.Header{Type: ceph.OSDBootMessage, Version: 7, Compat: 7, Priority: codec.MonPriorityDefault}, &e, limit)
 }

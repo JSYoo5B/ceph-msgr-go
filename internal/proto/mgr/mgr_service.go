@@ -49,21 +49,6 @@ func validateServiceMap(kind string, m map[string]string) error {
 	return nil
 }
 
-// encodeServiceMap writes std::map<std::string,std::string>: a u32 count and
-// the entries in ascending bytewise key order, as the C++ map iterates.
-func encodeServiceMap(e *wire.Encoder, m map[string]string) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	e.U32(uint32(len(keys)))
-	for _, k := range keys {
-		e.String(k)
-		e.String(m[k])
-	}
-}
-
 // serviceMapSize is the encoded size of one std::map<string,string>: a
 // count and each entry's two strings (at least 8 bytes per entry).
 func serviceMapSize(m map[string]string) uint64 {
@@ -125,8 +110,8 @@ func MgrOpen(service, daemon string, metadata, status map[string]string) (messag
 	e.String(daemon)
 	e.String(service)
 	e.U8(1) // service_daemon
-	encodeServiceMap(&e, metadata)
-	encodeServiceMap(&e, status)
+	codec.EncodeSortedStringMap(&e, metadata)
+	codec.EncodeSortedStringMap(&e, status)
 	e.U32(0) // config_bl
 	e.U32(0) // config_defaults_bl
 	if err := checkServiceSize(&e); err != nil {
@@ -155,8 +140,8 @@ func MgrUpdate(service, daemon string, metadata map[string]string) (message.Mess
 	e.String(daemon)
 	e.String(service)
 	e.U8(1) // need_metadata_update
-	encodeServiceMap(&e, metadata)
-	encodeServiceMap(&e, nil)
+	codec.EncodeSortedStringMap(&e, metadata)
+	codec.EncodeSortedStringMap(&e, nil)
 	if err := checkServiceSize(&e); err != nil {
 		return message.Message{}, err
 	}
@@ -193,7 +178,7 @@ func MgrReport(service, daemon string, status, task map[string]string) (message.
 			return
 		}
 		e.U8(1)
-		encodeServiceMap(&e, m)
+		codec.EncodeSortedStringMap(&e, m)
 	}
 	optionalMap(status)
 	e.U32(0) // daemon_health_metrics

@@ -55,8 +55,8 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, pax
 		d.Fail(p.Err())
 		b.Commands = append(b.Commands, c)
 	}
-	b.Metadata = decodeBeaconStringMap(d)
-	b.Services = decodeBeaconStringMap(d)
+	b.Metadata = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
+	b.Services = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
 	b.Modules = decodeModuleInfos(d)
 	b.Features = d.U64()
 	n = d.Count(5, 65536)
@@ -75,19 +75,4 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, pax
 		return cephmaps.MgrBeacon{}, 0, err
 	}
 	return b, paxosVersion, nil
-}
-
-func decodeBeaconStringMap(d *wire.Decoder) map[string]string {
-	n := d.Count(8, 65536)
-	out := make(map[string]string, n)
-	previous := ""
-	for i := 0; i < n && d.Err() == nil; i++ {
-		k, v := d.String(), d.String()
-		if i > 0 && k <= previous {
-			d.Fail(fmt.Errorf("%w: map keys out of order", message.ErrFrame))
-		}
-		previous = k
-		out[k] = v
-	}
-	return out
 }

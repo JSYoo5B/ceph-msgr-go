@@ -57,29 +57,6 @@ func decodePaxos(d *wire.Decoder) uint64 {
 	return version
 }
 
-func encodeStringMap(e *wire.Encoder, m map[string]string) {
-	e.U32(uint32(len(m)))
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		e.String(k)
-		e.String(m[k])
-	}
-}
-
-func decodeStringMap(d *wire.Decoder) map[string]string {
-	n := d.Count(8, MaxMapEntries)
-	out := make(map[string]string, n)
-	previous := ""
-	for i := range n {
-		k, v := d.String(), d.String()
-		if i > 0 && k <= previous {
-			d.Fail(ErrMap)
-		}
-		previous = k
-		out[k] = v
-	}
-	return out
-}
-
 func checkStringMap(m map[string]string) error {
 	if uint32(len(m)) > MaxMapEntries {
 		return fmt.Errorf("%w: map of %d entries", cephmds.ErrDaemonControlContent, len(m))
@@ -161,12 +138,12 @@ func EncodeBeacon(b cephmds.Beacon, limit uint32) (message.Message, error) {
 		metric.U16(h.Type)
 		metric.U8(h.Severity)
 		metric.String(h.Message)
-		encodeStringMap(&metric, h.Metadata)
+		codec.EncodeSortedStringMap(&metric, h.Metadata)
 		health.Struct(1, 1, metric.Data)
 	}
 	e.Struct(1, 1, health.Data)
 	if b.State == cephmds.StateBoot {
-		encodeStringMap(&e, b.SysInfo)
+		codec.EncodeSortedStringMap(&e, b.SysInfo)
 	}
 	e.U64(b.MDSFeatures)
 	e.U32(fsClusterNone)
@@ -232,7 +209,7 @@ func DecodeBeacon(m message.Message, limit uint32) (decoded cephmds.Beacon, deco
 	n := health.Count(6, MaxHealthMetrics)
 	for range n {
 		metric := currentStruct(health, 1, 1)
-		h := cephmds.HealthMetric{Type: metric.U16(), Severity: metric.U8(), Message: metric.String(), Metadata: decodeStringMap(metric)}
+		h := cephmds.HealthMetric{Type: metric.U16(), Severity: metric.U8(), Message: metric.String(), Metadata: codec.DecodeSortedStringMap(metric, MaxMapEntries, ErrMap)}
 		if h.Type == 0 || h.Severity > cephmds.HealthOK {
 			metric.Fail(ErrMap)
 		}
@@ -241,7 +218,7 @@ func DecodeBeacon(m message.Message, limit uint32) (decoded cephmds.Beacon, deco
 	}
 	d.Fail(health.Done())
 	if b.State == cephmds.StateBoot {
-		b.SysInfo = decodeStringMap(d)
+		b.SysInfo = codec.DecodeSortedStringMap(d, MaxMapEntries, ErrMap)
 	}
 	b.MDSFeatures = d.U64()
 	if d.U32() != fsClusterNone || d.U8() != 0 {
