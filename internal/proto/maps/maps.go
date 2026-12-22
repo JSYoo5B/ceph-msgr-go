@@ -192,14 +192,7 @@ func DecodeMgr(front []byte, limit uint32) (cephmaps.Mgr, error) {
 			m.EnabledModules = append(m.EnabledModules, name)
 		}
 	}
-	n = p.Count(8, 65536) // services: module name and URI
-	m.Services = make(map[string]string, n)
-	for i := 0; i < n && p.Err() == nil; i++ {
-		name, uri := p.String(), p.String()
-		if p.Err() == nil {
-			m.Services[name] = uri
-		}
-	}
+	m.Services = codec.DecodeSortedStringMap(p, codec.MaxMgrMapEntries, nil)
 	m.AvailableModules = decodeModuleInfos(p)
 	if v >= 7 {
 		m.ActiveChange = codec.DecodeUTime(p)
