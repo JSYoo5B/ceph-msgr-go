@@ -36,7 +36,7 @@ class ChangePlanTests(unittest.TestCase):
         return self.git('rev-parse', 'HEAD')
 
     def result(self, **kwargs):
-        args = dict(event='pull_request', fork=False, base=self.base, head=self.git('rev-parse','HEAD'))
+        args = dict(event='pull_request', target='develop', fork=False, base=self.base, head=self.git('rev-parse','HEAD'))
         args.update(kwargs)
         return plan.plan(self.root, **args)
 
@@ -52,6 +52,24 @@ class ChangePlanTests(unittest.TestCase):
                 result = self.result(**kwargs)
                 self.assertFalse(result['docs_only'])
                 self.assertTrue(all(r['recommended'] for r in result['groups']))
+
+    def test_retarget_same_head_and_maintained_pushes(self):
+        self.git("checkout", "-qb", "feature")
+        self.write("README.md", "after\n")
+        head = self.commit()
+        for target in ("develop", "main", "support/0.1", "unknown"):
+            with self.subTest(target=target):
+                self.git("checkout", "-qb", "target-" + target, self.base)
+                self.write("target.txt", target)
+                base = self.commit()
+                self.git("merge", "--no-ff", "-qm", "Synthetic merge", "feature")
+                merge = self.git("rev-parse", "HEAD")
+                result = self.result(base=base, head=head, target=target)
+                self.assertEqual(result["checkout"], merge)
+                self.assertEqual(result["docs_only"], target == "develop")
+                pushed = self.result(event="push", target="", base="", head="")
+                self.assertEqual(pushed["checkout"], merge)
+                self.assertFalse(pushed["docs_only"])
 
     def test_checkout_allows_only_root_readme(self):
         consumers = plan.documentation_consumers(plan.ROOT)
@@ -151,7 +169,7 @@ class ChangePlanTests(unittest.TestCase):
             self.assertNotIn('docs_only',job_condition)
             self.assertIn('Documentation-only policy',section)
             self.assertIn("if: needs.changes.outputs.docs_only != 'true'",section)
-        for file in ('periodic.yml','ci-command.yml','ci-command-request.yml','native-scenarios.yml','platform-checks.yml'):
+        for file in ('release.yml','periodic.yml','ci-command.yml','ci-command-request.yml','native-scenarios.yml','platform-checks.yml'):
             self.assertNotIn('docs_only',(root/file).read_text())
 
 

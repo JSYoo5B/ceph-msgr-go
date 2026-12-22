@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
   # Runs of the default branch's own revision write the Go caches every pull
-  # request reads (tools/go_cache.py); pull requests never save. Every push
+  # request reads (tools/go_cache.py); pull requests never save. Every default-branch push
   # publishes that revision's build outputs and recreates a lost entry, a
   # manual dispatch on the default branch repairs one at once, and the
   # schedule refreshes toolchain patch releases.
@@ -19,7 +19,7 @@ on:
         default: ''
         type: string
   push:
-    branches: [main]
+    branches: [develop, main, 'support/*']
   schedule:
     - cron: '41 4 * * 1'
 
@@ -28,8 +28,9 @@ permissions:
 
 # Retargets share the pull request's group. Dispatches are independent,
 # including cache experiments, and cannot cancel a push or a schedule.
+# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
-  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
+  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -246,7 +247,7 @@ jobs:
   # API; it runs the workflow's own locator and no tested code.
   go-cache-prune:
     needs: [basic, fixture-static]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.basic.outputs.go_cache_saved != '' || needs.fixture-static.outputs.go_cache_saved != '') }}
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (needs.basic.outputs.go_cache_saved != '' || needs.fixture-static.outputs.go_cache_saved != '') }}
     name: Prune superseded Go caches
     runs-on: ubuntu-24.04
     timeout-minutes: 5

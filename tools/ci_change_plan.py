@@ -109,12 +109,13 @@ def recommend(entries, groups, skip, fallback):
     return reasons
 
 
-def plan(root, event, fork, base, head):
+def plan(root, event, fork, base, head, target):
     document = scenario_catalog.load(root)
     groups = sorted({row["group"] for row in document["scenarios"]})
     if not groups:
         raise ValueError("catalog has no native groups")
-    checkout, entries, fallback = "", [], ""
+    checkout = git(root, "rev-parse", "HEAD").decode().strip()
+    entries, fallback = [], ""
     if event != "pull_request" or fork:
         fallback = "Non-PR or fork event: run checks and recommend all groups"
     else:
@@ -125,10 +126,10 @@ def plan(root, event, fork, base, head):
         except (ValueError, OSError, subprocess.SubprocessError, UnicodeError):
             fallback = "Unproven comparison: run checks and recommend all groups"
     consumers = documentation_consumers(root) if not fallback else set()
-    skip = not fallback and docs_only(event, fork, entries, consumers)
+    skip = target == "develop" and not fallback and docs_only(event, fork, entries, consumers)
     reasons = recommend(entries, groups, skip, fallback)
     return {"schema": "ci-change-plan/v1", "event": event, "base": base, "head": head,
-            "checkout": checkout, "docs_only": skip, "changed": entries,
+            "target": target, "checkout": checkout, "docs_only": skip, "changed": entries,
             "reason": fallback or ("Only audited documentation content changed; checks are not executed" if skip else "Checks run; recommendations are advisory"),
             "documentation_inputs": sorted(consumers),
             "groups": [{"group": group, "recommended": bool(reasons[group]), "reasons": sorted(reasons[group])} for group in groups]}
@@ -158,7 +159,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     # A failure before publishing an explicit true output runs dependent checks.
-    result = plan(ROOT, args.event, args.fork == "true", args.base, args.head)
+    result = plan(ROOT, args.event, args.fork == "true", args.base, args.head,
+                  os.environ.get("GITHUB_BASE_REF", ""))
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:

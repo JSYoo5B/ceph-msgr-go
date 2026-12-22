@@ -421,12 +421,17 @@ def prune(repository, ref, keys, list_entries=listed_entries, delete=None):
     return deleted
 
 
-def drop(repository, namespace, list_entries=listed_entries, delete=None, ref="refs/heads/main"):
+def drop(repository, namespace, list_entries=listed_entries, delete=None):
     """Delete every entry of an isolated namespace on ref; returns the ids."""
     if not NAMESPACE.fullmatch(namespace or ""):
         raise ValueError("namespace %r is not 1 to 24 lower-case letters and digits" % namespace)
     if delete is None:
         delete = delete_entry(repository)
+    branch = subprocess.check_output(
+        ["gh", "api", "repos/" + repository, "--jq", ".default_branch"], text=True).strip()
+    if not branch or branch == "null":
+        raise ValueError("missing repository default branch")
+    ref = "refs/heads/" + branch
     scope = key_version({"GO_CACHE_NAMESPACE": namespace}) + "-"
     # The listing filters by prefix already; check again, so nothing outside
     # the namespace is deleted whatever the listing returns.
