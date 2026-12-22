@@ -1081,6 +1081,7 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 	}
 	claim, answer, err := a.registry().reconnect(rc, a.peer.Auth)
 	if err != nil {
+		*refused = refusedByLink(err)
 		return false, err
 	}
 	if claim != nil {
@@ -1098,6 +1099,13 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 		return false, a.awaitClose(ErrLosslessRace)
 	}
 	return false, nil
+}
+
+// refusedByLink reports that a registry refused the connection itself, as
+// opposed to a registry that closed or ran out of sequences and a malformed
+// frame.
+func refusedByLink(err error) bool {
+	return errors.Is(err, ErrPeerIdentity) || errors.Is(err, ErrLosslessRace)
 }
 
 // reconnect is native handle_reconnect; auth is the connection's verified

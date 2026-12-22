@@ -161,7 +161,10 @@ const maxAcceptFrames = 8
 func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transport, _ AcceptedPeer, err error) {
 	stage := AcceptBanner
 	refused := false
-	ctx, cancelHandshake := context.WithCancel(ctx)
+	if policy.Timeout == 0 {
+		policy.Timeout = 10 * time.Second
+	}
+	ctx, cancelHandshake := context.WithTimeout(ctx, policy.Timeout)
 	defer cancelHandshake()
 	cancelDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
@@ -195,13 +198,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || policy.Verifier == nil || policy.CheckIdentity == nil || policy.GlobalSeq == nil || policy.Authorize == nil {
 		return nil, AcceptedPeer{}, errors.New("ceph messenger: incomplete accept policy")
 	}
-	if policy.Timeout == 0 {
-		policy.Timeout = 10 * time.Second
-	}
-	deadline := time.Now().Add(policy.Timeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
+	deadline, _ := ctx.Deadline()
 	if err = conn.SetDeadline(deadline); err != nil {
 		return nil, AcceptedPeer{}, err
 	}
@@ -349,7 +346,8 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	*stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {
-		*refused = true
+		// A hook that ended with the handshake decided nothing.
+		*refused = ctx.Err() == nil
 		return err
 	}
 	*stage = AcceptIdentification
@@ -362,7 +360,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	claim, answer, err := a.registry().clientIdent(a.peer)
 	if err != nil {
-		*refused = true
+		*refused = refusedByLink(err)
 		return err
 	}
 	if claim == nil {
@@ -608,6 +606,11 @@ func (a *acceptor) identify(refused *bool) error {
 				return refusal
 			}
 			return err
+		}
+		if f.Tag == transport.SessionReconnect || f.Tag == transport.ClientIdent {
+			// The peer continues after IDENT_MISSING_FEATURES: that refusal
+			// no longer decides the outcome.
+			refusal, *refused = nil, false
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
