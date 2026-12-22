@@ -7,14 +7,15 @@
 // The client offers SupportedCompressionMethods in CompressionRequest only on
 // CRC connections whose peer banner advertises compression; secure connections
 // send is_compress=0 with no methods (messenger.Dial). Once a
-// method is negotiated, each segment of a frame at least compMin bytes long is
-// compressed separately, the preamble carries the compressed lengths and
+// method is negotiated, the writer tries each nonempty segment separately
+// for frames of at least compMin bytes. Only a smaller total is sent compressed.
+// In that case the preamble carries the compressed lengths and
 // FrameEarlyDataCompressed, and compression runs before CRC or encryption;
 // the reader decompresses after them and bounds the decompressed total by its
 // frame limit. Each segment's declared original length (the snappy varint or
 // the zstd prefix) is checked against the frame limit still unused before any
-// output is allocated, and the codec cannot produce more than that length. Frames below the minimum stay uncompressed, so both kinds mix
-// on one connection. The on-wire payload is the codec plugin's output with no
+// output is allocated, and the codec cannot produce more than that length. Both kinds of frame
+// can share one connection. The on-wire payload is the codec plugin's output with no
 // added framing.
 //
 // Limits: zlib (whose format depends on compressor_zlib_winsize) and
@@ -72,12 +73,12 @@ func CompressionSupported(method CompressionAlgorithm) bool { return compression
 var ErrCompression error = &connectionError{msg: "ceph messenger: compression"}
 
 // defaultCompressMinSize is the smallest total segment size this client
-// compresses; smaller frames go onwire uncompressed (flag clear). It is a
+// tries to compress; smaller frames go onwire uncompressed (flag clear). It is a
 // local efficiency choice — the peer accepts uncompressed frames regardless.
 const defaultCompressMinSize = 512
 
-// EnableCompression records the negotiated method so Write compresses each
-// segment. Called once, after CompressionDone, on CRC-mode connections.
+// EnableCompression records the negotiated method for Write to try on
+// eligible frames. Called once, after CompressionDone, on CRC-mode connections.
 func (w *Writer) EnableCompression(method CompressionAlgorithm, minSize int) error {
 	if w.err != nil || w.comp != CompAlgNone {
 		return errors.New("ceph messenger: invalid compression transition")
@@ -105,17 +106,22 @@ func (r *Reader) EnableCompression(method CompressionAlgorithm) error {
 	return nil
 }
 
-func segmentsTotal(segs [][]byte) int {
-	total := 0
+func segmentsTotal(segs [][]byte) uint64 {
+	var total uint64
 	for _, s := range segs {
-		total += len(s)
+		total += uint64(len(s))
 	}
 	return total
 }
 
+// compressSegments compresses each segment. An empty one stays empty, as in
+// the frames a stock peer assembles.
 func compressSegments(method CompressionAlgorithm, segs [][]byte) ([][]byte, error) {
 	out := make([][]byte, len(segs))
 	for i, s := range segs {
+		if len(s) == 0 {
+			continue
+		}
 		c, err := compressSegment(method, s)
 		if err != nil {
 			return nil, err
@@ -123,6 +129,15 @@ func compressSegments(method CompressionAlgorithm, segs [][]byte) ([][]byte, err
 		out[i] = c
 	}
 	return out, nil
+}
+
+// compressedLimit bounds the onwire total of a compressed frame whose
+// decompressed total is within limit. A peer may compress a frame that does
+// not shrink: allow a sixth plus 32 bytes per segment for snappy,
+// or a sixth plus 96 for zstd including the length prefix. A frame has at
+// most four segments.
+func compressedLimit(limit uint32) uint64 {
+	return uint64(limit) + uint64(limit)/6 + 4*96
 }
 
 // decompressFrame decompresses each segment in place when flags marks the frame

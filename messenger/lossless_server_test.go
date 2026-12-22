@@ -143,7 +143,7 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	for _, server := range []bool{false, true} {
 		c := config
 		if !server {
-			c.Policy = PeerReuse
+			c.Policy, c.Dial, c.Authenticator = PeerReuse, noDial, noAuthenticator
 		}
 		r, err := NewLossless(c)
 		if err != nil {
@@ -185,7 +185,7 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 		l.mu.Lock()
 		l.clientCookie = 0
 		l.mu.Unlock()
-		claim, answer, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, Auth: ticketAuth(ticket), PeerCookie: 3, PeerGlobalSeq: 6})
+		claim, answer, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, Auth: ticketAuth(ticket), PeerCookie: 3, PeerGlobalSeq: 6}, 0, 0)
 		if err != nil || (claim == nil) != !server || (!server && answer.tag != transport.Wait) {
 			t.Errorf("server %v: connection race answered %+v %+v %v", server, claim, answer, err)
 		}
@@ -225,7 +225,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	// Another entity presenting the session's address vector is refused
 	// before any state changes, by CLIENT_IDENT and by SESSION_RECONNECT.
 	intruder := cephx.PeerTicket{EntityType: 8, EntityID: "b", GlobalID: 71}
-	if claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, Auth: ticketAuth(intruder), PeerCookie: 9, PeerGlobalSeq: 6}); claim != nil || !errors.Is(err, ErrPeerIdentity) {
+	if claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, Auth: ticketAuth(intruder), PeerCookie: 9, PeerGlobalSeq: 6}, 0, 0); claim != nil || !errors.Is(err, ErrPeerIdentity) {
 		t.Fatalf("other entity's identification %+v %v", claim, err)
 	}
 	if claim, _, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 2}, ticketAuth(intruder)); claim != nil || !errors.Is(err, ErrPeerIdentity) {
