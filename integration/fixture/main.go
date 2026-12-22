@@ -199,7 +199,7 @@ func (c *fixtureCluster) finishSteps(ctx context.Context) error {
 }
 
 // serveFinishTimeout bounds serve's finish steps. The MDS fresh finish alone
-// takes at most 190 s (the MDS fresh helpers); the Windows wrapper allows 300 s.
+// takes at most 190 s; the Windows wrapper allows 300 s.
 const serveFinishTimeout = 4 * time.Minute
 
 // serveTestEnvironment is the file in which serve publishes, before
@@ -232,7 +232,7 @@ var suiteNames = func() []string {
 }()
 
 // suiteRunner binds the default path (runSuites) to the started fixture.
-// Each suite run gets the time the job budget leaves it (the job budget helpers); its
+// Each suite run gets the time the job budget leaves it; its
 // listing is bounded by the start of the teardown reserve.
 func suiteRunner(c *fixtureCluster, out, proxy string, p profile, budget jobBudget) suiteSteps {
 	return suiteSteps{

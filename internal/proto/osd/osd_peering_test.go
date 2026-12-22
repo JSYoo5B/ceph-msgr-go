@@ -17,8 +17,9 @@ import (
 // Unit tests of the part-2 peering and replication codecs: round trips of
 // every message with each optional field present and absent, refusal of the
 // header versions inside each compat range that no pinned encoder writes
-// (MOSDRepOp 1 and 2 among them), and refusal of malformed input. The
-// native comparison is the OSD peering native tests.
+// (MOSDRepOp 1 and 2 among them), and refusal of malformed input.
+// TestOSDPeeringMatchesNative and TestOSDPeeringNativeRefusals check native
+// parity.
 
 func testStructure(version, compat uint8, payload ...byte) []byte {
 	e := wire.Encoder{}

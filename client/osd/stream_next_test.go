@@ -9,8 +9,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
-// The MON watch streams of package control run the same tests from its own
-// the stream next tests; this package adds its OSD map stream.
+// nextStreamFixtures supplies the OSD map stream to the same cancellation,
+// concurrency and lifetime tests that client/control runs on MON watches.
 var nextStreamFixtures = map[string]clienttest.StreamFactory{
 	"OSD map": func(lifetime, ctx context.Context, cancel context.CancelFunc) clienttest.StreamCase {
 		c := &clientRef{core: &client.Core{Ctx: lifetime, Auth: &cephx.Client{}}}

@@ -17,7 +17,7 @@ import (
 // cluster instead of withholding its reply in the client:
 //
 //   - replica hold: the Go test pauses one replica of the PG through the
-//     fixture's daemon lease (the daemon lease helpers) before it sends the append.
+//     fixture's daemon lease before it sends the append.
 //     The primary executes it, sends one MOSDRepOp to each replica and
 //     answers the client only once every acting replica committed
 //     (osd/ReplicatedBackend.cc submit_transaction, do_repop_reply;
@@ -28,11 +28,11 @@ import (
 //     dispatch_session_waiting). The fixture's `change-primary` action marks
 //     that primary out, and its `advance-map` action then raises the epoch
 //     past the named one as the lock control's pending sequence does
-//     (rbdLockAdvanceMap in the RBD lock helpers, sampling the old primary's
+//     (rbdLockAdvanceMap, sampling the old primary's
 //     operations in flight before and after), so that the old primary has
 //     the named epoch, in which it no longer leads the PG.
 //   - dead primary: the replica hold above, then the Go test kills the
-//     primary through the daemon control (the control daemon helpers) while the
+//     primary through the daemon control while the
 //     append waits there, resumes the replica and lets the cluster mark the
 //     primary down.
 //   - pending hold: the replica hold with three appends of the Go lock

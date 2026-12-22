@@ -32,7 +32,7 @@ func validateIgnoreCacheProbeProfile(p profile) error {
 }
 
 // validateIgnoreCacheProbeTopology is the probe's fixture shape, which the
-// cache-pool profile also has to keep (the profile helpers).
+// cache-pool profile also has to keep.
 func validateIgnoreCacheProbeTopology(p profile) error {
 	if p.osdCachePools || p.image != profileDefaultImage || !p.osd || p.osdReplicas != "1" || p.osdStore != "bluestore" || p.osdProfile != "legacy-v6" ||
 		p.mdsFresh || p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.mdsCephFSRanks || p.mdsCephFSCompletion || p.mdsCephFSData || p.rbdBase || p.monPing || p.mgrService || p.monFreeze.set || p.osdSoak != "" || p.stressDuration != "" ||

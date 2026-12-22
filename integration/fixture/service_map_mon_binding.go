@@ -11,8 +11,8 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
-// The per-MON ServiceMap read of the lifecycle cell's native observations
-// (the service map lifecycle state helpers) and its provenance control.
+// The per-MON ServiceMap read of the lifecycle cell's native observations and its
+// provenance control.
 //
 // tools/service_map_mon_binding_oracle.py reads `status` over a librados
 // handle that starts from the MonMap of one epoch and sets

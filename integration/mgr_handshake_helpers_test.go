@@ -15,10 +15,10 @@ import (
 )
 
 // handshakeEvent is one messenger event a stock daemon logged on a
-// connection to a requested endpoint, read by the fixture (control
-// mgr-handshake-log, the MGR handshake log helpers, which lists
-// the kinds) from the daemon's own container log, never through the Go
-// library. Cookies are "0" or labels equal exactly when the raw values are.
+// connection to a requested endpoint, read by the fixture
+// (fixtureCluster.mgrHandshakeLog) from the daemon's own container log, never
+// through the Go library. Cookies are "0" or labels
+// equal exactly when the raw values are.
 type handshakeEvent struct {
 	Line         int    `json:"line"`
 	Time         string `json:"time"`

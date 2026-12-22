@@ -265,8 +265,7 @@ func TestRBDMigrationTestOnlyEncodings(t *testing.T) {
 	}
 }
 
-// Mirrors of the fixture's migration-driver output
-// (the RBD migration helpers).
+// Mirrors of the fixture's migration-driver output.
 type nativeRBDMigrationPlan struct {
 	Pool             string            `json:"pool"`
 	SecondPool       string            `json:"second_pool"`
@@ -521,8 +520,8 @@ type rbdMigrationEvidence struct {
 // snapshot, reading through to the source while d has no objects, copying,
 // the group membership move and the trash bookkeeping are librbd's choices,
 // observed through those reads. Migration of a clone and of a journaling
-// image mirrored in journal mode is TestCephRBDMigrationSourcesIntegration
-// (the RBD migration sources tests). Not covered: migration of a namespaced
+// image mirrored in journal mode is TestCephRBDMigrationSourcesIntegration. Not
+// covered: migration of a namespaced
 // image, import-only (source-spec) migration and an interrupted execute.
 //
 // Two defects of the Python binding at v20.2.4 shape the native driver, not

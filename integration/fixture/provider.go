@@ -321,7 +321,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 // full OSD discards write-ordered ops submitted before the full transition
 // without a reply (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), and the
 // workers then end unknown. Sparse files reserve no RAM or disk in advance.
-// The soak monitor (the OSD soak monitor tests) ends a workload
+// The soak monitor ends a workload
 // with a capacity verdict before an OSD reaches 70% of this size. Zero leaves
 // the producer's default untouched for every other profile.
 func fixtureOSDBlockSize(p profile) int64 {

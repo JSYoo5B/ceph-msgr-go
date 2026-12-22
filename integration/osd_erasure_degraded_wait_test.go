@@ -44,8 +44,8 @@ import (
 // the wait lasts until the test ends the pause. The lease ends by
 // degradedWaitPauseBudget, well inside the 20 s default
 // osd_heartbeat_grace, from a deadline fixed before the pause is requested,
-// and the fixture itself resumes the OSD at that deadline (heldPause,
-// the daemon lease helpers). Every control while it lasts (the
+// and the fixture itself resumes the OSD at that deadline (heldPause). Every
+// control while it lasts (the
 // in-flight snapshots, the STAT, the primary's kill) runs under the pause's
 // held phase; one that outlives it fails the test, and the lease still ends
 // by its deadline. The test requires that its own resume ended the lease

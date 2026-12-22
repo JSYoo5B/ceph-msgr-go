@@ -24,8 +24,8 @@ import (
 
 // Synthetic checks of the accepting handshake against this repository's
 // own initiating code, used as an OSD-typed peer. They establish the frame
-// order, refusals and identity binding of the accept helpers, not interoperability
-// with a stock daemon, which the native MGR acceptor test covers.
+// order, refusals and identity binding of Accept.
+// TestCephMgrAcceptorIntegration covers interoperability with a stock daemon.
 
 type acceptFixture struct {
 	messengertest.ServiceTicket

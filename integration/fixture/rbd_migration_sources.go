@@ -15,7 +15,7 @@ import (
 )
 
 // The RBD migration-sources acceptance follows native librbd migration of
-// the two kinds of source image the migration acceptance (the RBD migration helpers)
+// the two kinds of source image the migration acceptance
 // leaves out, in the same RBD base scope with its second owned pool, every
 // mutation left to native librbd:
 //

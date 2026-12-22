@@ -35,7 +35,7 @@ import (
 // mutation is journaled before it is issued and is never reissued; cleanup
 // removes the owned pool (with its image and CRUSH rule) and both identities.
 // The image layout, header decoding and object naming stay in the test-only
-// consumer (the RBD base tests). Native behavior relied upon:
+// consumer. Native behavior relied upon:
 // cls/rbd/cls_rbd.cc, librbd/Operations.cc (C_NotifyUpdate),
 // librbd/ImageWatcher.cc, librbd/watcher/Notifier.cc,
 // librbd/WatchNotifyTypes.cc, pybind/rbd/rbd.pyx and pybind/rados/rados.pyx

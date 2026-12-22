@@ -35,8 +35,7 @@ import (
 // `ceph pg <pgid> query` (state, up and acting sets, last update, the
 // history's same_interval_since, same_up_since and same_primary_since, and
 // each peer's last update), the OSDMap's down OSDs, and one OSD's
-// `dump_ops_in_flight` with the events its op tracker recorded
-// (the RBD journal held helpers). The source at
+// `dump_ops_in_flight` with the events its op tracker recorded. The source at
 // ceph/ceph/blob/v20.2.4/src/ gives the expected native behaviour:
 //
 //   - PrimaryLogPG::execute_ctx and issue_repop apply a write on the
@@ -58,15 +57,15 @@ import (
 // entry; consumer choices kept explicit here are which replica is paused,
 // the epoch the held append names and releasing the lock after the fault
 // instead of handing it over. The journaling image has no object map, so no
-// object-map or data companion request travels with the append. Several
-// pending appends and a primary that is started again are the cells of
-// the RBD journal held pending tests, an erasure-coded journal pool that of
-// TestCephRBDJournalErasureHoldIntegration, and an owner fenced while its
-// append is held those of the RBD journal fenced hold tests. Not covered: a PG
+// object-map or data companion request travels with the append.
+// TestCephRBDJournalPendingHoldIntegration covers several pending appends.
+// TestCephRBDJournalPrimaryRestartIntegration restarts the primary.
+// TestCephRBDJournalErasureHoldIntegration uses an erasure-coded pool.
+// TestCephRBDJournalFencedHoldIntegration fences the owner during the hold. Not
+// covered: a PG
 // log trimmed past the entry.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalReplicaHoldIntegration holds the subject's append in the
 // replicated write pipeline. Right after a watch ping the subject leases a
@@ -353,7 +352,7 @@ func rbdJournalHeldPlan(mode string) (stages, order []string) {
 }
 
 // nativeRBDJournalPGQuery, nativeRBDJournalHeldOp and nativeRBDJournalHeldRead
-// mirror the fixture's held-request reads (the RBD journal held helpers).
+// mirror the fixture's held-request reads.
 type nativeRBDJournalPGQuery struct {
 	State             string  `json:"state"`
 	Epoch             uint32  `json:"epoch"`

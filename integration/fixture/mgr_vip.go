@@ -39,8 +39,8 @@ import (
 //
 // The helper that changes a namespace is an idle container that joins the
 // MGR container's network namespace with only NET_ADMIN, the mechanism the
-// provider uses for its zone routes (ceph-testcontainers-go v1.0.1
-// the zone boundary helpers); the stock Ceph image has no ip(8), so the helper
+// provider uses for its zone routes (ceph-testcontainers-go v1.0.1); the stock
+// Ceph image has no ip(8), so the helper
 // runs the provider's netem helper image, pinned to the digest of its
 // extension-netem-v1 manifest list, which ships iproute2. A Docker stop and
 // start gives a container a new namespace, so a helper belongs to one start

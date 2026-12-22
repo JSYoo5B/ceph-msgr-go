@@ -19,7 +19,7 @@ import (
 )
 
 // mgrPeerMDSReceipt is the public receipt of the fixture control
-// mgr-peer-mds (the MGR peer MDS helpers).
+// mgr-peer-mds.
 type mgrPeerMDSReceipt struct {
 	Label      string `json:"label"`
 	Capability string `json:"capability"`

@@ -85,7 +85,7 @@ type nativeMDSCephFSFcntlState struct {
 }
 
 // heldFcntlRequest is one request of the fixture's fixed FCNTL probe set
-// (mdsCephFSFcntlProbes in the MDS CephFS helpers): Type "w"
+// (mdsCephFSFcntlProbes): Type "w"
 // F_WRLCK or "r" F_RDLCK over Length bytes from Start, Length 0 to the end of
 // the file. The receipt check requires the fixture to report exactly these.
 type heldFcntlRequest struct {
@@ -96,7 +96,7 @@ type heldFcntlRequest struct {
 var heldFcntlProbeSet = []heldFcntlRequest{{"w", 0, 1}, {"w", 15, 1}, {"w", 16, 16}, {"r", 32, 16}, {"w", 47, 1}, {"w", 48, 0}, {"r", 8, 1}}
 
 // heldFcntlRangeProbeSet is the fixed set of fcntl-probe-ranges
-// (mdsCephFSFcntlRangeProbes in the MDS CephFS heldlocks helpers),
+// (mdsCephFSFcntlRangeProbes),
 // over one owner's merged range and another owner's split range.
 var heldFcntlRangeProbeSet = []heldFcntlRequest{{"w", 20, 1}, {"w", 31, 1}, {"r", 0, 32}, {"w", 32, 32}, {"w", 70, 1}, {"w", 85, 1}, {"w", 100, 1}, {"w", 128, 0}}
 

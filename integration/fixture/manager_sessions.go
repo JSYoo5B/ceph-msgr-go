@@ -16,7 +16,6 @@ import (
 // entity name with their own global IDs. Only the owned MONs' local "sessions"
 // admin socket command tells them apart. The observation and classification
 // follow the ceph-testcontainers-go v0.3.0 recipe (MIT,
-// the manager transition integration test helpers
 // decodeMgrSessions/beaconSources and docs/guides/messenger-client-fixtures.md
 // "MGR MonClients"); the code here is written for this fixture. The reads go
 // through the public ceph-testcontainers-go MonitorContainer.AdminSocket
@@ -35,7 +34,7 @@ const (
 
 // queryErrorLimit caps the error text that a receipt keeps. MON session lists,
 // MgrMaps and container states hold no key material; a native control's output
-// is redacted before it is kept (the auth bundle helpers).
+// is redacted before it is kept.
 const queryErrorLimit = 256
 
 var errQueryMissing = errors.New("output without the selected fields")

@@ -23,8 +23,7 @@ const rgwNativeImage = profileDefaultImage
 
 // TestRGWNativeCheckpointIntegration is a dedicated fixture-only checkpoint,
 // not a profile of the Messenger product suite. A catalog row with
-// rgw_native=1 routes the trusted native workflow to this test
-// (the RGW native route helpers).
+// rgw_native=1 routes the trusted native workflow to this test.
 //
 // One small-object PUT, a gateway restart and one DELETE are attributed to the
 // gateway's own Messenger identities through OSD dump_historic_ops: head

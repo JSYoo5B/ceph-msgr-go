@@ -10,8 +10,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Bounds and refusals of the accepting OSD's codecs on synthetic input;
-// native parity is the server native tests.
+// These tests check bounds and refusals on synthetic input.
+// TestServerRequestDecodesNative and TestServerEncodersMatchNative
+// compare the accepting OSD's codecs with native vectors.
 
 func serverTestRequest(t *testing.T) message.Message {
 	t.Helper()

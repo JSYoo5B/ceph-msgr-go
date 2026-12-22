@@ -27,8 +27,9 @@ import (
 // data pool. Its bounded daemon-local journal, client-blackhole and debug overrides are
 // restored or
 // verified discarded after one explicitly armed rank-0 restart (see
-// the MDS CephFS data runtime helpers and fixture.newMDSCephFSDataRestart). Native
-// behavior relied upon: client/Client.cc and libcephfs (striped reads and
+// fixtureCluster.mdsCephFSDataReleaseDiscarded and newMDSCephFSDataRestart).
+// Native behavior relied upon: client/Client.cc and
+// libcephfs (striped reads and
 // writes, truncate, getxattr/setxattr/removexattr of the layout virtual
 // xattrs), mds/Server.cc (handle_client_setvxattr ceph.dir.layout set and
 // removal, handle_client_mksnap/rmsnap), osdc/Striper.cc (object naming and

@@ -34,8 +34,7 @@ import (
 // native action is journaled
 // in rbd-base-owned.json before it is issued and is never reissued; the image
 // goes with the owned pool at cleanup. The journal encodings, decodings and
-// the append protocol stay in the test-only consumer
-// (the RBD journal tests). Native behavior relied upon:
+// the append protocol stay in the test-only consumer. Native behavior relied upon:
 // cls/journal/cls_journal.cc, cls/journal/cls_journal_client.cc,
 // cls/journal/cls_journal_types.cc, journal/Entry.cc,
 // journal/JournalMetadata.cc, journal/JournalRecorder.cc,
@@ -154,7 +153,7 @@ var capRBDJournalForcedBreakPending = defineExclusiveCapability(fixtureRBD, "rbd
 // read-only observation while both are held. `force-break` breaks the lock
 // as in the forced-break sequence. `advance-map` runs no native driver: the
 // fixture raises the OSDMap epoch as the lock control's pending sequence
-// does (rbdLockAdvanceMap in the RBD lock helpers), reading the OSD's operations in
+// does (rbdLockAdvanceMap), reading the OSD's operations in
 // flight before and after, which lets the OSD answer what it held.
 // `observe-fenced` follows the answer, `observe-new-connection` the Go
 // owner's requests on a new OSD connection, and `takeover` is the native

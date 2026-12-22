@@ -14,7 +14,7 @@ import (
 // native workflow (tools/native_inventory.py, SESSION_MARKER) reads the line
 // from the job log to know which of the engine's resources the job owns.
 // The session is derived from the announcing process's parent, so each
-// process that creates resources announces its own: the runner (the main helpers),
+// process that creates resources announces its own: the runner,
 // the native cache probe, and a routed RGW checkpoint's go test child
 // (rgwNativeStartFixture), whose session is not the runner's.
 // The announcement only names the job's session: a resource created during

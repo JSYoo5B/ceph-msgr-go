@@ -24,7 +24,7 @@ import (
 //     OSD, debug_ms=10/10 then ms_blackhole_client=true, read back from its
 //     admin socket and restored (blackhole first) with readback. debug_ms is
 //     one override.SetDebugLevel window and ms_blackhole_client one config
-//     set/get through the OSD handle's AdminSocket (the runtime config helpers). At most two
+//     set/get through the OSD handle's AdminSocket. At most two
 //     drops are issued per run, one at a time: the second only after the
 //     first is restored. Native
 //     Connection::is_blackhole applies ms_blackhole_client to client peers
@@ -162,7 +162,7 @@ func (c *fixtureCluster) mdsCephFSDataOSDConfig(ctx context.Context, daemon stri
 
 // mdsCephFSDataOSDApply sets values in the given order, each read back:
 // debug_ms through override.SetDebugLevel, ms_blackhole_client through the
-// OSD handle's AdminSocket (the runtime config helpers).
+// OSD handle's AdminSocket.
 func (c *fixtureCluster) mdsCephFSDataOSDApply(ctx context.Context, daemon string, order []string, values map[string]string, readback *map[string]string) error {
 	r, err := c.mdsCephFSDataOSDRuntime(daemon)
 	if err != nil {
@@ -591,7 +591,7 @@ func (c *fixtureCluster) mdsCephFSDataEvict(ctx context.Context, id int64, gid u
 }
 
 // mdsCephFSDataRestoreOSDDrop restores an override still active at cleanup.
-// The one OSD restart of the persistence cell (the MDS CephFS data OSD restart helpers)
+// The one OSD restart of the persistence cell
 // is admitted only after the drop is restored, so there is no discard path.
 func (c *fixtureCluster) mdsCephFSDataRestoreOSDDrop(ctx context.Context, receipt *mdsCephFSDataCleanup) error {
 	d := c.mdsCephFSData.osdDrop

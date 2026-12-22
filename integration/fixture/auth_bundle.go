@@ -21,7 +21,7 @@ import (
 // a Go client's first cold MGR authentication was refused, the Go test freezes
 // what it expects and asks the fixture to observe what the stock images can
 // show around that rejection. It follows the ceph-testcontainers-go v0.3.0
-// recipe (MIT, the auth first failure integration test helpers
+// recipe (MIT,
 // collectAuthFirstFailureBundle/classifyAuthBundle/checkAuthBundleSecrecy and
 // docs/guides/messenger-client-fixtures.md "Authentication first-failure
 // bundle"); the code here is written for this fixture.
