@@ -13,9 +13,10 @@ import re
 import subprocess
 
 import scenario_catalog
+import scenario_plan
 
 ROOT = Path(__file__).resolve().parent.parent
-UNREAD_DOCS = frozenset({"README.md"})
+DOC_CANDIDATES = frozenset({"README.md"})
 SELF = {"tools/ci_change_plan.py", "tools/test_ci_change_plan.py"}
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 
@@ -57,9 +58,12 @@ def documentation_consumers(root):
     This is a regression guard, not a proof against arbitrary dynamic path
     construction; expanding the allowlist still requires source review.
     """
-    consumers = set()
+    # Scenario validation discovers Markdown without literal references.
+    consumers = DOC_CANDIDATES.intersection(
+        path.relative_to(root).as_posix() for path in scenario_plan.documentation_files(root))
+    consumers = set(consumers)
     # Limit blob reads to candidates even on large checkouts.
-    patterns = [arg for literal in sorted(UNREAD_DOCS | {"//go:embed"}) for arg in ("-e", literal)]
+    patterns = [arg for literal in sorted(DOC_CANDIDATES | {"//go:embed"}) for arg in ("-e", literal)]
     search = subprocess.run(["git", "grep", "-l", "-z", "-F", *patterns,
                              "HEAD", "--", "*.go", "*.py", "*.sh", "*.yml", "*.yaml"],
                             cwd=root, capture_output=True, timeout=30)
@@ -74,18 +78,18 @@ def documentation_consumers(root):
         # Exclude only the audited, fully qualified scenario guide. An
         # ambiguous basename elsewhere still disables the exemption.
         data = data.replace(' / ".github" / "scenarios" / "README.md"', '')
-        for doc in UNREAD_DOCS:
+        for doc in DOC_CANDIDATES:
             if re.search(r"[\"'`]" + re.escape(doc) + r"[\"'`]", data):
                 consumers.add(doc)
         # Root-level Go embed patterns can consume a top-level document.
         if "/" not in name and "//go:embed" in data:
-            consumers.update(UNREAD_DOCS)
+            consumers.update(DOC_CANDIDATES)
     return consumers
 
 
 def docs_only(event, fork, entries, consumers):
     return (event == "pull_request" and not fork and bool(entries)
-            and all(e["path"] in UNREAD_DOCS - consumers and e["status"] == "M"
+            and all(e["path"] in DOC_CANDIDATES - consumers and e["status"] == "M"
                     and e["old_mode"] == e["new_mode"] == "100644" for e in entries))
 
 

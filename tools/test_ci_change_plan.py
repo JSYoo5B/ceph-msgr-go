@@ -40,13 +40,15 @@ class ChangePlanTests(unittest.TestCase):
         args.update(kwargs)
         return plan.plan(self.root, **args)
 
-    def test_only_audited_regular_content_modification_can_skip(self):
-        self.write('README.md', 'after\n')
+    def test_readme_validation_runs_on_develop_and_main(self):
+        self.write('README.md', 'scenario_plan.py env missing-row\n')
         self.commit()
         result = self.result()
-        self.assertTrue(result['docs_only'])
-        self.assertFalse(any(r['recommended'] for r in result['groups']))
-        self.assertIn('not executed', result['reason'])
+        self.assertFalse(result['docs_only'])
+        self.assertFalse(self.result(target="main")["docs_only"])
+        self.assertEqual(result["documentation_inputs"], ["README.md"])
+        docs = [(p.name, p.read_text()) for p in plan.scenario_plan.documentation_files(self.root)]
+        self.assertIn("unknown scenario missing-row", str(plan.scenario_plan.reproduction_problems(docs, [])))
         for kwargs in ({'fork':True}, {'event':'schedule'}, {'event':'workflow_dispatch'}, {'base':'missing'}, {'head':'f'*40}):
             with self.subTest(kwargs=kwargs):
                 result = self.result(**kwargs)
@@ -66,17 +68,16 @@ class ChangePlanTests(unittest.TestCase):
                 merge = self.git("rev-parse", "HEAD")
                 result = self.result(base=base, head=head, target=target)
                 self.assertEqual(result["checkout"], merge)
-                self.assertEqual(result["docs_only"], target == "develop")
+                self.assertFalse(result["docs_only"])
                 pushed = self.result(event="push", target="", base="", head="")
                 self.assertEqual(pushed["checkout"], merge)
                 self.assertFalse(pushed["docs_only"])
 
-    def test_checkout_allows_only_root_readme(self):
-        consumers = plan.documentation_consumers(plan.ROOT)
-        self.assertEqual(plan.UNREAD_DOCS - consumers, {"README.md"})
-        self.write("tools/guide.py", 'guide = root / ".github" / "scenarios" / "README.md"')
-        self.commit()
-        self.assertEqual(plan.documentation_consumers(self.root), set())
+    def test_validation_inputs_cannot_skip(self):
+        inputs = {p.relative_to(plan.ROOT).as_posix()
+                  for p in plan.scenario_plan.documentation_files(plan.ROOT)}
+        self.assertIn("README.md", inputs)
+        self.assertFalse((plan.DOC_CANDIDATES - plan.documentation_consumers(plan.ROOT)) & inputs)
 
     def test_consumed_document_contract_and_unknown_path_run_checks(self):
         self.write('README.md', 'after\n')
