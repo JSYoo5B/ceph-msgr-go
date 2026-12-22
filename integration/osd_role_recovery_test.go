@@ -256,7 +256,7 @@ func runRecovery(t *testing.T, backfill bool) {
 	}
 	// The public messenger admits nobody: the Go OSD is never primary.
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(context.Context, osd.PeerIdentity) error { return errors.New("no public peer is expected") },
 	})
 	if err != nil {
