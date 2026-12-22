@@ -632,23 +632,61 @@ func decodeRBDBaseNative(action, token string, request int64, plan rbdBasePlan, 
 	return result, nil
 }
 
+func checkNamedRBDBlob(out, scenario, name string, blob rbdBaseBlob) error {
+	if blob.Name != name {
+		return fmt.Errorf("native %s binary view %s is misnamed", scenario, name)
+	}
+	return checkRBDBlob(out, scenario, name, blob)
+}
+
+func checkRBDBlob(out, scenario, name string, blob rbdBaseBlob) error {
+	file, err := os.Open(filepath.Join(out, filepath.Base(name)))
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
+	_ = file.Close()
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
+		return fmt.Errorf("native %s binary view %s differs from its receipt", scenario, name)
+	}
+	return nil
+}
+
+func parseOrderedRBDRequest(scenario string, actions, fields []string, token string, previousID int64, next int) (int64, string, error) {
+	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
+		return 0, "", fmt.Errorf("invalid owned RBD %s request scope", scenario)
+	}
+	if _, err := hex.DecodeString(token); err != nil {
+		return 0, "", fmt.Errorf("invalid owned RBD %s request token", scenario)
+	}
+	id, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
+		return 0, "", fmt.Errorf("invalid RBD %s request identity", scenario)
+	}
+	action := fields[2]
+	if next >= len(actions) || action != actions[next] {
+		if scenario == "migration-sources" {
+			return 0, "", errors.New("RBD migration-sources action is not admitted, out of order or already issued")
+		}
+		if !slices.Contains(actions, action) {
+			return 0, "", fmt.Errorf("RBD %s action is not admitted", scenario)
+		}
+		return 0, "", fmt.Errorf("RBD %s action is out of order or was already issued", scenario)
+	}
+	return id, action, nil
+}
+
 // checkRBDBaseBlobs verifies that each published binary view matches its
 // receipt, so the Go test compares against exactly what the driver read.
 func checkRBDBaseBlobs(out string, blobs map[string]rbdBaseBlob) error {
 	for key, name := range rbdBaseBlobNames {
 		blob := blobs[key]
-		file, err := os.Open(filepath.Join(out, name))
-		if err != nil {
+		if err := checkRBDBlob(out, "RBD", name, blob); err != nil {
 			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		_ = file.Close()
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
-			return fmt.Errorf("native RBD binary view %s differs from its receipt", name)
 		}
 	}
 	return nil
@@ -1048,42 +1086,23 @@ func (c *fixtureCluster) finishRBDBase(ctx context.Context) error {
 		receipt.LockOwnerAddresses, receipt.LockBlocklistRemoved = x.lockOwnerAddresses, removed
 		fail(err)
 	}
-	if pgid := x.journalPrimaryTemp; pgid != "" {
-		receipt.JournalPrimaryTemp = pgid
+	restorePrimary := func(pgid, label string) (string, *bool) {
+		if pgid == "" {
+			return "", nil
+		}
 		_, err := c.cluster.Ceph(ctx, "osd", "rm-primary-temp", pgid)
 		fail(err)
 		set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
 		fail(err)
 		restored := err == nil && !set
-		receipt.JournalPrimaryTempRestored = &restored
 		if set {
-			fail(errors.New("owned journal PG retained its primary override"))
+			fail(fmt.Errorf("owned journal %s retained its primary override", label))
 		}
+		return pgid, &restored
 	}
-	if pgid := x.journalPrimaryTempSecond; pgid != "" {
-		receipt.JournalPrimaryTempSecond = pgid
-		_, err := c.cluster.Ceph(ctx, "osd", "rm-primary-temp", pgid)
-		fail(err)
-		set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
-		fail(err)
-		restored := err == nil && !set
-		receipt.JournalPrimaryTempSecondRestored = &restored
-		if set {
-			fail(errors.New("owned journal PG B retained its primary override"))
-		}
-	}
-	if pgid := x.journalPrimaryTempThird; pgid != "" {
-		receipt.JournalPrimaryTempThird = pgid
-		_, err := c.cluster.Ceph(ctx, "osd", "rm-primary-temp", pgid)
-		fail(err)
-		set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
-		fail(err)
-		restored := err == nil && !set
-		receipt.JournalPrimaryTempThirdRestored = &restored
-		if set {
-			fail(errors.New("owned journal PG C retained its primary override"))
-		}
-	}
+	receipt.JournalPrimaryTemp, receipt.JournalPrimaryTempRestored = restorePrimary(x.journalPrimaryTemp, "PG")
+	receipt.JournalPrimaryTempSecond, receipt.JournalPrimaryTempSecondRestored = restorePrimary(x.journalPrimaryTempSecond, "PG B")
+	receipt.JournalPrimaryTempThird, receipt.JournalPrimaryTempThirdRestored = restorePrimary(x.journalPrimaryTempThird, "PG C")
 	if len(x.osdsNoDown) != 0 {
 		cleared, err := c.rbdJournalRemoveNoDown(ctx, x.osdsNoDown)
 		receipt.OSDsNoDown, receipt.OSDsNoDownCleared = x.osdsNoDown, cleared

@@ -16,6 +16,31 @@ import (
 	"time"
 )
 
+func TestRBDOrderedRequestRefusalNamesScenario(t *testing.T) {
+	token := strings.Repeat("a", 32)
+	fields := []string{"1", token, "unknown"}
+	check := func(scenario string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "RBD "+scenario+" action") {
+			t.Errorf("%s refusal = %v", scenario, err)
+		}
+	}
+	_, _, writeErr := parseRBDWriteRequest(fields, token, 0, 0)
+	check("write", writeErr)
+	_, _, lockErr := parseRBDLockRequest(rbdLockActions, fields, token, 0, 0)
+	check("lock", lockErr)
+	_, _, cloneErr := parseRBDCloneRequest(fields, token, 0, 0)
+	check("clone", cloneErr)
+	_, _, groupErr := parseRBDGroupRequest(fields, token, 0, 0)
+	check("group", groupErr)
+	_, _, migrationErr := parseRBDMigrationRequest(fields, token, 0, 0)
+	check("migration", migrationErr)
+	_, _, migrationSourcesErr := parseRBDMigrationSourcesRequest(fields, token, 0, 0)
+	check("migration-sources", migrationSourcesErr)
+	_, _, journalErr := parseRBDJournalRequest(rbdJournalActions, fields, token, 0, 0)
+	check("journal", journalErr)
+}
+
 func rbdBaseProfileEnv() map[string]string {
 	return map[string]string{"CEPH_MSGR_TEST_RBD": "1", "CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_PROFILE": "legacy-v6"}
 }

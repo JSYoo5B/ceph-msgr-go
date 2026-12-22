@@ -3,14 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1191,21 +1187,8 @@ func checkRBDLockBlobs(out, action string, blobs map[string]rbdBaseBlob) error {
 	for key := range rbdLockBlobViews {
 		blob := blobs[key]
 		name := rbdLockBlobName(action, key)
-		if blob.Name != name {
-			return fmt.Errorf("native RBD lock binary view %s is misnamed", name)
-		}
-		file, err := os.Open(filepath.Join(out, name))
-		if err != nil {
+		if err := checkNamedRBDBlob(out, "RBD lock", name, blob); err != nil {
 			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		_ = file.Close()
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
-			return fmt.Errorf("native RBD lock binary view %s differs from its receipt", name)
 		}
 	}
 	return nil
@@ -1257,23 +1240,7 @@ func (c *fixtureCluster) rbdLockRunNative(ctx context.Context, action string, re
 // parseRBDLockRequest admits <id> <ownership token> <action> where the action
 // is the next one of the selected sequence (next is its index).
 func parseRBDLockRequest(actions, fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD lock request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD lock request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD lock request identity")
-	}
-	if !slices.Contains(actions, fields[2]) {
-		return 0, "", errors.New("RBD lock action is not admitted")
-	}
-	if next >= len(actions) || fields[2] != actions[next] {
-		return 0, "", errors.New("RBD lock action is out of order or was already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("lock", actions, fields, token, previousID, next)
 }
 
 // rbdLockTarget names what one action touches in the owned journal.

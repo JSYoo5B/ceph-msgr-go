@@ -3,14 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1145,31 +1141,12 @@ func decodeRBDGroupNative(action, token string, request int64, plan rbdGroupPlan
 	return result, nil
 }
 
-// checkRBDGroupBlob verifies that one published binary view matches its
-// receipt.
-func checkRBDGroupBlob(out string, blob rbdBaseBlob) error {
-	file, err := os.Open(filepath.Join(out, filepath.Base(blob.Name)))
-	if err != nil {
-		return err
-	}
-	data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-	_ = file.Close()
-	if err != nil {
-		return err
-	}
-	sum := sha256.Sum256(data)
-	if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
-		return fmt.Errorf("native RBD group binary view %s differs from its receipt", blob.Name)
-	}
-	return nil
-}
-
 // checkRBDGroupBlobs verifies every published binary view of one action.
 func checkRBDGroupBlobs(out string, images []rbdGroupImageView) error {
 	for _, image := range images {
 		for _, view := range image.Views {
 			for _, blob := range []rbdBaseBlob{view.Image, view.ObjectBytes} {
-				if err := checkRBDGroupBlob(out, blob); err != nil {
+				if err := checkRBDBlob(out, "RBD group", blob.Name, blob); err != nil {
 					return err
 				}
 			}
@@ -1196,23 +1173,7 @@ func (c *fixtureCluster) rbdGroupRunNative(ctx context.Context, action string, r
 // parseRBDGroupRequest admits <id> <ownership token> <action> where the
 // action is the next one of rbdGroupActions (next is its index).
 func parseRBDGroupRequest(fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD group request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD group request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD group request identity")
-	}
-	if !slices.Contains(rbdGroupActions, fields[2]) {
-		return 0, "", errors.New("RBD group action is not admitted")
-	}
-	if next >= len(rbdGroupActions) || fields[2] != rbdGroupActions[next] {
-		return 0, "", errors.New("RBD group action is out of order or was already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("group", rbdGroupActions, fields, token, previousID, next)
 }
 
 // rbdGroupTarget names what one action changes in the mutation journal.

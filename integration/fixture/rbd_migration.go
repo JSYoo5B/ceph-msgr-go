@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -770,7 +769,7 @@ func checkRBDMigrationBlobs(out string, images []rbdMigrationImageView) error {
 			blobs = append(append(blobs, *r.Head), r.SnapshotImages...)
 		}
 		for _, blob := range blobs {
-			if err := checkRBDGroupBlob(out, blob); err != nil {
+			if err := checkRBDBlob(out, "RBD migration", blob.Name, blob); err != nil {
 				return err
 			}
 		}
@@ -800,23 +799,7 @@ func (c *fixtureCluster) rbdMigrationRunNative(ctx context.Context, action strin
 // parseRBDMigrationRequest admits <id> <ownership token> <action> where the
 // action is the next one of rbdMigrationActions (next is its index).
 func parseRBDMigrationRequest(fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD migration request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD migration request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD migration request identity")
-	}
-	if !slices.Contains(rbdMigrationActions, fields[2]) {
-		return 0, "", errors.New("RBD migration action is not admitted")
-	}
-	if next >= len(rbdMigrationActions) || fields[2] != rbdMigrationActions[next] {
-		return 0, "", errors.New("RBD migration action is out of order or was already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("migration", rbdMigrationActions, fields, token, previousID, next)
 }
 
 // rbdMigrationTarget names what one action changes in the mutation journal.
