@@ -184,7 +184,7 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 		}
 	}
 	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}
-	p, err := o.dialPeer(ctx, address, uint8(ceph.EntityTypeOSD), uint64(peerID), ceph.EntityTypeOSD, identity)
+	p, err := o.dialPeer(ctx, address, peerID, identity)
 	if err != nil {
 		return nil, err
 	}

@@ -78,7 +78,6 @@ const (
 	featureNewOSDOpEncoding = 1 << ceph.FeatureNewOSDOpEncoding
 	featureNewOSDOpReply    = 1 << ceph.FeatureNewOSDOpReplyEncoding
 	featureServerSquid      = 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerJewel
-	featureServerTentacle   = 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureServerJewel
 	osdMapEnvelopeFeatures  = featurePGID64 | featurePGPool3 | featureOSDEnc
 	osdOpReplyFeatures      = featurePGID64 | featureNewOSDOpReply
 	osdOpRequestV8Features  = 1<<ceph.FeatureObjectLocator | featurePGID64 | featureRadosBackoff | featureNewOSDOpEncoding
@@ -301,22 +300,12 @@ func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, 
 	return h.answer(ctx, m)
 }
 
-func publicSession(s *PeerSession) error {
-	if s.identity.Messenger != MessengerPublic {
-		return daemon.NotSent(errors.New("ceph: client operation traffic is sent on the public messenger only"))
-	}
-	return nil
-}
-
 // SendBackoff sends an MOSDBackoff BLOCK or UNBLOCK on a public session. A
 // stock OSD sends backoffs only to a peer with RADOS_BACKOFF
 // (PrimaryLogPG::do_request), so a session without it refuses the send
 // with ErrPeerFeature. Which ranges are blocked, the backoff IDs and
 // when to unblock are the consumer's; the library tracks none of them.
 func (s *PeerSession) SendBackoff(ctx context.Context, b ClientBackoff) error {
-	if err := publicSession(s); err != nil {
-		return err
-	}
 	if b.Op != cephosd.BackoffBlock && b.Op != cephosd.BackoffUnblock {
 		return daemon.NotSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", cephosd.ErrOperation))
 	}
@@ -339,9 +328,6 @@ func ownedCursor(c cephosd.PGCursor) cephosd.PGCursor {
 
 // SendWatchNotify sends an MWatchNotify 3/1 on a public session.
 func (s *PeerSession) SendWatchNotify(ctx context.Context, n cephosd.WatchNotifyEvent) error {
-	if err := publicSession(s); err != nil {
-		return err
-	}
 	if err := errors.Join(boundedElements(s.peer.limit, len(n.Replies), osdproto.NotifyReplyWireSize),
 		boundedElements(s.peer.limit, len(n.Missed), osdproto.NotifyIdentityWireSize)); err != nil {
 		return daemon.NotSent(err)
@@ -357,9 +343,6 @@ func (s *PeerSession) SendWatchNotify(ctx context.Context, n cephosd.WatchNotify
 // PGPOOL3 and OSDENC on the session: a pinned Tentacle OSD writes older
 // envelopes without them, which this role does not encode.
 func (s *PeerSession) SendOSDMap(ctx context.Context, share MapShare) error {
-	if err := publicSession(s); err != nil {
-		return err
-	}
 	if !s.peer.hasFeatures(osdMapEnvelopeFeatures) {
 		return ErrPeerFeature
 	}

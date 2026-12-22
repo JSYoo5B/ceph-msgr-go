@@ -867,7 +867,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		objects: map[string]*osdClientObject{}, watchers: map[string][]osdClientWatcher{}, notifies: map[uint64]*osdClientNotify{},
 		shared: map[uint64]uint32{}}
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
 			if peer.Entity != "client.test" && peer.Entity != "osd.0" {
 				return errors.New("only client.test and the stock osd.0 are expected")
@@ -1021,7 +1021,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		// OSDREPLYMUX, which a stock client requires, and SERVER_SQUID
 		// (bits 49 and 57), with which the peers wrote MOSDOp 9.
 		const want = 1<<12 | 1<<49 | 1<<57
-		if s.Messenger != osd.MessengerPublic || !s.IdentityBound || s.Features&want != want {
+		if !s.IdentityBound || s.Features&want != want {
 			t.Fatalf("public session identity %+v", s)
 		}
 	}

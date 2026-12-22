@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -28,7 +27,6 @@ import (
 // the identified peer and only then publishes the session, with the
 // ticket's identity and caps and the negotiated features beside it.
 // ms_cluster is the lossless OSD cluster messenger, Daemon.Cluster.
-// ListenPeers refuses MessengerCluster.
 //
 // Admitted peers and masks: clients and OSD objecter peers (a stock OSD's
 // default stateless_registered_server(0) policy). Both are offered
@@ -47,30 +45,9 @@ import (
 // MON session, and the library sends nothing on its own: no reply, no map
 // share, no ack. Part 4 also decodes the client operation traffic.
 
-// MessengerKind names the public or cluster messenger of an OSD.
-type MessengerKind uint8
-
-const (
-	// MessengerPublic is ms_public, at the public address.
-	MessengerPublic MessengerKind = 1
-	// MessengerCluster is ms_cluster, at the cluster address.
-	MessengerCluster MessengerKind = 2
-)
-
-func (m MessengerKind) String() string {
-	switch m {
-	case MessengerPublic:
-		return "public"
-	case MessengerCluster:
-		return "cluster"
-	}
-	return "messenger" + strconv.Itoa(int(m))
-}
-
 // PeerIdentity is what one accepted public session established. Cluster sessions
 // use ClusterIdentity.
 type PeerIdentity struct {
-	Messenger MessengerKind
 	// Generation is the SERVER_IDENT global sequence; the Authorize hook
 	// sees 0, because none is allocated before admission.
 	Generation uint64
@@ -142,8 +119,7 @@ func (s *PeerSession) Close() error { return s.peer.close() }
 // PeerListenerOptions configures Daemon.ListenPeers.
 type PeerListenerOptions struct {
 	// Listener is the consumer's bound socket; the listener owns it.
-	Listener  net.Listener
-	Messenger MessengerKind
+	Listener net.Listener
 	// Addresses is the address vector this messenger advertises, the
 	// public addresses of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
@@ -168,7 +144,6 @@ type PeerListenerOptions struct {
 type PeerListenerState struct {
 	Closed     bool
 	Err        error
-	Messenger  MessengerKind
 	Bound      net.Addr
 	Advertised []ceph.Address
 	Handshakes int
@@ -187,8 +162,7 @@ type PeerListener struct {
 	options PeerListenerOptions
 }
 
-// ListenPeers starts accepting public sessions (options.Messenger
-// MessengerPublic; the cluster messenger is Daemon.Cluster) as this
+// ListenPeers starts accepting public sessions as this
 // OSD on options.Listener, with SERVER_IDENT numeric name <id> and the advertised
 // address vector. A peer's authorizer verifies only once WaitRotatingKeys
 // has returned a set holding its ticket's secret ID.
@@ -200,16 +174,8 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 		_ = options.Listener.Close()
 		return nil, err
 	}
-	var peers map[uint8]messenger.AcceptPeerFeatures
-	switch options.Messenger {
-	case MessengerPublic:
-		offer := messenger.AcceptPeerFeatures{Supported: policy.OSDPublicFeatures, Required: messenger.RequiredFeatures}
-		peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
-	case MessengerCluster:
-		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use osd.Daemon.Cluster"))
-	default:
-		return fail(errors.New("ceph: unknown OSD messenger"))
-	}
+	offer := messenger.AcceptPeerFeatures{Supported: policy.OSDPublicFeatures, Required: messenger.RequiredFeatures}
+	peers := map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
 	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
@@ -226,7 +192,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 	}
 	l := &PeerListener{options: options}
 	a := &osdAcceptor[*PeerSession, PeerIdentity]{
-		daemon: o, limits: limits, listener: options.Listener, what: options.Messenger.String(),
+		daemon: o, limits: limits, listener: options.Listener, what: "public",
 		public: true,
 		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
@@ -260,8 +226,8 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 func (l *PeerListener) identity(peer messenger.AcceptedPeer, local, remote netip.AddrPort) PeerIdentity {
 	t := policy.PeerTicket(peer.Auth)
 	return PeerIdentity{
-		Messenger: l.options.Messenger, Generation: peer.ServerGlobalSeq,
-		PeerType: peer.PeerType, PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
+		Generation: peer.ServerGlobalSeq,
+		PeerType:   peer.PeerType, PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
@@ -287,7 +253,7 @@ func (l *PeerListener) WaitRefusal(ctx context.Context, after uint64) (presence.
 func (l *PeerListener) State() PeerListenerState {
 	c := l.counts()
 	return PeerListenerState{
-		Closed: c.Closed, Err: c.Err, Messenger: l.options.Messenger, Bound: c.Bound,
+		Closed: c.Closed, Err: c.Err, Bound: c.Bound,
 		Advertised: slices.Clone(l.options.Addresses), Handshakes: c.Handshakes, Peers: c.Peers,
 		Pending: c.Pending, Accepted: c.Accepted, Refused: c.Refused, Failed: c.Failed, Recent: c.Recent,
 	}

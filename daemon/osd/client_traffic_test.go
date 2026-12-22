@@ -31,7 +31,7 @@ import (
 
 func publicTrafficSession(t *testing.T, supported uint64) (*daemontest.OSDPeer, *PeerSession) {
 	t.Helper()
-	f := newPeerListenerFixture(t, MessengerPublic, allowPeer)
+	f := newPeerListenerFixture(t, allowPeer)
 	client, err := f.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100, Supported: supported})
 	if err != nil {
 		t.Fatal(err)
