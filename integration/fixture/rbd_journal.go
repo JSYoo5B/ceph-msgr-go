@@ -3,14 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1805,21 +1800,8 @@ func checkRBDJournalBlobs(out, action string, blobs map[string]rbdBaseBlob) erro
 	for key := range rbdJournalBlobViews {
 		blob := blobs[key]
 		name := rbdJournalBlobName(action, key)
-		if blob.Name != name {
-			return fmt.Errorf("native RBD journal binary view %s is misnamed", name)
-		}
-		file, err := os.Open(filepath.Join(out, name))
-		if err != nil {
+		if err := checkNamedRBDBlob(out, "RBD journal", name, blob); err != nil {
 			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		_ = file.Close()
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
-			return fmt.Errorf("native RBD journal binary view %s differs from its receipt", name)
 		}
 	}
 	return nil
@@ -1862,23 +1844,7 @@ func (c *fixtureCluster) rbdJournalRunNative(ctx context.Context, action string,
 // parseRBDJournalRequest admits <id> <ownership token> <action> where the
 // action is the next one of the selected sequence (next is its index).
 func parseRBDJournalRequest(actions, fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD journal request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD journal request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD journal request identity")
-	}
-	if !slices.Contains(actions, fields[2]) {
-		return 0, "", errors.New("RBD journal action is not admitted")
-	}
-	if next >= len(actions) || fields[2] != actions[next] {
-		return 0, "", errors.New("RBD journal action is out of order or was already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("journal", actions, fields, token, previousID, next)
 }
 
 // rbdJournalTarget names the owned state one journal action changes.
@@ -2043,7 +2009,7 @@ func (c *fixtureCluster) rbdJournalControl(ctx context.Context, out string, fiel
 	}
 	for _, p := range native.ProducePhases {
 		if err == nil {
-			err = checkRBDBlob(out, rbdJournalProduceBlobName(p.Phase), p.Blob)
+			err = checkNamedRBDBlob(out, "RBD journal", rbdJournalProduceBlobName(p.Phase), p.Blob)
 		}
 	}
 	if err != nil {

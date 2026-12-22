@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 )
 
@@ -181,13 +180,4 @@ func rbdJournalProducePhasesValid(phases []rbdJournalProducePhase, plan rbdJourn
 		}
 	}
 	return true
-}
-
-// checkRBDBlob verifies that one published binary view is named name and
-// matches its receipt.
-func checkRBDBlob(out, name string, blob rbdBaseBlob) error {
-	if blob.Name != name {
-		return fmt.Errorf("native RBD journal binary view %s is misnamed", name)
-	}
-	return checkRBDGroupBlob(out, blob)
 }

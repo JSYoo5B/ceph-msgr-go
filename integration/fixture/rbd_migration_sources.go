@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -664,20 +663,7 @@ func (c *fixtureCluster) rbdMigrationSourcesRunNative(ctx context.Context, actio
 // parseRBDMigrationSourcesRequest admits <id> <ownership token> <action>
 // where the action is the next one of rbdMigrationSourcesActions.
 func parseRBDMigrationSourcesRequest(fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD migration-sources request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD migration-sources request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD migration-sources request identity")
-	}
-	if next >= len(rbdMigrationSourcesActions) || fields[2] != rbdMigrationSourcesActions[next] {
-		return 0, "", errors.New("RBD migration-sources action is not admitted, out of order or already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("migration-sources", rbdMigrationSourcesActions, fields, token, previousID, next)
 }
 
 // rbdMigrationSourcesTarget names what one action changes in the mutation

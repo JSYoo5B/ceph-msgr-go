@@ -3,15 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -745,21 +739,8 @@ func checkRBDCloneBlobs(out, action string, blobs map[string]rbdBaseBlob) error 
 	for _, key := range rbdCloneBlobKeys(action) {
 		blob := blobs[key]
 		name := rbdCloneBlobName(action, key)
-		if blob.Name != name {
-			return fmt.Errorf("native RBD clone binary view %s is misnamed", name)
-		}
-		file, err := os.Open(filepath.Join(out, name))
-		if err != nil {
+		if err := checkNamedRBDBlob(out, "RBD clone", name, blob); err != nil {
 			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		_ = file.Close()
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
-			return fmt.Errorf("native RBD clone binary view %s differs from its receipt", name)
 		}
 	}
 	return nil
@@ -787,23 +768,7 @@ func (c *fixtureCluster) rbdCloneRunNative(ctx context.Context, action string, r
 // parseRBDCloneRequest admits <id> <ownership token> <action> where the
 // action is the next one of rbdCloneActions (next is its index).
 func parseRBDCloneRequest(fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD clone request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD clone request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD clone request identity")
-	}
-	if !slices.Contains(rbdCloneActions, fields[2]) {
-		return 0, "", errors.New("RBD clone action is not admitted")
-	}
-	if next >= len(rbdCloneActions) || fields[2] != rbdCloneActions[next] {
-		return 0, "", errors.New("RBD clone action is out of order or was already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("clone", rbdCloneActions, fields, token, previousID, next)
 }
 
 // rbdCloneTarget names the owned state one clone action changes.

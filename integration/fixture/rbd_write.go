@@ -3,14 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -485,21 +481,8 @@ func checkRBDWriteBlobs(out, action string, blobs map[string]rbdBaseBlob) error 
 	for key := range rbdWriteBlobViews {
 		blob := blobs[key]
 		name := rbdWriteBlobName(action, key)
-		if blob.Name != name {
-			return fmt.Errorf("native RBD write binary view %s is misnamed", name)
-		}
-		file, err := os.Open(filepath.Join(out, name))
-		if err != nil {
+		if err := checkNamedRBDBlob(out, "RBD write", name, blob); err != nil {
 			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		_ = file.Close()
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		if len(data) > rbdBaseBlobLimit || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
-			return fmt.Errorf("native RBD write binary view %s differs from its receipt", name)
 		}
 	}
 	return nil
@@ -528,23 +511,7 @@ func (c *fixtureCluster) rbdWriteRunNative(ctx context.Context, action string, r
 // parseRBDWriteRequest admits <id> <ownership token> <action> where the
 // action is the next one of rbdWriteActions (next is its index).
 func parseRBDWriteRequest(fields []string, token string, previousID int64, next int) (int64, string, error) {
-	if len(fields) != 3 || len(token) != 32 || fields[1] != token {
-		return 0, "", errors.New("invalid owned RBD write request scope")
-	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return 0, "", errors.New("invalid owned RBD write request token")
-	}
-	id, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || id <= 0 || id <= previousID || strconv.FormatInt(id, 10) != fields[0] {
-		return 0, "", errors.New("invalid RBD write request identity")
-	}
-	if !slices.Contains(rbdWriteActions, fields[2]) {
-		return 0, "", errors.New("RBD write action is not admitted")
-	}
-	if next >= len(rbdWriteActions) || fields[2] != rbdWriteActions[next] {
-		return 0, "", errors.New("RBD write action is out of order or was already issued")
-	}
-	return id, fields[2], nil
+	return parseOrderedRBDRequest("write", rbdWriteActions, fields, token, previousID, next)
 }
 
 // rbdWriteControl runs one native action of the closed write sequence. The
