@@ -9,7 +9,7 @@ name: CI command
 #
 # Request queue (.github/scenarios/README.md, "Request queue"): the serve job
 # holds one concurrency group per pull request (manual selection without a
-# pull request uses the default branch's group) for the whole request
+# pull request uses the tested branch's group) for the whole request
 # pipeline. One request runs and up to 100 more are pending in that group;
 # GitHub cancels an arrival while 100 are pending. Only comments that pass
 # serve's /ci filter enter the queue. A request whose serve job ends without
@@ -26,8 +26,13 @@ on:
         description: Scenario IDs, group selectors or check suites (same as /ci run)
         required: true
         type: string
+      branch:
+        description: Test develop (default) or main. Leave empty for a PR.
+        required: false
+        type: string
+        default: ''
       pull_request:
-        description: Open same-repository PR number; empty tests this default-branch revision
+        description: Open same-repository PR number
         required: false
         type: string
         default: ''
@@ -59,7 +64,7 @@ jobs:
     # queue: max is incompatible with cancel-in-progress: true
     # (tools/workflow_lint.py checks this mapping before actionlint).
     concurrency:
-      group: ci-command-${{ github.event.issue.number || inputs.pull_request || 'main' }}
+      group: ci-command-${{ github.event.issue.number || inputs.pull_request || inputs.branch || 'develop' }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -70,6 +75,7 @@ jobs:
     uses: ./.github/workflows/ci-command-request.yml
     with:
       selectors: ${{ inputs.selectors || '' }}
+      branch: ${{ inputs.branch || '' }}
       pull_request: ${{ inputs.pull_request || '' }}
 
   notice:
@@ -96,6 +102,7 @@ jobs:
           IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DISPATCH_BRANCH: ${{ inputs.branch }}
           DISPATCH_PR: ${{ inputs.pull_request }}
           DISPATCH_SELECTORS: ${{ inputs.selectors }}
         run: python3 tools/ci_command.py request

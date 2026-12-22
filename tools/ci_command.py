@@ -167,14 +167,17 @@ def run_request(env):
     try:
         event = env.get("GITHUB_EVENT_NAME")
         if event == "workflow_dispatch":
-            target = "main"
+            branch = env.get("DISPATCH_BRANCH", "")
+            target = branch or "develop"
             default = env.get("DEFAULT_BRANCH")
             if not default or env.get("GITHUB_REF") != "refs/heads/" + default:
                 raise CommandError("manual selection must use the default branch workflow")
             supplied = env.get("DISPATCH_PR", "")
+            if branch and (branch not in ("develop", "main") or supplied):
+                raise CommandError("choose a pull request or one branch (develop or main)")
             if supplied:
                 if not PR_NUMBER.fullmatch(supplied):
-                    raise CommandError("pull_request must be a positive PR number or empty for the default branch")
+                    raise CommandError("pull_request must be a positive PR number or empty for branch selection")
                 number, target = supplied, "pull"
             selection = env.get("DISPATCH_SELECTORS", "")
             if not selection.strip() or len(selection) > 4096 or "\n" in selection or "\r" in selection:

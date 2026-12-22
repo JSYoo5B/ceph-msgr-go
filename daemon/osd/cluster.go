@@ -86,15 +86,15 @@ import (
 //
 // Messages are delivered in arrival order per
 // peer with their generation and header, owned copies of their three
-// segments, and, for the peering and replication messages of part 2, their
+// segments, and, for the peering, replication and scrub messages, their
 // decoded identity. Every frame is bounded by
 // MaxFrameSize before allocation and the undelivered messages of a peer by
 // MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
-// error wrapping messenger.ErrLimitExceeded. A part-2 message whose decoder refuses it
+// error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
-// message.ErrFrame. Other types (map shares, and the recovery and scrub
-// messages of parts 3 and 5) are delivered raw.
+// message.ErrFrame. Other types (map shares and recovery
+// messages) are delivered raw.
 //
 // The library applies no stock dispatch guard (epoch, PG reset, caps,
 // up-set or fsid checks) and sends nothing on its own: no reply, map share,

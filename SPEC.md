@@ -68,7 +68,10 @@ control and heartbeat part is likewise in the doc comments of
 `daemon/osd/heartbeat.go`. Peering and replication are in `daemon/osd/cluster.go`,
 `daemon/osd/cluster_messages.go` and `daemon/osd/peer_listener.go`. Client
 traffic is in `daemon/osd/client_traffic.go` and `daemon/osd/listener.go`.
-OSD parts 3 and 5 and MDS part 5 remain unimplemented, as described by
+The inter-OSD scrub contract is in part 5 of the `daemon/osd` package
+documentation and on `ClusterPeer.Next`, `ClusterMessage`, `ClusterOutbound`
+and `ClusterPeer.Send`. The wire values are in `ceph/osd`.
+OSD part 3 and MDS part 5 remain unimplemented, as described by
 `daemon/osd` and `daemon/mds`. The package documentation of
 `daemon/mon` keeps the MON role's shared source facts and the scope each
 of its parts satisfies.
@@ -153,6 +156,7 @@ The index records neither completeness nor a passing run.
 | MGR daemon messages | `daemon/presence` and `internal/proto/mgr` | MMgrUpdate, MDS metric payloads, query descriptors beyond CLIENT_ID/OPS/BYTES and unsent or uncertain replies have only vector or synthetic coverage |
 | OSD daemon control and heartbeat | `daemon/osd.Daemon`, MGR session, heartbeat channels, public listener and cluster messenger | PG temp, PG created and ready-to-merge are vector-only. Separate cluster networks and IPv6 are unverified |
 | OSD daemon client operation traffic | `daemon/osd.PeerListener` and accepting codecs in `internal/proto/osd` and `internal/proto/maps` | Live MOSDOp 9. Version 8 and refusals of 7 and 6 are vector-only. EC shards without SERVER_TENTACLE, tiered pools and IPv6 are unverified. OSD_CACHEPOOL is not advertised |
+| OSD daemon scrub messages | `daemon/osd.ClusterPeer` and `ceph/osd` | A Tentacle stock primary reserved, requested a map and released a Go replica on an empty size-2 PG. The primary reported a newer scrub stamp and active+clean. Deep scrub, preemption, rejection and a Go primary have no live coverage. The consumer owns scheduling, map contents and repair. |
 | OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Native CRC control frames and Go session transcripts. A stock primary and Go replica re-peered on a size-2 pool after Go down/up and both daemon restarts. The stock primary discarded an injected old reply. Same-address restart with a changed cookie and reset continuations have only synthetic coverage. The Go parity replica acknowledged EC sub-operation writes on shard 2 (k=2, m=1). EC sub-operation reads and replies remain vector-only. Go-initiated cluster sessions to stock OSDs, queued traffic across daemon replacement, peering with a nonempty log, Go primary and IPv6 remain unverified. Nested ECSubRead 2/1 is refused |
 | MON subscriptions | `client/control` streams and map reads, map watches in `client/osd` and `client/mds` | No authorization ACK, complete event history or autonomous map application |
 | OSD operations | `internal/proto/osd` package doc and request and profile contracts in `client/osd` | Explicit target, profile, version and feature requirements. No automatic placement or universal durability claim |

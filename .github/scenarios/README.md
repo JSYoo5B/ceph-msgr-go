@@ -256,12 +256,19 @@ job names for evidence matching.
 One command per comment, on its own line, with at most 20 selectors
 (`arch:arm64` counts as one; see "Runner architectures"). Only
 owners, members and collaborators are accepted; quoted and fenced lines are
-ignored. `group:checks` selects the five check suites. Manual dispatch, on
-the default branch only:
+ignored. `group:checks` selects the five check suites. Dispatch manually only on
+the default branch. Use the repository default for `--ref` (currently
+`main`). This selects the trusted controller. With no PR, the controller
+resolves the tip of `develop` at admission unless you specify `branch=main`.
+An unavailable branch fails the request. Until `develop` exists, select
+`main` explicitly. A PR number selects its current head and base branch,
+just like a comment. Supplying both inputs is refused. The summary records
+the target and exact tested commit.
 
 ```sh
 gh workflow run ci-command.yml --ref main \
   -f selectors='mon-ping.aes.ip4.crc.host.t-monping'
+gh workflow run ci-command.yml --ref main -f branch=main -f selectors=unit
 gh workflow run ci-command.yml --ref main \
   -f pull_request=123 -f selectors='unit fixture-tools'
 ```
@@ -309,9 +316,10 @@ Manual scenario dispatches and advisory runs never change a requirement.
    status `Required requested CI` goes pending before registration. If a
    request ends without an acknowledgement, check the run and the PR
    comments before posting again.
-3. After a push or an incomplete or failed run, post `/ci retry` without
+3. After a push, retarget or unsuccessful run, post `/ci retry` without
    arguments. It runs the least recently attempted selection still missing
-   a pass on the current head. Repeat for other outstanding selections.
+   a pass on the current base branch and head SHA. Repeat for other
+   outstanding selections.
    Separate requests keep architecture limits and long-row opt-ins intact.
    A GitHub job re-run cannot replace a reviewer retry. If a selector was
    removed, require its replacement first.
@@ -323,12 +331,17 @@ Manual scenario dispatches and advisory runs never change a requirement.
 5. Before merging, check that all requests were acknowledged and the
    current head shows a successful `Required requested CI`. Read the latest
    bot records for this PR. Only the current attempt of each selection on
-   this PR and SHA counts. A shared head has one status across all its open
-   PRs and every one must qualify. A pending status with a finished run
+   this PR, base branch and head SHA counts. A retarget leaves the
+   requirement pending, even on the same head.
+   Retry older requirements recorded without a base. A run-specific
+   `ci-command/run-*` status alone never clears this gate.
+   All open PRs sharing a head must qualify for its single status.
+   A pending status with a finished run
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI is requested for a PR.
+The gate runs from the default branch when Basic CI is requested for a PR,
+including edits. Wait for reevaluation after retargeting.
 A maintainer can refresh a head after a missed event or a shared PR closes
 with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
 (substitute the full head SHA). Before requiring the context in the main
@@ -652,7 +665,8 @@ Manual dispatch takes the same selectors
 Requests on one pull request are served one at a time, through one
 concurrency group (`ci-command-<pull request>`; a manual selection with
 `pull_request` shares that pull request's group, one without it uses
-`ci-command-main`). The `serve` job of `ci-command.yml` holds the group with
+`ci-command-develop` or `ci-command-main`). The `serve` job of `ci-command.yml`
+holds the group with
 `queue: max` and `cancel-in-progress: false` for the whole request pipeline
 (`ci-command-request.yml`), so one request runs and up to 100 more are
 pending. Only comments that pass `serve`'s `/ci` filter (a body that starts
@@ -703,7 +717,9 @@ reader that accepts both forms, then switch the producer, then retire the
 old format.
 
 The request controller runs trusted code from the default branch. It records
-the pull request head once, plans that revision's rows from its Git objects
+the PR base branch name and head SHA together. Tests run on the head,
+so advancing the same base branch alone does not change request identity.
+The planner reads that revision's rows from its Git objects
 as text (`scenario_plan.py plan --revision`) without checking it out or
 running its code, and refuses parameters its native workflow cannot forward.
 Test jobs check out that exact SHA read-only, without persisted credentials,

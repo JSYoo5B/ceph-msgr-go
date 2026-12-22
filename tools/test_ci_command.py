@@ -99,10 +99,13 @@ class OutputTests(unittest.TestCase):
         env.update(changes)
         return self.run_main("request", **env)
 
-    def test_manual_selection_targets_main_or_one_positive_pr_number(self):
+    def test_manual_selection_targets_develop_main_or_one_pr(self):
         out = self.manual(DISPATCH_SELECTORS="group:rbd unit unit")
         self.assertEqual((out["command"], out["target"], out["number"], out["selectors"]),
-                         ("accepted", "main", "", "group:rbd unit"))
+                         ("accepted", "develop", "", "group:rbd unit"))
+        self.assertEqual(self.manual(DISPATCH_BRANCH="main")["target"], "main")
+        for branch, number in (("main", "42"), ("develop", "42"), ("topic", ""), ("../main", "")):
+            self.assertEqual(self.manual(DISPATCH_BRANCH=branch, DISPATCH_PR=number)["command"], "refused")
         out = self.manual(DISPATCH_PR="42")
         self.assertEqual((out["command"], out["target"], out["number"]), ("accepted", "pull", "42"))
 
@@ -171,7 +174,11 @@ class OutputTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.workflow_sha }}", text)
         self.assertIn("DISPATCH_PR: ${{ inputs.pull_request }}", text)
         self.assertIn("DISPATCH_SELECTORS: ${{ inputs.selectors }}", text)
-        self.assertIn('echo "sha=$(git rev-parse HEAD)"', text)
+        self.assertIn('git/ref/heads/$TARGET', text)
+        self.assertIn('DISPATCH_BRANCH: ${{ inputs.branch }}', text)
+        self.assertIn(r'base=\(.base.ref)', text)
+        self.assertEqual(text.count('BASE: ${{ steps.pull.outputs.base }}'), 2)
+        self.assertEqual(text.count('BASE: ${{ needs.request.outputs.base }}'), 2)
         self.assertIn('if test -n "$NUMBER"; then', text)
         self.assertIn('cat "$RUNNER_TEMP/final.md" >> "$GITHUB_STEP_SUMMARY"', text)
 

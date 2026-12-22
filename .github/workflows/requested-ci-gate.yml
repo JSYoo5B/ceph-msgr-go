@@ -1,6 +1,8 @@
 name: Requested CI gate
 
 # A pull request can change Basic CI. Its request is a signal only.
+# Basic CI includes edited events. Resolve current bases from the API even
+# when a retarget has not changed the event head.
 # Never consume its checkout, artifacts or outputs in this trusted job.
 on:
   workflow_run:
@@ -33,7 +35,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Evaluate every open PR on this head
+      - name: Evaluate each current base on this shared head
         id: evaluate
         env:
           GH_TOKEN: ${{ github.token }}
