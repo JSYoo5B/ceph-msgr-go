@@ -31,7 +31,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 	for _, noReset := range []bool{false, true} {
 		reg := func() *Lossless {
 			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: testPeerFeatures,
-				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: map[bool]LosslessPolicy{true: PeerNoReset}[noReset]})
+				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: map[bool]LosslessPolicy{true: PeerNoReset}[noReset], Dial: noDial, Authenticator: noAuthenticator})
 			if err != nil {
 				t.Fatal(err)
 			}

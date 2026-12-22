@@ -143,7 +143,7 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	for _, server := range []bool{false, true} {
 		c := config
 		if !server {
-			c.Policy = PeerReuse
+			c.Policy, c.Dial, c.Authenticator = PeerReuse, noDial, noAuthenticator
 		}
 		r, err := NewLossless(c)
 		if err != nil {

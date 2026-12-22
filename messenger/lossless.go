@@ -133,7 +133,8 @@ type Lossless struct {
 	closed bool
 }
 
-// NewLossless validates config and applies its defaults.
+// NewLossless validates config and applies its defaults. Policies that dial
+// require both Dial and Authenticator.
 func NewLossless(config LosslessConfig) (*Lossless, error) {
 	if config.Mode != SecureMode && config.Mode != CRCMode {
 		return nil, errors.New("ceph messenger: invalid connection mode")
@@ -177,6 +178,9 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 	}
 	if config.Policy > BoundServer || (config.Policy.server() && config.Dial != nil) {
 		return nil, errors.New("ceph messenger: invalid lossless policy or server dialer")
+	}
+	if !config.Policy.server() && (config.Dial == nil || config.Authenticator == nil) {
+		return nil, errors.New("ceph messenger: a lossless session policy that dials needs Dial and Authenticator")
 	}
 	config.Addresses = slices.Clone(config.Addresses)
 	r := &Lossless{config: config, self: msgr2Of(config.Addresses), links: make(map[ceph.Address]*Link)}
