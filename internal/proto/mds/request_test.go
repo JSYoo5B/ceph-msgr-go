@@ -2,6 +2,7 @@ package mds
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -50,7 +51,7 @@ func TestClientRequestRoundTripAndHeadLayout(t *testing.T) {
 	}
 }
 
-func encodeTestInode(e *wire.Encoder, ino uint64, symlink string) {
+func encodeTestInode(e *wire.Encoder, ino uint64, symlink string, keys ...string) {
 	b := wire.Encoder{}
 	b.U64(ino)
 	b.U64(NoSnap)
@@ -108,9 +109,11 @@ func encodeTestInode(e *wire.Encoder, ino uint64, symlink string) {
 	b.U32(^uint32(0))
 	b.U64(0)
 	b.U64(0)
-	b.U32(1)
-	b.String("k")
-	b.String("v")
+	b.U32(uint32(len(keys)))
+	for _, key := range keys {
+		b.String(key)
+		b.String("v")
+	}
 	b.U8(0)
 	b.Bytes(nil)
 	b.Bytes(nil)
@@ -120,9 +123,42 @@ func encodeTestInode(e *wire.Encoder, ino uint64, symlink string) {
 	e.Struct(8, 1, b.Data)
 }
 
+func TestDecodeTraceSnapMetadata(t *testing.T) {
+	keys := make([]string, MaxSnapMetadata+1)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%08x", i)
+	}
+	for _, tc := range []struct {
+		name string
+		keys []string
+		want error
+	}{
+		{"empty", nil, nil},
+		{"at limit", keys[:MaxSnapMetadata], nil},
+		{"over limit", keys, wire.ErrLimit},
+		{"duplicate", []string{"a", "a"}, ErrRequest},
+		{"descending", []string{"b", "a"}, ErrRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var e wire.Encoder
+			encodeTestInode(&e, 1, "", tc.keys...)
+			trace, err := DecodeTrace(e.Data, TraceShape{Target: true})
+			if !errors.Is(err, tc.want) || err != nil && trace.Target != nil {
+				t.Fatalf("target=%+v, err=%v, want %v", trace.Target, err, tc.want)
+			}
+			if err == nil {
+				got := trace.Target.SnapMetadata
+				if len(got) != len(tc.keys) || len(tc.keys) == 0 && got != nil {
+					t.Fatalf("metadata count %d, nil=%t", len(got), got == nil)
+				}
+			}
+		})
+	}
+}
+
 func TestDecodeTraceAndReaddir(t *testing.T) {
 	e := wire.Encoder{}
-	encodeTestInode(&e, 1, "")
+	encodeTestInode(&e, 1, "", "k")
 	dir := wire.Encoder{}
 	dir.U32(0)
 	dir.U32(0)
@@ -137,7 +173,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 	lease.U32(4)
 	lease.Bytes(nil)
 	e.Struct(2, 1, lease.Data)
-	encodeTestInode(&e, 0x10000000001, "target")
+	encodeTestInode(&e, 0x10000000001, "target", "k")
 	trace, err := DecodeTrace(e.Data, TraceShape{Dentry: true, Target: true})
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +201,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 	extra.U16(cephmds.ReaddirFragEnd | cephmds.ReaddirFragComplete)
 	extra.String("file")
 	extra.Struct(2, 1, lease.Data)
-	encodeTestInode(&extra, 0x10000000001, "")
+	encodeTestInode(&extra, 0x10000000001, "", "k")
 	readdir, err := DecodeReaddir(extra.Data)
 	if err != nil || len(readdir.Entries) != 1 || readdir.Flags != cephmds.ReaddirFragEnd|cephmds.ReaddirFragComplete || readdir.Entries[0].Name != "file" || readdir.Entries[0].Inode.Ino != 0x10000000001 {
 		t.Fatal("readdir", readdir, err)
@@ -230,7 +266,7 @@ func TestDecodeReplyEnvelopeForwardAndSnapTrace(t *testing.T) {
 
 func FuzzDecodeTrace(f *testing.F) {
 	e := wire.Encoder{}
-	encodeTestInode(&e, 1, "x")
+	encodeTestInode(&e, 1, "x", "k")
 	f.Add(e.Data, false, true)
 	f.Fuzz(func(t *testing.T, raw []byte, dentry, target bool) {
 		_, _ = DecodeTrace(raw, TraceShape{Dentry: dentry, Target: target})
