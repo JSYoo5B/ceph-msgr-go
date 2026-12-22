@@ -71,8 +71,8 @@ traffic is in `daemon/osd/client_traffic.go` and `daemon/osd/listener.go`.
 The inter-OSD scrub contract is in part 5 of the `daemon/osd` package
 documentation and on `ClusterPeer.Next`, `ClusterMessage`, `ClusterOutbound`
 and `ClusterPeer.Send`. The wire values are in `ceph/osd`.
-OSD part 3 and MDS part 5 remain unimplemented, as described by
-`daemon/osd` and `daemon/mds`. The package documentation of
+Part 3 of `daemon/osd` covers recovery and backfill on those cluster sessions.
+MDS part 5 remains unimplemented, as described by `daemon/mds`. The package documentation of
 `daemon/mon` keeps the MON role's shared source facts and the scope each
 of its parts satisfies.
 
