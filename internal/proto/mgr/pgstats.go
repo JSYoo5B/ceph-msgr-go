@@ -294,6 +294,18 @@ func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, err
 	if len(s.PoolStats) > osd.MaxOSDControlEntries || !codec.Ascending(s.PoolStats, func(a, b cephmgr.RawPoolStatfs) int { return cmp.Compare(a.Pool, b.Pool) }) {
 		return message.Message{}, fmt.Errorf("%w: pool_stat keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
+	// Check the aggregate raw size before building the front. OSDControl
+	// checks the complete frame including keys and fixed fields.
+	rawBytes := uint64(41) + uint64(len(s.OSDStat))
+	for _, pg := range s.PGs {
+		rawBytes += uint64(len(pg.Stat))
+	}
+	for _, pool := range s.PoolStats {
+		rawBytes += uint64(len(pool.Statfs))
+	}
+	if rawBytes > uint64(codec.Limit(limit)) {
+		return message.Message{}, fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, wire.ErrLimit)
+	}
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, s.PaxosVersion)
 	e.Raw(s.FSID[:])

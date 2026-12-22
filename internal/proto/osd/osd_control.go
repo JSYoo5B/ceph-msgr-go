@@ -81,6 +81,9 @@ func OSDControl(h codec.Header, e *wire.Encoder, limit uint32) (message.Message,
 
 // EncodeOSDBoot builds MOSDBoot 7/7.
 func EncodeOSDBoot(b cephosd.OSDBoot, limit uint32) (message.Message, error) {
+	if uint64(len(b.Superblock))+41 > uint64(codec.Limit(limit)) {
+		return message.Message{}, fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, wire.ErrLimit)
+	}
 	if !codec.CheckRawStructure(b.Superblock, superblockVersion) {
 		return message.Message{}, fmt.Errorf("%w: superblock is not one OSDSuperblock structure", cephosd.ErrOSDControlContent)
 	}
