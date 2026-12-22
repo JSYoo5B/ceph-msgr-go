@@ -113,13 +113,21 @@ func (r *mdsNativeRun) moveData(pool string, connections *sync.Map) {
 		default:
 		}
 	}
-	next := (p.Primary + 1) % 4
-	adminCommand(t, ctx, r.admin, map[string]any{"prefix": "osd pg-upmap", "pgid": p.PGID, "id": []int32{next}})
-	defer adminCommand(t, ctx, r.admin, map[string]any{"prefix": "osd rm-pg-upmap", "pgid": p.PGID})
+	// Keep the old OSD running for backfill. An explicit pg-upmap
+	// would itself require the OSDMAP_PG_UPMAP feature on new sessions.
+	ids := []string{fmt.Sprint(p.Primary)}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+		defer stop()
+		adminCommand(t, cleanup, r.admin, map[string]any{"prefix": "osd in", "ids": ids})
+	}()
+	adminCommand(t, ctx, r.admin, map[string]any{"prefix": "osd out", "ids": ids})
+	var next int32
 	var after osd.Request
 	for i := 0; ; i++ {
 		now, request := r.routeData(pool, name)
-		if now.Primary == next && now.Epoch > p.Epoch && now.PGID == p.PGID {
+		if now.Primary >= 0 && now.Primary != p.Primary && len(now.Acting) == 1 && len(now.Up) == 1 && now.Up[0] == now.Primary && now.Acting[0] == now.Primary && now.Epoch > p.Epoch && now.PGID == p.PGID {
+			next = now.Primary
 			after = request
 			break
 		}
@@ -158,7 +166,7 @@ func (r *mdsNativeRun) moveData(pool string, connections *sync.Map) {
 //scenario:row mds-role.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasurek2m2mdsroledata key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=mds-role-control,mds-role-data,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated owns a stock MDS, two data pools and a temporary PG mapping
+//fixture:isolated owns a stock MDS and two data pools, marks one OSD out and back in
 func TestCephOSDErasureK2M2MDSRoleDataIntegration(t *testing.T) {
 	var connections sync.Map
 	runMDSNative(t, func(conn net.Conn) net.Conn {
