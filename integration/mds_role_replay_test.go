@@ -41,6 +41,9 @@ func runMDSNative(t *testing.T, wrap func(net.Conn) net.Conn, test func(*mdsNati
 	base := integrationOptions(t)
 	opts := base
 	opts.EnableOSD = true
+	if nativeProfile().OSDProfile == "replicated-pg-v8" {
+		opts.OSDProfile = replicatedPGFixtureOSDProfile(t)
+	}
 	local := make(chan netip.Addr, 1)
 	opts.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		conn, err := base.DialContext(ctx, network, address)
