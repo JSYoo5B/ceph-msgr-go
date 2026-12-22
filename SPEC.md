@@ -68,7 +68,10 @@ control and heartbeat part is likewise in the doc comments of
 `daemon/osd/heartbeat.go`. Peering and replication are in `daemon/osd/cluster.go`,
 `daemon/osd/cluster_messages.go` and `daemon/osd/peer_listener.go`. Client
 traffic is in `daemon/osd/client_traffic.go` and `daemon/osd/listener.go`.
-OSD parts 3 and 5 and MDS part 5 remain unimplemented, as described by
+The inter-OSD scrub contract is in part 5 of the `daemon/osd` package
+documentation and on `ClusterPeer.Next`, `ClusterMessage`, `ClusterOutbound`
+and `ClusterPeer.Send`. The wire values are in `ceph/osd`.
+OSD part 3 and MDS part 5 remain unimplemented, as described by
 `daemon/osd` and `daemon/mds`. The package documentation of
 `daemon/mon` keeps the MON role's shared source facts and the scope each
 of its parts satisfies.

@@ -1,17 +1,17 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
-// The consumer implements the OSD. The API comments describe parts 1, 2
-// and 4. This package documentation defines the requirements of parts 3
-// and 5, which are not implemented. The client-side OSD codecs live in
+// The consumer implements the OSD. The API comments describe parts 1, 2,
+// 4 and 5. Part 3 defines the requirements for recovery and backfill,
+// which remain unimplemented. The client-side OSD codecs live in
 // internal/proto/osd.
 //
 // The contract has five implementation parts: identity, MON/MGR control and
 // heartbeat; peering and replication; recovery and backfill; client operation
 // traffic at an accepting OSD; and inter-OSD scrub. Statements that are
 // choices rather than source facts are marked Decision. Every other statement
-// is derived from the pinned sources below; the native runs made for parts 1,
-// 2 and 4 are named in their sections and in "Unverified".
+// is derived from the pinned sources below. The sections for parts 1, 2,
+// 4 and 5 describe the native evidence and its limits.
 //
 // # Sources
 //
@@ -781,6 +781,13 @@
 // replica uses the request's MinEpoch as the map reply epoch. The session
 // neither answers requests nor interprets the map.
 //
+// TestOSDScrubMatchesNative compares both wire directions with Tentacle
+// vectors for all four reservation operations, a chunk request and normal
+// and preempted map replies. TestCephOSDRoleScrubIntegration observes a
+// stock primary reserve a Go replica, request a map and release the
+// reservation on an empty size-2 PG. The primary reports a newer clean
+// scrub stamp and active+clean with the same acting set.
+//
 // # Outside the parts
 //
 //   - The OSD's own objecter traffic (ms_objecter, entity osd.<id>,
@@ -1064,10 +1071,11 @@
 // # Unverified
 //
 // Everything above is source-derived from the pinned files. Native runs were
-// made for parts 1, 2 and 4, and what they observed is stated beside their
+// made for parts 1, 2, 4 and 5. Their observations are stated beside the
 // tests: for part 2, a stock primary exchanged peering and replication
 // messages with the Go OSD as its replica of an empty PG
-// (TestCephOSDRolePeeringIntegration).
+// (TestCephOSDRolePeeringIntegration). Part 5 has live coverage only for
+// a shallow scrub of an empty replicated PG with a stock primary.
 // Not observed: the stock daemons' refusals of the deferred bits; whether
 // assert is active in the release image; a peering sequence other than the
 // empty-PG one above; the MON's handling of a Go boot with

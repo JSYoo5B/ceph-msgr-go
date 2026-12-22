@@ -141,9 +141,11 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 //
 // SERVER_NAUTILUS (2 with 57), which MOSDPGLog::encode_payload asserts, is
 // in the base mask. RECOVERY_RESERVATION_2 (24), OSD_FIXED_COLLECTION_LIST
-// (22) and the other bits that select recovery, backfill and scrub
-// encodings are not advertised: those messages are parts 3 and 5. A stock
-// primary reads RECOVERY_RESERVATION_2 from the OSDMap features the
+// (22) and the other bits that select recovery and backfill encodings
+// remain unadvertised for part 3. Part 5 needs no additional session bits.
+// The Tentacle encoders for MOSDScrubReserve, MOSDRepScrub and
+// MOSDRepScrubMap use fixed layouts regardless of negotiated features.
+// A stock primary reads RECOVERY_RESERVATION_2 from the OSDMap features the
 // consumer's boot claims (PeeringState upacting_features), not from this
 // session. The CRUSH bits and OSDHASHPSPOOL, which OSDMap::get_features
 // also adds when the map's rules or pools have them, OSD_CACHEPOOL,
