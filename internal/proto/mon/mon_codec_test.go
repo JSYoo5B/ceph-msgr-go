@@ -249,7 +249,7 @@ func TestMonContentRefusals(t *testing.T) {
 	if _, err := EncodeMonPaxos(cephmon.MonPaxos{Values: []cephmon.MonPaxosValue{{Version: 2}, {Version: 1}}}, monTestLimit); !errors.Is(err, ceph.ErrMonMessageContent) {
 		t.Fatal("unsorted Paxos values", err)
 	}
-	if _, err := EncodeMonProbe(cephmon.MonProbe{MonMap: []byte{1}}, 0, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
+	if _, err := EncodeMonProbe(cephmon.MonProbe{MonMap: []byte{1}}, codec.MonFeatureMsgAddr2, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("probe MonMap without MONENC", err)
 	}
 	if _, err := EncodeMonMap(nil, codec.MonFeatureMonEnc, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {

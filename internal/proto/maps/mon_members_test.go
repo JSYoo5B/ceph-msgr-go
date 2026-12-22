@@ -165,7 +165,7 @@ func TestMonMembersRejectInvalidTopologyWithoutPartialMap(t *testing.T) {
 		ranks   []string
 	}{
 		{"inconsistent name", []memberFixtureRecord{{"a", "b", [][]byte{a}}}, []string{"a"}},
-		{"duplicate name", []memberFixtureRecord{{"a", "a", [][]byte{a}}, {"a", "a", [][]byte{a}}}, []string{"a", "a"}},
+		{"duplicate name", []memberFixtureRecord{{"a", "a", [][]byte{a}}, {"a", "a", [][]byte{a}}}, []string{"a"}},
 		{"duplicate rank", good, []string{"a", "a"}},
 		{"unknown rank", good, []string{"a", "c"}},
 		{"missing rank", good, []string{"a"}},

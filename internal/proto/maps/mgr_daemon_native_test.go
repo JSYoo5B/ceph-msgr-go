@@ -235,7 +235,10 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 	if binary.LittleEndian.Uint32(front[at:]) != 1 {
 		t.Fatal("client name count offset")
 	}
-	binary.LittleEndian.PutUint32(front[at:], 2)
+	// Remove the sole name, keeping the flags and module set aligned.
+	front = append(front[:at+4], front[at+8+len("libcephsqlite"):]...)
+	binary.LittleEndian.PutUint32(front[at:], 0)
+	binary.LittleEndian.PutUint32(front[2:], uint32(len(front)-6))
 	if _, err := DecodeMgr(front, 0); err == nil {
 		t.Fatal("client name/address count mismatch accepted")
 	}

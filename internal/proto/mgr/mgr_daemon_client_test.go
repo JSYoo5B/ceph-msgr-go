@@ -47,6 +47,12 @@ func TestMgrCounterSchemaCloneIsIndependent(t *testing.T) {
 	if !reflect.DeepEqual(schema.Declared(), []string{"a"}) || !reflect.DeepEqual(next.Declared(), []string{"a", "b"}) {
 		t.Fatal(schema.Declared(), next.Declared())
 	}
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: []cephmgr.MgrPerfCounterType{{Path: "b", Type: MgrPerfCounterLongRunAvg}}, Packed: packed(1, 2, 3, 4)}); err != nil {
+		t.Fatal("original inherited clone type", err)
+	}
+	if _, err := next.Apply(cephmgr.MgrDaemonReport{Packed: packed(1, 2)}); err != nil {
+		t.Fatal("clone lost type", err)
+	}
 }
 
 func TestLargeMetricStructuresRespectFrameLimit(t *testing.T) {
