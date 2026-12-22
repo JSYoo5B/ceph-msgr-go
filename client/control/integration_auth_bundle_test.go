@@ -83,6 +83,9 @@ func freezeEpochAuthFailure(t *testing.T, cycle int, at time.Time, cold, held co
 	rejection.Run, rejection.Cycle, rejection.At, rejection.ClientID, rejection.Error = t.Name(), cycle, at.UTC(), cold.GlobalID, fmt.Sprint(err)
 	if len(attempts) > 0 {
 		first := attempts[0]
+		if !first.finishedAt.IsZero() && !first.HandshakeCompleted {
+			rejection.At, rejection.Error = first.finishedAt, first.Outcome
+		}
 		request.Expected.Manager, request.Expected.GID = first.MgrName, first.MgrID
 		secretID := first.SecretID
 		rejection.Attempt, rejection.ClientID, rejection.SecretID, rejection.TicketLabel, rejection.Result = int(first.Attempt), first.ClientID, &secretID, first.SelectedBlob, int(first.RefusalCode)
