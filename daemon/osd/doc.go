@@ -757,7 +757,7 @@
 //
 //   - MOSDScrubReserve, 92, 3/1: spg_t, map epoch, op (REQUEST 0, GRANT 1,
 //     RELEASE 2, REJECT 3), from shard, reservation nonce and a
-//     resource-availability flag. Sent from osd/scrubber/scrub_machine.cc and
+//     flag permitting queued reservations. Sent from osd/scrubber/scrub_machine.cc and
 //     osd/scrubber/scrub_reservations.cc.
 //   - MOSDRepScrub, 93, 9/6: PG and shard, scrub_from and scrub_to versions,
 //     map epoch, chunky flag, start and end objects, deep flag, a fixed seed,
@@ -773,14 +773,13 @@
 // the message's map epoch, or whose map epoch precedes the PG's last peering
 // reset. The scrub command from MON or MGR, MOSDScrub2, is part 1.
 //
-// Required scope: bounded decoders and explicit send primitives for the three
-// messages on the part-2 cluster session, with PG and shard, map epoch, nonce
-// and version identities preserved and the scrub map delivered as
-// consumer-owned raw bytes bounded by the session's message limit; no
-// automatic grant, rejection or scrub-map reply. Evidence: native encoder
-// vectors in both directions per type and op, and a stock primary scrubbing a
-// PG whose acting set includes a Go OSD-role replica driven by a test-fixture
-// consumer, observed through the stock primary's scrub state.
+// ClusterPeer.Next delivers ScrubReserve, RepScrub and RepScrubMap with
+// the exact header pairs above. RepScrubMap.Map aliases the owned data
+// segment, including for a preempted response. Supply one of the same
+// fields in ClusterOutbound to ClusterPeer.Send. The consumer checks the
+// interval and nonce, decides reservations and builds the map. The stock
+// replica uses the request's MinEpoch as the map reply epoch. The session
+// neither answers requests nor interprets the map.
 //
 // # Outside the parts
 //

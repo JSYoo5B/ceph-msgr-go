@@ -5,12 +5,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// ErrOSDPeerVersion reports an OSD peering or replication message whose
+// ErrOSDPeerVersion reports an OSD peering, replication or scrub message whose
 // header version and compat are not the ones the pinned Tentacle encoder
 // writes, including versions inside the message's compat range.
 var ErrOSDPeerVersion = errors.New("ceph messenger: OSD peer message version not admitted")
 
-// ErrOSDPeerContent reports consumer-supplied OSD peering or replication
+// ErrOSDPeerContent reports consumer-supplied OSD peering, replication or scrub
 // content that cannot be encoded as the pinned encoder would: a malformed raw
 // structure, a structure version the pinned encoder does not write, or a
 // message over the limit.

@@ -31,7 +31,7 @@ You supply its state, admission decisions and replies.
 | --- | --- | --- | --- |
 | MON | Authenticates, runs raw commands and Tell, receives maps and subscriptions | `daemon/mon` is a MON endpoint for MON peers, clients and daemons; the MGR, OSD and MDS roles each carry their MON control channel | Join a quorum, elect, run Paxos or serve keys and maps of its own |
 | MGR | Runs raw commands and Tell on the active MGR; optionally registers a service daemon as a CLIENT | `daemon/mgr` accepts OSD and CLIENT sessions as a MGR; the OSD and MDS roles each open their MGR session | Run modules, aggregate reports or decide configuration |
-| OSD | Sends object requests and raw commands to a target the caller names | `daemon/osd` exchanges heartbeats, accepts client operation traffic and carries cluster sessions with peering and replication messages; the MDS role sends its object traffic | Store objects, choose placement, or peer, replicate or recover by itself |
+| OSD | Sends object requests and raw commands to a target the caller names | `daemon/osd` exchanges heartbeats, accepts client operation traffic and carries cluster sessions with peering, replication and scrub messages; the MDS role sends its object traffic | Store objects, choose placement, or peer, replicate or recover by itself |
 | MDS | Runs raw commands and the opt-in CephFS session, metadata and capability messages | `daemon/mds` carries MDS-peer migration and recovery messages and accepts CLIENT sessions | Hold rank state, journal or migrate metadata by itself |
 
 ## Repository scope
@@ -123,7 +123,9 @@ Daemon roles have their own entry points.
 The current client requires an authenticated MonMap with
 `min_mon_release >= 20`. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
-OSD recovery, backfill and inter-OSD scrub protocols remain incomplete.
+OSD recovery and backfill remain incomplete. Inter-OSD scrub carries
+reservations, chunk requests and opaque maps. Consumers schedule scrubs,
+compute checksums and decide repairs.
 MDS inter-rank coordination is incomplete.
 Live compressed client frames are unverified.
 

@@ -435,6 +435,12 @@ const (
 	// OSDPGTrimMessage is sent and received with header MOSDPGTrim 2/2
 	// (messages/MOSDPGTrim.h).
 	OSDPGTrimMessage uint16 = 86
+	// OSDScrubReserveMessage identifies MOSDScrubReserve 3/1 (messages/MOSDScrubReserve.h).
+	OSDScrubReserveMessage uint16 = 92
+	// OSDRepScrubMessage identifies MOSDRepScrub 9/6 (messages/MOSDRepScrub.h).
+	OSDRepScrubMessage uint16 = 93
+	// OSDRepScrubMapMessage identifies MOSDRepScrubMap 2/1 (messages/MOSDRepScrubMap.h).
+	OSDRepScrubMapMessage uint16 = 117
 	// OSDPGNotify2Message is sent and received with header MOSDPGNotify2 1/1
 	// (messages/MOSDPGNotify2.h).
 	OSDPGNotify2Message uint16 = 130
