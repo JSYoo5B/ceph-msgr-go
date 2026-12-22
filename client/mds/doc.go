@@ -1,5 +1,5 @@
 // Package mds provides native Go communication with explicitly targeted Ceph
-// Tentacle MDS daemons over authenticated msgr2.1, on a control.Client: MDS
+// MDS daemons over authenticated msgr2.1, on a control.Client: MDS
 // commands, CephFS MDS sessions with their requests, capabilities and
 // reconnect, and the MON FSMap-user and MDSMap watches. Callers own command
 // construction, result interpretation and path, inode, cache and writeback

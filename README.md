@@ -1,6 +1,6 @@
 # ceph-msgr-go
 
-A native Go communication layer for Ceph Tentacle: msgr2.1, CephX, raw
+A native Go communication layer for Ceph with msgr2.1, CephX, raw
 MON/MGR commands and subscriptions, explicitly targeted OSD requests, and
 bounded MDS/CephFS wire primitives.
 
@@ -10,9 +10,15 @@ or operating-system Ceph installation. Snappy and zstd codecs use the pure Go
 the separate `integration/fixture` module.
 
 The protocol reference is Ceph `v20.2.4`, commit
-`7f793731f1b39eb4f465e960113d2363c311b964`. Tentacle (20.2) is the minimum
-release family. A successful connection does not certify every patch,
-configuration, platform or higher-level storage operation.
+`7f793731f1b39eb4f465e960113d2363c311b964`. Tentacle (20.2) is the only
+family with implemented and natively verified paths today. A successful
+connection does not certify every patch, configuration, platform or
+higher-level storage operation.
+
+[Release targets](SPEC.md#reference-and-release-admission) include Umbrella
+(21.2) for clients and existing daemon roles, and Squid (19.2) and Reef
+(18.2) for clients only. These targets are planned. Quincy (17.2) and
+earlier releases are outside the plan.
 
 ## Choose a role
 
@@ -114,8 +120,9 @@ Daemon roles have their own entry points.
 
 ## Limits and contracts
 
-The cluster must already enforce Tentacle or later as its minimum MON
-release. Upgrades that still allow older MONs are outside this scope.
+The current client requires an authenticated MonMap with
+`min_mon_release >= 20`. A lower minimum returns `ceph.ErrRelease` even
+during upgrades. A higher minimum alone does not establish support.
 OSD recovery, backfill and inter-OSD scrub protocols remain incomplete.
 MDS inter-rank coordination is incomplete.
 Live compressed client frames are unverified.

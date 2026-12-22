@@ -9,8 +9,9 @@ or test fixture is not a claim that the corresponding product feature is complet
 
 - Implement Ceph Messenger directly in Go, without a product dependency on CGO,
   go-ceph, librados, Ceph CLI subprocesses or an OS-specific Ceph installation.
-- Support Tentacle (20.2) and later verified configurations. Do not introduce
-  compatibility code for earlier Ceph families or wrappers for superseded APIs.
+- Develop within the family scopes in [Reference and release admission](#reference-and-release-admission).
+  Claim support only for implemented, natively verified configurations.
+- Do not introduce wrappers for superseded Go APIs.
 - Accept programmatic credentials and configuration. Identity selection, text
   keyrings, configuration files and environment policy belong to the consumer.
 - Provide communication primitives: framing, authentication, sessions, raw commands,
@@ -167,7 +168,7 @@ canceled, missing and failed cases explicitly.
 ## Final test-environment scope
 
 The environment must reproduce and independently observe every required
-Messenger-based communication and I/O path of the selected Ceph release,
+Messenger-based communication and I/O path within the selected family's scope,
 including paths not yet implemented in Go.
 
 | Path | Required native setup and oracle |
@@ -411,8 +412,8 @@ are per daemon protocol and use only `wire`, `message`, `ceph` and the
 ## Communication requirements
 
 Use the pinned Ceph source as the wire authority. go-ceph feature groups may help
-find omissions, but C ABI, function names, native handles and older-release
-compatibility are not product targets. Each feature needs a trace from user-visible
+find omissions, but C ABI, function names, and native handles are not product targets.
+Each feature needs a trace from user-visible
 behaviour to message/opcode/encoding/feature, public input/output, consumer-owned
 state, independent oracle and failure test.
 
@@ -515,11 +516,26 @@ a synthetic round trip, setup success or a skipped required case.
 
 ## Reference and release admission
 
-Reference Ceph `v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
-Use later source changes for explicit review; do not describe that pinned version
-as the newest release. Admit only authenticated MonMaps with `min_mon_release >= 20`.
-This checks cluster minimum-family policy, not every daemon patch. Upgrade clusters
-retaining an older minimum are rejected.
+| Ceph family | Target scope | Implementation | Native verification |
+| --- | --- | --- | --- |
+| Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
+| Umbrella (21.2) | Clients and existing daemon roles | Planned | None |
+| Squid (19.2) | Clients only | Planned | None |
+| Reef (18.2) | Clients only | Planned | None |
+| Quincy (17.2) and earlier | None planned | None planned | None |
+
+Tentacle is the only natively verified family today. The reference is Ceph
+`v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
+
+To declare support for a family, pin its source tag and commit and its image
+digest. Review wire differences against the reference, implement the declared
+paths and verify them against native Ceph for that family. Record the paths,
+configurations and limits with the evidence for each family.
+
+The current MonMap check requires `min_mon_release >= 20` in the authenticated
+map. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
+Passing this check establishes only the cluster's minimum MON release policy.
+It cannot establish which daemon patches or protocol paths are compatible.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
 set of CRUSH-generation bits even for command-only clients; those are admission
@@ -656,8 +672,8 @@ used message/map encodings. A command-schema or C++ refactor change matters only
 when it affects the communication contract or test oracle. Keep transport changes
 separate from application policy.
 
-For a supported upgrade, compare pinned source, regenerate independent vectors
-where required and repeat affected native profiles. Distinguish a protocol change
+For each target family or patch upgrade, compare pinned source, regenerate
+independent vectors where required and repeat affected native profiles. Distinguish a protocol change
 from an implementation defect. Connection success alone is not compatibility.
 
 Preserve upstream source attribution and licenses without importing native code
