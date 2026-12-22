@@ -22,7 +22,7 @@ var (
 	ErrClusterNotRequest = errors.New("ceph: OSD cluster message is not that request")
 )
 
-// decodeOSDCluster decodes each part-2 message on receipt, before it is
+// decodeOSDCluster decodes peering, replication and scrub messages on receipt, before it is
 // acknowledged (LosslessConfig.Decode): a refusal ends the peer, wrapping
 // message.ErrFrame. Other types are delivered raw (nil).
 func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
@@ -36,6 +36,12 @@ func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 			v, err = decoded(osdproto.DecodeOSDPGInfo2(m, limit))
 		case ceph.OSDPGLogMessage:
 			v, err = decoded(osdproto.DecodeOSDPGLog(m, limit))
+		case ceph.OSDScrubReserveMessage:
+			v, err = decoded(osdproto.DecodeOSDScrubReserve(m, limit))
+		case ceph.OSDRepScrubMessage:
+			v, err = decoded(osdproto.DecodeOSDRepScrub(m, limit))
+		case ceph.OSDRepScrubMapMessage:
+			v, err = decoded(osdproto.DecodeOSDRepScrubMap(m, limit))
 		case ceph.OSDPGTrimMessage:
 			v, err = decoded(osdproto.DecodeOSDPGTrim(m, limit))
 		case ceph.OSDPGLeaseMessage:
@@ -81,7 +87,7 @@ func decoded[T any](v T, err error) (any, error) {
 
 // ClusterMessage is one message a cluster peer delivered, in arrival
 // order: the generation of the session it arrived in, its header, owned
-// copies of its segments and, for a part-2 message, exactly one decoded
+// copies of its segments and, for a recognized message, exactly one decoded
 // field (the others nil). Its decoded structures alias the segments. The
 // reply helpers answer the request as Next received it: editing these
 // fields, or a copy of the message, does not change the reply.
@@ -95,6 +101,9 @@ type ClusterMessage struct {
 	Query                 *cephosd.OSDPGQuery2
 	Info                  *cephosd.OSDPGInfo2
 	Log                   *cephosd.OSDPGLog
+	ScrubReserve          *cephosd.OSDScrubReserve
+	RepScrub              *cephosd.OSDRepScrub
+	RepScrubMap           *cephosd.OSDRepScrubMap
 	Trim                  *cephosd.OSDPGTrim
 	Lease                 *cephosd.OSDPGLease
 	LeaseAck              *cephosd.OSDPGLeaseAck
@@ -194,6 +203,12 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 		out.Info = v
 	case *cephosd.OSDPGLog:
 		out.Log = v
+	case *cephosd.OSDScrubReserve:
+		out.ScrubReserve = v
+	case *cephosd.OSDRepScrub:
+		out.RepScrub = v
+	case *cephosd.OSDRepScrubMap:
+		out.RepScrubMap = v
 	case *cephosd.OSDPGTrim:
 		out.Trim = v
 	case *cephosd.OSDPGLease:
@@ -233,6 +248,9 @@ type ClusterOutbound struct {
 	Query                 *cephosd.OSDPGQuery2
 	Info                  *cephosd.OSDPGInfo2
 	Log                   *cephosd.OSDPGLog
+	ScrubReserve          *cephosd.OSDScrubReserve
+	RepScrub              *cephosd.OSDRepScrub
+	RepScrubMap           *cephosd.OSDRepScrubMap
 	Trim                  *cephosd.OSDPGTrim
 	Lease                 *cephosd.OSDPGLease
 	LeaseAck              *cephosd.OSDPGLeaseAck
@@ -268,6 +286,9 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 	pick(o.Query != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGQuery2(*o.Query, limit) })
 	pick(o.Info != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGInfo2(*o.Info, limit) })
 	pick(o.Log != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLog(*o.Log, limit) })
+	pick(o.ScrubReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDScrubReserve(*o.ScrubReserve, limit) })
+	pick(o.RepScrub != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepScrub(*o.RepScrub, limit) })
+	pick(o.RepScrubMap != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepScrubMap(*o.RepScrubMap, limit) })
 	pick(o.Trim != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGTrim(*o.Trim, limit) })
 	pick(o.Lease != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLease(*o.Lease, limit) })
 	pick(o.LeaseAck != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLeaseAck(*o.LeaseAck, limit) })
