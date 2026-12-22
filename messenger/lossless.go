@@ -273,7 +273,9 @@ const (
 	linkClosed
 )
 
-// LinkIdentity is what the current session of a link established.
+// LinkIdentity describes a session generation. On acceptance the identity
+// changes when CLIENT_IDENT claims the link, even if writing SERVER_IDENT
+// fails and the peer has to resume that generation.
 type LinkIdentity struct {
 	// Generation numbers the link's sessions from 1.
 	Generation uint64
@@ -335,12 +337,19 @@ type Link struct {
 	target ceph.Address
 	done   chan struct{}
 
-	mu          sync.Mutex
-	changed     chan struct{}
-	state       linkState
-	attempt     uint64
+	mu      sync.Mutex
+	changed chan struct{}
+	state   linkState
+	attempt uint64
+	// cancelDial ends the outgoing connection attempt in progress, its
+	// backoff included; whatever supersedes the attempt calls it.
+	cancelDial  context.CancelFunc
 	replacing   bool
 	established bool
+	// restartPending: a CLIENT_IDENT showed that the peer restarted and no
+	// session has been established since, so the next accepted one reports it
+	// (LinkIdentity.PeerRestarted).
+	restartPending bool
 	// admitting is set while the first session of the link is still being
 	// set up, by the Dial that created it (whose admission may still refuse
 	// it) or by the accepted connection that created it. It is cleared in
@@ -404,6 +413,10 @@ func (l *Link) beginSessionLocked() {
 // dropTransportLocked ends the current transport or dial.
 func (l *Link) dropTransportLocked() {
 	l.attempt++
+	if l.cancelDial != nil {
+		l.cancelDial()
+		l.cancelDial = nil
+	}
 	if l.transport != nil {
 		_ = l.transport.Conn.Close()
 		close(l.stop)
@@ -492,15 +505,19 @@ func (l *Link) closeLocked(cause error) {
 		return
 	}
 	l.dropTransportLocked()
-	l.state, l.err, l.replacing = linkClosed, cause, false
+	l.state, l.err, l.replacing, l.admitting = linkClosed, cause, false, false
 	l.discardLocked(cause)
 	close(l.done)
 	l.signal()
 }
 
-// installLocked publishes t as the link's transport.
+// installLocked publishes t as the link's transport. It is the one place a
+// session becomes established, by either side and by identification or
+// resumption: what was pending until then ends here.
 func (l *Link) installLocked(t *Transport) {
 	l.attempt++
+	l.cancelDial = nil
+	l.established, l.admitting, l.restartPending = true, false, false
 	l.transport, l.stop = t, make(chan struct{})
 	l.state, l.replacing = linkReady, false
 	l.lastReceive = time.Now()
@@ -537,38 +554,41 @@ func (l *Link) faultLocked(attempt uint64) {
 	if fromReady || l.serverCookie != 0 {
 		l.connectSeq++
 	}
-	l.startDialLocked(false)
+	l.startDialLocked()
 }
 
 // startDialLocked dials the peer in the background.
-func (l *Link) startDialLocked(afterWait bool) {
+func (l *Link) startDialLocked() {
 	l.state = linkConnecting
 	l.attempt++
-	attempt := l.attempt
+	ctx, cancel := context.WithCancel(l.reg.ctx)
+	l.cancelDial = cancel
 	l.reg.wg.Add(1)
-	go l.redial(attempt, afterWait)
+	go l.redial(ctx, cancel, l.attempt)
 	l.signal()
 }
 
-func (l *Link) redial(attempt uint64, afterWait bool) {
+// redial retries while this attempt owns the link. Losing ownership
+// cancels both an active handshake and a backoff wait.
+func (l *Link) redial(ctx context.Context, cancel context.CancelFunc, attempt uint64) {
 	defer l.reg.wg.Done()
+	defer cancel()
 	cfg := l.reg.config
 	delay := time.Duration(0)
 	backoff := cfg.InitialBackoff
-	if afterWait {
-		delay = cfg.MaxBackoff
-	}
 	for {
 		if delay > 0 {
 			timer := time.NewTimer(delay)
 			select {
 			case <-timer.C:
-			case <-l.reg.ctx.Done():
+			case <-ctx.Done():
 				timer.Stop()
-				return
 			}
 		}
-		err := l.connect(l.reg.ctx, attempt, nil)
+		if ctx.Err() != nil {
+			return
+		}
+		err := l.connect(ctx, attempt, nil)
 		if err == nil || errors.Is(err, errSuperseded) {
 			return
 		}
@@ -603,7 +623,6 @@ func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, clos
 		return false, false
 	}
 	if final || terminalLinkError(err) {
-		l.admitting = false
 		l.closeLocked(err)
 		l.mu.Unlock()
 		l.reg.remove(l)
@@ -666,9 +685,11 @@ func (r *Lossless) Dial(ctx context.Context, target []ceph.Address, admit func(c
 			l = r.newLinkLocked(target)
 			l.attempt = 1
 			l.admitting = true
+			attemptCtx, cancel := context.WithCancel(ctx)
+			l.cancelDial = cancel
 			r.wg.Add(1)
 			r.mu.Unlock()
-			if owned, err := r.firstAttempt(ctx, l, admit); owned {
+			if owned, err := r.firstAttempt(attemptCtx, cancel, l, admit); owned {
 				if err != nil {
 					return nil, err
 				}
@@ -714,20 +735,18 @@ func (r *Lossless) await(ctx context.Context, l *Link) (*Link, error) {
 }
 
 // firstAttempt runs the first connection attempt of a link Dial created
-// (r.wg counted for it). owned is false when another connection took the
-// link over; the attempt then ended nothing.
-func (r *Lossless) firstAttempt(ctx context.Context, l *Link, admit func(context.Context, LinkIdentity) error) (owned bool, err error) {
+// (r.wg counted for it). ctx ends with cancel, which the link holds. owned is
+// false when another connection took the link over; the attempt then ended
+// nothing.
+func (r *Lossless) firstAttempt(ctx context.Context, cancel context.CancelFunc, l *Link, admit func(context.Context, LinkIdentity) error) (owned bool, err error) {
 	defer r.wg.Done()
-	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(r.ctx, cancel)()
 	err = l.connect(ctx, 1, admit)
 	if err == nil {
-		// Installed by this attempt; admission ends with it.
+		// Installed by this attempt, which ended the admission.
 		l.mu.Lock()
-		l.admitting = false
 		closed, cause := l.state == linkClosed, l.err
-		l.signal()
 		l.mu.Unlock()
 		if closed {
 			r.remove(l)
@@ -899,7 +918,6 @@ func (l *Link) commitLocked() {
 	l.peerGlobalSeq = c.identity.PeerGlobalSeq
 	c.identity.Generation = l.identity.Generation
 	l.identity = c.identity
-	l.established = true
 }
 
 // firstFrame is CLIENT_IDENT or SESSION_RECONNECT for attempt.
@@ -1050,10 +1068,7 @@ type linkClaim struct {
 	// admits: the link's first session was still being set up when this
 	// connection claimed it (it created the link, or took over a Dial's
 	// attempt); its outcome ends that admission.
-	admits bool
-	// restarted: the CLIENT_IDENT carried a client cookie different from
-	// the session it replaces (LinkIdentity.PeerRestarted).
-	restarted    bool
+	admits       bool
 	serverCookie uint64
 	globalSeq    uint64
 	inSeq        uint64
@@ -1171,8 +1186,9 @@ func (r *Lossless) reconnect(rc reconnectRequest, auth PeerAuth) (*linkClaim, an
 
 // clientIdent is native handle_existing_connection for an admitted
 // CLIENT_IDENT. A nil claim with a nil error is answered by the frame; a
-// nil claim with an error closes the connection without one.
-func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, error) {
+// nil claim with an error closes the connection without one. name and epoch
+// are what SERVER_IDENT presents (LinkIdentity.Name and NameEpoch).
+func (r *Lossless) clientIdent(peer AcceptedPeer, name, epoch uint64) (*linkClaim, answerFrame, error) {
 	seq, err := r.instance.nextGlobalSeq(0)
 	if err != nil {
 		return nil, answerFrame{}, err
@@ -1202,7 +1218,6 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	}
 	r.mu.Unlock()
 	defer l.mu.Unlock()
-	restarted := false
 	if !fresh {
 		if err := r.sameEntityLocked(l, peer.Auth); err != nil {
 			return nil, answerFrame{}, err
@@ -1215,13 +1230,13 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 		case l.replacing:
 			return nil, answerFrame{transport.Wait, nil}, nil
 		case l.peerGlobalSeq > peer.PeerGlobalSeq && cookieChanged && !live:
-			restarted = true
+			l.restartPending = true
 			// Native stops the existing connection under either policy.
 			l.resetSessionLocked(ErrPeerReset)
 		case l.peerGlobalSeq > peer.PeerGlobalSeq:
 			return nil, answerFrame{}, fmt.Errorf("%w: stale global sequence %d", ErrLosslessRace, peer.PeerGlobalSeq)
 		case l.serverCookie != 0 && cookieChanged:
-			restarted = true
+			l.restartPending = true
 			if r.config.Policy != PeerNoReset {
 				l.resetSessionLocked(ErrPeerReset)
 			}
@@ -1244,8 +1259,16 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	l.discardRequeuedUpToLocked(0)
 	l.inSeq = 0
 	l.serverCookie = cookie
+	// The generation is this peer instance's from here on, as native
+	// reuse_connection makes it before SERVER_IDENT is written: if the write
+	// fails, the peer continues it with either identification frame.
+	l.identity = LinkIdentity{
+		Generation: l.identity.Generation, Auth: peer.Auth, PeerID: peer.PeerID,
+		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
+		Name: name, NameEpoch: epoch, PeerRestarted: l.restartPending,
+	}
 	l.signal()
-	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: seq}, answerFrame{}, nil
+	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, serverCookie: cookie, globalSeq: seq}, answerFrame{}, nil
 }
 
 // sameEntityLocked is the BoundServer check of an accepted connection
@@ -1261,23 +1284,17 @@ func (r *Lossless) sameEntityLocked(l *Link, auth PeerAuth) error {
 	return nil
 }
 
-// complete hands t to the claimed link after SERVER_IDENT (presenting
-// name) or RECONNECT_OK was written; false when the link moved on or
-// closed meanwhile.
-func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name, epoch uint64) bool {
+// complete hands t to the claimed link after SERVER_IDENT or RECONNECT_OK
+// was written; false when the link moved on or closed meanwhile.
+func (c *linkClaim) complete(t *Transport) bool {
 	l := c.link
 	l.mu.Lock()
-	if c.admits {
-		l.admitting = false
-	}
 	if l.attempt != c.attempt || l.state == linkClosed {
 		closed := c.admits && l.state != linkClosed
 		if closed {
 			// A link whose first session this connection was setting up
 			// is not left half set up.
 			l.closeLocked(ErrLosslessRace)
-		} else if c.admits {
-			l.signal()
 		}
 		l.mu.Unlock()
 		if closed {
@@ -1288,13 +1305,6 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name, epoch uint64
 	defer l.mu.Unlock()
 	if c.resume {
 		l.resumes++
-	} else {
-		l.identity = LinkIdentity{
-			Generation: l.identity.Generation, Auth: peer.Auth, PeerID: peer.PeerID,
-			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
-			Name: name, NameEpoch: epoch, PeerRestarted: c.restarted,
-		}
-		l.established = true
 	}
 	l.installLocked(t)
 	return true
@@ -1309,15 +1319,10 @@ func (c *linkClaim) abort(error) {
 	l.mu.Lock()
 	if c.admits && l.state != linkClosed {
 		// Not admitted for use: close it in the same section.
-		l.admitting = false
-		l.replacing = false
 		l.closeLocked(ErrLosslessRace)
 		l.mu.Unlock()
 		l.reg.remove(l)
 		return
-	}
-	if c.admits {
-		l.admitting = false
 	}
 	if l.attempt != c.attempt || l.state == linkClosed {
 		l.mu.Unlock()
@@ -1613,7 +1618,7 @@ func (l *Link) Send(ctx context.Context, generation uint64, m message.Message) (
 		if l.serverCookie != 0 {
 			l.connectSeq++
 		}
-		l.startDialLocked(false)
+		l.startDialLocked()
 	}
 	l.poke()
 	return o, nil

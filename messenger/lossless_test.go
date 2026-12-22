@@ -514,7 +514,7 @@ func TestLosslessDecisions(t *testing.T) {
 		r := newReg(c.self)
 		l := link(r, c.peer, c.state, c.cc, c.sc, 0, c.pgs)
 		l.replacing = c.replacing
-		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs})
+		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs}, 0, 0)
 		if (claim != nil) != c.claimed || answer.tag != c.tag || (c.name == "stale") != (err != nil) || l.resets != c.resets {
 			t.Errorf("%s: claim %v answer %+v err %v resets %d", c.name, claim != nil, answer, err, l.resets)
 		}

@@ -211,8 +211,8 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 		a.socketPeer = ceph.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
 	}
 	defer func() {
-		// A claimed lossless session that this connection did not complete
-		// goes back to its previous state.
+		// Release an unfinished claim. An existing link retains the new
+		// identity in case the peer received SERVER_IDENT.
 		if err != nil && a.claim != nil {
 			a.claim.abort(err)
 		}
@@ -234,7 +234,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 		claim := a.claim
 		a.claim = nil
 		a.peer.Link, a.peer.Published = claim.link, claim.fresh
-		if !claim.complete(t, a.peer, a.policy.ServerID, a.policy.ServerEpoch) {
+		if !claim.complete(t) {
 			// The session closed while this connection was completing it.
 			_ = conn.Close()
 			return nil, a.peer, &AcceptError{Stage: AcceptIdentification, Err: ErrClosed}
@@ -358,7 +358,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 		}
 		return a.write(transport.ServerIdent, a.serverIdentPayload())
 	}
-	claim, answer, err := a.registry().clientIdent(a.peer)
+	claim, answer, err := a.registry().clientIdent(a.peer, a.policy.ServerID, a.policy.ServerEpoch)
 	if err != nil {
 		*refused = refusedByLink(err)
 		return err
