@@ -10,7 +10,7 @@ import (
 )
 
 // Held-lock recovery cells of the metadata fixture beyond the whole-file and
-// fixed-range probes of the MDS CephFS helpers: an FCNTL probe set over
+// fixed-range probes selected by mdsCephFSFcntlProbeSet: an FCNTL probe set over
 // one owner's merged and split ranges, and a read of the current rank-0
 // daemon's in-flight request of an owned Go session, which shows a blocked
 // SETFILELOCK waiting on the MDS (Server::handle_client_file_setlock marks it

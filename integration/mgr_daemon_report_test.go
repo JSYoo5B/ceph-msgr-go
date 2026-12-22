@@ -316,7 +316,7 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 //
 // Not verified here: progress events and a ServiceMap on a live MON (native
 // codec vectors and synthetic tests only; the ServiceMap needs an epoch
-// positive control of its own, see the PGMapDigest checks), every PGMapDigest field beyond
+// positive control of its own), every PGMapDigest field beyond
 // the statfs projection, a report written but uncertain (synthetic), a
 // stale report from a GID that MON never assigned, and other key, mode or
 // address profiles.

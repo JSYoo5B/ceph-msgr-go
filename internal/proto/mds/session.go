@@ -27,11 +27,6 @@ const (
 
 // Session operations from include/ceph_fs.h. The numeric values are wire data.
 const (
-	SessionRequestOpen       uint32 = 0
-	SessionRequestClose      uint32 = 2
-	SessionClose             uint32 = 3
-	SessionRequestRenewCaps  uint32 = 4
-	SessionRenewCaps         uint32 = 5
 	SessionFlushMessageAck   uint32 = 9
 	SessionReject            uint32 = 11
 	SessionRequestFlushMDLog uint32 = 12
@@ -120,7 +115,7 @@ func sessionMessage(version uint16, front []byte) message.Message {
 // (no metrics are sent), flags 0, no cap auths and the default oldest TID.
 func EncodeRequestOpen(metadata map[string]string, features []byte) message.Message {
 	e := wire.Encoder{}
-	encodeHead(&e, SessionRequestOpen, 0)
+	encodeHead(&e, cephmds.SessionRequestOpen, 0)
 	keys := make([]string, 0, len(metadata))
 	for k := range metadata {
 		keys = append(keys, k)
@@ -145,7 +140,7 @@ func EncodeRequestOpen(metadata map[string]string, features []byte) message.Mess
 // REQUEST_CLOSE, FLUSHMSG_ACK or REQUEST_FLUSH_MDLOG). With empty metadata and features the native
 // encoder selects header version 1, so oldest_client_tid is not transmitted.
 func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
-	if op != SessionRequestRenewCaps && op != SessionRequestClose && op != SessionFlushMessageAck && op != SessionRequestFlushMDLog {
+	if op != cephmds.SessionRequestRenewCaps && op != cephmds.SessionRequestClose && op != SessionFlushMessageAck && op != SessionRequestFlushMDLog {
 		return message.Message{}, ErrSession
 	}
 	e := wire.Encoder{}

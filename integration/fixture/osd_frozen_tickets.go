@@ -1,8 +1,8 @@
 package main
 
 // capOSDFrozenTickets gives one test of the four- or six-OSD BlueStore
-// erasure-capacity topology that holds an OSD paused for up to 16 s (the
-// held final transaction of the COPY_FROM loss tests) a 120 s AUTH ticket
+// erasure-capacity topology that holds an OSD paused for up to 16 s during the
+// final COPY_FROM transaction a 120 s AUTH ticket
 // validity (fixtureTicketTTLs). Service tickets keep the
 // ordinary 12 s.
 //

@@ -491,7 +491,7 @@ func parseHandshakeEndpoint(s string) (string, error) {
 // given endpoints (one to eight) and replaces mgr-handshake-log.json
 // atomically. A MON's MGR sessions belong to its separate MGR client
 // messenger, whose lines carry that messenger's own address. An MDS is one
-// of an owned filesystem (the MGR peer MDS helpers); the fixture runs no other.
+// of an owned filesystem; the fixture runs no other.
 func (c *fixtureCluster) mgrHandshakeLog(ctx context.Context, out string, fields []string) error {
 	if len(fields) < 5 || len(fields) > 12 || !slices.Contains([]string{"osd", "mgr", "mon", "mds"}, fields[2]) {
 		return errors.New("invalid MGR handshake log request")

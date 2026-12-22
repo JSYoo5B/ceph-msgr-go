@@ -100,8 +100,7 @@ import (
 // (rbd_journal_max_concurrent_object_sets), trimming while another client
 // replays, and more than one trimmed set.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournaltrim key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-trim
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournaltrim key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-trim

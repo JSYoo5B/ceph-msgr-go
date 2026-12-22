@@ -30,7 +30,7 @@ import (
 )
 
 // mdsRolePeerReceipt is the public receipt of the fixture control
-// mds-role-peer (the MDS role peer helpers).
+// mds-role-peer.
 type mdsRolePeerReceipt struct {
 	Label    string          `json:"label"`
 	Admitted bool            `json:"admitted"`
@@ -524,11 +524,11 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *mds.Peer, m
 			})
 		}
 		c.mu.Unlock()
-	case content.Resolve != nil && selfState == mdsStateActive:
+	case content.Resolve != nil && selfState == cephmds.StateActive:
 		// A survivor answers a recovering rank's resolve with its own
 		// subtree claims (MDCache::send_subtree_resolves).
 		reply("MMDSResolve", cephmds.PeerMessage{Resolve: c.resolve()})
-	case content.CacheRejoin != nil && content.CacheRejoin.Op == cephmds.CacheRejoinWeak && selfState == mdsStateActive:
+	case content.CacheRejoin != nil && content.CacheRejoin.Op == cephmds.CacheRejoinWeak && selfState == cephmds.StateActive:
 		// A survivor sends a recovering rank its strong rejoin
 		// (rejoin_send_rejoins) and acks the weak one
 		// (handle_cache_rejoin_weak); this consumer replicates nothing.
@@ -903,7 +903,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	if err := first.daemon.SetMessengerName(1); err != nil {
 		t.Fatal(err)
 	}
-	first.rank.want(mdsStateActive)
+	first.rank.want(cephmds.StateActive)
 	awaitFSDump(t, ctx, controlDir, "mds-peer-rank1-active", func(d nativeFSDump) bool {
 		info, fs, ok := d.find(gid)
 		return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
@@ -1070,8 +1070,8 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	second.peers.until(t, ctx, "rank 0's MMDSResolve", func() bool {
 		return second.peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil }) != 0
 	})
-	second.rank.want(mdsStateReconnect)
-	second.rank.until(t, ctx, "up:reconnect", func() bool { _, state, _ := second.rank.published(); return state == mdsStateReconnect })
+	second.rank.want(cephmds.StateReconnect)
+	second.rank.until(t, ctx, "up:reconnect", func() bool { _, state, _ := second.rank.published(); return state == cephmds.StateReconnect })
 	second.rank.want(mdsStateRejoin)
 	second.rank.until(t, ctx, "up:rejoin", func() bool { _, state, _ := second.rank.published(); return state == mdsStateRejoin })
 	second.peers.send(ctx, stock0, "MMDSCacheRejoin weak", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinWeak}})
@@ -1084,7 +1084,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		})
 		return ack != 0 && strong != 0
 	})
-	second.rank.want(mdsStateActive)
+	second.rank.want(cephmds.StateActive)
 	awaitFSDump(t, ctx, controlDir, "mds-peer-go-recovered", func(d nativeFSDump) bool {
 		info, fs, ok := d.find(gid2)
 		return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
@@ -1152,7 +1152,7 @@ func TestMDSPeerStaleSourceRule(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.10:6800")
 	current := []ceph.Address{{Type: 2, Nonce: 7, Endpoint: endpoint}}
 	m := &cephmds.MDSMap{Up: []cephmds.RankGID{{Rank: 0, GID: 41}},
-		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
+		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: cephmds.StateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
 	same := slices.Clone(current)
 	old := []ceph.Address{{Type: 2, Nonce: 6, Endpoint: endpoint}}
 	resolve, expire, mdsMap := ceph.MDSResolveMessage, ceph.MDSCacheExpireMessage, ceph.MDSMapMessage

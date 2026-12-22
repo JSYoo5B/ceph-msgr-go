@@ -17,8 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// vipReceipt is the receipt of one mgr-vip request
-// (the MGR VIP helpers, which document every field).
+// vipReceipt mirrors the fixture's mgrVIPReceipt for one mgr-vip request.
 type vipReceipt struct {
 	Label      string `json:"label"`
 	Action     string `json:"action"`

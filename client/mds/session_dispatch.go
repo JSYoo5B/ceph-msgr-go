@@ -50,7 +50,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 			s.open.SupportedFeatures, s.open.MetricFlags = info.SupportedFeatures, info.MetricFlags
 			err = s.pushEventLocked(event)
 		}
-	case mdsproto.SessionClose:
+	case cephmds.SessionClose:
 		terminal, cause = SessionClosed, ErrSessionClosed
 		if s.reconnectFrom != 0 && s.state == SessionOpening {
 			cause = fmt.Errorf("%w: %w", ErrSessionReconnectDenied, ErrSessionClosed)
@@ -58,7 +58,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 	case mdsproto.SessionReject:
 		reason := update.Metadata["error_string"]
 		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mdsproto.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
-	case mdsproto.SessionRenewCaps:
+	case cephmds.SessionRenewCaps:
 		if s.state == SessionOpening {
 			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", message.ErrFrame)
 			break

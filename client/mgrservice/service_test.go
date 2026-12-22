@@ -26,7 +26,8 @@ import (
 
 // serviceMGR is a synthetic MGR for service registration. It shares the Go
 // frame codec, so it checks client behavior and routing, not wire compatibility;
-// the byte layouts are pinned separately in the MGR service tests.
+// the byte layouts are pinned separately in
+// internal/proto/mgr.TestMgrServiceNativeVectors.
 type serviceMGR struct {
 	mu        sync.Mutex
 	received  []message.Message

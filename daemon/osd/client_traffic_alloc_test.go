@@ -22,7 +22,7 @@ import (
 // needs no transport.
 func smallPublicSession() *PeerSession {
 	p := &osdPeer{limit: 4096, features: allFeatures, public: true}
-	return &PeerSession{peer: p, identity: PeerIdentity{Messenger: MessengerPublic}}
+	return &PeerSession{peer: p}
 }
 
 func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {

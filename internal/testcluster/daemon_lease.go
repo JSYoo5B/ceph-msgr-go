@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// DaemonLease is the test side of one fixture-owned pause of a daemon
-// . The lease has
-// its ID before anything is published, so its end can name it whatever
+// DaemonLease is the test side of one fixture-owned daemon pause.
+// The lease has its ID before anything is published, so its end can name it whatever
 // happened to the pause: the pause request carries the lease ID, the daemon
 // and the absolute Deadline, and the fixture ends the lease by the deadline
 // itself, so no process of the test has to publish a resume in time. An

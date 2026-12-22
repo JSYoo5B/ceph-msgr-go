@@ -534,10 +534,8 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 	return nil
 }
 
-// One attempt is cached before calling a mutating provider API. Unknown Remove
-// or identity-revocation results are never replayed by the Terminate fallback.
-// The bounds of finishMDSFresh; mdsFreshFinishMax is their sum, the job
-// budget's reserve for it (afterSuiteReserve).
+// afterSuiteReserve budgets mdsFreshFinishMax for finishMDSFresh, including
+// optional session and rank cleanup.
 const (
 	mdsFreshFinishBase     = 45 * time.Second
 	mdsFreshFinishSessions = 45 * time.Second
@@ -545,6 +543,9 @@ const (
 	mdsFreshFinishMax      = mdsFreshFinishBase + mdsFreshFinishSessions + mdsFreshFinishRanks
 )
 
+// finishMDSFresh records the cleanup attempt before calling the provider.
+// A later call returns the cached result without repeating a removal or
+// identity revocation whose outcome may be unknown.
 func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 	if c == nil || c.mdsFresh == nil {
 		return nil

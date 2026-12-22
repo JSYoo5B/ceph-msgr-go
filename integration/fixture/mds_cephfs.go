@@ -27,7 +27,7 @@ import (
 // an uncertain outcome. The Go test removes the namespace with its own
 // requests; cleanup independently reads it back, checks residual sessions and
 // the blocklist, and removes its identities (the recovery and push extensions
-// add their own; see the MDS CephFS recovery helpers and the MDS CephFS push helpers). Native
+// add their own). Native
 // behavior relied upon:
 // client/Client.cc, pybind/cephfs/cephfs.pyx, mds/Server.cc and
 // mds/SessionMap.cc at mdsFreshSource (LGPL-2.1 references; no code copied).

@@ -148,7 +148,8 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 			t.Fatalf("identity %+v", id)
 		}
 		mu.Lock()
-		if len(seen) != 1 || seen[0].Generation != 0 || seen[0].Entity != "osd.2" {
+		if len(seen) != 1 || seen[0].Generation != 0 || seen[0].Entity != "osd.2" ||
+			seen[0].Remote != id.Remote || id.Remote != osd.Conn.LocalAddr().(*net.TCPAddr).AddrPort() {
 			t.Fatal("authorize input", seen)
 		}
 		mu.Unlock()

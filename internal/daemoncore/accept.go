@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -74,24 +75,41 @@ type Loop struct {
 	Handshake func(net.Conn)
 }
 
+// Ceph v20.2.4 src/common/options/global.yaml.in and
+// src/msg/async/AsyncMessenger.cc allow four consecutive descriptor
+// failures before the next one is fatal. Pause between attempts so a
+// depleted descriptor table does not exhaust the budget in a tight loop.
+const descriptorRetries = 4
+
 func (a *AdmissionLog) Serve(l Loop) {
+	failures := 0
 	defer l.Workers.Done()
 	for {
 		conn, err := l.Listener.Accept()
 		l.Mu.Lock()
 		if err != nil {
 			recorded := !*l.Closed && *l.Failure == nil
+			if recorded && failures < descriptorRetries && (errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)) {
+				failures++
+				l.Mu.Unlock()
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
 			if recorded {
 				*l.Failure = err
 			}
 			l.Signal()
 			l.Mu.Unlock()
+			if recorded {
+				_ = l.Listener.Close()
+			}
 			l.Cancel()
 			if recorded && l.OnFailure != nil {
 				l.OnFailure(err)
 			}
 			return
 		}
+		failures = 0
 		if *l.Closed {
 			l.Mu.Unlock()
 			_ = conn.Close()

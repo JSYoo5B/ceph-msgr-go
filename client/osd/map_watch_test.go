@@ -49,7 +49,7 @@ type monOSDMapsTestPeer struct {
 }
 
 // The peer observes MMonSubscribe independently of the subscription encoder and uses
-// the MOSDMap reference envelope helper from the OSD maps tests. Authentication
+// a reference MOSDMap envelope. Authentication
 // and framing share the synthetic peer; real Ceph remains the wire oracle.
 func (p *monOSDMapsTestPeer) serve(early bool) {
 	defer close(p.done)

@@ -321,7 +321,7 @@ func ciSuiteTestFiles(root, pkg string) ([]string, error) {
 // product's API (integration), client (client/control) and daemon
 // (daemon/mgr) suites run on the controller's own fixture; the RGW checkpoints of this
 // module (label fixture) start their own cluster, and only a row with
-// rgw_native=1 routes to them (the RGW native route helpers).
+// rgw_native=1 routes to them.
 type ciNativeSuite struct {
 	label, dir string
 	native     *regexp.Regexp

@@ -16,9 +16,9 @@ import (
 
 // Held whole-file FLOCK locks on inodes of a split client reconnect. The recipe is the split reconnect of
 // TestCephMDSCephFSMultiReconnectIntegration with exclusive locks held on
-// predetermined split files of the plan. The blob builder is the test-only
-// one of the MDS CephFS heldflock tests; the product carries
-// mds.CapReconnect.Flock as opaque bytes and implements no lock policy.
+// predetermined split files of the plan. cephfsFilelockBlob builds the test
+// data. The product carries mds.CapReconnect.Flock as
+// opaque bytes and implements no lock policy.
 
 // TestCephMDSCephFSHeldFlockSplitReconnectIntegration holds one lock before
 // the owned MDS restart, attaches the native-layout lock blob to exactly that

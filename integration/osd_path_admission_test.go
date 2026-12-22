@@ -10,8 +10,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// osdPathAdmitted asks the fixture whether this run admits capability
-// (the OSD path admission helpers). A broad suite that also
+// osdPathAdmitted asks the fixture whether this run admits capability. A broad
+// suite that also
 // selects a test of these capabilities does not admit it.
 func osdPathAdmitted(t *testing.T, ctx context.Context, capability string) bool {
 	t.Helper()

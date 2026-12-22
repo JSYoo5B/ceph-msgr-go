@@ -2,13 +2,12 @@ package integration_test
 
 import "testing"
 
-// The fenced pending cells join the fenced hold of
-// the RBD journal fenced hold tests and the pending hold of
-// the RBD journal held pending tests: three appends of the Go lock owner,
+// These cells combine TestCephRBDJournalFencedHoldIntegration with
+// TestCephRBDJournalPendingHoldIntegration. Three appends of the Go lock owner,
 // entries 0, 1 and 2 of its tag in journal objects 0, 1 and 2, are applied
 // at the primary P and wait there for one paused member when the owner is
-// fenced. The fence is the fenced hold's: the lock record's exact address
-// goes into the OSDMap blocklist and the fixture waits until P's PG has a
+// fenced. The fixture adds the lock record's exact address to the OSDMap
+// blocklist and waits until P's PG has a
 // map with the entry. Each append is invoked once, from its own goroutine,
 // on the connection that took the lock, and never again; what reached P is
 // its op tracker's list, matched to each call by the journal object its
@@ -31,15 +30,15 @@ import "testing"
 // choices kept explicit here: three appends, all held for the same paused
 // member, none of their local waits canceled, which member is paused, the
 // primary override of the erasure-coded cell, the one stat used to probe the
-// fence and leaving the lock removal to native librbd. A fence that reaches P
-// between appends is the fenced-between cells
-// (the RBD journal fenced between tests), and appends on a connection other
-// than the lock's the fenced spread cell (TestCephRBDJournalErasureFencedSpreadIntegration).
-// Appends to several PGs of the journal pool at once are the multi-PG
-// cells' (the RBD journal multi PG tests).
+// fence and leaving the lock removal to native librbd.
+// TestCephRBDJournalFencedBetweenIntegration
+// covers a fence that reaches P between appends.
+// TestCephRBDJournalErasureFencedSpreadIntegration covers appends on a
+// connection other than the one that took the lock.
+// TestCephRBDJournalMultiPGFencedIntegration covers concurrent appends
+// to several PGs of the journal pool.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalFencedPendingHoldIntegration fences the subject while
 // three of its appends wait at P. After a watch ping the subject leases a

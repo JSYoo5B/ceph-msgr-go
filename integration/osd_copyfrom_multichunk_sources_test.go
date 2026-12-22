@@ -22,8 +22,9 @@ import (
 // three-chunk OMAP source whose destination primary or third OSD is lost
 // before its last chunk, and head, versioned and snapshot sources that
 // change between two chunks. The barrier of
-// the OSD COPY_FROM multichunk loss tests is generalized: instead of a held
-// source write, the source primary itself is frozen while each copy-get is
+// TestCephOSDCopyFromMultiChunkPrimaryLossIntegration is generalized: instead
+// of a held source write, the source primary itself is
+// frozen while each copy-get is
 // in flight, so the barrier can step one chunk at a time and holds a
 // snapshot source too. The pinned source (Ceph v20.2.4) gives it its
 // meaning:
@@ -484,8 +485,9 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 // and bound to the source write.
 //
 // Not verified: EC destinations with OMAP (refused; the losses between
-// chunks on a four-OSD EC destination are in the OSD erasure COPY_FROM
-// sources tests), the legacy one-PG pools, a loss before this replicated
+// chunks on a four-OSD EC destination are covered by
+// TestCephOSDErasureOptimizedK2M2CopyFromChunkLossIntegration), the legacy one-PG
+// pools, a loss before this replicated
 // primary's local commit of the final copy transaction, and the OMAP of a
 // replica, which is read through the primary only.
 //
@@ -682,9 +684,12 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 // fresh session reads the clone's bytes.
 //
 // OMAP edits and removals between chunks, pinned or not, are in
-// the OSD COPY_FROM multichunk mutations tests, and EC sources and
-// destinations in the OSD erasure COPY_FROM * tests. Not verified: the legacy
-// one-PG pools.
+// TestCephOSDCopyFromChunkOmapEditIntegration,
+// TestCephOSDCopyFromChunkPinnedOmapEditIntegration,
+// TestCephOSDCopyFromChunkSourceRemovalIntegration and
+// TestCephOSDCopyFromChunkPinnedSourceRemovalIntegration.
+// TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration covers
+// EC sources and destinations. The legacy one-PG pools are unverified.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

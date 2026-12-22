@@ -82,10 +82,9 @@ func copyErasurePairSnapshotLossCells() []copyErasurePairLossCell {
 // the clone once, with the blocker kept as its seed. Four more lose a
 // destination replica or the frozen shard itself in that interval instead,
 // unversioned and pinned: the copy and the blocker are requeued, and the
-// original connection is answered once with the clone
-// (the OSD erasure COPY_FROM held tests). The same cells run on the k=3,m=1
-// onto k=2,m=2 and k=4,m=2 onto k=3,m=1 pairs
-// (the OSD erasure COPY_FROM pairs tests).
+// original connection is answered once with the clone. The same cells run on the
+// k=3,m=1
+// onto k=2,m=2 and k=4,m=2 onto k=3,m=1 pairs.
 //
 // Not verified: a trimmed clone and pool snapshots.
 //

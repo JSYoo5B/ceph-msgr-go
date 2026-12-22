@@ -94,7 +94,7 @@ func resumeDaemon(ctx context.Context, lease *testcluster.DaemonLease) (testclus
 // An observation still outstanding at the end of the held phase is
 // abandoned, and the test fails; the fixture ends the lease by its deadline
 // all the same, also while that observation is still running in the
-// fixture (the daemon lease helpers), and an abandoned oracle
+// fixture, and an abandoned oracle
 // request reads only its own input (testcluster.ControlInput).
 type heldPause struct {
 	lease    *testcluster.DaemonLease

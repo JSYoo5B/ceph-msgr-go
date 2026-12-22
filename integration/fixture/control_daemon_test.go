@@ -12,7 +12,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 )
 
-// The daemon controls and the pause leases (the daemon lease helpers, action "pause")
+// The daemon controls and the pause leases (action "pause")
 // keep every action for MON, MGR and OSD. An MDS may only be stopped, and
 // only by the public MDS command acceptance: not by the applied-command cell
 // on the same fixture, not by any other MDS profile and not with any other

@@ -18,8 +18,8 @@ import (
 )
 
 // authFirstFailureRequest is this test's frozen record of a first rejected
-// MGR authentication, in the fixture's collect-auth-bundle schema
-// (the auth bundle helpers). It holds no key, ticket or proof.
+// MGR authentication, in the fixture's collect-auth-bundle schema. It holds no
+// key, ticket or proof.
 type authFirstFailureRequest struct {
 	Label      string `json:"label"`
 	Provenance struct {

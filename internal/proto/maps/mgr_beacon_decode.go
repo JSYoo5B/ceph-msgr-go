@@ -11,9 +11,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// DecodeMgrBeacon reads a received MMgrBeacon 11/8 at an accepting MON
-// : the fields EncodeMgrBeacon writes, in the same
-// order (ceph/ceph/blob/v20.2.4/src/messages/MMgrBeacon.h). Only 11/8 is
+// DecodeMgrBeacon reads a received MMgrBeacon 11/8 at an accepting MON.
+// It reads fields in the order used by EncodeMgrBeacon
+// (ceph/ceph/blob/v20.2.4/src/messages/MMgrBeacon.h). Only 11/8 is
 // admitted. The legacy module-name set is checked for ascending order and
 // otherwise not delivered (Modules carries the names); the clients'
 // parallel address and name lists must have equal lengths and are paired.

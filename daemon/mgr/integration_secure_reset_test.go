@@ -383,8 +383,7 @@ func (c *secureIdentConn) rewriteServerIdent(frameBytes []byte) ([]byte, error) 
 	return out.Bytes(), nil
 }
 
-// secureSpecimenEvent is the part of a mgr-handshake-log event (control
-// the MGR handshake log helpers) the specimen reads.
+// secureSpecimenEvent is the part of a mgr-handshake-log event the specimen reads.
 type secureSpecimenEvent struct {
 	Line         int    `json:"line"`
 	Time         string `json:"time"`

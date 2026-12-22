@@ -34,8 +34,7 @@ import (
 )
 
 // osdRoleClientAdmitted asks the fixture whether this run admits the
-// osd-role-client-traffic capability
-// (the OSD role client traffic helpers).
+// osd-role-client-traffic capability.
 func osdRoleClientAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-client-admission", "osd-role-client-admission-completed", "osd-role-client"); err != nil {
@@ -655,7 +654,7 @@ type osdClientResult struct {
 // rewrites a shard; a peer without SERVER_TENTACLE gets the shard as sent),
 // tiered pools (OSD_CACHEPOOL is not advertised), and MOSDOp 8 from a live
 // peer (Tentacle peers negotiate SERVER_SQUID; MOSDOp 8 is native-vector
-// evidence in internal/proto/osd the server native tests).
+// evidence in internal/proto/osd.TestServerRequestDecodesNative).
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (ms_fast_dispatch,
 // handle_command), ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc
@@ -868,7 +867,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		objects: map[string]*osdClientObject{}, watchers: map[string][]osdClientWatcher{}, notifies: map[uint64]*osdClientNotify{},
 		shared: map[uint64]uint32{}}
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
 			if peer.Entity != "client.test" && peer.Entity != "osd.0" {
 				return errors.New("only client.test and the stock osd.0 are expected")
@@ -1022,7 +1021,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		// OSDREPLYMUX, which a stock client requires, and SERVER_SQUID
 		// (bits 49 and 57), with which the peers wrote MOSDOp 9.
 		const want = 1<<12 | 1<<49 | 1<<57
-		if s.Messenger != osd.MessengerPublic || !s.IdentityBound || s.Features&want != want {
+		if !s.IdentityBound || s.Features&want != want {
 			t.Fatalf("public session identity %+v", s)
 		}
 	}

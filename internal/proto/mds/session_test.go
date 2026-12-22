@@ -75,7 +75,7 @@ func TestEncodeRequestOpenNativeLayout(t *testing.T) {
 }
 
 func TestEncodeSessionControlHeadOnly(t *testing.T) {
-	for _, op := range []uint32{SessionRequestRenewCaps, SessionRequestClose, SessionFlushMessageAck} {
+	for _, op := range []uint32{cephmds.SessionRequestRenewCaps, cephmds.SessionRequestClose, SessionFlushMessageAck} {
 		m, err := EncodeSessionControl(op, 0x0102030405060708)
 		if err != nil || m.Version != 1 || m.CompatVersion != 1 || len(m.Front) != SessionHeadBytes {
 			t.Fatalf("op %d: %+v %v", op, m, err)
@@ -84,7 +84,7 @@ func TestEncodeSessionControlHeadOnly(t *testing.T) {
 			t.Fatalf("op %d head = %x", op, m.Front)
 		}
 	}
-	for _, op := range []uint32{SessionRequestOpen, cephmds.SessionOpen, SessionReject, 99} {
+	for _, op := range []uint32{cephmds.SessionRequestOpen, cephmds.SessionOpen, SessionReject, 99} {
 		if _, err := EncodeSessionControl(op, 0); !errors.Is(err, ErrSession) {
 			t.Fatalf("op %d accepted", op)
 		}

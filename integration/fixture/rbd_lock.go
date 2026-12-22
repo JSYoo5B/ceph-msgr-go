@@ -29,8 +29,8 @@ import (
 // and observe the image read-only afterwards. Every native action is
 // journaled in rbd-base-owned.json before it is issued and is never reissued;
 // the image goes with the owned pool at cleanup. The lock protocol, payload
-// encodings and object-map decoding stay in the test-only consumer
-// (the RBD lock tests). Native behavior relied upon:
+// encodings and object-map decoding stay in the test-only consumer. Native
+// behavior relied upon:
 // librbd/ImageWatcher.cc (handle_payload for AcquiredLock, ReleasedLock and
 // RequestLock), librbd/image_watcher/NotifyLockOwner.cc,
 // librbd/ExclusiveLock.cc, librbd/exclusive_lock/AutomaticPolicy.cc and

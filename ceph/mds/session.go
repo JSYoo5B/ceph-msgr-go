@@ -1,10 +1,19 @@
 package mds
 
-// MClientSession operations (CEPH_SESSION_*) a client receives as raw
-// session events. The numeric values are wire data.
+// ClientSession.Op carries an MClientSession operation.
 const (
-	// SessionOpen denotes the open session message.
+	// SessionRequestOpen asks the MDS to open a client session.
+	SessionRequestOpen uint32 = 0
+	// SessionOpen confirms to the client that the MDS opened the session.
 	SessionOpen uint32 = 1
+	// SessionRequestClose asks the MDS to close the client's session.
+	SessionRequestClose uint32 = 2
+	// SessionClose notifies the client that the MDS closed the session.
+	SessionClose uint32 = 3
+	// SessionRequestRenewCaps asks the MDS to renew the client's capabilities.
+	SessionRequestRenewCaps uint32 = 4
+	// SessionRenewCaps is the MDS reply to a client's capability renewal request.
+	SessionRenewCaps uint32 = 5
 	// SessionStale denotes the stale session message.
 	SessionStale uint32 = 6
 	// SessionRecallState denotes the recall state session message.

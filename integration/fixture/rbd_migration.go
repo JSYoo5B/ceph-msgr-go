@@ -47,7 +47,7 @@ import (
 // Every native action is journaled in rbd-base-owned.json before it is
 // issued and is never reissued; whatever an uncertain action leaves goes
 // with the owned pools at fixture cleanup. Migration-record, trash and group
-// decoding stay in the test-only consumer (the RBD migration tests).
+// decoding stay in the test-only consumer.
 // Native behavior relied upon, at rbdBaseSource: librbd/api/Migration.cc
 // (prepare, execute, commit and abort; the watcher refusals; the refusal of
 // non-user snapshots; the source moved to the trash with source MIGRATION;

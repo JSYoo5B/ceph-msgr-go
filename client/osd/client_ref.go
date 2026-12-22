@@ -11,10 +11,9 @@ import (
 )
 
 // clientRef is what the OSD and MON OSD map code of this package keeps of a
-// control.Client: the client, its core and its resolved options, which that code
+// control.Client: its core and its resolved options, which that code
 // reads and never changes. refOf returns the one clientRef of a client.
 type clientRef struct {
-	owner   *control.Client
 	core    *client.Core
 	options *control.Options
 }
@@ -24,7 +23,7 @@ var clientRefKind = client.NewKind[clientRef]("OSD and MON OSD map reference")
 func refOf(owner *control.Client) *clientRef {
 	core := client.Of(owner)
 	return clientRefKind.Of(core, func() (*clientRef, client.Hooks) {
-		return &clientRef{owner: owner, core: core, options: client.OptionsOf[control.Client, control.Options](owner)}, client.Hooks{}
+		return &clientRef{core: core, options: client.OptionsOf[control.Client, control.Options](owner)}, client.Hooks{}
 	})
 }
 
@@ -41,6 +40,14 @@ var osdMapWatchKind = client.NewKind[osdMapWatchState]("MON OSDMap watch")
 func (c *clientRef) osdMaps() *osdMapWatchState {
 	return osdMapWatchKind.Of(c.core, func() (*osdMapWatchState, client.Hooks) {
 		w := &osdMapWatchState{}
+		stop := func(err error) func() {
+			watch := w.watch
+			if watch == nil {
+				return nil
+			}
+			watch.stopLocked(err)
+			return watch.cancel
+		}
 		return w, client.Hooks{
 			MonTypes:     []uint16{ceph.OSDMapMessage},
 			HandleMon:    c.handleMonOSDMap,
@@ -61,22 +68,8 @@ func (c *clientRef) osdMaps() *osdMapWatchState {
 					c.stopOSDMapForFailedSession(source, source.Err())
 				}
 			},
-			AuthRejectedLocked: func(err error) func() {
-				watch := w.watch
-				if watch == nil || !watch.stopLocked(err) {
-					return nil
-				}
-				return watch.cancel
-			},
-			// Close cancels the watch even when an earlier cause ended it.
-			ClosingLocked: func(closed error) func() {
-				watch := w.watch
-				if watch == nil {
-					return nil
-				}
-				watch.stopLocked(closed)
-				return watch.cancel
-			},
+			AuthRejectedLocked: stop,
+			ClosingLocked:      stop,
 		}
 	})
 }

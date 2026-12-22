@@ -19,7 +19,6 @@ import (
 // MgrMap that still lists the pre-stop GIDs says nothing about the restarted
 // processes. The control therefore acknowledges only a MGR transition receipt
 // (after the ceph-testcontainers-go v0.3.0 recipe, MIT,
-// the manager transition integration test helpers
 // classifyMgrSample, and docs/guides/messenger-client-fixtures.md "MGR
 // transition receipt"; the code here is written for this fixture): before the
 // stop it freezes each MGR's GID, container ID and start time; after the start

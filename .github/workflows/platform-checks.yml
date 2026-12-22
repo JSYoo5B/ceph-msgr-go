@@ -23,8 +23,8 @@ on:
         required: true
         type: string
 
-# Callers supply contents: read. Periodic also grants actions: read
-# for the release check after leaving the concurrency queue.
+# All callers grant contents: read and actions: read for native capacity.
+# Periodic also uses actions: read to recheck the release queue.
 
 defaults:
   run:
@@ -268,6 +268,10 @@ jobs:
             .github/actions/go-cache-*/action.yml
             .github/scripts/ryuk.go
             tools/native_pull.py
+            tools/native_test_results.py
+            tools/go_test_list.py
+            tools/native_env.py
+            tools/rgw_native_gate*.py
           sparse-checkout-cone-mode: false
       - name: Recheck the release queue before preparing native dependencies
         if: inputs.yield_to_release
@@ -305,12 +309,16 @@ jobs:
       - name: Race detector with actual Tentacle MON and MGR sessions
         id: race_ceph
         run: |
+          gate=.go-cache-locator/tools/native_test_results.py
+          python3 "$gate" snapshot --output "$RUNNER_TEMP/race-expected.json"
           result=0
           sh integration/run.sh 2>&1 | tee "$RUNNER_TEMP/ceph-tests.log" || result=$?
           if test "$result" -ne 0; then
             python3 tools/ci_failure_annotations.py "$RUNNER_TEMP/ceph-tests.log" "$result"
+            exit "$result"
           fi
-          exit "$result"
+          python3 "$gate" verify --expected "$RUNNER_TEMP/race-expected.json" \
+            --log "$RUNNER_TEMP/ceph-tests.log" --output "$RUNNER_TEMP/race-results.json"
         env:
           CEPH_MSGR_TEST_RUNTIME: host
           CEPH_MSGR_TEST_RACE: '1'
@@ -336,7 +344,7 @@ jobs:
           retention-days: 14
           compression-level: 9
       - name: Extract observed native parent results for scheduled history
-        if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: always() && github.event_name == 'schedule' && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.ref == github.workflow_sha
         env:
           GO_VERSION: ${{ steps.toolchain.outputs.go-version }}
           TESTED_SHA: ${{ inputs.ref }}
@@ -344,7 +352,7 @@ jobs:
           TEST_RESULT: ${{ steps.race_ceph.outcome }}
         run: python3 tools/scenario_history.py race
       - name: Keep compact platform history input
-        if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: always() && github.event_name == 'schedule' && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.ref == github.workflow_sha
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-history-${{ github.run_id }}-${{ github.run_attempt }}-race
@@ -582,7 +590,7 @@ jobs:
           retention-days: ${{ job.status == 'failure' && 14 || 7 }}
           compression-level: 9
       - name: Extract observed native parent results for scheduled history
-        if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: always() && github.event_name == 'schedule' && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.ref == github.workflow_sha
         env:
           GO_VERSION: ${{ steps.toolchain.outputs.go-version }}
           TESTED_SHA: ${{ inputs.ref }}
@@ -590,7 +598,7 @@ jobs:
           TEST_RESULT: ${{ steps.windows_ceph.outcome }}
         run: python tools/scenario_history.py windows-ceph
       - name: Keep compact platform history input
-        if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: always() && github.event_name == 'schedule' && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.ref == github.workflow_sha
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-history-${{ github.run_id }}-${{ github.run_attempt }}-windows-ceph

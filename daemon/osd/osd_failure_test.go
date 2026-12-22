@@ -7,7 +7,7 @@ import (
 )
 
 func TestOSDListenerFailureCancelsHandshake(t *testing.T) {
-	l := newPeerListenerFixture(t, MessengerPublic, nil).listener
+	l := newPeerListenerFixture(t, nil).listener
 	conn, err := net.Dial("tcp", l.State().Bound.String())
 	if err != nil {
 		t.Fatal(err)

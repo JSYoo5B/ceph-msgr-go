@@ -16,13 +16,14 @@ import (
 )
 
 // The fenced-hold cells continue the replica hold of
-// the RBD journal held tests: the subject's append is applied at the primary P
-// and waits there for a paused replica (or, on the erasure-coded journal
+// TestCephRBDJournalReplicaHoldIntegration: the subject's append is applied at
+// the primary P and waits there for a paused replica
+// (or, on the erasure-coded journal
 // pool, a paused shard) when the subject is fenced. The fence is librbd's:
 // the exact address of the subject's lock record goes into the OSDMap
 // blocklist, as librbd/managed_lock/BreakRequest.cc send_blocklist does,
 // and the fixture waits until P's PG has a map with the entry, as
-// wait_for_osd_map does for the breaker (the RBD journal fenced helpers).
+// wait_for_osd_map does for the breaker.
 // The lock record itself is not removed then: every write to the image
 // header waits for the same paused member, so native librbd's later
 // acquisition breaks it.
@@ -52,8 +53,9 @@ import (
 //     replicated pool the header and the journal object share P, and on the
 //     erasure-coded pool the fixture first makes the journal PG's acting
 //     primary the header's with a primary override (`osd primary-temp`),
-//     which leaves every shard in its slot. Requests on other connections
-//     are the fenced spread and multi-PG cells'.
+//     which leaves every shard in its slot.
+//     TestCephRBDJournalErasureFencedSpreadIntegration and
+//     TestCephRBDJournalMultiPGFencedIntegration cover other connections.
 //
 // The subject never resends the append, never applies or commits its
 // entry, and does not release the lock after the fence. Consumer choices
@@ -65,8 +67,7 @@ import (
 // fenced owner (the fenced pending cells), and IP-wide or range blocklist
 // entries.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalFencedHoldIntegration fences the subject while its
 // append waits at P. After a watch ping the subject leases a pause of the
@@ -156,7 +157,7 @@ type nativeRBDBlock struct {
 }
 
 // nativeRBDJournalFence and nativeRBDJournalAlign mirror the fixture's
-// fence and align-primary receipts (the RBD journal fenced helpers).
+// fence and align-primary receipts.
 type nativeRBDJournalFence struct {
 	Address         string                   `json:"address"`
 	OSD             int32                    `json:"osd"`

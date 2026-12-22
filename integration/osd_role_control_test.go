@@ -40,7 +40,7 @@ import (
 )
 
 // osdRoleAdmitted asks the fixture whether this run admits the
-// osd-role-control capability (the OSD role control helpers).
+// osd-role-control capability.
 func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-admission", "osd-role-admission-completed", "osd-role"); err != nil {
@@ -57,8 +57,8 @@ func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool 
 	return answer.Admitted
 }
 
-// osdRoleMONLogCounts is the fixture's osd-role-mon-log receipt
-// (the OSD role control helpers): counts of the MON log lines
+// osdRoleMONLogCounts is the fixture's osd-role-mon-log receipt: counts of the
+// MON log lines
 // for the subject OSD and the stock osd.0. Counts only grow.
 type osdRoleMONLogCounts struct {
 	Label          string `json:"label"`
@@ -1118,7 +1118,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	var peerMu sync.Mutex
 	var peerSessions []*osd.PeerSession
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
 			if !strings.HasPrefix(peer.Entity, "osd.") || !peer.IdentityBound {
 				return errors.New("only an OSD identity of this test is expected")
@@ -1669,7 +1669,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			}
 		}
 	}
-	if published.Messenger != osd.MessengerPublic || published.PeerType != 4 || published.PeerID != uint64(ghostID) || !published.IdentityBound ||
+	if published.PeerType != 4 || published.PeerID != uint64(ghostID) || !published.IdentityBound ||
 		published.SecretID == 0 || published.Target != public || published.Features&(1<<12) != 0 {
 		_ = ghost.Close()
 		t.Fatalf("Go public listener identity of %s: %+v", ghostEntity, published)
@@ -1738,7 +1738,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		select {
 		case <-s.Done():
 		default:
-			t.Fatalf("%s session of %s outlived the daemon", s.Identity().Messenger, s.Identity().Entity)
+			t.Fatalf("public session of %s outlived the daemon", s.Identity().Entity)
 		}
 	}
 	peerMu.Unlock()

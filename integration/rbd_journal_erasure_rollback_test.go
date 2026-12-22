@@ -52,8 +52,7 @@ import "testing"
 // rollback of several entries and a rollback on a PG whose primary is
 // marked down by its peers.
 //
-// Everything journal-specific is the test-only consumer code of
-// the RBD journal tests. The product is unchanged.
+// Journal encoding and interpretation stay in the test consumer.
 
 // TestCephRBDJournalErasureRollbackIntegration is the erasure-coded
 // pre-down restart with the paused shard replaced by a killed one. Before the

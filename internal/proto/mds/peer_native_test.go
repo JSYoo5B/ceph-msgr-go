@@ -187,7 +187,7 @@ func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 		!bytes.Equal(m.RawMap, mdsRoleHex(t, receipt.Map)) {
 		t.Fatalf("native peer MMDSMap decodes to epoch %d: %v", m.Epoch, err)
 	}
-	if len(m.Map.Daemons) != 1 || m.Map.Daemons[0].Rank != 1 || m.Map.Daemons[0].State != StateActive ||
+	if len(m.Map.Daemons) != 1 || m.Map.Daemons[0].Rank != 1 || m.Map.Daemons[0].State != cephmds.StateActive ||
 		!reflect.DeepEqual(m.Map.Up, []cephmds.RankGID{{Rank: 1, GID: 4242}}) || !reflect.DeepEqual(m.Map.In, []int32{0, 1}) {
 		t.Fatalf("native peer map content %+v", m.Map)
 	}

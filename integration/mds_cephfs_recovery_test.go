@@ -112,7 +112,7 @@ type nativeMDSCephFSRestart struct {
 }
 
 // nativeMDSCephFSPause is the fixture's record of the runtime mds_log_pause on
-// the armed incarnation (see the MDS CephFS recovery helpers in the fixture).
+// the armed incarnation (fixtureCluster.mdsCephFSSetJournalPause).
 type nativeMDSCephFSPause struct {
 	State           string `json:"state"`
 	RequestID       int64  `json:"request_id"`

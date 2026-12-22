@@ -23,8 +23,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// A test-only cut of the split reconnect's connection between two fragments
-//. The client's MDS dials go straight to the daemon, without the
+// The test cuts the connection between two split reconnect fragments.
+// The client's MDS dials go straight to the daemon, without the
 // recovery relay, so that every Messenger frame reaches the connection as one
 // write (transport.Writer writes each frame with one WriteFull). The cut is armed
 // for the next dial of the replacement's endpoint. On that connection the

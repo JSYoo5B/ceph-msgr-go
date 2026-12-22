@@ -64,7 +64,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 				t.Helper()
 				request := peer.next(t)
 				got, err := mdsproto.DecodeClientSession(request, 0)
-				if err != nil || got.Op != mdsproto.SessionRequestOpen || !bytes.Equal(got.SupportedFeatures, profile.declared) {
+				if err != nil || got.Op != cephmds.SessionRequestOpen || !bytes.Equal(got.SupportedFeatures, profile.declared) {
 					t.Fatal("REQUEST_OPEN changed its fixed feature declaration", got.Op, got.SupportedFeatures, err)
 				}
 			}

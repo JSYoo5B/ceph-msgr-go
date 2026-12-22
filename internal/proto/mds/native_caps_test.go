@@ -191,7 +191,7 @@ func readNativeCapsProof(t *testing.T) nativeCapsProof {
 	return proof
 }
 
-// nativeCapsReceipt decodes one receipt strictly: every field the native
+// strictNativeReceipt decodes one receipt strictly: every field the native
 // decoder reported must be modelled by the comparison structure.
 func strictNativeReceipt(t *testing.T, name string, raw json.RawMessage, v any) {
 	t.Helper()

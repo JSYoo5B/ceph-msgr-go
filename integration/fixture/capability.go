@@ -196,7 +196,7 @@ func (p profile) declaredCapabilities() []string {
 // declares reports whether the capability is declared for an exact one-test
 // selection. It does not check the requirements; admits does.
 //
-// A fixture sequence (the sequence helpers) declares it when every member is one
+// A fixture sequence declares it when every member is one
 // exact test: each member alone declares it, and the sequence was admitted
 // only because every member alone loads the same profile.
 func (p profile) declares(c *fixtureCapability) bool {

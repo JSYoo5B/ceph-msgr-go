@@ -15,7 +15,7 @@ import (
 )
 
 // The mds-fresh-messenger-log control lets a test read what the owned
-// mds-fresh MDS (the MDS fresh helpers) itself logged about one client's Messenger
+// mds-fresh MDS itself logged about one client's Messenger
 // connections. Requests are "<id> <label> <action> [<endpoint>]":
 //
 //	debug-on        open one override.SetDebugLevel window of debug_ms 5/5
@@ -46,7 +46,7 @@ import (
 const mdsFreshMessengerLogReceipt = "mds-fresh-messenger-log.json"
 
 // capMDSSessionRetry admits the session retry acceptance alone on the owned
-// mds-fresh fixture (the profile helpers), with the mds-fresh-messenger-log control.
+// mds-fresh fixture, with the mds-fresh-messenger-log control.
 var capMDSSessionRetry = defineExclusiveCapability(fixtureMDSFresh, "mds-session-retry",
 	"run the MDS session retry acceptance alone on the owned mds-fresh fixture, with a debug_ms window on its MDS and a scan of its log",
 	"MDS_FRESH=1", func(p profile) bool {

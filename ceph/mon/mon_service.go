@@ -57,7 +57,7 @@ type MonSubscribeAck struct {
 }
 
 // MonCommandRequest is a received MMonCommand 1/1: the FSID, the command
-// strings and the input (the data segment, which aliases m).
+// strings and the input. Input aliases the received message's Data slice.
 type MonCommandRequest struct {
 	PaxosVersion uint64
 	FSID         ceph.FSID

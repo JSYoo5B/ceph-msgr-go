@@ -3,7 +3,7 @@ package osd
 import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 // ECSubWrite is the identity of an ECSubWrite: its structure version (4 or
-// 5, above), the sending shard, the sub-operation TID the reply returns and
+// 5), the sending shard, the sub-operation TID the reply returns and
 // the originating request. Rest is the remainder of the structure as
 // written: object, statistics, transaction, versions, log entries, temporary
 // objects, hit-set history, pg_committed_to and the backfill flag.
@@ -23,8 +23,8 @@ type ECSubWriteReply struct {
 	Committed, Applied bool
 }
 
-// ECSubRead is the identity of an ECSubRead: its structure version (3,
-// above), the sending shard and the TID the reply returns. Rest is the
+// ECSubRead is the identity of an ECSubRead: its structure version (3),
+// the sending shard and the TID the reply returns. Rest is the
 // remainder as written: extents to read, attributes to read and subchunks.
 type ECSubRead struct {
 	Version uint8
@@ -34,7 +34,7 @@ type ECSubRead struct {
 }
 
 // ECSubReadReply is the identity of an ECSubReadReply: its structure version
-// (2 or 1, above), the replying shard and the TID of the read it answers.
+// (2 or 1), the replying shard and the TID of the read it answers.
 // Rest is the remainder as written: buffer lengths and results (version 2)
 // or buffers (version 1), attributes and errors.
 type ECSubReadReply struct {

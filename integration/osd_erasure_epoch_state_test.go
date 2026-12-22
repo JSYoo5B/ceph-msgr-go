@@ -978,7 +978,8 @@ func TestCephOSDErasureOptimizedK4M2SnapshotFailoverIntegration(t *testing.T) {
 // OSD returns and every PG is clean, the native state is unchanged. A BLOCK
 // from a primary leading under a primary-first pg_temp, with the ACK in the
 // op history, and an object-level backoff are in
-// the OSD erasure epoch backoff tests. Not verified: the op history of this
+// erasureReplacementPGBackoffScenario and erasureObjectBackoffScenario. Not
+// verified: the op history of this
 // BLOCK's ACK.
 //
 // The PG can be peered below min_size only while it keeps at least k

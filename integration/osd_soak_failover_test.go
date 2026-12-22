@@ -62,7 +62,7 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 // One OSD is down at a time. The pace keeps other workers' writes during one
 // resolution well inside the PG log's duplicate tracking; a resubmission later
 // than that could execute again (see TestCephOSDResubmitAfterTrimIntegration).
-// The soak monitor (the OSD soak monitor tests) follows every worker client's
+// The soak monitor follows every worker client's
 // ticket renewals and samples native OSD usage and host headroom.
 // Not verified: two OSDs down at once, PG splits and EC pools.
 //

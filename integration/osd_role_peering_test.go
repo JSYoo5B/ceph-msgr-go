@@ -32,7 +32,7 @@ import (
 )
 
 // osdRolePeeringAdmitted asks the fixture whether this run admits the
-// osd-role-peering capability (the OSD role peering helpers).
+// osd-role-peering capability.
 func osdRolePeeringAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-peering-admission", "osd-role-peering-admission-completed", "osd-role-peering"); err != nil {
@@ -610,7 +610,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		}
 		// The public messenger admits nobody: the Go OSD is never primary.
 		publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-			Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
+			Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 			Authorize: func(context.Context, osd.PeerIdentity) error { return errors.New("no public peer is expected") },
 		})
 		if err != nil {

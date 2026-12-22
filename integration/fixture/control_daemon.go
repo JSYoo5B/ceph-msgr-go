@@ -62,7 +62,7 @@ func (c *fixtureCluster) daemon(ctx context.Context, kind, name string) (testcon
 }
 
 // daemonControlKinds are the daemon kinds a stop, start or kill request, or
-// a pause lease (the daemon lease helpers), may name.
+// a pause lease, may name.
 var daemonControlKinds = []string{"mon", "mgr", "osd", "mds"}
 
 // daemonControlAdmitted is the closed admission of the daemon controls. MON,
@@ -80,7 +80,7 @@ func (p profile) daemonControlAdmitted(kind, action string) bool {
 // controlDaemonRequests serves the stop, start and kill requests of the
 // daemons: per kind, every pending request of the three actions, in
 // request-ID order, from one snapshot of the directory. A pause is a lease
-// and has its own loop (the daemon lease helpers).
+// and has its own loop.
 func (c *fixtureCluster) controlDaemonRequests(ctx context.Context, out string) error {
 	for _, kind := range daemonControlKinds {
 		// The pending requests of the three actions of a kind run in

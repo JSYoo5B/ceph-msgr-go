@@ -113,8 +113,8 @@ func TestEncodeClientSessionMatchesFreshNative(t *testing.T) {
 		{"request-open", 7, func() (message.Message, error) {
 			return EncodeRequestOpen(map[string]string{"entity_id": "admin", "root": "/"}, nativeRequestOpenFeatures), nil
 		}},
-		{"request-renewcaps", 1, func() (message.Message, error) { return EncodeSessionControl(SessionRequestRenewCaps, 5) }},
-		{"request-close", 1, func() (message.Message, error) { return EncodeSessionControl(SessionRequestClose, 0) }},
+		{"request-renewcaps", 1, func() (message.Message, error) { return EncodeSessionControl(cephmds.SessionRequestRenewCaps, 5) }},
+		{"request-close", 1, func() (message.Message, error) { return EncodeSessionControl(cephmds.SessionRequestClose, 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-session-native-" + tc.name
@@ -169,7 +169,7 @@ func TestDecodeFreshNativeServerSessions(t *testing.T) {
 			CapAuths: []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}, OldestClientTID: NoOldestClientTID}},
 		{"reject", cephmds.ClientSession{Version: 7, Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted (blacklisted)"},
 			Flags: SessionFlagBlocklisted, CapAuths: []cephmds.CapAuth{}, OldestClientTID: NoOldestClientTID}},
-		{"renewcaps", cephmds.ClientSession{Version: 1, Op: SessionRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
+		{"renewcaps", cephmds.ClientSession{Version: 1, Op: cephmds.SessionRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
 		{"recall-state", cephmds.ClientSession{Version: 1, Op: cephmds.SessionRecallState, MaxCaps: 100, MaxLeases: 7, OldestClientTID: NoOldestClientTID}},
 		{"stale", cephmds.ClientSession{Version: 1, Op: cephmds.SessionStale, OldestClientTID: NoOldestClientTID}},
 	} {

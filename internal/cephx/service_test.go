@@ -12,8 +12,9 @@ import (
 
 // Synthetic checks of the service-side authorizer exchange, built from
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h and
-// CephxProtocol.cc. Native encodings and native refusals are compared in
-// the service native tests; nothing here is a native observation.
+// CephxProtocol.cc. TestServiceVerifierMatchesTheNativeVerifier and
+// TestServiceVerifierRefusesWhatTheNativeVerifierRefuses compare against the
+// native verifier.
 
 type serviceTicketSpec struct {
 	entityType uint32

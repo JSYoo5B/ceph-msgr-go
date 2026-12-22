@@ -166,7 +166,7 @@ def incoming(root, source, run, attempt, plan, *, prior=False):
         if not artifact or (int(artifact[1]), int(artifact[2])) != (run, attempt):
             raise ValueError("wrong history attempt")
         if prior and json.loads(path.read_bytes())["commit"] != source["commit"]:
-            continue  # A full rerun can plan main again at a different SHA.
+            continue  # A full rerun can plan the default branch again at a different SHA.
         job = plan["batches"][int(artifact[3])]["include"][int(artifact[4])]
         if job["scenario"] != artifact[5]:
             raise ValueError("unexpected scenario artifact")
@@ -323,7 +323,22 @@ def append(remote, message, update):
             time.sleep(2 ** retry)
 
 
+def require_periodic_source(env, *, allow_manual=False):
+    branch = env.get("PERIODIC_DEFAULT_BRANCH")
+    event = env["GITHUB_EVENT_NAME"]
+    if event != "schedule" and not (allow_manual and event == "workflow_dispatch"):
+        raise ValueError("only the scheduled run may publish observations")
+    if branch not in ("main", "develop") or env["GITHUB_REF"] != f"refs/heads/{branch}":
+        raise ValueError("periodic source must match the designated default branch")
+
+
 def require_protection(repo):
+    # Reruns retain their original event. Recheck the live default before writing.
+    branch = subprocess.check_output(["gh", "api", f"repos/{repo}", "--jq", ".default_branch"],
+                                     text=True, timeout=60).strip()
+    if branch != os.environ["PERIODIC_DEFAULT_BRANCH"]:
+        raise ValueError("periodic source is no longer the default branch")
+
     # The effective rules endpoint also evaluates a branch before it exists.
     rules = subprocess.check_output(["gh", "api", f"repos/{repo}/rules/branches/{BRANCH}",
                                      "--paginate", "--jq", ".[].type"], text=True, timeout=60)
@@ -339,8 +354,9 @@ def main():
         platform(args.command)
         return
     env = os.environ
-    if env["GITHUB_EVENT_NAME"] != "schedule" or env["GITHUB_REF"] != "refs/heads/main":
-        raise ValueError("only the scheduled main run may publish")
+    require_periodic_source(env)
+    if env["TESTED_SHA"] != env["GITHUB_SHA"] or env["CONTROLLER_SHA"] != env["GITHUB_SHA"]:
+        raise ValueError("scheduled history must describe the workflow revision")
     repo = env["GITHUB_REPOSITORY"]
     require_protection(repo)
     source = {"tree": checked(SHA, env["TESTED_TREE"]), "commit": checked(SHA, env["TESTED_SHA"]),

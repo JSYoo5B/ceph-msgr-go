@@ -19,8 +19,8 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-// The stock observers of the MDS role's inter-rank exchanges (part 2,
-// the peer helpers): a Go MDS daemon holds rank 1 of the owned
+// The stock observers of the MDS role's inter-rank exchanges (part 2): a Go MDS
+// daemon holds rank 1 of the owned
 // filesystem of mgr-peer-mds beside its stock MDS at rank 0, and the test,
 // as the consumer above the library, answers what the stock rank sends.
 // This control acts on the owned filesystem and its stock MDS only; it

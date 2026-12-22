@@ -26,7 +26,7 @@ import (
 // k=3,m=1 or k=4,m=2) while
 // it waits for its sub-write commits, and what an epoch change does to it.
 // The OSD of the last parity shard is paused through the fixture's daemon
-// control (heldPause, the daemon lease tests) before one
+// control (heldPause) before one
 // Go APPEND of a full stripe plus SETXATTR is sent. An APPEND changes the
 // object's size, and on a size change the pinned optimized-EC transaction
 // marks every shard written to update the object info
@@ -1265,8 +1265,8 @@ func TestJudgeNoRollForward(t *testing.T) {
 
 // A stalled held-phase read must not keep the paused shard frozen. The
 // fixture ends a lease by the deadline its pause request carries, beside a
-// still running oracle request (the daemon lease helpers;
-// TestDaemonLeaseExpiresBesideAStalledOwnedPoolOracle); on the test side the
+// still running oracle request
+// (TestDaemonLeaseExpiresBesideAStalledOwnedPoolOracle); on the test side the
 // held phase ends the reserve before it, a read under it is abandoned there,
 // and the test's resume is published and settled while the read is still
 // outstanding. The test plays the fixture on a real control directory.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"time"
@@ -81,7 +82,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	}
 	c.mdsConns().sessionGeneration++
 	session := &Session{conn: m, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
-		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), stopped: make(chan struct{}), state: SessionOpening,
+		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), state: SessionOpening,
 		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: options.Metadata["uuid"]}
 	m.cephfs = session
 	c.core.Mu.Unlock()
@@ -92,7 +93,6 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 			queued := session.queued
 			session.mu.Unlock()
 			session.finish(SessionLost, err, queued)
-			close(session.stopped)
 			if queued {
 				return nil, &messenger.OutcomeUnknownError{Cause: err}
 			}
@@ -111,7 +111,6 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		queued := session.queued
 		session.mu.Unlock()
 		session.finish(SessionLost, err, queued)
-		close(session.stopped)
 		// A peer refusal can win the race with admission of a later
 		// fragment. ReconnectSession handles any earlier cap flushes.
 		if status := session.Status(); status.State == SessionClosed || status.State == SessionRejected {
@@ -156,7 +155,7 @@ func (s *Session) Close(ctx context.Context) error {
 	seq := s.push
 	s.mu.Unlock()
 	if send {
-		message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestClose, seq)
+		message, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestClose, seq)
 		if err != nil {
 			s.unlockRequestAdmission()
 			return err

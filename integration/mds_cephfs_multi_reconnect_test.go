@@ -41,8 +41,7 @@ func TestCephMDSCephFSMultiReconnectIntegration(t *testing.T) {
 
 // runCephFSSplitReconnect is the split reconnect recipe. With held set it
 // also holds one exclusive whole-file FLOCK on each of the plan's
-// predetermined split files that held names across the restart
-// (the MDS CephFS heldflock split tests).
+// predetermined split files that held names across the restart.
 func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" || !nativeProfile().freshLegacyMDS() {

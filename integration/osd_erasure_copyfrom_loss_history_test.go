@@ -363,8 +363,7 @@ func runCopyErasureLossHistory(t *testing.T, pair erasureCopyPair, name string, 
 // is read there from its stopped container at both captures: it holds none
 // of the identities and does not change. Absence outside these complete
 // logs is not established. The same captures run on the other pairs and
-// for copies from a clone (the rows below and
-// the OSD erasure COPY_FROM pairs tests).
+// for copies from a clone.
 //
 //scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasurelosshistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
 //scenario:covers CLIENT to OSD
