@@ -651,10 +651,9 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	}
 	replica, clusterPeers, shutdown := boot(0)
 
-	// Placement: the Go OSD beside osd.0 in the default root with CRUSH
-	// with a floating-point weight and an explicit pg_upmap of
-	// this test's PG to [0, Go]: osd.0 primary, the Go OSD its replica.
-
+	// Add the Go OSD to the default CRUSH root with a weight of zero on
+	// memstore or one CRUSH unit on BlueStore and use pg_upmap to place
+	// the replicated PG on osd.0 (primary) and the Go OSD (replica).
 	weight := json.RawMessage("0.0")
 	if faults {
 		// OSDMap::check_pg_upmaps cancels a mapping to a zero-weight
