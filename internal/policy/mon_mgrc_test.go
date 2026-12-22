@@ -42,7 +42,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 			// A stateful (lossless) MGR answer: flags 0 and a server cookie.
 			var err error
 			lossless, err = messenger.NewLossless(messenger.LosslessConfig{Self: 0x10, PeerType: 1, Addresses: []ceph.Address{target}, Supported: MgrClientPeerFeatures,
-				Required: messenger.RequiredFeatures, Mode: messenger.SecureMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 20})
+				Required: messenger.RequiredFeatures, Mode: messenger.SecureMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, Policy: messenger.StatefulServer})
 			if err != nil {
 				t.Fatal(err)
 			}

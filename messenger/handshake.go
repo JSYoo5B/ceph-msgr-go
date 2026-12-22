@@ -437,7 +437,7 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 // authenticatedChannel is the success boundary of the authenticated-channel
 // phase: authentication completed with AUTH_DONE in the requested mode, both transcript
 // signatures verified, the selected frame mode installed and compression
-// negotiated. It holds no socket ownership; its owner is handshake.
+// negotiated. It holds no socket ownership; its owner is dial.
 type authenticatedChannel struct {
 	r *transport.Reader
 	w *transport.Writer
@@ -453,7 +453,7 @@ func (c *authenticatedChannel) write(tag transport.Tag, p []byte) error {
 }
 
 // admission is what identification or resume adds to an authenticated
-// channel. It is not a transport; only handshake publishes one.
+// channel. It is not a transport; only dial publishes one.
 type admission struct {
 	features     uint64
 	resume       ResumeState

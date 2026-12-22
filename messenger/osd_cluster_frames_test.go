@@ -56,7 +56,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 		t.Helper()
 		r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Name: 7, Addresses: []ceph.Address{addr},
 			Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode,
-			HandshakeLimit: limit, MessageLimit: limit, Policy: PeerNoReset})
+			HandshakeLimit: limit, MessageLimit: limit, Policy: PeerNoReset, Dial: noDial, Authenticator: noAuthenticator})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,15 +216,15 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 					t.Fatal("reset did not start a new session", out.State())
 				}
 			}
-			claim, _, err := s.clientIdent(a.peer)
+			claim, _, err := s.clientIdent(a.peer, 0, 0)
 			if err != nil || claim == nil || claim.fresh != (name == "reset_full") ||
-				claim.restarted != (name == "restart" || name == "reset_partial") {
+				claim.link.identity.PeerRestarted != (name == "restart" || name == "reset_partial") {
 				t.Fatalf("client identification %+v: %v", claim, err)
 			}
 			if name == "race" && (claim.attempt == 1 || !claim.admits || in.identity.Generation != 1) {
 				t.Fatal("incoming connection did not supersede the outgoing attempt")
 			}
-			if claim.restarted && (in.identity.Generation != 2 || in.clientCookie != cc) {
+			if claim.link.identity.PeerRestarted && (in.identity.Generation != 2 || in.clientCookie != cc) {
 				t.Fatal("restart did not replace the peer cookie and generation")
 			}
 			if name == "reset_full" {

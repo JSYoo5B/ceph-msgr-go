@@ -203,7 +203,11 @@ func parsePreamble(p []byte, limit uint32) (Frame, []uint32, byte, error) {
 		sizes[i], f.Alignment[i] = size, align
 		total += uint64(size)
 	}
-	if total > uint64(limit) {
+	bound := uint64(limit)
+	if flags&FrameEarlyDataCompressed != 0 {
+		bound = compressedLimit(limit)
+	}
+	if total > bound {
 		return f, nil, 0, wire.ErrLimit
 	}
 	if n > 1 && sizes[n-1] == 0 {
@@ -224,14 +228,22 @@ func (w *Writer) Write(f Frame) error {
 	n := trailingSegments(f.Segments)
 	segs := f.Segments[:n]
 	var flags byte
+	total := segmentsTotal(segs)
+	if total > uint64(w.limit) {
+		return wire.ErrLimit
+	}
 	// Compression runs before CRC and encryption (Ceph asm_compress). It is
 	// only enabled on CRC-mode connections for now, so w.crypto is nil here.
-	if w.comp != CompAlgNone && w.crypto == nil && segmentsTotal(segs) >= w.compMin {
+	if w.comp != CompAlgNone && w.crypto == nil && total >= uint64(w.compMin) {
 		compressed, err := compressSegments(w.comp, segs)
 		if err != nil {
 			return err
 		}
-		segs, flags = compressed, FrameEarlyDataCompressed
+		// A frame that does not shrink goes uncompressed: the flag is per
+		// frame, so a peer reads both kinds on one connection.
+		if segmentsTotal(compressed) < total {
+			segs, flags = compressed, FrameEarlyDataCompressed
+		}
 	}
 	p, err := buildPreamble(f.Tag, segs, f.Alignment, w.limit, flags)
 	if err != nil {
@@ -270,8 +282,8 @@ func (w *Writer) Write(f Frame) error {
 }
 
 func (r *Reader) readBytes(n uint64) ([]byte, error) {
-	// Padding, tags and epilogues need only a small overhead beyond logical size.
-	if n > uint64(r.limit)+128 {
+	// The codec allowance also covers secure frame padding and tags.
+	if n > compressedLimit(r.limit) {
 		return nil, wire.ErrLimit
 	}
 	p := make([]byte, int(n))
