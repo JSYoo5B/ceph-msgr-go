@@ -86,15 +86,14 @@ import (
 //
 // Messages are delivered in arrival order per
 // peer with their generation and header, owned copies of their three
-// segments, and, for the peering, replication and scrub messages, their
+// segments, and, for the peering, replication, recovery, backfill and scrub messages, their
 // decoded identity. Every frame is bounded by
 // MaxFrameSize before allocation and the undelivered messages of a peer by
 // MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
 // error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
-// message.ErrFrame. Other types (map shares and recovery
-// messages) are delivered raw.
+// message.ErrFrame. Other types, including map shares, are delivered raw.
 //
 // The library applies no stock dispatch guard (epoch, PG reset, caps,
 // up-set or fsid checks) and sends nothing on its own: no reply, map share,
@@ -262,7 +261,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		Policy: messenger.PeerNoReset, Decode: decodeOSDCluster(options.MaxFrameSize),
+		Policy: messenger.PeerNoReset, DecodeSession: decodeOSDCluster(options.MaxFrameSize),
 	})
 	if err != nil {
 		return fail(err)

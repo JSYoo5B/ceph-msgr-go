@@ -21,7 +21,7 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # The scrub receipt uses the current builder. Earlier receipts
+        # The scrub and recovery receipts use the current builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
         current_shared = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
@@ -43,8 +43,9 @@ class NativeBuilderTests(unittest.TestCase):
             with self.subTest(receipt=path):
                 self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
                 self.assertEqual(proof["image"], native_env.IMAGE)
-                expected_inputs = (current_shared if path.name == "osd-role-scrub-native-provenance.json"
-                                   else shared)
+                current = {"osd-role-scrub-native-provenance.json",
+                           "osd-role-recovery-native-provenance.json"}
+                expected_inputs = current_shared if path.name in current else shared
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
                 self.assertEqual(native_builder.GITLINKS, {

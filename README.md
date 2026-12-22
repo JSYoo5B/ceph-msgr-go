@@ -123,7 +123,8 @@ Daemon roles have their own entry points.
 The current client requires an authenticated MonMap with
 `min_mon_release >= 20`. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
-OSD recovery and backfill remain incomplete. Inter-OSD scrub carries
+OSD cluster sessions carry recovery and backfill messages. Consumers track
+partial transfers, decide reservations and persist data. Inter-OSD scrub carries
 reservations, chunk requests and opaque maps. Consumers schedule scrubs,
 compute checksums and decide repairs.
 MDS inter-rank coordination is incomplete.

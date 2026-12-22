@@ -1,17 +1,16 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
-// The consumer implements the OSD. The API comments describe parts 1, 2,
-// 4 and 5. Part 3 defines the requirements for recovery and backfill,
-// which remain unimplemented. The client-side OSD codecs live in
+// The consumer implements the OSD. Cluster sessions carry peering,
+// replication, recovery, backfill and scrub messages. The client-side OSD codecs live in
 // internal/proto/osd.
 //
 // The contract has five implementation parts: identity, MON/MGR control and
 // heartbeat; peering and replication; recovery and backfill; client operation
 // traffic at an accepting OSD; and inter-OSD scrub. Statements that are
 // choices rather than source facts are marked Decision. Every other statement
-// is derived from the pinned sources below. The sections for parts 1, 2,
-// 4 and 5 describe the native evidence and its limits.
+// is derived from the pinned sources below. Each part describes the native
+// evidence and its limits.
 //
 // # Sources
 //
@@ -683,7 +682,7 @@
 //     old_peering_msg.
 //   - MOSDPGBackfill, 95, 3/3: op (OP_BACKFILL_PROGRESS 2, OP_BACKFILL_FINISH
 //     3, OP_BACKFILL_FINISH_ACK 4), map_epoch, query_epoch, pg_t,
-//     last_backfill, shard. Raw: pg_stat_t. PrimaryLogPG;
+//     last_backfill, shard. Raw: object_stat_collection_t followed by pg_stat_t. PrimaryLogPG;
 //     PrimaryLogPG::do_backfill, where PG::can_discard_backfill applies
 //     old_peering_msg.
 //   - MOSDPGBackfillRemove, 96, 1/1: spg_t, map_epoch, list of objects with
@@ -1032,53 +1031,35 @@
 //
 // # Part 3: recovery and backfill
 //
-// Required scope: every recovery and backfill message, on the part-2 session,
-// with the same generation, send-outcome and version decisions.
+// Send and Next carry recovery operations on the lossless cluster session.
+// Use the received generation for a reply and verify the PG, object, peer,
+// map and minimum epochs against consumer state. A PushReply names objects
+// only. Keep one outstanding chunk per object and peer, with its version
+// and both progress cursors. Data offsets may cross holes and an omap
+// cursor names the first key still to send. The library never grants a
+// reservation or advances an object automatically.
 //
-//   - Decision (bounds). The transfer sizes above are budgets; the library
-//     does not refuse a native message for exceeding them. The session's
-//     message limit and a per-message bound on PushOp count, omap entries and
-//     attribute bytes are local refusal boundaries with dedicated causes.
-//   - Decision (continuation). Each PushOp, PullOp and backfill progress is
-//     delivered with its object, version, ObjectRecoveryProgress (first,
-//     data_complete, data_recovered_to, omap_recovered_to, omap_complete) and
-//     session generation exactly as received. A transport outcome never
-//     implies recovered or durable data; completion is the consumer's
-//     PushReply and the peer's PG state.
-//   - Reservations: MRecoveryReserve and MBackfillReserve requests and answers
-//     are explicit consumer calls; the library neither grants nor releases.
-//
-// Finite fixtures:
-//
-//   - Native vectors for every recovery and backfill message and op, both
-//     MBackfillReserve forms, PushOps with and without data, omap and
-//     attributes, and a push whose size exceeds osd_recovery_max_chunk.
-//   - Stock exchanges on the part-2 PG fixture: log recovery (writes while the
-//     Go OSD is down with noout, then up): the stock primary reserves with
-//     MRecoveryReserve, pushes, and the Go consumer answers MOSDPGPushReply;
-//     the pushed bytes match native rados get from the stock primary. Backfill
-//     (the Go OSD added to a populated PG): MBackfillReserve, MOSDPGScan
-//     answered by the Go digest, pushes, MOSDPGBackfill progress and finish
-//     answered with OP_BACKFILL_FINISH_ACK, and MOSDPGBackfillRemove; the
-//     stock primary's PG state reaches active+clean. Faults: rejecting or
-//     revoking a reservation (REJECT_TOOFULL, REVOKE) observed in the stock PG
-//     state; a transport break during a push resumes on the lossless session
-//     without a duplicated PushOp; an interval change mid-push makes the stock
-//     primary restart recovery. Pull from a Go replica that holds an object
-//     the stock primary lacks needs fixture-held data and is a stretch case,
-//     recorded as deferred if the fixture cannot produce it.
+// MaxFrameSize includes all segments. Additional local refusal boundaries
+// per push are 65536 operations, 1048576 omap entries and 16 MiB of encoded
+// attribute entries. A malformed input terminates the link before its ACK.
+// A send outcome makes no claim about peer storage. In particular, the
+// stock backfill finish acknowledgement can precede the metadata commit.
+// Consumers own object selection, retries, persistence and reconciliation.
 //
 // # Unverified
 //
 // Everything above is source-derived from the pinned files. Native runs were
-// made for parts 1, 2, 4 and 5. Their observations are stated beside the
-// tests: for part 2, a stock primary exchanged peering and replication
-// messages with the Go OSD as its replica of an empty PG
-// (TestCephOSDRolePeeringIntegration). Part 5 has live coverage only for
+// made for all five parts. Recovery and backfill were exercised with a
+// stock primary and an in-memory Go replica. In TestCephOSDRoleRecoveryIntegration
+// and TestCephOSDRoleBackfillIntegration the primary peered with a nonempty
+// PG log after native writes. Pulls from a Go replica, recovery deletes,
+// legacy backfill reservations and EC recovery lack live coverage.
+// TestCephOSDRolePeeringIntegration exercised peering and replication
+// with an initially empty PG. Part 5 has live coverage only for
 // a shallow scrub of an empty replicated PG with a stock primary.
 // Not observed: the stock daemons' refusals of the deferred bits; whether
-// assert is active in the release image; a peering sequence other than the
-// empty-PG one above; the MON's handling of a Go boot with
+// assert is active in the release image; peering with a Go replica that
+// itself holds a nonempty log; the MON's handling of a Go boot with
 // partial feature claims; the partial-reset and peer-restart continuations on
 // a stock cluster session; and whether the current client API admits an
 // osd.<id> entity.

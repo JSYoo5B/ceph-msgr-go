@@ -438,6 +438,36 @@ const (
 	// OSDScrubReserveMessage is sent and received with header MOSDScrubReserve 3/1
 	// (messages/MOSDScrubReserve.h).
 	OSDScrubReserveMessage uint16 = 92
+	// OSDRecoveryReserveMessage is sent and received with header MRecoveryReserve 3/2
+	// (messages/MRecoveryReserve.h).
+	OSDRecoveryReserveMessage uint16 = 150
+	// OSDBackfillReserveMessage is sent and received with header MBackfillReserve 5/4 or 3/3 without RECOVERY_RESERVATION_2
+	// (messages/MBackfillReserve.h).
+	OSDBackfillReserveMessage uint16 = 99
+	// OSDPGScanMessage is sent and received with header MOSDPGScan 2/2
+	// (messages/MOSDPGScan.h).
+	OSDPGScanMessage uint16 = 94
+	// OSDPGBackfillMessage is sent and received with header MOSDPGBackfill 3/3
+	// (messages/MOSDPGBackfill.h).
+	OSDPGBackfillMessage uint16 = 95
+	// OSDPGBackfillRemoveMessage is sent and received with header MOSDPGBackfillRemove 1/1
+	// (messages/MOSDPGBackfillRemove.h).
+	OSDPGBackfillRemoveMessage uint16 = 96
+	// OSDPGPushMessage is sent and received with header MOSDPGPush 4/2
+	// (messages/MOSDPGPush.h).
+	OSDPGPushMessage uint16 = 105
+	// OSDPGPullMessage is sent and received with header MOSDPGPull 3/2
+	// (messages/MOSDPGPull.h).
+	OSDPGPullMessage uint16 = 106
+	// OSDPGPushReplyMessage is sent and received with header MOSDPGPushReply 3/2
+	// (messages/MOSDPGPushReply.h).
+	OSDPGPushReplyMessage uint16 = 107
+	// OSDPGRecoveryDeleteMessage is sent and received with header MOSDPGRecoveryDelete 2/1
+	// (messages/MOSDPGRecoveryDelete.h).
+	OSDPGRecoveryDeleteMessage uint16 = 118
+	// OSDPGRecoveryDeleteReplyMessage is sent and received with header MOSDPGRecoveryDeleteReply 2/1
+	// (messages/MOSDPGRecoveryDeleteReply.h).
+	OSDPGRecoveryDeleteReplyMessage uint16 = 119
 	// OSDRepScrubMessage is sent and received with header MOSDRepScrub 9/6
 	// (messages/MOSDRepScrub.h).
 	OSDRepScrubMessage uint16 = 93
