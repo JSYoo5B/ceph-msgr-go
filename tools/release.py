@@ -9,6 +9,7 @@ is part of every native artifact's name.
 import argparse
 import ast
 import collections
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import re
 import subprocess
 import sys
 
+import native_env
 import native_verdict
 import scenario_plan as planner
 import windows_interop
@@ -31,6 +33,12 @@ ARM64 = (
     "mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7",
 )
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
+IMAGE_SOURCES = {
+    "windows": ("tools/native_env.py", "IMAGE"),
+    "race": ("integration/fixture/profile.go", "profileDefaultImage"),
+    "mgr_vip": ("integration/fixture/mgr_vip.go", "mgrVIPHelperImage"),
+    "rbd_mirror": ("integration/fixture/rbd_mirror.go", "rbdMirrorNetemImage"),
+}
 
 
 def require(condition, message):
@@ -81,15 +89,72 @@ def windows_rows(source):
     return [row for row, _ in profiles]
 
 
+def pinned(image):
+    require(isinstance(image, str) and re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", image),
+            "release image needs a pinned digest")
+    return image
+
+
+def candidate_images(sha):
+    """Read candidate-owned runtime pins without importing or building the candidate."""
+    images = {}
+    for role, (path, name) in IMAGE_SOURCES.items():
+        source = subprocess.check_output(["git", "show", sha + ":" + path], text=True)
+        values = re.findall(r'(?m)^[ \t]*(?:const )?' + name + r'[ \t]*=[ \t]*"([^"]+)"[ \t]*$', source)
+        require(len(values) == 1, f"expected one runtime pin for {name}")
+        images[role] = pinned(values[0])
+    return images
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+def coverage(plan, platform):
+    """Describe qualification inputs independently of revision, batch order and run."""
+    require(plan["mode"] == "qualify", "observations have no release coverage")
+    require(sorted(plan["fixed"]) == sorted(CHECKS), "platform release scope mismatch")
+    require(set(plan["runtime_images"]) == set(IMAGE_SOURCES), "runtime image scope mismatch")
+    images = {role: pinned(value) for role, value in plan["runtime_images"].items()}
+    require(plan["windows"] == [row for row, _ in windows_interop.PROFILES], "Windows coverage mismatch")
+    native = []
+    for job in planner.dispatched_jobs(plan):
+        env = native_env.environment(job)
+        native.append(dict(job, arch=job.get("arch", "amd64"),
+                           image=pinned(env["CEPH_MSGR_TEST_IMAGE"]),
+                           test_run=env["CEPH_MSGR_TEST_RUN"]))
+    native.sort(key=lambda row: (row["arch"], row["scenario"]))
+    windows = [{"row": row, "suites": [{"suite": suite, "tests": list(tests)}
+                                       for suite, tests, _ in suites]}
+               for row, suites in windows_interop.PROFILES]
+    return dict(version=1, native=native, platform=platform_checks(platform), windows=windows,
+                images=dict(images, controller=pinned(native_env.IMAGE)))
+
+
+def fingerprint(manifest):
+    return hashlib.sha256(canonical(manifest)).hexdigest()
+
+
+def verify_coverage(plan, required):
+    """Compare the complete frozen manifest with independently planned coverage."""
+    require(canonical(plan.get("coverage")) == canonical(required), "release coverage mismatch")
+    require(plan.get("coverage_sha256") == fingerprint(required), "release coverage digest mismatch")
+
+
 def validate_scope(plan, catalog):
     """Prove one occurrence per required (architecture, row), including long rows."""
     rows = catalog["scenarios"]
-    expected = collections.Counter(("amd64", row["id"]) for row in rows)
+    declared = {row["id"]: planner.job_parameters([row]) for row in rows}
+    require(len(declared) == len(rows), "duplicate declared release row")
+    expected = collections.Counter(("amd64", sid) for sid in declared)
     expected.update(("arm64", sid) for sid in ARM64)
     actual = collections.Counter((job.get("arch", "amd64"), sid)
                                  for job in planner.dispatched_jobs(plan) for sid in planner.job_rows(job))
     require(actual == expected, "native release scope mismatch: missing %s, extra %s" %
             (expected - actual, actual - expected))
+    for job in planner.dispatched_jobs(plan):
+        inputs = {key: value for key, value in job.items() if key != "arch"}
+        require(inputs == declared.get(job["scenario"]), "release row inputs differ from declaration")
     require(sorted(plan["fixed"]) == sorted(CHECKS), "platform release scope mismatch")
     require(any(planner.long_row_minutes(row["params"]) for row in rows), "no long workloads declared")
     require(all(("amd64", row) in expected for row, _ in windows_interop.PROFILES),
@@ -153,11 +218,18 @@ def plan_command(args):
                  args.selectors.split(), args.repetitions, plan_attempt=int(os.getenv("GITHUB_RUN_ATTEMPT", "1")))
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
-        platform_names(planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
+
     content = json.dumps(plan, separators=(",", ":"))
     outputs = "matrix=" + content + "\nchecks=" + json.dumps({"fixed": plan["fixed"]}) + "\n"
     planner.check_output_size(outputs)
-    args.output.write_text(content + "\n")
+    # Only dispatch inputs cross the job output boundary. Keep the full proof
+    # in the frozen artifact consumed by the summary job.
+    if args.mode == "qualify":
+        plan["runtime_images"] = candidate_images(args.sha)
+        plan["execution"] = dict(run_id=os.getenv("GITHUB_RUN_ID"), controller=os.getenv("GITHUB_WORKFLOW_SHA"))
+        plan["coverage"] = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
+        plan["coverage_sha256"] = fingerprint(plan["coverage"])
+    args.output.write_bytes(canonical(plan) + b"\n")
     print(outputs, end="")
 
 
@@ -196,26 +268,43 @@ def evaluate(plan, results, sha, mode, run, attempt):
     require(plan["batches"] and not problems, "\n".join(problems) or "no batches")
 
 
-def platform_names(text):
+def platform_checks(text):
     """Read the actual runner and toolchain labels of the platform workflow."""
+    checks = {}
     names = set()
     for check in CHECKS:
-        body = text.split("\n  " + check + ":\n", 1)[1]
+        sections = text.split("\n  " + check + ":\n")
+        require(len(sections) == 2, f"expected one platform job for {check}")
+        body = sections[1]
         body = re.split(r"\n  [a-z][\w-]*:\n", body, maxsplit=1)[0]
         display = re.search(r"(?m)^    name: (.+)$", body)
+        runners = re.findall(r"(?m)^    runs-on: (.+)$", body)
+        require(len(runners) == 1, f"expected one runner for {check}")
+        runner = runners[0]
         if check in ("unit", "fixture-tools"):
+            require(runner == "${{ matrix.os }}", "unexpected platform runner")
             systems = re.search(r"(?m)^        os: \[(.+)\]$", body)[1].split(", ")
             require(sorted(system.split("-")[0] for system in systems) == ["macos", "ubuntu", "windows"],
                     "platform OS matrix incomplete")
             if check == "unit":
                 versions = re.search(r"(?m)^        go: \[(.+)\]$", body)[1].replace("'", "").split(", ")
-                require(len(set(versions)) == 2, "unit toolchain matrix incomplete")
-                names.update("unit (%s, %s)" % (system, go) for system in systems for go in versions)
+                require(len(versions) == len(set(versions)) == 2, "unit toolchain matrix incomplete")
+                template = display[1] if display else "unit (${{ matrix.os }}, ${{ matrix.go }})"
+                labels = [template.replace("${{ matrix.os }}", system).replace("${{ matrix.go }}", go)
+                          for system in systems for go in versions]
             else:
-                names.update(display[1].replace("${{ matrix.os }}", system) for system in systems)
+                labels = [display[1].replace("${{ matrix.os }}", system) for system in systems]
         else:
-            names.add(display[1] if display else check)
-    return {"Platform / " + name for name in names}
+            labels = [display[1] if display else check]
+        require(len(labels) == len(set(labels)) and names.isdisjoint(labels), "duplicate platform job")
+        names.update(labels)
+        toolchains = re.findall(r"(?m)^          go-version: (.+)$", body)
+        checks[check] = dict(runner=runner, jobs=sorted(labels), toolchains=toolchains)
+    return checks
+
+
+def platform_names(text):
+    return {"Platform / " + name for check in platform_checks(text).values() for name in check["jobs"]}
 
 
 def expected_names(plan, attempt, platform):
@@ -351,6 +440,8 @@ def verdict(args):
     require(re.fullmatch("[a-f0-9]{40}", args.sha) and plan["sha"] == args.sha and
             plan["mode"] == args.mode, "wrong frozen plan")
     if args.mode == "qualify":
+        required = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
+        verify_coverage(plan, required)
         report_recoveries(args.results, args.sha, args.run, args.attempt)
     else:
         print("Observations only. This run cannot qualify a candidate.")
