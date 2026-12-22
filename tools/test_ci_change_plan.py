@@ -173,6 +173,21 @@ class ChangePlanTests(unittest.TestCase):
         for file in ('release.yml','periodic.yml','ci-command.yml','ci-command-request.yml','native-scenarios.yml','platform-checks.yml'):
             self.assertNotIn('docs_only',(root/file).read_text())
 
+    def test_helper_report_keeps_group_recommendations(self):
+        path = 'integration/shared_test.go'
+        self.write(path, 'package sample\nfunc shared() { println(1) }\n')
+        self.write('integration/rows_test.go', 'package sample\n' +
+                   (self.root/'integration/rows_test.go').read_text().replace('{}', '{ shared() }', 1))
+        base = self.commit()
+        self.write(path, 'package sample\nfunc shared() { println(2) }\n')
+        self.commit()
+        result = self.result(base=base)
+        self.assertTrue(all(row["recommended"] for row in result["groups"]))
+        self.assertIn("mon-mgr.aes via shared → TestCeph0Integration", plan.summary(result))
+        self.git("mv", path, "integration/moved_test.go")
+        self.commit()
+        self.assertIn("Unresolved", plan.summary(self.result(base=base)))
+
 
 if __name__=='__main__':
     unittest.main()

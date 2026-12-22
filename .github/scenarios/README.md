@@ -890,3 +890,22 @@ billed time depends on execution. Paths containing recover, reconnect, failover
 or backfill add the recovery representative. Deletions use the old path and
 renames contribute both paths. Only regular Markdown content edits are ignored.
 An empty or unverifiable comparison selects all four.
+
+### Advisory Go references
+
+For modified integration test files, the change plan compares function
+declarations with the base and follows identifiers back through callers
+to tests and the rows declared beside them. The summary shows up to 50
+entries and the JSON artifact retains the full chains and unresolved reasons.
+For example, changing `objectBackoffControl` in
+`integration/osd_object_backoff_test.go` suggests every group by path.
+The declaration report traces it to
+`TestCephOSDObjectBackoffFailoverIntegration` and its two OSD rows
+(IPv4 host and IPv6 container). Reviewers can request those IDs directly.
+
+This is a syntax heuristic within the integration test package. Name
+collisions can add edges. Dynamic dispatch, package initializers, other
+packages and implicit suite membership can hide edges. File or declaration
+moves, deletions, build tags and unresolved calls retain broad advice.
+The base parser reads source as data without building PR packages. Parser
+failure retains the path plan. These hints never control automatic checks.

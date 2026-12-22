@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 
+import go_impact
 import scenario_catalog
 import scenario_plan
 
@@ -135,6 +136,7 @@ def plan(root, event, fork, base, head, target):
     return {"schema": "ci-change-plan/v1", "event": event, "base": base, "head": head,
             "target": target, "checkout": checkout, "docs_only": skip, "changed": entries,
             "reason": fallback or ("Only audited documentation content changed; checks are not executed" if skip else "Checks run; recommendations are advisory"),
+            "go_impact": go_impact.report(root, entries, base, git),
             "documentation_inputs": sorted(consumers),
             "groups": [{"group": group, "recommended": bool(reasons[group]), "reasons": sorted(reasons[group])} for group in groups]}
 
@@ -151,6 +153,16 @@ def summary(result):
     for row in result["groups"]:
         reason = "; ".join(row["reasons"]) or ("Documentation-only policy" if result["docs_only"] else "Outside the path heuristic; not proof of no impact")
         lines.append("| %s | %s | %s |" % (cell(row["group"]), "yes" if row["recommended"] else "no", cell(reason)))
+    impact = result.get("go_impact")
+    if impact:
+        lines.extend(["", "### Advisory Go references", "",
+                      "Keep path recommendations. Identifier chains do not prove complete coverage."])
+        details = ["Unresolved — " + reason for reason in impact["unresolved"]]
+        details.extend(row["scenario"] + " via " + " → ".join(row["chain"])
+                       for row in impact["recommendations"])
+        lines.extend("- " + cell(detail[:500]) for detail in details[:50])
+        if len(details) > 50:
+            lines.append("See the change plan artifact for all references.")
     return "\n".join(lines) + "\n"
 
 
