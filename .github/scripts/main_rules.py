@@ -1,13 +1,70 @@
-"""Read-only verification of the effective rules on main and rollout readiness."""
+"""Check offline branch eligibility or verify live main rules and readiness."""
 import argparse
 import difflib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 DEFINITION = Path(__file__).resolve().parents[1] / "rulesets/main.json"
-REPO = "repos/JSYoo5B/ceph-msgr-go/"
+REPOSITORY = "JSYoo5B/ceph-msgr-go"
+REPO = f"repos/{REPOSITORY}/"
+SUPPORT = re.compile(r"support/0\.(0|[1-9][0-9]*)")
+STABLE = re.compile(r"v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+
+
+def require_support(target, registered):
+    if not SUPPORT.fullmatch(target) or target not in registered:
+        raise ValueError(f"unregistered v0 maintenance target: {target}")
+
+
+def classify_pr(base, head, head_repo, registered):
+    """Use short PR branch names and the full source repository name."""
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", head_repo):
+        raise ValueError("missing or invalid source repository")
+    if base == "main":
+        if head == "develop" and head_repo == REPOSITORY:
+            return "promotion"
+        raise ValueError("only this repository's develop can promote to main")
+    if (head.split("/", 1)[0] in {"refs", "release", "support"}
+            or head in {"main", "develop", "HEAD", "@"} or head.startswith("-")
+            or subprocess.run(["git", "check-ref-format", f"refs/heads/{head}"]).returncode):
+        raise ValueError("expected an ordinary work branch")
+    if base == "develop":
+        return "development"
+    require_support(base, registered)
+    return "maintenance"
+
+
+def patch_base(target, registered, releases, *, patch_needed, proposed=None):
+    """Select from a complete snapshot of GitHub releases for this repository."""
+    require_support(target, registered)
+    if not patch_needed:
+        raise ValueError("support branches are created only for a requested patch")
+    if not isinstance(releases, list):
+        raise ValueError("expected an array of releases")
+    patches = {}
+    for release in releases:
+        if not isinstance(release, dict) or not isinstance(release.get("tag_name"), str):
+            raise ValueError("expected a release with a tag_name")
+        tag = release["tag_name"]
+        version = STABLE.fullmatch(tag)
+        if not version or target != f"support/0.{version[1]}":
+            continue
+        if release.get("draft") is True or release.get("prerelease") is True:
+            continue
+        if release.get("draft") is not False or release.get("prerelease") is not False:
+            raise ValueError(f"unknown release status for {tag}")
+        if not isinstance(release.get("published_at"), str) or not release["published_at"].strip():
+            raise ValueError(f"missing publication date for {tag}")
+        patches[int(version[2])] = tag
+    if not patches:
+        raise ValueError(f"no published stable release for {target}")
+    latest = patches[max(patches)]
+    if proposed is not None and proposed != latest:
+        raise ValueError(f"expected the latest published stable tag {latest}")
+    return latest
 
 
 def pages(path):
@@ -91,8 +148,31 @@ def delivery(pr, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["verify", "ready"])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("verify")
+    commands.add_parser("ready")
+    pr = commands.add_parser("classify-pr")
+    pr.add_argument("base")
+    pr.add_argument("head")
+    pr.add_argument("head_repo")
+    patch = commands.add_parser("patch-base")
+    patch.add_argument("target")
+    patch.add_argument("releases", type=Path)
+    patch.add_argument("--patch-needed", action="store_true")
+    patch.add_argument("--proposed")
+    for command in (pr, patch):
+        command.add_argument("--registered", action="append", default=[])
     args = parser.parse_args()
+    try:
+        if args.command == "classify-pr":
+            print(classify_pr(args.base, args.head, args.head_repo, args.registered))
+            return 0
+        if args.command == "patch-base":
+            print(patch_base(args.target, args.registered, json.loads(args.releases.read_text()),
+                             patch_needed=args.patch_needed, proposed=args.proposed))
+            return 0
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
     rules = json.loads(DEFINITION.read_text())["rules"]
     if args.command == "verify":
         live = [r for page in pages("rules/branches/main") for r in page]

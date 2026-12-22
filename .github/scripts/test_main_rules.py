@@ -11,6 +11,70 @@ import main_rules
 import scan_matrix
 
 
+class BranchPolicy(unittest.TestCase):
+    registered = ["support/0.1"]
+
+    def test_pr_paths(self):
+        for base, head, repo, expected in (
+            ("develop", "feature/topic", "fork/project", "development"),
+            ("main", "develop", main_rules.REPOSITORY, "promotion"),
+            ("support/0.1", "fix/backport", main_rules.REPOSITORY, "maintenance"),
+        ):
+            with self.subTest(base=base):
+                self.assertEqual(main_rules.classify_pr(base, head, repo, self.registered), expected)
+
+    def test_reject_ambiguous_or_unauthorized_pr(self):
+        for base, head, repo in (
+            ("main", "develop", "fork/ceph-msgr-go"),
+            ("main", "develop", ""),
+            ("main", "refs/heads/develop", main_rules.REPOSITORY),
+            ("main", "feature", main_rules.REPOSITORY),
+            ("main", "support/0.1", main_rules.REPOSITORY),
+            ("support/0.2", "fix", main_rules.REPOSITORY),
+            ("support/0.1", "develop", main_rules.REPOSITORY),
+            ("develop", "release/0.2", main_rules.REPOSITORY),
+            ("develop", "main", main_rules.REPOSITORY),
+            ("develop", "bad..name", main_rules.REPOSITORY),
+            ("release/0.2", "fix", main_rules.REPOSITORY),
+        ):
+            with self.subTest(base=base, head=head, repo=repo), self.assertRaises(ValueError):
+                main_rules.classify_pr(base, head, repo, self.registered)
+
+    def setUp(self):
+        stable = dict(draft=False, prerelease=False, published_at="2026-12-22T00:00:00Z")
+        self.releases = [
+            dict(stable, tag_name="v0.1.10"),
+            dict(stable, tag_name="v0.1.9"),
+            dict(stable, tag_name="v0.2.0"),
+            dict(stable, tag_name="v0.1.11", draft=True),
+            dict(stable, tag_name="v0.1.12", prerelease=True),
+            dict(stable, tag_name="v0.1.13-rc.1"),
+        ]
+
+    def test_patch_base_is_numeric_and_line_specific(self):
+        for proposed in (None, "v0.1.10"):
+            self.assertEqual(main_rules.patch_base("support/0.1", self.registered, self.releases,
+                                                   patch_needed=True, proposed=proposed), "v0.1.10")
+        for release in self.releases[1:]:
+            tag = release["tag_name"]
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                main_rules.patch_base("support/0.1", self.registered, self.releases,
+                                      patch_needed=True, proposed=tag)
+
+    def test_patch_requires_explicit_need_registration_and_publication(self):
+        for target, registered, needed, releases in (
+            ("support/0.1", self.registered, False, self.releases),
+            ("support/0.1", [], True, self.releases),
+            ("support/0.01", ["support/0.01"], True, self.releases),
+            ("support/1.0", ["support/1.0"], True, self.releases),
+            ("support/0.1", self.registered, True, self.releases[2:]),
+            ("support/0.1", self.registered, True, [dict(self.releases[0], published_at=None)]),
+            ("support/0.1", self.registered, True, [{"tag_name": "v0.1.10"}]),
+        ):
+            with self.subTest(target=target, needed=needed), self.assertRaises(ValueError):
+                main_rules.patch_base(target, registered, releases, patch_needed=needed)
+
+
 class MainRules(unittest.TestCase):
     def setUp(self):
         self.rules = json.loads(main_rules.DEFINITION.read_text())["rules"]
