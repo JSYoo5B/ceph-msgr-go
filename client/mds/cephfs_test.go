@@ -106,7 +106,7 @@ func cephfsOpen(t *testing.T) (*control.Client, *Connection, *Session, *mdsTestP
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	return c, m, result.session, peer, ctx
 }
 
@@ -269,15 +269,15 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	// A push while closing raises the sequence; REQUEST_CLOSE is resent.
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	if request := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); request.Sequence != 4 {
+	if request := mdsSessionNext(t, peer, cephmds.SessionRequestClose); request.Sequence != 4 {
 		t.Fatal("close sequence", request)
 	}
 	mdsWaitState(t, s, SessionClosing)
 	peer.send(t, grant)
-	if request := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); request.Sequence != 5 {
+	if request := mdsSessionNext(t, peer, cephmds.SessionRequestClose); request.Sequence != 5 {
 		t.Fatal("close resend sequence", request)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +438,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 		t.Fatal(opened.err)
 	}
 	s := opened.session
-	mdsSessionNext(t, first, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, first, cephmds.SessionRequestRenewCaps)
 	call, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -476,8 +476,8 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	}
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	mdsSessionNext(t, second, mdsproto.SessionRequestClose)
-	second.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	mdsSessionNext(t, second, cephmds.SessionRequestClose)
+	second.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +538,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		if got.err != nil {
 			t.Fatal(got.err)
 		}
-		mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+		mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 		return got.session, peer
 	}
 	s0, p0 := open(Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})

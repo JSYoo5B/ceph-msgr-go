@@ -1,6 +1,7 @@
 package apiinventory
 
 import (
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -76,5 +77,20 @@ func TestPublicValuesMatchProtocolConstants(t *testing.T) {
 	}
 	if messenger.CompressionZstd != messenger.Compression(transport.CompAlgZstd) {
 		t.Error("messenger.CompressionZstd differs from its protocol value")
+	}
+}
+
+// The public names are also the codec's definitions. Pin their wire
+// values independently of the encoder and decoder.
+func TestMDSSessionWireValues(t *testing.T) {
+	ops := [...]uint32{cephmds.SessionRequestOpen, cephmds.SessionOpen, cephmds.SessionRequestClose, cephmds.SessionClose, cephmds.SessionRequestRenewCaps, cephmds.SessionRenewCaps}
+	if ops != [6]uint32{0, 1, 2, 3, 4, 5} {
+		t.Errorf("session operations %v", ops)
+	}
+	if cephmds.ReclaimReset != 1 || cephmds.ReclaimFinish != 1<<31 {
+		t.Error("unexpected reclaim flags")
+	}
+	if cephmds.StateReconnect != 10 || cephmds.StateActive != 13 {
+		t.Error("unexpected MDS states")
 	}
 }

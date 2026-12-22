@@ -28,11 +28,11 @@ var monWatchKind = client.NewKind[monWatchState]("MON log and snapshot watches")
 func (c *Client) monWatches() *monWatchState {
 	return monWatchKind.Of(c.core, func() (*monWatchState, client.Hooks) {
 		w := &monWatchState{}
-		stop := func(err error, closing bool) func() {
+		stop := func(err error) func() {
 			snapshots := c.stopMonSnapshotsLocked(err)
 			log := w.log
-			if log != nil && !log.stopLocked(err) && !closing {
-				log = nil
+			if log != nil {
+				log.stopLocked(err)
 			}
 			return func() {
 				for _, watch := range snapshots {
@@ -67,9 +67,8 @@ func (c *Client) monWatches() *monWatchState {
 				}
 				c.resetMonSnapshotSourcesLocked()
 			},
-			AuthRejectedLocked: func(err error) func() { return stop(err, false) },
-			// Close cancels the log watch even when an earlier cause ended it.
-			ClosingLocked: func(closed error) func() { return stop(closed, true) },
+			AuthRejectedLocked: stop,
+			ClosingLocked:      stop,
 		}
 	})
 }

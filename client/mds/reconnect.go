@@ -80,7 +80,7 @@ type ReconnectState struct {
 // by the caller to the new daemon address with the same filesystem label and
 // rank, by the same control.Client identity; close the previous connection first (its
 // failed handle keeps the filesystem/rank cache slot). The caller learns the
-// new address and the reconnect state from its MDSMap watch; a reconnect sent
+// new address and ceph/mds.StateReconnect from its MDSMap watch. A reconnect sent
 // to an MDS that already left its reconnect phase is denied. The state is sent as MClientReconnect v5
 // (split into several messages with the "more" flag when it exceeds a frame);
 // the MDS answers OPEN, which starts a new local session generation with push

@@ -301,7 +301,8 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := peer.Identity(); id.Entity != "mgr.x" || id.MgrGlobalID != 3 || id.GlobalID != 99 {
+	remote := peerMGR.Conn.LocalAddr().(*net.TCPAddr).AddrPort()
+	if id := peer.Identity(); id.Remote != remote || id.Entity != "mgr.x" || id.MgrGlobalID != 3 || id.GlobalID != 99 {
 		t.Fatalf("peer identity %+v", id)
 	}
 	if err := peer.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 5}); err == nil {
@@ -365,7 +366,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(seen) != 1 || seen[0].Entity != "mgr.x" || seen[0].MgrGlobalID != 3 {
+	if len(seen) != 1 || seen[0].Entity != "mgr.x" || seen[0].MgrGlobalID != 3 || seen[0].Generation != 0 || seen[0].Remote != remote {
 		t.Fatalf("authorized peers %+v", seen)
 	}
 }

@@ -85,15 +85,15 @@ func TestMDSClosePushDuringQueueAdmissionResendsCurrentSequence(t *testing.T) {
 	mdsClosePushDuringAdmission(t, s, peer, ctx)
 	release()
 	mdsClosePushDrain(t, peer)
-	if first := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); first.Sequence != 0 {
+	if first := mdsSessionNext(t, peer, cephmds.SessionRequestClose); first.Sequence != 0 {
 		t.Fatal("first CLOSE did not retain its selected sequence", first)
 	}
 	// The native server drops that stale sequence without an answer. No
 	// further push or second public Close call may be needed to send seq 1.
-	if next := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); next.Sequence != 1 {
+	if next := mdsSessionNext(t, peer, cephmds.SessionRequestClose); next.Sequence != 1 {
 		t.Fatal("CLOSE did not catch up with the pre-admission push", next)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 1))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 1))
 	select {
 	case err := <-done:
 		if err != nil {
@@ -131,10 +131,10 @@ func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 	go func() { secondDone <- s.Close(ctx) }()
 	release()
 	mdsClosePushDrain(t, peer)
-	if next := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); next.Sequence != 1 {
+	if next := mdsSessionNext(t, peer, cephmds.SessionRequestClose); next.Sequence != 1 {
 		t.Fatal("new explicit Close did not snapshot the already accepted push", next)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 1))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 1))
 	select {
 	case err := <-secondDone:
 		if err != nil {
@@ -197,7 +197,7 @@ func TestMDSClosePushWriterPauseCanSelectStandaloneACK(t *testing.T) {
 	t.Cleanup(release)
 	// OPEN's initial RENEWCAPS request is sequence 1. Its reply does not
 	// trigger another application/control write, so ACK2 owns this pause.
-	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 1))
+	peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, 1))
 	mdsAdmissionAwait(t, pause.started)
 	if got := peer.ackedServerSequence.Load(); got != 1 {
 		t.Fatal("paused ACK unexpectedly reached the peer", got)

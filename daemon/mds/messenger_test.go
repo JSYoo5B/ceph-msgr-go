@@ -781,7 +781,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 		return m.OpenSession(ctx, mdsclient.SessionOptions{RenewInterval: time.Hour})
 	})
 	in := nextClient(t, s)
-	if in.Session == nil || in.Session.Op != mdsproto.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
+	if in.Session == nil || in.Session.Op != cephmds.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
 		t.Fatalf("REQUEST_OPEN %+v", in)
 	}
 	open := cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}
@@ -792,7 +792,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if opened.Err != nil {
 		t.Fatal(opened.Err)
 	}
-	if renew := nextClient(t, s); renew.Session == nil || renew.Session.Op != mdsproto.SessionRequestRenewCaps {
+	if renew := nextClient(t, s); renew.Session == nil || renew.Session.Op != cephmds.SessionRequestRenewCaps {
 		t.Fatalf("first renewal %+v", renew)
 	}
 

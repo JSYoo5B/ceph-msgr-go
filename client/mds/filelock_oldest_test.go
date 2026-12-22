@@ -180,7 +180,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if got.err != nil || got.s == nil || len(got.calls) != 2 {
 		t.Fatal("explicit reconnect did not return both calls", got.err)
 	}
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	for _, call := range got.calls {
 		filelockOldestComplete(t, ctx, peer, call)
 	}

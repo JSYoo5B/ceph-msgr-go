@@ -451,7 +451,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("live MDSMap lacks the native active daemon", fresh.MDS.GID)
 		}
 		d := m.Daemons[i]
-		if d.Name != fresh.MDS.Name || d.Rank != 0 || d.State != mdsproto.StateActive || d.Incarnation != *incarnation.MDS.Incarnation {
+		if d.Name != fresh.MDS.Name || d.Rank != 0 || d.State != cephmds.StateActive || d.Incarnation != *incarnation.MDS.Incarnation {
 			t.Fatalf("live MDSMap daemon differs from the native active rank: %+v", d)
 		}
 		endpoint, err := netip.ParseAddrPort(fresh.MDS.Endpoint)

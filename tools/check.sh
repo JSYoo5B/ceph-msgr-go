@@ -40,7 +40,7 @@ case "${1:-all}" in
             export CGO_ENABLED=1
             race=-race
         fi
-        packages=$(go list -mod=readonly ./... | sed '\|/integration$|d; \|/integration/|d')
+        packages=$(go list -mod=readonly ./... | sed '\|/integration$|d')
         test -n "$packages"
         events "$1" go test -mod=readonly -count=1 -json -fullpath $race $packages
         ;;

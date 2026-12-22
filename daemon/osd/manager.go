@@ -98,10 +98,9 @@ func (p *osdPeer) close() error {
 	return nil
 }
 
-// dialPeer opens one lossy OSD-role session to address, whose SERVER_IDENT
-// must name entity role with numeric ID expectedID, with an authorizer for
-// service, presenting self. The daemon adopts the session (daemoncore.Daemon.Adopt).
-func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self policy.DaemonIdentity) (*osdPeer, error) {
+// dialPeer authenticates the heartbeat peer as the requested OSD. Its
+// numeric ID varies with the target selected by DialHeartbeat.
+func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int32, self policy.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	options := d.Options()
 	if err := ctx.Err(); err != nil {
@@ -114,7 +113,7 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8,
 	if !address.Endpoint.IsValid() || (address.Type != 1 && address.Type != 2) {
 		return nil, errors.New("ceph: an OSD-role peer address needs type 1 or 2 and an endpoint")
 	}
-	authorizer, err := o.ticket().Authorizer(service)
+	authorizer, err := o.ticket().Authorizer(ceph.EntityTypeOSD)
 	if err != nil {
 		return nil, err
 	}
@@ -126,8 +125,8 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8,
 		return nil, err
 	}
 	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-		Role:    role,
-		PeerID:  policy.PeerID(expectedID),
+		Role:    uint8(ceph.EntityTypeOSD),
+		PeerID:  policy.PeerID(uint64(peerID)),
 		Auth:    policy.ServiceAuth{Authorizer: authorizer},
 		Mode:    connect.Mode(options.ConnectionMode),
 		Limit:   options.MaxFrameSize,
@@ -135,7 +134,7 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8,
 	if err != nil {
 		return nil, err
 	}
-	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Replies: policy.Replies()}
 	config.OnMessage = p.receive
 	config.OnClose = func(error) {}

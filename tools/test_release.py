@@ -1,5 +1,7 @@
 """Offline qualification rehearsal and rejection cases."""
+from contextlib import redirect_stdout
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 import release
 import scenario_declarations
@@ -65,6 +69,7 @@ class Planning(unittest.TestCase):
                               for job in release.planner.dispatched_jobs(plan)],
                              [("amd64", "mon-mgr.aes256k.ip4"), ("arm64", "mon-mgr.aes256k.ip4")])
             self.assertEqual(plan["fixed"], [])
+            self.assertNotIn("coverage", plan)
             git("commit", "-qm", "changed", "--allow-empty")
             for bad in (sha, sha[:12], "HEAD"):
                 args[5] = bad
@@ -89,6 +94,106 @@ class Planning(unittest.TestCase):
                 release.validate_scope(altered, self.catalog)
         expected = release.expected_names(plan, 1, release.planner.CHECKS_WORKFLOW.read_text())
         self.assertEqual(len(expected), len(self.catalog["scenarios"]) + 3 + 12 + 2 + 1 + len(plan["batches"]))
+
+    def test_each_dimension_requires_exact_membership(self):
+        plan = release.build(SHA, self.catalog, "qualify")
+        for dimension in ("amd64", "arm64", "fixed"):
+            for change in ("missing", "duplicate", "unexpected"):
+                altered = copy.deepcopy(plan)
+                if dimension == "fixed":
+                    entries = altered["fixed"]
+                    extra = "other"
+                else:
+                    entries = next(batch["include"] for batch in altered["batches"]
+                                   if batch["include"][0].get("arch", "amd64") == dimension)
+                    extra = dict(entries[0], scenario="other")
+                if change == "missing":
+                    entries.pop()
+                else:
+                    entries.append(entries[0] if change == "duplicate" else extra)
+                with self.subTest(dimension=dimension, change=change), self.assertRaises(ValueError):
+                    release.validate_scope(altered, self.catalog)
+        plan["batches"][0]["include"][0]["test_run"] = "^TestOther$"
+        with self.assertRaisesRegex(ValueError, "inputs differ"):
+            release.validate_scope(plan, self.catalog)
+
+    def test_frozen_artifact_and_dispatch_boundary(self):
+        def read_object(command, **kwargs):
+            self.assertEqual(command[:2], ["git", "show"])
+            sha, path = command[2].split(":")
+            self.assertEqual(sha, SHA)
+            source = release.planner.ROOT / path
+            return source.read_text() if kwargs.get("text") else source.read_bytes()
+
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(release, "revision"), \
+                mock.patch.object(release.planner, "load_catalog_document", return_value=self.catalog), \
+                mock.patch.object(subprocess, "check_output", side_effect=read_object):
+            args = SimpleNamespace(sha=SHA, mode="qualify", selectors="", repetitions=1,
+                                   output=Path(temp) / "plan.json")
+            with redirect_stdout(io.StringIO()) as output:
+                release.plan_command(args)
+            frozen = json.loads(args.output.read_text())
+            matrix, checks = output.getvalue().splitlines()
+            self.assertNotIn("coverage", json.loads(matrix.removeprefix("matrix=")))
+            self.assertEqual(json.loads(checks.removeprefix("checks="))["fixed"], frozen["fixed"])
+            release.verify_coverage(frozen, release.coverage(frozen, release.planner.CHECKS_WORKFLOW.read_text()))
+            size = len(output.getvalue().encode("utf-16-le"))
+            with mock.patch.object(release.planner, "PLAN_OUTPUT_LIMIT", size), redirect_stdout(io.StringIO()):
+                release.plan_command(args)
+            args.output.unlink()
+            with mock.patch.object(release.planner, "PLAN_OUTPUT_LIMIT", size - 1), redirect_stdout(io.StringIO()) as out:
+                with self.assertRaises(release.planner.PlanError):
+                    release.plan_command(args)
+                self.assertFalse(args.output.exists())
+                self.assertEqual(out.getvalue(), "")
+
+    def test_qualification_fingerprint(self):
+        platform = release.planner.CHECKS_WORKFLOW.read_text()
+        plan = release.build(SHA, self.catalog, "qualify")
+        plan["windows"] = [row for row, _ in release.windows_interop.PROFILES]
+        plan["runtime_images"] = {role: release.native_env.IMAGE for role in release.IMAGE_SOURCES}
+        required = release.coverage(plan, platform)
+        self.assertEqual(required["version"], 1)
+        self.assertEqual(set(required["platform"]), set(release.CHECKS))
+        self.assertEqual({row["scenario"] for row in required["native"] if row["arch"] == "arm64"},
+                         set(release.ARM64))
+        self.assertEqual({row["image"] for row in required["native"]},
+                         {row["params"].get("image", release.native_env.IMAGE) for row in self.catalog["scenarios"]})
+        frozen = dict(coverage=required, coverage_sha256=release.fingerprint(required))
+        equivalent = copy.deepcopy(plan)
+        equivalent.update(sha=CONTROLLER, plan_attempt=7, execution=dict(run_id="33", controller=SHA))
+        equivalent["batches"].reverse()
+        equivalent["fixed"].reverse()
+        for batch in equivalent["batches"]:
+            batch["include"].reverse()
+        same = release.coverage(equivalent, platform)
+        self.assertEqual(release.canonical(required), release.canonical(same))
+        release.verify_coverage(json.loads(json.dumps(frozen)), same)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            release.verify_coverage(dict(frozen, coverage_sha256="0" * 64), required)
+
+        for change in ("test_run", "image", "scenario", "arch", "windows", "platform", "check"):
+            altered = copy.deepcopy(plan)
+            job = altered["batches"][0]["include"][0]
+            workflow = platform
+            if change == "platform":
+                workflow = platform.replace("macos-15", "macos-26")
+            elif change == "check":
+                workflow = platform.replace("Windows Ceph", "Windows relay")
+            elif change == "windows":
+                altered["runtime_images"]["windows"] = "example.invalid/other@sha256:" + "a" * 64
+            elif change == "image":
+                job["image"] = "example.invalid/other@sha256:" + "b" * 64
+            else:
+                job[change] = "other"
+            with self.subTest(change=change):
+                changed = release.coverage(altered, workflow)
+                self.assertNotEqual(frozen["coverage_sha256"], release.fingerprint(changed))
+                with self.assertRaisesRegex(ValueError, "coverage mismatch"):
+                    release.verify_coverage(frozen, changed)
+        plan["runtime_images"]["race"] = "example.invalid/other:latest"
+        with self.assertRaisesRegex(ValueError, "pinned digest"):
+            release.coverage(plan, platform)
 
     def test_candidate_windows_rows_match_the_qualification_set(self):
         source = (release.planner.ROOT / "tools/windows_interop.py").read_bytes()

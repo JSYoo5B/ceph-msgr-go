@@ -39,7 +39,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session
 	if opened.err != nil {
 		t.Fatal(opened.err)
 	}
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	_ = peer.conn.Close()
 	<-opened.session.Done()
 	if opened.session.Status().State != SessionLost || opened.session.Err() == nil {
@@ -103,7 +103,7 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	if status.State != SessionOpen || status.ReconnectedFrom != lost.Status().Generation || status.Generation <= lost.Status().Generation || status.PushSequence != 0 || status.Target != newTarget {
 		t.Fatal("reconnected status", status)
 	}
-	if renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps); renew.Sequence != 1 {
+	if renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps); renew.Sequence != 1 {
 		t.Fatal("reconnected session renewal", renew)
 	}
 }
@@ -159,7 +159,7 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	if total != 6 {
 		t.Fatal("split lost capabilities", total)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	got := <-pending
 	if got.session != nil || !errors.Is(got.err, ErrSessionReconnectDenied) || !errors.Is(got.err, ErrSessionClosed) {
 		t.Fatal("denied reconnect", got.err)
@@ -228,7 +228,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 		t.Fatal(opened.err)
 	}
 	lost := opened.session
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	release := []cephmds.RequestRelease{{Ino: 1, CapID: 1, DentryName: "d"}}
 	mkdir, _ := lost.Submit(ctx, Request{Op: cephmds.OpMkdir, Path: cephmds.FilePath{Ino: 1, Path: "d"}, Releases: release, Retry: 2})
 	peer.next(t)
@@ -297,7 +297,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	if got.err != nil || len(got.calls) != 2 || got.calls[0].Transaction() != mkdir.Transaction() || got.calls[1].Transaction() != getattr.Transaction() {
 		t.Fatal("reconnect result", got.err, got.calls)
 	}
-	mdsSessionNext(t, peer2, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer2, cephmds.SessionRequestRenewCaps)
 	peer2.send(t, cephfsReply(cephmds.OpMkdir, mkdir.Transaction(), 0, true, nil))
 	peer2.send(t, cephfsReply(cephmds.OpGetattr, getattr.Transaction(), 0, true, nil))
 	for _, call := range got.calls {
@@ -358,7 +358,7 @@ func (b *reconnectAdmissionBarrier) Done() <-chan struct{} {
 }
 
 func TestReconnectDenialAfterFirstFragment(t *testing.T) {
-	for _, op := range []uint32{mdsproto.SessionClose, mdsproto.SessionReject} {
+	for _, op := range []uint32{cephmds.SessionClose, mdsproto.SessionReject} {
 		c, lost, peers, ctx := lostCephFSSession(t, 4096)
 		m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 		if err != nil {
@@ -387,7 +387,7 @@ func TestReconnectDenialAfterFirstFragment(t *testing.T) {
 		err = <-result
 		var unknown *messenger.OutcomeUnknownError
 		var rejected *SessionRejectedError
-		if errors.As(err, &unknown) || op == mdsproto.SessionClose && !errors.Is(err, ErrSessionReconnectDenied) || op == mdsproto.SessionReject && !errors.As(err, &rejected) {
+		if errors.As(err, &unknown) || op == cephmds.SessionClose && !errors.Is(err, ErrSessionReconnectDenied) || op == mdsproto.SessionReject && !errors.As(err, &rejected) {
 			t.Fatalf("confirmed reconnect refusal %d: %v", op, err)
 		}
 	}

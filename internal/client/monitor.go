@@ -37,14 +37,9 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		preference.Admitted = &admitted
 	}
 	targets, failures := connect.MonTargets(seeds, learned, preference)
-	seen := make(map[connect.MonTarget]bool)
 	barrierRetried := make(map[connect.MonTarget]bool)
 	for i := 0; i < len(targets); i++ {
 		candidateTarget := targets[i]
-		if seen[candidateTarget] {
-			continue
-		}
-		seen[candidateTarget] = true
 		linked, release := c.LinkedContext(ctx)
 		c.Mu.Lock()
 		attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.Auth), authEpoch: c.MonMap.AuthEpoch, knownEpoch: c.MonMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.Endpoint], barrierRetried: barrierRetried[candidateTarget]}
@@ -107,7 +102,6 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		}
 		if err == errAuthRefreshBarrier {
 			barrierRetried[candidateTarget] = true
-			seen[candidateTarget] = false
 			targets = slices.Insert(targets, i+1, candidateTarget)
 		} else {
 			failures = append(failures, err)

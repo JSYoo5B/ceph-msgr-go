@@ -161,7 +161,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 	if _, err := result.session.WaitOpen(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	for i, frame := range []message.Message{first, second} {
 		caps, err := mdsproto.DecodeCaps(frame, 0)
 		if err != nil {
@@ -208,8 +208,8 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 }
 
 func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *testing.T) {
-	for _, op := range []uint32{mdsproto.SessionClose, mdsproto.SessionReject} {
-		t.Run(map[uint32]string{mdsproto.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
+	for _, op := range []uint32{cephmds.SessionClose, mdsproto.SessionReject} {
+		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
 			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {
@@ -230,7 +230,7 @@ func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *tes
 			if result.session != nil || !errors.As(result.err, &unknown) {
 				t.Fatal("reconnect refusal implied admitted cap flushes were rolled back", result.session, result.err)
 			}
-			if op == mdsproto.SessionClose {
+			if op == cephmds.SessionClose {
 				if !errors.Is(result.err, ErrSessionReconnectDenied) || !errors.Is(unknown.Cause, ErrSessionClosed) {
 					t.Fatal("typed CLOSE cause was lost", result.err)
 				}

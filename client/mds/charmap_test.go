@@ -60,7 +60,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	peer := <-peers
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	open, err := mdsproto.DecodeClientSession(peer.next(t), 0)
-	if err != nil || open.Op != mdsproto.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {
+	if err != nil || open.Op != cephmds.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {
 		t.Fatal("REQUEST_OPEN does not declare the opt-in bitset", open.SupportedFeatures, err)
 	}
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
@@ -69,7 +69,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 		t.Fatal(result.err)
 	}
 	s := result.session
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	// A name the stock client would fold and normalize, with its original
 	// spelling as the alternate name; and one it would not have produced.
 	for _, r := range []Request{
