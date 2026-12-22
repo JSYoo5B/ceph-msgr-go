@@ -10,6 +10,10 @@ const (
 	StateStandby int32 = -5
 	// StateStandbyReplay identifies the standby replay MDS state.
 	StateStandbyReplay int32 = -8
+	// StateReconnect identifies a recovering MDS accepting client reconnects.
+	StateReconnect int32 = 10
+	// StateActive identifies an MDS serving its rank normally.
+	StateActive int32 = 13
 )
 
 // Time is a ceph_timespec: seconds and nanoseconds, without host-time

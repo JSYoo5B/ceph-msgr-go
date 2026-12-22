@@ -2,6 +2,7 @@ package mds
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 
 	"context"
 	"errors"
@@ -114,7 +115,7 @@ func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
 		delete(s.renewSent, slices.Min(slices.Collect(maps.Keys(s.renewSent))))
 	}
 	s.mu.Unlock()
-	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestRenewCaps, seq)
+	message, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestRenewCaps, seq)
 	if err != nil {
 		return 0, err
 	}
@@ -125,7 +126,6 @@ func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
 }
 
 func (s *Session) renewLoop() {
-	defer close(s.stopped)
 	ticker := time.NewTicker(s.renewInterval)
 	defer ticker.Stop()
 	for {
@@ -143,7 +143,7 @@ func (s *Session) renewLoop() {
 			if state != SessionClosing {
 				continue
 			}
-			message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestClose, seq)
+			message, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestClose, seq)
 			if err != nil {
 				return
 			}

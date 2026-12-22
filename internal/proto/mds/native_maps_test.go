@@ -115,9 +115,9 @@ func TestDecodeFreshNativeMDSMapMessages(t *testing.T) {
 				t.Fatal("native unordered quiesce membership lost")
 			}
 			for i, daemon := range md.Daemons {
-				state := StateActive
+				state := cephmds.StateActive
 				if i == 1 {
-					state = StateReplay
+					state = 8 // up:replay
 				}
 				if tc.name == "unknown" {
 					state = 777

@@ -119,11 +119,11 @@ func mdsOpenTestSession(t *testing.T, ctx context.Context, m *Connection, peer *
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	if renew.Sequence != 1 || renew.Version != 1 {
 		t.Fatal("OPEN did not trigger the immediate first renewal", renew)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 1))
+	peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, 1))
 	return got.session
 }
 
@@ -175,7 +175,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	if s.Status().Open.CapAuths[0].GIDs[0] != 1000 {
 		t.Fatal("status aliases session state")
 	}
-	first := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	first := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	if first.Sequence != 1 {
 		t.Fatal("first renewal", first)
 	}
@@ -187,12 +187,12 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 		}
 		renewed <- err
 	}()
-	second := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	second := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	if second.Sequence != 2 {
 		t.Fatal("explicit renewal", second)
 	}
 	// A later reply covers the older outstanding renewal.
-	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 2))
+	peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, 2))
 	if err := <-renewed; err != nil {
 		t.Fatal(err)
 	}
@@ -201,12 +201,12 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	}
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	closeRequest := mdsSessionNext(t, peer, mdsproto.SessionRequestClose)
+	closeRequest := mdsSessionNext(t, peer, cephmds.SessionRequestClose)
 	if closeRequest.Sequence != 0 || closeRequest.Version != 1 {
 		t.Fatal("REQUEST_CLOSE", closeRequest)
 	}
 	mdsWaitState(t, s, SessionClosing)
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	}
 	pending = mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	if got = <-pending; got.session != nil || !errors.Is(got.err, ErrSessionClosed) {
 		t.Fatal("close before open", got.err)
 	}
@@ -285,11 +285,11 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	if _, err := got.session.WaitOpen(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	closed := make(chan error, 1)
 	go func() { closed <- got.session.Close(ctx) }()
-	mdsSessionNext(t, peer, mdsproto.SessionRequestClose)
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	mdsSessionNext(t, peer, cephmds.SessionRequestClose)
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -304,11 +304,11 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 		t.Fatal("stale event", event, err)
 	}
 	mdsWaitState(t, s, SessionStale)
-	renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	if renew.Sequence != 2 {
 		t.Fatal("STALE did not trigger an immediate renewal", renew)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 2))
+	peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, 2))
 	mdsWaitState(t, s, SessionOpen)
 	recall := mdsSessionReply(cephmds.SessionRecallState, 0)
 	head := mdsSessionHead(cephmds.SessionRecallState, 0)
@@ -338,10 +338,10 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 	// REQUEST_CLOSE carries the adopted OPEN push sequence.
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	if request := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); request.Sequence != 3 {
+	if request := mdsSessionNext(t, peer, cephmds.SessionRequestClose); request.Sequence != 3 {
 		t.Fatal("close push sequence", request)
 	}
-	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -351,11 +351,11 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	s := mdsOpenTestSession(t, ctx, m, peer, 20*time.Millisecond)
 	for want := uint64(2); want <= 4; want++ {
-		renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+		renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 		if renew.Sequence != want {
 			t.Fatal("periodic renewal sequence", renew.Sequence, want)
 		}
-		peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, want))
+		peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, want))
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for s.Status().LastRenewal.Sequence < 4 {
@@ -368,9 +368,9 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 
 func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	for name, send := range map[string][]message.Message{
-		"renew before open": {mdsSessionReply(mdsproto.SessionRenewCaps, 1)},
+		"renew before open": {mdsSessionReply(cephmds.SessionRenewCaps, 1)},
 		"stale before open": {mdsSessionReply(cephmds.SessionStale, 0)},
-		"client operation":  {mdsSessionReply(mdsproto.SessionRequestOpen, 0)},
+		"client operation":  {mdsSessionReply(cephmds.SessionRequestOpen, 0)},
 		"unknown operation": {mdsSessionReply(99, 0)},
 		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(cephmds.SessionOpen, 0).Data}},
 		"capability":        {{Type: 0x310, Version: 1, CompatVersion: 1}},

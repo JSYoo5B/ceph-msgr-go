@@ -22,7 +22,7 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimRepl
 	if err := ctx.Err(); err != nil {
 		return cephmds.ReclaimReply{}, err
 	}
-	message, err := mdsproto.EncodeReclaim(uuid, mdsproto.ReclaimReset)
+	message, err := mdsproto.EncodeReclaim(uuid, cephmds.ReclaimReset)
 	if err != nil {
 		return cephmds.ReclaimReply{}, err
 	}
@@ -107,7 +107,7 @@ func (s *Session) FinishReclaim(ctx context.Context) error {
 	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient) {
 		return ErrReclaimUnsupported
 	}
-	message, err := mdsproto.EncodeReclaim("", mdsproto.ReclaimFinish)
+	message, err := mdsproto.EncodeReclaim("", cephmds.ReclaimFinish)
 	if err != nil {
 		return err
 	}

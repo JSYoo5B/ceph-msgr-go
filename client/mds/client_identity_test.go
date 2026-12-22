@@ -20,7 +20,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -276,11 +275,11 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			go func() { closed <- opened.session.Close(ctx) }()
 			for {
 				msg := third.next(t)
-				if msg.Type == ceph.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == mdsproto.SessionRequestClose {
+				if msg.Type == ceph.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == cephmds.SessionRequestClose {
 					break
 				}
 			}
-			third.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
+			third.send(t, mdsSessionReply(cephmds.SessionClose, 0))
 			if err := <-closed; err != nil {
 				t.Fatal(err)
 			}
