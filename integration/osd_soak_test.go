@@ -322,8 +322,10 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 		t.Fatalf("insufficient exercise: appends=%d reads=%d churns=%d", appends.Load(), reads.Load(), churns.Load())
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for runtime.NumGoroutine() > baseline+4 && time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
+	for runtime.NumGoroutine() > baseline+4 {
+		if !pollAgain(deadline, 100*time.Millisecond) {
+			break
+		}
 	}
 	if after := runtime.NumGoroutine(); after > baseline+4 {
 		t.Fatalf("goroutines did not return: before=%d after=%d", baseline, after)

@@ -75,7 +75,7 @@ func validateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	return mode, size, nil
 }
 
-func EncodeWatchUnion(e *wire.Encoder, op Operation) {
+func encodeWatchUnion(e *wire.Encoder, op Operation) {
 	w := op.Watch
 	switch op.Code {
 	case ceph.OSDOpWatch:

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -17,16 +16,12 @@ func TestPoolOpSelfManagedAndPoolSnapshots(t *testing.T) {
 	fsid := [16]byte{1, 2, 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var seen []message.Message
 	options := mockOptions(t, 20, fsid)
-	dial := options.DialContext
-	_ = dial
 	c, err := Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
-	_ = seen
 	created, err := c.PoolOp(ctx, PoolOpRequest{Pool: 4, Op: SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal(err)

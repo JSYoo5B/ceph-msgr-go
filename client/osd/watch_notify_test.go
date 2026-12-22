@@ -29,11 +29,25 @@ func watchSyntheticEvent(opcode uint8, cookie, id uint64, payload, data []byte) 
 	return message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
 }
 
+// Build the reply independently of the request encoder. Unused union bytes stay zero.
+func syntheticWatchUnion(op Operation) []byte {
+	var b [28]byte
+	w := op.Watch
+	if op.Code == WatchOperation || op.Code == NotifyOperation {
+		binary.LittleEndian.PutUint64(b[:8], w.Cookie)
+	}
+	if op.Code == WatchOperation {
+		binary.LittleEndian.PutUint64(b[8:16], w.Version)
+		b[16] = w.Action
+		binary.LittleEndian.PutUint32(b[17:21], w.Generation)
+		binary.LittleEndian.PutUint32(b[21:25], w.TimeoutSeconds)
+	}
+	return b[:]
+}
+
 func watchSyntheticReply(t *testing.T, request message.Message, op Operation, data []byte) message.Message {
 	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{0}, 0, cephosd.FlagOnDisk|cephosd.FlagAck)
-	e := wire.Encoder{}
-	osdproto.EncodeWatchUnion(&e, osdproto.Operation{Code: uint16(op.Code), Watch: op.Watch})
-	copy(m.Front[68:96], e.Data)
+	copy(m.Front[68:96], syntheticWatchUnion(op))
 	m.Transaction = request.Transaction
 	return m
 }

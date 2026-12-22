@@ -2178,10 +2178,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				flushEvidence["ack"] = a
 				break
 			}
-			if len(snapshot.Errors) != 0 || time.Now().After(ackDeadline) {
+			if len(snapshot.Errors) != 0 || !pollAgain(ackDeadline, 20*time.Millisecond) {
 				t.Fatal("pre-reconnect flush did not receive its original TID ACK", snapshot.Errors)
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		if cell.DirtyFlushTID != 0 {
 			for {
@@ -2194,10 +2193,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 					cell.DirtyFlushAck = a
 					break
 				}
-				if len(snapshot.Errors) != 0 || time.Now().After(ackDeadline) {
+				if len(snapshot.Errors) != 0 || !pollAgain(ackDeadline, 20*time.Millisecond) {
 					t.Fatal("the lock inode's pending flush did not receive its original TID ACK", snapshot.Errors)
 				}
-				time.Sleep(20 * time.Millisecond)
 			}
 		}
 		heldStat, err := nativeControl.stat(ctx, plan.Held)

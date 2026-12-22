@@ -1019,10 +1019,9 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 					e.ResumedAt = time.Now()
 					break
 				}
-				if status.State != mds.SessionOpen || time.Now().After(deadline) {
+				if status.State != mds.SessionOpen || !pollAgain(deadline, 2*time.Millisecond) {
 					break
 				}
-				time.Sleep(2 * time.Millisecond)
 			}
 			e.ResumesAfter, e.MDSDialsAfter = conn.Resumes(), dials.MDS.Load()
 			if !e.ResumedAt.IsZero() {

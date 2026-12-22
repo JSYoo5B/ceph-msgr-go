@@ -14,8 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// monCodecCase is one MON-role message: its encoding (nil for a receive-only
-// type, whose bytes come from build) and its decoder. Every case is held to
+// monCodecCase is one MON-role message: its encoding and its decoder. Every case is held to
 // the same refusals: each truncation, a trailing byte, a compat above the
 // head, an older header version, a foreign type and a limit one byte short
 // of the frame, header included.
@@ -129,11 +128,9 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 			if err != nil {
 				t.Fatal("decode", err)
 			}
-			if c.encode != nil {
-				again, err := c.encode(v, monTestLimit)
-				if err != nil || !bytes.Equal(again.Front, m.Front) || again.Version != m.Version || again.CompatVersion != m.CompatVersion {
-					t.Fatalf("re-encode differs: %v", err)
-				}
+			again, err := c.encode(v, monTestLimit)
+			if err != nil || !bytes.Equal(again.Front, m.Front) || again.Version != m.Version || again.CompatVersion != m.CompatVersion {
+				t.Fatalf("re-encode differs: %v", err)
 			}
 			// Exactly at the limit, header included; one byte less is refused.
 			exact := uint32(m.FrameSize())
@@ -143,10 +140,8 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 			if _, err := c.decode(m, exact-1); !errors.Is(err, wire.ErrLimit) {
 				t.Fatal("over limit", err)
 			}
-			if c.encode != nil {
-				if _, err := c.build(exact - 1); !errors.Is(err, wire.ErrLimit) {
-					t.Fatal("encode over limit", err)
-				}
+			if _, err := c.build(exact - 1); !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("encode over limit", err)
 			}
 			for n := 0; n < len(m.Front); n++ {
 				short := m

@@ -1504,10 +1504,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					f.FlushAck, f.FlushAckMicros = &a, ack.Received.Sub(sent).Microseconds()
 				}
 			}
-			if f.FlushAck == nil && time.Now().After(deadline) {
+			if f.FlushAck == nil && !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatal("no FLUSH_ACK for flush tid", tid)
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		a := f.FlushAck.Caps
 		if a.Op != cephmds.CapOpFlushAck || a.Ino != f.Ino || a.Dirty != cephCapFileWR || a.CapID != msg.CapID {
@@ -1825,9 +1824,6 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if maps.Equal(current, expected) {
 				break
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("object trimming did not reach the expected sizes: %v, want %v", current, expected)
-			}
 			if !flushed {
 				// Journal flush: the MDS trims objects after the setattr commits.
 				if err := session.FlushJournal(ctx); err != nil {
@@ -1835,7 +1831,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				}
 				flushed = true
 			}
-			time.Sleep(200 * time.Millisecond)
+			if !pollAgain(deadline, 200*time.Millisecond) {
+				t.Fatalf("object trimming did not reach the expected sizes: %v, want %v", current, expected)
+			}
 		}
 		facts["trunc_object_timeline"], facts["trunc_object_expected"] = timeline, expected
 		checkObjects(t, f, expected)
@@ -2232,10 +2230,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					split = ev
 				}
 			}
-			if split.Received.IsZero() && time.Now().After(deadline) {
+			if split.Received.IsZero() && !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatal("no snap SPLIT made the directory a realm")
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		if len(split.Realms) == 0 || split.Realms[0].Ino != dirIno || len(split.Realms[0].Snaps) != 1 || split.Realms[0].Seq != split.Realms[0].Snaps[0] || split.Realms[0].Parent != 1 {
 			t.Fatalf("the split realm differs: %+v", split)
@@ -2416,10 +2413,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					}
 				}
 			}
-			if (acks[0] == nil || acks[1] == nil) && time.Now().After(deadline) {
+			if (acks[0] == nil || acks[1] == nil) && !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatalf("recovered UPDATE FLUSH_ACKs missing: %+v", agent.snapshot().FlushAcks)
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		current, _ := agent.cap(f.Ino)
 		for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
@@ -2549,10 +2545,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					break
 				}
 			}
-			if revokedAt.IsZero() && time.Now().After(deadline) {
+			if revokedAt.IsZero() && !pollAgain(deadline, 20*time.Millisecond) {
 				t.Fatalf("the native reader did not make the MDS revoke FILE_BUFFER: %+v", d.Events)
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		rw["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
 		dropApplied := time.Now()
@@ -2561,10 +2556,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		deadline = revokedAt.Add(callbackHold + 30*time.Second)
 		for latched.Latch == nil {
 			latched, _ = agent.dirtyState(f.Ino)
-			if latched.Latch == nil && time.Now().After(deadline) {
+			if latched.Latch == nil && !pollAgain(deadline, 20*time.Millisecond) {
 				t.Fatalf("the revoke-time writeback did not latch: %+v", latched)
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		rw["latch"] = latched.Latch
 		if l := latched.Latch; l.Source != "revoke-callback" || l.Outcome != cephfsWriteUncertain || !slices.Equal(l.Extents, []string{cephfsWriteUncertain}) ||
@@ -3273,10 +3267,10 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// buffer caps; max_size is requested once Fw is held (get_caps).
 		writer2Cap := func(what string, done func(cephfsCap) bool) cephfsCap {
 			t.Helper()
-			for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			for deadline := time.Now().Add(15 * time.Second); ; {
 				if c, _ := agent2.cap(f.Ino); done(c) {
 					return c
-				} else if time.Now().After(deadline) {
+				} else if !pollAgain(deadline, 10*time.Millisecond) {
 					t.Fatalf("writer 2: %s did not happen: issued %s max_size %d", what, cephCapString(c.Issued), c.MaxSize)
 				}
 			}
@@ -3677,7 +3671,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatal("B was not an unknown outcome", out, ledger.Writes)
 		}
 		var dropLog *nativeMDSCephFSDataOSDDropLog
-		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		for deadline := time.Now().Add(15 * time.Second); ; {
 			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
@@ -3685,7 +3679,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if dropLog = r.OSDLog; len(dropLog.Lines) != 0 {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 200*time.Millisecond) {
 				t.Fatal("owned OSD did not record the attributed drop of B")
 			}
 		}
@@ -3733,7 +3727,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var refused *cephfsHeadFlush
 		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
 		var acks [2]*cephfsFlushAck
-		for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; {
 			for _, ack := range agent.snapshot().FlushAcks {
 				for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
 					if ack.Transaction == flush.Transaction && acks[i] == nil {
@@ -3742,7 +3736,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					}
 				}
 			}
-			if (acks[0] == nil || acks[1] == nil) && time.Now().After(deadline) {
+			if (acks[0] == nil || acks[1] == nil) && !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatalf("recovered UPDATE FLUSH_ACKs missing: %+v", agent.snapshot().FlushAcks)
 			}
 		}

@@ -1002,10 +1002,9 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 					t.Logf("barrier on osd.%d epoch %d: op %s flag point %q events %q; objecter tid %d pg %s osd %d paused %t attempts %d ops %q",
 						ops.OSD, ops.Before.Epoch, held.Reqid, held.FlagPoint, held.Events, read.TID, read.PG, read.OSD, read.Paused, read.Attempts, read.OSDOps)
 					break
-				} else if time.Now().After(deadline) {
+				} else if !pollAgain(deadline, 250*time.Millisecond) {
 					t.Fatalf("no phase barrier: %v\nop tracker: %s\nobjecter: %s", err, boundedRaw(ops.Raw), boundedRaw(objecter.Raw))
 				}
-				time.Sleep(250 * time.Millisecond)
 			}
 
 			former := route.ID

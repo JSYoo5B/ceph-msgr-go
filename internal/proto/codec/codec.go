@@ -423,7 +423,7 @@ func EncodeUTime(e interface{ U32(uint32) }, t ceph.UTime) { e.U32(t.Seconds); e
 func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, error) {
 	limit = Limit(limit)
 	typ, minVersion, maxVersion := h.Type, h.Compat, h.Version
-	if m.Type != typ || len(m.Middle) != 0 {
+	if m.Type != typ || len(m.Middle) != 0 || (!h.Data && len(m.Data) != 0) {
 		return nil, message.ErrFrame
 	}
 	if m.Version < minVersion || m.Version > maxVersion || m.CompatVersion > h.Compat || m.CompatVersion > m.Version {

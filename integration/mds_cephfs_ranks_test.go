@@ -961,10 +961,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			}
 			s0, s1 := agent(from).snapshot(), agent(to).snapshot()
 			done = done && s0.Pending == 0 && s1.Pending == 0
-			if done || time.Now().After(deadline) {
+			if done || !pollAgain(deadline, 20*time.Millisecond) {
 				break
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		after := observe(t)
 		e.CountersAfter, e.NumCapsAfter = counters(after), numCaps(after)
@@ -1267,9 +1266,10 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		deferred := false
 		prober.finish(t, refused, func() {
 			deadline := time.Now().Add(30 * time.Second)
-			for !deferred && time.Now().Before(deadline) && ctx.Err() == nil {
-				if deferred = agent(0).deferredRevoke(cmapIno, held.Target.Cap.Seq); !deferred {
-					time.Sleep(20 * time.Millisecond)
+			for ctx.Err() == nil {
+				deferred = agent(0).deferredRevoke(cmapIno, held.Target.Cap.Seq)
+				if deferred || !pollAgainContext(ctx, deadline, 20*time.Millisecond) {
+					break
 				}
 			}
 			facts["charmap_revoke_deferred_before_reply"] = deferred
@@ -1280,6 +1280,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			t.Fatalf("the default MKDIR was not forwarded to rank 1 and refused with -EPERM: %+v", refused)
 		}
 		if !deferred {
+			if err := ctx.Err(); err != nil {
+				t.Fatal("deferred revoke", err)
+			}
 			t.Fatalf("rank 0 did not revoke the held reply's Fs while rank 1 wrlocked the filelock: %+v", agent(0).snapshot().Records)
 		}
 		if c, _ := agent(0).cap(cmapIno); c.Issued&cephCapFileShared != 0 || agent(0).snapshot().Pending != 0 {

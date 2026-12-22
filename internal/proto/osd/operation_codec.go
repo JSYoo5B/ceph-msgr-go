@@ -42,7 +42,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 			payloadBytes = setChunkDataBytes(op.SetChunk)
 		}
 		if IsWatchOperation(op.Code) {
-			EncodeWatchUnion(e, op)
+			encodeWatchUnion(e, op)
 		} else if isXattrOperation(op.Code) {
 			encodeXattrUnion(e, op)
 			payloadBytes += uint64(len(op.Xattr.Name))

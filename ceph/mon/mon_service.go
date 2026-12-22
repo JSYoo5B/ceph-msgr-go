@@ -94,13 +94,13 @@ type MonPoolOp struct {
 	CrushRule    int16
 }
 
-// MonPoolOpReply is MPoolOpReply 1/1: the result code, the OSDMap epoch
+// MonPoolOpReply is MPoolOpReply 1/1: the signed result code, the OSDMap epoch
 // and optional response data (written only when nonempty, as the pinned
 // encoder does).
 type MonPoolOpReply struct {
 	PaxosVersion uint64
 	FSID         ceph.FSID
-	Code         uint32
+	Code         int32
 	Epoch        uint32
 	Response     []byte
 }

@@ -284,10 +284,9 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 			receipt.CleanupObservedMillis = time.Since(replied).Milliseconds()
 			break
 		}
-		if time.Now().After(deadline) || len(receipt.StagingPolls) >= 120 {
+		if len(receipt.StagingPolls) >= 120 || !pollAgain(deadline, 250*time.Millisecond) {
 			t.Fatal("temporary copy object remained after bounded poll", receipt.TemporaryObserved)
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
 	// One copy-get per chunk names the source; at least two with the lowered
 	// max is independent native evidence that the incomplete-cursor branch ran.
