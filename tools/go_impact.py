@@ -77,8 +77,14 @@ def analyze(before, current):
             seen.add(name)
             if name in constrained:
                 unresolved.add(name + " has build constraints")
-            if len(functions[name]) != 1 or functions[name][0]["Method"]:
-                unresolved.add(name + " has method or ambiguous binding")
+            # A bare selector cannot distinguish receivers. Crossing this
+            # boundary would join unrelated methods with the same name.
+            if any(fn["Method"] for fn in functions[name]):
+                unresolved.add(helper + ": callers of method " + name + " not traced")
+                continue
+            if len(functions[name]) != 1:
+                unresolved.add(helper + ": ambiguous binding for " + name)
+                continue
             for fn in functions[name]:
                 for call in fn["Calls"] or ():
                     if call not in names and call not in functions:

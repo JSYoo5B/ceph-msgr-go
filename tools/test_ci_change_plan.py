@@ -188,6 +188,17 @@ class ChangePlanTests(unittest.TestCase):
         self.commit()
         self.assertIn("Unresolved", plan.summary(self.result(base=base)))
 
+    def test_summary_reserves_room_for_chains_and_unresolved_reasons(self):
+        result = self.result()
+        row = dict(scenario="osd.aes", chain=["shared", "TestCephExampleIntegration"])
+        for count, shown in ((1, 1), (60, 25)):
+            result["go_impact"] = dict(recommendations=[row] * count, unresolved=["unknown"] * 60)
+            summary = plan.summary(result)
+            self.assertEqual(summary.count("osd.aes via shared → TestCephExampleIntegration"), shown)
+            self.assertEqual(summary.count("Unresolved — unknown"), 50 - shown)
+            self.assertIn("%d more recommendations and %d more unresolved entries"
+                          % (count - shown, 10 + shown), summary)
+
 
 if __name__=='__main__':
     unittest.main()

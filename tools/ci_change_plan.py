@@ -157,12 +157,18 @@ def summary(result):
     if impact:
         lines.extend(["", "### Advisory Go references", "",
                       "Keep path recommendations. Identifier chains do not prove complete coverage."])
-        details = ["Unresolved — " + reason for reason in impact["unresolved"]]
-        details.extend(row["scenario"] + " via " + " → ".join(row["chain"])
-                       for row in impact["recommendations"])
-        lines.extend("- " + cell(detail[:500]) for detail in details[:50])
-        if len(details) > 50:
-            lines.append("See the change plan artifact for all references.")
+        recommendations = impact["recommendations"]
+        unresolved = impact["unresolved"]
+        # Reserve half for each category, lending spare space to the other.
+        shown = min(len(recommendations), 50 - min(25, len(unresolved)))
+        for row in recommendations[:shown]:
+            detail = row["scenario"] + " via " + " → ".join(row["chain"])
+            lines.append("- " + cell(detail[:500]))
+        reasons = unresolved[:50 - shown]
+        lines.extend("- Unresolved — " + cell(reason[:500]) for reason in reasons)
+        if shown < len(recommendations) or len(reasons) < len(unresolved):
+            lines.append("See the change plan artifact for %d more recommendations and %d more unresolved entries."
+                         % (len(recommendations) - shown, len(unresolved) - len(reasons)))
     return "\n".join(lines) + "\n"
 
 

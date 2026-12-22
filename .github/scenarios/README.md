@@ -896,7 +896,9 @@ An empty or unverifiable comparison selects all four.
 For modified integration test files, the change plan compares function
 declarations with the base and follows identifiers back through callers
 to tests and the rows declared beside them. The summary shows up to 50
-entries and the JSON artifact retains the full chains and unresolved reasons.
+entries, reserving up to 25 each for recommendations and unresolved cases.
+Unused slots go to the other category. The JSON artifact retains every chain
+and unresolved reason.
 For example, changing `objectBackoffControl` in
 `integration/osd_object_backoff_test.go` suggests every group by path.
 The declaration report traces it to
@@ -904,7 +906,9 @@ The declaration report traces it to
 (IPv4 host and IPv6 container). Reviewers can request those IDs directly.
 
 This is a syntax heuristic within the integration test package. Name
-collisions can add edges. Dynamic dispatch, package initializers, other
+collisions can add edges. Tracing stops at methods and ambiguous declarations
+and reports them as unresolved because names cannot identify receivers.
+Dynamic dispatch, package initializers, other
 packages and implicit suite membership can hide edges. File or declaration
 moves, deletions, build tags and unresolved calls retain broad advice.
 The base parser reads source as data without building PR packages. Parser

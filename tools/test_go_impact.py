@@ -32,3 +32,17 @@ class ImpactTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 result = go_impact.analyze({HELPER: OLD}, {HELPER: new, TEST: TESTS, **extra})
                 self.assertIn(reason, str(result["unresolved"]))
+
+    def test_methods_do_not_connect_unrelated_receivers(self):
+        source = TESTS + """
+type first struct{}
+type second struct{}
+func (first) observe() { shared() }
+func (second) observe() {}
+//scenario:row mds.aes key=aes
+//fixture:shareable x
+func TestCephOtherIntegration(t *testing.T) { second{}.observe() }
+"""
+        result = go_impact.analyze({HELPER: OLD}, {HELPER: OLD.replace("1", "2"), TEST: source})
+        self.assertEqual([r["scenario"] for r in result["recommendations"]], ["osd.aes"])
+        self.assertEqual(result["unresolved"], ["shared: callers of method observe not traced"])
