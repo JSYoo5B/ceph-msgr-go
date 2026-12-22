@@ -282,7 +282,7 @@ func runRecovery(t *testing.T, backfill bool) {
 	defer stopDrain()
 	events := make(chan recoveryEvent, 32)
 	payload := strings.Repeat(tag, 129)[:1026]
-	go serveRecoveryReplica(drainCtx, clusterPeers, int32(id), store, pgInfo, past, payload, backfill, events)
+	go serveRecoveryReplica(drainCtx, clusterPeers, int32(id), pgInfo, past, payload, backfill, events)
 	boot := func() {
 		held := store.newest()
 		if err := monitor.SendBoot(ctx, cephosd.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
@@ -452,7 +452,53 @@ type recoveryEvent struct {
 	err                                   error
 }
 
-func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, store *osdMapStore, info, past []byte, payload string, backfill bool, events chan<- recoveryEvent) {
+// The map subscription can advance before the replica processes a queued
+// request. Keep the reply in the request's interval so the primary can
+// discard a late event. A lease has only one epoch. Preserve a
+// separate minimum or query epoch when present, even if it is older.
+func recoveryReplyEpochs(m *osd.ClusterMessage) (sent, requested uint32) {
+	switch {
+	case m.Log != nil && m.Log.QueryEpoch != 0:
+		return m.Log.Epoch, m.Log.QueryEpoch
+	case m.Info != nil && m.Info.MinEpoch != 0:
+		return m.Info.EpochSent, m.Info.MinEpoch
+	case m.Scan != nil:
+		return m.Scan.MapEpoch, m.Scan.QueryEpoch
+	case m.Backfill != nil:
+		return m.Backfill.MapEpoch, m.Backfill.QueryEpoch
+	default:
+		epoch := replicaMessageEpoch(m)
+		return epoch, epoch
+	}
+}
+
+func TestRecoveryReplicaInterval(t *testing.T) {
+	// Deliver requests from both sides of a map change after map 28 arrived.
+	for _, epoch := range []uint32{27, 28} {
+		for _, m := range []*osd.ClusterMessage{
+			{Lease: &cephosd.OSDPGLease{Epoch: epoch}},
+			{Query: &cephosd.OSDPGQuery2{Query: cephosd.PGQuery{EpochSent: epoch}}},
+			{Log: &cephosd.OSDPGLog{Epoch: epoch}},
+			{Info: &cephosd.OSDPGInfo2{EpochSent: epoch, Lease: &cephosd.PGLease{}}},
+		} {
+			if sent, requested := recoveryReplyEpochs(m); sent != epoch || requested != epoch {
+				t.Fatalf("request at %d answered at %d/%d", epoch, sent, requested)
+			}
+		}
+		for _, m := range []*osd.ClusterMessage{
+			{Log: &cephosd.OSDPGLog{Epoch: epoch, QueryEpoch: 26}},
+			{Info: &cephosd.OSDPGInfo2{EpochSent: epoch, MinEpoch: 26, Lease: &cephosd.PGLease{}}},
+			{Scan: &cephosd.OSDPGScan{Op: 1, MapEpoch: epoch, QueryEpoch: 26}},
+			{Backfill: &cephosd.OSDPGBackfill{Op: 3, MapEpoch: epoch, QueryEpoch: 26}},
+		} {
+			if sent, requested := recoveryReplyEpochs(m); sent != epoch || requested != 26 {
+				t.Fatalf("request at %d/26 answered at %d/%d", epoch, sent, requested)
+			}
+		}
+	}
+}
+
+func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, info, past []byte, payload string, backfill bool, events chan<- recoveryEvent) {
 	send := func(ev recoveryEvent) {
 		select {
 		case events <- ev:
@@ -479,6 +525,7 @@ func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, store *
 			return
 		}
 		var ev recoveryEvent
+		sent, requested := recoveryReplyEpochs(m)
 		switch {
 		case m.Query != nil:
 			q := m.Query
@@ -501,20 +548,19 @@ func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, store *
 				template[i+27] = 1
 			}
 			if err == nil {
-				_, err = m.ReplyQueryNotify(ctx, osd.QueryNotifyResponse{EpochSent: max(store.newest(), q.Query.EpochSent), Info: template, PastIntervals: past, PGFeatures: 1})
+				_, err = m.ReplyQueryNotify(ctx, osd.QueryNotifyResponse{EpochSent: sent, Info: template, PastIntervals: past, PGFeatures: 1})
 			}
 		case m.Log != nil || m.Info != nil && m.Info.Lease != nil:
 			var out cephosd.OSDPGInfo2
 			var lease *cephosd.PGLease
 			if m.Log != nil {
 				out.PG, err = osd.PGLogSPG(*m.Log)
-				out.Info, lease, out.EpochSent = m.Log.Info, m.Log.Lease, m.Log.Epoch
+				out.Info, lease = m.Log.Info, m.Log.Lease
 			} else {
-				out.PG, out.Info, lease, out.EpochSent = m.Info.PG, m.Info.Info, m.Info.Lease, m.Info.EpochSent
+				out.PG, out.Info, lease = m.Info.PG, m.Info.Info, m.Info.Lease
 			}
 			activated = out.Info
-			out.EpochSent = max(store.newest(), out.EpochSent)
-			out.MinEpoch = out.EpochSent
+			out.EpochSent, out.MinEpoch = sent, requested
 			if lease != nil {
 				out.LeaseAck = &cephosd.PGLeaseAck{ReadableUntilUB: lease.ReadableUntilUB}
 			}
@@ -522,7 +568,7 @@ func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, store *
 				_, err = p.Send(ctx, m.Generation, osd.ClusterOutbound{Info: &out})
 			}
 		case m.Lease != nil:
-			_, err = m.AckLease(ctx, max(store.newest(), m.Lease.Epoch), -1, cephosd.PGLeaseAck{ReadableUntilUB: m.Lease.Lease.ReadableUntilUB})
+			_, err = m.AckLease(ctx, sent, -1, cephosd.PGLeaseAck{ReadableUntilUB: m.Lease.Lease.ReadableUntilUB})
 		case m.RecoveryReserve != nil:
 			slot := *m.RecoveryReserve
 			ev.reserved = !backfill && slot.Op == 0
@@ -549,7 +595,7 @@ func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, store *
 			}
 			q.Op = 2
 			q.From = self
-			q.MapEpoch = max(store.newest(), q.MapEpoch)
+			q.MapEpoch, q.QueryEpoch = sent, requested
 			q.End = cephosd.HObject{Max: true, Pool: -1 << 63}
 			q.Digest = surplusDigest(q.PG.PG.Pool)
 			_, err = p.Send(ctx, m.Generation, osd.ClusterOutbound{Scan: &q})
@@ -610,8 +656,7 @@ func serveRecoveryReplica(ctx context.Context, c *osd.Cluster, id int32, store *
 				ack.Op = 4
 				ev.finished = true
 				finished = true
-				ack.MapEpoch = max(store.newest(), ack.MapEpoch)
-				ack.QueryEpoch = ack.MapEpoch
+				ack.MapEpoch, ack.QueryEpoch = sent, requested
 				_, err = p.Send(ctx, m.Generation, osd.ClusterOutbound{Backfill: &ack})
 			}
 		default:
