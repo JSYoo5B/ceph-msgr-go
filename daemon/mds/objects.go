@@ -23,7 +23,8 @@ import (
 // traffic (daemon/mds). A stock MDS's Objecter shares the MDS
 // messenger (MDSRank::MDSRank), so its OSD sessions are MDS sessions: they
 // present HELLO entity type MDS, the daemon's messenger name as CLIENT_IDENT
-// numeric name (the rank it holds) and its address vector, with a CephX OSD
+// numeric name (the rank it holds or its GID in standby-replay) and its
+// address vector, with a CephX OSD
 // service authorizer built from the mds.<name> ticket, under the stock MDS's
 // default policy lossy_client(OSDREPLYMUX). Native reference
 // (ceph/ceph/blob/v20.2.4/src/): ceph_mds.cc main, mds/MDSRank.cc,
