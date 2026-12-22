@@ -9,6 +9,7 @@ import tempfile
 
 import scenario_declarations
 
+GO_LISTING = (None, ("tools/quality",))
 PARSER = Path(__file__).resolve().parent / "quality/goimpact/main.go"
 CONSTRAINT = re.compile(r"(?m)^\s*//\s*(go:build|\+build)\b")
 PLATFORM = re.compile(r"_(linux|darwin|windows|amd64|arm64|386)_test\.go$")
