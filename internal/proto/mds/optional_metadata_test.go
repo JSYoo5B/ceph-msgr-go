@@ -128,7 +128,7 @@ func TestDecodeOptionalMetadataForms(t *testing.T) {
 		t.Fatalf("mixed options\n got %+v (%v)\nwant %+v", got, err, want)
 	}
 	// Options are copies: changing the input leaves them intact.
-	raw[len(raw)-1-len(unknown)] ^= 0xff
+	raw[4+8+6] ^= 0xff
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("decoded options alias the input")
 	}

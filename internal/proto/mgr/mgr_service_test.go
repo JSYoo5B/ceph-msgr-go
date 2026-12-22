@@ -134,7 +134,7 @@ func TestMgrConfigureDecoding(t *testing.T) {
 		"version 0":    v(0, prototest.LE32(1)),
 		"version 5":    v(5, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})),
 		"compat":       {Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 2, Front: prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})},
-		"type":         {Type: ceph.MgrOpenMessage, Version: 4, CompatVersion: 1},
+		"type":         {Type: ceph.MgrOpenMessage, Version: 4, CompatVersion: 1, Front: make([]byte, 13)},
 		"truncated":    v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0))),
 		"trailing":     v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0, 0})),
 		"bad optional": v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{2})),

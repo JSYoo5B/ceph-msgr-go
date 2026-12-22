@@ -49,15 +49,20 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func DecodeSortedStringMap(d *wire.Decoder) map[string]string {
-	n := d.Count(8, MaxMgrMapEntries)
+// DecodeSortedStringMap reads at most max pairs and fails d with orderErr
+// for duplicate or descending keys. A nil orderErr selects message.ErrFrame.
+func DecodeSortedStringMap(d *wire.Decoder, max uint32, orderErr error) map[string]string {
+	n := d.Count(8, max)
 	out := make(map[string]string, n)
 	previous := ""
 	for i := 0; i < n && d.Err() == nil; i++ {
 		k, v := d.String(), d.String()
 		if i > 0 && k <= previous {
 			// A std::map encodes strictly ascending keys.
-			d.Fail(fmt.Errorf("%w: map keys not strictly ascending", message.ErrFrame))
+			if orderErr == nil {
+				orderErr = fmt.Errorf("%w: map keys not strictly ascending", message.ErrFrame)
+			}
+			d.Fail(orderErr)
 		}
 		previous = k
 		out[k] = v
@@ -105,10 +110,12 @@ func RawStructure(d *wire.Decoder, known uint8) []byte {
 	return append(out, payload...)
 }
 
+// CheckRawStructure validates only the envelope. The enclosing message owns
+// the size check so an oversized field reports a frame limit error.
 func CheckRawStructure(b []byte, known uint8) bool {
-	d := wire.NewDecoder(b)
-	raw := RawStructure(d, known)
-	return raw != nil && d.Done() == nil
+	d := wire.NewDecoderLimit(b, uint32(len(b)))
+	d.Struct(known)
+	return d.Done() == nil
 }
 
 // Limit resolves a zero protocol frame limit to the wire default.
@@ -305,7 +312,11 @@ func (e *MonEncoder) Address(a ceph.Address) {
 	e.Raw(w.Data)
 }
 
-func (e *MonEncoder) StringMap(m map[string]string) {
+// EncodeSortedStringMap writes a count and key/value pairs in bytewise key order.
+func EncodeSortedStringMap(e interface {
+	U32(uint32)
+	String(string)
+}, m map[string]string) {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

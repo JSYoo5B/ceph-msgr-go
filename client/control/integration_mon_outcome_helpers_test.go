@@ -13,7 +13,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -162,15 +161,7 @@ type monOutcomeIdentity struct {
 
 func writeMonOutcomeIdentity(t *testing.T, control string, value monOutcomeIdentity) {
 	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Non-secret metadata must also be readable by the non-root controller
-	// when the Go suite runs as root inside the private fixture directory.
-	if err := os.WriteFile(filepath.Join(control, "mon-command-outcome-identity.json"), append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeOutcomeIdentity(t, control, "mon-command-outcome-identity.json", value)
 }
 
 // monOutcomeGate withholds replies on exactly one connection. It arms only for
@@ -301,4 +292,15 @@ func awaitPaddedWrites(t *testing.T, ctx context.Context, writes *atomic.Int32, 
 func monOutcomeResultSummary(receipt nativeMonOutcomeReceipt) string {
 	return fmt.Sprintf("phase=%s request=%d code=%d data_bytes=%d data_sha256=%x status=%q", receipt.Phase,
 		receipt.RequestID, receipt.Result.Code, len(receipt.Result.Data), sha256.Sum256(receipt.Result.Data), receipt.Result.Status)
+}
+
+func writeOutcomeIdentity(t *testing.T, control, name string, value any) {
+	t.Helper()
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testcluster.WritePublicEvidence(filepath.Join(control, name), append(data, '\n')); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -59,7 +59,7 @@ func TestMonAdmissionCarriesFirstValidatedMonMapAndHighestEarlyManagerMap(t *tes
 	if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: front}); err != nil {
 		t.Fatal(err)
 	}
-	want, err := maps.DecodeMon(front)
+	want, err := maps.DecodeMon(front, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

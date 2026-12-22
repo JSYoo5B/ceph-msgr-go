@@ -42,7 +42,7 @@ func moduleStateMap(active cephmaps.Mgr, epoch uint32, standbys []StandbyManager
 }
 
 func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {
-	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

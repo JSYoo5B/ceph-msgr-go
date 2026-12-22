@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,7 +68,7 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 		"unknown op":            {Pool: 1, Op: 0x01},
 		"snapshot without name": {Pool: 1, Op: PoolSnapshotCreate},
 		"nul in name":           {Pool: 1, Op: PoolSnapshotCreate, Name: "a\x00b"},
-		"oversized name":        {Pool: 1, Op: PoolSnapshotRemove, Name: string(make([]byte, MaxPoolSnapshotName+1))},
+		"oversized name":        {Pool: 1, Op: PoolSnapshotRemove, Name: strings.Repeat("x", MaxPoolSnapshotName+1)},
 		"name on unmanaged":     {Pool: 1, Op: SelfManagedSnapshotCreate, Name: "x"},
 		"id on create":          {Pool: 1, Op: SelfManagedSnapshotCreate, Snapshot: 3},
 		"remove without id":     {Pool: 1, Op: SelfManagedSnapshotRemove},

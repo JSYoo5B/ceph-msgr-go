@@ -35,16 +35,16 @@ func TestMonMapAuthenticationEpoch(t *testing.T) {
 		message.Bytes(mapBlob.Data)
 		return message.Data
 	}
-	mon, err := DecodeMon(encode(10, tail.Data))
+	mon, err := DecodeMon(encode(10, tail.Data), 0)
 	if err != nil || mon.AuthEpoch != 19 || mon.Epoch != 7 {
 		t.Fatal("Tentacle authentication epoch was lost", mon, err)
 	}
-	mon, err = DecodeMon(encode(9, tail.Data[:authOffset]))
+	mon, err = DecodeMon(encode(9, tail.Data[:authOffset]), 0)
 	if err != nil || mon.AuthEpoch != 0 {
 		t.Fatal("pre-epoch Tentacle map did not default to epoch zero", mon, err)
 	}
 	for n := 0; n < 4; n++ {
-		if _, err := DecodeMon(encode(10, tail.Data[:authOffset+n])); !errors.Is(err, io.ErrUnexpectedEOF) {
+		if _, err := DecodeMon(encode(10, tail.Data[:authOffset+n]), 0); !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Fatal("complete map missing authentication epoch was accepted", n, err)
 		}
 	}

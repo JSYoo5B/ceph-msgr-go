@@ -2,10 +2,8 @@ package control_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -287,12 +285,5 @@ type daemonCommandOutcomeIdentity struct {
 
 func writeDaemonCommandOutcomeIdentity(t *testing.T, control string, value daemonCommandOutcomeIdentity) {
 	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Non-secret metadata must also be readable by the non-root controller.
-	if err := os.WriteFile(filepath.Join(control, "daemon-command-outcome-identity-"+value.Target.Kind+".json"), append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeOutcomeIdentity(t, control, "daemon-command-outcome-identity-"+value.Target.Kind+".json", value)
 }

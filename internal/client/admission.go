@@ -87,7 +87,7 @@ func (a *monAdmission) bufferManagerMap(m message.Message) error {
 		a.bufferedMgr = nil
 		return err
 	}
-	mgr, err := maps.DecodeMgr(m.Front)
+	mgr, err := maps.DecodeMgr(m.Front, c.Config.MaxFrameSize)
 	if err != nil {
 		a.bufferedMgr = nil
 		return fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)

@@ -59,8 +59,8 @@ func EncodeMgrBeacon(b cephmaps.MgrBeacon, limit uint32) (message.Message, error
 		body.U64(command.Flags)
 		e.Struct(1, 1, body.Data)
 	}
-	encodeStringMap(&e, b.Metadata)
-	encodeStringMap(&e, b.Services)
+	codec.EncodeSortedStringMap(&e, b.Metadata)
+	codec.EncodeSortedStringMap(&e, b.Services)
 	e.U32(uint32(len(b.Modules)))
 	for _, module := range b.Modules {
 		encodeModuleInfo(&e, module, sets)
@@ -124,14 +124,6 @@ func (b *setBudget) encode(e *wire.Encoder, values []string) {
 	e.U32(uint32(len(distinct)))
 	for _, value := range distinct {
 		e.String(value)
-	}
-}
-
-func encodeStringMap(e *wire.Encoder, values map[string]string) {
-	e.U32(uint32(len(values)))
-	for _, key := range slices.Sorted(maps.Keys(values)) {
-		e.String(key)
-		e.String(values[key])
 	}
 }
 

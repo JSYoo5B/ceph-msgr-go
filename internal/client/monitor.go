@@ -309,7 +309,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 	}
 	switch m.Type {
 	case ceph.MonMapMessage:
-		mon, err := maps.DecodeMon(m.Front)
+		mon, err := maps.DecodeMon(m.Front, c.Config.MaxFrameSize)
 		if err != nil {
 			if errors.Is(err, ceph.ErrRelease) {
 				return nil, err
@@ -338,7 +338,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 		c.Signal()
 		return &mon, nil
 	case ceph.MgrMapMessage:
-		mgr, err := maps.DecodeMgr(m.Front)
+		mgr, err := maps.DecodeMgr(m.Front, c.Config.MaxFrameSize)
 		if err != nil {
 			return nil, fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)
 		}

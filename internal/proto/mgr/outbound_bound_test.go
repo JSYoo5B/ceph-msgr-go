@@ -10,7 +10,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -78,6 +80,8 @@ func TestOversizedReportIsRefusedBeforeCopying(t *testing.T) {
 // TestOversizedReportIsRefusedBeforeCopying and the daemon/mgr table.
 func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	big := make([]byte, 8<<20)
+	var raw wire.Encoder
+	raw.Struct(1, 1, big)
 	value := strings.Repeat("v", MaxServiceStringBytes)
 	full := make(map[string]string, MaxServiceMapEntries)
 	for i := range MaxServiceMapEntries {
@@ -88,6 +92,18 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		field string
 		call  func() error
 	}{
+		{"daemon metric payload", func() error {
+			_, err := EncodeMgrDaemonReport(cephmgr.MgrDaemonReport{MetricReport: &cephmgr.MgrMetricPayload{Type: MgrMetricOSD, Payload: raw.Data}}, 4096)
+			return err
+		}},
+		{"PG stats", func() error {
+			_, err := EncodePGStatsRaw(cephmgr.PGStatsData{OSDStat: raw.Data}, 4096)
+			return err
+		}},
+		{"OSD superblock", func() error {
+			_, err := osd.EncodeOSDBoot(cephosd.OSDBoot{Superblock: raw.Data}, 4096)
+			return err
+		}},
 		{"configure OSDPerfMetricQueries (empty entries)", func() error {
 			_, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{OSDPerfMetricQueries: empty}, 0, 4096)
 			return err

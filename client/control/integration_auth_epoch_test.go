@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -202,14 +202,12 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		if joinErr != nil || expectedInstall.Cycle != cycle || expectedInstall.AuthEpoch < *current.AuthEpoch {
 			t.Fatal("renewed cold ticket lacks this cycle's authenticated issuer-session provenance")
 		}
-		logAttempts := func() []epochMgrAttempt {
-			attempts := trace.snapshot("cold", cycle)
+		logAttempts := func(attempts []epochMgrAttempt) {
 			data, err := json.Marshal(attempts)
 			if err != nil {
 				t.Fatal("encode secret-free authorizer provenance")
 			}
 			t.Logf("service-key consumer auth provenance cycle=%d attempts=%s; cached epochs are observations; native verifier-cache equality unavailable", cycle, data)
-			return attempts
 		}
 		soak := authEpochSoakRecord{Cycle: cycle, MonEpoch: current.Epoch, AuthEpoch: *current.AuthEpoch,
 			ColdIssuer: expectedInstall.IssuerFixtureRole, ColdIssuerEndpoint: expectedInstall.IssuerEndpoint,
@@ -219,29 +217,20 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 			soak.HeldIssuer = heldTicket.IssuerFixtureRole
 			soak.HeldWipeToInstalledMS = float64(heldTicket.InstalledAt.Sub(wipeAt).Microseconds()) / 1000
 		}
-		if err := cold.WaitMgrReady(ctx); err != nil {
-			rejectedAt := time.Now()
-			// Freeze the first rejection and the identities the clients saw,
-			// then collect the bounded native first-failure bundle before
-			// any other diagnostic. Neither step retries or changes it.
-			collectEpochAuthBundle(t, freezeEpochAuthFailure(t, cycle, rejectedAt, cold.Snapshot(), held.Snapshot(),
-				trace.snapshot("cold", cycle), trace.ticketReferences(client.Of(cold).SnapshotAuth()), err))
-			soak.FirstMgr = "refused_or_failed"
-			for _, a := range trace.snapshot("cold", cycle) {
-				soak.FirstMgrOutcome, soak.FirstMgrCode = a.Outcome, a.RefusalCode
-			}
-			logAuthEpochSoak(t, soak)
-			logAttempts()
-			logState(cycle, "cold", "first-MGR-rejected", cold, coldDials, coldBeforeBlob, coldRenewedBlob)
-			t.Fatalf("cold MGR with replacement service ticket: %q", fmt.Sprint(err))
+		readyErr := cold.WaitMgrReady(ctx)
+		attempts := trace.snapshot("cold", cycle)
+		soak.recordFirstMgr(attempts)
+		// WaitMgrReady can retry. Keep the first completed failure even when a
+		// later handshake succeeds or the readiness context expires.
+		if readyErr != nil || len(attempts) > 0 && !attempts[0].HandshakeCompleted {
+			collectEpochAuthBundle(t, freezeEpochAuthFailure(t, cycle, time.Now(), cold.Snapshot(), held.Snapshot(), attempts, trace.ticketReferences(client.Of(cold).SnapshotAuth()), readyErr))
 		}
-		attempts := logAttempts()
-		soak.FirstMgr = "ready"
-		if len(attempts) > 0 {
-			soak.FirstMgrOutcome, soak.FirstMgrCode = attempts[0].Outcome, attempts[0].RefusalCode
-		}
-		soak.FirstMgrAttempts = len(attempts)
 		logAuthEpochSoak(t, soak)
+		logAttempts(attempts)
+		if readyErr != nil {
+			logState(cycle, "cold", "first-MGR-rejected", cold, coldDials, coldBeforeBlob, coldRenewedBlob)
+			t.Fatalf("cold MGR with replacement service ticket: %q", fmt.Sprint(readyErr))
+		}
 		// This profile measures the first cold handshake. A later successful
 		// attempt must not turn an earlier rejection or uncertain write into a pass.
 		if len(attempts) != 1 || !epochAttemptMatches(attempts[0], expectedInstall, cycle, state.Manager.Name, state.Manager.GlobalID) ||
@@ -349,6 +338,18 @@ type authEpochSoakRecord struct {
 	FirstMgrCode          int32     `json:"cold_first_mgr_refusal_code,omitempty"`
 }
 
+func (s *authEpochSoakRecord) recordFirstMgr(attempts []epochMgrAttempt) {
+	s.FirstMgrAttempts = len(attempts)
+	s.FirstMgr = "refused_or_failed"
+	if len(attempts) > 0 {
+		first := attempts[0]
+		s.FirstMgrOutcome, s.FirstMgrCode = first.Outcome, first.RefusalCode
+		if first.HandshakeCompleted {
+			s.FirstMgr = "ready"
+		}
+	}
+}
+
 func logAuthEpochSoak(t *testing.T, record authEpochSoakRecord) {
 	t.Helper()
 	data, err := json.Marshal(record)
@@ -390,6 +391,18 @@ func epochObservedDial(dial func(context.Context, string, string) (net.Conn, err
 	}
 }
 
+func containsEpochSecret(data []byte, secret string) bool {
+	return bytes.Contains(data, []byte(secret)) || bytes.Contains(data, []byte(base64.StdEncoding.EncodeToString([]byte(secret))))
+}
+
+func TestEpochEncodedSecret(t *testing.T) {
+	const secret = "synthetic-ticket"
+	data, err := json.Marshal([]byte(secret))
+	if err != nil || !containsEpochSecret(data, secret) {
+		t.Fatal("missed JSON byte slice", err)
+	}
+}
+
 func TestEpochAuthObservationDoesNotRetainSecrets(t *testing.T) {
 	old := []byte("never-log-old-ticket")
 	replacement := []byte("never-log-replacement-ticket")
@@ -406,7 +419,7 @@ func TestEpochAuthObservationDoesNotRetainSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, secret := range []string{string(old), string(replacement), "never-log-auth-proof"} {
-		if strings.Contains(string(data), secret) {
+		if containsEpochSecret(data, secret) {
 			t.Fatal("observation contains secret ticket/proof bytes")
 		}
 	}
@@ -514,6 +527,7 @@ type epochAuthWrite struct {
 type epochMgrAttempt struct {
 	// Opaque receipt has no credential/key/blob fields and is never serialized.
 	receipt            any
+	finishedAt         time.Time
 	Client             string              `json:"client"`
 	Cycle              int                 `json:"cycle"`
 	Attempt            uint64              `json:"attempt"`
@@ -593,6 +607,7 @@ func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
 			return wrapped, func(err error) {
 				r.mu.Lock()
 				defer r.mu.Unlock()
+				a.finishedAt = time.Now().UTC()
 				a.HandshakeCompleted = err == nil
 				a.Outcome = "transport_or_protocol_failure_acceptance_unknown"
 				var refusal *ceph.AuthenticationError
@@ -896,7 +911,7 @@ func TestEpochTraceRedactionAndPartialWriteFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, secret := range []string{"opaque", "never-log-private-transport-error", string(payload), string(client.Tickets[ceph.EntityTypeMgr].Blob)} {
-		if strings.Contains(string(data), secret) {
+		if containsEpochSecret(data, secret) {
 			t.Fatal("provenance leaked private ticket/authorizer/error")
 		}
 	}
@@ -1153,6 +1168,13 @@ func TestEpochTraceKeepsExplicitRefusalSeparateFromCompletedWrite(t *testing.T) 
 	auth.(*epochTracedAuth).AuthWriteObserved(transport.AuthRequest, 128, true)
 	finish(&ceph.AuthenticationError{Method: 2, Code: -13})
 	attempt := r.snapshot("cold", 1)[0]
+	var soak authEpochSoakRecord
+	attempts := []epochMgrAttempt{attempt, {Outcome: "authenticated_handshake_complete", HandshakeCompleted: true}}
+	soak.recordFirstMgr(attempts)
+	request := freezeEpochAuthFailure(t, 1, attempt.finishedAt.Add(time.Minute), control.State{}, control.State{}, attempts, nil, context.DeadlineExceeded)
+	if attempt.finishedAt.IsZero() || !request.Rejection.At.Equal(attempt.finishedAt) || request.Rejection.Error != attempt.Outcome || soak.FirstMgrAttempts != 2 || soak.FirstMgrOutcome != attempt.Outcome || soak.FirstMgrCode != -13 || soak.FirstMgr != "refused_or_failed" {
+		t.Fatal("retry overwrote first refusal")
+	}
 	if !attempt.Writes[0].Complete || attempt.AuthDoneVerified || attempt.HandshakeCompleted || attempt.Outcome != "explicit_authentication_refusal" || attempt.RefusalMethod != 2 || attempt.RefusalCode != -13 {
 		t.Fatal("server refusal was hidden or confused with successful local write")
 	}

@@ -110,7 +110,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 }
 
 func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t *testing.T) {
-	for _, field := range []string{"name", "gid", "nonce", "client", "unavailable", "mon-admission", "auth-rejection", "stale-source", "epoch"} {
+	for _, field := range []string{"name", "gid", "nonce", "client", "unavailable", "mon-admission", "auth-rejection", "stale-source", "session", "epoch"} {
 		t.Run(field, func(t *testing.T) {
 			f := newTellFixture(t, [16]byte{1}, nil)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -144,6 +144,8 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 				c.core.MonReady = false
 			case "auth-rejection":
 				c.core.AuthErr = &ceph.AuthenticationError{Method: 2, Code: -13}
+			case "session":
+				s = new(messenger.Session) // Different session with an unchanged binding.
 			case "epoch":
 				c.core.MgrMap.Epoch++
 			}

@@ -42,8 +42,7 @@ func TestMonMgrReportRefusesContentTheMONCannotHold(t *testing.T) {
 	if _, err := EncodeMonMgrReport(cephmgr.MonMgrReport{Digest: digest}, uint32(len(digest))); !errors.Is(err, wire.ErrLimit) {
 		t.Error("digest past the frame limit", err)
 	}
-	// A version 4 digest lacks the unavailable-PG map; PGMapDigest::decode
-	// reads it, so this decoder does too.
+	// The version 5 digest includes the unavailable-PG map.
 	g, err := DecodePGMapDigest(digest, 1<<20)
 	if err != nil {
 		t.Fatal(err)

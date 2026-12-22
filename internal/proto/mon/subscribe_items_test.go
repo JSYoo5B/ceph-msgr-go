@@ -2,6 +2,7 @@ package mon
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -20,7 +21,11 @@ func TestSubscribeItemsWritesMapOrderAndRefusesRepeats(t *testing.T) {
 		d.String() != "h" || d.Done() != nil {
 		t.Fatalf("%+v", m)
 	}
-	for _, items := range [][]cephmon.SubscribeItem{{{What: ""}}, {{What: "a"}, {What: "a"}}, make([]cephmon.SubscribeItem, MaxSubscribeItems+1)} {
+	tooMany := make([]cephmon.SubscribeItem, MaxSubscribeItems+1)
+	for i := range tooMany {
+		tooMany[i].What = strconv.Itoa(i)
+	}
+	for _, items := range [][]cephmon.SubscribeItem{{{What: ""}}, {{What: "a"}, {What: "a"}}, tooMany} {
 		if _, err := SubscribeItems(items, "", 0); !errors.Is(err, ceph.ErrDaemonClientContent) {
 			t.Fatal(items, err)
 		}
