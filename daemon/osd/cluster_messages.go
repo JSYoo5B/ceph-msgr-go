@@ -22,7 +22,7 @@ var (
 	ErrClusterNotRequest = errors.New("ceph: OSD cluster message is not that request")
 )
 
-// decodeOSDCluster decodes peering, replication and scrub messages on receipt, before it is
+// decodeOSDCluster decodes peering, replication, recovery, backfill and scrub messages on receipt, before it is
 // acknowledged (LosslessConfig.Decode): a refusal ends the peer, wrapping
 // message.ErrFrame. Other types are delivered raw (nil).
 func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
@@ -52,6 +52,16 @@ func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 			v, err = decoded(osdproto.DecodeOSDPGBackfill(m, limit))
 		case ceph.OSDPGScanMessage:
 			v, err = decoded(osdproto.DecodeOSDPGScan(m, limit))
+		case ceph.OSDPGBackfillRemoveMessage:
+			v, err = decoded(osdproto.DecodeOSDPGBackfillRemove(m, limit))
+		case ceph.OSDPGRecoveryDeleteReplyMessage:
+			v, err = decoded(osdproto.DecodeOSDPGRecoveryDeleteReply(m, limit))
+		case ceph.OSDPGRecoveryDeleteMessage:
+			v, err = decoded(osdproto.DecodeOSDPGRecoveryDelete(m, limit))
+		case ceph.OSDBackfillReserveMessage:
+			v, err = decoded(osdproto.DecodeOSDBackfillReserve(m, limit))
+		case ceph.OSDRecoveryReserveMessage:
+			v, err = decoded(osdproto.DecodeOSDRecoveryReserve(m, limit))
 		case ceph.OSDPGTrimMessage:
 			v, err = decoded(osdproto.DecodeOSDPGTrim(m, limit))
 		case ceph.OSDPGLeaseMessage:
@@ -119,6 +129,11 @@ type ClusterMessage struct {
 	Push                  *cephosd.OSDPGPush
 	Backfill              *cephosd.OSDPGBackfill
 	Scan                  *cephosd.OSDPGScan
+	BackfillRemove        *cephosd.OSDPGBackfillRemove
+	RecoveryDeleteReply   *cephosd.OSDPGRecoveryDeleteReply
+	RecoveryDelete        *cephosd.OSDPGRecoveryDelete
+	BackfillReserve       *cephosd.OSDBackfillReserve
+	RecoveryReserve       *cephosd.OSDRecoveryReserve
 	Trim                  *cephosd.OSDPGTrim
 	Lease                 *cephosd.OSDPGLease
 	LeaseAck              *cephosd.OSDPGLeaseAck
@@ -234,6 +249,16 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 		out.Backfill = v
 	case *cephosd.OSDPGScan:
 		out.Scan = v
+	case *cephosd.OSDPGBackfillRemove:
+		out.BackfillRemove = v
+	case *cephosd.OSDPGRecoveryDeleteReply:
+		out.RecoveryDeleteReply = v
+	case *cephosd.OSDPGRecoveryDelete:
+		out.RecoveryDelete = v
+	case *cephosd.OSDBackfillReserve:
+		out.BackfillReserve = v
+	case *cephosd.OSDRecoveryReserve:
+		out.RecoveryReserve = v
 	case *cephosd.OSDPGTrim:
 		out.Trim = v
 	case *cephosd.OSDPGLease:
@@ -281,6 +306,11 @@ type ClusterOutbound struct {
 	Push                  *cephosd.OSDPGPush
 	Backfill              *cephosd.OSDPGBackfill
 	Scan                  *cephosd.OSDPGScan
+	BackfillRemove        *cephosd.OSDPGBackfillRemove
+	RecoveryDeleteReply   *cephosd.OSDPGRecoveryDeleteReply
+	RecoveryDelete        *cephosd.OSDPGRecoveryDelete
+	BackfillReserve       *cephosd.OSDBackfillReserve
+	RecoveryReserve       *cephosd.OSDRecoveryReserve
 	Trim                  *cephosd.OSDPGTrim
 	Lease                 *cephosd.OSDPGLease
 	LeaseAck              *cephosd.OSDPGLeaseAck
@@ -324,6 +354,13 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 	pick(o.Push != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPush(*o.Push, limit) })
 	pick(o.Backfill != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGBackfill(*o.Backfill, limit) })
 	pick(o.Scan != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGScan(*o.Scan, limit) })
+	pick(o.BackfillRemove != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGBackfillRemove(*o.BackfillRemove, limit) })
+	pick(o.RecoveryDeleteReply != nil, func() (message.Message, error) {
+		return osdproto.EncodeOSDPGRecoveryDeleteReply(*o.RecoveryDeleteReply, limit)
+	})
+	pick(o.RecoveryDelete != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGRecoveryDelete(*o.RecoveryDelete, limit) })
+	pick(o.BackfillReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDBackfillReserve(*o.BackfillReserve, limit) })
+	pick(o.RecoveryReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDRecoveryReserve(*o.RecoveryReserve, limit) })
 	pick(o.Trim != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGTrim(*o.Trim, limit) })
 	pick(o.Lease != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLease(*o.Lease, limit) })
 	pick(o.LeaseAck != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLeaseAck(*o.LeaseAck, limit) })
@@ -358,6 +395,12 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 // a full queue or a closed peer refuse it before any write, wrapping
 // messenger.ErrNotSent. ctx bounds only that decision.
 func (p *ClusterPeer) Send(ctx context.Context, generation uint64, m ClusterOutbound) (presence.Send, error) {
+	if m.BackfillReserve != nil {
+		slot := *m.BackfillReserve
+		const mask = 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureServerJewel
+		slot.Legacy = p.Identity().Features&mask != mask
+		m.BackfillReserve = &slot
+	}
 	data, err := m.encode(p.cluster.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)

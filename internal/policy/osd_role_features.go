@@ -140,9 +140,9 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 //     both forms of each.
 //
 // SERVER_NAUTILUS (2 with 57), which MOSDPGLog::encode_payload asserts, is
-// in the base mask. RECOVERY_RESERVATION_2 (24), OSD_FIXED_COLLECTION_LIST
-// (22) and the other bits that select recovery and backfill encodings
-// remain unadvertised for part 3. Part 5 needs no additional session bits.
+// in the base mask. RECOVERY_RESERVATION_2 (24 with 57) selects the
+// extended backfill reservation. OSD_FIXED_COLLECTION_LIST (22)
+// remains unadvertised. Part 5 needs no additional session bits.
 // The Tentacle encoders for MOSDScrubReserve, MOSDRepScrub and
 // MOSDRepScrubMap use fixed layouts regardless of negotiated features.
 // A stock primary reads RECOVERY_RESERVATION_2 from the OSDMap features the
@@ -152,7 +152,7 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 // OSD_PRIMARY_AFFINITY, SERVER_REEF and STRETCH_MODE are not advertised: a
 // stock OSD of such a cluster refuses the session at identification, which
 // OSDCluster reports as a refusal.
-const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
+const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
 
 // OSDClusterRequiredFeatures is what the OSD role requires of its cluster
 // peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,

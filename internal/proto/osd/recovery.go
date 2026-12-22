@@ -1,6 +1,8 @@
 package osd
 
 import (
+	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -48,7 +50,14 @@ func readBatch[T any](m message.Message, h osdPeerHeader, limit uint32, b *c.Rec
 	}
 	b.PG.PG = DecodePGID(d)
 	b.MapEpoch = d.U32()
-	n := d.Count(45, maxOSDPeerEntries)
+	count := d.U32()
+	if h == pushHeader && count > maxPushCount {
+		return nil, fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryPushCount)
+	}
+	if count > maxOSDPeerEntries || uint64(count)*45 > uint64(d.Remaining()) {
+		return nil, wire.ErrLimit
+	}
+	n := int(count)
 	var ops []T
 	for range n {
 		p := exactStructure(d, 1, 1)
@@ -69,15 +78,52 @@ func readBatch[T any](m message.Message, h osdPeerHeader, limit uint32, b *c.Rec
 	return ops, d.Done()
 }
 
-func readEntries(d *wire.Decoder) []c.RecoveryEntry {
+const maxPushCount = 1 << 16
+
+type pushLimits struct{ omap, attrs int }
+
+func (l *pushLimits) addOmap(n int) error {
+	if n > maxOSDPeerEntries-l.omap {
+		return fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryOmapCount)
+	}
+	l.omap += n
+	return nil
+}
+func (l *pushLimits) addAttribute(k, v int) error {
+	n := 8 + uint64(k) + uint64(v)
+	if n > uint64((16<<20)-l.attrs) {
+		return fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryAttributes)
+	}
+	l.attrs += int(n)
+	return nil
+}
+func (l *pushLimits) readEntries(d *wire.Decoder, attributes bool) []c.RecoveryEntry {
 	var out []c.RecoveryEntry
-	for range d.Count(8, maxOSDPeerEntries) {
-		k := d.String()
+	count := d.U32()
+	if !attributes && count > uint32(maxOSDPeerEntries-l.omap) {
+		d.Fail(fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryOmapCount))
+		return nil
+	}
+	if count > maxOSDPeerEntries || uint64(count)*8 > uint64(d.Remaining()) {
+		d.Fail(wire.ErrLimit)
+		return nil
+	}
+	if !attributes {
+		l.omap += int(count)
+	}
+	for range count {
+		k := d.Bytes()
 		v := d.Bytes()
 		if d.Err() != nil {
 			break
 		}
-		out = append(out, c.RecoveryEntry{Key: k, Value: v})
+		if attributes {
+			if err := l.addAttribute(len(k), len(v)); err != nil {
+				d.Fail(err)
+				break
+			}
+		}
+		out = append(out, c.RecoveryEntry{Key: string(k), Value: v})
 	}
 	return out
 }
@@ -95,7 +141,7 @@ func validExtents(v c.RecoveryPush) bool {
 	return left == 0
 }
 
-func readPush(p *wire.Decoder) c.RecoveryPush {
+func (l *pushLimits) readPush(p *wire.Decoder) c.RecoveryPush {
 	v := c.RecoveryPush{Object: decodeHObject(p), Version: DecodeEVersion(p), Data: p.Bytes()}
 	for range p.Count(16, maxOSDPeerEntries) {
 		v.Included = append(v.Included, c.RecoveryExtent{Offset: p.U64(), Length: p.U64()})
@@ -104,8 +150,8 @@ func readPush(p *wire.Decoder) c.RecoveryPush {
 		p.Fail(message.ErrFrame)
 	}
 	v.OmapHeader = p.Bytes()
-	v.Omap = readEntries(p)
-	v.Attributes = readEntries(p)
+	v.Omap = l.readEntries(p, false)
+	v.Attributes = l.readEntries(p, true)
 	v.Info = recoveryInfo(p)
 	v.After = readProgress(p)
 	v.Before = readProgress(p)
@@ -113,7 +159,8 @@ func readPush(p *wire.Decoder) c.RecoveryPush {
 }
 
 func DecodeOSDPGPush(m message.Message, l uint32) (v c.OSDPGPush, err error) {
-	v.Pushes, err = readBatch(m, pushHeader, l, &v.RecoveryBatch, readPush, &v.Repair)
+	var limits pushLimits
+	v.Pushes, err = readBatch(m, pushHeader, l, &v.RecoveryBatch, limits.readPush, &v.Repair)
 	return
 }
 func DecodeOSDPGPull(m message.Message, l uint32) (v c.OSDPGPull, err error) {
@@ -180,7 +227,21 @@ func writeBatch[T any](h osdPeerHeader, l uint32, b c.RecoveryBatch, ops []T, ch
 	return osdPeerMessage(h, osdPeerPriorityDefault, 0, e, nil, nil, l)
 }
 
-func checkPush(b *recoveryBudget, v c.RecoveryPush) {
+func (limits *pushLimits) checkPush(b *recoveryBudget, v c.RecoveryPush) {
+	if err := limits.addOmap(len(v.Omap)); err != nil {
+		b.err = err
+		return
+	}
+	if len(v.Attributes) > maxOSDPeerEntries {
+		b.err = wire.ErrLimit
+		return
+	}
+	for _, entry := range v.Attributes {
+		if err := limits.addAttribute(len(entry.Key), len(entry.Value)); err != nil {
+			b.err = err
+			return
+		}
+	}
 	b.take(hobjectWireSize(v.Object) + 12 + 20 + 42)
 	b.take(len(v.Data))
 	b.take(len(v.OmapHeader))
@@ -236,7 +297,11 @@ func writePush(p *wire.Encoder, v c.RecoveryPush) {
 	writeProgress(p, v.Before)
 }
 func EncodeOSDPGPush(v c.OSDPGPush, l uint32) (message.Message, error) {
-	return writeBatch(pushHeader, l, v.RecoveryBatch, v.Pushes, checkPush, writePush, &v.Repair)
+	if len(v.Pushes) > maxPushCount {
+		return message.Message{}, fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryPushCount)
+	}
+	var limits pushLimits
+	return writeBatch(pushHeader, l, v.RecoveryBatch, v.Pushes, limits.checkPush, writePush, &v.Repair)
 }
 func EncodeOSDPGPull(v c.OSDPGPull, l uint32) (message.Message, error) {
 	return writeBatch(pullHeader, l, v.RecoveryBatch, v.Pulls, func(b *recoveryBudget, x c.RecoveryPull) {

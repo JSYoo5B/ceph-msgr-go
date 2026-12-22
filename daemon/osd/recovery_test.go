@@ -8,10 +8,13 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+//spec:unit OSD daemon recovery and backfill
 func TestRecoveryPartialResume(t *testing.T) {
 	a, b := newClusterPair(t).connect(t)
 	ctx := daemontest.Bounded(t)
@@ -111,5 +114,36 @@ func TestRecoveryDelayedReplyAfterRestart(t *testing.T) {
 	}}}
 	if _, err := b.Send(ctx, m.Generation, ClusterOutbound{Push: &out}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatal("old generation", err)
+	}
+}
+
+// A receiver refuses a malformed second chunk before sending an ACK.
+// The sender cannot infer that refusal from a transport failure.
+func TestRecoveryUncertainAfterRefusal(t *testing.T) {
+	a, b := newClusterPair(t).connect(t)
+	ctx := daemontest.Bounded(t)
+	first := c.OSDPGPush{RecoveryBatch: c.RecoveryBatch{PG: testClusterPG}, Pushes: []c.RecoveryPush{{
+		Object: c.HObject{Name: "partial"}, Info: []byte{3, 1, 0, 0, 0, 0}, Before: c.RecoveryProgress{First: true}, After: c.RecoveryProgress{DataTo: 1}, Included: []c.RecoveryExtent{{Length: 1}}, Data: []byte{1},
+	}}}
+	sent, err := a.Send(ctx, 1, ClusterOutbound{Push: &first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := nextCluster(t, b); m.Push == nil || m.Push.Pushes[0].After.DataComplete {
+		t.Fatal(m)
+	}
+	if err := sent.Result(ctx); err != nil {
+		t.Fatal(err)
+	}
+	bad, err := a.Send(ctx, 1, ClusterOutbound{Raw: &presence.OutboundMessage{Type: ceph.OSDPGPushMessage, Version: 4, CompatVersion: 2, Front: []byte{1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Next(ctx); !errors.Is(err, message.ErrFrame) {
+		t.Fatal(err)
+	}
+	var unknown *messenger.OutcomeUnknownError
+	if err = bad.Result(ctx); !errors.As(err, &unknown) || bad.AcknowledgedIn() != 0 {
+		t.Fatal(err)
 	}
 }

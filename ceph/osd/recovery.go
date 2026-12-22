@@ -1,6 +1,20 @@
 package osd
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+import (
+	"errors"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+)
+
+var (
+	// ErrRecoveryPushCount refuses more than 65536 operations in one push.
+	ErrRecoveryPushCount = errors.New("ceph: recovery push count exceeded")
+	// ErrRecoveryOmapCount refuses over 1048576 omap entries across one push.
+	ErrRecoveryOmapCount = errors.New("ceph: recovery omap entry count exceeded")
+	// ErrRecoveryAttributes refuses more than 16 MiB of encoded attribute
+	// entries across one push, including key and value length prefixes.
+	ErrRecoveryAttributes = errors.New("ceph: recovery attribute bytes exceeded")
+)
 
 // RecoveryProgress preserves the consumer's position in a recovery stream.
 // DataTo can cross holes. OmapTo is the first key still to include.
@@ -89,4 +103,52 @@ type OSDPGBackfill struct {
 	PG                       SPGID
 	Last                     HObject
 	LegacyStats, Stats       []byte
+}
+
+// OSDRecoveryReserve requests (0), grants (1), releases (2) or revokes
+// (3) a recovery slot. The consumer decides every response.
+type OSDRecoveryReserve struct {
+	PG                       SPGID
+	QueryEpoch, Op, Priority uint32
+}
+
+// OSDBackfillReserve requests (0), grants (1), rejects for fullness (2),
+// releases (3), revokes for fullness (4) or revokes (5) a backfill slot.
+// Legacy reports a received 3/3 envelope, which carries no byte counts
+// and conflates operations 2 through 5. Send selects the peer's format.
+type OSDBackfillReserve struct {
+	PG                       SPGID
+	QueryEpoch, Op, Priority uint32
+	PrimaryBytes, ShardBytes int64
+	Legacy                   bool
+}
+
+// RecoveryObject identifies a versioned object in a deletion batch.
+type RecoveryObject struct {
+	Object  HObject
+	Version ceph.EVersion
+}
+
+// OSDPGRecoveryDelete requests explicit deletions on the receiving shard.
+// The sender owns Objects until Send returns.
+type OSDPGRecoveryDelete struct {
+	RecoveryBatch
+	Objects []RecoveryObject
+}
+
+// OSDPGRecoveryDeleteReply reports the objects acknowledged by the consumer.
+// The sender owns Objects until Send returns.
+type OSDPGRecoveryDeleteReply struct {
+	PG                 SPGID
+	MapEpoch, MinEpoch uint32
+	From               ceph.PGShard
+	Objects            []RecoveryObject
+}
+
+// OSDPGBackfillRemove identifies surplus objects in a scan interval.
+// The sender owns Objects until Send returns.
+type OSDPGBackfillRemove struct {
+	PG       SPGID
+	MapEpoch uint32
+	Objects  []RecoveryObject
 }

@@ -23,11 +23,21 @@ def main():
                                 driver.stem, "encoded-osd-role-recovery")
     sources = ["src/messages/MOSD" + name + ".h"
                for name in ('PGPush', 'PGPull', 'PGPushReply', 'PGScan', 'PGBackfill')]
-    sources.extend(["src/msg/Message.h", "src/osd/osd_types.cc"])
+    sources.extend(["src/msg/Message.h", "src/osd/osd_types.cc",
+                    "src/messages/MRecoveryReserve.h", "src/messages/MBackfillReserve.h",
+                    "src/messages/MOSDPGRecoveryDelete.h", "src/messages/MOSDPGRecoveryDeleteReply.h",
+                    "src/messages/MOSDPGBackfillRemove.h"])
     checkout = root / ("ceph-" + COMMIT)
     result["source_files_sha256"] = {p: digest(checkout / p) for p in sources}
+    result["structures"] = {name: (output / name).read_bytes().hex()
+                            for name in ("info", "legacy", "stats")}
     result["fixtures"] = {}
-    for name in ["pull", "push", "reply", "scan1", "scan2", "backfill2", "backfill3", "backfill4"]:
+    names = ["pull", "push", "reply", "scan1", "scan2", "backfill2", "backfill3", "backfill4",
+             "metadata", "delete", "deleted", "remove"]
+    for prefix, count in (("recovery-slot", 4), ("legacy-slot", 6), ("backfill-slot", 6)):
+        names.extend(prefix + str(i) for i in range(count))
+    result["large_sha256"] = digest(output / "large.front")
+    for name in names:
         header = (output / (name + ".header")).read_bytes()
         fields = HEADER.unpack(header)
         result["fixtures"][name] = dict(

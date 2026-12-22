@@ -3,6 +3,11 @@
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
 #include "common/common_init.h"
+#include "messages/MRecoveryReserve.h"
+#include "messages/MBackfillReserve.h"
+#include "messages/MOSDPGRecoveryDelete.h"
+#include "messages/MOSDPGRecoveryDeleteReply.h"
+#include "messages/MOSDPGBackfillRemove.h"
 #include "messages/MOSDPGPush.h"
 #include "messages/MOSDPGPull.h"
 #include "messages/MOSDPGPushReply.h"
@@ -22,10 +27,10 @@ void write_file(const std::filesystem::path& file, const std::string& bytes) {
 }
 
 template<class T>
-void emit(const std::filesystem::path& root, const std::string& name, T& message) {
+void emit(const std::filesystem::path& root, const std::string& name, T& message, uint64_t features = CEPH_FEATURES_ALL) {
   message.set_seq(1);
   if (!message.get_priority()) message.set_priority(CEPH_MSG_PRIO_DEFAULT);
-  message.encode(CEPH_FEATURES_ALL, MSG_CRC_ALL, true);
+  message.encode(features, MSG_CRC_ALL, true);
   const auto& h = message.get_header();
   ceph_msg_header2 header{};
   header.seq = h.seq;
@@ -89,7 +94,59 @@ int main(int argc, char** argv) {
   part.after_progress.first = false;
   part.after_progress.data_recovered_to = 1024;
   part.after_progress.omap_recovered_to = "b";
+  ceph::buffer::list info;
+  part.recovery_info.encode(info, CEPH_FEATURES_ALL);
+  write_file(std::filesystem::path(argv[1]) / "info", info.to_str());
   emit(argv[1], "push", *push);
+  auto empty = ceph::make_message<MOSDPGPush>();
+  init(*empty);
+  auto& fields = empty->pushes.emplace_back();
+  fields.soid = obj;
+  fields.recovery_info = part.recovery_info;
+  fields.attrset["test"].append("value", 5);
+  fields.omap_header.append("header", 6);
+  emit(argv[1], "metadata", *empty);
+  auto large = ceph::make_message<MOSDPGPush>();
+  init(*large);
+  auto& big = large->pushes.emplace_back();
+  big.soid = obj;
+  big.recovery_info = part.recovery_info;
+  big.omap_entries["large"].append_zero(8u << 20);
+  emit(argv[1], "large", *large);
+  auto del = ceph::make_message<MOSDPGRecoveryDelete>();
+  init(*del);
+  del->objects.emplace_back(obj, part.version);
+  emit(argv[1], "delete", *del);
+  auto deleted = ceph::make_message<MOSDPGRecoveryDeleteReply>();
+  init(*deleted);
+  deleted->objects = del->objects;
+  emit(argv[1], "deleted", *deleted);
+  auto remove = ceph::make_message<MOSDPGBackfillRemove>();
+  remove->pgid = pg;
+  remove->map_epoch = 51;
+  remove->ls = del->objects;
+  emit(argv[1], "remove", *remove);
+  for (unsigned op = 0; op <= 3; ++op) {
+    auto slot = ceph::make_message<MRecoveryReserve>();
+    slot->pgid = pg;
+    slot->query_epoch = 49;
+    slot->type = op;
+    slot->priority = 12;
+    emit(argv[1], "recovery-slot" + std::to_string(op), *slot);
+  }
+  for (unsigned op = 0; op <= 5; ++op) {
+    for (bool legacy : {false, true}) {
+      auto slot = ceph::make_message<MBackfillReserve>();
+      slot->pgid = pg;
+      slot->query_epoch = 49;
+      slot->type = op;
+      slot->priority = 12;
+      slot->primary_num_bytes = 513;
+      slot->shard_num_bytes = 77;
+      emit(argv[1], (legacy ? "legacy-slot" : "backfill-slot") + std::to_string(op),
+           *slot, legacy ? 0 : CEPH_FEATURES_ALL);
+    }
+  }
   auto pull = ceph::make_message<MOSDPGPull>();
   init(*pull);
   PullOp request;
@@ -126,6 +183,14 @@ int main(int argc, char** argv) {
     backfill->map_epoch = 51;
     backfill->query_epoch = 49;
     backfill->last_backfill = obj;
+    if (op == 2) {
+      ceph::buffer::list legacy, full;
+      using ceph::encode;
+      encode(backfill->stats.stats, legacy);
+      encode(backfill->stats, full);
+      write_file(std::filesystem::path(argv[1]) / "legacy", legacy.to_str());
+      write_file(std::filesystem::path(argv[1]) / "stats", full.to_str());
+    }
     emit(argv[1], "backfill" + std::to_string(op), *backfill);
   }
 }

@@ -481,3 +481,18 @@ const OSDPGPullMessage uint16 = 106
 
 // OSDPGPushReplyMessage identifies MOSDPGPushReply on the OSD cluster messenger.
 const OSDPGPushReplyMessage uint16 = 107
+
+// OSDRecoveryReserveMessage identifies RecoveryReserve on the OSD cluster messenger.
+const OSDRecoveryReserveMessage uint16 = 150
+
+// OSDBackfillReserveMessage identifies BackfillReserve on the OSD cluster messenger.
+const OSDBackfillReserveMessage uint16 = 99
+
+// OSDPGRecoveryDeleteMessage identifies RecoveryDelete on the OSD cluster messenger.
+const OSDPGRecoveryDeleteMessage uint16 = 118
+
+// OSDPGRecoveryDeleteReplyMessage identifies RecoveryDeleteReply on the OSD cluster messenger.
+const OSDPGRecoveryDeleteReplyMessage uint16 = 119
+
+// OSDPGBackfillRemoveMessage identifies BackfillRemove on the OSD cluster messenger.
+const OSDPGBackfillRemoveMessage uint16 = 96

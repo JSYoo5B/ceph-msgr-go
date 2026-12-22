@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"encoding/binary"
 	"errors"
 	"reflect"
 	"testing"
@@ -59,4 +60,39 @@ func TestRecoveryBounds(t *testing.T) {
 	checkRecoveryFrame(t, c.OSDPGPushReply{RecoveryBatch: batch, Objects: []c.HObject{obj}}, EncodeOSDPGPushReply, DecodeOSDPGPushReply)
 	checkRecoveryFrame(t, c.OSDPGScan{Op: 2, MapEpoch: 42, QueryEpoch: 30, Begin: obj, Digest: []byte{0, 0, 0, 0}}, EncodeOSDPGScan, DecodeOSDPGScan)
 	checkRecoveryFrame(t, c.OSDPGBackfill{Op: 4, MapEpoch: 42, QueryEpoch: 30, Last: obj, LegacyStats: []byte{2, 2, 0, 0, 0, 0}, Stats: []byte{30, 22, 0, 0, 0, 0}}, EncodeOSDPGBackfill, DecodeOSDPGBackfill)
+}
+
+func TestRecoveryAggregateLimits(t *testing.T) {
+	var limits pushLimits
+	if err := limits.addOmap(maxOSDPeerEntries); err != nil {
+		t.Fatal(err)
+	}
+	if err := limits.addOmap(1); !errors.Is(err, c.ErrRecoveryOmapCount) {
+		t.Fatal(err)
+	}
+	if err := limits.addAttribute(1, (16<<20)-9); err != nil {
+		t.Fatal(err)
+	}
+	if err := limits.addAttribute(0, 0); !errors.Is(err, c.ErrRecoveryAttributes) {
+		t.Fatal(err)
+	}
+	m, err := EncodeOSDPGPush(c.OSDPGPush{}, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(m.Front[21:], maxPushCount+1)
+	if _, err := DecodeOSDPGPush(m, 1024); !errors.Is(err, c.ErrRecoveryPushCount) {
+		t.Fatal(err)
+	}
+}
+
+func TestRecoveryControlBounds(t *testing.T) {
+	pg := c.SPGID{PG: ceph.PGID{Pool: 42}, Shard: -1}
+	objects := []c.RecoveryObject{{Object: c.HObject{Name: "old"}, Version: ceph.EVersion{Epoch: 4, Version: 25}}}
+	checkRecoveryFrame(t, c.OSDRecoveryReserve{PG: pg, Op: 3}, EncodeOSDRecoveryReserve, DecodeOSDRecoveryReserve)
+	checkRecoveryFrame(t, c.OSDBackfillReserve{PG: pg, Op: 5, PrimaryBytes: 12}, EncodeOSDBackfillReserve, DecodeOSDBackfillReserve)
+	checkRecoveryFrame(t, c.OSDBackfillReserve{PG: pg, Legacy: true, Op: 1}, EncodeOSDBackfillReserve, DecodeOSDBackfillReserve)
+	checkRecoveryFrame(t, c.OSDPGBackfillRemove{PG: pg, Objects: objects}, EncodeOSDPGBackfillRemove, DecodeOSDPGBackfillRemove)
+	checkRecoveryFrame(t, c.OSDPGRecoveryDelete{RecoveryBatch: c.RecoveryBatch{PG: pg, Cost: 10}, Objects: objects}, EncodeOSDPGRecoveryDelete, DecodeOSDPGRecoveryDelete)
+	checkRecoveryFrame(t, c.OSDPGRecoveryDeleteReply{PG: pg, Objects: objects}, EncodeOSDPGRecoveryDeleteReply, DecodeOSDPGRecoveryDeleteReply)
 }

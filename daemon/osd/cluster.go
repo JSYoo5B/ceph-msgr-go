@@ -86,7 +86,7 @@ import (
 //
 // Messages are delivered in arrival order per
 // peer with their generation and header, owned copies of their three
-// segments, and, for the peering, replication and scrub messages, their
+// segments, and, for the peering, replication, recovery, backfill and scrub messages, their
 // decoded identity. Every frame is bounded by
 // MaxFrameSize before allocation and the undelivered messages of a peer by
 // MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
