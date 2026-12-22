@@ -951,6 +951,19 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 	if !l.ownsLocked(attempt) {
 		return transport.Frame{}, nil, errSuperseded
 	}
+	// serverCookie selected the frame this attempt sent (firstFrame) and
+	// changes only with the next one, so it tells which answers belong to it.
+	reconnecting := l.serverCookie != 0
+	switch f.Tag {
+	case transport.ServerIdent, transport.IdentMissingFeatures:
+		if reconnecting {
+			return transport.Frame{}, nil, fmt.Errorf("%w: tag %d answers SESSION_RECONNECT", message.ErrFrame, f.Tag)
+		}
+	case transport.SessionReconnectOK, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReset:
+		if !reconnecting {
+			return transport.Frame{}, nil, fmt.Errorf("%w: tag %d answers CLIENT_IDENT", message.ErrFrame, f.Tag)
+		}
+	}
 	switch f.Tag {
 	case transport.ServerIdent:
 		id, err := decodeServerIdentification(d)
