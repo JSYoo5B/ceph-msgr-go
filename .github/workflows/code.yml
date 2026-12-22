@@ -4,20 +4,21 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
   # Runs of the default branch's own revision write the Go caches every pull
-  # request reads (tools/go_cache.py); pull requests never save. Every push
+  # request reads (tools/go_cache.py); pull requests never save. Every default-branch push
   # recreates a lost entry, a manual dispatch on the default branch repairs
   # one at once, and the weekly schedule refreshes toolchain patch releases.
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [develop, main, 'support/*']
   schedule:
     - cron: '17 5 * * 1'
 
 permissions:
   contents: read
 
+# Only a base edit supersedes the current PR checks.
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
