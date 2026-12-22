@@ -241,6 +241,13 @@ class PlanError(Exception):
     pass
 
 
+def check_output_size(text):
+    """Bound the complete job output in UTF-16 bytes without a byte order mark."""
+    size = len(text.encode("utf-16-le"))
+    if size > PLAN_OUTPUT_LIMIT:
+        raise PlanError("the plan is %d UTF-16 bytes, more than a job output's %d" % (size, PLAN_OUTPUT_LIMIT))
+
+
 def load_catalog_document(revision=None):
     """The catalog of this tree, or of a revision's Git objects."""
     try:
@@ -1024,8 +1031,7 @@ def command_plan(args):
     if problems:
         raise PlanError("; ".join(problems))
     text = json.dumps(document, separators=(",", ":"))
-    if len(text.encode("utf-8")) + 1 > PLAN_OUTPUT_LIMIT:
-        raise PlanError("the plan is %d bytes, more than a job output's %d" % (len(text.encode("utf-8")) + 1, PLAN_OUTPUT_LIMIT))
+    check_output_size(text + "\n")
     print(text)
     return 0
 

@@ -210,6 +210,17 @@ All five platform suites run, including the Windows IPv4 relay profiles.
 The qualification verdict checks the frozen plan, each native result and
 the platform workflow. A skipped, canceled or missing job blocks acceptance.
 
+The qualification artifact stores a version 1 `coverage` manifest and
+`coverage_sha256`. Hash the compact, ASCII-escaped JSON with sorted object
+keys and no trailing newline. Native rows sort by architecture and scenario.
+Each carries the dispatch parameters, resolved Ceph image and selector.
+An empty `test_run` selects the fixture default for those parameters.
+The manifest also records the platform jobs, ordered Windows suite selectors
+and pinned candidate and controller images. The candidate SHA, planning
+attempt and batch layout stay outside the digest. Compare the full manifest
+and its digest against a fresh qualification plan. Equal coverage alone
+does not authorize publication or reuse a successful run on another SHA.
+
 Only qualification gives a native scenario a second job budget.
 After runner exit 1, a final Go FAIL and a complete set of parent results,
 `tools/release_retry.py` checks the first cleanup and waits for the reaper

@@ -584,7 +584,7 @@ class TransportTests(unittest.TestCase):
                 text = printed(selectors)
                 document = json.loads(text)
                 # The planning job's output and every per-batch workflow input.
-                self.assertLess(len(text.encode()), plan.PLAN_OUTPUT_LIMIT)
+                self.assertLessEqual(len(text.encode("utf-16-le")), plan.PLAN_OUTPUT_LIMIT)
                 for chunk in document["batches"]:
                     self.assertLessEqual(len(chunk["include"]), plan.MATRIX_JOB_LIMIT)
                 # Only these small values reach an environment.
@@ -605,6 +605,14 @@ class TransportTests(unittest.TestCase):
             subprocess.run(["/bin/sh", "-c", "true"], env={"MATRIX": text}, check=True)
         self.assertEqual(raised.exception.errno, errno.E2BIG)
         subprocess.run(["/bin/sh", "-c", "true"], env={"NATIVE": small["native"], "CHECKS": small["checks"]}, check=True)
+
+    def test_job_output_boundary_counts_utf16_bytes(self):
+        for text in ("abc\n", "a\U0001f600\n", json.dumps("é") + "\n"):
+            limit = len(text.encode("utf-16-le"))
+            with self.subTest(text=text), mock.patch.object(plan, "PLAN_OUTPUT_LIMIT", limit):
+                plan.check_output_size(text)
+                with self.assertRaises(plan.PlanError):
+                    plan.check_output_size(text + "a")
 
     def test_the_planner_refuses_a_plan_beyond_a_job_output(self):
         with mock.patch.object(plan, "PLAN_OUTPUT_LIMIT", 1000), redirect_stdout(io.StringIO()) as out, \
