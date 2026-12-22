@@ -1050,15 +1050,16 @@
 //
 // Everything above is source-derived from the pinned files. Native runs were
 // made for all five parts. Recovery and backfill were exercised with a
-// stock primary and an in-memory Go replica. Pulls from a Go replica,
-// recovery deletes and EC recovery lack live coverage. Observations are stated beside the
-// tests: for part 2, a stock primary exchanged peering and replication
-// messages with the Go OSD as its replica of an empty PG
-// (TestCephOSDRolePeeringIntegration). Part 5 has live coverage only for
+// stock primary and an in-memory Go replica. In TestCephOSDRoleRecoveryIntegration
+// and TestCephOSDRoleBackfillIntegration the primary peered with a nonempty
+// PG log after native writes. Pulls from a Go replica, recovery deletes,
+// legacy backfill reservations and EC recovery lack live coverage.
+// TestCephOSDRolePeeringIntegration exercised peering and replication
+// with an initially empty PG. Part 5 has live coverage only for
 // a shallow scrub of an empty replicated PG with a stock primary.
 // Not observed: the stock daemons' refusals of the deferred bits; whether
-// assert is active in the release image; a peering sequence other than the
-// empty-PG one above; the MON's handling of a Go boot with
+// assert is active in the release image; peering with a Go replica that
+// itself holds a nonempty log; the MON's handling of a Go boot with
 // partial feature claims; the partial-reset and peer-restart continuations on
 // a stock cluster session; and whether the current client API admits an
 // osd.<id> entity.

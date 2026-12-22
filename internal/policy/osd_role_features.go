@@ -156,7 +156,8 @@ const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureRecoveryReservation2
 
 // OSDClusterRequiredFeatures is what the OSD role requires of its cluster
 // peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,
-// OSDENC, ceph_osd.cc) plus MSG_ADDR2. Every Tentacle OSD has the other
-// bits above; a peer without one writes forms the decoders refuse, which
-// ends the session (ErrLinkMessageRefused), not the handshake.
+// OSDENC, ceph_osd.cc) plus MSG_ADDR2. The remaining bits are optional at
+// identification. Without RECOVERY_RESERVATION_2 the session uses
+// MBackfillReserve 3/3 instead of 5/4. A message with a version the session
+// does not admit ends the session with ErrLinkMessageRefused.
 const OSDClusterRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDEnc

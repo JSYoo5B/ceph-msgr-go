@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var (
@@ -22,11 +23,16 @@ var (
 	ErrClusterNotRequest = errors.New("ceph: OSD cluster message is not that request")
 )
 
-// decodeOSDCluster decodes peering, replication, recovery, backfill and scrub messages on receipt, before it is
-// acknowledged (LosslessConfig.Decode): a refusal ends the peer, wrapping
+func legacyBackfill(features uint64) bool {
+	const mask = 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureServerJewel
+	return features&mask != mask
+}
+
+// decodeOSDCluster decodes peering, replication, recovery, backfill and scrub
+// messages before ACK (LosslessConfig.DecodeSession). Refusal ends the peer, wrapping
 // message.ErrFrame. Other types are delivered raw (nil).
-func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
-	return func(m message.Message) (v any, err error) {
+func decodeOSDCluster(limit uint32) func(*messenger.Link, messenger.LinkIdentity, message.Message) (any, error) {
+	return func(_ *messenger.Link, id messenger.LinkIdentity, m message.Message) (v any, err error) {
 		switch m.Type {
 		case ceph.OSDPGNotify2Message:
 			v, err = decoded(osdproto.DecodeOSDPGNotify2(m, limit))
@@ -59,6 +65,10 @@ func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 		case ceph.OSDPGRecoveryDeleteMessage:
 			v, err = decoded(osdproto.DecodeOSDPGRecoveryDelete(m, limit))
 		case ceph.OSDBackfillReserveMessage:
+			if (m.Version == 3) != legacyBackfill(id.Features) {
+				err = fmt.Errorf("%w: MBackfillReserve %d/%d on a session with features %#x", cephosd.ErrOSDPeerVersion, m.Version, m.CompatVersion, id.Features)
+				break
+			}
 			v, err = decoded(osdproto.DecodeOSDBackfillReserve(m, limit))
 		case ceph.OSDRecoveryReserveMessage:
 			v, err = decoded(osdproto.DecodeOSDRecoveryReserve(m, limit))
@@ -397,8 +407,7 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 func (p *ClusterPeer) Send(ctx context.Context, generation uint64, m ClusterOutbound) (presence.Send, error) {
 	if m.BackfillReserve != nil {
 		slot := *m.BackfillReserve
-		const mask = 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureServerJewel
-		slot.Legacy = p.Identity().Features&mask != mask
+		slot.Legacy = legacyBackfill(p.Identity().Features)
 		m.BackfillReserve = &slot
 	}
 	data, err := m.encode(p.cluster.options.MaxFrameSize)

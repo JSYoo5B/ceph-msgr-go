@@ -10,6 +10,7 @@ import (
 	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -145,5 +146,63 @@ func TestRecoveryUncertainAfterRefusal(t *testing.T) {
 	var unknown *messenger.OutcomeUnknownError
 	if err = bad.Result(ctx); !errors.As(err, &unknown) || bad.AcknowledgedIn() != 0 {
 		t.Fatal(err)
+	}
+}
+
+func TestRecoveryBackfillNegotiation(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		legacy          bool
+		version, compat uint16
+	}{{"current", false, 5, 4}, {"legacy", true, 3, 3}} {
+		t.Run(tc.name, func(t *testing.T) {
+			pair := newClusterPair(t)
+			if tc.legacy {
+				// Limit the acceptor's advertisement before admitting the first handshake.
+				server := pair.serverCluster
+				server.mu.Lock()
+				peer := uint8(ceph.EntityTypeOSD)
+				masks := server.policy.Peers[peer]
+				masks.Supported &^= 1 << ceph.FeatureRecoveryReservation2
+				server.policy.Peers[peer] = masks
+				server.mu.Unlock()
+			}
+			a, b := pair.connect(t)
+			ctx := daemontest.Bounded(t)
+			slot := c.OSDBackfillReserve{PG: testClusterPG, QueryEpoch: 81, PrimaryBytes: 513, ShardBytes: 77, Legacy: !tc.legacy}
+			sent, err := a.Send(ctx, 1, ClusterOutbound{BackfillReserve: &slot})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := nextCluster(t, b)
+			want := slot
+			want.Legacy = tc.legacy
+			if tc.legacy {
+				want.PrimaryBytes, want.ShardBytes = 0, 0
+			}
+			if m.Version != tc.version || m.CompatVersion != tc.compat || m.BackfillReserve == nil || *m.BackfillReserve != want || slot.Legacy == tc.legacy {
+				t.Fatalf("reservation %d/%d %+v, input %+v", m.Version, m.CompatVersion, m.BackfillReserve, slot)
+			}
+			if err := sent.Result(ctx); err != nil {
+				t.Fatal(err)
+			}
+			// Bypass typed Send to inject the opposite, otherwise valid format.
+			slot.Op = 2
+			wrong, err := osdproto.EncodeOSDBackfillReserve(slot, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bad, err := a.send(ctx, 1, wrong)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.Next(ctx); !errors.Is(err, c.ErrOSDPeerVersion) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, messenger.ErrLinkMessageRefused) {
+				t.Fatal("mismatched reservation", err)
+			}
+			var unknown *messenger.OutcomeUnknownError
+			if err := bad.Result(ctx); !errors.As(err, &unknown) || bad.AcknowledgedIn() != 0 {
+				t.Fatal(err, bad.AcknowledgedIn())
+			}
+		})
 	}
 }
