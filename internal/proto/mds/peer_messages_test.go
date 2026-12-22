@@ -513,7 +513,13 @@ func TestDecodedPeerMessageOwnsItsBytes(t *testing.T) {
 }
 
 func TestEncodeMDSMapMessageCarriesTheMapUnchanged(t *testing.T) {
-	m, err := EncodeMDSMapMessage([16]byte{1}, nil, "", 0)
+	blob, _ := testMDSMap()
+	want := testMDSMessage(blob)
+	m, err := EncodeMDSMapMessage(ceph.FSID(want.Front[:16]), blob, "wire-map-name", 0)
+	if err != nil || !bytes.Equal(m.Front, want.Front) {
+		t.Fatal("map envelope changed", err)
+	}
+	m, err = EncodeMDSMapMessage([16]byte{1}, nil, "", 0)
 	if !errors.Is(err, cephmds.ErrPeerMessageContent) {
 		t.Fatal("empty map encoded", m, err)
 	}

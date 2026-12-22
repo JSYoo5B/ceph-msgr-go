@@ -327,7 +327,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 	case ceph.MgrMapMessage:
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr cephmaps.Mgr
-			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
+			if mgr, err = maps.DecodeMgr(m.Front, limit); err == nil {
 				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped
 			}

@@ -34,16 +34,6 @@ type ServiceMap struct {
 	Raw                     []byte
 }
 
-func decodeStringMap(d *wire.Decoder) map[string]string {
-	n := d.Count(8, 1<<16)
-	m := make(map[string]string, n)
-	for i := 0; i < n && d.Err() == nil; i++ {
-		k := d.String()
-		m[k] = d.String()
-	}
-	return m
-}
-
 func joinChild(d, child *wire.Decoder) {
 	if child.Err() != nil {
 		d.Fail(child.Err())
@@ -84,9 +74,9 @@ func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err e
 			version, dm := svc.Struct(2)
 			daemon := ServiceDaemon{GID: dm.U64(), Address: codec.DecodeAddress(dm), StartEpoch: dm.U32()}
 			daemon.StartSec, daemon.StartNsec = dm.U32(), dm.U32()
-			daemon.Metadata = decodeStringMap(dm)
+			daemon.Metadata = codec.DecodeSortedStringMap(dm, codec.MaxMgrMapEntries, nil)
 			if version >= 2 {
-				daemon.TaskStatus = decodeStringMap(dm)
+				daemon.TaskStatus = codec.DecodeSortedStringMap(dm, codec.MaxMgrMapEntries, nil)
 			}
 			joinChild(svc, dm)
 			service.Daemons[daemonName] = daemon

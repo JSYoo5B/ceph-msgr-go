@@ -21,7 +21,7 @@ func TestWaitMapSameAndStaleEpochsDoNotSatisfyWait(t *testing.T) {
 	mon := mapWaitTestStart(t, f, ctx, false, 1)
 	mgr := mapWaitTestStart(t, f, ctx, true, 1)
 	members := []namedTestMember{{"same", mapWaitTestPrimaryAddresses(f)}}
-	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

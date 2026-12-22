@@ -33,7 +33,7 @@ func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err erro
 	b.ClusterAddrs = codec.DecodeAddresses(d)
 	b.BootEpoch = d.U32()
 	b.HBFrontAddrs = codec.DecodeAddresses(d)
-	b.Metadata = codec.DecodeSortedStringMap(d)
+	b.Metadata = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
 	b.OSDFeatures = d.U64()
 	return b, d.Done()
 }

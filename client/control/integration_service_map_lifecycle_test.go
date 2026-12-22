@@ -3,14 +3,11 @@ package control_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -167,7 +164,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 				return
 			}
 		}
-		if err := serviceLifecycleQuorum(restore, controlDir, initial); err != nil {
+		if err := restoredServiceQuorum(restore, controlDir, initial); err != nil {
 			t.Error("restore full native quorum", err)
 		}
 	}()
@@ -257,7 +254,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", name); err != nil {
 		t.Fatal("restart watch MON", err)
 	}
-	if err := serviceLifecycleQuorum(ctx, controlDir, initial); err != nil {
+	if err := restoredServiceQuorum(ctx, controlDir, initial); err != nil {
 		t.Fatal(err)
 	}
 	stopped = false
@@ -366,60 +363,13 @@ func waitServiceLifecycleSource(ctx context.Context, c *control.Client, watch *c
 	}
 }
 
-// The fixture's existing native barrier verifies the authenticated monmap and
-// full owned quorum at one unchanged election epoch over two separated reads.
-func serviceLifecycleQuorum(ctx context.Context, controlDir string, initial control.State) error {
-	quorum := make([]string, len(initial.Monitor.Members))
-	for i, m := range initial.Monitor.Members {
-		quorum[i] = m.Name
+// restoredServiceQuorum checks the full original membership after restart.
+func restoredServiceQuorum(ctx context.Context, controlDir string, initial control.State) error {
+	expected := testcluster.MonitorElectionExpectation{FSID: initial.FSID.String(), Epoch: initial.Monitor.MapEpoch, Label: "restarted"}
+	for _, member := range initial.Monitor.Members {
+		expected.Members = append(expected.Members, testcluster.MonitorElectionMember{Name: member.Name, Rank: member.Rank})
+		expected.Quorum = append(expected.Quorum, member.Name)
 	}
-	slices.Sort(quorum)
-	type expectation struct {
-		FSID    string                  `json:"fsid"`
-		Epoch   uint32                  `json:"epoch"`
-		Members []control.MonitorMember `json:"members"`
-		Quorum  []string                `json:"quorum"`
-		Label   string                  `json:"label"`
-	}
-	expected := expectation{initial.FSID.String(), initial.Monitor.MapEpoch, initial.Monitor.Members, quorum, "restarted"}
-	input, err := json.Marshal(expected)
-	if err != nil {
-		return err
-	}
-	if err := testcluster.RequestControl(ctx, controlDir, "wait-monitor-election", "monitor-election-settled", string(input)); err != nil {
-		return err
-	}
-	data, err := os.ReadFile(filepath.Join(controlDir, "monitor-election-settled.json"))
-	var receipt struct {
-		SchemaVersion int             `json:"schema_version"`
-		Expected      json.RawMessage `json:"expected"`
-		First, Second struct {
-			FSID          string                  `json:"fsid"`
-			MapEpoch      uint32                  `json:"map_epoch"`
-			Members       []control.MonitorMember `json:"members"`
-			Quorum        []string                `json:"quorum"`
-			ElectionEpoch uint64                  `json:"election_epoch"`
-			ObservedAt    time.Time               `json:"observed_at"`
-		}
-	}
-	if err != nil || len(data) > 16<<10 || json.Unmarshal(data, &receipt) != nil || receipt.SchemaVersion != 1 {
-		return errors.New("missing bounded native quorum receipt")
-	}
-	var observedExpected expectation
-	if json.Unmarshal(receipt.Expected, &observedExpected) != nil || !reflect.DeepEqual(observedExpected, expected) {
-		return errors.New("native quorum receipt expectation differs")
-	}
-	for _, r := range []int{0, 1} {
-		observation := receipt.First
-		if r == 1 {
-			observation = receipt.Second
-		}
-		if observation.FSID != initial.FSID.String() || observation.MapEpoch != initial.Monitor.MapEpoch || !reflect.DeepEqual(observation.Members, initial.Monitor.Members) || !slices.Equal(observation.Quorum, quorum) || observation.ElectionEpoch == 0 || observation.ObservedAt.IsZero() {
-			return errors.New("native quorum observation differs from owned topology")
-		}
-	}
-	if receipt.First.ElectionEpoch != receipt.Second.ElectionEpoch || receipt.Second.ObservedAt.Sub(receipt.First.ObservedAt) < 2*time.Second {
-		return errors.New("native quorum was not stable over two separated observations")
-	}
-	return nil
+	_, err := testcluster.SettleMonitorElection(ctx, controlDir, expected)
+	return err
 }

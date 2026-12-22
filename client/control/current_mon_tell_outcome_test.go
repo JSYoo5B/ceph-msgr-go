@@ -35,13 +35,7 @@ func writeCurrentMonTellOutcomeIdentity(t *testing.T, control string, identity m
 		Channel string `json:"channel"`
 		monTellOutcomeIdentity
 	}{Channel: "current-mon", monTellOutcomeIdentity: identity}
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(control, "mon-current-tell-outcome-identity.json"), append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeOutcomeIdentity(t, control, "mon-current-tell-outcome-identity.json", value)
 }
 
 func TestCurrentMonTellBootstrapUsesOnlyTheOwnedEndpoint(t *testing.T) {

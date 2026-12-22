@@ -77,7 +77,7 @@ func TestMgrModulesNativeLayout(t *testing.T) {
 			body.Raw(make([]byte, 36))               // empty v8–v14 MgrMap tail
 			front := wire.Encoder{}
 			front.Struct(14, 6, body.Data)
-			mgr, err := DecodeMgr(front.Data)
+			mgr, err := DecodeMgr(front.Data, 0)
 			if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || mgr.Standbys != nil || !reflect.DeepEqual(mgr.EnabledModules, test.enabled) || !reflect.DeepEqual(mgr.Services, test.services) || !reflect.DeepEqual(mgr.AvailableModules, test.available) {
 				t.Fatal("native module metadata or map fields changed", mgr, err)
 			}

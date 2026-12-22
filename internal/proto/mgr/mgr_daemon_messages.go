@@ -68,7 +68,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 	if !d.Bool() {
 		return nil
 	}
-	return codec.DecodeSortedStringMap(d)
+	return codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
 }
 
 // DecodeMgrDaemonOpen reads MMgrOpen versions 1 to 3 as DaemonServer
@@ -88,8 +88,8 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOp
 		o.ServiceName = d.String()
 		o.ServiceDaemon = d.Bool()
 		if o.ServiceDaemon {
-			o.Metadata = codec.DecodeSortedStringMap(d)
-			o.Status = codec.DecodeSortedStringMap(d)
+			o.Metadata = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
+			o.Status = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
 		}
 	}
 	if m.Version >= 3 {
@@ -118,8 +118,8 @@ func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemon
 		u.ServiceName = d.String()
 		u.NeedMetadataUpdate = d.Bool()
 		if u.NeedMetadataUpdate {
-			u.Metadata = codec.DecodeSortedStringMap(d)
-			u.Status = codec.DecodeSortedStringMap(d)
+			u.Metadata = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
+			u.Status = codec.DecodeSortedStringMap(d, codec.MaxMgrMapEntries, nil)
 		}
 	}
 	if err := d.Done(); err != nil {
@@ -378,11 +378,11 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 // incarnation-3 bits 28 and 57).
 const serverPacificMask = 1<<20 | 1<<28 | 1<<57
 
-func checkLimits(b []byte) bool {
-	d := wire.NewDecoder(b)
+func checkLimits(b []byte, limit uint32) bool {
+	d := wire.NewDecoderLimit(b, codec.Limit(limit))
 	n := d.Count(6, codec.MaxMgrMapEntries)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		codec.RawStructure(d, 1)
+		d.Struct(1)
 	}
 	return d.Done() == nil
 }
@@ -418,7 +418,7 @@ func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit u
 	e.U32(c.StatsThreshold)
 	e.U32(uint32(len(c.OSDPerfMetricQueries)))
 	for _, q := range c.OSDPerfMetricQueries {
-		if !codec.CheckRawStructure(q.Key, 1) || !checkLimits(q.Value) {
+		if !codec.CheckRawStructure(q.Key, 1) || !checkLimits(q.Value, limit) {
 			return message.Message{}, fmt.Errorf("%w: OSD perf-metric query is not a complete encoding", message.ErrFrame)
 		}
 		e.Raw(q.Key)

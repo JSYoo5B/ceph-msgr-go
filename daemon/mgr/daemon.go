@@ -272,7 +272,7 @@ func (h *monSession) handle(m message.Message) error {
 		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
-		mgr, err := maps.DecodeMgr(m.Front)
+		mgr, err := maps.DecodeMgr(m.Front, h.admission.MaxFrameSize)
 		if err != nil {
 			return &presence.TerminalError{Err: fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
 		}

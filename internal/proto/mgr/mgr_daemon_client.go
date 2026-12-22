@@ -54,10 +54,20 @@ func encodeMgrDaemonReport(r cephmgr.MgrDaemonReport, limit uint32) (message.Mes
 		len(r.OSDPerfMetricReports) > codec.MaxMgrMapEntries || len(r.Status) > codec.MaxMgrMapEntries || len(r.TaskStatus) > codec.MaxMgrMapEntries {
 		return message.Message{}, fmt.Errorf("%w: too many report entries", ceph.ErrDaemonClientContent)
 	}
+	// Bound opaque structures together before copying any of them. FitsFrame
+	// below also counts the rest of the message.
+	rawBytes := uint64(41)
+	if r.MetricReport != nil {
+		rawBytes += uint64(len(r.MetricReport.Payload))
+	}
 	for _, entry := range r.OSDPerfMetricReports {
+		rawBytes += uint64(len(entry.Key)) + uint64(len(entry.Value))
 		if !codec.CheckRawStructure(entry.Key, 1) || !codec.CheckRawStructure(entry.Value, 1) {
 			return message.Message{}, fmt.Errorf("%w: OSD performance-metric entry is not two 1/1 structures", ceph.ErrDaemonClientContent)
 		}
+	}
+	if rawBytes > uint64(codec.Limit(limit)) {
+		return message.Message{}, fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, wire.ErrLimit)
 	}
 	if r.MetricReport != nil && ((r.MetricReport.Type != MgrMetricOSD && r.MetricReport.Type != MgrMetricMDS) || !codec.CheckRawStructure(r.MetricReport.Payload, 1)) {
 		return message.Message{}, fmt.Errorf("%w: invalid metric report payload", ceph.ErrDaemonClientContent)
@@ -115,5 +125,5 @@ func encodeOptionalStringMap(e *wire.Encoder, m map[string]string) {
 		return
 	}
 	e.U8(1)
-	encodeServiceMap(e, m)
+	codec.EncodeSortedStringMap(e, m)
 }

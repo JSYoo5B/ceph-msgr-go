@@ -13,25 +13,28 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func encodeStringMap(e *wire.Encoder, m map[string]string, keys []string) {
-	e.U32(uint32(len(keys)))
-	for _, k := range keys {
-		e.String(k)
-		e.String(m[k])
-	}
-}
-
 // serviceMapFront encodes the native layout independently of the decoder.
 func serviceMapFront(daemonVersion uint8) []byte {
+	return serviceMapWithEntries(daemonVersion, [][2]string{{"hostname", "h"}, {"zone", "z"}}, [][2]string{{"state", "ok"}})
+}
+
+func serviceMapWithEntries(daemonVersion uint8, metadata, status [][2]string) []byte {
 	daemon := wire.Encoder{}
 	daemon.U64(4242)
 	codec.EncodeAddress(&daemon, ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.5:0")})
 	daemon.U32(9)
 	daemon.U32(1700000000)
 	daemon.U32(5)
-	encodeStringMap(&daemon, map[string]string{"hostname": "h", "zone": "z"}, []string{"hostname", "zone"})
+	writeEntries := func(entries [][2]string) {
+		daemon.U32(uint32(len(entries)))
+		for _, entry := range entries {
+			daemon.String(entry[0])
+			daemon.String(entry[1])
+		}
+	}
+	writeEntries(metadata)
 	if daemonVersion >= 2 {
-		encodeStringMap(&daemon, map[string]string{"state": "ok"}, []string{"state"})
+		writeEntries(status)
 	}
 	svc := wire.Encoder{}
 	svc.U32(1)
@@ -109,4 +112,19 @@ func FuzzDecodeServiceMap(f *testing.F) {
 			t.Fatal("raw map differs from the frame")
 		}
 	})
+}
+
+func TestServiceMapRequiresAscendingDaemonKeys(t *testing.T) {
+	for _, second := range []string{"b", "a"} {
+		entries := [][2]string{{"b", "1"}, {second, "2"}}
+		for field, front := range map[string][]byte{
+			"metadata":    serviceMapWithEntries(2, entries, nil),
+			"task status": serviceMapWithEntries(2, nil, entries),
+		} {
+			got, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, Front: front}, 0)
+			if !errors.Is(err, message.ErrFrame) || got.Services != nil || got.Raw != nil {
+				t.Errorf("%s keys b,%s: expected frame refusal without a partial map, got %v", field, second, err)
+			}
+		}
+	}
 }

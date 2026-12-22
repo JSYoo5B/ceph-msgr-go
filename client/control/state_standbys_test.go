@@ -47,7 +47,7 @@ func TestSnapshotManagerStandbysFollowAuthenticatedMap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	active, err := maps.DecodeMgr(blob)
+	active, err := maps.DecodeMgr(blob, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

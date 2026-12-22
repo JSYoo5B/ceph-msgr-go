@@ -52,15 +52,15 @@ func monAuthFixture(release byte, authEpoch uint32) []byte {
 	return out.Data
 }
 func TestMonMapReleaseAndAddresses(t *testing.T) {
-	m, err := DecodeMon(monFixture(20))
+	m, err := DecodeMon(monFixture(20), 0)
 	if err != nil || m.Epoch != 7 || len(m.Addresses) != 1 {
 		t.Fatal(m, err)
 	}
-	if _, err := DecodeMon(monFixture(19)); !errors.Is(err, ceph.ErrRelease) {
+	if _, err := DecodeMon(monFixture(19), 0); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("Squid accepted")
 	}
 	for n := 0; n < len(monFixture(20)); n++ {
-		if _, err := DecodeMon(monFixture(20)[:n]); err == nil {
+		if _, err := DecodeMon(monFixture(20)[:n], 0); err == nil {
 			t.Fatalf("truncation %d accepted", n)
 		}
 	}
@@ -83,7 +83,7 @@ func TestRealTentacleMonMap(t *testing.T) {
 	// mon getmap returns the map itself; MMonMap adds a bufferlist length.
 	front := wire.Encoder{}
 	front.Bytes(blob)
-	m, err := DecodeMon(front.Data)
+	m, err := DecodeMon(front.Data, 0)
 	if err != nil || m.Epoch != 1 || m.MinimumRelease != 20 || len(m.Addresses) != 1 || m.Addresses[0].Endpoint.String() != "127.0.0.1:33300" {
 		t.Fatal(m, err)
 	}
@@ -108,7 +108,7 @@ func TestRealTentacleIPv6Maps(t *testing.T) {
 	}
 	front := wire.Encoder{}
 	front.Bytes(monBlob)
-	mon, err := DecodeMon(front.Data)
+	mon, err := DecodeMon(front.Data, 0)
 	if err != nil || mon.Epoch != 1 || mon.MinimumRelease != 20 || len(mon.Addresses) != 3 {
 		t.Fatal("independent IPv6 MonMap", mon, err)
 	}
@@ -121,7 +121,7 @@ func TestRealTentacleIPv6Maps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mgr, err := DecodeMgr(mgrBlob)
+	mgr, err := DecodeMgr(mgrBlob, 0)
 	// Expected fields come from ceph-monstore-tool's independent readable
 	// decoding of this same daemon-generated map, not from a Go encoder.
 	if err != nil || mgr.Epoch != 4 || mgr.GlobalID != 4111 || !mgr.Available || mgr.Name != "b" || len(mgr.Addresses) != 1 {
@@ -156,7 +156,7 @@ func TestMgrUnavailableAndActive(t *testing.T) {
 		e.Raw(make([]byte, 44)) // empty v7–v14 MgrMap tail
 		out := wire.Encoder{}
 		out.Struct(14, 6, e.Data)
-		m, err := DecodeMgr(out.Data)
+		m, err := DecodeMgr(out.Data, 0)
 		if err != nil || m.Available != available || m.GlobalID != 99 {
 			t.Fatal(m, err)
 		}
@@ -176,5 +176,29 @@ func FuzzMaps(f *testing.F) {
 		}
 		f.Add(blob)
 	}
-	f.Fuzz(func(t *testing.T, p []byte) { _, _ = DecodeMon(p); _, _ = DecodeMgr(p) })
+	f.Fuzz(func(t *testing.T, p []byte) { _, _ = DecodeMon(p, 0); _, _ = DecodeMgr(p, 0) })
+}
+
+func TestLargeMapsRespectFrameLimit(t *testing.T) {
+	// Both maps allow appended fields within their versioned envelope.
+	extend := func(blob []byte) []byte {
+		var out wire.Encoder
+		out.Struct(blob[0], blob[1], append(blob[6:], make([]byte, 17<<20)...))
+		return out.Data
+	}
+	var mon wire.Encoder
+	mon.Bytes(extend(monFixture(20)[4:]))
+	if _, err := DecodeMon(mon.Data, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("default MON limit", err)
+	}
+	if m, err := DecodeMon(mon.Data, 64<<20); err != nil || m.Epoch != 7 {
+		t.Fatal("MON map", err)
+	}
+	mgr := extend(mgrServicesLiteralFront(t, "00000000"))
+	if _, err := DecodeMgr(mgr, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("default MGR limit", err)
+	}
+	if m, err := DecodeMgr(mgr, 64<<20); err != nil || m.Epoch != 8 {
+		t.Fatal("MGR map", err)
+	}
 }

@@ -42,7 +42,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session
 	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	_ = peer.conn.Close()
 	<-opened.session.Done()
-	if opened.session.Status().State != SessionLost || !errors.Is(opened.session.Err(), mdsproto.ErrSession) && opened.session.Err() == nil {
+	if opened.session.Status().State != SessionLost || opened.session.Err() == nil {
 		t.Fatal("restart did not lose the session", opened.session.Status())
 	}
 	<-peers // the RESET resume attempt
@@ -330,9 +330,11 @@ func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 		}
 	})
 	t.Run("realms", func(t *testing.T) {
-		state := ReconnectState{MaxMessageSize: 1024, Realms: make([]cephmds.RealmReconnect, mdsproto.MaxReconnectRealms+1)}
-		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, messenger.ErrLimitExceeded) || len(messages) != 0 {
-			t.Fatal("oversized total realm collection admitted", len(messages), err)
+		state := ReconnectState{Realms: make([]cephmds.RealmReconnect, mdsproto.MaxReconnectRealms+1)}
+		// The per-message encoder also rejects this count, wrapping wire.ErrLimit.
+		// Require the earlier exchange-wide refusal.
+		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, messenger.ErrLimitExceeded) || !strings.Contains(err.Error(), "collection limits") || len(messages) != 0 {
+			t.Fatal("expected exchange-wide realm refusal", len(messages), err)
 		}
 	})
 }

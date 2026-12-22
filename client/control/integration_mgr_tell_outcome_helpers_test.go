@@ -2,10 +2,8 @@ package control_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -289,16 +287,9 @@ type mgrTellOutcomeIdentity struct {
 
 func writeMgrTellOutcomeIdentity(t *testing.T, control string, current bool, value mgrTellOutcomeIdentity) {
 	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Non-secret metadata must also be readable by the non-root controller.
 	name := "mgr-tell-outcome-identity.json"
 	if current {
 		name = "mgr-current-tell-outcome-identity.json"
 	}
-	if err := os.WriteFile(filepath.Join(control, name), append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeOutcomeIdentity(t, control, name, value)
 }

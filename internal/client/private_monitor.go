@@ -69,7 +69,7 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid ceph.FS
 		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
-		mon, err := maps.DecodeMon(m.Front)
+		mon, err := maps.DecodeMon(m.Front, c.Config.MaxFrameSize)
 		if err != nil {
 			if errors.Is(err, ceph.ErrRelease) {
 				return err

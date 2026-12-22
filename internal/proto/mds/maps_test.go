@@ -234,7 +234,7 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 			t.Fatalf("truncated MDSMap accepted %d", cut)
 		}
 	}
-	changes := []func([]byte){func(b []byte) { b[0] = 4 }, func(b []byte) { b[1] = 3 }, func(b []byte) { binary.LittleEndian.PutUint32(b[2:6], math.MaxUint32) }, func(b []byte) { binary.LittleEndian.PutUint32(b[offset["daemon_count"]:], MaxMapEntries+1) }, func(b []byte) { b[offset["gid"]] = 51 }, func(b []byte) { b[offset["daemon_struct"]] = 9 }, func(b []byte) { b[offset["daemon_struct"]+1] = 3 }, func(b []byte) { b[offset["extension"]] = 18 }, func(b []byte) { b[offset["inline_bool"]] = 2 }, func(b []byte) { b[offset["enabled_bool"]] = 2 }, func(b []byte) { binary.LittleEndian.PutUint32(b[offset["feature_bytes"]:], 15) }, func(b []byte) { binary.LittleEndian.PutUint32(b[offset["feature_bytes"]:], MaxClientFeatureBytes+8) }, func(b []byte) { binary.LittleEndian.PutUint32(b[offset["compat"]+8:], MaxFeatureNames+1) }, func(b []byte) { binary.LittleEndian.PutUint64(b[offset["last_member"]:], 51) }}
+	changes := []func([]byte){func(b []byte) { b[0] = 4 }, func(b []byte) { b[1] = 3 }, func(b []byte) { binary.LittleEndian.PutUint32(b[2:6], math.MaxUint32) }, func(b []byte) { b[offset["gid"]] = 51 }, func(b []byte) { b[offset["daemon_struct"]] = 9 }, func(b []byte) { b[offset["daemon_struct"]+1] = 3 }, func(b []byte) { b[offset["extension"]] = 18 }, func(b []byte) { b[offset["inline_bool"]] = 2 }, func(b []byte) { b[offset["enabled_bool"]] = 2 }, func(b []byte) { binary.LittleEndian.PutUint32(b[offset["feature_bytes"]:], 15) }, func(b []byte) { binary.LittleEndian.PutUint64(b[offset["last_member"]:], 51) }}
 	for i, change := range changes {
 		bad := bytes.Clone(blob)
 		change(bad)
@@ -271,7 +271,7 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 		}
 	}
 	fs := testFSMap()
-	for _, edit := range []func([]byte){func(b []byte) { b[0] = 0 }, func(b []byte) { b[4] = 2 }, func(b []byte) { b[5] = 0 }, func(b []byte) { binary.LittleEndian.PutUint32(b[18:22], MaxMapEntries+1) }} {
+	for _, edit := range []func([]byte){func(b []byte) { b[0] = 0 }, func(b []byte) { b[4] = 2 }, func(b []byte) { b[5] = 0 }} {
 		bad := fs
 		bad.Front = bytes.Clone(fs.Front)
 		edit(bad.Front)
@@ -308,5 +308,34 @@ func TestFSMapUserRejectsNoncanonicalCompatZero(t *testing.T) {
 	m.CompatVersion = 0
 	if _, err := DecodeFSMapUser(m, 4096); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal("noncanonical compat0 accepted", err)
+	}
+}
+
+func TestMapFieldLimitsWithEnoughBytes(t *testing.T) {
+	blob, offset := testMDSMap()
+	// Leave at least the minimum encoded size for every declared entry.
+	// Otherwise Count refuses the short input even without the field cap.
+	for _, tc := range []struct {
+		name         string
+		pos          int
+		count, width uint32
+	}{
+		{"daemons", offset["daemon_count"], MaxMapEntries + 1, 128},
+		{"feature names", offset["compat"] + 8, MaxFeatureNames + 1, 12},
+		{"client feature bytes", offset["feature_bytes"], MaxClientFeatureBytes + 8, 1},
+	} {
+		bad := append(bytes.Clone(blob[:tc.pos+4]), make([]byte, tc.count*tc.width)...)
+		binary.LittleEndian.PutUint32(bad[tc.pos:], tc.count)
+		binary.LittleEndian.PutUint32(bad[2:], uint32(len(bad)-6))
+		if _, err := DecodeMDSMap(bad, 0); !errors.Is(err, wire.ErrLimit) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	fs := testFSMap()
+	fs.Front = append(fs.Front[:22], make([]byte, 14*(MaxMapEntries+1))...)
+	binary.LittleEndian.PutUint32(fs.Front[18:], MaxMapEntries+1)
+	binary.LittleEndian.PutUint32(fs.Front[6:], uint32(len(fs.Front)-10))
+	if _, err := DecodeFSMapUser(fs, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("filesystem count", err)
 	}
 }

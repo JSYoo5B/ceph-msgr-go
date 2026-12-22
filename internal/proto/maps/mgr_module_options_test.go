@@ -66,11 +66,11 @@ func TestMgrModuleOptionsNativeLayout(t *testing.T) {
 		},
 		{Name: "after", CanRun: true},
 	}
-	mgr, err := DecodeMgr(front.Data)
+	mgr, err := DecodeMgr(front.Data, 0)
 	if err != nil || mgr.Epoch != 8 || mgr.Name != "active" || !mgr.Available || !reflect.DeepEqual(mgr.AvailableModules, want) {
 		t.Fatal("raw option fields, collection order or following module changed", mgr, err)
 	}
-	other, err := DecodeMgr(front.Data)
+	other, err := DecodeMgr(front.Data, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

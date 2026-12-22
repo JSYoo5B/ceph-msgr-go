@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -177,12 +176,5 @@ type mgrOutcomeIdentity struct {
 
 func writeMgrOutcomeIdentity(t *testing.T, control string, value mgrOutcomeIdentity) {
 	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Non-secret metadata must also be readable by the non-root controller.
-	if err := os.WriteFile(filepath.Join(control, "mgr-command-outcome-identity.json"), append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeOutcomeIdentity(t, control, "mgr-command-outcome-identity.json", value)
 }

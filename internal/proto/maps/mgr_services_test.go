@@ -2,6 +2,7 @@ package maps
 
 import (
 	"encoding/hex"
+	"errors"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -55,11 +57,11 @@ func TestMgrServicesNativeLayout(t *testing.T) {
 		"prometheus": "http://[2001:db8::1]:9283/",
 	}
 	front := mgrServicesLiteralFront(t, services)
-	mgr, err := DecodeMgr(front)
+	mgr, err := DecodeMgr(front, 0)
 	if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || !reflect.DeepEqual(mgr.Services, want) || !reflect.DeepEqual(mgr.AvailableModules, []cephmaps.ModuleInfo{{Name: "after", CanRun: true}, {Name: "last", ErrorString: "stop"}}) {
 		t.Fatal("raw services or following module metadata changed", mgr, err)
 	}
-	other, err := DecodeMgr(front)
+	other, err := DecodeMgr(front, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +74,20 @@ func TestMgrServicesNativeLayout(t *testing.T) {
 	if !reflect.DeepEqual(other.Services, want) {
 		t.Fatal("decoded service maps shared caller-owned storage", other.Services)
 	}
-	empty, err := DecodeMgr(mgrServicesLiteralFront(t, "00000000"))
+	empty, err := DecodeMgr(mgrServicesLiteralFront(t, "00000000"), 0)
 	if err != nil || empty.Services == nil || len(empty.Services) != 0 || !reflect.DeepEqual(empty.AvailableModules, other.AvailableModules) {
 		t.Fatal("empty full service map retained entries or lost following modules", empty, err)
+	}
+}
+
+func TestMgrMapRequiresAscendingServiceKeys(t *testing.T) {
+	const first = "02000000" + "01000000620100000031" // two entries, starting with b=1
+	for name, second := range map[string]string{
+		"duplicate":  "01000000620100000032", // b=2
+		"descending": "01000000610100000032", // a=2
+	} {
+		if _, err := DecodeMgr(mgrServicesLiteralFront(t, first+second), 0); !errors.Is(err, message.ErrFrame) {
+			t.Errorf("%s service keys: %v", name, err)
+		}
 	}
 }

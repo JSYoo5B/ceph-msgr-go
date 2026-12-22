@@ -43,7 +43,6 @@ type epochAuthBundleRequest struct {
 		Target      string    `json:"target"`
 		TargetGID   uint64    `json:"target_gid"`
 		ClientID    uint64    `json:"client_id,omitempty"`
-		Service     int       `json:"service,omitempty"`
 		SecretID    *uint64   `json:"secret_id,omitempty"`
 		TicketLabel string    `json:"ticket_label,omitempty"`
 		Result      int       `json:"result"`
@@ -84,12 +83,12 @@ func freezeEpochAuthFailure(t *testing.T, cycle int, at time.Time, cold, held co
 	rejection.Run, rejection.Cycle, rejection.At, rejection.ClientID, rejection.Error = t.Name(), cycle, at.UTC(), cold.GlobalID, fmt.Sprint(err)
 	if len(attempts) > 0 {
 		first := attempts[0]
+		if !first.finishedAt.IsZero() && !first.HandshakeCompleted {
+			rejection.At, rejection.Error = first.finishedAt, first.Outcome
+		}
 		request.Expected.Manager, request.Expected.GID = first.MgrName, first.MgrID
 		secretID := first.SecretID
 		rejection.Attempt, rejection.ClientID, rejection.SecretID, rejection.TicketLabel, rejection.Result = int(first.Attempt), first.ClientID, &secretID, first.SelectedBlob, int(first.RefusalCode)
-		if first.Install != nil {
-			rejection.Service = int(first.Install.Service)
-		}
 	}
 	if request.Expected.Manager != "" {
 		rejection.Target = "mgr." + request.Expected.Manager
@@ -155,6 +154,14 @@ func TestFreezeEpochAuthFailureCarriesNoSecrets(t *testing.T) {
 	if err != nil || request.Rejection.Target != "mgr.a" || request.Expected.GID != 4161 || request.Rejection.Result != -13 || *request.Rejection.SecretID != 3 ||
 		!slices.Equal(request.Expected.Monitors, []string{"a", "b", "c"}) || len(request.Tickets) != 1 || request.Held == nil || !request.Held.Usable {
 		t.Fatal("frozen request", string(data), err)
+	}
+	const fixture = "../../integration/fixture/testdata/auth-epoch-request.json"
+	want, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, bytes.TrimSpace(want)) {
+		t.Fatal("request differs from the fixture decoder test input")
 	}
 	if bytes.Contains(data, []byte("never-log-receipt")) {
 		t.Fatal("request carries the private attempt receipt")

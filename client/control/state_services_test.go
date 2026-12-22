@@ -43,7 +43,7 @@ func serviceStateMap(active cephmaps.Mgr, epoch uint32, services map[string]stri
 }
 
 func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
-	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
