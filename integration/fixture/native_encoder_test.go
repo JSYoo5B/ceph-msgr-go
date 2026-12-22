@@ -164,16 +164,18 @@ func verifyRetainedInputs(inputs map[string]any) error {
 	if err != nil {
 		return err
 	}
-	var pins struct{ Original, Current string }
+	var pins map[string]struct{ Original, Current string }
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		return err
 	}
-	const builder = "native_builder.py"
-	if pins.Original == "" || pins.Original == pins.Current || inputs[builder] != pins.Original {
-		return fmt.Errorf("unexpected retained builder digest")
-	}
 	current := maps.Clone(inputs)
-	current[builder] = pins.Current
+	for _, name := range []string{"native_builder.py", "native_features.py"} {
+		pin := pins[name]
+		if pin.Original == "" || pin.Original == pin.Current || inputs[name] != pin.Original {
+			return fmt.Errorf("unexpected retained digest for %s", name)
+		}
+		current[name] = pin.Current
+	}
 	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
 }
 

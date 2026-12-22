@@ -23,6 +23,7 @@ from pathlib import Path
 import struct
 
 from native_builder import COMMIT, build_role, digest
+from native_features import receipt_mask
 
 HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat, header tid)
@@ -62,7 +63,7 @@ def build(root, wrapper):
     result, output = build_role(root, wrapper, __file__, "osd_role_peer_native_encoder", "encoded-osd-role-peer")
     checkout = root / ("ceph-" + COMMIT)
     result.update(source_files_sha256={path: digest(checkout / path) for path in SOURCES},
-                  osd_public_session_features="0x2f06040010a0bb36",
+                  osd_public_session_features=receipt_mask("OSDPublicFeatures"),
                   canonical_message_encode_verified=True, native_payload_decoder_verified=True,
                   matching_native_loader_verified=True, fixtures=collect(output))
     print(json.dumps(result, sort_keys=True), flush=True)
