@@ -323,8 +323,8 @@ func (f *FakeMon) Next(t *testing.T) *FakeMonConn {
 	}
 }
 
-// DecodeMgrBeacon reads an MMgrBeacon v11 front for the tests; the
-// product only encodes beacons.
+// DecodeMgrBeacon reads an MMgrBeacon v11 front with the test peer's
+// priority and collection limits.
 func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
 	var b cephmaps.MgrBeacon
 	if m.Type != ceph.MgrBeaconMessage || m.Version != 11 || m.CompatVersion != 8 || m.Priority != 196 {
@@ -350,14 +350,8 @@ func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
 		d.Fail(c.Done())
 		b.Commands = append(b.Commands, command)
 	}
-	for _, target := range []*map[string]string{&b.Metadata, &b.Services} {
-		n = d.Count(8, 1024)
-		*target = make(map[string]string, n)
-		for range n {
-			k := d.String()
-			(*target)[k] = d.String()
-		}
-	}
+	b.Metadata = codec.DecodeSortedStringMap(d, 1024, nil)
+	b.Services = codec.DecodeSortedStringMap(d, 1024, nil)
 	n = d.Count(6, 1024)
 	for range n {
 		_, info := d.Struct(2)
