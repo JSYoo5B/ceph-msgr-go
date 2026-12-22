@@ -518,13 +518,17 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	const window = 15 * time.Second
 	polls := 0
-	for end := time.Now().Add(window); time.Now().Before(end); polls++ {
+	end := time.Now().Add(window)
+	for time.Now().Before(end) {
 		s := statfs()
 		checks := reportChecks(t, ctx, admin, prefix)
 		if s.Version != committedA.Version || !digestA.matches(s) || !only(checks, checkA) {
 			t.Fatalf("the stale GID's report changed MON state after %d polls: statfs %+v (accepted version %d), checks %v", polls, s, committedA.Version, checks)
 		}
-		time.Sleep(500 * time.Millisecond)
+		polls++
+		if !pollAgain(end, 500*time.Millisecond) {
+			break
+		}
 	}
 	closed := nativeMgrReport(t, ctx, prefix)
 	ignored := ignoredReports(t, ctx, controlDir, "report-log-after", staleMON, gidB) - ignoredBefore

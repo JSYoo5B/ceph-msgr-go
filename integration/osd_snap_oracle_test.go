@@ -462,10 +462,9 @@ func cleanupSnapOracle(t *testing.T, base osdFixtureOracle) {
 			if listing.Exit != 0 && listing.Code != nil && *listing.Code == -2 {
 				break
 			}
-			if listing.Exit != 0 || time.Since(started) > 45*time.Second {
+			if listing.Exit != 0 || !pollAgain(started.Add(45*time.Second), 250*time.Millisecond) {
 				t.Fatalf("native snap trim of %s did not complete: exit=%d %s %s", object.Object, listing.Exit, listing.Stderr, listing.JSON)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 	}
 	t.Logf("native snap trim removed every owned clone and whiteout after %s", time.Since(started).Round(time.Millisecond))

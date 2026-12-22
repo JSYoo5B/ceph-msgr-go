@@ -484,10 +484,9 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		if l := receipt.Trimmed.listing(t); len(l.Clones) == 1 && l.Clones[0].ID.Head {
 			break
 		}
-		if time.Since(started) > 90*time.Second {
+		if !pollAgain(started.Add(90*time.Second), 500*time.Millisecond) {
 			t.Fatalf("native trim of clone s1 did not complete: %s", receipt.Trimmed.JSON)
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	t.Logf("native trim removed clone s1 after %s", time.Since(started).Round(time.Millisecond))
 	if r := nativeAt(t, "removed-trimmed", s1); r.Aggregate != -2 {

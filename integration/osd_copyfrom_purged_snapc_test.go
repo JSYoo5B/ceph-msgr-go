@@ -331,10 +331,9 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			} else {
 				t.Logf("%s: observation %d not classified: the PG is at OSDMap %d, past the dump's %d", label, count, s.Epoch, s.OSDMapEpoch)
 			}
-			if time.Since(started) > bound {
+			if !pollAgain(started.Add(bound), 250*time.Millisecond) {
 				t.Fatalf("%s: the removed snapshot did not reach %s: %+v", label, want, s)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 	}
 	wait(t, "purged", []string{"queued", "pending"}, "purged", 60*time.Second)

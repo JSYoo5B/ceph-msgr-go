@@ -345,10 +345,9 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		if l := receipt.Trimmed.listing(t); len(l.Clones) == 2 && l.Clones[0].ID.ID == s2 && l.Clones[1].ID.Head {
 			break
 		}
-		if time.Since(started) > 90*time.Second {
+		if !pollAgain(started.Add(90*time.Second), 500*time.Millisecond) {
 			t.Fatalf("native trim of clone s3 did not complete: %s", receipt.Trimmed.JSON)
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	t.Logf("native trim removed clone s3 after %s", time.Since(started).Round(time.Millisecond))
 	t.Run("trimmed", func(t *testing.T) {
