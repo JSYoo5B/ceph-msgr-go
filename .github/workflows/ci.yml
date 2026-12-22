@@ -2,7 +2,7 @@ name: Basic CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
   # Runs of the default branch's own revision write the Go caches every pull
   # request reads (tools/go_cache.py); pull requests never save. Every default-branch push
   # publishes that revision's build outputs and recreates a lost entry, a
@@ -26,11 +26,10 @@ on:
 permissions:
   contents: read
 
-# Retargets share the pull request's group. Dispatches are independent,
+# Reopens share the pull request's group. Dispatches are independent,
 # including cache experiments, and cannot cancel a push or a schedule.
-# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
-  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
+  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
   cancel-in-progress: true
 
 defaults:

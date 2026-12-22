@@ -590,7 +590,7 @@ class WorkflowTests(unittest.TestCase):
         # The evidence starts with the pull request event, not after Code checks.
         self.assertNotIn("structural", code.lower())
         self.assertIn("name: Structural review evidence", producer)
-        self.assertIn("on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\n\npermissions:\n  contents: read\n", producer)
+        self.assertIn("on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n\npermissions:\n  contents: read\n", producer)
         self.assertNotIn("write", producer)
         self.assertNotIn("pull_request_target", producer)
         self.assertIn("continue-on-error: true", producer)

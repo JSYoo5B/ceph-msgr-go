@@ -237,6 +237,8 @@ class WorkflowTests(unittest.TestCase):
     def test_every_publisher_withdraws_a_status_if_its_evaluation_did_not_finish(self):
         pipeline = (WORKFLOWS / "ci-command-request.yml").read_text()
         refresh = (WORKFLOWS / "requested-ci-gate.yml").read_text()
+        self.assertIn("pull_request_target:\n    types: [edited]", refresh)
+        self.assertIn("github.event_name == 'pull_request_target' && github.event.changes.base.ref.from", refresh)
         self.assertIn("workflows: [Basic CI]", refresh)
         self.assertIn("types: [requested]", refresh)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
@@ -244,7 +246,7 @@ class WorkflowTests(unittest.TestCase):
         for text, job, publisher, sha in (
             (pipeline, "request", "register", "steps.pull.outputs.sha"),
             (pipeline, "report", "evaluate", "needs.request.outputs.sha"),
-            (refresh, "evaluate", "evaluate", "github.event.workflow_run.head_sha || inputs.sha"),
+            (refresh, "evaluate", "evaluate", "github.event.pull_request.head.sha || github.event.workflow_run.head_sha || inputs.sha"),
         ):
             body = job_slice(text, job)
             self.assertEqual(re.findall(r"^          ref: (.*)$", body, re.M), ["${{ github.workflow_sha }}"])

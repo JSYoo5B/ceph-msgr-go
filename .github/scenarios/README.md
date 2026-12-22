@@ -365,8 +365,10 @@ Manual scenario dispatches and advisory runs never change a requirement.
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI is requested for a PR,
-including edits. Wait for reevaluation after retargeting.
+The gate runs from the default branch when Basic CI is requested for a PR.
+A separate trusted edit handler reevaluates the current bases on a retarget
+even before the next Basic CI request. Title and body edits skip that job
+and leave the shared status unchanged.
 A maintainer can refresh a head after a missed event or a shared PR closes
 with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
 (substitute the full head SHA). Before requiring the context in the main
@@ -838,6 +840,15 @@ Only runs from a pull request event count for job contexts, including
 Native baseline. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
+
+Editing a title or body leaves the PR workflows and their results alone on
+every target. GitHub delivers a base change through the same edit event.
+After retargeting, push a new commit (an empty commit works) or close and
+reopen the PR to start all PR workflows for the new test merge. Reject
+earlier job results even if the context names and head still match.
+Check the new run IDs, PR number, target branch and tested revision before
+merging. Use the new shared status evaluation and retry outstanding
+selections on the new base. A status refresh alone supplies no PR jobs.
 
 When a head has no `pull_request` run of `Basic CI`
 (`gh api "repos/{owner}/{repo}/actions/runs?head_sha=<sha>"`), first rule

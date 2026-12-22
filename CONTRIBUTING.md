@@ -51,7 +51,7 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | Work branch into `develop` | PR test merge | Full set unless the documentation exemption applies |
 | `develop` into `main` | PR test merge | Full set |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
-| PR retarget | New target's test merge | Recompute for the new target |
+| First push or reopen after retarget | New target's test merge | Recompute for the new target |
 | Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
 
 All PR targets receive feedback. Only a same-repository PR into `develop`
@@ -59,13 +59,14 @@ can qualify for the [documentation exemption](.github/scenarios/README.md#requir
 The native baseline uses the same decision. ARM64 selection still checks
 platform-sensitive changes independently. Both use the event base's tools.
 
-Basic CI, Code quality, PR native, ARM64 and structural collection run on
-open, synchronize, reopen and edit. A base change supersedes runs in the shared PR
-group. Title and body edits run in independent groups. They cannot cancel
-other checks and may finish against an older test merge after a retarget.
-Check the event base and test merge SHA before using a result, even when
-the head SHA and context name match. Basic CI keeps push, schedule and
-manual dispatches separate.
+Basic CI, Code quality, PR native, ARM64, extended native and structural
+collection start on open, synchronize and reopen. Editing a title or body
+starts none of them and preserves their results. Basic CI keeps push,
+schedule and manual dispatches separate.
+
+After changing the target, push a new commit or close and reopen the PR.
+Do not merge until the [fresh runs and status](.github/scenarios/README.md#required-pull-request-checks)
+cover the new target. The same head can still display old green checks.
 
 Only a push, schedule or dispatch testing the repository default branch's
 own revision can publish shared Go caches. The verified linter archive also

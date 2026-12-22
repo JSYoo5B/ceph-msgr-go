@@ -96,7 +96,7 @@ class AutomaticNativeTests(unittest.TestCase):
             source = (WORKFLOWS / (name + ".yml")).read_text()
             self.assertIn("cancel-in-progress: true", source)
             self.assertIn("github.event.pull_request.number", source)
-            self.assertIn("types: [opened, synchronize, reopened, edited]", source)
+            self.assertIn("types: [opened, synchronize, reopened]", source)
             job = dict(jobs(source))["native"]
             self.assertIn("uses: ./.github/workflows/automated-native.yml", job)
             self.assertIn("selection: " + selection, job)

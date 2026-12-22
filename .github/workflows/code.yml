@@ -2,7 +2,7 @@ name: Code quality
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
   # Runs of the default branch's own revision write the Go caches every pull
   # request reads (tools/go_cache.py); pull requests never save. Every default-branch push
   # recreates a lost entry, a manual dispatch on the default branch repairs
@@ -16,9 +16,8 @@ on:
 permissions:
   contents: read
 
-# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
+  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
