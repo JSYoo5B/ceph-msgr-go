@@ -1,7 +1,9 @@
+import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+import textwrap
 import unittest
 
 import native_test_results as results
@@ -14,6 +16,34 @@ MULTISTRIPE = "TestRGWNativeMultiStripeIntegration"
 
 
 class NativeResultTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Linux race step uses bash")
+    def test_platform_race_checks_successful_process_output(self):
+        workflow = plan.CHECKS_WORKFLOW.read_text().split("\n  race:\n")[1]
+        script = workflow.split("id: race_ceph\n        run: |\n")[1].split("\n        env:")[0]
+        sparse = workflow.split("sparse-checkout: |\n")[1].split("sparse-checkout-cone-mode:")[0]
+        passed = "Running Ceph test suite: api\n--- PASS: TestParent (1s)\n"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "integration").mkdir()
+            (root / "integration/run.sh").write_text("cat log\n")
+            for pattern in sparse.split():
+                for source in plan.ROOT.glob(pattern):
+                    target = root / ".go-cache-locator" / source.relative_to(plan.ROOT)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(source.read_bytes())
+            for extra, error in (
+                ("", ""),
+                ("    --- SKIP: TestParent/child (0s)", "SKIP"),
+                ("Ceph test suite api selects 2 top-level tests: TestParent TestLost", "MISSING"),
+            ):
+                with self.subTest(error=error):
+                    (root / "log").write_text(passed + extra + "\n")
+                    run = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(script)],
+                                         env=dict(os.environ, RUNNER_TEMP=temp), cwd=temp,
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.returncode, int(bool(error)), run.stderr)
+                    self.assertIn(error, run.stderr)
+
     def request(self):
         return {"selector": "^TestRequired$", "expected": [["api", "TestRequired"]]}
 
