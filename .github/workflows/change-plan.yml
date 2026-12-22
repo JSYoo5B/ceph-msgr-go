@@ -16,7 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      docs_only: ${{ steps.plan.outputs.docs_only }}
+      # A target may still carry a planner from before branch routing.
+      docs_only: ${{ github.base_ref != 'develop' && 'false' || steps.plan.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

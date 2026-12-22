@@ -18,8 +18,9 @@ env:
   # falls back to the module's origin; go.sum verifies either source.
   GOPROXY: 'https://proxy.golang.org|direct'
 
+# Only a base edit supersedes the current PR checks.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:

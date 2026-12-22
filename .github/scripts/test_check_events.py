@@ -20,3 +20,23 @@ class CheckEvents(unittest.TestCase):
                       "${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}",
                       source)
         self.assertIn("  cancel-in-progress: true", source)
+
+    def test_only_retarget_edits_share_the_pr_queue(self):
+        for workflow in ("ci", "code", "native-baseline", "native-arm64", "structural-collect"):
+            with self.subTest(workflow=workflow):
+                source = (ROOT / (workflow + ".yml")).read_text()
+                group = source.split("concurrency:\n  group: ", 1)[1].splitlines()[0]
+                self.assertIn("github.event.pull_request.number", group)
+                self.assertTrue(group.endswith("${{ github.event.action == 'edited' && !github.event.changes.base "
+                                               "&& format('-edit-{0}', github.run_id) || '' }}"))
+
+    def test_maintained_pushes_and_pr_checkout(self):
+        for workflow in ("ci", "code"):
+            source = (ROOT / (workflow + ".yml")).read_text()
+            with self.subTest(workflow=workflow):
+                self.assertIn("  push:\n    branches: [develop, main, 'support/*']\n", source)
+                # Default checkout uses the event SHA. Only pruning uses the workflow revision.
+                self.assertNotIn("ref:", source.split("  go-cache-prune:\n")[0])
+        plan = (ROOT / "change-plan.yml").read_text()
+        self.assertIn("github.base_ref != 'develop' && 'false' || steps.plan.outputs.docs_only", plan)
+        self.assertIn("github.event.pull_request.head.repo.full_name != github.repository", plan)
