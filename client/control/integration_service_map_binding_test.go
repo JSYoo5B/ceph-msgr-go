@@ -110,7 +110,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 			t.Error("restore stopped MON", err)
 			return
 		}
-		if err := serviceLifecycleQuorum(restore, controlDir, initial); err != nil {
+		if err := restoredServiceQuorum(restore, controlDir, initial); err != nil {
 			t.Error("restore full native quorum", err)
 		}
 	}()
@@ -132,7 +132,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 		stopped = true
 		t.Fatal("restart MON", err)
 	}
-	if err := serviceLifecycleQuorum(ctx, controlDir, initial); err != nil {
+	if err := restoredServiceQuorum(ctx, controlDir, initial); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := observeNativeServiceHolder(ctx, controlDir, holder, "release"); err != nil || r.State != "released" {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -236,12 +235,5 @@ type monTellOutcomeIdentity struct {
 
 func writeMonTellOutcomeIdentity(t *testing.T, control string, value monTellOutcomeIdentity) {
 	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Non-secret metadata must also be readable by the non-root controller.
-	if err := os.WriteFile(filepath.Join(control, "mon-tell-outcome-identity.json"), append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeOutcomeIdentity(t, control, "mon-tell-outcome-identity.json", value)
 }

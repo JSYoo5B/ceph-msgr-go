@@ -156,7 +156,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		if stopped {
 			if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", name); err != nil {
 				t.Error("restore stopped watch MON", err)
-			} else if err := serviceLifecycleQuorum(restore, controlDir, initial); err != nil {
+			} else if err := restoredServiceQuorum(restore, controlDir, initial); err != nil {
 				t.Error("restore full native quorum", err)
 			}
 		}
@@ -522,7 +522,7 @@ var (
 	serviceFailureAnyLine   = regexp.MustCompile(`.`)
 	serviceFailureLogStamp  = regexp.MustCompile(`^(?:\S+ )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+[+-]\d{4}) `)
 	serviceFailureKeyLike   = regexp.MustCompile(`[A-Za-z0-9+/]{38,}={1,2}`)
-	serviceFailureHexDump   = regexp.MustCompile(`(?m)^\s*[0-9a-f]{8}\s+(?:[0-9a-f]{2}\s+){8}`)
+	serviceFailureHexDump   = regexp.MustCompile(`(?i)\b[0-9a-f]{8}\s+(?:[0-9a-f]{2}\s+){7}[0-9a-f]{2}\b`)
 	serviceFailureLogLayout = "2006-01-02T15:04:05.999999999-0700"
 )
 
@@ -915,7 +915,8 @@ func TestServiceFailureReportVerdict(t *testing.T) {
 }
 
 func TestServiceFailureReportSecretFree(t *testing.T) {
-	key := "AQBZsVxnAAAAABAAp7oTq4uQHnT2hW7fYfRkcpB0lRnKoT+L/w=="
+	// A known key must be caught independently of the padded token heuristic.
+	key := "known-unpadded-client-key"
 	clean := "2026-12-05T11:00:00.000+0000 7f00  0 ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable); /usr/share/ceph/mgr/dashboard/frontend/dist/en-US/Main1234567890abcdefghijk"
 	if err := serviceFailureReportSecretFree(key, clean); err != nil {
 		t.Fatal(err)
@@ -923,7 +924,7 @@ func TestServiceFailureReportSecretFree(t *testing.T) {
 	for _, text := range []string{
 		"key " + key,
 		"secret AQCdeFGhijKLmnOPqrSTuvWXyz0123456789abcdEFGH==",
-		"00000000  01 02 03 04 05 06 07 08  09 0a 0b 0c 0d 0e 0f 10  |................|",
+		`{"lines":["00000000  01 02 03 04 05 06 07 08  09 0a 0b 0c 0d 0e 0f 10  |................|"]}`,
 	} {
 		if err := serviceFailureReportSecretFree(key, clean, text); err == nil {
 			t.Errorf("%q accepted", text)
