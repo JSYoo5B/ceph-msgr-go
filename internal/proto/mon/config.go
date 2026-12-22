@@ -1,7 +1,6 @@
 package mon
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -29,7 +28,8 @@ func GetConfig(identity, hostname string) message.Message {
 // DecodeConfig reads Tentacle's MConfig full replacement map. It preserves raw
 // strings, including empty values and unknown option names, without applying
 // them to the client. The logical frame limit includes the 41-byte Messenger
-// message header. At most 65536 entries are accepted; failure returns no map.
+// message header. Keys must be strictly ascending in byte order.
+// At most 65536 entries are accepted. Failure returns no map.
 func DecodeConfig(m message.Message, limit uint32) (config map[string]string, err error) {
 	limit = codec.Limit(limit)
 	defer func() {
@@ -51,21 +51,6 @@ func DecodeConfig(m message.Message, limit uint32) (config map[string]string, er
 		return nil, message.ErrFrame
 	}
 	d := wire.NewDecoderLimit(m.Front, limit)
-	// Each key/value pair needs at least its two uint32 string lengths.
-	n := d.Count(8, 65536)
-	if err := d.Err(); err != nil {
-		return nil, err
-	}
-	config = make(map[string]string, n)
-	for i := 0; i < n; i++ {
-		key, value := d.String(), d.String()
-		if err := d.Err(); err != nil {
-			return nil, err
-		}
-		if _, exists := config[key]; exists {
-			return nil, errors.New("duplicate configuration key")
-		}
-		config[key] = value
-	}
+	config = codec.DecodeSortedStringMap(d, 65536, nil)
 	return config, d.Done()
 }

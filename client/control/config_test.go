@@ -27,7 +27,7 @@ func TestConfigWatchCoalescesFullMapsAndTransfersOwnership(t *testing.T) {
 		t.Fatal("second config watch was admitted", err)
 	}
 	p.send(t, ctx, configTestMessage("deleted", "old", "unchanged", "before"))
-	p.send(t, ctx, configTestMessage("raw\x00key\xff", "  value\x00\xff\n", "empty", ""))
+	p.send(t, ctx, configTestMessage("empty", "", "raw\x00key\xff", "  value\x00\xff\n"))
 	logTestBarrier(t, ctx, c)
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
