@@ -7,6 +7,46 @@ or incompatible changes. Reserve patch releases for compatible fixes.
 Maintain the newest published minor line. Decide exceptions for older lines
 case by case. A broken release needs a new version.
 
+## Check branch eligibility offline
+
+This policy models the promotion workflow. It does not switch the default
+branch, enforce live rules or authorize publication. Use short branch names
+from the PR and the exact head repository full name. The base repository
+is always this project.
+
+- Send ordinary work branches (including fork contributions) to `develop`.
+- Promote only this repository's `develop` to `main` for a feature release.
+- Send compatible fixes from work branches based on the maintenance tip
+  to a registered `support/0.MINOR`. Return applicable fixes to `develop`
+  through separate reviewed PRs. Keep next-version work off the patch line.
+
+Supply each approved line with a separate `--registered` from the maintainer's
+reviewed list, never from PR input. Register the newest published minor when
+a patch is needed. Record an explicit exception before registering an older
+line. Registration here is an offline input and creates no ref.
+
+```sh
+python3 .github/scripts/main_rules.py classify-pr develop feature/topic contributor/fork
+python3 .github/scripts/main_rules.py classify-pr main develop JSYoo5B/ceph-msgr-go
+python3 .github/scripts/main_rules.py classify-pr support/0.1 fix/topic JSYoo5B/ceph-msgr-go --registered support/0.1
+python3 .github/scripts/main_rules.py patch-base support/0.1 releases.json --registered support/0.1 --patch-needed --proposed v0.1.0
+```
+
+For a new maintenance branch only, supply a complete, current JSON array
+of this repository's GitHub releases across all pages. Include `tag_name`,
+`draft`, `prerelease` and `published_at`. The command prints the stable tag
+with the highest numeric patch in that line. Omit `--proposed` to derive
+it or supply the intended tag to check it. Start the line at that tag once.
+Continue an existing line from its tip.
+
+Use the promotion or patch PR as the candidate. Reserve `release/*` and
+avoid permanent candidate branches. Freeze unrelated changes to the source
+and target through publication. Record both tips and the candidate SHA.
+For a defect, record the failed attempt and correct the source through
+reviewed commits (a reviewed PR into `develop` for promotion, or reviewed
+updates to the patch PR). Review the revised candidate and repeat qualification
+for any changed commit, including a different publication merge.
+
 ## Prepare the candidate
 
 1. Record the full candidate commit and previous published tag. For the
