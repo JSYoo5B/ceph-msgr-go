@@ -583,13 +583,13 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 			t.Error("MKSNAP reply of a snapshot inode carries a snap trace", len(first.SnapTrace))
 		}
 		var realm cephmds.SnapRealm
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		for deadline := time.Now().Add(10 * time.Second); ; {
 			r, ok := agent.realm(subIno)
 			if ok && slices.Contains(r.Snaps, snapID) {
 				realm = r
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 50*time.Millisecond) {
 				t.Fatal("no snap push names the directory's realm with the new snapshot", r, ok)
 			}
 		}

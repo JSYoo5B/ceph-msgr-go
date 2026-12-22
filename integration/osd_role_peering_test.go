@@ -722,7 +722,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 					break
 				}
 			}
-			if time.Now().After(deadline) {
+			if !pollAgainContext(ctx, deadline, time.Second) {
 				// The primary's own account of the peering state.
 				primary := int32(0)
 				query := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: &primary, Command: fmt.Sprintf(`{"prefix":"query","pgid":%q}`, pgid), Timeout: 5})
@@ -737,7 +737,6 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 				t.Fatalf("PG of %s: %+v (%v); replica: notifies %d activations %d leases %d failures %q raw %v; authorized %+v; cluster %+v; osd.0 query %d: %.4000s",
 					pool, last, err, replica.notifies, replica.activated, replica.leases, replica.failures, replica.raw, authorized, clusterPeers.State(), query.Code, recovery)
 			}
-			sleepUntil(t, ctx, time.Now().Add(time.Second))
 		}
 		t.Logf("PG %s active+clean, up and acting %v", last[0].PGID, acting)
 	}
@@ -795,10 +794,9 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		for deadline := time.Now().Add(30 * time.Second); primary("discard") <= count; {
-			if time.Now().After(deadline) {
+			if !pollAgainContext(ctx, deadline, time.Second) {
 				t.Fatal("no old reply discard")
 			}
-			sleepUntil(t, ctx, time.Now().Add(time.Second))
 		}
 		quiet()
 		t.Logf("old epoch %d discarded after down %d and stock restart %d", old.Epoch, down.Epoch, stock.UpFrom)

@@ -109,17 +109,34 @@ func stockFixture(t *testing.T, listener bool) string {
 
 // pollAgain allows a final observation after sleeping up to the deadline.
 func pollAgain(deadline time.Time, interval time.Duration) bool {
+	return pollAgainContext(context.Background(), deadline, interval)
+}
+
+// A zero interval checks the budget when the observation itself blocks.
+func pollAgainContext(ctx context.Context, deadline time.Time, interval time.Duration) bool {
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return false
 	}
-	time.Sleep(min(remaining, interval))
-	return true
+	if interval <= 0 {
+		return ctx.Err() == nil
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(min(remaining, interval)):
+		return ctx.Err() == nil
+	}
 }
 
 func TestPollAgainAllowsOneFinalObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
 		deadline := time.Now().Add(time.Second)
+		if pollAgainContext(ctx, deadline, time.Minute) {
+			t.Fatal("retried after cancellation")
+		}
 		if !pollAgain(deadline, time.Minute) || !time.Now().Equal(deadline) {
 			t.Fatal("expected a final observation at the deadline")
 		}

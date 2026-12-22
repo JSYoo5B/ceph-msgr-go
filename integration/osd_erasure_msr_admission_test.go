@@ -68,15 +68,14 @@ func judgeMissingCRUSHMSR(err error) error {
 // admitted attempt is tolerated, because a daemon applies the new map's
 // requirement only when it has the map; any other error, an admission after
 // a refusal, or no refusal within the bound fails.
-func refusedForCRUSHMSR(attempt func() error, bound time.Duration, pause func()) (int, error) {
+func refusedForCRUSHMSR(attempt func() error, bound, interval time.Duration) (int, error) {
 	deadline := time.Now().Add(bound)
 	for admitted := 0; ; admitted++ {
 		err := attempt()
 		if err == nil {
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, interval) {
 				return admitted, fmt.Errorf("still admitted after %s and %d attempts", bound, admitted+1)
 			}
-			pause()
 			continue
 		}
 		if judged := judgeMissingCRUSHMSR(err); judged != nil {
@@ -172,7 +171,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 		_, err = o.Request(attempt, replicatedPGRequest(base, osd.Operation{Code: osd.Stat}))
 		return err
 	}
-	pause := func() { time.Sleep(500 * time.Millisecond) }
+	const interval = 500 * time.Millisecond
 	restored := false
 	t.Cleanup(func() {
 		if restored {
@@ -242,7 +241,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 			_ = client.Close()
 		}
 		return err
-	}, 30*time.Second, pause)
+	}, 30*time.Second, interval)
 	if err != nil {
 		t.Fatal("a new MON session with the MSR rule present:", err)
 	}
@@ -250,7 +249,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd crush rule ls","format":"json"}`)}); err != nil {
 		t.Fatal("the MON session admitted before the rule no longer answers", err)
 	}
-	admitted, err = refusedForCRUSHMSR(func() error { return stat(c) }, 30*time.Second, pause)
+	admitted, err = refusedForCRUSHMSR(func() error { return stat(c) }, 30*time.Second, interval)
 	if err != nil {
 		t.Fatal("a new OSD connection with the MSR rule present:", err)
 	}
@@ -280,10 +279,9 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 		if judged := judgeMissingCRUSHMSR(err); judged != nil {
 			t.Fatal("after the restore:", judged)
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, interval) {
 			t.Fatal("new sessions are still refused for CRUSH_MSR 30 s after the restore")
 		}
-		pause()
 	}
 }
 
@@ -346,16 +344,16 @@ func TestErasureMSRAdmissionJudgement(t *testing.T) {
 			return results[i-1]
 		}
 	}
-	if n, err := refusedForCRUSHMSR(script(nil, nil, refusal), time.Minute, func() {}); err != nil || n != 2 {
+	if n, err := refusedForCRUSHMSR(script(nil, nil, refusal), time.Minute, 0); err != nil || n != 2 {
 		t.Fatal("two admissions before a lasting refusal", n, err)
 	}
-	if _, err := refusedForCRUSHMSR(script(refusal, refusal, nil), time.Minute, func() {}); err == nil {
+	if _, err := refusedForCRUSHMSR(script(refusal, refusal, nil), time.Minute, 0); err == nil {
 		t.Fatal("an admission after a refusal passed")
 	}
-	if _, err := refusedForCRUSHMSR(script(nil, context.DeadlineExceeded), time.Minute, func() {}); err == nil {
+	if _, err := refusedForCRUSHMSR(script(nil, context.DeadlineExceeded), time.Minute, 0); err == nil {
 		t.Fatal("another error passed as the refusal")
 	}
-	if _, err := refusedForCRUSHMSR(script(nil), -time.Second, func() {}); err == nil {
+	if _, err := refusedForCRUSHMSR(script(nil), -time.Second, 0); err == nil {
 		t.Fatal("an admission that never ends passed")
 	}
 	guard := &msrRuleRefusal{Code: -1, Status: "cannot set require_min_compat_client to squid: 1 connected client(s) look like luminous (missing 0x4000000000); add --yes-i-really-mean-it to do it anyway"}

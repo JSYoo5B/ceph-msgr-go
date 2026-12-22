@@ -99,17 +99,12 @@ func osdRoleMONLogUntil(t *testing.T, ctx context.Context, controlDir string, id
 		if ok(counts) {
 			return counts
 		}
-		if time.Now().After(deadline) {
+		if !pollAgainContext(ctx, deadline, 2*time.Second) {
 			t.Fatalf("%s: not in the MON logs within %v (%+v)", what, bound, counts)
 		}
 		if again != nil && time.Now().After(next) {
 			again()
 			next = time.Now().Add(10 * time.Second)
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(what, ctx.Err())
-		case <-time.After(2 * time.Second):
 		}
 	}
 }
@@ -258,13 +253,8 @@ func osdRoleUntil(t *testing.T, ctx context.Context, admin *control.Client, boun
 		if ok(dump) {
 			return dump
 		}
-		if time.Now().After(deadline) {
+		if !pollAgainContext(ctx, deadline, time.Second) {
 			t.Fatalf("%s: not seen within %v (native map epoch %d)", what, bound, dump.Epoch)
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(what, ctx.Err())
-		case <-time.After(time.Second):
 		}
 	}
 }
@@ -1306,10 +1296,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			t.Logf("osd.0 dump_osd_network (threshold %d): %s", times.Threshold, result.Data)
 			break
 		}
-		if time.Now().After(networkDeadline) {
+		if !pollAgainContext(ctx, networkDeadline, 3*time.Second) {
 			t.Fatalf("osd.0 dump_osd_network has no fresh back and front entries to %s: %s", entity, result.Data)
 		}
-		sleepUntil(t, ctx, time.Now().Add(3*time.Second))
 	}
 
 	// The Go daemon heartbeats osd.0.
@@ -1360,10 +1349,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 						t.Logf("osd.0 logged dropping the ping with FSID %s from %s (%d -> %d)", wrongFSID, entity, was, got)
 						return
 					}
-					if time.Now().After(deadline) {
+					if !pollAgainContext(ctx, deadline, 3*time.Second) {
 						t.Fatalf("osd.0 never logged dropping the ping with FSID %s from %s", wrongFSID, entity)
 					}
-					sleepUntil(t, ctx, time.Now().Add(3*time.Second))
 					if err := s.SendPing(ctx, bad); err != nil {
 						t.Fatal(err)
 					}
@@ -1459,7 +1447,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 					perfNS, entity, s.UpFrom, s.Seq, s.KB, s.KBAvail, s.Statfs, s.HBPeers, s.PerfStat)
 			}
 		}
-		if !observed && time.Now().After(statsDeadline) {
+		if !observed && !pollAgain(statsDeadline, 0) {
 			t.Fatalf("MGR statistics of %s not seen: pg dump osds %+v; osd perf %s", entity, stats, perfData)
 		}
 	}
@@ -1672,11 +1660,10 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		}
 		peerMu.Unlock()
 		if published.Entity == "" {
-			if time.Now().After(deadline) {
+			if !pollAgainContext(ctx, deadline, 200*time.Millisecond) {
 				_ = ghost.Close()
 				t.Fatal("the Go public listener never published", ghostEntity)
 			}
-			sleepUntil(t, ctx, time.Now().Add(200*time.Millisecond))
 		}
 	}
 	if published.Messenger != osd.MessengerPublic || published.PeerType != 4 || published.PeerID != uint64(ghostID) || !published.IdentityBound ||

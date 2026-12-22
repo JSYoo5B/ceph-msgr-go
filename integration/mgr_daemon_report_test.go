@@ -622,11 +622,11 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 		}
 	}
 	var left map[string][]uint64
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+	for deadline := time.Now().Add(30 * time.Second); ; {
 		if left = monSessionsOf(t, ctx, admin, gidA, gidB); len(left) == 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("MON sessions of the closed daemons remain", left)
 		}
 	}

@@ -654,10 +654,9 @@ func copyChunkSourceRemoval(t *testing.T, ctx context.Context, pools ownedPools,
 			if phase := copyPurgedPhase(s, receipt.SnapID); phase == "pending" {
 				receipt.Removal = &s
 				break
-			} else if time.Now().After(deadline) {
+			} else if !pollAgain(deadline, 500*time.Millisecond) {
 				t.Fatalf("snap %d is not pending trim in the source PG (phase %q): %+v", receipt.SnapID, phase, s)
 			}
-			time.Sleep(500 * time.Millisecond)
 		}
 		t.Logf("snap %d removed and pending trim under nosnaptrim: removed_snaps_queue %v, snap_trimq %v at epoch %d",
 			receipt.SnapID, receipt.Removal.RemovedSnapQueue, receipt.Removal.SnapTrimQueue, receipt.Removal.OSDMapEpoch)
