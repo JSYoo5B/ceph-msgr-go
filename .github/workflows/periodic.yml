@@ -25,13 +25,14 @@ defaults:
     shell: bash
 
 env:
+  PERIODIC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   GOPROXY: 'https://proxy.golang.org|direct'
 
 jobs:
   prepare:
     name: Prepare selection
     # Only this controller's own default-branch revision may refresh caches.
-    if: github.ref == 'refs/heads/main'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -97,7 +98,7 @@ jobs:
   plan:
     name: Plan
     needs: prepare
-    if: github.ref == 'refs/heads/main'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -183,7 +184,7 @@ jobs:
   summary:
     name: Verdict
     needs: [plan, ceph, checks]
-    if: always() && needs.plan.outputs.deferred != 'true'
+    if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.deferred != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -234,7 +235,7 @@ jobs:
   history:
     name: History
     needs: [plan, ceph, checks]
-    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.deferred != 'true'
+    if: always() && github.event_name == 'schedule' && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.plan.result == 'success' && needs.plan.outputs.deferred != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

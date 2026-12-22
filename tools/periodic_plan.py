@@ -63,8 +63,7 @@ def main():
     parser.add_argument("path", type=Path)
     args = parser.parse_args()
     env = os.environ
-    if env["GITHUB_REF"] != "refs/heads/main" or env["GITHUB_EVENT_NAME"] not in ("schedule", "workflow_dispatch"):
-        raise ValueError("only periodic runs on main may use frozen plans")
+    history.require_periodic_source(env, allow_manual=True)
     repo = env["GITHUB_REPOSITORY"]
     remote = f"{env['GITHUB_SERVER_URL']}/{repo}.git"
     run = int(env["GITHUB_RUN_ID"])
