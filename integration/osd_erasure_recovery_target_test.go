@@ -47,8 +47,8 @@ import (
 //     recovered, the primary puts its targets back into the acting set
 //     (src/osd/PeeringState.cc:6454-6470), a new interval.
 //
-// The flags are held with the shared recovery-flag hold
-// (the OSD recovery flags tests). These consumer helpers are test-only.
+// The flags are held with the shared recovery-flag hold. These consumer helpers
+// are test-only.
 
 // asyncRecoveryCost is the oracle's receipt of mode asyncrecoverycost.
 type asyncRecoveryCost struct {

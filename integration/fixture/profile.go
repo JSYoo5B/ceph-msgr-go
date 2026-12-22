@@ -63,8 +63,7 @@ type profile struct {
 	// module instead of the controller's fixture.
 	rgwNative bool
 	// monFreeze opts in to the connected-MON freeze tests, which can leave the
-	// OSD on an old OSDMap (an unexplained fixture failure; see
-	// the mon connected stall test helpers).
+	// OSD on an old OSDMap (an unexplained fixture failure).
 	monFreeze optionalFlag
 	// inputs holds the inputs declared with defineInput, the one
 	// field for all of them. The fields above are frozen: a new input is
@@ -115,7 +114,7 @@ func loadEnvironmentProfile(environ []string) (profile, error) {
 }
 
 // loadProfile reads one row's fixture profile, or a sequence of rows that
-// share it (CEPH_MSGR_TEST_SEQUENCE, the sequence helpers).
+// share it (CEPH_MSGR_TEST_SEQUENCE).
 func loadProfile(getenv func(string) string) (profile, error) {
 	if sequence := getenv(sequenceEnv); sequence != "" {
 		return loadSequenceProfile(getenv, sequence)

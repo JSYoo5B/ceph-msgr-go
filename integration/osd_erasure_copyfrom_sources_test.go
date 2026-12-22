@@ -597,8 +597,7 @@ func checkCommitHeld(ops opsInFlightSnapshot, objecter objecterRequestsSnapshot,
 // head's clone of a self-managed snapshot (unversioned or pinned to the
 // clone's user version); and the destination primary, with replica a
 // destination shard that is neither the primary, the frozen OSD nor the
-// source primary, or with frozen the frozen OSD itself
-// (the OSD erasure COPY_FROM held tests).
+// source primary, or with frozen the frozen OSD itself.
 type copyHeldCopy struct {
 	pinned, snapshot, replica, frozen bool
 }
@@ -698,10 +697,10 @@ type copyErasureHold struct {
 // The same cell runs on the k=3,m=1 and k=4,m=2 destinations, and the
 // interval on a replicated destination, which queues its final transaction
 // locally in the call that issues it (ReplicatedBackend.cc:551-640), is held
-// in BlueStore instead (the OSD COPY_FROM precommit tests). The EC-to-EC pairs
+// in BlueStore instead. The EC-to-EC pairs
 // also hold the final transaction of a pinned head copy and of a copy from
 // a clone, and lose a replica in this interval instead of the primary
-// (copyHeldCopy, the OSD erasure COPY_FROM held tests).
+// (copyHeldCopy).
 //
 // sourceK is zero for a replicated source and the source pool's k for an
 // erasure-coded one. The source primary reads the extents a copy-get asks

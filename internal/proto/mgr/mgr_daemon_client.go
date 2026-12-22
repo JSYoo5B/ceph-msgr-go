@@ -12,12 +12,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MGR messages a non-service daemon sends on its MGR session
-// (ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc _send_open and
-// _send_report, as an OSD or MDS runs them), and MMonSubscribe for an
-// explicit item set. They are the forms the MGR daemon role decodes
-// (DecodeMgrDaemonOpen, DecodeMgrDaemonReport); the encoders write the
-// pinned head versions. The OSD and MDS daemon roles share them.
+// The OSD and MDS roles use EncodeMgrDaemonOpen and EncodeMgrDaemonReport
+// to send the messages that DecodeMgrDaemonOpen and DecodeMgrDaemonReport
+// accept for non-service daemons. See ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc
+// (_send_open and _send_report).
 
 // EncodeMgrDaemonOpen builds MMgrOpen 3/1 as a stock non-service daemon sends
 // it: daemon_name (an OSD's ID, an MDS's name), an empty service_name,

@@ -35,8 +35,7 @@ import (
 // `ceph pg <pgid> query` (state, up and acting sets, last update, the
 // history's same_interval_since, same_up_since and same_primary_since, and
 // each peer's last update), the OSDMap's down OSDs, and one OSD's
-// `dump_ops_in_flight` with the events its op tracker recorded
-// (the RBD journal held helpers). The source at
+// `dump_ops_in_flight` with the events its op tracker recorded. The source at
 // ceph/ceph/blob/v20.2.4/src/ gives the expected native behaviour:
 //
 //   - PrimaryLogPG::execute_ctx and issue_repop apply a write on the
@@ -353,7 +352,7 @@ func rbdJournalHeldPlan(mode string) (stages, order []string) {
 }
 
 // nativeRBDJournalPGQuery, nativeRBDJournalHeldOp and nativeRBDJournalHeldRead
-// mirror the fixture's held-request reads (the RBD journal held helpers).
+// mirror the fixture's held-request reads.
 type nativeRBDJournalPGQuery struct {
 	State             string  `json:"state"`
 	Epoch             uint32  `json:"epoch"`

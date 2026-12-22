@@ -25,8 +25,8 @@ import (
 // and one read-write open whose header watch receives the Go notify. Every
 // native action is journaled in rbd-base-owned.json before it is issued and is
 // never reissued; the image goes with the owned pool at cleanup. Image layout,
-// class encodings and lock decoding stay in the test-only consumer
-// (the RBD write tests). Native behavior relied upon:
+// class encodings and lock decoding stay in the test-only consumer. Native
+// behavior relied upon:
 // cls/rbd/cls_rbd.cc (set_size, metadata_set/get/list), cls/lock/cls_lock.cc
 // and cls_lock_ops.h, librbd/ImageWatcher.cc (HeaderUpdatePayload),
 // librbd/ImageState.cc (refresh_if_required), librbd/internal.cc

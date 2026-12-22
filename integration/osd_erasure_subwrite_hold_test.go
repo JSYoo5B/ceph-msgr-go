@@ -26,7 +26,7 @@ import (
 // k=3,m=1 or k=4,m=2) while
 // it waits for its sub-write commits, and what an epoch change does to it.
 // The OSD of the last parity shard is paused through the fixture's daemon
-// control (heldPause, the daemon lease tests) before one
+// control (heldPause) before one
 // Go APPEND of a full stripe plus SETXATTR is sent. An APPEND changes the
 // object's size, and on a size change the pinned optimized-EC transaction
 // marks every shard written to update the object info

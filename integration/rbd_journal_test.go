@@ -65,7 +65,7 @@ type nativeRBDJournalEvent struct {
 
 type nativeRBDJournalPlan struct {
 	// JournalOrder is the journal object order the setup created the journal
-	// with, 0 for librbd's default (the trim plan, journal trimming tests).
+	// with, 0 for librbd's default.
 	JournalOrder int `json:"journal_order"`
 	// JournalPool is the pool of the journal's data objects in the
 	// erasure-hold plan, empty otherwise.

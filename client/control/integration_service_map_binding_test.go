@@ -22,11 +22,11 @@ import (
 const serviceMapBindingSelector = "^TestCephMonServiceMapBindingIntegration$"
 
 // TestCephMonServiceMapBindingIntegration is the provenance control of the
-// per-MON ServiceMap read in the lifecycle cell's native observations
-// (the integration service map state tests). That read must come from the MON
+// per-MON ServiceMap read in the lifecycle cell's native observations. That read
+// must come from the MON
 // it is recorded for. A native client given only one MON's addresses may,
 // once it has the MonMap, hunt to another MON, so the fixture now reads over
-// a handle bound to the MON's rank (the service map MON binding helpers).
+// a handle bound to the MON's rank.
 //
 // With a native holder registered, the fixture's control opens the bound
 // handle and a reference handle given only the MON's addresses (the former

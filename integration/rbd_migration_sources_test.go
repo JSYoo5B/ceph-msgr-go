@@ -80,8 +80,7 @@ func TestRBDMigrationSourcesTestOnlyEncodings(t *testing.T) {
 	}
 }
 
-// Mirrors of the fixture's migration-sources driver output
-// (the RBD migration sources helpers).
+// Mirrors of the fixture's migration-sources driver output.
 type nativeRBDMigrationSourcesPlan struct {
 	Pool             string            `json:"pool"`
 	SecondPool       string            `json:"second_pool"`

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// The held final transaction of copyErasureHeldCommitLoss
-// (the OSD erasure COPY_FROM sources tests) with a pinned head copy, a copy
+// The held final transaction of copyErasureHeldCommitLoss with a pinned head
+// copy, a copy
 // from a clone, and a destination replica or the frozen shard lost instead
 // of the primary, each for every copy kind. The
 // hold is the same in every case: the copy's source read is complete, its
@@ -72,7 +72,7 @@ import (
 //
 // The frozen shard itself lost in the held interval: pauserd is set again,
 // and the frozen OSD is SIGKILLed while it is still paused (its lease ends
-// with kill, the daemon lease helpers), so it never answers the
+// with kill), so it never answers the
 // blocker's read. It is marked down. The primary stays, so on_change requeues
 // the copy and the blocker and removes the temporary objects as above; this
 // time nothing up is left unanswered, and the PG peers without the frozen

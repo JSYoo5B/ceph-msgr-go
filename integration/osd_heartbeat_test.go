@@ -44,8 +44,8 @@ func (m *heartbeatMap) osd(id int) (heartbeatMapState, bool) {
 	return heartbeatMapState{}, false
 }
 
-// heartbeatReceipt is the fixture's osd-heartbeat-receipt.json
-// (the OSD heartbeat helpers): what the control saw, unjudged.
+// heartbeatReceipt is the fixture's osd-heartbeat-receipt.json: what the control
+// saw, unjudged.
 type heartbeatReceipt struct {
 	Phase          string        `json:"phase"`
 	Target         int           `json:"target"`
@@ -282,7 +282,7 @@ func heartbeatControl(t *testing.T, ctx context.Context, action string, target i
 
 // TestCephOSDHeartbeatClusterNetworkIntegration replays the fixture
 // provider's cluster-network heartbeat recipe (ceph-testcontainers-go
-// v1.0.1, the OSD heartbeat topology integration test helpers)
+// v1.0.1)
 // on this fixture's three BlueStore OSDs with a separate cluster network,
 // with Go I/O before, during and after the fault. An owned one-PG pool of
 // size 3 and min_size 2 gets four natively seeded objects and two Go writes.

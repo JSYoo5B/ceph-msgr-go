@@ -30,7 +30,7 @@ import (
 )
 
 // mdsRolePeerReceipt is the public receipt of the fixture control
-// mds-role-peer (the MDS role peer helpers).
+// mds-role-peer.
 type mdsRolePeerReceipt struct {
 	Label    string          `json:"label"`
 	Admitted bool            `json:"admitted"`

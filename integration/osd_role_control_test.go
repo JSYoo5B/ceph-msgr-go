@@ -40,7 +40,7 @@ import (
 )
 
 // osdRoleAdmitted asks the fixture whether this run admits the
-// osd-role-control capability (the OSD role control helpers).
+// osd-role-control capability.
 func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-admission", "osd-role-admission-completed", "osd-role"); err != nil {
@@ -57,8 +57,8 @@ func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool 
 	return answer.Admitted
 }
 
-// osdRoleMONLogCounts is the fixture's osd-role-mon-log receipt
-// (the OSD role control helpers): counts of the MON log lines
+// osdRoleMONLogCounts is the fixture's osd-role-mon-log receipt: counts of the
+// MON log lines
 // for the subject OSD and the stock osd.0. Counts only grow.
 type osdRoleMONLogCounts struct {
 	Label          string `json:"label"`

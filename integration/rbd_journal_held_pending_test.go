@@ -290,7 +290,7 @@ var (
 
 // nativeRBDJournalOSDInfo, nativeRBDJournalKeepUp and
 // nativeRBDJournalPrimaryDead mirror the fixture's OSDMap entry, keep-up and
-// observe-primary-dead receipts (the RBD journal fenced helpers).
+// observe-primary-dead receipts.
 type nativeRBDJournalOSDInfo struct {
 	Epoch   uint32   `json:"epoch"`
 	OSD     int32    `json:"osd"`

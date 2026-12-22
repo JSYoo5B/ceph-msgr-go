@@ -102,7 +102,7 @@ func cacheCopyFlagsReadNative(directory string) (cacheCopyFlagsNative, []byte, e
 // removed before the checked finish. Not verified: other profiles, EC tiers,
 // hit sets and the tier agent, a proxied copy read, flags without the opt-in
 // live (refused before submission, unit-tested), FLUSH and RWORDERED
-// (refused, see the COPY_FROM helpers).
+// (refused).
 //
 //scenario:row osd-cache-pools.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdcopyfromcacheflags key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
 //scenario:covers CLIENT to OSD

@@ -201,7 +201,7 @@ func checkManagerRestoration(receipts []byte, name string, paused uint64, observ
 	return managerBranchReregistered, nil
 }
 
-// The fixture's receipt actions (the manager preparation helpers)
+// The fixture's receipt actions
 // and the two restoration branches checkManagerRestoration accepts.
 const (
 	managerRestoreMissing     = "restore missing native daemon before independent failover"
@@ -210,8 +210,7 @@ const (
 	managerBranchReregistered = "re-registered after the observation, restored after beacon expiry"
 )
 
-// managerPauseObservation is the fixture's mgr-auth receipt
-// (the manager pause observation helpers).
+// managerPauseObservation is the fixture's mgr-auth receipt.
 type managerPauseObservation struct {
 	Started      time.Time `json:"started"`
 	Finished     time.Time `json:"finished"`

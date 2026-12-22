@@ -24,8 +24,7 @@ import (
 //     it last registered on, the client's MON session and its admission, the
 //     watch's terminal cause, the client's authentication refusal and the
 //     MgrMap the client last received;
-//   - the fixture's native observations at about the same time
-//     (the service map lifecycle state helpers): the MgrMap, the
+//   - the fixture's native observations at about the same time: the MgrMap, the
 //     quorum and its leader, the ServiceMap each MON holds read over a handle
 //     bound to that MON (an unattributed or unavailable read is reported as
 //     such, without a map), the MON each MGR session and the Go client's
@@ -111,7 +110,7 @@ func (r serviceLifecycleReport) String() string {
 }
 
 // collect takes the observations report formats, in the same order. The
-// failure-report control (the integration service map failure report tests)
+// failure-report control
 // checks them on a live failing read.
 func (cell *serviceLifecycleCell) collect(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(control.ServiceMap) bool) serviceLifecycleReport {
 	t.Helper()
@@ -375,8 +374,7 @@ func (cell *serviceLifecycleCell) nativeReceipt(t *testing.T, label string) (n s
 	return n, ""
 }
 
-// The receipt is the fixture's serviceMapLifecycleStateReceipt
-// (the service map lifecycle state helpers); a field read under
+// The receipt is the fixture's serviceMapLifecycleStateReceipt; a field read under
 // another name would be reported as zero.
 func TestServiceLifecycleNativeReport(t *testing.T) {
 	receipt := `{"label":"failed-recovery","since":"2026-12-02T03:09:30Z","until":"2026-12-02T03:16:00Z","observed_at":"2026-12-02T03:16:04Z","client_global_id":4410,

@@ -97,8 +97,7 @@ func CheckMonitorElectionReceipt(data []byte, id string, expected MonitorElectio
 	return receipt, nil
 }
 
-// MonitorOutage is the fixture's native read of a complete MON outage
-// .
+// MonitorOutage is the fixture's native read of a complete MON outage.
 type MonitorOutage struct {
 	SchemaVersion int       `json:"schema_version"`
 	RequestID     string    `json:"request_id"`

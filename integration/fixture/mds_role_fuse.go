@@ -21,8 +21,8 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-// The stock CephFS client of the MDS daemon role's client traffic (part 4,
-// the client session helpers): ceph-fuse of the pinned image mounts the
+// The stock CephFS client of the MDS daemon role's client traffic (part 4):
+// ceph-fuse of the pinned image mounts the
 // owned filesystem of mgr-peer-mds while the test's Go MDS daemon holds its
 // rank 0, and plain file system calls on the mount are the stock client's
 // observed outcome. Nothing here runs Go code or answers for the MDS; the

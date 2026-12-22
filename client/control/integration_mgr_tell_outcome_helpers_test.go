@@ -14,8 +14,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// Test-only receipts of the fixture's closed observe-mgr-tell control
-// (the MGR tell outcome helpers). It reads and changes the one
+// Test-only receipts of the fixture's closed observe-mgr-tell control. It reads
+// and changes the one
 // daemon-local option log_max_recent through the owned manager's admin socket,
 // independently of every Messenger connection. The option's command schema is
 // shared with the MON Tell cell and stays in test files.

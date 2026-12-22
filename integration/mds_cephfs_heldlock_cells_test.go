@@ -350,7 +350,7 @@ type heldLockInFlightRead struct {
 }
 
 // nativeMDSCephFSLockInFlight is the fixture's read of the current rank-0
-// daemon's op tracker for one request (the MDS CephFS heldlocks helpers).
+// daemon's op tracker for one request.
 type nativeMDSCephFSLockInFlight struct {
 	GlobalID uint64                     `json:"global_id"`
 	TID      uint64                     `json:"tid"`

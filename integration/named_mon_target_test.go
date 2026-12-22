@@ -18,8 +18,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// namedMonTargetReceipt is the fixture's named-mon-target receipt
-// (the named MON target helpers): native "mon dump" and
+// namedMonTargetReceipt is the fixture's named-mon-target receipt: native "mon
+// dump" and
 // "quorum_status" output and the admin socket of the process started as
 // mon.c, never read through the Go library.
 type namedMonTargetReceipt struct {

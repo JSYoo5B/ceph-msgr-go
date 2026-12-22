@@ -23,7 +23,7 @@ import (
 )
 
 // nativeMDSCephFSConsumerPlan is the consumer-request plan of the completion
-// fixture (the MDS CephFS consumer helpers).
+// fixture.
 type nativeMDSCephFSConsumerPlan struct {
 	Dir        string   `json:"dir"`
 	File       string   `json:"file"`

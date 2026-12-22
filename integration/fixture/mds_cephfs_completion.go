@@ -1487,7 +1487,7 @@ func (c *fixtureCluster) mdsCephFSCompletionDaemonAct(ctx context.Context, id in
 // mdsCephFSCompletionApplyRuntime applies r's settings, or restores its
 // baseline, each read back from the daemon. debug_mds and debug_ms are
 // override.SetDebugLevel windows of the owned MDS; the other options keep the
-// native admin socket path (the runtime config helpers). A restore goes through the
+// native admin socket path. A restore goes through the
 // adapter that applied r, so its windows are restored by their own handles.
 func (c *fixtureCluster) mdsCephFSCompletionApplyRuntime(ctx context.Context, r *mdsCephFSCompletionRuntime, restore bool) error {
 	if r.config == nil {

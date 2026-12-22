@@ -23,8 +23,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// nativeMDSCephFSCharmapEntry is one planned entry of the charmap fixture
-// (the MDS CephFS charmap helpers): its original spelling and
+// nativeMDSCephFSCharmapEntry is one planned entry of the charmap fixture: its
+// original spelling and
 // another spelling a stock client resolves to the same entry.
 type nativeMDSCephFSCharmapEntry struct {
 	Name  string `json:"name"`

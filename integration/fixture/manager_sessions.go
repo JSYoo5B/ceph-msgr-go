@@ -35,7 +35,7 @@ const (
 
 // queryErrorLimit caps the error text that a receipt keeps. MON session lists,
 // MgrMaps and container states hold no key material; a native control's output
-// is redacted before it is kept (the auth bundle helpers).
+// is redacted before it is kept.
 const queryErrorLimit = 256
 
 var errQueryMissing = errors.New("output without the selected fields")

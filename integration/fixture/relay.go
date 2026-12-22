@@ -21,8 +21,8 @@ const (
 	relayLogLimit       = 4096
 )
 
-// relayLogFailure interprets relay.log before readiness. The relay writes only
-// fatal errors (log.Fatal), so any output before the ready file is a failure.
+// relayLogFailure returns nil for blank output. Before readiness, waitRelay
+// treats any other output as a startup failure and reports bind errors separately.
 func relayLogFailure(text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {

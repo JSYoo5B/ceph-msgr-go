@@ -32,7 +32,7 @@ import (
 // journaled in rbd-base-owned.json before it is issued and is never
 // reissued; both images go with the owned pool at cleanup. Clone layout,
 // class encodings and the copy-up construction stay in the test-only
-// consumer (the RBD clone tests). Native behavior relied upon:
+// consumer. Native behavior relied upon:
 // librbd/api/Image.cc and image/CloneRequest.cc (clone v2), image/
 // AttachChildRequest.cc, image/RefreshRequest.cc (parent_get,
 // parent_overlap_get, enable_sparse_copyup), io/ObjectRequest.cc,

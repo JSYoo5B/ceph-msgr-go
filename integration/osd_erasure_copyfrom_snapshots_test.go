@@ -275,8 +275,8 @@ func copyErasureToErasureAnswer(source string, copiedUser uint64) (int32, uint64
 // version, the destination is natively the clone, and the PG log holds the
 // copy once without any source request ID.
 //
-// The same cells run on the k=3,m=1 to k=2,m=2 and k=4,m=2 to k=3,m=1 pairs
-// (the OSD erasure COPY_FROM pairs tests). Daemon losses on these pairs are
+// The same cells run on the k=3,m=1 to k=2,m=2 and k=4,m=2 to k=3,m=1 pairs.
+// Daemon losses on these pairs are
 // exercised in the OSD erasure COPY_FROM pair loss tests and
 // the OSD erasure COPY_FROM snapshot loss tests. Other plugins and unoptimized
 // pools remain outside these cells.

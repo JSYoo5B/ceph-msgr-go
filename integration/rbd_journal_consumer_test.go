@@ -118,8 +118,7 @@ var (
 	rbdJournalConsumerStages = []string{"observe-registered", "disconnect-oracle", "produced", "trimmed", "disconnected", "produce"}
 )
 
-// nativeRBDJournalProducePhase is one published phase of the producer
-// (the RBD journal consumer helpers).
+// nativeRBDJournalProducePhase is one published phase of the producer.
 type nativeRBDJournalProducePhase struct {
 	Phase          string                    `json:"phase"`
 	TimeNS         int64                     `json:"time_ns"`

@@ -182,7 +182,7 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 // Listener.Accept call: Parked is closed when the call takes ctx.Done()
 // for the second time. Both calls take it once before their lock and again
 // in the select that blocks on the peer's (listener's) change signal and
-// ctx (the listener helpers), so for a call that dequeues nothing the
+// ctx, so for a call that dequeues nothing the
 // second Done is that select: the call is parked from then on and returns
 // only through it. A Next or Accept that took Done differently would leave
 // Parked open, and the bounded wait for it fails; it cannot report a call

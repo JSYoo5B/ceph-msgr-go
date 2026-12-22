@@ -14,8 +14,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// Test-only receipts of the fixture's closed observe-daemon-command control
-// (the daemon command outcome helpers). It reads and changes owned
+// Test-only receipts of the fixture's closed observe-daemon-command control. It
+// reads and changes owned
 // state of one OSD, one PG of an OSD or one MDS through that daemon's admin
 // socket, independently of every Messenger connection. The command schemas
 // stay in test files.

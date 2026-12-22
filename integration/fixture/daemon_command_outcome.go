@@ -32,7 +32,7 @@ import (
 //     nonce).
 //
 // The osd and mds cells share the daemon-local option, bound and mutations of
-// the manager Tell cell (the MGR tell outcome helpers): overwrite sets baseline+2 and
+// the manager Tell cell: overwrite sets baseline+2 and
 // restore unsets or re-sets the one original runtime override.
 //
 // The pg cell observes the one reversible PG-scoped state that the pinned OSD
@@ -69,8 +69,8 @@ import (
 // PgScrubber::asok_debug and read in PgScrubber::dump_scrubber
 // (src/osd/scrubber/pg_scrubber.cc).
 // capMDSAppliedCommand admits one further test on the owned MDS command
-// fixture (the profile helpers): the applied-command outcome cell, which must keep its
-// MDS running, so the MDS stop control is withheld (the control daemon helpers).
+// fixture: the applied-command outcome cell, which must keep its
+// MDS running, so the MDS stop control is withheld.
 var capMDSAppliedCommand = defineExclusiveCapability(fixtureMDSCommands, "mds-applied-command",
 	"run one test alone on the owned MDS command fixture, without the MDS stop control",
 	"MDS_FRESH=1 MDS_COMMANDS=1", nil)

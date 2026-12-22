@@ -15,8 +15,8 @@ import (
 // replicated (size 3) or erasure-coded (k=2, m=1, overwrites allowed), on
 // the three BlueStore OSDs; the image and journal headers stay in the owned
 // pool. The fixture's setup creates the journaling image until journal
-// objects 0 and 1 hash to different PGs of that pool, A and B
-// (the RBD journal multi helpers); the test checks the setup's
+// objects 0 and 1 hash to different PGs of that pool, A and B; the test checks
+// the setup's
 // own hashes against the OSDMap's raw placement seeds. align-primary makes
 // A led by the image header's primary H, so entry 0 travels on the
 // connection that took the lock, and split-primary keeps B led apart from

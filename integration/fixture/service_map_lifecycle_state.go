@@ -17,8 +17,8 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
-// service-map-lifecycle-state records, for the ServiceMap lifecycle cell
-// (the integration service map lifecycle tests), native observations
+// service-map-lifecycle-state records, for the ServiceMap lifecycle cell, native
+// observations
 // that do not go through the Go client under test:
 //
 //   - the MgrMap and the quorum with its leader, read through any MON;
@@ -41,7 +41,7 @@ import (
 // later session list compare only through their intervals.
 //
 // The fixture sets no debug level for this, and debug_auth stays at its
-// default, which prints no key (the auth bundle helpers). The window starts before
+// default, which prints no key. The window starts before
 // the cell stops a MON, so elections, authentication refusals and the MGR's
 // MON hunting around the stop are kept even when the daemon's later log is
 // long. A native read that fails is recorded with its error; it never fails

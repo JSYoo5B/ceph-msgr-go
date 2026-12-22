@@ -875,7 +875,7 @@ func TestCephRBDJournalPrimaryChangeIntegration(t *testing.T) {
 }
 
 // runRBDJournalLostAppend runs one variant: rbdJournalVariantLostAppend,
-// PrimaryChange, OwnerLoss (the RBD journal owner loss tests), ForcedBreak or
+// PrimaryChange, OwnerLoss, ForcedBreak or
 // ForcedBreakPending (TestCephRBDJournalForcedBreakPendingIntegration); the last two
 // withhold no reply.
 func runRBDJournalLostAppend(t *testing.T, variant string) {

@@ -399,7 +399,7 @@ const rbdLockWrongCookie = "ceph-msgr-wrong-cookie"
 
 // rbdLockSetIDNames are the id objects and image ids of the librbd-form
 // id-object creation by native setup ("native") and by Go ("go"); neither
-// names an image (the RBD lock helpers).
+// names an image.
 func rbdLockSetIDNames(token, who string) (object, id string) {
 	prefix := map[string]string{"native": "f00d", "go": "beef"}[who]
 	return "rbd_id.ceph-msgr-setid-" + who + "-" + token, prefix + token[:8]

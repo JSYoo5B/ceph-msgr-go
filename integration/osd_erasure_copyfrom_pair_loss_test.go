@@ -134,8 +134,7 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // complete and before the copy's final transaction is generated: the last
 // chunk is let through while an earlier partial-page write of the
 // destination PG waits for a read from a frozen data shard, which holds the
-// PG's one EC write queue (copyErasureHeldCommitLoss,
-// the OSD erasure COPY_FROM sources tests). The source is named so that the
+// PG's one EC write queue (copyErasureHeldCommitLoss). The source is named so that the
 // frozen OSD holds none of its data shards, so the copy's own source read
 // never touches it. The copy and the blocker end as unknown outcomes, the
 // seed and the blocker's seed are kept, and one explicit resubmission
@@ -148,8 +147,7 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // destination replica or the frozen shard itself lost instead of the
 // primary, each unversioned and pinned: the copy and the blocker are
 // requeued until the PG peers (with the frozen OSD, or without it once it
-// is SIGKILLed while still paused), and are then answered once at attempt 0
-// (the OSD erasure COPY_FROM held tests).
+// is SIGKILLed while still paused), and are then answered once at attempt 0.
 //
 // These are the same cancellation and temporary-object rules exercised by
 // copyErasureChunkLoss (Ceph v20.2.4, src/osd/PrimaryLogPG.cc on_change,
@@ -165,7 +163,7 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // are read natively and every destination shard is free of temporary objects.
 // Publication follows cleanup and retains the chunk-setting restore readback.
 // The fixture restores owned daemon/flag state and removes both pools/profiles.
-// The same cells run on two more width pairs (the OSD erasure COPY_FROM pairs tests),
+// The same cells run on two more width pairs,
 // and copies from a snapshot on this pair in
 // the OSD erasure COPY_FROM snapshot loss tests.
 //
