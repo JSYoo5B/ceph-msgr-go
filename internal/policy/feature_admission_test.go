@@ -215,7 +215,7 @@ var tentacleFeatureBits = [64]featureBit{
 	27: {"REPLY_CREATE_INODE", 1, "CephFS keeps the create reply's inode identity; the consumer keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	28: {"SERVER_MIMIC", 2, "base, with its bit-57 marker; supplies the incarnation-3 marker of bit 2, not a release claim"},
 	29: {"MDSENC", 1, "EnableMDSMaps and the MDS role add and require it on MON and MDS-peer sessions, for current MDS maps; the MDS role to a client admits MClientReconnect 3 with it; fresh MDS transport does not inherit it; a MON acceptor advertises it to client and MDS peers for the current MMDSMap form it writes"},
-	30: {"OSDHASHPSPOOL", 1, "modern OSD profile on MON and OSD, and MDS role MON admission; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
+	30: {"OSDHASHPSPOOL", 1, "modern OSD profile on MON and OSD, and MDS role MON and OSD admission; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
 	31: {"SERVER_REEF", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
 	32: {"STRETCH_MODE", 3, ""},
 	33: {"SERVER_QUINCY", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
@@ -298,7 +298,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	// The MGR acceptor's SERVER_IDENT masks and the MON-role masks are
 	// advertised too. The MGR acceptor's and the MON-peer required masks
 	// are the native ones, bit 21 without the bit-57 marker, so only their supported masks are held to the marker
-	// rule. The MDS role's MON and MGR sessions and its messenger's MDS-peer,
+	// rule. The MDS role's MON, MGR and OSD sessions and its messenger's MDS-peer,
 	// CLIENT and MGR command sessions follow.
 	advertisedOnly := []featureAdmissionProfile{
 		{name: "mgr-acceptor-osd-peer", supported: MgrOSDPeerFeatures},
@@ -311,6 +311,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 		{name: "mon-role-mon-mgrc", supported: MonMgrcFeatures, required: messenger.RequiredFeatures},
 		{name: "mds-role-mon", supported: MDSMonFeatures, required: MDSMonRequiredFeatures},
 		{name: "mds-role-mgr", supported: MDSMgrFeatures, required: MDSMgrRequiredFeatures},
+		{name: "mds-role-osd", supported: MDSOSDFeatures, required: MDSOSDRequiredFeatures},
 		{name: "mds-role-mds-peer", supported: MDSPeerFeatures, required: MDSPeerRequiredFeatures},
 		{name: "mds-role-client", supported: MDSClientFeatures, required: MDSClientRequiredFeatures},
 		{name: "mds-role-client-content", supported: MDSClientFeatures | MDSClientContentFeatures, required: MDSClientRequiredFeatures},

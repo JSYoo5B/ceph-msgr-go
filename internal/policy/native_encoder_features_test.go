@@ -13,7 +13,7 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	supported, _ := handshakeFeatures(4, Profile{})
-	// Offline vectors predate the CRUSH_V2 admission bit. Early request-only
+	// Offline vectors predate the CRUSH_V2 admission bit. MDS v6 and early request-only
 	// v8 vectors also predate HASHPSPOOL admission.
 	base := supported &^ (1 << 36)
 	mon, _ := handshakeFeatures(1, Profile{})
@@ -23,7 +23,7 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"replicatedPGReplyV8Features":   base | replicatedPGReplyV8Features,
 		"replicatedPGRequestV9Features": base | replicatedPGRequestV9Features,
 		"MDSMonFeatures":                MDSMonFeatures,
-		"MDSOSDFeatures":                MDSOSDFeatures,
+		"MDSOSDFeatures":                MDSOSDFeatures &^ MDSOSDMapAdmissionFeatures,
 		"MDSPeerFeatures":               MDSPeerFeatures,
 		"MgrOSDPeerFeatures":            MgrOSDPeerFeatures,
 		"MgrOSDPeerRequiredFeatures":    MgrOSDPeerRequiredFeatures,
