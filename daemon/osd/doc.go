@@ -923,10 +923,15 @@
 // below using messenger.Lossless with messenger.PeerNoReset and the cluster masks
 // in internal/policy. Evidence includes messenger.TestLosslessNoResetCheckDecisions
 // and TestOSDClusterSessionsIdentifyAuthorizeAndExchange between Go peers.
-// TestCephOSDRolePeeringIntegration describes the stock exchange it
-// observed. Not done: the frame vectors, the interval-change and restart
-// faults on the PG fixture, and the erasure-coded exchange (bullets
-// below).
+// TestOSDClusterFrameTranscripts compares nine CRC control frames with
+// native assembly. It checks the follow-up sequences between Go peers.
+// TestCephOSDRolePeeringIntegration exercises a stock primary, a Go replica,
+// a transport break during replication and, on BlueStore, a new Go daemon
+// instance and a stock primary restart. The consumer holds a synthetic old
+// reply across the interval change and checks the primary's discard log.
+// It also acknowledges EC writes on shard 2 while the two stock data
+// shards serve a read. The consumer filters stale requests by epoch. Delivery
+// of queued messages from a previous instance remains unverified.
 //
 // Decision (session). Part 2 implements the OSD cluster policy
 // (not lossy, standby, no reset check, the connection race of
@@ -1018,9 +1023,6 @@
 //     are observed in its log.
 //   - EC sub-operations use a k=2, m=1 pool with two stock OSDs and the Go OSD
 //     as a non-zero shard.
-//   - Unverified until run: whether a stock primary activates a PG with an
-//     empty fake replica without further messages than listed (this contract
-//     derives the sequence from PeeringState, not from a trace).
 //
 // # Part 3: recovery and backfill
 //
