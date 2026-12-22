@@ -1380,10 +1380,30 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 			return
 		}
 		if err := t.writer.Write(*f); err != nil {
+			if unwritableFrame(err) {
+				// Nothing was written, and a resumed transport would
+				// refuse the same frame again.
+				l.mu.Lock()
+				owned := l.attempt == attempt
+				if owned {
+					l.closeLocked(fmt.Errorf("ceph messenger: lossless frame cannot be written: %w", err))
+				}
+				l.mu.Unlock()
+				if owned {
+					l.reg.remove(l)
+				}
+				return
+			}
 			l.fault(attempt)
 			return
 		}
 	}
+}
+
+// unwritableFrame reports that the frame writer refused a frame before
+// writing any of it, for a reason a new transport does not change.
+func unwritableFrame(err error) bool {
+	return errors.Is(err, wire.ErrLimit) || errors.Is(err, message.ErrFrame) || errors.Is(err, transport.ErrCompression)
 }
 
 func (l *Link) readLoop(t *Transport, attempt uint64) {
