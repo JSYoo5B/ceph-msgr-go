@@ -55,7 +55,13 @@ def validate(record, number):
         fields.add("state")
         if record.get("state") not in ("error", "failure", "success"):
             raise ValueError("invalid result")
-    if set(record) != fields or record["v"] != 1 or record["pull"] != number:
+    # Legacy requirements survive migration, but their unbound passes do not.
+    if record.get("v") == 2:
+        fields.add("base")
+        base = record.get("base")
+        if not isinstance(base, str) or not base or any(c.isspace() for c in base):
+            raise ValueError("missing base branch")
+    if set(record) != fields or record["v"] not in (1, 2) or record["pull"] != number:
         raise ValueError("wrong record type or PR")
     for field in ("pull", "run", "attempt", "comment"):
         if type(record[field]) is not int or record[field] < 1:
@@ -110,18 +116,21 @@ def active(records):
                 raise ValueError("retry without a requirement")
             del selections[key]  # Move to the back of the retry order.
             selections[key] = dict(record, state="pending")
-        elif current and all(current[k] == record[k] for k in ("pull", "comment", "sha", "run", "attempt")):
+        elif current and current.get("base") == record.get("base") and all(
+                current[k] == record[k] for k in ("pull", "comment", "sha", "run", "attempt")):
             if current["state"] != "pending":
                 raise ValueError("duplicate attempt result")
             current["state"] = record["state"]
     return selections
 
 
-def outcome(selection, head):
-    return selection["state"] if selection["sha"] == head else "pending"
+def outcome(selection, head, base):
+    if not base or selection.get("base") != base or selection["sha"] != head:
+        return "pending"
+    return selection["state"]
 
 
-def prepare(records, op, selectors, head, comment):
+def prepare(records, op, selectors, head, base, comment):
     """One retry handles one original selection, retaining its architecture."""
     required = active(records)
     key = tuple(sorted(selectors))
@@ -130,9 +139,9 @@ def prepare(records, op, selectors, head, comment):
         return (), "A newer or identical command for that selection has already been recorded."
     if op == "retry":
         for key, selection in required.items():
-            if outcome(selection, head) != "success":
+            if outcome(selection, head, base) != "success":
                 return key, ""
-        return (), "No selection needs a retry on this head."
+        return (), "No selection needs a retry on this base and head."
     if op == "require" and key in required:
         return (), "This selection is already required. Use `/ci retry` to retry outstanding selections."
     if op == "drop" and key not in required:
@@ -142,19 +151,19 @@ def prepare(records, op, selectors, head, comment):
 
 def evaluate(api, sha, expected=None):
     """Reduce every PR on this head, including no-requirement and fork PRs."""
-    pulls = [p["number"] for p in api.open_pulls() if p["head"]["sha"] == sha]
-    if expected and expected["op"] != "result" and expected["pull"] not in pulls:
-        raise ValueError("the registered PR no longer has this head")
+    pulls = {p["number"]: p["base"]["ref"] for p in api.open_pulls() if p["head"]["sha"] == sha}
+    if expected and expected["op"] != "result" and pulls.get(expected["pull"]) != expected["base"]:
+        raise ValueError("the registered PR no longer has this base and head")
     if not pulls:
         if expected and expected["op"] == "result":
             return  # A delayed result for a superseded head.
         raise ValueError("no open PR on this head, refresh after checking the revision")
     states = []
-    for number in pulls:
+    for number, base in pulls.items():
         records = ledger(api.comments(number), number)
         if expected and expected["pull"] == number and expected not in records:
             raise ValueError("the new record is not yet visible")
-        states.extend(outcome(row, sha) for row in active(records).values())
+        states.extend(outcome(row, sha, base) for row in active(records).values())
     state = min(states, key=STATES.index, default="success")
     description = ("No requested CI is required" if not states else
                    f"{states.count('success')} of {len(states)} required selections passed across {len(pulls)} PR(s)")
@@ -193,6 +202,7 @@ def apply(api, env, phase):
         write_output(settled="true")
         return
 
+    base = env["BASE"]
     number = int(env["NUMBER"])
     comment = int(env["COMMENT_ID"])
     op = env["VERB"]
@@ -202,21 +212,22 @@ def apply(api, env, phase):
     names = env["SELECTORS"].split()
     if phase == "prepare":
         records = ledger(api.comments(number), number)
-        key, note = prepare(records, op, names, sha, comment)
+        key, note = prepare(records, op, names, sha, base, comment)
         if attempt != 1:
             key, note = (), "A workflow re-run cannot register a requirement. Post a fresh command."
         write_output(selectors=" ".join(key), note=note)
         return
 
-    record = dict(v=1, pull=number, comment=comment, sha=sha, selectors=names,
+    record = dict(v=2, base=base, pull=number, comment=comment, sha=sha, selectors=names,
                   op=op, run=int(env["GITHUB_RUN_ID"]), attempt=attempt)
     if phase == "register":
         pull = api.api(f"pulls/{number}")
         head = pull["head"]
-        if check_pull((head.get("repo") or {}).get("full_name"), api.repo, head["sha"], pull["state"]) or head["sha"] != sha:
+        if (check_pull((head.get("repo") or {}).get("full_name"), api.repo, head["sha"], pull["state"])
+                or head["sha"] != sha or pull["base"]["ref"] != base):
             raise ValueError("the PR changed while planning, post a fresh command")
         records = ledger(api.comments(number), number)
-        key, note = prepare(records, op, names, sha, comment)
+        key, note = prepare(records, op, names, sha, base, comment)
         if attempt != 1 or note or tuple(names) != key:
             raise ValueError("the registration is no longer current")
         description = {"require": "Required", "retry": "Retrying", "drop": "Removed"}[op]
@@ -228,7 +239,7 @@ def apply(api, env, phase):
     validate(record, number)
     if phase == "register":
         api.status(sha, "pending", "Recording required CI")
-    body = (line(record) + "\n" + description + " `" + " ".join(names) + "` on `" + sha + "`. "
+    body = (line(record) + "\n" + description + " `" + " ".join(names) + "` on `" + sha + "` targeting `" + base + "`. "
             + f"[Command](https://github.com/{api.repo}/pull/{number}#issuecomment-{comment}) "
             + f"[Run](https://github.com/{api.repo}/actions/runs/{record['run']}/attempts/{attempt})")
     api.api(f"issues/{number}/comments", {"body": body})

@@ -18,7 +18,7 @@ import sys
 GO_LISTING = (None, (".",))
 
 ACTIONLINT = "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"
-GROUP = "ci-command-${{ github.event.issue.number || inputs.pull_request || 'main' }}"
+GROUP = "ci-command-${{ github.event.issue.number || inputs.pull_request || inputs.branch || 'develop' }}"
 QUEUE_KEY = re.compile(r"^\s*-?\s*['\"]?queue['\"]?\s*:")
 PUBLISH = "required-requested-ci"
 QUEUES = {
