@@ -129,6 +129,16 @@ func pollAgainContext(ctx context.Context, deadline time.Time, interval time.Dur
 	}
 }
 
+// Stop on cancellation before the caller reports a local observation timeout.
+func pollAgainOrFail(t *testing.T, ctx context.Context, deadline time.Time, interval time.Duration, what string) bool {
+	t.Helper()
+	again := pollAgainContext(ctx, deadline, interval)
+	if err := ctx.Err(); err != nil {
+		t.Fatal(what, err)
+	}
+	return again
+}
+
 func TestPollAgainAllowsOneFinalObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -136,6 +146,12 @@ func TestPollAgainAllowsOneFinalObservation(t *testing.T) {
 		deadline := time.Now().Add(time.Second)
 		if pollAgainContext(ctx, deadline, time.Minute) {
 			t.Fatal("retried after cancellation")
+		}
+		during, stop := context.WithCancel(t.Context())
+		defer stop()
+		time.AfterFunc(time.Millisecond, stop)
+		if pollAgainContext(during, deadline, time.Minute) || during.Err() != context.Canceled || !time.Now().Before(deadline) {
+			t.Fatal("did not stop during a cancelled pause")
 		}
 		if !pollAgain(deadline, time.Minute) || !time.Now().Equal(deadline) {
 			t.Fatal("expected a final observation at the deadline")

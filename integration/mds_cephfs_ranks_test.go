@@ -1280,6 +1280,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			t.Fatalf("the default MKDIR was not forwarded to rank 1 and refused with -EPERM: %+v", refused)
 		}
 		if !deferred {
+			if err := ctx.Err(); err != nil {
+				t.Fatal("deferred revoke", err)
+			}
 			t.Fatalf("rank 0 did not revoke the held reply's Fs while rank 1 wrlocked the filelock: %+v", agent(0).snapshot().Records)
 		}
 		if c, _ := agent(0).cap(cmapIno); c.Issued&cephCapFileShared != 0 || agent(0).snapshot().Pending != 0 {

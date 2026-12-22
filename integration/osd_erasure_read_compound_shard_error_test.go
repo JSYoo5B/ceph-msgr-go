@@ -100,7 +100,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 			if asked > 0 {
 				break
 			}
-			if !pollAgainContext(ctx, deadline, 500*time.Millisecond) {
+			if !pollAgainOrFail(t, ctx, deadline, 500*time.Millisecond, "parity shard request") {
 				t.Fatal("no parity shard was asked for the head; the data shard's error was not seen")
 			}
 		}

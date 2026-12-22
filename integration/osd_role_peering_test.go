@@ -722,7 +722,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 					break
 				}
 			}
-			if !pollAgainContext(ctx, deadline, time.Second) {
+			if !pollAgainOrFail(t, ctx, deadline, time.Second, "PG peering") {
 				// The primary's own account of the peering state.
 				primary := int32(0)
 				query := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: &primary, Command: fmt.Sprintf(`{"prefix":"query","pgid":%q}`, pgid), Timeout: 5})
@@ -794,7 +794,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		for deadline := time.Now().Add(30 * time.Second); primary("discard") <= count; {
-			if !pollAgainContext(ctx, deadline, time.Second) {
+			if !pollAgainOrFail(t, ctx, deadline, time.Second, "old reply discard") {
 				t.Fatal("no old reply discard")
 			}
 		}
