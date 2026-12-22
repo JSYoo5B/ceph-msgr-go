@@ -60,12 +60,16 @@ The native baseline uses the same decision. ARM64 selection still checks
 platform-sensitive changes independently. Both use the event base's tools.
 
 Basic CI, Code quality, PR native, ARM64 and structural collection run on
-open, synchronize, reopen and edit. A base change supersedes earlier checks
-for that PR. Title and body edits run separately so they cannot cancel
-useful work. Basic CI keeps push, schedule and manual dispatches separate.
+open, synchronize, reopen and edit. A base change supersedes runs in the shared PR
+group. Title and body edits run in independent groups. They cannot cancel
+other checks and may finish against an older test merge after a retarget.
+Check the event base and test merge SHA before using a result, even when
+the head SHA and context name match. Basic CI keeps push, schedule and
+manual dispatches separate.
 
 Only a push, schedule or dispatch testing the repository default branch's
-own revision can publish shared Go caches. Other branch pushes, PRs and
+own revision can publish shared Go caches. The verified linter archive also
+follows the default branch on those three events. Other branch pushes, PRs and
 jobs testing a different revision can restore caches only.
 
 The structural report is advisory. If only the target commit changed, the

@@ -28,7 +28,7 @@ permissions:
 
 # Retargets share the pull request's group. Dispatches are independent,
 # including cache experiments, and cannot cancel a push or a schedule.
-# Only a base edit supersedes the current PR checks.
+# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
   group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
