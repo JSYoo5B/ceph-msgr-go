@@ -1,5 +1,5 @@
 // Package osd provides native Go communication with explicitly targeted Ceph
-// Tentacle OSD daemons over authenticated msgr2.1, on a control.Client:
+// OSD daemons over authenticated msgr2.1, on a control.Client:
 // bounded object requests, OSD and PG commands, watch and notify, and the MON
 // OSD map watch and request. Callers own placement, command construction,
 // result interpretation and management policy.

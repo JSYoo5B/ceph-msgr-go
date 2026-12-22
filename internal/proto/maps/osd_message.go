@@ -18,8 +18,8 @@ const osdMapMessage uint16 = 41
 const MaxOSDMapBlobs = 4096
 
 // DecodeOSDMessage reads the v1 and v4 envelopes selected by the fixed Tentacle
-// encoder for this client's current features. Supporting the v1 wire branch
-// does not add support for Ceph release families earlier than Tentacle.
+// encoder for this client's current features. The v1 wire branch alone
+// establishes no release compatibility.
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h. Its LGPL-2.1 source is not copied here.
 func DecodeOSDMessage(m message.Message, limit uint32) (decoded cephmaps.OSDMessage, decodeErr error) {

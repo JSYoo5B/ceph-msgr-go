@@ -1,4 +1,4 @@
-// Package cephx implements Tentacle client and daemon authentication,
+// Package cephx implements CephX client and daemon authentication,
 // including MON authentication service and ticket issuance. Callers own
 // credential selection and authorization policy.
 //

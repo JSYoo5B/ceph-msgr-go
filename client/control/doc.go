@@ -1,4 +1,4 @@
-// Package control provides native Go control of a Ceph Tentacle cluster over
+// Package control provides native Go control of a Ceph cluster over
 // authenticated msgr2.1: Dial authenticates to the MONs and returns a Client
 // that sends raw MON and MGR commands and tells (also to a named MON or MGR),
 // pings a MON, follows the config, digest, log and service map subscriptions,
