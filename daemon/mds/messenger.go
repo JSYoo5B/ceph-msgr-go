@@ -346,7 +346,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	}
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	n.commands = daemoncore.NewCommandListener(n.ctx, presence.ListenerOptions{
+	n.commands = daemoncore.NewCommandListener(presence.ListenerOptions{
 		Addresses: daemon.DetachedAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
@@ -522,7 +522,7 @@ func (n *Messenger) handshake(conn net.Conn) {
 	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		switch peer.PeerType {
 		case uint8(ceph.EntityTypeMgr):
-			return n.commands.Authorize(ctx, peer, policy.ServerID, &commandReserved)
+			return n.commands.Authorize(ctx, peer, policy.ServerID, remote, &commandReserved)
 		case uint8(ceph.EntityTypeMDS):
 			if !n.peerLinks.Live(peer.Addresses) {
 				key = messenger.LinkKey(peer.Addresses)

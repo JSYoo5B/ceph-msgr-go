@@ -15,27 +15,20 @@ import (
 // include/ceph_fs.h:161-162 and 377, mds/Server.cc handle_client_reclaim/reclaim_session/
 // finish_reclaim_session and client/Client.cc start_reclaim/finish_reclaim
 // (LGPL-2.1; no code copied).
-const (
 
-	// ReclaimReset is CEPH_RECLAIM_RESET, the only flag the MDS honors.
-	ReclaimReset uint32 = 1
-	// ReclaimFinish is MClientReclaim::FLAG_FINISH and must travel alone.
-	ReclaimFinish uint32 = 1 << 31
-
-	// MaxReclaimUUID bounds the uuid string; native sends a printable UUID.
-	MaxReclaimUUID = 256
-)
+// MaxReclaimUUID bounds the uuid string; native sends a printable UUID.
+const MaxReclaimUUID = 256
 
 // EncodeReclaim builds one MClientReclaim (header v1/compat 1). A RESET
 // reclaim needs a nonempty uuid; the FINISH form carries an empty uuid and
 // only that flag, as Client::finish_reclaim sends it.
 func EncodeReclaim(uuid string, flags uint32) (message.Message, error) {
 	switch flags {
-	case ReclaimReset:
+	case cephmds.ReclaimReset:
 		if uuid == "" || len(uuid) > MaxReclaimUUID {
 			return message.Message{}, ErrSession
 		}
-	case ReclaimFinish:
+	case cephmds.ReclaimFinish:
 		if uuid != "" {
 			return message.Message{}, ErrSession
 		}

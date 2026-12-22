@@ -34,6 +34,14 @@ type InboundReconnect struct {
 	More    bool
 }
 
+const (
+	// ReclaimReset asks the MDS to reset the client session named by the UUID.
+	ReclaimReset uint32 = 1
+	// ReclaimFinish tells the MDS that the client has finished reclaiming.
+	// Send it alone with an empty UUID.
+	ReclaimFinish uint32 = 1 << 31
+)
+
 // Reclaim is a decoded MClientReclaim: the uuid of the session to reclaim
 // and the flags (ReclaimReset, ReclaimFinish), whose meaning the consumer
 // checks.

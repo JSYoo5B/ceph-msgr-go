@@ -206,7 +206,6 @@ type Session struct {
 	renewNow      chan struct{}
 	closeNow      chan struct{}
 	done          chan struct{}
-	stopped       chan struct{}
 
 	mu        sync.Mutex
 	state     SessionState

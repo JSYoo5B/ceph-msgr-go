@@ -85,7 +85,7 @@ func (l *Listener) start() {
 
 // authorize reserves a publication slot, then asks the consumer's hook. A
 // reservation held by a handshake is released when it ends.
-func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, reserved *bool) error {
+func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved *bool) error {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
@@ -101,7 +101,7 @@ func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, s
 	if l.options.Authorize == nil {
 		return presence.ErrPeerDenied
 	}
-	identity := l.identity(peer, serverID, netip.AddrPort{})
+	identity := l.identity(peer, serverID, remote)
 	identity.Generation = 0
 	if err := l.options.Authorize(ctx, identity); err != nil {
 		return fmt.Errorf("%w: %w", presence.ErrPeerDenied, err)
@@ -137,7 +137,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	policy.ServerID = l.serverID()
 	reserved := false
 	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
-		return l.authorize(ctx, peer, policy.ServerID, &reserved)
+		return l.authorize(ctx, peer, policy.ServerID, remote, &reserved)
 	}
 	transport, peer, err := messenger.Accept(l.ctx, conn, policy)
 	l.mu.Lock()
@@ -303,8 +303,8 @@ type CommandListener struct{ l *Listener }
 // Authorize reserves a publication slot for an authenticated command peer
 // presented as serverID, then asks the Authorize hook; *reserved reports
 // the reservation, which Finish releases.
-func (c *CommandListener) Authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, reserved *bool) error {
-	return c.l.authorize(ctx, peer, serverID, reserved)
+func (c *CommandListener) Authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved *bool) error {
+	return c.l.authorize(ctx, peer, serverID, remote, reserved)
 }
 
 // Finish ends one command handshake: it releases the reservation and
@@ -397,9 +397,8 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 	return l, nil
 }
 
-// NewCommandListener returns a command listener whose sessions end with
-// ctx. It is not registered with a daemon: its owner shuts it down and
-// joins it.
-func NewCommandListener(ctx context.Context, options presence.ListenerOptions) *CommandListener {
-	return &CommandListener{&Listener{ctx: ctx, cancel: func() {}, changed: make(chan struct{}), peers: make(map[*presence.Peer]*messenger.Session), commandsOnly: true, options: options}}
+// NewCommandListener returns a command listener. Its owner shuts it down
+// and joins it.
+func NewCommandListener(options presence.ListenerOptions) *CommandListener {
+	return &CommandListener{&Listener{cancel: func() {}, changed: make(chan struct{}), peers: make(map[*presence.Peer]*messenger.Session), commandsOnly: true, options: options}}
 }

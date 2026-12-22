@@ -1118,7 +1118,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	var peerMu sync.Mutex
 	var peerSessions []*osd.PeerSession
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
 			if !strings.HasPrefix(peer.Entity, "osd.") || !peer.IdentityBound {
 				return errors.New("only an OSD identity of this test is expected")
@@ -1669,7 +1669,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			}
 		}
 	}
-	if published.Messenger != osd.MessengerPublic || published.PeerType != 4 || published.PeerID != uint64(ghostID) || !published.IdentityBound ||
+	if published.PeerType != 4 || published.PeerID != uint64(ghostID) || !published.IdentityBound ||
 		published.SecretID == 0 || published.Target != public || published.Features&(1<<12) != 0 {
 		_ = ghost.Close()
 		t.Fatalf("Go public listener identity of %s: %+v", ghostEntity, published)
@@ -1738,7 +1738,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		select {
 		case <-s.Done():
 		default:
-			t.Fatalf("%s session of %s outlived the daemon", s.Identity().Messenger, s.Identity().Entity)
+			t.Fatalf("public session of %s outlived the daemon", s.Identity().Entity)
 		}
 	}
 	peerMu.Unlock()

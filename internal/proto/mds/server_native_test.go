@@ -159,8 +159,8 @@ func TestDecodeClientInboundMatchesFreshNative(t *testing.T) {
 			{Ino: 0x10000000000, CapID: 0x7778, Issued: 1, SnapRealm: 1, PathBase: 1, Path: "dir", SnapFollows: NoSnap},
 			{Ino: 0x10000000001, CapID: 0x7777, Wanted: 0x800, Issued: 0x101, SnapRealm: 0x10000000000, PathBase: 0x10000000000, Path: "file", SnapFollows: 5, Flock: flock},
 		}}},
-		"reclaim-reset":  {Reclaim: &cephmds.Reclaim{UUID: "4f5c0a7e-uuid-of-client", Flags: ReclaimReset}},
-		"reclaim-finish": {Reclaim: &cephmds.Reclaim{Flags: ReclaimFinish}},
+		"reclaim-reset":  {Reclaim: &cephmds.Reclaim{UUID: "4f5c0a7e-uuid-of-client", Flags: cephmds.ReclaimReset}},
+		"reclaim-finish": {Reclaim: &cephmds.Reclaim{Flags: cephmds.ReclaimFinish}},
 		"metrics": {Metrics: &cephmds.ClientMetrics{Updates: []cephmds.ClientMetric{
 			metric(0, 1, le64s(11, 12, 13)),
 			metric(1, 2, append(utimes(1, 2, 3, 4), le64s(5, 6)...)),

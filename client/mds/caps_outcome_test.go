@@ -77,7 +77,7 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 		t.Fatal(opened.err)
 	}
 	s := opened.session
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("the library resent a refused cap frame by itself", extra.Type, extra.Transaction)

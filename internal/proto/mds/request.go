@@ -33,11 +33,7 @@ const (
 )
 
 const (
-	OpWriteBit            = 0x001000
-	CapFlagAuth           = 1
-	CapFlagRelease        = 2
-	DirAuthParent         = -1
-	NoSnap         uint64 = 0xfffffffffffffffe
+	NoSnap uint64 = 0xfffffffffffffffe
 )
 
 // ErrRequest is ceph/mds ErrRequest.

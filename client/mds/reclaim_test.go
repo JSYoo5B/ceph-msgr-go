@@ -38,8 +38,8 @@ func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *Connection, peer *
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
-	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, renew.Sequence))
+	renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
+	peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, renew.Sequence))
 	return got.session
 }
 
@@ -59,7 +59,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 		}{r, e}
 	}()
 	sent := peer.next(t)
-	wantFront, err := mdsproto.EncodeReclaim("victim-uuid", mdsproto.ReclaimReset)
+	wantFront, err := mdsproto.EncodeReclaim("victim-uuid", cephmds.ReclaimReset)
 	if err != nil || sent.Type != ceph.ClientReclaimMessage || !bytes.Equal(sent.Front, wantFront.Front) || sent.Version != 1 || sent.Transaction != 0 {
 		t.Fatalf("reclaim wire %+v", sent)
 	}
@@ -78,7 +78,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish := peer.next(t)
-	wantFinish, _ := mdsproto.EncodeReclaim("", mdsproto.ReclaimFinish)
+	wantFinish, _ := mdsproto.EncodeReclaim("", cephmds.ReclaimFinish)
 	if finish.Type != ceph.ClientReclaimMessage || !bytes.Equal(finish.Front, wantFinish.Front) {
 		t.Fatalf("finish wire %+v", finish)
 	}

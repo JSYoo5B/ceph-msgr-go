@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"net/netip"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 )
 
 func TestEncodeReclaimMatchesTheNativeLayout(t *testing.T) {
-	m, err := EncodeReclaim("uuid-é", ReclaimReset)
+	m, err := EncodeReclaim("uuid-é", cephmds.ReclaimReset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +25,7 @@ func TestEncodeReclaimMatchesTheNativeLayout(t *testing.T) {
 	if m.Type != 27 || m.Version != 1 || m.CompatVersion != 1 || m.Priority != 127 || !bytes.Equal(m.Front, want) || len(m.Data) != 0 || len(m.Middle) != 0 {
 		t.Fatalf("reclaim message %+v", m)
 	}
-	finish, err := EncodeReclaim("", ReclaimFinish)
+	finish, err := EncodeReclaim("", cephmds.ReclaimFinish)
 	if err != nil || !bytes.Equal(finish.Front, []byte{0, 0, 0, 0, 0, 0, 0, 0x80}) {
 		t.Fatalf("finish message %x %v", finish.Front, err)
 	}
@@ -32,12 +33,12 @@ func TestEncodeReclaimMatchesTheNativeLayout(t *testing.T) {
 		uuid  string
 		flags uint32
 	}{
-		"empty uuid reset":     {"", ReclaimReset},
-		"finish with uuid":     {"x", ReclaimFinish},
-		"finish with reset":    {"", ReclaimFinish | ReclaimReset},
+		"empty uuid reset":     {"", cephmds.ReclaimReset},
+		"finish with uuid":     {"x", cephmds.ReclaimFinish},
+		"finish with reset":    {"", cephmds.ReclaimFinish | cephmds.ReclaimReset},
 		"no flags":             {"x", 0},
 		"unknown flag":         {"x", 2},
-		"oversized uuid reset": {string(make([]byte, MaxReclaimUUID+1)), ReclaimReset},
+		"oversized uuid reset": {string(make([]byte, MaxReclaimUUID+1)), cephmds.ReclaimReset},
 	} {
 		if _, err := EncodeReclaim(args.uuid, args.flags); !errors.Is(err, ErrSession) {
 			t.Fatal("invalid reclaim accepted", name, err)

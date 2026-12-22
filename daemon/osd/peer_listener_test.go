@@ -31,7 +31,7 @@ type peerListenerFixture struct {
 	ring     cephx.Key
 }
 
-func newPeerListenerFixture(t *testing.T, messenger MessengerKind, authorize func(context.Context, PeerIdentity) error) *peerListenerFixture {
+func newPeerListenerFixture(t *testing.T, authorize func(context.Context, PeerIdentity) error) *peerListenerFixture {
 	t.Helper()
 	f := &peerListenerFixture{daemon: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")}
 	if _, err := f.daemon.WaitRotatingKeys(daemontest.Bounded(t), 0); err != nil {
@@ -47,7 +47,7 @@ func newPeerListenerFixture(t *testing.T, messenger MessengerKind, authorize fun
 		t.Fatal(err)
 	}
 	f.address = ceph.Address{Type: 2, Nonce: 55, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
-	f.listener, err = f.daemon.ListenPeers(PeerListenerOptions{Listener: bound, Messenger: messenger, Addresses: []ceph.Address{f.address}, Authorize: authorize})
+	f.listener, err = f.daemon.ListenPeers(PeerListenerOptions{Listener: bound, Addresses: []ceph.Address{f.address}, Authorize: authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ const publicRequired = 1<<12 | 1<<59
 func (f *peerListenerFixture) dial(t *testing.T, c daemontest.OSDPeerConfig) (*daemontest.OSDPeer, error) {
 	t.Helper()
 	c.Service, c.SecretID, c.RingKey, c.Target = ceph.EntityTypeOSD, 5, f.ring, f.address
-	if c.Required == 0 && f.listener.options.Messenger == MessengerPublic {
+	if c.Required == 0 {
 		c.Required = publicRequired
 	}
 	o, err := daemontest.DialOSDPeer(t, f.address.Endpoint.String(), c)
@@ -90,7 +90,7 @@ func serverIdentFeatures(t *testing.T, frame transport.Frame) (id, supported, re
 
 func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.T) {
 	var seen []PeerIdentity
-	f := newPeerListenerFixture(t, MessengerPublic, func(_ context.Context, id PeerIdentity) error {
+	f := newPeerListenerFixture(t, func(_ context.Context, id PeerIdentity) error {
 		seen = append(seen, id)
 		return nil
 	})
@@ -103,7 +103,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 		t.Fatal(err)
 	}
 	id := server.Identity()
-	if id.Messenger != MessengerPublic || id.PeerType != uint8(ceph.EntityTypeClient) || id.PeerID != 4100 || !id.IdentityBound ||
+	if id.PeerType != uint8(ceph.EntityTypeClient) || id.PeerID != 4100 || !id.IdentityBound ||
 		id.Entity != "client.test" || id.GlobalID != 4100 || id.SecretID != 5 || id.Caps.Text != "allow profile osd" ||
 		id.Target != f.address || id.Local != f.address.Endpoint || id.Generation == 0 {
 		t.Fatal("client identity", id)
@@ -157,7 +157,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	if _, err := f.listener.Accept(daemontest.Bounded(t)); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("accept after Close", err)
 	}
-	if s := f.listener.State(); !s.Closed || s.Accepted != 2 || s.Peers != 0 || s.Messenger != MessengerPublic {
+	if s := f.listener.State(); !s.Closed || s.Accepted != 2 || s.Peers != 0 {
 		t.Fatal("state", s)
 	}
 	_ = f.listener.Close() // idempotent
@@ -165,7 +165,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 
 func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	// No Authorize hook denies every identified peer.
-	denied := newPeerListenerFixture(t, MessengerPublic, nil)
+	denied := newPeerListenerFixture(t, nil)
 	if _, err := denied.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100}); err == nil {
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
@@ -175,7 +175,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	}
 
 	// A client naming another global ID is refused at identification.
-	public := newPeerListenerFixture(t, MessengerPublic, allowPeer)
+	public := newPeerListenerFixture(t, allowPeer)
 	if _, err := public.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100, IdentWrongID: true}); err == nil {
 		t.Fatal("a client naming another global ID was admitted")
 	}
@@ -206,13 +206,9 @@ func TestOSDPeerListenerValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
 	address := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
 	for name, options := range map[string]PeerListenerOptions{
-		"no messenger": {Addresses: address},
-		"hb channel":   {Messenger: 3, Addresses: address},
-		"no addresses": {Messenger: MessengerPublic},
-		"timeouts":     {Messenger: MessengerPublic, Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second},
-		"pending":      {Messenger: MessengerPublic, Addresses: address, MaxPeers: 1, MaxPendingPeers: 2},
-		// The cluster messenger is lossless: Daemon.Cluster.
-		"cluster": {Messenger: MessengerCluster, Addresses: address},
+		"no addresses": {},
+		"timeouts":     {Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second},
+		"pending":      {Addresses: address, MaxPeers: 1, MaxPendingPeers: 2},
 	} {
 		bound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {

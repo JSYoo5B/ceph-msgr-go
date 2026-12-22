@@ -234,12 +234,12 @@ func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession)
 		case m.Session != nil:
 			e.What, e.Op = "session", m.Session.Op
 			switch m.Session.Op {
-			case mdsproto.SessionRequestOpen:
+			case cephmds.SessionRequestOpen:
 				reply = &cephmds.ClientOutbound{Session: stockOpen()}
-			case mdsproto.SessionRequestRenewCaps:
-				reply = &cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: mdsproto.SessionRenewCaps, Sequence: m.Session.Sequence}}
-			case mdsproto.SessionRequestClose:
-				reply = &cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: mdsproto.SessionClose}}
+			case cephmds.SessionRequestRenewCaps:
+				reply = &cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionRenewCaps, Sequence: m.Session.Sequence}}
+			case cephmds.SessionRequestClose:
+				reply = &cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionClose}}
 			}
 		case m.Reconnect != nil:
 			e.What, e.Reconnect = "reconnect", m.Reconnect
@@ -288,7 +288,7 @@ func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession)
 			c.fail(fmt.Errorf("%s reply to %s tid %d: %w", c.daemon, e.What, e.Transaction, err))
 			continue
 		}
-		if m.Session != nil && m.Session.Op == mdsproto.SessionRequestClose {
+		if m.Session != nil && m.Session.Op == cephmds.SessionRequestClose {
 			// A stock MDS forgets a closed session; the consumer ends it
 			// once the client acknowledged the CLOSE, or after 15 s: the
 			// client marks its connection down on CLOSE and may not have
@@ -906,10 +906,10 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		if err := g.daemon.SetMessengerName(0); err != nil {
 			t.Fatal(err)
 		}
-		g.rank.advance(t, ctx, mdsStateReconnect)
+		g.rank.advance(t, ctx, cephmds.StateReconnect)
 	}
 	finishRank := func(g *goMDS) {
-		g.rank.advance(t, ctx, mdsStateRejoin, mdsStateActive)
+		g.rank.advance(t, ctx, mdsStateRejoin, cephmds.StateActive)
 		dump := awaitFSDump(t, ctx, controlDir, "stock-client-active-"+g.name, func(d nativeFSDump) bool {
 			info, fs, ok := d.find(g.daemon.Identity().GlobalID)
 			return ok && fs == started.FSCID && info.Rank == 0 && info.State == "up:active"
@@ -943,7 +943,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	a.clients.mu.Lock()
 	broken := slices.Clone(a.clients.broken)
 	a.clients.mu.Unlock()
-	if len(broken) != 1 || broken[0].GlobalID != gid1 || first[0].Entity != "client.admin" || first[0].What != "session" || first[0].Op != mdsproto.SessionRequestOpen {
+	if len(broken) != 1 || broken[0].GlobalID != gid1 || first[0].Entity != "client.admin" || first[0].What != "session" || first[0].Op != cephmds.SessionRequestOpen {
 		t.Fatalf("first instance: broken %+v, first message %+v", broken, first[0])
 	}
 	deliveries := 0
@@ -965,7 +965,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Fatalf("ceph-fuse 1 unmount: %+v", r)
 	}
 	events = a.clients.await(t, ctx, "the first instance's session close", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid1), "session", mdsproto.SessionRequestClose) != 0
+		return countEvents(sessionOf(events, gid1), "session", cephmds.SessionRequestClose) != 0
 	})
 	select {
 	case <-broken[0].Session.Done():
@@ -1076,7 +1076,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Fatalf("ceph-fuse 3 unmount: %+v", r)
 	}
 	b.clients.await(t, ctx, "the third instance's session close", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid3), "session", mdsproto.SessionRequestClose) != 0
+		return countEvents(sessionOf(events, gid3), "session", cephmds.SessionRequestClose) != 0
 	})
 	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-log-3", "log", "3"); r.Error == "" {
 		t.Logf("ceph-fuse 3 client log:\n%s", r.Log)
@@ -1116,5 +1116,5 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 // metric flags or cap auths, sequence 0 and the class's default
 // oldest_client_tid, as Server::_session_logged sends it.
 func stockOpen() *cephmds.ClientSession {
-	return &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: stockClientFeatures, OldestClientTID: mdsproto.NoOldestClientTID}
+	return &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: stockClientFeatures, OldestClientTID: ^uint64(0)}
 }

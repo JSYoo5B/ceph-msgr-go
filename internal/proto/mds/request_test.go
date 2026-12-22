@@ -63,7 +63,7 @@ func encodeTestInode(e *wire.Encoder, ino uint64, symlink string) {
 	b.U32(1)
 	b.U32(0)
 	b.U64(1)
-	b.U8(CapFlagAuth)
+	b.U8(1)
 	for _, v := range []uint32{4 << 20, 1, 4 << 20, 0, 0, 0, 2} {
 		b.U32(v)
 	}
@@ -146,7 +146,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 		t.Fatal("trace", trace)
 	}
 	s := trace.Target
-	if s.Cap.Caps != 0x55 || s.Cap.Flags != CapFlagAuth || s.Layout.Pool != 2 || s.Layout.PoolNamespace != "ns" || s.Size != 12 || s.Mode != 0o100644 || s.QuotaMaxBytes != 100 || s.DirPin != -1 || s.ChangeAttr != 77 || s.SnapMetadata["k"] != "v" || !reflect.DeepEqual(s.FragTree, []cephmds.FragSplit{{Frag: 0x01000000, Bits: 2}}) || s.DirHash != 2 {
+	if s.Cap.Caps != 0x55 || s.Cap.Flags != 1 || s.Layout.Pool != 2 || s.Layout.PoolNamespace != "ns" || s.Size != 12 || s.Mode != 0o100644 || s.QuotaMaxBytes != 100 || s.DirPin != -1 || s.ChangeAttr != 77 || s.SnapMetadata["k"] != "v" || !reflect.DeepEqual(s.FragTree, []cephmds.FragSplit{{Frag: 0x01000000, Bits: 2}}) || s.DirHash != 2 {
 		t.Fatalf("inode %+v", s)
 	}
 	xattrs, err := DecodeXattrs(s.Xattrs)

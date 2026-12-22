@@ -50,7 +50,7 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	return got.session, peer
 }
 
@@ -158,8 +158,8 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	mdsSessionNext(t, pw, mdsproto.SessionRequestFlushMDLog)
 	closed := make(chan error, 1)
 	go func() { closed <- wrong.Close(ctx) }()
-	mdsSessionNext(t, pw, mdsproto.SessionRequestClose)
-	pw.send(t, mdsSessionV7(mdsproto.SessionClose, 0, nil, 0, false))
+	mdsSessionNext(t, pw, cephmds.SessionRequestClose)
+	pw.send(t, mdsSessionV7(cephmds.SessionClose, 0, nil, 0, false))
 	select {
 	case err := <-closed:
 		if err != nil {
