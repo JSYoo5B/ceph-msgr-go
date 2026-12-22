@@ -331,8 +331,10 @@ func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 	})
 	t.Run("realms", func(t *testing.T) {
 		state := ReconnectState{Realms: make([]cephmds.RealmReconnect, mdsproto.MaxReconnectRealms+1)}
-		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, messenger.ErrLimitExceeded) || len(messages) != 0 {
-			t.Fatal("oversized total realm collection admitted", len(messages), err)
+		// The per-message encoder also rejects this count, wrapping wire.ErrLimit.
+		// Require the earlier exchange-wide refusal.
+		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, messenger.ErrLimitExceeded) || !strings.Contains(err.Error(), "collection limits") || len(messages) != 0 {
+			t.Fatal("expected exchange-wide realm refusal", len(messages), err)
 		}
 	})
 }
