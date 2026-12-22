@@ -173,6 +173,44 @@ lookup in any other form.
 
 ## Fixed commits, release qualification and replay
 
+### Automatic qualification
+
+The automatic routes in `release.yml` are opt-in. Leave the repository
+variable `QUALIFICATION_STAGE` unset until the trusted workflow is installed.
+Use the [branch policy](../../docs/contributing/releasing.md#check-branch-eligibility-offline).
+Set `QUALIFICATION_SUPPORT` to space-separated registered maintenance
+branches only. The default list is empty.
+
+1. Set the stage to `plan` after verifying protection of each publication
+   branch. Open, reopen or synchronize a promotion or maintenance PR, or
+   retarget one to a publication branch. Check the plan artifact against
+   the PR number, target, base SHA, head SHA, workflow SHA and test merge.
+   Verify that the merge parents are the event base and head in that order.
+   For a protected publication push, check the previous and pushed commits
+   against `before` and `after`. This stage runs no test matrix.
+2. Set the stage to `full` for independent trial runs. Compare the native
+   and platform coverage with a full plan even for documentation changes.
+   Exercise a retarget and overlapping updates. The controller checks the
+   current PR again at verdict time. Discard obsolete runs. If GitHub
+   cannot provide a matching test merge, resolve any conflict and reopen
+   or push to get a fresh event. Each push keeps its own exact revision.
+3. Unset the stage to stop new automatic plans. Neither stage changes a
+   ruleset, authorizes a release or replaces the manual evidence command.
+   Verify full results before considering any separate enforcement change.
+
+The PR controller uses `pull_request_target` from the default branch.
+Only a base change qualifies on edit. A text edit can produce an empty
+controller run, with no shared cancellation group, verdict or status.
+Pushes use the protected publication workflow revision. The controller
+reads candidate declarations as Git objects. Candidate checkout is
+explicitly enabled for the pinned merge only in planning and isolated
+read-only test jobs. Test jobs inherit no secrets, persist no credentials
+and cannot save shared caches. The separate summary checks out only the
+controller. It treats result artifacts as data and withholds the issue
+token from PR verdicts.
+
+### Manual qualification and observations
+
 Dispatch `release.yml` on `main`. Pass a full lowercase Git commit SHA.
 The workflow and verdict code come from the dispatcher commit.
 The tested checkout and the catalog rows come from the selected commit.
@@ -231,8 +269,10 @@ refuses the retry. Platform checks never retry automatically.
 The original log, test report, diagnostics and cleanup inventory remain
 in `first-failure-<run>-<attempt>-<batch>-<index>`.
 A passing retry determines the test outcome, subject to the ordinary
-evidence and cleanup gates. The summary must also record a Bug issue for
-the recovered job identifying every failed parent. Investigate it
+evidence and cleanup gates. For manual qualification and
+publication pushes the summary must also record a Bug issue for the
+recovered job identifying every failed parent. For PR trials, inspect
+the retained failure and record the issue manually before relying on it. Investigate it
 independently. A repeat failure blocks qualification.
 An environment failure requires replacement evidence on the same candidate.
 Cancel a run with a confirmed blocking defect and qualify the corrected
