@@ -188,7 +188,7 @@ func TestMgrBeaconMatchesNativeEncoder(t *testing.T) {
 func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 	vectors := mgrDaemonVectors(t)
 	populated := nativeMessage(t, vectors["mgrmap-populated"], ceph.MgrMapMessage, 1, 1)
-	got, err := DecodeMgr(populated.Front)
+	got, err := DecodeMgr(populated.Front, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,21 +210,21 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("populated MgrMap differs from the native decoder's fields:\n got  %+v\n want %+v", got, want)
 	}
-	empty, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-empty"], ceph.MgrMapMessage, 1, 1).Front)
+	empty, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-empty"], ceph.MgrMapMessage, 1, 1).Front, 0)
 	if err != nil || empty.Epoch != 1 || len(empty.ActiveAddresses) != 0 || empty.Available || empty.Standbys != nil || empty.Clients != nil {
 		t.Fatal("empty MgrMap", empty, err)
 	}
-	null, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-null"], ceph.MgrMapMessage, 1, 1).Front)
+	null, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-null"], ceph.MgrMapMessage, 1, 1).Front, 0)
 	if err != nil || null.Epoch != NullMgrEpoch || null.GlobalID != 0 || null.Available || len(null.ActiveAddresses) != 0 {
 		t.Fatal("native null MgrMap", null, err)
 	}
 	// The pre-Nautilus feature variant is the v5 legacy encoding; only the
 	// modern 14/6 shape is supported.
-	if _, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-legacy"], ceph.MgrMapMessage, 1, 1).Front); !errors.Is(err, wire.ErrVersion) {
+	if _, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-legacy"], ceph.MgrMapMessage, 1, 1).Front, 0); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal("legacy MgrMap accepted", err)
 	}
 	for n := range len(populated.Front) {
-		if _, err := DecodeMgr(populated.Front[:n]); err == nil {
+		if _, err := DecodeMgr(populated.Front[:n], 0); err == nil {
 			t.Fatal("truncated native MgrMap accepted", n)
 		}
 	}
@@ -236,12 +236,12 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 		t.Fatal("client name count offset")
 	}
 	binary.LittleEndian.PutUint32(front[at:], 2)
-	if _, err := DecodeMgr(front); err == nil {
+	if _, err := DecodeMgr(front, 0); err == nil {
 		t.Fatal("client name/address count mismatch accepted")
 	}
 	front = bytes.Clone(populated.Front)
 	binary.LittleEndian.PutUint32(front[2:], binary.LittleEndian.Uint32(front[2:])+1)
-	if _, err := DecodeMgr(front); err == nil {
+	if _, err := DecodeMgr(front, 0); err == nil {
 		t.Fatal("overlong MgrMap envelope accepted")
 	}
 }

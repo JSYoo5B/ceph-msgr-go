@@ -105,10 +105,12 @@ func RawStructure(d *wire.Decoder, known uint8) []byte {
 	return append(out, payload...)
 }
 
+// CheckRawStructure validates only the envelope. The enclosing message owns
+// the size check so an oversized field reports a frame limit error.
 func CheckRawStructure(b []byte, known uint8) bool {
-	d := wire.NewDecoder(b)
-	raw := RawStructure(d, known)
-	return raw != nil && d.Done() == nil
+	d := wire.NewDecoderLimit(b, uint32(len(b)))
+	d.Struct(known)
+	return d.Done() == nil
 }
 
 // Limit resolves a zero protocol frame limit to the wire default.

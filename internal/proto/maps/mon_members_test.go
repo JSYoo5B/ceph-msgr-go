@@ -111,7 +111,7 @@ func TestMonMembersPreserveRankAndOriginalAddresses(t *testing.T) {
 			memberFixtureAddress(2, blank.Nonce, "", 0, 0),
 		}},
 	}
-	m, err := DecodeMon(memberFixture(records, []string{"z", "empty", "a", "A"}))
+	m, err := DecodeMon(memberFixture(records, []string{"z", "empty", "a", "A"}), 0)
 	want := []MonMember{
 		{Name: "z", Rank: 0, Addresses: []ceph.Address{v1, mapped, other, blank}},
 		{Name: "empty", Rank: 1, Addresses: []ceph.Address{}},
@@ -142,7 +142,7 @@ func TestMonMembersFromActualTentacleFixtures(t *testing.T) {
 			// Expected member names/ports come from the native cluster that
 			// produced the maps (TestRealTentacleMonMap and
 			// TestRealTentacleIPv6Maps), not from this Go decoder.
-			m, err := DecodeMon(memberFixtureBytes(nil, blob))
+			m, err := DecodeMon(memberFixtureBytes(nil, blob), 0)
 			if err != nil || len(m.Members) != len(tc.names) {
 				t.Fatalf("actual map: %+v, %v", m, err)
 			}
@@ -172,7 +172,7 @@ func TestMonMembersRejectInvalidTopologyWithoutPartialMap(t *testing.T) {
 		{"extra rank", good, []string{"a", "b", "c"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := DecodeMon(memberFixture(tc.records, tc.ranks))
+			m, err := DecodeMon(memberFixture(tc.records, tc.ranks), 0)
 			if err == nil || !reflect.DeepEqual(m, Mon{}) {
 				t.Fatalf("invalid topology returned partial map: %+v, %v", m, err)
 			}
@@ -180,7 +180,7 @@ func TestMonMembersRejectInvalidTopologyWithoutPartialMap(t *testing.T) {
 	}
 	front := memberFixture(good, []string{"b", "a"})
 	for n := 0; n < len(front); n++ {
-		m, err := DecodeMon(front[:n])
+		m, err := DecodeMon(front[:n], 0)
 		if err == nil || !reflect.DeepEqual(m, Mon{}) {
 			t.Fatalf("truncation %d returned partial map: %+v, %v", n, m, err)
 		}
@@ -197,7 +197,7 @@ func TestMonMembersCollectionLimits(t *testing.T) {
 			records[i] = memberFixtureRecord{name, name, [][]byte{a}}
 			ranks[i] = name
 		}
-		m, err := DecodeMon(memberFixture(records, ranks))
+		m, err := DecodeMon(memberFixture(records, ranks), 0)
 		if n == 1024 {
 			if err != nil || len(m.Members) != n || m.Members[n-1].Rank != uint32(n-1) {
 				t.Fatalf("bounded members: count=%d, err=%v", len(m.Members), err)
@@ -211,7 +211,7 @@ func TestMonMembersCollectionLimits(t *testing.T) {
 		for i := range addresses {
 			addresses[i] = a
 		}
-		m, err := DecodeMon(memberFixture([]memberFixtureRecord{{"a", "a", addresses}}, []string{"a"}))
+		m, err := DecodeMon(memberFixture([]memberFixtureRecord{{"a", "a", addresses}}, []string{"a"}), 0)
 		if n == 64 {
 			if err != nil || len(m.Members) != 1 || len(m.Members[0].Addresses) != n {
 				t.Fatalf("bounded addresses: %+v, %v", m, err)

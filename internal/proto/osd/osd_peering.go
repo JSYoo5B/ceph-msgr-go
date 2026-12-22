@@ -284,7 +284,7 @@ func cloneRaw(b []byte) []byte {
 // PGInfoPG returns the pg_t at the start of a complete pg_info_t structure
 // (pg_info_t::encode writes pgid.pgid first).
 func PGInfoPG(info []byte) (ceph.PGID, error) {
-	d := wire.NewDecoder(info)
+	d := wire.NewDecoderLimit(info, uint32(len(info)))
 	if !codec.CheckRawStructure(info, pgInfoVersion) {
 		return ceph.PGID{}, fmt.Errorf("%w: info is not one pg_info_t structure", cephosd.ErrOSDPeerContent)
 	}

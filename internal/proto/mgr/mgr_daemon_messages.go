@@ -378,8 +378,8 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 // incarnation-3 bits 28 and 57).
 const serverPacificMask = 1<<20 | 1<<28 | 1<<57
 
-func checkLimits(b []byte) bool {
-	d := wire.NewDecoder(b)
+func checkLimits(b []byte, limit uint32) bool {
+	d := wire.NewDecoderLimit(b, codec.Limit(limit))
 	n := d.Count(6, codec.MaxMgrMapEntries)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		codec.RawStructure(d, 1)
@@ -418,7 +418,7 @@ func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit u
 	e.U32(c.StatsThreshold)
 	e.U32(uint32(len(c.OSDPerfMetricQueries)))
 	for _, q := range c.OSDPerfMetricQueries {
-		if !codec.CheckRawStructure(q.Key, 1) || !checkLimits(q.Value) {
+		if !codec.CheckRawStructure(q.Key, 1) || !checkLimits(q.Value, limit) {
 			return message.Message{}, fmt.Errorf("%w: OSD perf-metric query is not a complete encoding", message.ErrFrame)
 		}
 		e.Raw(q.Key)

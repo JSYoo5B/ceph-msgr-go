@@ -442,7 +442,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr cephmaps.Mgr
-			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
+			if mgr, err = maps.DecodeMgr(m.Front, limit); err == nil {
 				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped
 			}

@@ -61,7 +61,7 @@ func TestMgrModulePolicyNativeLayoutAndVersions(t *testing.T) {
 	for version := uint8(6); version <= 14; version++ {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			front := mgrModulePolicyLiteralFront(t, version, strings.Join(fields[:int(version)-6], ""))
-			mgr, err := DecodeMgr(front)
+			mgr, err := DecodeMgr(front, 0)
 			if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || mgr.Addresses[0].Endpoint.String() != "[2001:db8::1]:6800" {
 				t.Fatal("policy tail lost map fields or client-address alignment", mgr, err)
 			}
@@ -76,7 +76,7 @@ func TestMgrModulePolicyNativeLayoutAndVersions(t *testing.T) {
 			if !reflect.DeepEqual(mgr.AlwaysOnModules, expected) || !reflect.DeepEqual(mgr.ForceDisabledModules, expectedForced) {
 				t.Fatal("policy raw codes, empty sets or ordered strings changed", mgr)
 			}
-			other, err := DecodeMgr(front)
+			other, err := DecodeMgr(front, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +99,7 @@ func TestMgrModulePolicyNativeLayoutAndVersions(t *testing.T) {
 	// Complete empty policies are distinct from truncating their tail fields.
 	empty := "0000000000000000" + "00000000" + "0000000000000000" + "00000000" +
 		"00000000" + "00000000" + "0000000000000000" + "00000000"
-	mgr, err := DecodeMgr(mgrModulePolicyLiteralFront(t, 14, empty))
+	mgr, err := DecodeMgr(mgrModulePolicyLiteralFront(t, 14, empty), 0)
 	if err != nil || mgr.AlwaysOnModules != nil || mgr.ForceDisabledModules != nil {
 		t.Fatal("empty full policy retained values", mgr, err)
 	}
@@ -117,7 +117,7 @@ func TestMgrModulePolicyRealTentacleFixture(t *testing.T) {
 	for release := uint32(15); release <= 20; release++ {
 		want[release] = modules
 	}
-	mgr, err := DecodeMgr(blob)
+	mgr, err := DecodeMgr(blob, 0)
 	if err != nil || mgr.Epoch != 4 || mgr.Name != "b" || mgr.GlobalID != 4111 || !reflect.DeepEqual(mgr.AlwaysOnModules, want) || mgr.ForceDisabledModules != nil {
 		t.Fatal("recorded native MgrMap policy changed", mgr, err)
 	}

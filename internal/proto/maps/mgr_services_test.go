@@ -55,11 +55,11 @@ func TestMgrServicesNativeLayout(t *testing.T) {
 		"prometheus": "http://[2001:db8::1]:9283/",
 	}
 	front := mgrServicesLiteralFront(t, services)
-	mgr, err := DecodeMgr(front)
+	mgr, err := DecodeMgr(front, 0)
 	if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || !reflect.DeepEqual(mgr.Services, want) || !reflect.DeepEqual(mgr.AvailableModules, []cephmaps.ModuleInfo{{Name: "after", CanRun: true}, {Name: "last", ErrorString: "stop"}}) {
 		t.Fatal("raw services or following module metadata changed", mgr, err)
 	}
-	other, err := DecodeMgr(front)
+	other, err := DecodeMgr(front, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestMgrServicesNativeLayout(t *testing.T) {
 	if !reflect.DeepEqual(other.Services, want) {
 		t.Fatal("decoded service maps shared caller-owned storage", other.Services)
 	}
-	empty, err := DecodeMgr(mgrServicesLiteralFront(t, "00000000"))
+	empty, err := DecodeMgr(mgrServicesLiteralFront(t, "00000000"), 0)
 	if err != nil || empty.Services == nil || len(empty.Services) != 0 || !reflect.DeepEqual(empty.AvailableModules, other.AvailableModules) {
 		t.Fatal("empty full service map retained entries or lost following modules", empty, err)
 	}

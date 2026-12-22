@@ -48,3 +48,30 @@ func TestMgrCounterSchemaCloneIsIndependent(t *testing.T) {
 		t.Fatal(schema.Declared(), next.Declared())
 	}
 }
+
+func TestLargeMetricStructuresRespectFrameLimit(t *testing.T) {
+	const limit = 64 << 20
+	var metric, limits wire.Encoder
+	metric.Struct(1, 1, make([]byte, 17<<20))
+	report := cephmgr.MgrDaemonReport{MetricReport: &cephmgr.MgrMetricPayload{Type: MgrMetricOSD, Payload: metric.Data}}
+	if _, err := EncodeMgrDaemonReport(report, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("default report limit", err)
+	}
+	m, err := EncodeMgrDaemonReport(report, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeMgrDaemonReport(m, limit)
+	if err != nil || !reflect.DeepEqual(decoded.MetricReport, report.MetricReport) {
+		t.Fatal("metric report", err)
+	}
+	limits.U32(1)
+	limits.Raw(metric.Data)
+	config := cephmgr.MgrConfigureData{OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: []byte{1, 1, 0, 0, 0, 0}, Value: limits.Data}}}
+	if _, err := EncodeMgrConfigure(config, 0, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("default configure limit", err)
+	}
+	if _, err := EncodeMgrConfigure(config, 0, limit); err != nil {
+		t.Fatal(err)
+	}
+}

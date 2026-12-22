@@ -126,7 +126,7 @@ func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {
 		managerResults = append(managerResults, mapWaitTestStart(t, f, f.ctx, true, 1))
 		monitorResults = append(monitorResults, mapWaitTestStart(t, f, f.ctx, false, 1))
 	}
-	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

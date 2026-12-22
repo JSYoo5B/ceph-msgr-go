@@ -251,8 +251,8 @@ func DecodeMonGetPoolStats(m message.Message, limit uint32) (g cephmon.MonGetPoo
 // pinned encoder writes ENCODE_START(7, 5) (osd/osd_types.cc).
 const poolStatVersion = 7
 
-func checkPoolStats(b []byte) bool {
-	d := wire.NewDecoder(b)
+func checkPoolStats(b []byte, limit uint32) bool {
+	d := wire.NewDecoderLimit(b, codec.Limit(limit))
 	n := d.Count(4+6, codec.MaxMonEntries)
 	previous := ""
 	for i := 0; i < n && d.Err() == nil; i++ {
@@ -271,7 +271,7 @@ func EncodeMonGetPoolStatsReply(r cephmon.MonGetPoolStatsReply, limit uint32) (m
 	e := codec.NewMonEncoder(limit)
 	codec.PaxosPrefix(e, r.PaxosVersion)
 	e.Raw(r.FSID[:])
-	if e.Err() == nil && uint64(len(r.PoolStats)) <= e.Room() && !checkPoolStats(r.PoolStats) {
+	if e.Err() == nil && uint64(len(r.PoolStats)) <= e.Room() && !checkPoolStats(r.PoolStats, limit) {
 		return message.Message{}, fmt.Errorf("%w: pool stats are not one name to pool_stat_t map", ceph.ErrMonMessageContent)
 	}
 	e.Raw(r.PoolStats)

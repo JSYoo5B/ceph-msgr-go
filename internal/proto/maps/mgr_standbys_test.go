@@ -58,7 +58,7 @@ func TestMgrStandbysNativeLayout(t *testing.T) {
 			body.Raw(make([]byte, 44)) // empty v7–v14 MgrMap tail
 			front := wire.Encoder{}
 			front.Struct(14, 6, body.Data)
-			mgr, err := DecodeMgr(front.Data)
+			mgr, err := DecodeMgr(front.Data, 0)
 			if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || !reflect.DeepEqual(mgr.Standbys, test.want) {
 				t.Fatal("native standby discovery changed map fields or lost child alignment", mgr, err)
 			}

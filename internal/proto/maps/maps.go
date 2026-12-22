@@ -31,14 +31,14 @@ type MonMember struct {
 }
 
 // DecodeMon returns no partial map on failure.
-func DecodeMon(front []byte) (Mon, error) {
+func DecodeMon(front []byte, limit uint32) (Mon, error) {
 	var m Mon
-	outer := wire.NewDecoder(front)
+	outer := wire.NewDecoderLimit(front, codec.Limit(limit))
 	blob := outer.Bytes()
 	if err := outer.Done(); err != nil {
 		return Mon{}, err
 	}
-	d := wire.NewDecoder(blob)
+	d := wire.NewDecoderLimit(blob, codec.Limit(limit))
 	v, p := d.Struct(10)
 	if err := d.Done(); err != nil {
 		return Mon{}, err
@@ -144,9 +144,9 @@ func DecodeMon(front []byte) (Mon, error) {
 const NullMgrEpoch = ^uint32(0)
 
 // DecodeMgr reads a manager map. An error can leave a partial map that the caller must discard.
-func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
+func DecodeMgr(front []byte, limit uint32) (cephmaps.Mgr, error) {
 	var m cephmaps.Mgr
-	d := wire.NewDecoder(front)
+	d := wire.NewDecoderLimit(front, codec.Limit(limit))
 	v, p := d.Struct(14)
 	if err := d.Done(); err != nil {
 		return m, err
