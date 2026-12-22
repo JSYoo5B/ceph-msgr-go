@@ -155,10 +155,10 @@ def plan_command(args):
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
         platform_names(planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
     content = json.dumps(plan, separators=(",", ":"))
-    require(len(content.encode("utf-16-le")) + 1000 <= planner.PLAN_OUTPUT_LIMIT, "plan too large for job output")
+    outputs = "matrix=" + content + "\nchecks=" + json.dumps({"fixed": plan["fixed"]}) + "\n"
+    planner.check_output_size(outputs)
     args.output.write_text(content + "\n")
-    print("matrix=" + content)
-    print("checks=" + json.dumps({"fixed": plan["fixed"]}))
+    print(outputs, end="")
 
 
 def evaluate(plan, results, sha, mode, run, attempt):
