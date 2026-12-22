@@ -22,6 +22,7 @@ from pathlib import Path
 import struct
 
 from native_builder import COMMIT, build_role, digest
+from native_features import receipt_mask
 
 HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat). The versions are the Go expectations; the
@@ -116,8 +117,11 @@ def build(root, wrapper):
     sources += ["src/msg/Message.cc", "src/msg/Message.h", "src/msg/async/frames_v2.h", "src/mon/mon_types.h",
                 "src/mon/health_check.h", "src/mon/MonCap.cc", "src/common/LogEntry.cc", "src/include/encoding.h"]
     result.update(source_files_sha256={path: digest(checkout / path) for path in sources},
-                  session_features=dict(mon_peer="0x2e07069292b5c036", client="0x2a0004003080ba36",
-                                        osd="0x2e0106101284aa37", mds="0x2a0004003080aa37", mgr="0x2a0004001080aa36"),
+                  session_features=dict(mon_peer=receipt_mask("MonPeerFeatures"),
+                                        client=receipt_mask("MonClientPeerFeatures"),
+                                        osd=receipt_mask("MonOSDPeerFeatures"),
+                                        mds=receipt_mask("MonMDSPeerFeatures"),
+                                        mgr=receipt_mask("MonMgrPeerFeatures")),
                   canonical_message_encode_verified=True, native_payload_decoder_verified=True,
                   matching_native_loader_verified=True, fixtures=collect(output))
     print(json.dumps(result, sort_keys=True), flush=True)

@@ -24,6 +24,7 @@ from pathlib import Path
 import struct
 
 from native_builder import COMMIT, build_role, digest
+from native_features import receipt_mask
 
 HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat)
@@ -80,7 +81,7 @@ def build(root, wrapper):
                                         "src/osd/osd_types.h", "src/osd/osd_types.cc", "src/include/encoding.h",
                                         "src/auth/cephx/CephxProtocol.cc", "src/msg/Message.cc",
                                         "src/msg/async/frames_v2.h")},
-                  osd_mon_session_features="0x2e01061052a4ea37",
+                  osd_mon_session_features=receipt_mask("OSDMonFeatures"),
                   canonical_message_encode_verified=True, native_payload_decoder_verified=True,
                   native_verifier_checked=True, matching_native_loader_verified=True, fixtures=collect(output))
     print(json.dumps(result, sort_keys=True), flush=True)

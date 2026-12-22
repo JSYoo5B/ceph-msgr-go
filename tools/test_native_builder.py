@@ -11,6 +11,9 @@ from urllib.error import HTTPError
 import native_builder
 import native_env
 import native_features
+import mon_service_native_encoder
+import osd_role_native_encoder
+import osd_role_peer_native_encoder
 
 
 class NativeBuilderTests(unittest.TestCase):
@@ -18,12 +21,16 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # The retained vectors predate the switch to local gitlink pins.
-        # Remove this mapping when regenerating them with the current builder.
+        # Retained receipts predate local gitlink pins and named receipt masks.
         pins = json.loads((tools / "native_builder_digests.json").read_text())
-        self.assertEqual(shared["native_builder.py"], pins["current"])
-        self.assertNotEqual(pins["original"], pins["current"])
-        shared["native_builder.py"] = pins["original"]
+        self.assertEqual(set(pins), {"native_builder.py", "native_features.py",
+                                     "mon_service_native_encoder.py", "osd_role_native_encoder.py",
+                                     "osd_role_peer_native_encoder.py"})
+        for name, pin in pins.items():
+            self.assertEqual(native_builder.digest(tools / name), pin["current"], name)
+            self.assertNotEqual(pin["original"], pin["current"])
+            if name in shared:
+                shared[name] = pin["original"]
         self.assertEqual(native_builder.GITLINK_COMMIT, native_env.COMMIT)
         wrappers = set(tools.glob("*_native_encoder.cc"))
         seen = set()
@@ -58,7 +65,8 @@ class NativeBuilderTests(unittest.TestCase):
                     else:
                         self.assertIn("launcher_sha256", proof)
                         driver = base
-                self.assertEqual(proof["build_driver_sha256"], native_builder.digest(driver))
+                expected = pins[driver.name]["original"] if driver.name in pins else native_builder.digest(driver)
+                self.assertEqual(proof["build_driver_sha256"], expected)
         self.assertEqual(seen, wrappers)
 
     @mock.patch("native_builder.urllib.request.urlopen")
@@ -90,6 +98,23 @@ class NativeBuilderTests(unittest.TestCase):
         self.assertEqual(fetch.call_args_list, [
             mock.call(f"https://codeload.github.com/{repo}/tar.gz/{sha}", timeout=60) for repo, sha in pins
         ])
+
+    def test_role_receipt_masks_match_retained_proofs(self):
+        proto = Path(__file__).parent.parent / "internal/proto"
+        for driver, role, field in (
+            (mon_service_native_encoder, "mon", "session_features"),
+            (osd_role_native_encoder, "osd", "osd_mon_session_features"),
+            (osd_role_peer_native_encoder, "osd", "osd_public_session_features"),
+        ):
+            with self.subTest(driver=driver.__name__):
+                name = driver.__name__.removesuffix("_native_encoder").replace("_", "-")
+                proof = json.loads((proto / role / "testdata" / (name + "-native-provenance.json")).read_text())
+                with mock.patch.object(driver, "build_role", return_value=({}, None)), \
+                     mock.patch.object(driver, "digest", return_value=""), \
+                     mock.patch.object(driver, "collect", return_value={}), \
+                     mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    driver.build(Path("."), None)
+                self.assertEqual(json.loads(out.getvalue())[field], proof[field])
 
     @mock.patch("native_builder.time.time", return_value=100)
     @mock.patch("native_builder.time.sleep")

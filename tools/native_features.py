@@ -9,3 +9,8 @@ MON_FEATURES = _masks["offlineMonFeatures"]
 FEATURES = {6: _masks["OSDFeatures"], 8: _masks["replicatedPGReplyV8Features"],
             9: _masks["replicatedPGRequestV9Features"]}
 CACHE_FEATURES = {version: mask | (1 << 35) for version, mask in FEATURES.items()}
+
+
+def receipt_mask(name):
+    """Format a named header mask as a fixed-width uint64 receipt field."""
+    return f"0x{_masks[name]:016x}"
