@@ -226,13 +226,16 @@ def prepare(records, op, selectors, head, base, comment):
     return key, ""
 
 
-def evaluate(api, sha, expected=None, *, deleted=None):
+def evaluate(api, sha, expected=None, *, deleted=None, workflow_run=False):
     """Reduce every PR on this head, including no-requirement and fork PRs."""
     shared = [p for p in api.open_pulls() if p["head"]["sha"] == sha]
     pulls = {p["number"]: p["base"]["ref"] for p in shared}
     if expected and expected["op"] != "result" and pulls.get(expected["pull"]) != expected["base"]:
         raise ValueError("the registered PR no longer has this base and head")
     if not pulls:
+        if workflow_run:
+            print(f"No open PR on {sha}. Leaving the status unchanged.")
+            return
         if expected and expected["op"] == "result":
             return  # A delayed result for a superseded head.
         raise ValueError("no open PR on this head, refresh after checking the revision")
@@ -299,7 +302,7 @@ def apply(api, env, phase):
         print(result(env))
         return
     if phase == "evaluate":
-        evaluate(api, sha)
+        evaluate(api, sha, workflow_run=env.get("GITHUB_EVENT_NAME") == "workflow_run")
         write_output(settled="true")
         return
 

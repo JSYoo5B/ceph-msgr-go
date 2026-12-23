@@ -425,6 +425,9 @@ Manual scenario dispatches and advisory runs never change a requirement.
 
 The gate runs from the default branch when Basic CI, Code quality or
 PR native is requested for a PR.
+If no open PR still uses the signaled head, the gate logs that result
+and leaves the status unchanged. A manual refresh requires an open PR.
+A failed lookup still triggers the error status on either path.
 A manual base change requests PR target with `edited` in its run name.
 The gate takes only the head SHA from the run and checks the live target
 history. PR target never counts as one of the three required runs.
