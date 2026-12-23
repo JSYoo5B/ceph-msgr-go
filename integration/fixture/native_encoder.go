@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/testcontainers/testcontainers-go"
-	containerexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 const nativeEncoderCommit = "7f793731f1b39eb4f465e960113d2363c311b964"
@@ -123,11 +121,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 			return err
 		}
 	}
-	code, stream, err := target.Exec(build, []string{"python3", "-u", "/tmp/" + spec.driver, "--build-native", "--work", "/native-cache/work", "--wrapper", "/tmp/" + spec.wrapper}, containerexec.Multiplexed())
-	if stream != nil {
-		_, copyErr := io.Copy(log, io.LimitReader(stream, 2<<20))
-		err = errors.Join(err, copyErr)
-	}
+	code, err := mountedExec(build, target, *cache, "/native-cache", []string{"python3", "-u", "/tmp/" + spec.driver, "--build-native", "--work", "/native-cache/work", "--wrapper", "/tmp/" + spec.wrapper}, log, 2<<20)
 	if err != nil || code != 0 {
 		return fmt.Errorf("native encoder exit=%d, build log %s: %w", code, *output+".log", errors.Join(err, errors.New("native encoding failed")))
 	}

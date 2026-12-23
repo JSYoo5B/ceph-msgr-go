@@ -269,11 +269,7 @@ func (c *fixtureCluster) runSuite(ctx context.Context, out, proxy string, p prof
 		return nil
 	}
 	args = append([]string{"/out/" + name + ".test"}, args...)
-	code, output, err := c.Exec(ctx, args, containerexec.WithEnv(envList(p.testEnvironment("/out", ""))), containerexec.Multiplexed())
-	if output != nil {
-		_, copyErr := io.Copy(w, output)
-		err = errors.Join(err, copyErr)
-	}
+	code, err := mountedExec(ctx, c.Container, out, "/out", args, w, 0, containerexec.WithEnv(envList(p.testEnvironment("/out", ""))))
 	if err != nil || code != 0 {
 		return fmt.Errorf("%s container suite exit=%d: %w", name, code, errors.Join(err, errors.New("native Ceph suite failed")))
 	}
