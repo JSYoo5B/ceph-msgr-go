@@ -177,12 +177,12 @@ type DaemonIdentity struct {
 }
 
 // HandshakeDaemon is Handshake presenting self instead of a client
-// identity. Unless Unbound selects the default policy, the session is lossy: the connector sends flag LOSSY with a zero
-// cookie, as Policy::lossy_client does, and requires a SERVER_IDENT with flag
-// LOSSY, which every stateless_server policy answers. The CLIENT_IDENT global
-// sequence is self.Instance's next value, or sampled for this connection
-// when self.Instance is nil. Nothing of self is inferred from the HELLO
-// exchange or the socket.
+// identity. A bound connector presents self.Addresses unchanged, sends
+// LOSSY with a zero cookie and requires LOSSY in SERVER_IDENT. An unbound
+// connector uses the default policy and presents the address reported by
+// the peer in HELLO with port zero, type msgr2 and the instance nonce.
+// CLIENT_IDENT uses the instance's next global sequence or a sampled one
+// for a bound identity without an instance.
 func HandshakeDaemon(ctx context.Context, conn net.Conn, o DialOptions, self DaemonIdentity) (*messenger.Transport, error) {
 	invalidAddress := len(self.Addresses) == 0
 	if self.Unbound {
