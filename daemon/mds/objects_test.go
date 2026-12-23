@@ -366,7 +366,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	if got := <-fifth; !errors.Is(got.err, ErrPeerExpired) || !errors.Is(got.err, messenger.ErrNotSent) {
 		t.Fatal("request queued at close", got.err)
 	}
-	if n := len(d.objectCalls); n != 0 {
+	if n := d.objects.InFlight(); n != 0 {
 		t.Fatal("slots held after close", n)
 	}
 	// A new session of the daemon gets every slot again.
@@ -441,7 +441,7 @@ func TestMDSObjectCallRejectedBeforeWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.objectTransactions.next.Store(^uint64(0))
+	d.objects.Transactions.Store(^uint64(0))
 	reply, err := s.Request(ctx, mdsObjectCallRequest())
 	if !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrPeerExpired) || reply.Submission.Transaction != 0 {
 		t.Fatalf("exhausted transaction counter: %+v, %v", reply.Submission, err)

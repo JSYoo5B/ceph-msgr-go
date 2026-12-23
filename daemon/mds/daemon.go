@@ -19,6 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -197,19 +198,10 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 // Daemon is one MDS identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connections and workers.
 type Daemon struct {
-	core *daemoncore.Daemon
-	role *presenceRole
-	// generations counts the MGR sessions this daemon dialed,
-	// objectGenerations its OSD sessions; objectTransactions is the TID
-	// counter of its object requests.
-	generations        atomic.Uint64
-	objectGenerations  atomic.Uint64
-	objectTransactions mdsObjectTransactions
-	// objectCalls holds one slot per outstanding object request
-	// (MaxInFlight); objectInstance supplies its OSD sessions' increasing
-	// CLIENT_IDENT global sequence.
-	objectCalls    chan struct{}
-	objectInstance *messenger.Instance
+	core        *daemoncore.Daemon
+	role        *presenceRole
+	generations atomic.Uint64
+	objects     *objectsession.Sessions
 	// messenger is the open MDS messenger (Serve), at most one.
 	messenger atomic.Pointer[Messenger]
 }
@@ -274,7 +266,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := d.Start(ctx); err != nil {
 		return nil, err
 	}
-	return &Daemon{core: d, role: role, objectCalls: make(chan struct{}, options.MaxInFlight), objectInstance: instance}, nil
+	return &Daemon{core: d, role: role, objects: objectsession.New(d, role.objectRole(instance), options.MaxInFlight)}, nil
 }
 
 // Identity returns the admitted identity.

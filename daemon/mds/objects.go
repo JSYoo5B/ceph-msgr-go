@@ -2,10 +2,8 @@ package mds
 
 import (
 	"context"
-	"errors"
+
 	"fmt"
-	"math"
-	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -14,7 +12,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -97,30 +96,20 @@ var mdsObjectOperations = map[osd.Opcode]bool{
 // ObjectSession is one OSD session of an MDS daemon. Its methods are safe
 // for concurrent use; Close ends it, and the daemon's Close or failure also
 // ends it.
-type ObjectSession struct {
-	daemon     *Daemon
-	session    *messenger.Session
-	inbound    *daemon.Queue[ControlMessage]
-	target     osd.Target
-	name       uint64
-	generation uint64
-	features   uint64
-	limit      uint32
+type ObjectSession struct{ session *objectsession.Session }
+
+func (r *presenceRole) objectDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
+		return decodeMDSControl(m, uint8(ceph.EntityTypeOSD), gen, 0, limit)
+	}, func() error { return ErrInboundOverflow })
 }
 
-// mdsObjectTransactions is a daemon's Objecter TID counter.
-type mdsObjectTransactions struct{ next atomic.Uint64 }
-
-func (t *mdsObjectTransactions) take() (uint64, error) {
-	for {
-		previous := t.next.Load()
-		if previous == math.MaxUint64 {
-			return 0, errors.New("ceph: MDS object transaction IDs exhausted")
-		}
-		if t.next.CompareAndSwap(previous, previous+1) {
-			return previous + 1, nil
-		}
-	}
+func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role {
+	return objectsession.Role{Identity: func() policy.DaemonIdentity {
+		self := r.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
+		self.Instance = instance
+		return self
+	}, Deliver: r.objectDelivery, Expire: mdsPeerExpired}
 }
 
 // OpenOSD opens an OSD session to target, an OSD the consumer chose from
@@ -133,80 +122,26 @@ func (t *mdsObjectTransactions) take() (uint64, error) {
 // is.
 // If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession, error) {
-	d := m.core
-	options := d.Options()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	_, address, err := connect.SeedAddress(target.Address)
-	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
-		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
-	}
-	err = d.Terminal()
-	if err != nil {
-		return nil, err
-	}
-	authorizer, err := m.ticket().Authorizer(ceph.EntityTypeOSD)
-	if err != nil {
-		return nil, err
-	}
-	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
-	stop := context.AfterFunc(d.Context(), release)
-	defer func() { stop(); release() }()
-	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
-	self.Instance = m.objectInstance
-	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-		Role:    uint8(ceph.EntityTypeOSD),
-		PeerID:  policy.PeerID(uint64(target.ID)),
-		Auth:    policy.ServiceAuth{Authorizer: authorizer},
-		Mode:    connect.Mode(options.ConnectionMode),
-		Limit:   options.MaxFrameSize,
-		Timeout: options.ConnectTimeout}, self)
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	s := &ObjectSession{daemon: m, inbound: daemon.NewQueue[ControlMessage](m.role.maxInboundBytes), target: target,
-		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
-		KeepaliveTimeout: options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take, Replies: policy.Replies()}
-	config.OnMessage = s.receive
-	config.OnClose = func(error) {}
-	s.session = messenger.New(transport, config)
-	if !d.Adopt(s.session) {
-		s.session.Fail(messenger.ErrClosed)
-		s.session.Wait()
-		return nil, messenger.ErrClosed
-	}
-	return s, nil
-}
 
-func (s *ObjectSession) receive(m message.Message) error {
-	out, err := decodeMDSControl(m, uint8(ceph.EntityTypeOSD), s.generation, 0, s.limit)
+	session, err := m.objects.Open(ctx, target)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !s.inbound.Push(out, daemon.Cost(m)) {
-		return ErrInboundOverflow
-	}
-	return nil
+	return &ObjectSession{session}, nil
 }
 
 // Target is the OSD this session was opened to.
-func (s *ObjectSession) Target() osd.Target { return s.target }
+func (s *ObjectSession) Target() osd.Target { return s.session.Target() }
 
 // MessengerName is the numeric name the session presented.
-func (s *ObjectSession) MessengerName() uint64 { return s.name }
+func (s *ObjectSession) MessengerName() uint64 { return s.session.MessengerName() }
 
 // Generation is the session's local open count across the daemon's OSD
 // sessions.
-func (s *ObjectSession) Generation() uint64 { return s.generation }
+func (s *ObjectSession) Generation() uint64 { return s.session.Generation() }
 
 // Features are the session's negotiated features.
-func (s *ObjectSession) Features() uint64 { return s.features }
+func (s *ObjectSession) Features() uint64 { return s.session.Features() }
 
 // Done is closed once the session has ended; Err is then its cause.
 func (s *ObjectSession) Done() <-chan struct{} { return s.session.Done() }
@@ -219,15 +154,13 @@ func (s *ObjectSession) Err() error { return s.session.Err() }
 // and its queue drained it returns ErrPeerExpired with the cause. ctx
 // bounds only this wait.
 func (s *ObjectSession) Next(ctx context.Context) (ControlMessage, error) {
-	return s.inbound.Next(ctx, s.session, mdsPeerExpired)
+	return objectsession.Next[ControlMessage](ctx, s.session)
 }
 
 // Close ends the session and joins its workers. A request whose frame
 // write had started ends with a messenger.OutcomeUnknownError.
 func (s *ObjectSession) Close() error {
-	s.session.Fail(messenger.ErrClosed)
-	s.session.Wait()
-	return nil
+	return s.session.Close()
 }
 
 // Request sends one object operation vector of the part-3 subset (see the
@@ -251,75 +184,5 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 			return result, daemon.NotSent(fmt.Errorf("%w: opcode %#x is outside the MDS object subset", cephosd.ErrOperation, uint16(op.Code)))
 		}
 	}
-	if cause := s.session.Err(); cause != nil {
-		return result, mdsPeerExpired(cause)
-	}
-	if err := osdproto.OmapEntryBound(len(request.Operations), func(i int) (int, int) {
-		return len(request.Operations[i].Omap.Entries), len(request.Operations[i].Omap.Assertions)
-	}, s.limit); err != nil {
-		return result, daemon.NotSent(err)
-	}
-	// One MaxInFlight slot, taken before anything is copied or encoded and
-	// held until the reply or the failure: without it the session's pending
-	// calls would be bounded by nothing a peer that never replies respects.
-	select {
-	case s.daemon.objectCalls <- struct{}{}:
-		defer func() { <-s.daemon.objectCalls }()
-	case <-ctx.Done():
-		return result, daemon.NotSent(ctx.Err())
-	case <-s.session.Done():
-		return result, mdsPeerExpired(s.session.Err())
-	}
-	input := osdproto.Request{
-		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
-		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: make([]osdproto.Operation, len(request.Operations)),
-		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
-		EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads,
-		LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks}
-	for i, op := range request.Operations {
-		input.Operations[i] = osdConversions.Operation(op)
-	}
-	m, err := osdproto.EncodeRequest(input, s.features, s.limit)
-	if err != nil {
-		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
-		}
-		return result, daemon.NotSent(err)
-	}
-	globalID := s.daemon.Identity().GlobalID
-	reply, err := s.session.Call(ctx, m)
-	result.Submission = osd.Submission{Transaction: reply.Transaction, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
-	if err != nil {
-		var unknown *messenger.OutcomeUnknownError
-		if errors.As(err, &unknown) {
-			return result, err
-		}
-		if cause := s.session.Err(); cause != nil && ctx.Err() == nil && errors.Is(err, cause) {
-			return result, mdsPeerExpired(err)
-		}
-		return result, daemon.NotSent(err)
-	}
-	decoded, err := osdproto.DecodeReply(reply, s.limit)
-	submission := result.Submission
-	result = osdConversions.Reply(decoded)
-	result.Submission = submission
-	result.Transaction, result.GlobalID = reply.Transaction, globalID
-	redirect := errors.Is(err, cephosd.ErrRedirect)
-	if err == nil || redirect {
-		err = osdproto.ValidateReply(input, decoded, redirect)
-	}
-	if err != nil {
-		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
-		s.session.Fail(cause)
-		return result, &messenger.OutcomeUnknownError{Cause: cause}
-	}
-	if redirect {
-		return result, cephosd.ErrRedirect
-	}
-	if result.Code < 0 {
-		return result, &osd.Error{Code: result.Code}
-	}
-	return result, nil
+	return s.session.Request(ctx, request)
 }

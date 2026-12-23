@@ -280,6 +280,7 @@ internal/client/      client core
 internal/clientconv/  client conversions the daemon roles share, installed by the client packages
 internal/daemon/      bounded delivery queue, outcome helpers and test hooks shared by the daemon packages
 internal/daemoncore/  daemon-role core: MON control channel, CephX tickets and rotating secrets, acceptor registry, role-neutral MON session
+internal/objectsession/  shared daemon connections and calls to OSDs
 internal/proto/codec/  entity addresses and vectors, shared structure and bound rules
 internal/proto/command/  command messages and replies (MMonCommand, MMgrCommand, MCommand)
 internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/
