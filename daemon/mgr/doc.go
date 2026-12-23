@@ -1,8 +1,9 @@
-// Package mgr provides the MON control channel and the acceptor for stock
+// Package mgr provides the MON control channel, active MGR connector and acceptor for stock
 // MON, MDS, standby MGR, OSD and CLIENT sessions of a manager daemon.
 //
 // Dial opens the MON control channel of a Daemon. MonitorSession binds
 // beacons, reports, MgrMaps and digests to one MON session.
+// Daemon.DialManager opens a separate session for standby reporting.
 // Daemon.Listen serves incoming connections
 // through presence.Listener in daemon/presence.
 // Stock MON selects the active daemon, publishes the map and issues

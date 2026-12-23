@@ -49,8 +49,17 @@ type ManagerSession interface {
 // Malformed configure or close messages end this session.
 func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (ManagerSession, error) {
 	id := d.Identity()
-	role := daemoncore.ManagerRole[ManagerMessage]{Name: id.Name, Identity: policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMgr), ID: id.GlobalID, Instance: d.instance, Unbound: true, Supported: policy.MgrMgrPeerFeatures, Required: policy.MgrMgrPeerRequiredFeatures},
-		Generation: func() uint64 { return d.generations.Add(1) }, Receive: d.managerDelivery, Expire: func(err error) error { return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(err)) }}
+	role := daemoncore.ManagerRole[ManagerMessage]{
+		Name: id.Name,
+		Identity: policy.DaemonIdentity{
+			EntityType: uint8(ceph.EntityTypeMgr), ID: id.GlobalID,
+			Instance: d.instance, Unbound: true,
+			Supported: policy.MgrMgrPeerFeatures, Required: policy.MgrMgrPeerRequiredFeatures,
+		},
+		Generation: func() uint64 { return d.generations.Add(1) },
+		Receive:    d.managerDelivery,
+		Expire:     func(err error) error { return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(err)) },
+	}
 	s, err := daemoncore.DialManager(ctx, d.core, role, dial)
 	if err != nil {
 		return nil, err
