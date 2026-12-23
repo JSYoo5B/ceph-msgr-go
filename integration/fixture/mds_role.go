@@ -47,6 +47,10 @@ import (
 //	            size, xattrs, omap values and omap header (part 3 of the
 //	            MDS role: an independent reader of what the Go daemon wrote)
 //
+//	stock-file   create and sync a file through libcephfs on the owned filesystem
+//	stock-unlink remove that file through the same native client library
+//	data-object <pool>:<namespace>:<object>   read bytes and xattrs without OMAP
+//
 // Every action but admission requires a started, unfinished mgr-peer-mds
 // scope; the test removes the filesystem with mgr-peer-mds finish. Each
 // request replaces mds-role.json. A failed native command is recorded with
@@ -54,6 +58,9 @@ import (
 var capMDSRoleControl = defineCapability("mds-role-control",
 	"run a Go MDS daemon beside the owned filesystem of mgr-peer-mds: read fs dump and fs status, send it tell commands through libcephfs, fail MDS GIDs and confirm the filesystem's recovery",
 	"+mgr-peer-mds", nil)
+
+var capMDSRoleData = defineExclusiveCapability(fixtureOSDErasureCapacity, "mds-role-data",
+	"trace stock MDS operations and verify MDS data objects on four OSDs", "+mds-role-control OSD_REPLICAS=4", nil)
 
 const (
 	mdsRoleReceipt   = "mds-role.json"
@@ -87,8 +94,10 @@ type mdsRoleReceiptData struct {
 	Error    string          `json:"error,omitempty"`
 }
 
-// mdsRoleObject names one object of the objects action: a pool name, a
-// namespace and an object name, separated by colons.
+// Both controls take pool:namespace:object. Only data-object admits
+// the default namespace (@) for the stock file.
+var mdsRoleDataObject = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}:(@|gonative):[A-Za-z0-9._-]{1,128}$`)
+
 var mdsRoleObject = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}:[A-Za-z0-9._-]{1,64}:[A-Za-z0-9._-]{1,128}$`)
 
 // mdsRoleObjectsPython reads one object as client.admin through the pinned
@@ -103,7 +112,8 @@ c.connect(timeout=30)
 out = {'exists': False}
 try:
     io = c.open_ioctx(pool)
-    io.set_namespace(ns)
+    if ns != '@':
+        io.set_namespace(ns)
     try:
         size, _ = io.stat(name)
     except rados.ObjectNotFound:
@@ -111,14 +121,15 @@ try:
     if size is not None:
         out = {'exists': True, 'size': size, 'data': b(io.read(name, length=max(size, 1))),
                'xattrs': {k: b(v) for k, v in io.get_xattrs(name)}}
-        with rados.ReadOpCtx() as op:
-            it, ret = io.get_omap_vals(op, '', '', 4096)
-            io.operate_read_op(op, name)
-            out['omap'] = {k: b(v) for k, v in it}
-        with tempfile.NamedTemporaryFile() as f:
-            subprocess.run(['rados', '-p', pool, '-N', ns, 'getomapheader', name, f.name], check=True, timeout=60,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            out['omap_header'] = b(open(f.name, 'rb').read())
+        if sys.argv[2] == 'objects':
+            with rados.ReadOpCtx() as op:
+                it, ret = io.get_omap_vals(op, '', '', 4096)
+                io.operate_read_op(op, name)
+                out['omap'] = {k: b(v) for k, v in it}
+            with tempfile.NamedTemporaryFile() as f:
+                subprocess.run(['rados', '-p', pool, '-N', ns, 'getomapheader', name, f.name], check=True, timeout=60,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                out['omap_header'] = b(open(f.name, 'rb').read())
     io.close()
 finally:
     c.shutdown()
@@ -176,6 +187,8 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 	case (action == "fs-dump" || action == "fs-status" || action == "restore") && argument == "":
 	case action == "tell" && mdsRoleName.MatchString(argument):
 	case (action == "fail" || action == "freeze" || action == "thaw") && mdsRoleGID.MatchString(argument):
+	case (action == "stock-file" || action == "stock-unlink") && argument == "" && c.profile.admits(capMDSRoleData):
+	case action == "data-object" && mdsRoleDataObject.MatchString(argument) && c.profile.admits(capMDSRoleData):
 	case action == "objects" && mdsRoleObject.MatchString(argument):
 	default:
 		return errors.New("invalid MDS role action or argument")
@@ -197,7 +210,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		return fmt.Errorf("MDS GID %s was not frozen by this control", argument)
 	}
 	bounds := map[string]time.Duration{"fs-dump": 30 * time.Second, "fs-status": 60 * time.Second, "tell": 2 * time.Minute, "fail": 30 * time.Second,
-		"freeze": 30 * time.Second, "thaw": 30 * time.Second, "restore": 5 * time.Minute, "objects": 2 * time.Minute}
+		"freeze": 30 * time.Second, "thaw": 30 * time.Second, "restore": 5 * time.Minute, "objects": 2 * time.Minute, "stock-file": 2 * time.Minute, "stock-unlink": 2 * time.Minute, "data-object": 2 * time.Minute}
 	call, stop := context.WithTimeout(ctx, bounds[action])
 	defer stop()
 	var err error
@@ -229,8 +242,21 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		if err == nil {
 			r.Active, err = mdsRoleRestore(call, s.fs)
 		}
-	case "objects":
-		r.Objects, err = c.mdsRoleObjects(call, argument)
+	case "objects", "data-object":
+		r.Objects, err = c.mdsRolePython(call, mdsRoleObjectsPython, argument, action)
+	case "stock-file", "stock-unlink":
+		r.Output, err = c.mdsRolePython(call, mdsRoleStockFile, mgrPeerMDSFilesystem, action)
+		if err == nil {
+			// Flush after libcephfs shutdown releases the file's capabilities.
+			daemon := s.fs.MDSs()[0]
+			proc, runErr := c.cluster.RunNativeCommand(call, daemon.Container, ceph.NativeCommand{
+				Argv:    []string{"ceph", "daemon", "mds." + daemon.ID, "flush", "journal"},
+				Timeout: 45 * time.Second, MaxStdout: mdsRoleJSONLimit, MaxStderr: 16 << 10, Label: "flush stock MDS journal",
+			})
+			if runErr != nil || !proc.Complete() || proc.ExitCode != 0 {
+				err = errors.Join(runErr, fmt.Errorf("flush stock MDS journal exit %d", proc.ExitCode))
+			}
+		}
 	}
 	if err != nil {
 		r.Error = action + ": " + err.Error()
@@ -283,12 +309,32 @@ func (c *fixtureCluster) mdsRoleTell(ctx context.Context, name string) (*mdsRole
 	return &tell, nil
 }
 
-func (c *fixtureCluster) mdsRoleObjects(ctx context.Context, object string) (json.RawMessage, error) {
+const mdsRoleStockFile = `import cephfs, json, os, sys
+fs = cephfs.LibCephFS(conffile='/etc/ceph/ceph.conf', auth_id='admin')
+fs.mount(filesystem_name=sys.argv[1].encode())
+path = b'/mds-role-trace'
+try:
+    if sys.argv[2] == 'stock-file':
+        fd = fs.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        try:
+            fs.write(fd, b'role', 0)
+            fs.fsync(fd, False)
+        finally:
+            fs.close(fd)
+        print(json.dumps({'object': '%x.00000000' % fs.stat(path).st_ino}))
+    else:
+        fs.unlink(path)
+        print('{}')
+finally:
+    fs.shutdown()
+`
+
+func (c *fixtureCluster) mdsRolePython(ctx context.Context, script, object, action string) (json.RawMessage, error) {
 	target, err := c.cluster.ClientContainer(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := c.cluster.RunNativeCommand(ctx, target, ceph.NativeCommand{Argv: []string{"python3", "-c", mdsRoleObjectsPython, object},
+	result, err := c.cluster.RunNativeCommand(ctx, target, ceph.NativeCommand{Argv: []string{"python3", "-c", script, object, action},
 		Timeout: 90 * time.Second, MaxStdout: mdsRoleJSONLimit, MaxStderr: 16 << 10, Label: "MDS role objects"})
 	if err != nil {
 		return nil, err

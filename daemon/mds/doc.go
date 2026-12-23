@@ -398,8 +398,8 @@
 // shared with the OSD role carry no CLIENT identity in their payloads.
 // The surrounding identity is an mds.<name> CephX
 // principal (internal/cephx.NewMDSDaemon), HELLO type MDS,
-// and the rank or MDS_RANK_NONE as CLIENT_IDENT gid instead of the global ID a
-// CLIENT presents.
+// and a CLIENT_IDENT numeric name of MDS_RANK_NONE, the owned rank, or
+// the daemon GID when following a rank in standby-replay.
 //
 // Daemon and MonitorSession handle MON control, beacons, load targets,
 // remove-snaps, commands and inbound delivery. ManagerSession handles
@@ -417,6 +417,18 @@
 // stock MDS observations of the existing multi-rank and standby-replay fixture
 // rows (mds-cephfs-ranks-replay) are the reference for stock behaviour, not
 // evidence for the Go role.
+//
+// TestCephMDSRoleReplayIntegration checks the Go follower on a fresh
+// filesystem. The MON assigns up:standby-replay beside the stock active
+// and promotes the same GID to up:replay when the active fails. The
+// consumer echoes each map state in beacons, retires the follower's OSD
+// session and opens a later generation as rank zero. The generation is
+// local. The stock OSD sees the GID and then the rank, each with the
+// incarnation from that map and the request TID. Closing the old session
+// fences later sends on it with ErrPeerExpired and messenger.ErrNotSent.
+// A rename alone does not fence an open object session. Reads cover the
+// journal header and first data object. Journal interpretation, replay
+// completion and advancing to active remain consumer decisions.
 //
 // # Part 2: inter-rank migration and recovery
 //
@@ -554,11 +566,11 @@
 // # Part 3: role-authenticated journal and metadata object traffic
 //
 // The MDS's Objecter shares the MDS messenger (MDSRank::MDSRank), so its OSD
-// sessions present HELLO type MDS, the rank as CLIENT_IDENT gid and an
+// sessions present HELLO type MDS, the current messenger name and an
 // authorizer for service OSD from the mds.<name> ticket, under
 // lossy_client(OSDREPLYMUX). The OSD derives an operation's osd_reqid_t from
 // the message source and the client incarnation when the request carries no
-// explicit name (MOSDOp::get_reqid), so the request identity is mds.<rank>
+// explicit name (MOSDOp::get_reqid), so the request identity is mds.<messenger name>
 // with the MDS incarnation, which MDSRankDispatcher::handle_mds_map passes to
 // the Objecter (set_client_incarnation). When the MON fails an MDS it
 // blocklists the daemon's address vector (MDSMonitor::fail_mds_gid), and OSDs
@@ -580,12 +592,15 @@
 // as ClientInc; the MDS identity comes from the part-1 principal and the
 // CLIENT_IDENT gid, never from a client.* key. The OSD feature profiles of
 // package client/osd are CLIENT connector rows; an MDS-role OSD session
-// advertises and requires its own mask (messenger MDSOSDFeatures): the base,
+// advertises its own mask (policy.MDSOSDFeatures): the base,
 // OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
-// codecs, and OSDREPLYMUX (12), admission only; no CRUSH bit, not even the
-// CLIENT OSD session's CRUSH_V2 admission bit, and no bit selecting a later
-// MOSDOp encoding. The OSD's public messenger admits it under its default
-// policy, and drops a session whose CLIENT_IDENT target address (with the
+// codecs, and OSDREPLYMUX (12), admission only. It also offers
+// OSDHASHPSPOOL (30) and CRUSH_V2 (36) for admission on maps with hashed
+// pools and EC rules (OSD::check_osdmap_features, OSDMap::get_features).
+// The v6 front includes the negotiated feature word. Neither bit selects
+// another codec or enables placement. The retained native vectors use a
+// peer without those bits. The OSD's public messenger admits it under its
+// default policy, and drops a session whose CLIENT_IDENT target address (with the
 // nonce) is not one of its own (ProtocolV2::handle_client_ident). It
 // registers the lossy session by the peer's address vector, so a second
 // session from the same vector replaces the first, which it closes, when
@@ -623,6 +638,25 @@
 // daemon's address is blocklisted, the OSD closing a daemon's earlier
 // session when the daemon opens another to it, and an unknown outcome when
 // the connection breaks after a mutation was written.
+//
+// TestCephOSDErasureK2M2MDSRoleDataIntegration compares OSD history for
+// a stock rank and a distinct Go MDS on a replicated CephFS data pool.
+// The latter also sends create with setxattr parent and delete to a
+// k=2,m=2 EC data pool with overwrites enabled. Native librados checks
+// the opaque parent bytes and subsequent absence in a scratch namespace.
+// The stock file supplies the bytes. The Go consumer omits the layout
+// update (CInodeCommitOperation::update) and uses its own synthetic rank
+// and incarnation. Both request ondisk and write. The Go encoder requests
+// returnvec for per-operation results. Objecter::_prepare_osd_op adds
+// known_if_redirected and supports_pool_eio, and full_force when the
+// Objecter ignores pool fullness. The bounded session does not follow
+// redirects or apply pool state. The fixture leaves FullForce unset and
+// uses an empty snapshot context instead of the purge queue's context.
+//
+// During a separate exclusive create the consumer holds inbound bytes,
+// observes the object independently, moves its PG and cancels the local
+// wait. The request still returns messenger.OutcomeUnknownError. The
+// consumer chooses the new primary for a stat without repeating create.
 //
 // # Part 4: client traffic at an accepting MDS
 //
@@ -722,10 +756,9 @@
 // TestMDSClientSessionServesTheGoCephFSClient and
 // messenger.TestLosslessServerOnlyDecisions), and only the stock exchanges
 // named in their native evidence were observed; frame vectors and
-// transcripts do not exist. Part 3 is not observed against a
-// stock MDS's own object traffic (the reference is the pinned source), on
-// data pools, on an erasure-coded pool, or with a map change during a
-// request. Not observed: the stock reaction to partial
+// transcripts do not exist. Part 3 does not compare a stock MDS writing
+// directly to EC or establish replay correctness. Not observed: the stock
+// reaction to partial
 // mds_features claims; the MDS-peer partial-reset continuation on a stock
 // session; whether a stock rank's handlers tolerate a message carried to a
 // same-address restarted rank; which header versions and feature
