@@ -5,8 +5,10 @@ package workflowcheck
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,8 +109,44 @@ func pins(files map[string]workflow) []string {
 	return problems
 }
 
+func checkUpdateDirectories(t *testing.T, files map[string]workflow) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, ".github/dependabot.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Updates []struct {
+			Ecosystem   string `yaml:"package-ecosystem"`
+			Directories []string
+		}
+	}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"/"}
+	for name := range files {
+		if strings.HasPrefix(name, "./.github/actions/") {
+			want = append(want, path.Dir(strings.TrimPrefix(name, ".")))
+		}
+	}
+	slices.Sort(want)
+	for _, update := range config.Updates {
+		if update.Ecosystem == "github-actions" {
+			slices.Sort(update.Directories)
+			if !slices.Equal(update.Directories, want) {
+				t.Errorf("Dependabot github-actions directories = %v, want %v", update.Directories, want)
+			}
+			return
+		}
+	}
+	t.Error("missing Dependabot github-actions update")
+}
+
 func TestPins(t *testing.T) {
 	files := workflows(t)
+	checkUpdateDirectories(t, files)
 	for _, problem := range pins(files) {
 		t.Error(problem)
 	}

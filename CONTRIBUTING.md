@@ -36,8 +36,7 @@ The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
 Every scan includes tests and checks symbol reachability. Each job preserves the
 scanner stream and [policy](AGENTS.md#quality-checks) report.
-Only pull request runs supply the job contexts in the table. A documentation
-exemption records a skip and supplies no test evidence.
+Only pull request runs supply the job contexts in the table.
 
 ### Branch and checkout selection
 
@@ -48,16 +47,15 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 
 | Event | Tested checkout (event SHA) | Basic and quality jobs |
 | --- | --- | --- |
-| Work branch into `develop` | PR test merge | Full set unless the documentation exemption applies |
+| Work branch into `develop` | PR test merge | Full set |
 | `develop` into `main` | PR test merge | Full set |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
-| First push or reopen after retarget | New target's test merge | Recompute for the new target |
+| First push or reopen after retarget | New target's test merge | Full set |
 | Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
 
-All PR targets receive feedback. Only a same-repository PR into `develop`
-can qualify for the [documentation exemption](.github/scenarios/README.md#required-pull-request-checks).
-The native baseline uses the same decision. ARM64 selection still checks
-platform-sensitive changes independently. Both use the event base's tools.
+All PR targets run the full set and the native baseline, including for
+documentation changes. ARM64 selection checks platform-sensitive changes
+independently. Both native workflows use the event base's tools.
 
 Basic CI, Code quality, PR native, ARM64, extended native and structural
 collection start on open, synchronize and reopen. Editing a title or body
@@ -91,7 +89,7 @@ Two more contexts cover [native CI](.github/scenarios/README.md).
 The Native baseline job runs on the pull request. The trusted gate posts
 Required requested CI as a commit status shared by open PRs on the same head.
 
-### Enabling the main ruleset
+### Checking the main ruleset
 
 [main.json](.github/rulesets/main.json) lists the exact contexts and permits
 merge commits only. A maintainer with authenticated `gh` can compare the
@@ -111,5 +109,5 @@ An unrelated job with that name cannot satisfy the status check. A pending
 or failed status demonstrates delivery only. Review results separately,
 including success on a Dependabot head with no requests. Verify a grouped
 update moves every pin of each action together. If no such update has
-arrived, leave enforcement pending. After applying the reviewed definition
-to the existing rule, run `verify` again.
+arrived, record that grouped delivery remains unverified.
+After applying the reviewed definition to the existing rule, run `verify` again.

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Conservative documentation skips and advisory native-test recommendations.
-
-Only modifications of explicitly audited ordinary documentation files may skip
-checks. Recommendations never filter the native matrix or dispatch tests.
-"""
+"""Recommend native tests without filtering the matrix or dispatching tests."""
 import argparse
 import html
 import json
@@ -14,11 +10,8 @@ import subprocess
 
 import go_impact
 import scenario_catalog
-import scenario_plan
 
 ROOT = Path(__file__).resolve().parent.parent
-DOC_CANDIDATES = frozenset({"README.md"})
-SELF = {"tools/ci_change_plan.py", "tools/test_ci_change_plan.py"}
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 
 
@@ -53,51 +46,8 @@ def changes(root, base, head):
     return checkout, entries
 
 
-def documentation_consumers(root):
-    """Conservative guard for new literal references/embeds in tracked tooling.
-
-    This is a regression guard, not a proof against arbitrary dynamic path
-    construction; expanding the allowlist still requires source review.
-    """
-    # Scenario validation discovers Markdown without literal references.
-    consumers = DOC_CANDIDATES.intersection(
-        path.relative_to(root).as_posix() for path in scenario_plan.documentation_files(root))
-    consumers = set(consumers)
-    # Limit blob reads to candidates even on large checkouts.
-    patterns = [arg for literal in sorted(DOC_CANDIDATES | {"//go:embed"}) for arg in ("-e", literal)]
-    search = subprocess.run(["git", "grep", "-l", "-z", "-F", *patterns,
-                             "HEAD", "--", "*.go", "*.py", "*.sh", "*.yml", "*.yaml"],
-                            cwd=root, capture_output=True, timeout=30)
-    if search.returncode == 1:
-        return consumers
-    search.check_returncode()
-    names = [item.removeprefix("HEAD:") for item in search.stdout.decode().split("\0") if item]
-    for name in names:
-        if name in SELF:
-            continue
-        data = git(root, "show", "HEAD:" + name).decode("utf-8")
-        # Exclude only the audited, fully qualified scenario guide. An
-        # ambiguous basename elsewhere still disables the exemption.
-        data = data.replace(' / ".github" / "scenarios" / "README.md"', '')
-        for doc in DOC_CANDIDATES:
-            if re.search(r"[\"'`]" + re.escape(doc) + r"[\"'`]", data):
-                consumers.add(doc)
-        # Root-level Go embed patterns can consume a top-level document.
-        if "/" not in name and "//go:embed" in data:
-            consumers.update(DOC_CANDIDATES)
-    return consumers
-
-
-def docs_only(event, fork, entries, consumers):
-    return (event == "pull_request" and not fork and bool(entries)
-            and all(e["path"] in DOC_CANDIDATES - consumers and e["status"] == "M"
-                    and e["old_mode"] == e["new_mode"] == "100644" for e in entries))
-
-
-def recommend(entries, groups, skip, fallback):
+def recommend(entries, groups, fallback):
     reasons = {g: set() for g in groups}
-    if skip:
-        return reasons
     for entry in entries or [{"path": ""}]:
         path = entry["path"]
         if not fallback and path.startswith("internal/proto/mds/"):
@@ -130,14 +80,11 @@ def plan(root, event, fork, base, head, target):
                 fallback = "Empty diff: run checks and recommend all groups"
         except (ValueError, OSError, subprocess.SubprocessError, UnicodeError):
             fallback = "Unproven comparison: run checks and recommend all groups"
-    consumers = documentation_consumers(root) if not fallback else set()
-    skip = target == "develop" and not fallback and docs_only(event, fork, entries, consumers)
-    reasons = recommend(entries, groups, skip, fallback)
+    reasons = recommend(entries, groups, fallback)
     return {"schema": "ci-change-plan/v1", "event": event, "base": base, "head": head,
-            "target": target, "checkout": checkout, "docs_only": skip, "changed": entries,
-            "reason": fallback or ("Only audited documentation content changed; checks are not executed" if skip else "Checks run; recommendations are advisory"),
+            "target": target, "checkout": checkout, "changed": entries,
+            "reason": fallback or "Checks run; recommendations are advisory",
             "go_impact": go_impact.report(root, entries, base, git),
-            "documentation_inputs": sorted(consumers),
             "groups": [{"group": group, "recommended": bool(reasons[group]), "reasons": sorted(reasons[group])} for group in groups]}
 
 
@@ -151,7 +98,7 @@ def summary(result):
              "Base `%s`; requested head `%s`; checkout `%s`." % tuple(cell(result[k]) for k in ("base", "head", "checkout")), "",
              "| Native group | Recommended | Reason |", "| --- | --- | --- |"]
     for row in result["groups"]:
-        reason = "; ".join(row["reasons"]) or ("Documentation-only policy" if result["docs_only"] else "Outside the path heuristic; not proof of no impact")
+        reason = "; ".join(row["reasons"]) or "Outside the path heuristic; not proof of no impact"
         lines.append("| %s | %s | %s |" % (cell(row["group"]), "yes" if row["recommended"] else "no", cell(reason)))
     impact = result.get("go_impact")
     if impact:
@@ -180,16 +127,12 @@ def main(argv=None):
     parser.add_argument("--fork", choices=("true", "false"), default="true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    # A failure before publishing an explicit true output runs dependent checks.
     result = plan(ROOT, args.event, args.fork == "true", args.base, args.head,
                   os.environ.get("GITHUB_BASE_REF", ""))
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
             stream.write(summary(result))
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-            stream.write("docs_only=%s\n" % str(result["docs_only"]).lower())
     print(result["reason"])
     return 0
 

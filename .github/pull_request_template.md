@@ -12,7 +12,7 @@ work use Refs or Part of in the title, body and commits. List open blockers. -->
 ## Verification
 
 <!-- Give the tested commit and results for each kind. Only the current
-head counts. Mark missing work explicitly. A documentation skip is not a pass.
+head counts. Mark missing work explicitly. A skipped check is not a pass.
 Redact private paths, hosts, identifiers and secrets throughout. -->
 
 - Unit and synthetic tests

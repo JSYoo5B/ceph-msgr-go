@@ -14,6 +14,17 @@ class CheckEvents(unittest.TestCase):
                 if workflow != "structural-collect":
                     self.assertIn("  changes:\n    uses: ./.github/workflows/change-plan.yml", source)
 
+    def test_checks_run_even_if_change_planning_fails(self):
+        for workflow, jobs in (("ci", ("basic", "fixture-static")),
+                               ("code", ("lint", "tooling", "vulnerabilities"))):
+            source = (ROOT / (workflow + ".yml")).read_text()
+            for job in jobs:
+                with self.subTest(job=job):
+                    body = source.split("\n  " + job + ":\n", 1)[1].split("\n\n", 1)[0]
+                    self.assertIn("    needs: changes\n", body)
+                    self.assertIn("    if: ${{ !cancelled() }}\n", body)
+                    self.assertNotIn("needs.changes.outputs", body)
+
     def test_event_isolation_and_independent_manual_runs(self):
         source = (ROOT / "ci.yml").read_text()
         self.assertIn("concurrency:\n  group: basic-${{ github.event_name }}-"
@@ -40,5 +51,4 @@ class CheckEvents(unittest.TestCase):
                 # Default checkout uses the event SHA. Only pruning uses the workflow revision.
                 self.assertNotIn("ref:", source.split("  go-cache-prune:\n")[0])
         plan = (ROOT / "change-plan.yml").read_text()
-        self.assertIn("github.base_ref != 'develop' && 'false' || steps.plan.outputs.docs_only", plan)
         self.assertIn("github.event.pull_request.head.repo.full_name != github.repository", plan)

@@ -20,7 +20,6 @@ jobs:
 
   native:
     needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
     cache-mode: read
     uses: ./.github/workflows/automated-native.yml
     with:
@@ -33,14 +32,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require an explicit classification and its matching outcome
+      - name: Require successful change planning and native execution
         env:
           CLASSIFICATION: ${{ needs.changes.result }}
-          DOCUMENTATION: ${{ needs.changes.outputs.docs_only }}
           NATIVE: ${{ needs.native.result }}
         run: |
-          case "$CLASSIFICATION/$DOCUMENTATION/$NATIVE" in
-            success/true/skipped) echo 'Documentation only. No native evidence.' ;;
-            success/false/success) echo 'Baseline accepted.' ;;
-            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$DOCUMENTATION/$NATIVE"; exit 1 ;;
+          case "$CLASSIFICATION/$NATIVE" in
+            success/success) echo 'Baseline accepted.' ;;
+            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$NATIVE"; exit 1 ;;
           esac
