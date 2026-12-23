@@ -50,7 +50,7 @@ var ClientFeatures = []byte{0xff, 0x05, 0, 0, 0, 0, 0, 0}
 // RECLAIM_CLIENT (10: as in ClientFeatures), MULTI_RECONNECT (12: bounded
 // caller-supplied reconnect state split across v5 messages), DELEG_INO (13:
 // openc_response_t create extras are decoded with their raw delegated ranges;
-// asynchronous requests are not issued), ALTERNATE_NAME (15: alternate
+// callers can submit ASYNC CREATE and UNLINK), ALTERNATE_NAME (15: alternate
 // names in requests and leases), 32BITS_RETRY_FWD (18: 32-bit retry/forward
 // request fields), NEW_SNAPREALM_INFO (19: SnapRealmInfoNew snap traces) and
 // HAS_OWNER_UIDGID (20: owner UID/GID in the v3 request head). Lazy wanted
@@ -62,9 +62,10 @@ var ClientFeatures = []byte{0xff, 0x05, 0, 0, 0, 0, 0, 0}
 // charmap still arrives in InodeStat optional metadata
 // (DecodeOptionalMetadata), and the MDS answers -EPERM when this
 // profile creates an entry in such a directory.
-// CHARMAP is declared only by CephFSCharmapClientFeatures.
-// Not claimed: multi-rank or failover reclaim, use or release of delegated
-// inodes, and asynchronous directory operations.
+// CHARMAP is declared only by CephFSCharmapClientFeatures. WithMetrics
+// adds METRIC_COLLECT to either metadata profile on explicit opt-in.
+// Not claimed: multi-rank or failover reclaim, automatic allocation or
+// release of delegated inodes.
 var CephFSClientFeatures = []byte{0xff, 0xb7, 0x1c, 0, 0, 0, 0, 0}
 
 // CephFSCharmapClientFeatures is CephFSClientFeatures plus CHARMAP (22),

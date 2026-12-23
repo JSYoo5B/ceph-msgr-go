@@ -80,9 +80,11 @@ type Request struct {
 	// Data is the data segment: a setxattr value or a create's encoded
 	// xattr map. It is copied before Submit returns.
 	Data []byte
-	// ino is the replayed request's target inode (REPLAY only, set by an
-	// explicit resubmission after reconnect).
-	ino uint64
+	// Ino and Delegation are required together only for an ASYNC CREATE.
+	// Choose one unused inode from the first successful CREATE reply of
+	// Delegation on this session. Submit checks membership, not uniqueness.
+	Ino        uint64
+	Delegation *RequestCall
 }
 
 // Reply is one MClientReply. Result is the signed wire code (Linux
@@ -118,9 +120,9 @@ func (r Reply) DecodeReaddir() (cephmds.Readdir, error) { return mdsproto.Decode
 // MDS's record. The MDS chooses the form per reply: the bare created inode,
 // or openc_response_t (Delegation true) when mds_allow_async_dirops is set
 // and the session declared DELEG_INO. Delegated ranges are raw server grants
-// for asynchronous creates; the library neither allocates from them nor
-// submits asynchronous requests, and the MDS drops them when the session
-// ends. Other replies carry no created inode and fail to decode.
+// for asynchronous creates. The caller allocates from them and must discard
+// unused ranges at session end, including loss. Other replies carry no
+// created inode and fail to decode.
 func (r Reply) DecodeCreateExtra() (cephmds.CreateExtra, error) {
 	return mdsproto.DecodeCreateExtra(r.Extra)
 }
@@ -208,9 +210,19 @@ func cloneReply(r Reply) Reply {
 
 // Submit queues one metadata request on an open (or stale) session. ctx
 // governs slot admission and write admission only; once Submit returns, the
-// request is ordered for transmission. REPLAY and ASYNC flags, a preset
-// inode number and an MDS lacking REPLY_ENCODING, 32-bit retry/forward,
-// new snaprealm info or owner UID/GID support are refused before sending.
+// request is ordered for transmission. WANT_DENTRY is optional. REPLAY is
+// reserved for reconnect. All requests require REPLY_ENCODING, 32-bit
+// retry/forward, new snaprealm info and owner UID/GID support.
+//
+// ASYNC requires an open, writable session advertising DELEG_INO. Only
+// CREATE takes a delegated Ino. Before relying on local completion the
+// caller must hold FILE_EXCL and DIR_CREATE for CREATE or DIR_UNLINK for
+// UNLINK on the authoritative directory. Wire acceptance confers no such
+// rights. Without them wait for the reply before updating the namespace.
+// The caller owns cap and dentry validity,
+// allocation without reuse, speculative namespace changes and reconciliation
+// after late errors or loss. Only ReconnectSession can resend an outstanding
+// ASYNC request with the same TID, never a fresh allocation from a lost grant.
 func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -218,8 +230,8 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	if !s.conn.client.options.EnableCephFS {
 		return nil, ErrCephFSDisabled
 	}
-	if request.Flags&^cephmds.RequestFlagWantDentry != 0 {
-		return nil, errors.New("ceph: MDS request flags other than WANT_DENTRY are unsupported")
+	if request.Flags&^(cephmds.RequestFlagWantDentry|cephmds.RequestFlagAsync) != 0 {
+		return nil, errors.New("ceph: unsupported MDS request flags")
 	}
 	s.mu.Lock()
 	state, terminal, features := s.state, s.err, s.open.SupportedFeatures
@@ -233,6 +245,10 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	if err := requestFeatures(features); err != nil {
 		return nil, err
 	}
+	if err := s.checkDirectoryRequest(request); err != nil {
+		return nil, err
+	}
+	request.Delegation = nil // Do not retain chains of completed grant calls.
 	if err := s.acquireSlot(ctx); err != nil {
 		return nil, err
 	}
@@ -242,6 +258,56 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 		return nil, err
 	}
 	return s.submit(ctx, request, features, transaction, nil)
+}
+
+func (s *Session) checkDirectoryRequest(r Request) error {
+	async := r.Flags&cephmds.RequestFlagAsync != 0
+	if !async || r.Op == cephmds.OpUnlink {
+		if r.Ino != 0 || r.Delegation != nil {
+			return errors.New("ceph: only ASYNC CREATE takes a delegated inode")
+		}
+	} else if r.Op != cephmds.OpCreate || r.Ino == 0 || r.Delegation == nil || r.Delegation.session != s || r.Delegation.op != cephmds.OpCreate {
+		return errors.New("ceph: expected ASYNC UNLINK or CREATE with a session grant")
+	}
+	if !async {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.asyncReadyLocked(); err != nil {
+		return err
+	}
+	if r.Delegation == nil {
+		return nil
+	}
+	if first := r.Delegation.first; first != nil && first.Result == 0 {
+		grant, err := first.DecodeCreateExtra()
+		if err != nil {
+			return err
+		}
+		for _, interval := range grant.Delegated {
+			if r.Ino >= interval.Start && r.Ino-interval.Start < interval.Length {
+				return nil
+			}
+		}
+	}
+	return errors.New("ceph: inode outside the session grant")
+}
+
+func (s *Session) asyncReadyLocked() error {
+	if s.state != SessionOpen {
+		return ErrSessionNotOpen
+	}
+	if s.readOnly {
+		return errors.New("ceph: read-only MDS session refuses asynchronous mutations")
+	}
+	if err := requestFeatures(s.open.SupportedFeatures); err != nil {
+		return err
+	}
+	if !FeatureBitsetHas(s.open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
+		return ErrRequestFeatures
+	}
+	return nil
 }
 
 func requestFeatures(features []byte) error {
@@ -306,6 +372,13 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		release()
 		return nil, ErrSessionNotOpen
 	}
+	if reconnectOldest == nil && request.Flags&cephmds.RequestFlagAsync != 0 {
+		if err := s.asyncReadyLocked(); err != nil {
+			s.mu.Unlock()
+			release()
+			return nil, err
+		}
+	}
 	if s.requests == nil {
 		s.requests = make(map[uint64]*RequestCall)
 	}
@@ -325,7 +398,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	}
 	s.mu.Unlock()
 	wire := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
-		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
+		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.Ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
 		Path: request.Path, Path2: request.Path2, Releases: request.Releases, Stamp: request.Stamp, GIDs: request.GIDs,
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
 	msg, err := mdsproto.EncodeClientRequest(wire, features)
@@ -353,7 +426,8 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	return call, nil
 }
 
-// ResubmitForwarded sends a forwarded call again on this session, with its
+// ResubmitForwarded refuses rank-bound ASYNC requests. Otherwise it sends
+// a forwarded call again on this session, with its
 // original TID and stamp and the forward count the MDS reported, as native
 // clients resend a forwarded request to the new rank. Retry restarts at zero
 // on the destination. This session must name the forward's destination rank
@@ -392,7 +466,7 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 		call.forwarded = false
 		previous.mu.Unlock()
 	}
-	if forward.DestinationMDS != s.conn.target.Rank {
+	if request.Flags&cephmds.RequestFlagAsync != 0 || forward.DestinationMDS != s.conn.target.Rank {
 		undo()
 		return nil, ErrTargetChanged
 	}

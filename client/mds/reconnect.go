@@ -280,9 +280,9 @@ func resubmissions(previous *Session, chosen []*RequestCall) ([]resubmission, er
 		request.Releases = nil
 		if first != nil && !first.Safe {
 			request.Flags |= cephmds.RequestFlagReplay
-			if first.IsTarget {
+			if first.IsTarget && request.Flags&cephmds.RequestFlagAsync == 0 {
 				if trace, err := mdsproto.DecodeTrace(first.Trace, mdsproto.TraceShape{Dentry: first.IsDentry, Target: true}); err == nil && trace.Target != nil {
-					request.ino = trace.Target.Ino
+					request.Ino = trace.Target.Ino
 				}
 			}
 		}
