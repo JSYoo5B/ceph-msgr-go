@@ -13,9 +13,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -437,8 +439,46 @@ func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error 
 		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
 	}
 	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.options.MaxFrameSize)
+	return p.deliver(ctx, m, err)
+}
+
+// ErrPeerType indicates that a request cannot be sent to this peer role.
+var ErrPeerType = errors.New("ceph: message not sent to this peer type")
+
+// Scrub sends MOSDScrub2 on this accepted OSD session. The caller
+// selects the primary, epoch, PGs and repair or deep flags. A nil error
+// means the request was written. Scheduling has no acknowledgement.
+// Other peers return ErrPeerType with messenger.ErrNotSent. A partial
+// write can return a messenger.OutcomeUnknownError.
+func (p *Peer) Scrub(ctx context.Context, s cephosd.OSDScrub2) error {
+	if p.commandsOnly || p.identity.EntityType != ceph.EntityTypeOSD {
+		return daemon.NotSent(ErrPeerType)
+	}
+	m, err := osd.EncodeOSDScrub2(s, p.options.MaxFrameSize)
+	return p.deliver(ctx, m, err)
+}
+
+// ForceRecovery sends MOSDForceRecovery 2/2 on this accepted OSD
+// session with the supplied PGs and option bits unchanged. A nil error
+// means written. The OSD does not acknowledge scheduling or cancellation.
+// A wrong peer (ErrPeerType) or missing SERVER_MIMIC (ceph.ErrFeatures)
+// returns messenger.ErrNotSent. A partial write can return a
+// messenger.OutcomeUnknownError.
+func (p *Peer) ForceRecovery(ctx context.Context, r cephosd.OSDForceRecovery) error {
+	if p.commandsOnly || p.identity.EntityType != ceph.EntityTypeOSD {
+		return daemon.NotSent(ErrPeerType)
+	}
+	const mimic = 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerJewel
+	if p.identity.Features&mimic != mimic {
+		return daemon.NotSent(ceph.ErrFeatures)
+	}
+	m, err := osd.EncodeOSDForceRecovery(r, p.options.MaxFrameSize)
+	return p.deliver(ctx, m, err)
+}
+
+func (p *Peer) deliver(ctx context.Context, m message.Message, err error) error {
 	if err != nil {
-		return err
+		return daemon.NotSent(err)
 	}
 	p.mu.Lock()
 	cause := p.err
