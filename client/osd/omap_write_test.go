@@ -258,6 +258,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			if !reflect.DeepEqual(callerEntries, entries) {
 				t.Fatal("canonical mutation encoding sorted caller-owned entries")
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -268,11 +269,6 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("OMAP mutation validation automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed an OMAP mutation", replay.Transaction)
-			default:
 			}
 		})
 	}

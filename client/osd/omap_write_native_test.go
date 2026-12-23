@@ -127,6 +127,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if !bytes.Equal(joined, data) || o.session.Err() != nil {
 				t.Fatal("native ordered output boundary or valid session lost", o.session.Err())
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -137,11 +138,6 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("native OMAP header/write reply automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed a native OMAP header/write request", replay.Transaction)
-			default:
 			}
 		})
 	}

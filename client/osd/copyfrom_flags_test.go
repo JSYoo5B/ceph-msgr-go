@@ -112,6 +112,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			if got.e != nil || got.r.Operations[0].CopyFromSnapshot != snap {
 				t.Fatal("flagged copy reply", got.r, got.e)
 			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

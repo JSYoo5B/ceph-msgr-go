@@ -179,11 +179,7 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 				if err != nil || after.Transaction == got.Transaction || !reflect.DeepEqual(after.Operations[0].Checksum.Values, []uint64{33, 44}) || refOf(c).osdConns().next.Load() != 2 {
 					t.Fatal("valid error poisoned session or silently replayed", after, err)
 				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("automatic replay", extra.Transaction)
-				default:
-				}
+				peer.requireNoRequest(t, o)
 			})
 		}
 	}
@@ -269,11 +265,7 @@ func TestOSDChecksumCompoundSentCancellationPreservesSubmission(t *testing.T) {
 	case <-parent.Done():
 		t.Fatal(parent.Err())
 	}
-	select {
-	case extra := <-peer.requests:
-		t.Fatal("cancelled read automatically replayed", extra.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }
 
 func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
@@ -299,9 +291,5 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	select {
-	case extra := <-peer.requests:
-		t.Fatal("redirect automatically replayed", extra.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }

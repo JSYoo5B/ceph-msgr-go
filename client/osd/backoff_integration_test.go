@@ -181,11 +181,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	if dials.Load() != 1 {
 		t.Fatal("backoff triggered automatic reconnect", dials.Load())
 	}
-	select {
-	case message := <-peer.requests:
-		t.Fatal("backoff generated an extra object or ACK", message.Type, message.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }
 
 func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
@@ -466,11 +462,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 			if dials.Load() != 1 {
 				t.Fatal("range backoff caused reconnect", dials.Load())
 			}
-			select {
-			case extra := <-peer.requests:
-				t.Fatal("refused mutation was replayed", extra.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

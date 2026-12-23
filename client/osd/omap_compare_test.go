@@ -193,6 +193,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if !reflect.DeepEqual(callerAssertions, assertions) {
 				t.Fatal("canonical comparison encoding sorted caller-owned assertions")
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -203,11 +204,6 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("OMAP comparison validation automatically reconnected")
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed an OMAP comparison vector", replay.Transaction)
-			default:
 			}
 		})
 	}

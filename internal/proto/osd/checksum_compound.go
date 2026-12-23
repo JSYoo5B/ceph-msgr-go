@@ -1,8 +1,6 @@
 package osd
 
 import (
-	"errors"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
@@ -95,29 +93,8 @@ func ValidateChecksumCompoundRequest(r Request) error {
 // already validated compound reply. Empty EOF output is not an execution bit;
 // an early aggregate error with all-zero per-op results has no known prefix.
 func ChecksumCompoundPrefix(r Reply) int {
-	if r.Result >= 0 {
-		return len(r.Operations)
-	}
-	for i, op := range r.Operations {
-		if op.Result < 0 {
-			return i
-		}
-	}
-	return 0
-}
-
-func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool {
-	if requested.Code == ceph.OSDOpChecksum {
-		return op.Offset == requested.Offset && op.Length == requested.Length &&
-			op.Checksum == (ChecksumResult{ChunkSize: requested.Checksum.ChunkSize, Type: requested.Checksum.Type}) &&
-			op.TruncateSize == 0 && op.TruncateSequence == 0
-	}
-	length := requested.Length
-	if requested.Code == ceph.OSDOpAssertVersion {
-		length = requested.Version
-	}
-	return op.Offset == requested.Offset && op.Length == length &&
-		op.TruncateSize == requested.TruncateSize && op.TruncateSequence == requested.TruncateSequence && op.Xattr == (cephosd.XattrResult{})
+	prefix, _ := compoundExecution(r)
+	return prefix
 }
 
 // validateChecksumCompoundReply preserves successful output before an ordinary
@@ -135,60 +112,5 @@ func validateChecksumCompoundReply(requested []Operation, reply Reply) error {
 	if err := validateChecksumCompoundShape(requested); err != nil {
 		return err
 	}
-	terminal := -1
-	for i, op := range reply.Operations {
-		if op.Result < 0 {
-			terminal = i
-			break
-		}
-	}
-	if reply.Result >= 0 && terminal >= 0 || reply.Result < 0 && terminal >= 0 && reply.Result != reply.Operations[terminal].Result {
-		return errors.New("OSD checksum compound aggregate contradicts its terminal operation")
-	}
-	ambiguous := reply.Result < 0 && terminal < 0
-	for i, requested := range requested {
-		op := reply.Operations[i]
-		if op.Code != requested.Code || op.Flags&(OpExclusive|OpFailOK) != requested.Flags&(OpExclusive|OpFailOK) || uint64(op.PayloadLength) != uint64(len(op.Data)) {
-			return errors.New("OSD checksum compound operation differs from request or payload metadata")
-		}
-		if ambiguous || terminal >= 0 && i > terminal {
-			if op.Result != 0 || op.PayloadLength != 0 || !checksumCompoundOriginalUnion(requested, op) {
-				return errors.New("OSD checksum compound unexecuted or ambiguous operation changed its input or returned output")
-			}
-			continue
-		}
-		success := terminal < 0 || i < terminal
-		if !success && requested.Code != ceph.OSDOpRead && op.PayloadLength != 0 {
-			return errFailedOutput
-		}
-		if requested.Code == ceph.OSDOpChecksum {
-			if err := validateChecksumReply(requested, op, outputPolicy{success: success}); err != nil {
-				return err
-			}
-			continue
-		}
-		length := requested.Length
-		if requested.Code == ceph.OSDOpAssertVersion {
-			length = requested.Version
-		}
-		short := requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCompareExtent
-		if op.Offset != requested.Offset || op.Length > length || !short && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (cephosd.XattrResult{}) {
-			return errors.New("OSD checksum compound extent differs from request")
-		}
-		switch requested.Code {
-		case ceph.OSDOpRead:
-			if uint64(op.PayloadLength) > requested.Length || success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
-				return errors.New("OSD checksum compound read has inconsistent output")
-			}
-		case ceph.OSDOpStat:
-			if op.PayloadLength > 16 || success && op.PayloadLength != 16 {
-				return errors.New("OSD checksum compound stat has invalid output")
-			}
-		default:
-			if op.PayloadLength != 0 {
-				return errors.New("OSD checksum compound guard returned output")
-			}
-		}
-	}
-	return nil
+	return validateCompoundReply(requested, reply)
 }
