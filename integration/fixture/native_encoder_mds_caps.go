@@ -6,17 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"slices"
 )
-
-// The capability family is closed the same way: its type 0x310-0x314 header
-// rules and middle segment can never be selected by another specification.
-func closedMDSCapsEncoderSpec(spec nativeEncoderSpec) bool {
-	return spec.command == mdsCapsEncoderSpec.command && spec.wrapper == mdsCapsEncoderSpec.wrapper &&
-		spec.driver == mdsCapsEncoderSpec.driver && slices.Equal(spec.names, mdsCapsEncoderSpec.names) &&
-		spec.kind == encodeMdsCaps && spec.requests == 0 && spec.events == 0 && !spec.controls &&
-		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
-}
 
 // nativeCapsVector is the closed expectation for one capability-family vector
 // (messages/MClientCaps.h, MClientCapRelease.h, MClientLease.h, MClientSnap.h
@@ -143,38 +133,6 @@ func validateNativeMDSCapsFixture(name string, fixture map[string]any, segments 
 		return fmt.Errorf("native proof has inconsistent %s decoded %v", name, bad)
 	}
 	return nil
-}
-
-// realms binds a SnapRealmInfoNew trace to the natively decoded realms.
-func (b *nativeReceiptBinder) realms(blob []byte, receipt any, want int) {
-	realms, ok := receipt.([]any)
-	if !ok {
-		b.bad = append(b.bad, "snap realms")
-		return
-	}
-	sc := &sessionCursor{b: blob, ok: true}
-	count := 0
-	for len(sc.b) > 0 && sc.ok && count < len(realms) {
-		m, _ := realms[count].(map[string]any)
-		body := sc.envelope(1, 1)
-		for _, key := range []string{"ino", "created", "parent", "parent_since", "seq"} {
-			b.number(m, key, body.u64())
-		}
-		snaps, prior := body.u32(), body.u32()
-		b.number(m, "num_snaps", uint64(snaps))
-		b.number(m, "num_prior_parent_snaps", uint64(prior))
-		b.ids(m, "my_snaps", snaps, body)
-		b.ids(m, "prior_parent_snaps", prior, body)
-		b.time(m, "last_modified", body)
-		b.number(m, "change_attr", body.u64())
-		if !body.done() || len(m) != 11 {
-			b.bad = append(b.bad, "snap realm envelope")
-		}
-		count++
-	}
-	if !sc.done() || count != len(realms) || count != want {
-		b.bad = append(b.bad, "snap realm count or trailing bytes")
-	}
 }
 
 // validateNativeMDSCapsFront walks the fresh native MClientCaps v12 front

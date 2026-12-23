@@ -5,17 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"slices"
 )
-
-// Only this fixed family can enter the map-header path. In particular, callers
-// cannot use a version/type parameter to relax an existing OSD proof contract.
-func closedMDSMapEncoderSpec(spec nativeEncoderSpec) bool {
-	return spec.command == mdsMapEncoderSpec.command && spec.wrapper == mdsMapEncoderSpec.wrapper &&
-		spec.driver == mdsMapEncoderSpec.driver && slices.Equal(spec.names, mdsMapEncoderSpec.names) &&
-		spec.kind == encodeMdsMaps && spec.requests == 0 && spec.events == 0 && !spec.controls &&
-		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
-}
 
 func validateNativeMDSMapFixture(name string, fixture map[string]any, segments map[string][]byte) error {
 	typ, version, compat := uint64(21), uint64(2), uint64(1)

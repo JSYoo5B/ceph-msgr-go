@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -54,18 +53,9 @@ func (c *fixtureCluster) prepareMDSCommands(ctx context.Context, out string) err
 	if err != nil {
 		return err
 	}
-	var key string
-	for _, line := range strings.Split(string(keyring), "\n") {
-		k, v, ok := strings.Cut(line, "=")
-		if ok && strings.TrimSpace(k) == "key" {
-			if key != "" {
-				return errors.New("dedicated MDS command keyring has multiple keys")
-			}
-			key = strings.TrimSpace(v)
-		}
-	}
-	if key == "" {
-		return errors.New("dedicated MDS command key missing")
+	key, err := mdsSessionsKeyringSecret(keyring)
+	if err != nil {
+		return fmt.Errorf("MDS commands identity: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(out, "mds-commands.key"), []byte(key+"\n"), 0600); err != nil {
 		return err

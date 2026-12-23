@@ -328,18 +328,9 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	if err != nil {
 		return err
 	}
-	var key string
-	for _, line := range strings.Split(string(keyring), "\n") {
-		k, v, ok := strings.Cut(line, "=")
-		if ok && strings.TrimSpace(k) == "key" {
-			if key != "" {
-				return errors.New("dedicated MDS fresh keyring has multiple keys")
-			}
-			key = strings.TrimSpace(v)
-		}
-	}
-	if key == "" {
-		return errors.New("dedicated MDS fresh key missing")
+	key, err := mdsSessionsKeyringSecret(keyring)
+	if err != nil {
+		return fmt.Errorf("MDS fresh identity: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(out, "mds-fresh.key"), []byte(key+"\n"), 0600); err != nil {
 		return err

@@ -7,18 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 )
-
-// The request/reply family is closed the same way: its type-24/25/26 header
-// rules can never be selected by an OSD, map or session specification.
-func closedMDSRequestEncoderSpec(spec nativeEncoderSpec) bool {
-	return spec.command == mdsRequestEncoderSpec.command && spec.wrapper == mdsRequestEncoderSpec.wrapper &&
-		spec.driver == mdsRequestEncoderSpec.driver && slices.Equal(spec.names, mdsRequestEncoderSpec.names) &&
-		spec.kind == encodeMdsRequests && spec.requests == 0 && spec.events == 0 && !spec.controls &&
-		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
-}
 
 // nativeRequestVector is the closed expectation for one MDS request-family
 // vector (messages/MClientRequest.h, MClientRequestForward.h, MClientReply.h
@@ -360,50 +350,9 @@ func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]an
 			bad = append(bad, "readdir trailing bytes")
 		}
 	}
-	realms, _ := receipt["snap_realms"].([]any)
-	if realms == nil {
-		bad = append(bad, "snap realms")
-	}
-	sc := &sessionCursor{b: snap, ok: true}
-	count := 0
-	for len(sc.b) > 0 && sc.ok && count < len(realms) {
-		m, _ := realms[count].(map[string]any)
-		body := sc.envelope(1, 1)
-		for _, key := range []string{"ino", "created", "parent", "parent_since", "seq"} {
-			expect(m, key, body.u64())
-		}
-		snaps, prior := body.u32(), body.u32()
-		expect(m, "num_snaps", uint64(snaps))
-		expect(m, "num_prior_parent_snaps", uint64(prior))
-		for _, list := range []struct {
-			key string
-			n   uint32
-		}{{"my_snaps", snaps}, {"prior_parent_snaps", prior}} {
-			ids, _ := m[list.key].([]any)
-			if ids == nil || uint64(len(ids)) != uint64(list.n) {
-				bad = append(bad, list.key)
-				ids = nil
-			}
-			for _, id := range ids {
-				number, isNumber := id.(json.Number)
-				if !isNumber || number.String() != strconv.FormatUint(body.u64(), 10) {
-					bad = append(bad, list.key)
-				}
-			}
-		}
-		modified, _ := m["last_modified"].(map[string]any)
-		expect(modified, "sec", uint64(body.u32()))
-		expect(modified, "nsec", uint64(body.u32()))
-		expect(m, "change_attr", body.u64())
-		if !body.done() {
-			bad = append(bad, "snap realm envelope")
-		}
-		count++
-	}
-	wantRealms := max(want.realms, 0)
-	if !sc.done() || count != len(realms) || count != wantRealms {
-		bad = append(bad, "snap realm count or trailing bytes")
-	}
+	var binder nativeReceiptBinder
+	binder.realms(snap, receipt["snap_realms"], max(want.realms, 0))
+	bad = append(bad, binder.bad...)
 	if len(bad) != 0 {
 		return fmt.Errorf("reply %v", bad)
 	}

@@ -4,17 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
-	"slices"
 )
-
-// The reconnect family is closed the same way: its type-23 header rules and
-// empty front can never be selected by another specification.
-func closedMDSReconnectEncoderSpec(spec nativeEncoderSpec) bool {
-	return spec.command == mdsReconnectEncoderSpec.command && spec.wrapper == mdsReconnectEncoderSpec.wrapper &&
-		spec.driver == mdsReconnectEncoderSpec.driver && slices.Equal(spec.names, mdsReconnectEncoderSpec.names) &&
-		spec.kind == encodeMdsReconnect && spec.requests == 0 && spec.events == 0 && !spec.controls &&
-		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
-}
 
 // nativeReconnectVector is the closed contract of one fresh native
 // MClientReconnect vector (messages/MClientReconnect.h, mds/mdstypes.cc

@@ -9,28 +9,39 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
+
+// Bind each MDS header and segment validator to its exact producer and vectors.
+var mdsProofs = map[encoderKind]struct {
+	label    string
+	spec     nativeEncoderSpec
+	validate func(string, map[string]any, map[string][]byte) error
+}{
+	encodeMdsMaps:      {"map", mdsMapEncoderSpec, validateNativeMDSMapFixture},
+	encodeMdsSessions:  {"session", mdsSessionEncoderSpec, validateNativeMDSSessionFixture},
+	encodeMdsRequests:  {"request", mdsRequestEncoderSpec, validateNativeMDSRequestFixture},
+	encodeMdsCaps:      {"capability", mdsCapsEncoderSpec, validateNativeMDSCapsFixture},
+	encodeMdsReconnect: {"reconnect", mdsReconnectEncoderSpec, validateNativeMDSReconnectFixture},
+}
 
 func readNativeEncoderProof(path, wrapperHash string) (map[string]any, error) {
 	return readNativeEncoderProofFor(path, wrapperHash, mutationEncoderSpec)
 }
 
 func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec) (map[string]any, error) {
-	if spec.kind == encodeMdsMaps && !closedMDSMapEncoderSpec(spec) {
-		return nil, errors.New("unsupported native MDS map encoder specification")
-	}
-	if spec.kind == encodeMdsSessions && !closedMDSSessionEncoderSpec(spec) {
-		return nil, errors.New("unsupported native MDS session encoder specification")
-	}
-	if spec.kind == encodeMdsRequests && !closedMDSRequestEncoderSpec(spec) {
-		return nil, errors.New("unsupported native MDS request encoder specification")
-	}
-	if spec.kind == encodeMdsCaps && !closedMDSCapsEncoderSpec(spec) {
-		return nil, errors.New("unsupported native MDS capability encoder specification")
-	}
-	if spec.kind == encodeMdsReconnect && !closedMDSReconnectEncoderSpec(spec) {
-		return nil, errors.New("unsupported native MDS reconnect encoder specification")
+	mds, ok := mdsProofs[spec.kind]
+	if spec.kind != osdEncoder {
+		if !ok {
+			return nil, errors.New("unknown native encoder kind")
+		}
+		want := mds.spec
+		if spec.command != want.command || spec.wrapper != want.wrapper || spec.driver != want.driver ||
+			!slices.Equal(spec.names, want.names) || spec.requests != 0 || spec.events != 0 || spec.controls ||
+			spec.requestVersion != 0 || spec.mixedV8 || spec.replyVersion != 0 {
+			return nil, fmt.Errorf("unsupported native MDS %s encoder specification", mds.label)
+		}
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -88,32 +99,8 @@ func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec)
 			}
 			segments[segment] = data
 		}
-		if spec.kind == encodeMdsMaps {
-			if err := validateNativeMDSMapFixture(name, fixture, segments); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if spec.kind == encodeMdsSessions {
-			if err := validateNativeMDSSessionFixture(name, fixture, segments); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if spec.kind == encodeMdsRequests {
-			if err := validateNativeMDSRequestFixture(name, fixture, segments); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if spec.kind == encodeMdsCaps {
-			if err := validateNativeMDSCapsFixture(name, fixture, segments); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if spec.kind == encodeMdsReconnect {
-			if err := validateNativeMDSReconnectFixture(name, fixture, segments); err != nil {
+		if spec.kind != osdEncoder {
+			if err := mds.validate(name, fixture, segments); err != nil {
 				return nil, err
 			}
 			continue

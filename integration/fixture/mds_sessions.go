@@ -168,13 +168,13 @@ func mdsSessionsKeyringSecret(keyring []byte) (string, error) {
 		k, v, ok := strings.Cut(line, "=")
 		if ok && strings.TrimSpace(k) == "key" {
 			if key != "" {
-				return "", errors.New("dedicated MDS sessions keyring has multiple keys")
+				return "", errors.New("dedicated MDS keyring has multiple keys")
 			}
 			key = strings.TrimSpace(v)
 		}
 	}
 	if key == "" {
-		return "", errors.New("dedicated MDS sessions key missing")
+		return "", errors.New("dedicated MDS key missing")
 	}
 	return key, nil
 }
