@@ -652,13 +652,14 @@ func TestMDSPeerMarkDown(t *testing.T) {
 	// mds.b's session is reset; its next message begins a new session at
 	// mds.a.
 	var fresh *Peer
+	retry := daemontest.Bounded(t)
 	for fresh == nil {
-		_, _ = client.Send(daemontest.Bounded(t), client.Identity().Generation, findIno(2, 2))
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		_, _ = client.Send(retry, client.Identity().Generation, findIno(2, 2))
+		ctx, cancel := context.WithTimeout(retry, 200*time.Millisecond)
 		fresh, _ = p.a.messenger.AcceptPeer(ctx)
 		cancel()
-		if daemontest.Bounded(t).Err() != nil {
-			t.Fatal("no new session after MarkDown")
+		if fresh == nil && retry.Err() != nil {
+			t.Fatal("no new session after MarkDown", retry.Err())
 		}
 	}
 	if fresh == server || fresh.Identity().Generation != 1 || fresh.Identity().Entity != "mds.b" {
