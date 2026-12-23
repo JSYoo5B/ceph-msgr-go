@@ -37,9 +37,9 @@ The layout this test requires (tools/go_cache.py):
   written by some job;
 - the producer is reachable: a family that a pull request workflow reads,
   or that follows the tested revision (go_cache.REVISION_FAMILIES), is
-  written by a workflow that runs on every push to the default branch,
-  without a path filter, and whose save admits that push, so the next push
-  writes a lost entry again;
+  written by a workflow triggered by each default-branch push without a
+  path filter. The save must allow that event even though the run can
+  be canceled before it saves;
 - a revision family's key changes with the revision; its writer reports the
   key it saved (`go_cache_saved`), and a job of its workflow with
   `actions: write` prunes the entries that key superseded. The step right
@@ -430,7 +430,7 @@ def problems(workflows):
         text = workflows[name]
         if family in pull_request_families or family in go_cache.REVISION_FAMILIES:
             if not every_maintained_push(text) or "push" not in events:
-                result.append("Go cache family %s: its writer %s does not save on every push to the default branch"
+                result.append("Go cache family %s: its writer %s does not allow every default-branch push"
                               % (family, names[0]))
         if family in go_cache.REVISION_FAMILIES:
             result += prune_problems(name, text, job_name)
@@ -717,7 +717,7 @@ class WorkflowGoCacheTest(unittest.TestCase):
         self.assertIn("ci.yml basic: saves Go caches it did not restore first", problems({"ci.yml": early}))
 
     def test_an_unreachable_producer_is_refused(self):
-        unreachable = "Go cache family basic: its writer ci.yml basic does not save on every push to the default branch"
+        unreachable = "Go cache family basic: its writer ci.yml basic does not allow every default-branch push"
         # The layout before issue 408: dependency and workflow pushes only.
         self.assertEqual(problems({"ci.yml": REVISION.replace(PUSHED, FILTERED)}), [unreachable])
         self.assertEqual(problems({"ci.yml": REVISION.replace(PUSH, "")}), [unreachable])
@@ -726,8 +726,7 @@ class WorkflowGoCacheTest(unittest.TestCase):
         # A dependency family that pull requests read needs the same producer.
         pulled = PUSHED.replace(PUSH, "") + BASIC
         self.assertEqual(problems({"code.yml": pulled}),
-                         ["Go cache family tooling: its writer code.yml basic does not save on every push to the "
-                          "default branch"])
+                         ["Go cache family tooling: its writer code.yml basic does not allow every default-branch push"])
         self.assertEqual(problems({"code.yml": PUSHED + BASIC}), [])
         # Platform families written by the schedule alone have no pull request reader.
         self.assertEqual(problems({"p.yml": "on:\n  workflow_call:\n" + BASIC}), [])
