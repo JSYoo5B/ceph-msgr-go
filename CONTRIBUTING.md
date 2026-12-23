@@ -79,15 +79,51 @@ own revision can publish shared Go caches. The verified linter archive also
 follows the default branch on those three events. Other branch pushes, PRs and
 jobs testing a different revision can restore caches only.
 
-The structural report is advisory. If only the target commit changed, the
-publisher checks the archive and digests, withdraws an older report and
-publishes nothing from the obsolete measurement. A fresh pull request
-event measures the current target. A separate manual republish path would
-reuse stale evidence and is unnecessary.
-
 Two more contexts cover [native CI](.github/scenarios/README.md).
 The Native baseline job runs on the pull request. The trusted gate posts
 Required requested CI as a commit status shared by open PRs on the same head.
+
+### Default branch automation
+
+The repository default is `main` before cutover and `develop` afterwards.
+The publication target stays `main`. Only a promotion uses it for the
+next feature release. See [release eligibility](docs/contributing/releasing.md).
+
+| Consumer | Controller before → after | Revision examined or tested |
+| --- | --- | --- |
+| Dependabot (daily Go modules, weekly Actions) | `main` → `develop` configuration | The same default branch for manifests and update PR targets. Neither entry sets `target-branch`. |
+| ARM64 advisory schedule (Wednesday 03:41 UTC) | `main` → `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
+| Tentacle patch discovery | Dispatch ref, normally `main` → `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
+| Diagnostics proof | Dispatch ref, normally `main` → `develop` | Probe, reference build and archive checks at the selected event SHA. |
+| Structural review evidence | PR test merge on either default | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
+| Structural review comment | `workflow_run` default SHA, `main` → `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
+
+For the [manual checks](.github/scenarios/README.md), omit `--ref` to
+follow the default. Use `--ref main` after cutover only to examine the
+production revision deliberately. The workflow must exist on the default
+and the selected ref. Compare the run's head SHA with both controller and
+tested SHAs in the scenario result (`controller_sha` and `commit`). An explicit dispatch stays on its
+selected revision even if the default changes.
+
+The structural report is advisory. Collection has read access only.
+Only the trusted publisher has comment write access. It requires one
+GitHub PR association, including for forks with a source named `main`.
+An unlinked fork gets no comment. Check the evidence run directly.
+The publisher checks the source repository, branch, head and target
+against the open PR and rechecks the run and attempt before writing.
+A retarget alone leaves an existing comment historical. Push or reopen
+to measure the new target, even if both branches point to the same SHA.
+Older artifacts without a target branch cannot be published. If only
+the associated target commit changed, the publisher verifies the archive
+and digests and withdraws an older report without reposting stale data.
+
+Before switching either way, check both tips for the workflows, collector,
+publisher and Dependabot configuration above. To roll back, restore
+`main` as the repository default and resume manual runs there. Keep one
+ARM64 cron and one Dependabot entry per ecosystem. Do not add parallel
+schedules or replay in-flight runs. Check the next scheduled run's branch
+and SHA, the next update PR targets and a fresh eligible PR's evidence
+and comment runs. A prior run retains its original revision.
 
 ### Checking the main ruleset
 
