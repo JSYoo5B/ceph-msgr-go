@@ -450,7 +450,7 @@ func (c *Cluster) handshake(conn net.Conn) {
 	if err == nil && peer.Link == nil {
 		err = &messenger.AcceptError{Stage: messenger.AcceptIdentification, Err: errors.New("ceph: not a lossless OSD cluster session")}
 	}
-	if err == nil && peer.Published && c.closed {
+	if err == nil && c.closed {
 		peer.Link.Close()
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
@@ -458,14 +458,14 @@ func (c *Cluster) handshake(conn net.Conn) {
 	// handshake installed before it got here: that peer is this link,
 	// already counted, and is reused rather than closed.
 	var adopted *ClusterPeer
-	if err == nil && peer.Published {
+	if err == nil {
 		adopted = c.peers[peer.Link]
 	}
 	// A new link of a peer that was live when Authorize ran took no
 	// reservation, and a reserved one has just released its own: either
 	// way the slot is checked again before the link is published.
-	if err == nil && peer.Published && adopted == nil {
-		if limit := c.capacityLocked(true, messenger.LinkKey(peer.Addresses)); limit != nil {
+	if err == nil && adopted == nil {
+		if limit := c.capacityLocked(peer.Published, messenger.LinkKey(peer.Addresses)); limit != nil {
 			peer.Link.Close()
 			err = &messenger.AcceptError{Stage: "admission", Refused: true, Err: limit}
 		}
@@ -475,6 +475,11 @@ func (c *Cluster) handshake(conn net.Conn) {
 		return
 	}
 	if !peer.Published {
+		// An inbound takeover can finish after the dialer cancels.
+		// Count the link without queuing a new peer for Accept.
+		if adopted == nil {
+			c.adoptLocked(peer.Link)
+		}
 		c.continued++
 		c.signal()
 		return
@@ -520,7 +525,9 @@ func (c *Cluster) adoptLocked(l *messenger.Link) *ClusterPeer {
 // Dial returns the peer whose cluster address vector is addresses (one of
 // its OSDMap cluster_addrs, with a msgr2 entry), establishing a session
 // first when none exists: one connection attempt, whose failure is
-// returned and leaves no peer. A session this call establishes is admitted
+// returned. An incoming connection that takes over a canceled dial
+// can remain as a peer counted against MaxPeers and available to Dial.
+// A session this call establishes is admitted
 // by Authorize (Generation 0, Dialed set) before it is used; a refusal, or
 // no Authorize, closes it and is returned wrapping ErrPeerDenied. A new
 // peer beyond MaxPeers is refused with ErrClusterPeerLimit, closing a

@@ -1043,3 +1043,93 @@ func TestOSDDialReservesOnlyOpenCapacity(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+//spec:unit OSD daemon peering and replication messages
+func TestOSDClusterCanceledDialTakeover(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	silent, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(silent)
+	target := []ceph.Address{{Type: 2, Nonce: 1, Endpoint: silent.Addr().(*net.TCPAddr).AddrPort()}}
+	bound, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &daemontest.PausingListener{Listener: bound, Entered: make(chan struct{}), Resume: make(chan struct{})}
+	addresses := []ceph.Address{{Type: 2, Nonce: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+	d := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
+	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	a, err := d.Cluster(ClusterOptions{Listener: gate, Addresses: addresses, MaxPeers: 1, Authorize: func(context.Context, ClusterIdentity) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resume := sync.OnceFunc(func() { close(gate.Resume) })
+	defer resume()
+	b := dialingCluster(t, "7", target, ClusterOptions{})
+	dial, cancel := context.WithCancel(ctx)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := a.Dial(dial, target); result <- err }()
+	deadline, _ := ctx.Deadline()
+	if err := silent.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := silent.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(conn)
+	if _, err := b.Dial(ctx, addresses); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-gate.Entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	resume()
+	for {
+		a.mu.Lock()
+		done, changed := a.admission.Handshakes == 0, a.changed
+		a.mu.Unlock()
+		if done {
+			break
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	if s := a.State(); s.Peers != 1 || s.Continued != 1 || s.Pending != 0 || s.Accepted != 0 {
+		t.Fatalf("takeover: %+v", s)
+	}
+	if _, err := a.Dial(ctx, addresses); !errors.Is(err, ErrClusterPeerLimit) {
+		t.Fatal("second peer", err)
+	}
+	p, err := a.Dial(ctx, target)
+	if err != nil || p.Err() != nil {
+		t.Fatal("retained peer", err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
