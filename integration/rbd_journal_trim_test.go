@@ -622,6 +622,10 @@ func rbdJournalTrimClaims(r *rbdJournalLostAppendRecord, stage string) []string 
 			fail("%s: the journal objects are not the setup bytes followed by exactly the subject's entries (sizes %v, want %v)", name, v.ObjectSizes, x.SizesAppended)
 		}
 	}
+	if e.ObjectName == "" || len(setup.Clients) != 2 || len(x.SHA256Appended) != 2*splay || len(x.SizesAppended) != 2*splay {
+		fail("record: missing journal object name, setup clients or appended object data")
+		return problems
+	}
 	prefix := e.ObjectName[:len(e.ObjectName)-1]
 	reads := func(name string, gone []bool) {
 		rbdJournalTrimReadsClaims(name, x.Reads[name], r.JournalHeader, prefix, oracle, gone, fail)

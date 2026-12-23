@@ -450,6 +450,10 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	h, e, m, text := r.Held, r.Entry, r.Held.Multi, rbdJournalHeldText
 	fenced, three := rbdJournalMultiPGFencedMode(h.Mode), rbdJournalMultiPGThreeMode(h.Mode)
 	erasure := rbdJournalErasure(h.Mode)
+	if e.ObjectName == "" {
+		fail("placement: missing journal object name")
+		return
+	}
 	prefix := e.ObjectName[:len(e.ObjectName)-1]
 	second, third := prefix+"1", prefix+"2"
 	if e.Object != 0 || !slices.Equal(rbdJournalMultiPGMembers(m.SecondActing), rbdJournalMultiPGMembers(acting)) || m.SecondPrimary == h.Primary || h.HeaderPrimary != h.Primary {
@@ -602,7 +606,7 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		// the epoch of the appends, and nothing of it is read but placement.
 		if ht := h.Held.Third; ht != nil {
 			read("C", "observe-held", ht, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, false, 0)
-			if ht.Epoch != h.Held.Epoch || ht.Objects[0].Epoch > h.SentAtEpoch {
+			if len(ht.Objects) != 1 || ht.Epoch != h.Held.Epoch || ht.Objects[0].Epoch > h.SentAtEpoch {
 				fail("observe-held: PG C's placement is not the one of the appends' epoch %d: %s", h.SentAtEpoch, text(ht))
 			}
 		} else {
