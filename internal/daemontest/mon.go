@@ -6,26 +6,29 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// FakeMon is a synthetic MON for the MGR daemon role. It shares the Go
+// FakeMon is a synthetic MON for daemon roles. It sends a MonMap after
+// authentication without checking a subscription. Tests that depend on
+// subscribed topics must check them separately. It shares the Go
 // frame codec and CephX implementation, so it checks state transitions and
 // message routing, not wire compatibility; the native vectors in
 // internal/proto/mgr and the native integration test cover those.
@@ -227,9 +230,6 @@ func (f *FakeMon) serve(conn net.Conn) error {
 	key, encoded := f.key, f.encoded
 	for {
 		frame, err := r.Read()
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil
-		} // Idle established peer.
 		if err != nil {
 			return err
 		}
@@ -242,7 +242,10 @@ func (f *FakeMon) serve(conn net.Conn) error {
 		}
 		switch m.Type {
 		case ceph.MgrBeaconMessage:
-			beacon, err := DecodeMgrBeacon(m)
+			if m.Priority != 196 {
+				return message.ErrFrame
+			}
+			beacon, _, err := maps.DecodeMgrBeacon(m, 0)
 			if err != nil {
 				return err
 			}
@@ -323,52 +326,35 @@ func (f *FakeMon) Next(t *testing.T) *FakeMonConn {
 	}
 }
 
-// DecodeMgrBeacon reads an MMgrBeacon v11 front with the test peer's
-// priority and collection limits.
-func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
-	var b cephmaps.MgrBeacon
-	if m.Type != ceph.MgrBeaconMessage || m.Version != 11 || m.CompatVersion != 8 || m.Priority != 196 {
-		return b, message.ErrFrame
+// CheckSubscription waits for MMonSubscribe number n (starting at one)
+// and checks its complete ordered entry list and empty hostname.
+func (f *FakeMon) CheckSubscription(t *testing.T, n int, want ...cephmon.MonSubscription) {
+	t.Helper()
+	ctx := Bounded(t)
+	for {
+		f.Mu.Lock()
+		count := 0
+		for _, m := range f.Received {
+			if m.Type != ceph.SubscribeMessage {
+				continue
+			}
+			count++
+			if count == n {
+				f.Mu.Unlock()
+				got, err := mon.DecodeMonSubscribe(m, 0)
+				if err != nil || got.Hostname != "" || !slices.Equal(got.Entries, want) {
+					t.Fatalf("MMonSubscribe %d = %+v, %v; want %v with empty hostname", n, got, err, want)
+				}
+				return
+			}
+		}
+		f.Mu.Unlock()
+		select {
+		case <-ctx.Done():
+			t.Fatalf("missing MMonSubscribe %d", n)
+		case <-time.After(time.Millisecond):
+		}
 	}
-	d := wire.NewDecoder(m.Front)
-	d.Raw(18)
-	b.ServerAddresses = codec.DecodeAddresses(d)
-	b.GlobalID = d.U64()
-	b.Available = d.Bool()
-	b.Name = d.String()
-	copy(b.FSID[:], d.Raw(16))
-	n := d.Count(4, 1024)
-	for range n {
-		_ = d.String()
-	}
-	n = d.Count(6, 1024)
-	for range n {
-		_, c := d.Struct(1)
-		command := cephmaps.MgrCommand{Command: c.String(), Help: c.String(), Module: c.String(), Permissions: c.String()}
-		_ = c.String()
-		command.Flags = c.U64()
-		d.Fail(c.Done())
-		b.Commands = append(b.Commands, command)
-	}
-	b.Metadata = codec.DecodeSortedStringMap(d, 1024, nil)
-	b.Services = codec.DecodeSortedStringMap(d, 1024, nil)
-	n = d.Count(6, 1024)
-	for range n {
-		_, info := d.Struct(2)
-		b.Modules = append(b.Modules, cephmaps.ModuleInfo{Name: info.String(), CanRun: info.Bool(), ErrorString: info.String()})
-	}
-	b.Features = d.U64()
-	n = d.Count(5, 1024)
-	for range n {
-		b.Clients = append(b.Clients, cephmaps.MgrClient{Addresses: codec.DecodeAddresses(d)})
-	}
-	if names := d.Count(4, 1024); names != n {
-		return b, message.ErrFrame
-	}
-	for i := range n {
-		b.Clients[i].Name = d.String()
-	}
-	return b, d.Done()
 }
 
 // MgrMap is an MMgrMap of epoch with active as its active daemon and
