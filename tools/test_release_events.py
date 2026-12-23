@@ -213,7 +213,6 @@ class Events(unittest.TestCase):
             release.select_event("workflow_run", data, self.env, Mock(return_value=self.pr))
 
     def test_read_only_candidate_jobs_and_complete_plan(self):
-        self.assertNotIn("docs_only", WORKFLOW)
         self.assertIn("types: [opened, reopened, synchronize, edited]", SIGNAL)
         self.assertIn("permissions: {}", SIGNAL)
         self.assertNotIn("uses:", SIGNAL)

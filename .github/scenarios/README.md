@@ -4,12 +4,8 @@
 the cluster-free checks. This guide covers native selection, execution and review.
 
 Every pull request gets the `Native baseline` check in `native-baseline.yml`.
-The check requires a successful change classification.
-Only an explicit documentation-only decision permits a skipped batch.
-Every other change must pass the baseline on the pull request's test merge.
-Before adding this context to the main ruleset, verify that every open pull
-request receives it, including Dependabot pull requests.
-Treat it as a review requirement during rollout.
+The main ruleset requires this check. Both the change plan and the baseline
+batch on the pull request's test merge must succeed.
 
 The baseline is `mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap`.
 Its [95-second job](https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/49143548227/job/151174086411)
@@ -25,7 +21,8 @@ separate workflows so one cannot supply results for the other.
 Both use `automated-native.yml` to keep the plan for 30 days, run the
 standard native test gate and check every result against the plan and
 commit with `tools/native_verdict.py`.
-They also run on PR edits to catch a new base, including title and body edits.
+After a base change, follow the [retarget procedure](#required-pull-request-checks)
+to start fresh runs.
 Basic CI and Code quality keep their cluster-free checks.
 Request other native coverage with `/ci run`.
 
@@ -453,10 +450,8 @@ its original creation time. A missing PR association or a creation time
 in the same second as the change cannot establish freshness.
 A maintainer can refresh a head after a missed event or a shared PR closes
 with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
-(substitute the full head SHA). Before requiring the context in the main
-ruleset, verify delivery on open PRs including a Dependabot PR with no
-requirements. Such a PR must receive success. Until then reviewers enforce
-the check before merge.
+(substitute the full head SHA). The main ruleset requires this status,
+including on Dependabot PRs with no requested selections.
 
 ### Long rows
 
@@ -970,13 +965,14 @@ head from before the locator still runs; the entry's key hashes that head's
 own go.mod and go.sum files.
 
 The fixture family the native jobs read follows the default branch's
-source: Basic CI's fixture job saves the build outputs of every
-default-branch push under that revision, and a separate job then deletes
-the family's older entries. A requested revision restores the newest entry
+source. Basic CI's fixture job can save new outputs under that revision.
+A newer push to the same branch can cancel the run before it saves.
+After a save, a separate job prunes older entries.
+A requested revision restores the newest entry
 with its own go.mod and go.sum, or else the newest of the family, and
-compiles only what differs. A lost entry is written again by the next
-default-branch push, or at once by dispatching Basic CI on the default
-branch. Each native job's summary reports, apart from its test time, the
+compiles only what differs. A default-branch push or a manual
+dispatch on the default branch can rebuild a lost entry.
+Each native job's summary reports, apart from its test time, the
 module archives and build outputs its restore provided and what it
 downloaded and compiled itself.
 
@@ -990,13 +986,9 @@ row, group or `all` selector is refused with a request to merge the default
 branch. Conversely, a default branch from before that change cannot plan the
 rows of a revision that declares them.
 
-Only same-repository PRs into `develop` can qualify for a documentation
-skip. No current candidate qualifies. Scenario validation reads the root
-README and the notices feed `tools/test_notices.py`.
-
 ## Required pull request checks
 
-See [the required checks and rollout procedure](../../CONTRIBUTING.md#pull-request-checks).
+See [the required checks and ruleset verification](../../CONTRIBUTING.md#pull-request-checks).
 Only runs from a pull request event count for job contexts, including
 Native baseline. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
 A manual dispatch on the same commit cannot fill the job contexts
