@@ -698,6 +698,30 @@ func TestRBDJournalNativeOutputShapeIsClosed(t *testing.T) {
 		}
 		return data
 	}
+	for _, tc := range []struct{ action, field, section string }{
+		{"setup", "class_calls", "class calls"},
+		{"setup", "lockers", "lockers"},
+		{"setup", "journal_objects", "objects"},
+		{"setup", "blobs", "blobs"},
+		{"setup", "events", "action"},
+		{"setup", "info", "CLI"},
+		{"concurrent", "phases", "phases"},
+		{"produce", "phases_produce", "phases"},
+	} {
+		testPlan := plan
+		if tc.action == "produce" {
+			testPlan = rbdJournalConsumerPlanFor(token)
+		}
+		value := rbdJournalOutput(token, testPlan, tc.action)
+		value[tc.field] = nil
+		if tc.field == "blobs" {
+			value[tc.field] = map[string]any{}
+		}
+		_, err := decodeRBDJournalNative(tc.action, token, 9, testPlan, encode(value))
+		if err == nil || !strings.Contains(err.Error(), tc.section) || strings.Contains(err.Error(), token) {
+			t.Errorf("%s without %s: want redacted %s diagnostic, got %v", tc.action, tc.field, tc.section, err)
+		}
+	}
 	fb := func(v map[string]any) map[string]any { return v["force_break"].(map[string]any) }
 	pendingDriven := slices.DeleteFunc(slices.Clone(rbdJournalForcedBreakPendingActions), func(a string) bool { return a == "advance-map" })
 	for _, action := range slices.Concat(rbdJournalActions, rbdJournalLostAppendActions, []string{"change-primary", "observe-resubmitted"}, rbdJournalOwnerLossActions, rbdJournalForcedBreakActions,
