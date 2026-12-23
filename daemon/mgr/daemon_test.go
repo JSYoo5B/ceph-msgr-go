@@ -21,6 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -160,8 +161,6 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		daemontest.MgrMap(2, 99, true, active[:1], 4242),
 		daemontest.MgrMap(3, 4242, false, nil, 99),
 		daemontest.MgrMap(2, 99, true, active[:1], 4242), // older: never a rollback
-		daemontest.MgrMap(maps.NullMgrEpoch, 0, false, nil),
-		daemontest.MgrMap(4, 4242, true, active),
 	} {
 		if err := c.Push(m); err != nil {
 			t.Fatal(err)
@@ -176,6 +175,17 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if e := nextEvent(t, d); !e.Stale || e.Map.Epoch != 2 {
 		t.Fatal("stale", e)
 	}
+	if state := d.State(); state.StaleMgrMaps != 1 || state.MgrMapEpoch != 3 || state.Role != RoleActive {
+		t.Fatal("stale map changed state", state.StaleMgrMaps, state.MgrMapEpoch, state.Role)
+	}
+	for _, m := range []message.Message{
+		daemontest.MgrMap(maps.NullMgrEpoch, 0, false, nil),
+		daemontest.MgrMap(4, 4242, true, active),
+	} {
+		if err := c.Push(m); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if e := nextEvent(t, d); !e.Null || e.Role != RoleAbsent || e.Map.Epoch != maps.NullMgrEpoch {
 		t.Fatal("null map event", e)
 	}
@@ -186,6 +196,33 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	state = d.State()
 	if state.MgrMapEpoch != 4 || state.StaleMgrMaps != 1 || state.NullMgrMaps != 1 || state.Role != RoleActive {
 		t.Fatal("map counters", state.MgrMapEpoch, state.StaleMgrMaps, state.NullMgrMaps, state.Role)
+	}
+}
+
+func TestMgrDaemonMapBeforeAdmission(t *testing.T) {
+	d, err := Dial(context.Background(), mgrOptions(daemontest.NewFakeMon(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(d)
+	// Reuse the owned session but drive a fresh delivery so we control
+	// exactly when the core releases its queued maps.
+	h := testMonitor(t, d).monitor
+	a := &daemoncore.Admission{Session: h.Session(), Generation: h.Generation(), MaxFrameSize: h.Limit()}
+	in := (presenceRole{daemon: d}).MonitorInbound(a, &messenger.Transport{GlobalID: d.Identity().GlobalID})
+	m := daemontest.MgrMap(3, d.Identity().GlobalID, false, nil)
+	m.Version = 1
+	if err := in.Deliver(m); err != nil {
+		t.Fatal(err)
+	}
+	if state := d.State(); state.MgrMapEpoch != 0 || state.Role != RoleAbsent {
+		t.Fatal("map published before admission", state.MgrMapEpoch, state.Role)
+	}
+	d.core.Lock()
+	in.Release()
+	d.core.Unlock()
+	if state := d.State(); state.MgrMapEpoch != 3 || state.Role != RoleActive {
+		t.Fatal("map missing after admission", state.MgrMapEpoch, state.Role)
 	}
 }
 
