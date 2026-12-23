@@ -81,6 +81,18 @@ class ObjectBackoffOracleTests(unittest.TestCase):
                           found[0]["single_object"]), (1, 45, "client.42", True, True))
         self.assertEqual(oracle.parse_ack_history(history, "2.4", ABSENT), [])
 
+    def test_clean_pgs_do_not_excuse_flag_or_config_drift(self):
+        state = dict(schema_version=1, source_commit=oracle.SOURCE_COMMIT, flags=["noout"],
+                     config={}, restored=False, native=None)
+        oracle.save_state(self.out, state)
+        for flags, config in (([], {}), (["noout"], {"global/osd_heartbeat_grace": "30"})):
+            with self.subTest(flags=flags), patch.object(oracle, "ceph"), \
+                    patch.object(oracle, "wait", return_value={"topology": {"flags": flags}}), \
+                    patch.object(oracle, "config_entries", return_value=config), \
+                    self.assertRaisesRegex(RuntimeError, "restored flags/configuration differ"):
+                oracle.restore(self.out, self.out, FSID)
+            self.assertFalse(oracle.load_state(self.out)["restored"])
+
     def test_restore_reinstates_only_recorded_flags_and_configuration(self):
         state = dict(schema_version=1, source_commit=oracle.SOURCE_COMMIT, flags=["noout", "sortbitwise"],
                      config={"global/osd_heartbeat_grace": "30"}, restored=False, native=None)

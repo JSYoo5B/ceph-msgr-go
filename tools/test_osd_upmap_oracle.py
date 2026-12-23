@@ -150,6 +150,20 @@ class UpmapOracleTests(unittest.TestCase):
                 oracle.fixture_identity(self.out)
         self.assertEqual(self.model.mutations, [])
 
+    def test_refuse_replay_and_inconsistent_route_observations(self):
+        self.action("prepare")
+        state = oracle.load_owned(self.out)
+        native = oracle.Native(self.root, self.out, state)
+        with self.assertRaisesRegex(ValueError, "cannot be replayed"):
+            native.mutate(state["attempted"][0], [])
+        dump = native.dump()
+        with patch.object(native, "dump", side_effect=[dump, dict(dump, epoch=dump["epoch"] + 1)]), \
+                self.assertRaisesRegex(oracle.ObservationChanged, "epoch advanced"):
+            oracle.observe_once(native)
+        state["baseline_route"]["acting"] = [2, 1, 0]
+        with self.assertRaisesRegex(ValueError, "placement/address identity"):
+            oracle.observe_once(native)
+
     def test_full_lifecycle_same_or_different_pg_preserves_baseline_and_explicit_plan(self):
         for same in (True, False):
             with self.subTest(same_pg=same):
