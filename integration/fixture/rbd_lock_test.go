@@ -581,6 +581,27 @@ func TestRBDLockNativeOutputShapeIsClosed(t *testing.T) {
 		}
 		return data
 	}
+	for _, tc := range []struct {
+		action, section string
+		change          func(map[string]any)
+	}{
+		{"setup", "fields", func(v map[string]any) { v["private-output"] = 1 }},
+		{"setup", "identity", func(v map[string]any) { v["token"] = "private-output" }},
+		{"setup", "image", func(v map[string]any) { v["stat"] = nil }},
+		{"setup", "class call count", func(v map[string]any) { v["class_calls"] = nil }},
+		{"setup", "blob", func(v map[string]any) { delete(v["blobs"].(map[string]any), "objects_head") }},
+		{"setup", "action setup", func(v map[string]any) { delete(v, "writes") }},
+		{"lock", "phase count", func(v map[string]any) { v["phases"] = nil }},
+		{"lock", "phase owner", func(v map[string]any) { v["phases"].([]map[string]any)[0]["phase"] = "private-output" }},
+		{"takeover", "phase acquired", func(v map[string]any) { v["phases"].([]map[string]any)[0]["wait_ns"] = 0 }},
+	} {
+		value := rbdLockOutput(token, plan, tc.action)
+		tc.change(value)
+		_, err := decodeRBDLockNative(tc.action, token, 9, plan, encode(value))
+		if err == nil || !strings.Contains(err.Error(), tc.section) || strings.Contains(err.Error(), "private-output") {
+			t.Errorf("%s: expected redacted %s diagnostic, got %v", tc.action, tc.section, err)
+		}
+	}
 	for _, action := range slices.Concat(rbdLockActions, rbdLockOwnerLossActions[1:], []string{"observe-answered"}) {
 		got, err := decodeRBDLockNative(action, token, 9, plan, encode(rbdLockOutput(token, plan, action)))
 		if err != nil || got.Stat.Size != plan.Size || got.Blobs["image_head"].Name != rbdLockBlobName(action, "image_head") {
