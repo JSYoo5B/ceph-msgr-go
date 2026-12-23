@@ -290,11 +290,11 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(slices.Clone(id.Addresses), testOSDPublic) {
 		t.Fatal("MGR saw", id)
 	}
-	if err := s.SendOpen(daemontest.Bounded(t), []byte("config"), nil); err != nil {
+	if err := s.SendOpen(daemontest.Bounded(t), presence.ManagerOpen{Config: []byte("config"), ConfigDefaults: []byte("defaults")}); err != nil {
 		t.Fatal(err)
 	}
 	in, err := peer.Next(daemontest.Bounded(t))
-	if err != nil || in.Open == nil || in.Open.DaemonName != "3" || in.Open.ServiceDaemon || string(in.Open.Config) != "config" {
+	if err != nil || in.Open == nil || in.Open.DaemonName != "3" || in.Open.ServiceDaemon || in.Open.ServiceName != "" || string(in.Open.Config) != "config" || string(in.Open.ConfigDefaults) != "defaults" {
 		t.Fatal("open", in, err)
 	}
 	if err := peer.Configure(daemontest.Bounded(t), cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
@@ -365,7 +365,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if _, err := s.Next(daemontest.Bounded(t)); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("after Close", err)
 	}
-	if err := s.SendOpen(daemontest.Bounded(t), nil, nil); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendOpen(daemontest.Bounded(t), presence.ManagerOpen{}); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }

@@ -174,7 +174,7 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	}
 	metadataOracle.observe(t, ctx, "removed_previous_keys", service, daemon, reduced)
 	busy, task := map[string]string{"state": "busy"}, map[string]string{"task": "x"}
-	if err := svc.Report(ctx, busy, task); err != nil {
+	if err := svc.Report(ctx, mgrservice.Report{Status: busy, TaskStatus: task}); err != nil {
 		t.Fatal(err)
 	}
 	native = serviceWatch(t, ctx, service, daemon, "present", metadata, busy, task)
@@ -194,7 +194,7 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	if gone := serviceWatch(t, ctx, service, daemon, "absent", nil, nil, nil); !gone.ServiceMatched {
 		t.Fatalf("native service dump still lists the closed daemon: %s", gone.ServiceEntry)
 	}
-	if err := svc.Report(ctx, nil, nil); err == nil {
+	if err := svc.Report(ctx, mgrservice.Report{}); err == nil {
 		t.Fatal("a closed registration accepted a report")
 	}
 	t.Logf("native observation confirmed open, report, metadata replacement/key removal and close of %s/%s", service, daemon)
@@ -290,7 +290,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client
 	}
 	receipt.RenewedTicketExpiry = renewed.MgrTicket.Expires
 	status := map[string]string{"state": "renewed"}
-	if err := svc.Report(ctx, status, nil); err != nil {
+	if err := svc.Report(ctx, mgrservice.Report{Status: status}); err != nil {
 		t.Fatal("report across ticket expiry", err)
 	}
 	receipt.RenewedReport = serviceWatch(t, ctx, service, daemon, "present", options.Metadata, status, nil).ServiceMatched
@@ -321,7 +321,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client
 	checkRefusal := func(err error) bool {
 		return errors.Is(err, mgrservice.ErrServiceClosed) && errors.Is(err, terminal)
 	}
-	receipt.ReportRefused = checkRefusal(svc.Report(ctx, nil, nil))
+	receipt.ReportRefused = checkRefusal(svc.Report(ctx, mgrservice.Report{}))
 	receipt.UpdateRefused = checkRefusal(svc.UpdateMetadata(ctx, map[string]string{"phase": "forbidden"}))
 	receipt.ClosePreservedCause = errors.Is(svc.Close(ctx), terminal)
 	if !receipt.ReportRefused || !receipt.UpdateRefused || !receipt.ClosePreservedCause {

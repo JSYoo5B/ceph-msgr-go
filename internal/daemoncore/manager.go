@@ -174,8 +174,8 @@ func (s *ManagerSession[T]) Close() error {
 // SendOpen sends MMgrOpen 3/1 for this daemon: daemon name the
 // role's name, no service, with the consumer's config and
 // config-defaults blobs.
-func (s *ManagerSession[T]) SendOpen(ctx context.Context, config, configDefaults []byte) error {
-	message, err := mgr.EncodeMgrDaemonOpen(s.peer.role.Name, "", config, configDefaults, s.peer.limit)
+func (s *ManagerSession[T]) SendOpen(ctx context.Context, open presence.ManagerOpen) error {
+	message, err := mgr.EncodeMgrDaemonOpen(s.peer.role.Name, "", open.Config, open.ConfigDefaults, s.peer.limit)
 	return s.peer.send(ctx, message, err)
 }
 

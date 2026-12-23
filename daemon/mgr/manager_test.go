@@ -19,6 +19,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+var _ func(presence.Manager[ManagerMessage], context.Context, presence.ManagerOpen) error = presence.Manager[ManagerMessage].SendOpen
+
 func refuseOSDRequests(t *testing.T, p *presence.Peer) {
 	t.Helper()
 	ctx := daemontest.Bounded(t)
@@ -206,10 +208,10 @@ func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
 	if id.Entity != "mgr.x" || id.PeerID != 777 || id.PeerFlags != 0 || id.PeerCookie == 0 || len(id.Addresses) != 1 || id.Addresses[0].Endpoint.Port() != 0 || id.PeerSupported != policy.MgrMgrPeerFeatures || id.PeerRequired != messenger.RequiredFeatures {
 		t.Fatal(id)
 	}
-	if err := s.SendOpen(ctx, nil, nil); err != nil {
+	if err := s.SendOpen(ctx, presence.ManagerOpen{Config: []byte("cfg"), ConfigDefaults: []byte("defaults")}); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := p.Next(ctx); err != nil || m.Open == nil || m.Open.DaemonName != "x" {
+	if m, err := p.Next(ctx); err != nil || m.Open == nil || m.Open.DaemonName != "x" || m.Open.ServiceName != "" || m.Open.ServiceDaemon || string(m.Open.Config) != "cfg" || string(m.Open.ConfigDefaults) != "defaults" {
 		t.Fatal(m, err)
 	}
 	if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 2}); err != nil {
@@ -222,7 +224,7 @@ func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
 	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal(err)
 	}
-	if err := s.SendOpen(ctx, nil, nil); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendOpen(ctx, presence.ManagerOpen{}); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal(err)
 	}
 }

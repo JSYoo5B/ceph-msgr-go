@@ -1198,7 +1198,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MGR session before boot", err)
 	}
-	if err := early.SendOpen(ctx, nil, nil); err != nil {
+	if err := early.SendOpen(ctx, presence.ManagerOpen{}); err != nil {
 		t.Fatal(err)
 	}
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -1408,7 +1408,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("MGR session after boot", err)
 		}
-		if err := s.SendOpen(ctx, nil, nil); err != nil {
+		if err := s.SendOpen(ctx, presence.ManagerOpen{}); err != nil {
 			t.Fatal(err)
 		}
 		// An attempt the MGR ends before it has the boot metadata may lose

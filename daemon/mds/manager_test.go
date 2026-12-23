@@ -129,7 +129,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 		t.Fatal("session", s.ManagerGlobalID(), s.Generation(), s.Features(), s.Endpoint())
 	}
 
-	if err := s.SendOpen(ctx, []byte("cfg"), []byte("defaults")); err != nil {
+	if err := s.SendOpen(ctx, presence.ManagerOpen{Config: []byte("cfg"), ConfigDefaults: []byte("defaults")}); err != nil {
 		t.Fatal(err)
 	}
 	packed := func(values ...uint64) []byte {
@@ -219,7 +219,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("daemon Close left the MGR session")
 	}
-	if err := s.SendOpen(ctx, nil, nil); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendOpen(ctx, presence.ManagerOpen{}); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) {

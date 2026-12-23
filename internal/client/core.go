@@ -129,7 +129,7 @@ func New(config Config, auth *cephx.Client, maxInFlight int) (*Core, error) {
 // closes the core.
 func (c *Core) Start(ctx context.Context) error {
 	c.AuthTrace = authTraceFromContext(ctx)
-	if err := c.bootstrap(ctx); err != nil {
+	if err := bootstrap(ctx, c.Config.ConnectTimeout, c.ConnectMonitor); err != nil {
 		c.Close()
 		return err
 	}

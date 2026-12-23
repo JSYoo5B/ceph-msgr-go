@@ -148,7 +148,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	if err := svc.UpdateMetadata(ctx, map[string]string{"zone": "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Report(ctx, map[string]string{"state": "busy"}, map[string]string{"task": "x"}); err != nil {
+	if err := svc.Report(ctx, Report{Status: map[string]string{"state": "busy"}, TaskStatus: map[string]string{"task": "x"}}); err != nil {
 		t.Fatal(err)
 	}
 	wantUpdate, _ := mgr.MgrUpdate("svc", "d1", map[string]string{"zone": "b"})
@@ -170,7 +170,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	default:
 		t.Fatal("Done is open after Close")
 	}
-	if err := svc.Report(ctx, nil, nil); !errors.Is(err, ErrServiceClosed) {
+	if err := svc.Report(ctx, Report{}); !errors.Is(err, ErrServiceClosed) {
 		t.Fatal("report after close:", err)
 	}
 	if err := svc.Close(ctx); err != nil {
@@ -412,7 +412,7 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 		if err := svc.Err(); !errors.Is(err, control.ErrManagerChanged) {
 			t.Fatal("failure cause:", err)
 		}
-		if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, control.ErrManagerChanged) {
+		if err := svc.Report(ctx2, Report{}); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, control.ErrManagerChanged) {
 			t.Fatal("report on a failed handle:", err)
 		}
 		if err := svc.Close(ctx2); !errors.Is(err, control.ErrManagerChanged) {
@@ -537,3 +537,38 @@ func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
 }
 
 func (m *serviceMGR) connections() int { m.mu.Lock(); defer m.mu.Unlock(); return m.connects }
+
+func TestMgrServiceReportIndependentUpdates(t *testing.T) {
+	peer := &serviceMGR{ack: true}
+	c, ctx := dialClient(t, peer)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []message.Message
+	for _, status := range []map[string]string{nil, {}, {"state": "busy"}} {
+		for _, task := range []map[string]string{nil, {}, {"task": "running"}} {
+			expected, err := mgr.MgrReport("svc", "d1", status, task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, expected)
+			if err := svc.Report(ctx, Report{Status: status, TaskStatus: task}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// The acknowledged close follows every queued report on this connection.
+	if err := svc.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := peer.messages(ceph.MgrReportMessage)
+	if len(got) != len(want) {
+		t.Fatalf("received %d reports, want %d", len(got), len(want))
+	}
+	for i, m := range got {
+		if m.Version != 9 || m.CompatVersion != 1 || !bytes.Equal(m.Front, want[i].Front) {
+			t.Errorf("report %d: v%d/%d %x, want v9/1 %x", i, m.Version, m.CompatVersion, m.Front, want[i].Front)
+		}
+	}
+}

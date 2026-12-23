@@ -49,7 +49,7 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			if err := svc.UpdateMetadata(ctx, map[string]string{"k": "v"}); err != nil {
 				t.Fatal("update after the open context ended", err)
 			}
-			if err := svc.Report(ctx, map[string]string{"state": "up"}, nil); err != nil {
+			if err := svc.Report(ctx, Report{Status: map[string]string{"state": "up"}}); err != nil {
 				t.Fatal("report after the open context ended", err)
 			}
 			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(peerMGR.messages(ceph.MgrUpdateMessage)) == 1 })

@@ -37,16 +37,24 @@ func (s *MgrSession) decodeManager(m message.Message) (any, error) {
 	}
 }
 
+// MgrOpen supplies the MON identity and native configuration for MMgrOpen.
+// DaemonName is the MON name. ServiceName is empty or "mon".
+// SendOpen copies both blobs during encoding and retains neither slice.
+type MgrOpen struct {
+	DaemonName, ServiceName string
+	Config, ConfigDefaults  []byte
+}
+
 // SendOpen writes a non-service daemon open with the MON name and native
 // config blobs. A stock MON uses an empty service or "mon" when supplying
 // metadata. A configure may precede refusal if the MGR lacks daemon state.
-func (s *MgrSession) SendOpen(ctx context.Context, name, service string, config, configDefaults []byte) error {
+func (s *MgrSession) SendOpen(ctx context.Context, open MgrOpen) error {
 	release, err := admitStatelessSend(ctx, s.sends, s.session)
 	if err != nil {
 		return err
 	}
 	defer release()
-	m, err := mgr.EncodeMgrDaemonOpen(name, service, config, configDefaults, s.maxFrame)
+	m, err := mgr.EncodeMgrDaemonOpen(open.DaemonName, open.ServiceName, open.Config, open.ConfigDefaults, s.maxFrame)
 	if err != nil {
 		return daemon.NotSent(err)
 	}

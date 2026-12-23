@@ -99,7 +99,8 @@ type Service struct {
 	closeAck   chan struct{}
 	closing    bool
 	closeDone  chan struct{} // closed once the first Close has its terminal result
-	closeErr   error         // that result; guarded by mu, valid after closeDone
+	closeErr   error         // published by closing closeDone, immutable afterwards
+	closeCause error         // session failure during Close, separate from the shared result
 	err        error
 	done       chan struct{}
 	doneOnce   sync.Once
@@ -110,8 +111,10 @@ type Service struct {
 // observe ServiceMap, whose publication follows on the MGR's own schedule (use
 // a ServiceMap stream for visibility). Setup presents an MGR-refused authorizer
 // again as control.Client.MgrCommand does. ctx governs setup and that wait only:
-// ending it after a handle is returned does not affect the handle. After the
-// open is queued, cancellation or failure returns *messenger.OutcomeUnknownError,
+// ending it after a handle is returned does not affect the handle. A received
+// Configure takes precedence over cancellation or session loss. The returned
+// handle may already be terminal. After queueing and before confirmation,
+// cancellation or failure returns *messenger.OutcomeUnknownError,
 // and the MGR may have registered the daemon. A registered service continues
 // sending on its bound MGR connection during MON recovery. A change of
 // manager or authenticated client identity ends the handle.
@@ -140,14 +143,36 @@ func Open(ctx context.Context, owner *control.Client, options Options) (*Service
 		svc.fail(err)
 		return nil, err
 	}
+	return svc.waitOpen(ctx)
+}
+
+func (s *Service) waitOpen(ctx context.Context) (*Service, error) {
+	if waitConfirmed(ctx, s.configured, s.done) {
+		return s, nil
+	}
+	err := s.Err()
+	if err == nil {
+		err = ctx.Err()
+		s.fail(err)
+	}
+	return nil, &messenger.OutcomeUnknownError{Cause: err}
+}
+
+// waitConfirmed gives a published result priority over both ways a wait
+// can end. A concurrent Close waits for the first caller's result even
+// after session teardown, so it supplies a nil ended channel.
+func waitConfirmed(ctx context.Context, result, ended <-chan struct{}) bool {
 	select {
-	case <-svc.configured:
-		return svc, nil
-	case <-svc.done:
-		return nil, &messenger.OutcomeUnknownError{Cause: svc.Err()}
+	case <-result:
+		return true
+	case <-ended:
 	case <-ctx.Done():
-		svc.fail(ctx.Err())
-		return nil, &messenger.OutcomeUnknownError{Cause: ctx.Err()}
+	}
+	select {
+	case <-result:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -361,12 +386,20 @@ func (s *Service) UpdateMetadata(ctx context.Context, metadata map[string]string
 	return s.queue(ctx, m)
 }
 
+// Report supplies independent replacements for daemon and task status.
+// For each field, nil preserves the previous value and an empty map clears
+// it. Service.Report encodes the maps during the call and retains neither.
+// The zero value sends a liveness beacon without changing either status.
+type Report struct {
+	Status, TaskStatus map[string]string
+}
+
 // Report queues one service report (MMgrReport) with optional daemon status and
 // task status. A nil map keeps the MGR's previous value; a non-nil map replaces
 // it. It is also a liveness beacon. As with UpdateMetadata, success only means
 // the message was queued.
-func (s *Service) Report(ctx context.Context, status, task map[string]string) error {
-	m, err := mgr.MgrReport(s.options.Service, s.options.Daemon, status, task)
+func (s *Service) Report(ctx context.Context, report Report) error {
+	m, err := mgr.MgrReport(s.options.Service, s.options.Daemon, report.Status, report.TaskStatus)
 	if err != nil {
 		return err
 	}
@@ -385,7 +418,9 @@ func (s *Service) Err() error {
 
 func (s *Service) fail(err error) {
 	s.mu.Lock()
-	if s.err == nil && !s.closing {
+	if s.closing && s.closeCause == nil {
+		s.closeCause = err
+	} else if s.err == nil && !s.closing {
 		s.err = err
 	}
 	s.mu.Unlock()
@@ -405,7 +440,8 @@ func (s *Service) finish(err error) {
 }
 
 // Close sends MMgrClose and waits for the MGR's echoed acknowledgement, then
-// closes the connection. ctx bounds the wait. Without an acknowledgement it
+// closes the connection. ctx bounds the wait. An available acknowledgement takes
+// precedence over concurrent cancellation or session loss. Without one it
 // still tears the connection down and returns ErrCloseUnconfirmed:
 // the MGR may keep the daemon until its beacon grace.
 //
@@ -413,19 +449,16 @@ func (s *Service) finish(err error) {
 // MMgrClose. Every other call waits for that call's terminal result under its
 // own context and then returns the same result, so an unconfirmed close is
 // never reported as success; a caller whose context ends first gets
-// ErrCloseUnconfirmed wrapping its own context error.
+// ErrCloseUnconfirmed wrapping its own context error. A result already
+// published by the first caller takes precedence over cancellation.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	if s.closing {
 		s.mu.Unlock()
-		select {
-		case <-s.closeDone:
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			return s.closeErr
-		case <-ctx.Done():
+		if !waitConfirmed(ctx, s.closeDone, nil) {
 			return fmt.Errorf("%w: %w", ErrCloseUnconfirmed, ctx.Err())
 		}
+		return s.closeErr
 	}
 	s.closing = true
 	failed := s.err
@@ -448,19 +481,29 @@ func (s *Service) closeOnce(ctx context.Context, failed error) error {
 		err = s.s.SendControl(ctx, closeMessage)
 	}
 	if err == nil {
-		select {
-		case <-s.closeAck:
-		case <-s.done:
-			err = errors.New("connection ended before the acknowledgement")
-		case <-ctx.Done():
-			err = ctx.Err()
-		}
+		err = s.waitCloseAck(ctx)
 	}
 	s.finish(ErrServiceClosed)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrCloseUnconfirmed, err)
 	}
 	return nil
+}
+
+func (s *Service) waitCloseAck(ctx context.Context) error {
+	if waitConfirmed(ctx, s.closeAck, s.done) {
+		return nil
+	}
+	s.mu.Lock()
+	cause := s.closeCause
+	s.mu.Unlock()
+	if cause != nil {
+		return fmt.Errorf("connection ended before the acknowledgement: %w", cause)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return errors.New("connection ended before the acknowledgement")
 }
 
 // serviceState holds the MGR service registrations of a client. Each owns a
