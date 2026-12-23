@@ -52,6 +52,28 @@ class ObjectBackoffOracleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             oracle.payload("")
 
+    def test_native_finish_waits_for_exit_code_before_retiring_append(self):
+        status = self.out / "status"
+        native = dict(status=str(status), log=str(self.out / "log"), stderr=str(self.out / "stderr"),
+                      object=MAIN, label="append")
+        for code in (0, 124):
+            with self.subTest(code=code):
+                oracle.save_state(self.out, dict(native=native))
+                status.write_text("")
+                with patch.object(oracle.time, "monotonic", side_effect=[0, 2]):
+                    pending = oracle.native_finish(self.out, dict(wait_seconds=1))["native"]
+                self.assertFalse(pending["finished"])
+                self.assertIsNone(pending["exit_code"])
+                self.assertIsNone(pending["completed"])
+                self.assertEqual(oracle.load_state(self.out), dict(native=native))
+
+                status.write_text(f"{code}\n")
+                result = oracle.native_finish(self.out, dict(wait_seconds=1))["native"]
+                self.assertTrue(result["finished"])
+                self.assertEqual(result["exit_code"], code)
+                self.assertEqual(result["completed"], status.stat().st_mtime)
+                self.assertEqual(oracle.load_state(self.out), dict(native=None, native_history=["append"]))
+
     def test_parse_native_objecter_log(self):
         name = ABSENT
         text = "\n".join([
