@@ -123,6 +123,7 @@ type ClusterOptions struct {
 	// MaxHandshakes (default 16) bounds concurrent accepted handshakes,
 	// MaxPeers (default 256) open peers, MaxPendingPeers (default
 	// min(16, MaxPeers)) accepted peers not yet returned by Accept.
+	// Outgoing dials count only toward MaxPeers.
 	MaxHandshakes, MaxPeers, MaxPendingPeers int
 	// MaxBufferedMessages (default 64) and MaxBufferedBytes bound
 	// undelivered inbound messages per peer. MaxQueuedMessages
@@ -209,7 +210,7 @@ type Cluster struct {
 	closed    bool
 	failure   error
 	admission daemoncore.AdmissionLog
-	reserved  map[ceph.Address]int
+	reserved  daemon.Reservations
 	peers     map[*messenger.Link]*ClusterPeer
 	pending   []*ClusterPeer
 	accepted  uint64
@@ -251,7 +252,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	if err := bounds.Resolve(d.Options()); err != nil {
 		return fail(err)
 	}
-	c := &Cluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*messenger.Link]*ClusterPeer), reserved: make(map[ceph.Address]int)}
+	c := &Cluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*messenger.Link]*ClusterPeer)}
 	addresses := options.Addresses
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: uint64(o.id), Addresses: addresses,
@@ -387,14 +388,11 @@ func (c *Cluster) capacityLocked(pending bool, key ceph.Address) error {
 	if c.closed {
 		return messenger.ErrClosed
 	}
-	others := len(c.reserved)
-	if c.reserved[key] > 0 {
-		others--
-	}
+	others, incoming := c.reserved.Others(key)
 	if len(c.peers)+others >= c.options.MaxPeers {
 		return ErrClusterPeerLimit
 	}
-	if pending && len(c.pending)+others >= c.options.MaxPendingPeers {
+	if pending && len(c.pending)+incoming >= c.options.MaxPendingPeers {
 		return fmt.Errorf("%w: pending cluster peers", ErrClusterPeerLimit)
 	}
 	return nil
@@ -406,20 +404,11 @@ func (c *Cluster) capacityLocked(pending bool, key ceph.Address) error {
 // its own reservation and checks capacityLocked again under the same hold
 // of mu.
 func (c *Cluster) reserveLocked(pending bool, key ceph.Address) error {
-	if c.reserved[key] == 0 {
-		if err := c.capacityLocked(pending, key); err != nil {
-			return err
-		}
+	if err := c.capacityLocked(pending, key); err != nil {
+		return err
 	}
-	c.reserved[key]++
+	c.reserved.Hold(key, pending)
 	return nil
-}
-
-// releaseLocked returns one reservation of key (mu held).
-func (c *Cluster) releaseLocked(key ceph.Address) {
-	if c.reserved[key]--; c.reserved[key] <= 0 {
-		delete(c.reserved, key)
-	}
 }
 
 func (c *Cluster) handshake(conn net.Conn) {
@@ -456,7 +445,7 @@ func (c *Cluster) handshake(conn net.Conn) {
 	defer c.mu.Unlock()
 	c.admission.Finish()
 	if reserved {
-		c.releaseLocked(key)
+		c.reserved.Release(key, true)
 	}
 	if err == nil && peer.Link == nil {
 		err = &messenger.AcceptError{Stage: messenger.AcceptIdentification, Err: errors.New("ceph: not a lossless OSD cluster session")}
@@ -569,7 +558,7 @@ func (c *Cluster) Dial(ctx context.Context, addresses []ceph.Address) (*ClusterP
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if reserved {
-		c.releaseLocked(key)
+		c.reserved.Release(key, false)
 	}
 	if err != nil {
 		return nil, err

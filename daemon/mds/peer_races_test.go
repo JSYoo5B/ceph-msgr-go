@@ -452,3 +452,45 @@ func TestMDSCanceledDialTakeover(t *testing.T) {
 		})
 	}
 }
+
+func TestMDSDialReservesOnlyOpenCapacity(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	bound, addresses := listenMDS(t, 31)
+	n := startMDSNode(t, "a", 50, addresses, bound, func(o *MessengerOptions) { o.MaxPeers = 2; o.MaxPendingPeers = 1 }).messenger
+	other, peer := listenMDS(t, 77)
+	b := startMDSNode(t, "b", 51, peer, other, nil).messenger
+	silent, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	target := []ceph.Address{{Type: 2, Nonce: 99, Endpoint: silent.Addr().(*net.TCPAddr).AddrPort()}}
+	dial, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = n.DialPeer(dial, target) }()
+	deadline, _ := ctx.Deadline()
+	if err := silent.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := silent.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := b.DialPeer(ctx, addresses); err != nil {
+		t.Fatal("incoming peer", err, n.State())
+	}
+	if _, err := n.AcceptPeer(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.DialPeer(ctx, addresses); !errors.Is(err, ErrSessionLimit) {
+		t.Fatal("third peer", err)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
