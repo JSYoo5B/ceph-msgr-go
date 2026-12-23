@@ -16,9 +16,11 @@ updates:
           - "github.com/testcontainers/testcontainers-go"
           - "github.com/testcontainers/testcontainers-go/modules/*"
   - package-ecosystem: github-actions
-    # The root covers workflows. Include the nested composite in the same update.
+    # The root covers workflows. Include all local actions in the same update.
     directories:
       - "/"
+      - "/.github/actions/go-cache-restore"
+      - "/.github/actions/go-cache-save"
       - "/.github/actions/golangci-lint"
     schedule:
       interval: weekly
