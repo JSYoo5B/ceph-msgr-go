@@ -47,8 +47,9 @@ func TestCephMgrStandbySessionIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanuptest.Close(admin) })
 	ttl := runningServiceTicketTTL(t, ctx, admin)
-	good := registerStandby(t, ctx, admin, ttl, map[string]string{"hostname": "standby-probe"})
-	bad := registerStandby(t, ctx, admin, ttl, map[string]string{"probe": "no-host"})
+	seed := standbyMonitor(t, ctx, admin, initial.Standbys[0].GID)
+	good := registerStandby(t, ctx, admin, seed, ttl, map[string]string{"hostname": "standby-probe"})
+	bad := registerStandby(t, ctx, admin, seed, ttl, map[string]string{"probe": "no-host"})
 	registered := func(d nativeMgrDump) bool {
 		return d.Available && d.standby(good.Identity().GlobalID, good.Identity().Name) && d.standby(bad.Identity().GlobalID, bad.Identity().Name)
 	}
@@ -78,6 +79,7 @@ func TestCephMgrStandbySessionIntegration(t *testing.T) {
 			lowest = v
 		}
 	}
+	t.Logf("promotion order check: stock %d, Go %d and %d, lowest %d", initial.Standbys[0].GID, good.Identity().GlobalID, bad.Identity().GlobalID, lowest.GID)
 	if !initial.standby(lowest.GID, lowest.Name) {
 		t.Fatal("stock standby is not first for promotion")
 	}
@@ -96,7 +98,28 @@ func TestCephMgrStandbySessionIntegration(t *testing.T) {
 	cleanuptest.Close(replacement)
 }
 
-func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, ttl time.Duration, metadata map[string]string) *mgr.Daemon {
+// Each MON advances its own sequence of global IDs. With this fixture's
+// stable MonMap, the remainder identifies the issuing rank. Use the stock
+// standby's allocator so the Go standbys receive higher IDs even when a
+// different MON is far behind. See Ceph v20.2.4 src/mon/AuthMonitor.cc.
+func standbyMonitor(t *testing.T, ctx context.Context, admin *control.Client, gid uint64) string {
+	t.Helper()
+	var monMap struct{ Mons []nativeMonEntry }
+	data := adminCommand(t, ctx, admin, map[string]any{"prefix": "mon dump", "format": "json"})
+	if err := json.Unmarshal(data, &monMap); err != nil || len(monMap.Mons) == 0 {
+		t.Fatal("standby MonMap", err)
+	}
+	rank := gid % uint64(len(monMap.Mons))
+	for _, member := range monMap.Mons {
+		if member.Rank == rank {
+			return msgr2Address(t, member.Addrs.Addrvec).Endpoint.String()
+		}
+	}
+	t.Fatalf("no MON rank %d for stock standby %d", rank, gid)
+	return ""
+}
+
+func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, seed string, ttl time.Duration, metadata map[string]string) *mgr.Daemon {
 	t.Helper()
 	name := fmt.Sprintf("gostandby%d", time.Now().UnixNano())
 	entity := "mgr." + name
@@ -116,7 +139,7 @@ func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, t
 		t.Fatal(err)
 	}
 	base := integrationOptions(t)
-	d, err := mgr.Dial(ctx, mgr.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: base.DialContext})
+	d, err := mgr.Dial(ctx, mgr.Options{Monitors: []string{seed}, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: base.DialContext})
 	if err != nil {
 		t.Fatal(err)
 	}
