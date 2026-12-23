@@ -254,7 +254,7 @@ func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, transport 
 	h := &roleView{daemon: r.daemon, admission: admission, globalID: transport.GlobalID}
 	delivery := daemoncore.QueueDelivery(r.daemon.inboundLimit, h.decode,
 		func() error {
-			return &presence.TerminalError{Err: fmt.Errorf("%w: %w", ErrInboundOverflow, messenger.ErrLimitExceeded)}
+			return &presence.TerminalError{Err: ErrInboundOverflow}
 		})
 	// Only accepted maps may change State. Serialize the enqueue and
 	// publication with State and admission. Next may consume the map as
