@@ -71,20 +71,23 @@ class OutputTests(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 return dict(line.rstrip("\n").split("=", 1) for line in handle)
 
-    def test_parse_outcomes(self):
-        out = self.run_main("parse", COMMENT_BODY="/ci run all", AUTHOR_ASSOCIATION="OWNER", IS_PULL_REQUEST="true")
+    def comment(self, **env):
+        return self.run_main("request", GITHUB_EVENT_NAME="issue_comment", ISSUE_NUMBER="42", **env)
+
+    def test_comment_outcomes(self):
+        out = self.comment(COMMENT_BODY="/ci run all", AUTHOR_ASSOCIATION="OWNER", IS_PULL_REQUEST="true")
         self.assertEqual((out["command"], out["selectors"]), ("accepted", "all"))
-        out = self.run_main("parse", COMMENT_BODY="/ci run all", AUTHOR_ASSOCIATION="NONE", IS_PULL_REQUEST="true")
+        out = self.comment(COMMENT_BODY="/ci run all", AUTHOR_ASSOCIATION="NONE", IS_PULL_REQUEST="true")
         self.assertEqual(out["command"], "refused")
-        out = self.run_main("parse", COMMENT_BODY="/ci run all", AUTHOR_ASSOCIATION="OWNER", IS_PULL_REQUEST="false")
+        out = self.comment(COMMENT_BODY="/ci run all", AUTHOR_ASSOCIATION="OWNER", IS_PULL_REQUEST="false")
         self.assertEqual(out["command"], "refused")
-        out = self.run_main("parse", COMMENT_BODY="hello", AUTHOR_ASSOCIATION="NONE", IS_PULL_REQUEST="true")
+        out = self.comment(COMMENT_BODY="hello", AUTHOR_ASSOCIATION="NONE", IS_PULL_REQUEST="true")
         self.assertEqual(out["command"], "none")
-        out = self.run_main("parse", COMMENT_BODY="/ci run a b\n", AUTHOR_ASSOCIATION="MEMBER", IS_PULL_REQUEST="true")
+        out = self.comment(COMMENT_BODY="/ci run a b\n", AUTHOR_ASSOCIATION="MEMBER", IS_PULL_REQUEST="true")
         self.assertEqual(out["selectors"], "a b")
 
     def test_unauthorized_comment_with_bad_syntax_is_refused_without_running(self):
-        out = self.run_main("parse", COMMENT_BODY="/ci run $(x)", AUTHOR_ASSOCIATION="NONE", IS_PULL_REQUEST="true")
+        out = self.comment(COMMENT_BODY="/ci run $(x)", AUTHOR_ASSOCIATION="NONE", IS_PULL_REQUEST="true")
         self.assertEqual((out["command"], out["selectors"]), ("refused", ""))
 
     def test_pull_outcomes(self):

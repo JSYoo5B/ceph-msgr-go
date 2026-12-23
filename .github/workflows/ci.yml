@@ -3,11 +3,10 @@ name: Basic CI
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  # Runs of the default branch's own revision write the Go caches every pull
-  # request reads (tools/go_cache.py); pull requests never save. Every default-branch push
-  # publishes that revision's build outputs and recreates a lost entry, a
-  # manual dispatch on the default branch repairs one at once, and the
-  # schedule refreshes toolchain patch releases.
+  # Pull requests only restore Go caches. Default-branch runs can save
+  # new entries. Dispatch on that branch to repair a lost entry, or let
+  # the weekly schedule refresh it with the latest toolchain patches.
+  # A newer push to the same branch can cancel a run before it saves.
   workflow_dispatch:
     inputs:
       go_cache_namespace:
@@ -49,7 +48,7 @@ jobs:
 
   basic:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() }}
     name: Build, lint and unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -153,7 +152,7 @@ jobs:
 
   fixture-static:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() }}
     name: Fixture build and unit checks without a cluster
     runs-on: ubuntu-24.04
     timeout-minutes: 15

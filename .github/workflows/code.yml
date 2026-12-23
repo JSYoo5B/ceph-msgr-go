@@ -3,10 +3,9 @@ name: Code quality
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  # Runs of the default branch's own revision write the Go caches every pull
-  # request reads (tools/go_cache.py); pull requests never save. Every default-branch push
-  # recreates a lost entry, a manual dispatch on the default branch repairs
-  # one at once, and the weekly schedule refreshes toolchain patch releases.
+  # Pull requests only restore Go caches. Default-branch runs can save
+  # new entries. Dispatch on that branch to repair a lost entry, or let
+  # the weekly schedule refresh it with the latest toolchain patches.
   workflow_dispatch:
   push:
     branches: [develop, main, 'support/*']
@@ -44,26 +43,21 @@ jobs:
         module: ['.', 'integration/fixture', 'tools/quality']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.docs_only != 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: needs.changes.outputs.docs_only != 'true'
         with:
           go-version: '1.27.x'
           check-latest: true
           cache: false
       - name: Restore the Go caches
         id: go_cache
-        if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/go-cache-restore
         with:
           family: lint-${{ strategy.job-index }}
       - name: Install the verified linter
-        if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/golangci-lint
       - name: Lint module
-        if: needs.changes.outputs.docs_only != 'true'
         run: bash tools/check.sh lint "${{ matrix.module }}"
       - name: Save the Go caches from the default branch
         id: go_cache_save
@@ -73,7 +67,7 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve lint diagnostics
-        if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lint-${{ strategy.job-index }}
@@ -81,14 +75,11 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Documentation-only policy
-        if: needs.changes.outputs.docs_only == 'true'
-        run: echo "Not executed by the documentation-only policy; this is not a scan pass." >> "$GITHUB_STEP_SUMMARY"
 
   tooling:
     needs: changes
     # Trusted default-branch runs also write this job's Go caches.
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() }}
     name: Quality tooling tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -170,13 +161,11 @@ jobs:
             target: linux/amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.docs_only != 'true'
         with:
           persist-credentials: false
       # Build the scanner with its supported toolchain, then scan with the
       # module's selected toolchain. Neither installation changes go.mod.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: needs.changes.outputs.docs_only != 'true'
         with:
           go-version: '1.27.x'
           check-latest: true
@@ -185,21 +174,17 @@ jobs:
       # before the scanner install writes to them (tools/go_cache.py).
       - name: Restore the Go caches
         id: go_cache
-        if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/go-cache-restore
         with:
           family: vuln-${{ matrix.id }}
       - name: Install pinned scanner
-        if: needs.changes.outputs.docs_only != 'true'
         run: bash tools/check.sh scanner
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: needs.changes.outputs.docs_only != 'true'
         with:
           go-version: ${{ matrix.go }}
           check-latest: true
           cache: false
       - name: Scan module and apply reachability policy
-        if: needs.changes.outputs.docs_only != 'true'
         shell: bash
         env:
           SCAN_POLICY: ${{ matrix.policy || 'security' }}
@@ -212,12 +197,9 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve scan evidence
-        if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vulnerabilities-${{ matrix.id }}
           path: ${{ runner.temp }}/vulnerabilities.*
           retention-days: 7
-      - name: Documentation-only policy
-        if: needs.changes.outputs.docs_only == 'true'
-        run: echo "Not executed by the documentation-only policy; this is not a scan pass." >> "$GITHUB_STEP_SUMMARY"

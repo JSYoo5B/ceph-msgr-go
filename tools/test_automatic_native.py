@@ -78,17 +78,17 @@ class AutomaticNativeTests(unittest.TestCase):
         self.assertNotIn("paths:", text)
         workflow = dict(jobs(text))
         self.assertIn("change-plan.yml", workflow["changes"])
-        self.assertIn("needs.changes.outputs.docs_only == 'false'", workflow["native"])
+        self.assertIn("needs: changes", workflow["native"])
         job = workflow["baseline"]
         for required in ("name: Native baseline", "needs: [changes, native]", "if: always()",
-                         "needs.changes.result", "needs.changes.outputs.docs_only", "needs.native.result"):
+                         "needs.changes.result", "needs.native.result"):
             self.assertIn(required, job)
         script = textwrap.dedent(job.split("run: |\n", 1)[1])
         bash = posix_bash.resolve()
         statuses = ("success", "skipped", "cancelled", "failure")
-        for values in product(statuses, ("", "true", "false"), statuses):
-            variables = dict(zip(("CLASSIFICATION", "DOCUMENTATION", "NATIVE"), values))
-            accepted = values in (("success", "true", "skipped"), ("success", "false", "success"))
+        for values in product(statuses, repeat=2):
+            variables = dict(zip(("CLASSIFICATION", "NATIVE"), values))
+            accepted = values == ("success", "success")
             self.assertEqual(bash.run(script, variables).returncode == 0, accepted, values)
 
     def test_shared_gate_and_arm_triggers(self):
