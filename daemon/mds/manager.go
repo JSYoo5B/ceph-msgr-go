@@ -48,6 +48,7 @@ type ManagerSession interface {
 
 // DialManager tries the supplied msgr2 addresses in order with this daemon's
 // tickets. The context bounds setup only. The caller owns Close and any reconnect.
+// If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (m *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (ManagerSession, error) {
 	role := daemoncore.ManagerRole[ControlMessage]{Name: m.Identity().Name, Identity: m.role.identity(policy.MDSMgrFeatures, policy.MDSMgrRequiredFeatures), Expire: mdsPeerExpired, Generation: func() uint64 { return m.generations.Add(1) }, Receive: m.managerDelivery}
 	session, err := daemoncore.DialManager(ctx, m.core, role, dial)

@@ -15,6 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrPeerExpired marks a drained or refused operation on an ended manager
@@ -22,9 +23,9 @@ import (
 var ErrPeerExpired = errors.New("ceph: MGR peer session ended")
 
 // ErrInboundOverflow ends an overflowing dialed MGR session. On the MON
-// channel it ends the daemon and also matches messenger.ErrLimitExceeded.
+// channel it ends the daemon. Both paths match messenger.ErrLimitExceeded.
 // Accepted messages still drain through Next.
-var ErrInboundOverflow = errors.New("ceph: MGR inbound queue exceeded")
+var ErrInboundOverflow = fmt.Errorf("ceph: MGR inbound queue exceeded: %w", messenger.ErrLimitExceeded)
 
 // ManagerMessage owns the raw segments of one message from the active MGR.
 // Configure and Close identify decoded MMgrConfigure and MMgrClose messages.
@@ -49,6 +50,7 @@ type ManagerSession interface {
 // until it loads the standby's metadata from the MON. Without hostname
 // on the registering beacon the active discards that metadata.
 // Malformed configure or close messages end this session.
+// If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (ManagerSession, error) {
 	id := d.Identity()
 	role := daemoncore.ManagerRole[ManagerMessage]{

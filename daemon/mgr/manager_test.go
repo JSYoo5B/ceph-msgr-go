@@ -129,7 +129,8 @@ func TestMgrListenerMonRankIsReportedSeparately(t *testing.T) {
 	refuseOSDRequests(t, p)
 }
 
-func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
+func standbyPair(t *testing.T, limit int) (ManagerSession, *presence.Peer) {
+	t.Helper()
 	ctx := daemontest.Bounded(t)
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
 	mon := daemontest.NewFakeMon(t)
@@ -151,6 +152,7 @@ func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
 		return append(extra, mgrTicket[5:]...), nil
 	}
 	o := mgrOptions(mon)
+	o.MaxFrameSize, o.MaxInboundBytes = uint32(limit), limit
 	dial := o.DialContext
 	o.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr == f.address.Endpoint.String() {
@@ -162,7 +164,7 @@ func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = d.Close() }()
+	t.Cleanup(func() { _ = d.Close() })
 	s, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: f.daemon.Identity().GlobalID, Addresses: []ceph.Address{f.address}})
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +173,35 @@ func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return s, p
+}
+
+func TestMgrStandbyOverflow(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	const limit = 8192
+	s, p := standbyPair(t, limit)
+	// Each configure costs at least 256 bytes in the queue.
+	for range limit/256 + 1 {
+		if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 2}); err != nil {
+			break
+		}
+	}
+	select {
+	case <-s.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := s.Err(); !errors.Is(err, ErrInboundOverflow) || !errors.Is(err, messenger.ErrLimitExceeded) {
+		t.Fatal(err)
+	}
+	if m, err := s.Next(ctx); err != nil || m.Configure == nil {
+		t.Fatal(m, err)
+	}
+}
+
+func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	s, p := standbyPair(t, 0)
 	id := p.Identity()
 	if id.Entity != "mgr.x" || id.PeerID != 777 || id.PeerFlags != 0 || id.PeerCookie == 0 || len(id.Addresses) != 1 || id.Addresses[0].Endpoint.Port() != 0 || id.PeerSupported != policy.MgrMgrPeerFeatures || id.PeerRequired != messenger.RequiredFeatures {
 		t.Fatal(id)

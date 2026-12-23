@@ -114,7 +114,7 @@ func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], add
 	defer func() { stop(); release() }()
 	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
-		return nil, err
+		return nil, d.DialError(err)
 	}
 	self := role.Identity
 	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{
@@ -123,7 +123,7 @@ func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], add
 		Limit: options.MaxFrameSize, Timeout: options.ConnectTimeout,
 	}, self)
 	if err != nil {
-		return nil, err
+		return nil, d.DialError(err)
 	}
 	gen := role.Generation()
 	delivery := role.Receive(gen, options.MaxFrameSize)

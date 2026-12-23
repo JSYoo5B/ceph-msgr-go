@@ -131,6 +131,7 @@ func (t *mdsObjectTransactions) take() (uint64, error) {
 // the daemon's other service tickets); a refusal by the OSD (a key without
 // osd caps on the pool is refused per request, not here) is returned as it
 // is.
+// If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession, error) {
 	d := m.core
 	options := d.Options()
@@ -154,7 +155,7 @@ func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession
 	defer func() { stop(); release() }()
 	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
-		return nil, err
+		return nil, d.DialError(err)
 	}
 	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
@@ -166,7 +167,7 @@ func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession
 		Limit:   options.MaxFrameSize,
 		Timeout: options.ConnectTimeout}, self)
 	if err != nil {
-		return nil, err
+		return nil, d.DialError(err)
 	}
 	s := &ObjectSession{daemon: m, inbound: daemon.NewQueue[ControlMessage](m.role.maxInboundBytes), target: target,
 		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
