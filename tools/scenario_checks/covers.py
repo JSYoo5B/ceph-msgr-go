@@ -4,9 +4,9 @@ A native test names the paths it gives native evidence for with
 `//scenario:covers <path>` lines beside it (scenario_declarations.py). This
 check reads the first column of the table under SPEC.md's "Final
 test-environment scope" heading, the one reader of that table, and refuses a
-declared path that is not one of its keys. It does not require every path to
-be covered and records no completeness: open gaps of a path are tracked by
-issues.
+declared path that is not one of its keys. Each native test must declare
+at least one path or use exactly one `//native:no-path` marker. Coverage of
+every path is optional here. Issues track gaps in individual paths.
 """
 import re
 from pathlib import Path

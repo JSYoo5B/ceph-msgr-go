@@ -243,6 +243,23 @@ class WatcherScopeTests(unittest.TestCase):
                 sleep.assert_called_once()
                 self.assertFalse((self.out / (oracle.NAME + "-result.json")).exists())
 
+    def test_ready_worker_with_error_cannot_start(self):
+        with patch.object(oracle.subprocess, "Popen"), \
+                patch.object(oracle, "current_scope", return_value=dict(scope(NEW, stopped=False), error="failed")), \
+                self.assertRaisesRegex(RuntimeError, "did not establish"):
+            oracle.run("start", self.root, self.out)
+
+    def test_worker_rejects_foreign_identity_and_prior_error(self):
+        for token, name, error in ((NEW, OBJECT, ""), (OLD, NEXT_OBJECT, ""), (OLD, OBJECT, "failed")):
+            self.seed(dict(scope(stopped=False), error=error))
+            self.owned.return_value = METADATA, name
+            with self.subTest(token=token, name=name), patch.dict(oracle.sys.modules, {"rados": SimpleNamespace()}), \
+                    self.assertRaisesRegex(ValueError, "does not own"):
+                oracle.worker(self.root, self.out, token)
+        status = scope()
+        with self.assertRaisesRegex(ValueError, "no longer owns"):
+            oracle.publish_status(self.out, dict(status, ownership=dict(status["ownership"], pool_id=8)))
+
     def test_worker_unwatches_and_shuts_down_before_completion_receipt(self):
         for fail_shutdown in (False, True):
             with self.subTest(fail_shutdown=fail_shutdown):

@@ -12,6 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import named_artifacts
 import release
 import scenario_declarations
 
@@ -235,6 +236,48 @@ class Planning(unittest.TestCase):
         release.build(SHA, self.catalog, "replay", staged[:3], 10)
         with self.assertRaisesRegex(ValueError, "3000 job-minutes"):
             release.build(SHA, self.catalog, "replay", staged[:4], 10)
+
+    def test_name_dependent_consumers_receive_the_collected_directories(self):
+        workflows = release.planner.ROOT / ".github/workflows"
+        for workflow, job, kind, destination, consumer in (
+                ("release", "summary", "scenario", "results", "release.py verdict"),
+                ("periodic", "history", "scenario", "history-results", "scenario_history.py publish"),
+                ("periodic", "history", "platform-history", "history-results", "scenario_history.py publish")):
+            with self.subTest(workflow=workflow, kind=kind):
+                body = (workflows / (workflow + ".yml")).read_text().split(f"\n  {job}:\n")[1]
+                self.assertIn("actions: read", body)
+                download = "pattern: " + kind + "-${{ github.run_id }}-*\n          path: ${{ runner.temp }}/" + kind
+                collect = f"python3 tools/named_artifacts.py {kind} {destination}"
+                self.assertLess(body.index(download), body.index(collect))
+                self.assertLess(body.index(collect), body.index(consumer))
+
+    def test_replay_downloads_keep_the_artifact_identity(self):
+        row = release.ARM64[0]
+        for count in (1, 2):
+            plan = release.build(SHA, self.catalog, "replay", [row], count)
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as temp:
+                staging, results = Path(temp) / "scenario", Path(temp) / "results"
+                staging.mkdir()
+                if count == 1:
+                    (staging / "result.json").write_text(json.dumps(result(row)))
+                else:
+                    for batch in range(count):
+                        write(staging, batch, result(row))
+                listing = f"qualification-plan-7\nscenario-7-1-0-0-{row}\n"
+                with mock.patch("subprocess.check_output", return_value=listing) as lookup:
+                    named_artifacts.collect(staging, results, "scenario", 7)
+                    self.assertEqual(lookup.call_count, int(count == 1))
+                release.evaluate(plan, results, SHA, "replay", 7, 1)
+
+    def test_flat_download_needs_one_matching_artifact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            staging = Path(temp) / "scenario"
+            staging.mkdir()
+            (staging / "result.json").write_text("{}")
+            for listing in ("", "scenario-7-a\nscenario-7-b", "scenario-7-a/subdir"):
+                with self.subTest(listing=listing), mock.patch("subprocess.check_output", return_value=listing), \
+                        self.assertRaisesRegex(ValueError, "cannot identify"):
+                    named_artifacts.collect(staging, Path(temp) / "results", "scenario", 7)
 
     def test_observations_never_substitute_for_each_other(self):
         row = release.ARM64[0]

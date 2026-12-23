@@ -126,6 +126,29 @@ class SplitOracleTests(unittest.TestCase):
             with patch.object(oracle,"ceph") as command,self.assertRaises(ValueError):oracle.set_pool(self.root,META,FSID,field,value)
             command.assert_not_called()
 
+    def test_restore_refuses_each_changed_observation(self):
+        changed = dict(STATE, version=99)
+        for caller, fixture, field in ((changed, STATE, "pre-restore object"),
+                                       (STATE, changed, "original fixture object"),
+                                       (STATE, STATE, "pool policy")):
+            after = observation()
+            if field == "pool policy":
+                after["pool"]["size"] = 2
+            status = scope()
+            with self.subTest(field=field), patch.object(oracle, "set_pool"), patch.object(oracle, "wait_pgp_eight"), \
+                    patch.object(oracle, "wait_state", return_value=after), \
+                    patch.object(oracle, "object_state", side_effect=[STATE, caller, fixture]), \
+                    self.assertRaisesRegex(RuntimeError, field):
+                oracle.restore(self.root, self.out, META, FSID, status)
+            self.assertFalse(status["restored"])
+
+    def test_finish_requires_restore_and_no_worker_error(self):
+        for restored, error, reason in ((False, "", "was not restored"), (True, "worker error", "scope failed")):
+            self.seed(dict(scope(), done=True, restored=restored, error=error))
+            with self.subTest(restored=restored), patch.object(oracle, "owned", return_value=(META, FSID, OWNED, NAME)), \
+                    self.assertRaisesRegex(RuntimeError, reason):
+                oracle.run("finish", self.root, self.out)
+
     def test_restore_pgp_before_merge_and_preserves_current_caller_state(self):
         status=scope();current=dict(STATE,version=4,data="bmV3")
         with patch.object(oracle,"object_state",side_effect=[current,current,STATE]),patch.object(oracle,"set_pool") as set_pool,patch.object(oracle,"wait_pgp_eight") as pgp,patch.object(oracle,"wait_state",return_value=observation()):

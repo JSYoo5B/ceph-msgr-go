@@ -593,5 +593,5 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "sixteen freshly constructed native WATCH/NOTIFY messages directly encoded and separately decoded; decoded objects never re-encoded",
-  "wrapper_sha256": "dcb139966aec0f53b5bc4232f311157408927e4c787ba018e57e482adc4f881b"
+  "wrapper_sha256": "2ab5f0b9fed8a72b30cc9a12ffb3c24100a5960c6f9f92d42ef1226b8e903c76"
 }

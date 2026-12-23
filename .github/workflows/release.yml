@@ -140,6 +140,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       issues: write
@@ -155,7 +156,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: scenario-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/results
+          path: ${{ runner.temp }}/scenario
+      - name: Preserve scenario artifact names
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/named_artifacts.py scenario results
       - name: Recheck the event before accepting results
         id: current
         env:

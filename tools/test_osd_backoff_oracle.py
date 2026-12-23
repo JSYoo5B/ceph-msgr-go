@@ -264,6 +264,23 @@ class BackoffOracleTests(unittest.TestCase):
         final = oracle.current(self.out, METADATA, FSID)
         self.assertTrue(final["automatic_restore"] and final["done"] and final["restored"])
 
+    def test_restore_refuses_changed_pool_even_with_unchanged_bytes(self):
+        after = observation()
+        after["pool"]["size"] = 2
+        status = scope()
+        with patch.object(oracle, "set_pool"), patch.object(oracle, "wait_state", return_value=after), \
+                patch.object(oracle, "object_state", return_value=STATE), \
+                self.assertRaisesRegex(RuntimeError, "recorded original pool policy"):
+            oracle.restore(self.root, METADATA, FSID, status, self.out)
+        self.assertFalse(status["restored"])
+
+    def test_finish_requires_restore_and_no_worker_error(self):
+        for restored, error, reason in ((False, "", "did not restore"), (True, "worker error", "scope failed")):
+            self.seed(dict(scope(), done=True, restored=restored, error=error))
+            with self.subTest(restored=restored), patch.object(oracle, "owned", return_value=(METADATA, FSID, OWNERSHIP, OBJECT)), \
+                    self.assertRaisesRegex(RuntimeError, reason):
+                oracle.run("finish", self.root, self.out)
+
     def test_restore_rejects_changed_object_state_and_attempts_all_cleanup_fields(self):
         status = scope()
         with patch.object(oracle, "set_pool", side_effect=[RuntimeError("first cleanup failed"), None, None]) as change, \

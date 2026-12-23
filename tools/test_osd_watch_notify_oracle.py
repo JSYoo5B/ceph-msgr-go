@@ -66,6 +66,43 @@ class NotifyOracleTests(unittest.TestCase):
             with self.subTest(token=token), self.assertRaises(ValueError):
                 oracle.token_name(token, "status")
 
+    def test_worker_rejects_foreign_identity_before_connecting(self):
+        status = scope()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(oracle.xattr, "Native") as native:
+            out = Path(tmp)
+            oracle.omap.publish(out, oracle.NAME + "-status", status)
+            oracle.publish(out, status)
+            for token, name in (("2" * 32, OBJECT), (status["token"], "other")):
+                with self.subTest(token=token, name=name), patch.object(oracle.watchers, "owned", return_value=(METADATA, name)), \
+                        self.assertRaisesRegex(ValueError, "does not own"):
+                    oracle.worker(out, out, token)
+            native.assert_not_called()
+
+    def test_ready_notifier_with_error_cannot_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            oracle.omap.publish(out, oracle.NAME + "-input", scope()["input"])
+            oracle.omap.publish(out, oracle.watchers.writes.OWNED, scope()["ownership"])
+            with patch.object(oracle.watchers, "owned", return_value=(METADATA, OBJECT)), \
+                    patch.object(oracle.subprocess, "Popen"), patch.object(oracle, "current", return_value=dict(scope(), error="failed")), \
+                    self.assertRaisesRegex(RuntimeError, "startup failed"):
+                oracle.run("start", out, out)
+
+    def test_finish_and_publication_require_the_same_owner_and_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            status = scope(done=True)
+            oracle.omap.publish(out, oracle.NAME + "-status", status)
+            for change in (dict(token="2" * 32), dict(ownership=dict(status["ownership"], pool_id=8))):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "lost its scope"):
+                    oracle.publish(out, status | change)
+            for name, error, exception, reason in (("other", "", ValueError, "different owned object"),
+                                                   (OBJECT, "failed", RuntimeError, "scope failed")):
+                oracle.publish(out, dict(status, error=error))
+                with patch.object(oracle.watchers, "owned", return_value=(METADATA, name)), \
+                        self.assertRaisesRegex(exception, reason):
+                    oracle.run("finish", out, out)
+
     def test_receipt_ownership_and_immutable_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

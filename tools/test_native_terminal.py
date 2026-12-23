@@ -30,6 +30,14 @@ class TerminalTests(unittest.TestCase):
     def record(self, **changes):
         return native_terminal.record(self.env | changes, self.root)
 
+    def test_invalid_pull_history_is_interrupted(self):
+        pulls = [dict(attempt=i, outcome="transport") for i in range(1, 7)]
+        for entries in ([pulls[1]], pulls, [dict(pulls[0], outcome="skipped")]):
+            with self.subTest(entries=entries):
+                (self.root / "pull-fixture.json").write_text(json.dumps(entries))
+                phases = native_terminal.preparation(self.env, self.root)
+                self.assertEqual(phases["pulls"]["fixture"], [{"attempt": "unknown", "outcome": "interrupted"}])
+
     def test_completed(self):
         self.log("--- PASS: TestNative (1s)\n")
         result = self.record()

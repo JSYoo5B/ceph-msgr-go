@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
   const auto offset = number(argv[5]), length = number(argv[6]);
   const bool snapshot = argc == 8;
   const auto snap = snapshot ? number(argv[7]) : 0;
-  // 0 and the reserved ids at and above CEPH_SNAPDIR are not read snap ids.
+  // 0 and the reserved ids at and above CEPH_NOSNAP are not read snap ids.
   if (snapshot && (snap == 0 || snap >= std::numeric_limits<uint64_t>::max() - 1))
    throw std::runtime_error("invalid read snap id");
   if (!length || length > (1U << 20) || offset > std::numeric_limits<uint64_t>::max() - length)

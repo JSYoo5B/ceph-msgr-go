@@ -717,7 +717,7 @@ InodeSource root_directory() {
   return s;
 }
 
-// Every field nonzero and distinct, so a misplaced Go field cannot pass.
+// Adjacent fields of the same type differ so the vector exposes swaps.
 InodeSource distinctive_target() {
   InodeSource s;
   s.ino = 0x10000000001;
