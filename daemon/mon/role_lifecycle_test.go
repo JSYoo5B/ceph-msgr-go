@@ -177,11 +177,13 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			silent := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:9")}
 			var dials atomic.Int32
 			dialed := make(chan struct{}, 1)
+			hookDone := make(chan struct{})
 			f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x44), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
 				o.HandshakeTimeout = time.Minute
 				o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					dials.Add(1)
 					if address == silent.Endpoint.String() {
+						defer close(hookDone)
 						dialed <- struct{}{}
 						<-ctx.Done()
 						time.Sleep(300 * time.Millisecond)
@@ -222,12 +224,17 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				t.Errorf("Close took %v: it did not end the handshake", took)
 			}
 			select {
+			case <-hookDone:
+			default:
+				t.Errorf("%s hook still active when Close returned", kind)
+			}
+			select {
 			case err := <-done:
 				if !errors.Is(err, messenger.ErrClosed) {
 					t.Errorf("%s ended with %v, want messenger.ErrClosed", kind, err)
 				}
-			default:
-				t.Errorf("%s still in its handshake after Close returned", kind)
+			case <-ctx.Done():
+				t.Fatalf("%s caller did not return: %v", kind, ctx.Err())
 			}
 			select {
 			case <-mgr.Done():
