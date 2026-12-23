@@ -165,3 +165,9 @@ const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureRecoveryReservation2
 // MBackfillReserve 3/3 instead of 5/4. A message with a version the session
 // does not admit ends the session with ErrLinkMessageRefused.
 const OSDClusterRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDEnc
+
+// OSDObjecterFeatures selects the v6 objecter codec and admits tiered pools.
+const OSDObjecterFeatures = MDSOSDFeatures | 1<<ceph.FeatureOSDCachePool
+
+// OSDObjecterRequiredFeatures includes the stock lossy client's OSDREPLYMUX.
+const OSDObjecterRequiredFeatures = MDSOSDRequiredFeatures
