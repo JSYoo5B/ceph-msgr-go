@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -49,7 +50,7 @@ func TestNamedMonitorExactNameAndUnusableAddressesDoNotFallback(t *testing.T) {
 
 func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 	for _, failure := range []string{"FSID", "release", "header", "truncated", "missing", "renamed", "nonce", "flow", "scope", "family"} {
-		t.Run(failure, func(t *testing.T) {
+		run := func(t *testing.T) {
 			address := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.2]:3301"), FlowInfo: 0x10203040, ScopeID: 3}
 			f := namedTestFixtureFor(t, address, nil, func(p *namedTestPeer) {
 				fsid, release, name, changed := [16]byte{1}, byte(20), "b", address
@@ -112,7 +113,8 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 				t.Fatal("invalid named map lost message/decode provenance", err)
 			}
 			namedTestPrimaryHealthy(t, f)
-		})
+		}
+		t.Run(failure, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 
@@ -330,6 +332,10 @@ func TestNamedMonitorUnavailableTargetDoesNotTryAnotherMember(t *testing.T) {
 }
 
 func TestNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
+	synctest.Test(t, testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline)
+}
+
+func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), func(o *Options, _ []namedTestMember) { o.ConnectTimeout = 250 * time.Millisecond }, nil)
 	finished := make(chan error, 1)
 	go func() {

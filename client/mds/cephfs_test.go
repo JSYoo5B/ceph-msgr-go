@@ -319,7 +319,11 @@ func TestCephFSProtocolViolationsAndFeatureGates(t *testing.T) {
 			for _, message := range messages(call.Transaction()) {
 				peer.send(t, message)
 			}
-			<-m.Done()
+			select {
+			case <-m.Done():
+			case <-ctx.Done():
+				t.Fatal("protocol violation left the MDS connection open", ctx.Err())
+			}
 			var unknown *messenger.OutcomeUnknownError
 			if _, err := call.WaitSafe(ctx); !errors.As(err, &unknown) {
 				t.Fatal(err)

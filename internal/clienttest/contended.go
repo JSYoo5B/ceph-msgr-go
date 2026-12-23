@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 )
 
 // sampledContext reports, by closing sampled, the first Err call that saw a
@@ -36,9 +37,21 @@ func ContendedCancel(t *testing.T, mu sync.Locker, call func(context.Context) er
 	mu.Lock()
 	done := make(chan error, 1)
 	go func() { done <- call(ctx) }()
-	<-ctx.sampled
+	select {
+	case <-ctx.sampled:
+	case <-time.After(5 * time.Second):
+		cancel()
+		mu.Unlock()
+		t.Fatal("contended call did not sample a live context")
+	}
 	cancel()
 	publish()
 	mu.Unlock()
-	return <-done
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("contended call did not return after cancellation")
+		return nil
+	}
 }

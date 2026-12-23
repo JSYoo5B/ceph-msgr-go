@@ -31,16 +31,31 @@ func TestCephMonServiceMapIntegration(t *testing.T) {
 	daemon := "inst-" + time.Now().Format("150405")
 	// The native registration lives only while the oracle holds its client, so
 	// read the Go stream concurrently with that hold.
-	nativeDone := make(chan poolReceipt, 1)
+	oracleCtx, stopOracle := context.WithCancelCause(ctx)
+	var native poolReceipt
+	nativeDone := make(chan struct{})
 	go func() {
-		nativeDone <- nativePool(t, ctx, "service", map[string]any{"daemon": daemon, "hold_seconds": 25})
+		defer close(nativeDone)
+		var err error
+		native, err = readNativePoolResult(oracleCtx, "service", map[string]any{"daemon": daemon, "hold_seconds": 25}, nil)
+		if err != nil {
+			stopOracle(err)
+		}
+	}()
+	// Join the oracle before closing the watch or releasing its control directory.
+	defer func() {
+		stopOracle(nil)
+		<-nativeDone
 	}()
 	var seen *control.ServiceMap
 	for seen == nil {
-		waitCtx, stop := context.WithTimeout(ctx, 30*time.Second)
+		waitCtx, stop := context.WithTimeout(oracleCtx, 30*time.Second)
 		m, err := watch.Next(waitCtx)
 		stop()
 		if err != nil {
+			if cause := context.Cause(oracleCtx); cause != nil {
+				t.Fatal("service oracle", cause)
+			}
 			t.Fatal("service map", err)
 		}
 		var names []string
@@ -55,7 +70,10 @@ func TestCephMonServiceMapIntegration(t *testing.T) {
 			seen = &m
 		}
 	}
-	native := <-nativeDone
+	<-nativeDone
+	if err := context.Cause(oracleCtx); err != nil {
+		t.Fatal("service oracle", err)
+	}
 	var dump struct {
 		Epoch    uint32 `json:"epoch"`
 		Services map[string]struct {

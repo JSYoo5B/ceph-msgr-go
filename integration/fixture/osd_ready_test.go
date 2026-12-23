@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -160,6 +161,10 @@ func TestWaitOSDCleanRejectsLateCleanObservation(t *testing.T) {
 }
 
 func TestWaitOSDCleanDoesNotAcceptAnExpiredInvocation(t *testing.T) {
+	synctest.Test(t, testWaitOSDCleanDoesNotAcceptAnExpiredInvocation)
+}
+
+func testWaitOSDCleanDoesNotAcceptAnExpiredInvocation(t *testing.T) {
 	polls := 0
 	tl, err := waitOSDClean(context.Background(), time.Second, time.Millisecond, time.Millisecond, 3, func(ctx context.Context) (osdCleanStatus, error) {
 		polls++

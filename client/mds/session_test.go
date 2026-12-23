@@ -387,7 +387,11 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 			if got.session != nil || got.err == nil {
 				t.Fatal("protocol violation accepted", got)
 			}
-			<-m.Done()
+			select {
+			case <-m.Done():
+			case <-ctx.Done():
+				t.Fatal("protocol violation left the MDS connection open", ctx.Err())
+			}
 			if _, err := Open(ctx, m.client.owner, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ErrSessionActive) {
 				t.Fatal("queued REQUEST_OPEN must leave the address unresolved", err)
 			}
@@ -401,7 +405,11 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	s := (<-pending).session
 	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
 	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
-	<-s.Done()
+	select {
+	case <-s.Done():
+	case <-ctx.Done():
+		t.Fatal("event overflow left the MDS session open", ctx.Err())
+	}
 	if s.Status().State != SessionLost || !errors.Is(m.session.Err(), ErrSessionOverflow) {
 		t.Fatal("overflow must fail the connection", s.Status(), m.session.Err())
 	}
