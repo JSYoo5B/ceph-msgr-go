@@ -196,10 +196,10 @@ var tentacleFeatureBits = [64]featureBit{
 	8:  {"OBJECTLOCATOR", 1, "OSD locator pool, namespace, key and hash encoding; the caller supplies placement"},
 	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MON-role MON-peer and mon-mgrc admission only; a MON acceptor advertises it to service peers for the MOSDMap 4/3 header and the current MMDSMap form it writes; with MDSENC it selects the MMDSMap form an MDS peer sends"},
 	10: {"INCSUBOSDMAP", 1, ""},
-	11: {"PGPOOL3", 1, "MON acceptor to service peers only: with PGID64 and OSDENC it selects the MOSDMap 4/3 header the MON role writes; the OSDMap bytes inside are the consumer's"},
+	11: {"PGPOOL3", 1, "MON acceptor to service peers and the OSD role's MON, public and cluster sessions: with PGID64 and OSDENC it selects the MOSDMap 4/3 header the MON role writes and the OSD role carries; the OSDMap bytes inside are the consumer's"},
 	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and MDS role to MGR peers: admission only, required as librados and the stock MDS default policy require it; no pinned encoder or decoder reads it outside messenger policies"},
 	13: {"OSDENC", 1, "MGR acceptor to OSD and client peers: current OSD type encodings, the only form of osd_stat_t, pg_stat_t and pg_t in MPGStats the acceptor decodes; MON acceptor to service peers: the MOSDMap 4/3 header the MON role writes"},
-	14: {"SERVER_KRAKEN", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
+	14: {"SERVER_KRAKEN", 2, "admission only, on MON-role MON-peer sessions (a stock quorum checks it per connection) and the OSD role's MON and cluster sessions (OSDMap::get_features requires it of an OSD); no message the library decodes on them reads it"},
 	15: {"MONENC", 1, "base current MON map and address forms; envelope parsing does not prove older-release support"},
 	16: {"SERVER_OCTOPUS, OSD_REPOP_MLCOD", 3, "MDS role MON session: the MON answers MRemoveSnaps only with this mask; OSDMap content it selects is delivered raw; no OSD repop behaviour; also MON-role MON-peer admission only (a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it)"},
 	17: {"OS_PERF_STAT_NS", 3, ""},
@@ -209,7 +209,7 @@ var tentacleFeatureBits = [64]featureBit{
 	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; upmap changes and broader CRUSH semantics are unverified; the MGR acceptor requires it of OSD peers as native DaemonServer does, and the MON role of MON peers as native lossless_peer_reuse does, claiming nothing about its aliases; the MDS role advertises it to its MGR for admission only"},
 	22: {"OSD_FIXED_COLLECTION_LIST", 2, ""},
 	23: {"MSG_AUTH", 1, "base msgr2 transcript verification and CRC/secure framing; no msgr1 transport or per-message signature"},
-	24: {"RECOVERY_RESERVATION_2", 2, ""},
+	24: {"RECOVERY_RESERVATION_2", 2, "OSD cluster sessions with bit 57 admit extended MBackfillReserve 5/4. Without it the session uses 3/3. A stock primary selects the format from the boot features in the OSDMap"},
 	25: {"CRUSH_TUNABLES2", 1, "MON-only admission; no CRUSH computation; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	26: {"CREATEPOOLID", 1, "CephFS current create/reply layout with the inode layout pool; not pool management; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	27: {"REPLY_CREATE_INODE", 1, "CephFS keeps the create reply's inode identity; the consumer keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
@@ -231,11 +231,11 @@ var tentacleFeatureBits = [64]featureBit{
 	43: {"OSD_POOLRESEND", 1, ""},
 	44: {"NVMEOFHA", 2, ""},
 	45: {"NVMEOFHAMAP", 2, ""},
-	46: {"OSD_FADVISE_FLAGS", 1, ""},
+	46: {"OSD_FADVISE_FLAGS", 1, "OSD role cluster sessions only: selects the ECSubRead 3/2 form inside MOSDECSubOpRead, the form decoded"},
 	47: {"MDS_QUOTA", 1, "CephFS decodes quota and rstat pushes; the consumer enforces limits and keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	48: {"CRUSH_V4", 1, "MON-only admission; no CRUSH computation; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
-	49: {"SERVER_SQUID", 2, "only the untraced request-v9/reply-v8 OSD profile requires 49+57; no OTEL, trace acceptance or CRUSH_MSR; MON-role MON-peer admission only"},
-	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; never on client or other daemon sessions (a Tentacle-only client need not promise every Tentacle daemon feature)"},
+	49: {"SERVER_SQUID", 2, "only the untraced request-v9/reply-v8 OSD profile requires 49+57; no OTEL, trace acceptance or CRUSH_MSR; the OSD role's public acceptor decodes MOSDOp 9/3 with it; MON-role MON-peer admission only"},
+	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; on OSD role cluster sessions it selects ECSubWrite 5/1, ECSubReadReply 2/2 and the aligned MOSDRepOp transaction, all decoded; on its public sessions a stock OSD keeps an MOSDOp's shard as sent; never on client sessions (a Tentacle-only client need not promise every Tentacle daemon feature)"},
 	51: {"-", 0, ""},
 	52: {"-", 0, ""},
 	53: {"-", 0, ""},
@@ -299,7 +299,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	// advertised too. The MGR acceptor's and the MON-peer required masks
 	// are the native ones, bit 21 without the bit-57 marker, so only their supported masks are held to the marker
 	// rule. The MDS role's MON, MGR and OSD sessions and its messenger's MDS-peer,
-	// CLIENT and MGR command sessions follow.
+	// CLIENT and MGR command sessions follow, and the OSD role's sessions.
 	advertisedOnly := []featureAdmissionProfile{
 		{name: "mgr-acceptor-osd-peer", supported: MgrOSDPeerFeatures},
 		{name: "mgr-acceptor-client-peer", supported: MgrClientPeerFeatures},
@@ -316,6 +316,11 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 		{name: "mds-role-client", supported: MDSClientFeatures, required: MDSClientRequiredFeatures},
 		{name: "mds-role-client-content", supported: MDSClientFeatures | MDSClientContentFeatures, required: MDSClientRequiredFeatures},
 		{name: "mds-command-mgr", supported: MDSCommandMgrFeatures, required: MDSCommandMgrRequiredFeatures},
+		{name: "osd-role-mon", supported: OSDMonFeatures, required: OSDPeerRequiredFeatures},
+		{name: "osd-role-mgr", supported: OSDMgrFeatures, required: OSDPeerRequiredFeatures},
+		{name: "osd-role-heartbeat", supported: OSDHeartbeatFeatures, required: messenger.RequiredFeatures},
+		{name: "osd-role-public", supported: OSDPublicFeatures, required: messenger.RequiredFeatures},
+		{name: "osd-role-cluster", supported: OSDClusterFeatures, required: OSDClusterRequiredFeatures},
 	}
 	for _, profile := range append(featureAdmissionProfiles(), advertisedOnly...) {
 		advertised |= profile.supported
