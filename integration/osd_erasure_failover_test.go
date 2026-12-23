@@ -327,13 +327,13 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 				if !r.PGTemp || r.Shard == 0 || routePrimaryFirst(r) == nil {
 					return fmt.Errorf("the answering placement osd.%d shard %d pg_temp %v has no primary-first numbering to control", r.ID, r.Shard, r.PGTemp)
 				}
-				if _, err := read(t, r, func(q *osd.Request) { q.Placement.PrimaryFirst = nil }, 5*time.Second); err == nil {
-					return errors.New("the OSD answered an optimized pool's shard sent without primary-first numbering")
+				if _, err := read(t, r, func(q *osd.Request) { q.Placement.PrimaryFirst = nil }, 5*time.Second); !unansweredOSDRead(err) {
+					return fmt.Errorf("without primary-first numbering: expected an uncertain timeout, got %v", err)
 				}
 			}
 			if hash {
-				if _, err := read(t, r, func(q *osd.Request) { q.Placement.Shard = uint8(old.Shard) }, 5*time.Second); err == nil {
-					return errors.New("the new primary answered a request carrying the old shard")
+				if _, err := read(t, r, func(q *osd.Request) { q.Placement.Shard = uint8(old.Shard) }, 5*time.Second); !unansweredOSDRead(err) {
+					return fmt.Errorf("old shard: expected an uncertain timeout, got %v", err)
 				}
 			}
 			return nil

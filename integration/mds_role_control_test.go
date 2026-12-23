@@ -230,6 +230,21 @@ func (c *mdsRoleConsumer) until(t *testing.T, ctx context.Context, what string, 
 	}
 }
 
+func (c *mdsRoleConsumer) sendCaplessBeacon(ctx context.Context) (uint64, error) {
+	seq := c.beat(ctx, nil)
+	if seq == 0 {
+		return 0, errors.New("capless boot beacon not sent")
+	}
+	return seq, nil
+}
+
+func TestCaplessBeaconNeedsSession(t *testing.T) {
+	var c mdsRoleConsumer
+	if _, err := c.sendCaplessBeacon(t.Context()); err == nil {
+		t.Fatal("accepted an unsent beacon")
+	}
+}
+
 // lastSelf is the own entry of the newest MDSMap the daemon received.
 func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 	if len(c.maps) == 0 {
@@ -252,7 +267,9 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 // MMDSBeacon replies of the same seq, and delivers the null MDSMap holding
 // the daemon's own standby entry. The MGR's status module reports the
 // ceph_version the boot sys_info gave (`fs status`), a MGR session opens
-// and is configured and takes a report; `ceph tell mds.<name> session ls`
+// and is configured. The report send succeeds and the session stays open
+// for three seconds. Report processing is unverified. The command
+// `ceph tell mds.<name> session ls`
 // through libcephfs reaches the messenger on a CLIENT session as
 // client.admin and gets the consumer's reply. MRemoveSnaps for a pool that
 // does not exist is answered with the same snaps, and a MON command reply
@@ -439,7 +456,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	}
 
 	// A key without mds caps authenticates, and its boot beacon is ignored.
-	{
+	func() {
 		d, err := mds.Dial(ctx, options("mds."+capless))
 		if err != nil {
 			t.Fatal("capless MDS key", err)
@@ -447,20 +464,28 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 		c.base.GlobalID = d.Identity().GlobalID
 		run, stop := context.WithCancel(ctx)
+		defer cleanuptest.Close(d)
+		defer stop()
 		go c.run(run)
-		go c.beacons(run)
-		time.Sleep(8 * time.Second)
+		c.until(t, run, "a capless MON session", func() bool { return c.handle != nil })
+		seq, err := c.sendCaplessBeacon(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sleepUntil(t, run, time.Now().Add(8*time.Second))
 		c.mu.Lock()
 		replies, maps := len(c.replies), slices.ContainsFunc(c.maps, func(m mds.RoleMap) bool { return m.Self != nil })
+		errs := slices.Clone(c.errors)
 		c.mu.Unlock()
-		stop()
-		_ = d.Close()
+		if len(errs) != 0 {
+			t.Fatal("capless beacon observation", errs)
+		}
 		dump := fsDump(t, ctx, controlDir, "mds-role-capless")
 		if _, _, present := dump.find(d.Identity().GlobalID); replies != 0 || maps || present {
 			t.Fatalf("a beacon without mds caps was not ignored: %d replies, own map entry %t, in fs dump %t", replies, maps, present)
 		}
-		t.Logf("mds.%s (GID %d, no mds caps): boot beacons ignored, absent from FSMap epoch %d", capless, d.Identity().GlobalID, dump.Epoch)
-	}
+		t.Logf("mds.%s (GID %d, no mds caps): boot beacon seq %d unanswered, absent from FSMap epoch %d", capless, d.Identity().GlobalID, seq, dump.Epoch)
+	}()
 
 	daemon, err := mds.Dial(ctx, options("mds."+name))
 	if err != nil {

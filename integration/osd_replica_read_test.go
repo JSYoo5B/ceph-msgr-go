@@ -11,8 +11,7 @@ import (
 )
 
 // BALANCE_READS and LOCALIZE_READS let any acting-set member serve a read-only
-// vector. Without them a replica treats the request as misdirected and never
-// answers. Native observation supplies the expected bytes and attributes.
+// vector. Native observation supplies the expected bytes and attributes.
 //
 // One vector of Read, Stat and GetXattr is read from each acting-set member
 // with each flag; bytes, the attribute and the receipt user version must equal
@@ -97,8 +96,8 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 		}
 		if replica {
 			_, err := send(4*time.Second, func(r *osd.Request) {}, read)
-			if err == nil {
-				t.Fatalf("osd.%d answered a read without a replica-read flag", id)
+			if !unansweredOSDRead(err) {
+				t.Fatalf("osd.%d unflagged read: expected an uncertain timeout, got %v", id, err)
 			}
 		}
 		t.Logf("osd.%d replica=%v served both flagged reads", id, replica)

@@ -356,7 +356,7 @@ func rbdJournalTakeoverClaims(r *rbdJournalLostAppendRecord, v, before, locked, 
 	}
 	rbdJournalTakeoverBoundaryClaims(r, fail)
 	if ol.LockerAddress == "" || !rbdJournalBlocked(tk.Blocklist, ol.LockerAddress) || !rbdJournalBlocked(v.Blocklist, ol.LockerAddress) ||
-		rbdJournalBlocked(tk.BlocklistBefore, ol.LockerAddress) != ol.Forced {
+		tk.BlocklistBefore == nil || rbdJournalBlocked(tk.BlocklistBefore, ol.LockerAddress) != ol.Forced {
 		fail("takeover: the subject's lock record address %q is not blocklisted after the takeover, or its blocklisting before it does not match the variant (forced=%v): before %s, after %s",
 			ol.LockerAddress, ol.Forced, text(tk.BlocklistBefore), text(tk.Blocklist))
 	}
@@ -649,7 +649,8 @@ func rbdJournalTakeoverOf(n *nativeRBDJournal) *rbdJournalTakeover {
 			tk.Events = append(tk.Events, rbdJournalLostAppendEvent{Type: e.Kind, Offset: e.Offset, Length: e.Length})
 		}
 	}
-	if n.BlocklistBefore != nil {
+	// Preserve missing or malformed evidence as nil for the claims.
+	if n.BlocklistBefore != nil && *n.BlocklistBefore != nil {
 		tk.BlocklistBefore, _ = rbdLockOwnerLossBlocks(*n.BlocklistBefore)
 	}
 	if n.Blocklist != nil {

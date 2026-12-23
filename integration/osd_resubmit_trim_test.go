@@ -81,7 +81,9 @@ func TestCephOSDResubmitAfterTrimIntegration(t *testing.T) {
 			t.Fatal("config set", name, err)
 		}
 	}
-	time.Sleep(3 * time.Second)
+	for name, value := range settings {
+		waitOSDSetting(t, ctx, o, name, value)
+	}
 	f := mutationConnection(t, c, ctx, filler)
 	defer cleanuptest.Close(f)
 	for i := 0; i < 200; i++ {

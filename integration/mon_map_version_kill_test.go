@@ -53,7 +53,7 @@ func requireMonKillReceipt(t *testing.T, controlDir, name string) {
 // cause is the peer loss (EOF or ECONNRESET), while its context is live and
 // the 60 s keepalive cannot supply the result; it is not retransmitted, and
 // one fresh call uses another MON, the next handle and the same GID and
-// matches the native OSDMap epoch.
+// returns an OSDMap epoch bracketed by native reads.
 //
 // Both kill cells run with 120 s tickets so that routine renewal and native
 // reclaim do not cross the out-of-quorum window; they are not evidence for the

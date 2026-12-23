@@ -17,9 +17,9 @@ import (
 // Balanced reads at a replica while the PG's primary is frozen (docker pause).
 // Each read ends either with the native bytes or with a known -EAGAIN, never
 // with other bytes or an invented result, and the client resends nothing.
-// One read is sent at once (the replica's read lease from the frozen primary is
-// still valid) and one after the lease has expired but before the cluster
-// marks the primary down; the test then waits for the new primary.
+// The reads start after the pause, the second at least 18 seconds after
+// the pause. Neither the replica lease nor the time the cluster marks the primary
+// down is observed. The test then waits for a different primary.
 //
 // Both reads have retry attempt 0. Not verified: a replica read during the new
 // interval's peering.
@@ -135,13 +135,11 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	}()
 	frozenAt := time.Now()
 	reply, elapsed, err := read(60 * time.Second)
-	check("lease valid", reply, err, elapsed)
+	check("first read", reply, err, elapsed)
 
-	// Past the read lease (osd_pool_default_read_lease_ratio 0.8 of the 20 s
-	// heartbeat grace) but before the primary is marked down.
 	time.Sleep(time.Until(frozenAt.Add(18 * time.Second)))
 	reply, elapsed, err = read(90 * time.Second)
-	check("lease expired", reply, err, elapsed)
+	check("delayed read", reply, err, elapsed)
 	moved := poolPlace(t, ctx, 1, object, "")
 	for deadline := time.Now().Add(90 * time.Second); moved.PrimaryID == route.ID; moved = poolPlace(t, ctx, 1, object, "") {
 		if !pollAgain(deadline, 2*time.Second) {

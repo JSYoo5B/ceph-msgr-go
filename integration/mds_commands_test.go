@@ -507,14 +507,14 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if !t.Run("precanceled_command_has_no_submission", func(t *testing.T) {
 		prior, e := connection.Command(ctx, version)
 		check(t, "before-precancel", prior, e, version, natives["version"], fullID)
-		relay := fullDials.latest(t)
-		writes := relay.WriteChunks.Load()
+		// An ACK of the prior reply can still write transport bytes.
+		// Check only the command submission and transaction sequence.
 		call, stop := context.WithCancel(ctx)
 		stop()
 		r, e := connection.Command(call, version)
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(e, context.Canceled) || errors.As(e, &unknown) || r.Submission != (mds.CommandSubmission{}) || relay.WriteChunks.Load() != writes {
-			t.Fatal("pre-cancel consumed identity or sent bytes", e)
+		if !errors.Is(e, context.Canceled) || errors.As(e, &unknown) || r.Submission != (mds.CommandSubmission{}) {
+			t.Fatal("unexpected pre-cancel outcome or submission", e)
 		}
 		next, e := connection.Command(ctx, version)
 		check(t, "after-precancel", next, e, version, natives["version"], fullID)

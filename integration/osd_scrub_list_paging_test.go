@@ -79,7 +79,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 			t.Error("restore", err)
 		}
 	})
-	time.Sleep(2 * time.Second)
+	waitOSDSetting(t, ctx, r, "bluestore_debug_inject_read_err", "true")
 	for _, name := range objects {
 		inject, _ := json.Marshal(map[string]string{"prefix": "injectdataerr", "pool": "ceph-msgr-owned-pool-1", "objname": name})
 		if result, err := r.Command(ctx, ceph.Command{JSON: inject}); err != nil || result.Code != 0 {

@@ -54,23 +54,45 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 		if !pinned.Leader {
 			peons++
 		}
-		native := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
 		deadline := time.Now().Add(30 * time.Second)
-		for {
-			got, err := pinned.MapVersion(ctx, control.OSDMapKind)
+		got, native := pinnedOSDEpochs(func() uint64 {
+			version, err := pinned.MapVersion(ctx, control.OSDMapKind)
 			if err != nil {
 				t.Fatal(pinned.Seed, err)
 			}
-			if got.Newest == native {
-				break
-			}
-			if !pollAgain(deadline, time.Second) {
-				t.Fatalf("%s: newest %d never matched native %d", pinned.Seed, got.Newest, native)
-			}
+			return version.Newest
+		}, func() uint64 {
+			return nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
+		}, func() bool { return pollAgainContext(ctx, deadline, time.Second) })
+		if got == 0 || got != native {
+			t.Fatalf("%s: newest %d never matched native %d", pinned.Seed, got, native)
 		}
 	}
 	if peons == 0 {
 		t.Fatal("no monitor was a peon")
+	}
+}
+
+// Refresh both observations on every attempt. The map may advance
+// between reads, leaving a cached native epoch permanently behind.
+func pinnedOSDEpochs(readGo, readNative func() uint64, retry func() bool) (uint64, uint64) {
+	for {
+		got, native := readGo(), readNative()
+		if got == native && native != 0 || !retry() {
+			return got, native
+		}
+	}
+}
+
+func TestPinnedOSDEpochRefresh(t *testing.T) {
+	// First the Go monitor is behind, then it advances past the first
+	// native observation before the next pair of reads.
+	attempt := 0
+	got, native := pinnedOSDEpochs(func() uint64 { return []uint64{7, 9}[attempt] },
+		func() uint64 { return []uint64{8, 9}[attempt] },
+		func() bool { attempt++; return attempt < 2 })
+	if got != 9 || native != 9 {
+		t.Fatal("failed to observe convergence", got, native)
 	}
 }
 
