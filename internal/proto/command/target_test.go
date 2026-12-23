@@ -1,9 +1,10 @@
 package command
 
 import (
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 )
 
 func TestTargetReplyRefusals(t *testing.T) {

@@ -6,9 +6,7 @@ import (
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -39,16 +37,13 @@ func TargetReply(reply message.Message, limit uint32) (result ceph.Result, err e
 		err = wire.ErrVersion
 	} else if len(reply.Middle) != 0 {
 		err = message.ErrFrame
-	} else if uint64(len(reply.Front))+uint64(len(reply.Middle))+uint64(len(reply.Data))+41 > uint64(limit) {
+	} else if reply.FrameSize() > uint64(limit) {
 		err = wire.ErrLimit
 	} else {
 		result, err = CommandReply(reply, limit)
 	}
-	if err != nil {
-		if result.Data == nil {
-			result.Data = append([]byte(nil), reply.Data...)
-		}
-
+	if err != nil && result.Data == nil {
+		result.Data = append([]byte(nil), reply.Data...)
 	}
 	return result, err
 }

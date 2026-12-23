@@ -1,15 +1,14 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 )
 
 // CommandPG identifies an actual placement group selected by the caller's

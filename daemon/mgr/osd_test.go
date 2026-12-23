@@ -3,6 +3,9 @@ package mgr
 import (
 	"context"
 	"errors"
+	"net"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -14,8 +17,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"testing"
 )
 
 type osdScript struct {
@@ -101,6 +102,7 @@ func openTestOSD(t *testing.T) (*OSDSession, *osdScript) {
 	return s, p
 }
 
+//spec:unit MGR to OSD
 func TestMGROSDSessionCarriesCommands(t *testing.T) {
 	s, p := openTestOSD(t)
 	ctx := daemontest.Bounded(t)

@@ -2,10 +2,9 @@ package mgr
 
 import (
 	"context"
-	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -21,7 +20,7 @@ func (d *Daemon) osdRole() objectsession.Role {
 		Deliver: func(uint64, uint32) daemoncore.Delivery {
 			return daemoncore.Delivery{Deliver: func(message.Message) error { return nil }}
 		},
-		Expire: func(err error) error { return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(err)) },
+		Expire: peerExpired,
 	}
 }
 
@@ -32,7 +31,7 @@ type OSDSession struct{ session *objectsession.Session }
 // OpenOSD authenticates with the daemon's OSD service ticket. Supply the OSD
 // number and numeric v2 public address including the nonce from the OSDMap.
 // A different server number fails with messenger.ErrPeerIdentity. The peer
-// must accept the base feature mask. ctx bounds setup only.
+// must accept the MGR command feature mask. ctx bounds setup only.
 func (d *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*OSDSession, error) {
 	s, err := d.osds.Open(ctx, target)
 	if err != nil {

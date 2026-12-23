@@ -108,7 +108,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// codecs and OSDREPLYMUX (12, admission only), all required.
 		// OSDHASHPSPOOL (30) and CRUSH_V2 (36) are advertised only.
 		{"MDS role to OSD", [2]uint64{MDSOSDFeatures, MDSOSDRequiredFeatures}, [2]uint64{0x2a00041050809336, 0x0800000000001300}},
-		{"MGR role to OSD", [2]uint64{MGROSDFeatures, MGROSDRequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
+		{"MGR role to OSD", [2]uint64{MGROSDFeatures, MGROSDRequiredFeatures}, [2]uint64{0x2a0004001080a237, 0x0800000000000000}},
 		// Its MDS-peer sessions add UID (0, admission only), PGID64 (9) and
 		// MDSENC (29) for the MMDSMap form decoded, all required.
 		{"MDS role to MDS peer", [2]uint64{MDSPeerFeatures, MDSPeerRequiredFeatures}, [2]uint64{0x2a00040030808237, 0x0800000020000201}},

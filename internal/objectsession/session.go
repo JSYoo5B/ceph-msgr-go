@@ -11,13 +11,12 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clientconv"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -30,9 +29,10 @@ type Role struct {
 
 // Sessions owns a daemon's transaction namespace and outstanding call budget.
 type Sessions struct {
-	core         *daemoncore.Daemon
-	role         Role
-	generation   atomic.Uint64
+	core       *daemoncore.Daemon
+	role       Role
+	generation atomic.Uint64
+	// Transactions is the last allocated TID. Only the exhaustion test sets it directly.
 	Transactions atomic.Uint64
 	calls        chan struct{}
 }
@@ -203,6 +203,9 @@ var conversions = clientconv.OSDOf[osd.Operation, osd.Reply, osd.MapBatch]()
 // Request encodes a role-approved operation vector and validates its reply.
 func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, error) {
 	var result osd.Reply
+	if cause := s.session.Err(); cause != nil {
+		return result, s.owner.role.Expire(cause)
+	}
 	if err := osdproto.OmapEntryBound(len(request.Operations), func(i int) (int, int) {
 		return len(request.Operations[i].Omap.Entries), len(request.Operations[i].Omap.Assertions)
 	}, s.limit); err != nil {
@@ -234,7 +237,6 @@ func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, 
 		return m, nil
 	}, func(tid uint64) {
 		result.Submission = osd.Submission{Transaction: tid, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
-
 	}, func(reply message.Message) error {
 		decoded, err := osdproto.DecodeReply(reply, s.limit)
 		submission := result.Submission
@@ -246,7 +248,6 @@ func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, 
 			err = osdproto.ValidateReply(input, decoded, redirect)
 		}
 		if err != nil {
-
 			return s.invalid(err)
 		}
 		if redirect {
