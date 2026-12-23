@@ -951,37 +951,26 @@ type rbdLockCheck struct {
 // rbdLockNative is one complete lock-driver output; unknown fields are
 // refused.
 type rbdLockNative struct {
-	Action         string                 `json:"action"`
-	Token          string                 `json:"token"`
-	RequestID      int64                  `json:"request_id"`
-	Pool           string                 `json:"pool"`
-	PoolID         int64                  `json:"pool_id"`
-	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
-	IDObject       string                 `json:"id_object"`
-	MapObject      string                 `json:"map_object"`
-	Stat           *rbdBaseStat           `json:"stat"`
-	Features       uint64                 `json:"features"`
-	OpFeatures     uint64                 `json:"op_features"`
-	Flags          uint64                 `json:"flags"`
-	StripeUnit     uint64                 `json:"stripe_unit"`
-	StripeCount    uint64                 `json:"stripe_count"`
-	DataPoolID     int64                  `json:"data_pool_id"`
-	Snapshots      []rbdBaseSnapshot      `json:"snapshots"`
-	Lockers        *rbdWriteLockers       `json:"lockers"`
-	Watchers       []rbdBaseWatcher       `json:"watchers"`
-	Diff           []rbdLockDiffExtent    `json:"diff"`
-	ClassCalls     []rbdWriteClassCall    `json:"class_calls"`
-	MapRaw         *rbdLockRawObject      `json:"map_raw"`
-	Writes         []rbdLockWrite         `json:"writes,omitempty"`
-	Objects        []rbdLockObjectView    `json:"objects"`
-	Blobs          map[string]rbdBaseBlob `json:"blobs"`
-	Phases         []rbdLockPhase         `json:"phases,omitempty"`
-	Check          *rbdLockCheck          `json:"check,omitempty"`
-	SetID          *rbdLockSetID          `json:"set_id,omitempty"`
-	SetIDGo        *rbdLockSetIDGo        `json:"set_id_go,omitempty"`
+	rbdNativeIdentity
+	rbdParentlessImage
+	Image      string                 `json:"image"`
+	MapObject  string                 `json:"map_object"`
+	OpFeatures uint64                 `json:"op_features"`
+	Flags      uint64                 `json:"flags"`
+	DataPoolID int64                  `json:"data_pool_id"`
+	Snapshots  []rbdBaseSnapshot      `json:"snapshots"`
+	Lockers    *rbdWriteLockers       `json:"lockers"`
+	Watchers   []rbdBaseWatcher       `json:"watchers"`
+	Diff       []rbdLockDiffExtent    `json:"diff"`
+	ClassCalls []rbdWriteClassCall    `json:"class_calls"`
+	MapRaw     *rbdLockRawObject      `json:"map_raw"`
+	Writes     []rbdLockWrite         `json:"writes,omitempty"`
+	Objects    []rbdLockObjectView    `json:"objects"`
+	Blobs      map[string]rbdBaseBlob `json:"blobs"`
+	Phases     []rbdLockPhase         `json:"phases,omitempty"`
+	Check      *rbdLockCheck          `json:"check,omitempty"`
+	SetID      *rbdLockSetID          `json:"set_id,omitempty"`
+	SetIDGo    *rbdLockSetIDGo        `json:"set_id_go,omitempty"`
 	// The lock-owner-loss sequence only: the OSDMap blocklist of every
 	// observation, and the final owner's read of the Go extents.
 	Blocklist *[]rbdLockBlocklistEntry `json:"blocklist,omitempty"`
@@ -1081,24 +1070,18 @@ func rbdLockExtentSumsValid(sums []rbdLockExtentSum, plan []rbdBaseExtent) bool 
 // Go failure is reported by the test instead of stopping the control loop.
 func decodeRBDLockNative(action, token string, request int64, plan rbdLockPlan, data []byte) (rbdLockNative, error) {
 	var result rbdLockNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD lock output exceeds its bound or is invalid")
+	if err := decodeRBDResult("lock", data, &result); err != nil {
+		return rbdLockNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdLockNative{}, fmt.Errorf("native RBD lock output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image {
 		return rbdLockNative{}, errors.New("native RBD lock output identity differs")
 	}
 	s := result.Stat
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID &&
-		result.IDObject == "rbd_id."+plan.Image && result.MapObject == "rbd_object_map."+result.ImageID &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
-		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && result.Features == plan.Features && result.StripeUnit == s.ObjectSize && result.StripeCount == 1 &&
-		len(result.Snapshots) == 0 && rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) && rbdLockDiffValid(result.Diff, plan.Size) &&
+	if !(result.rbdParentlessImage.valid(plan.Image, plan.Order, plan.Features) && result.MapObject == "rbd_object_map."+result.ImageID &&
+		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Snapshots) == 0) {
+		return rbdLockNative{}, errors.New("native RBD lock image differs")
+	}
+	ok := rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) && rbdLockDiffValid(result.Diff, plan.Size) &&
 		rbdLockRawValid(result.MapRaw, result.MapObject) && len(result.Objects) == int(s.Objects) &&
 		len(result.Blobs) == len(rbdLockBlobViews)
 	if len(result.ClassCalls) != len(rbdLockClassCalls) {

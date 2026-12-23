@@ -532,30 +532,19 @@ type rbdBaseWatchPhase struct {
 
 // rbdBaseNative is one complete driver output; unknown fields are refused.
 type rbdBaseNative struct {
-	Action         string                 `json:"action"`
-	Token          string                 `json:"token"`
-	RequestID      int64                  `json:"request_id"`
-	Pool           string                 `json:"pool"`
-	PoolID         int64                  `json:"pool_id"`
-	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
-	IDObject       string                 `json:"id_object"`
-	Stat           *rbdBaseStat           `json:"stat"`
-	Features       uint64                 `json:"features"`
-	OpFeatures     uint64                 `json:"op_features"`
-	Flags          uint64                 `json:"flags"`
-	StripeUnit     uint64                 `json:"stripe_unit"`
-	StripeCount    uint64                 `json:"stripe_count"`
-	DataPoolID     int64                  `json:"data_pool_id"`
-	Snapshots      []rbdBaseSnapshot      `json:"snapshots"`
-	ClassCalls     []rbdBaseClassCall     `json:"class_calls"`
-	Writes         []rbdBaseWrite         `json:"writes,omitempty"`
-	Objects        []rbdBaseObject        `json:"objects,omitempty"`
-	Blobs          map[string]rbdBaseBlob `json:"blobs,omitempty"`
-	PoolObjects    []string               `json:"pool_objects,omitempty"`
-	Phases         []rbdBaseWatchPhase    `json:"phases,omitempty"`
+	rbdNativeIdentity
+	rbdParentlessImage
+	Image       string                 `json:"image"`
+	OpFeatures  uint64                 `json:"op_features"`
+	Flags       uint64                 `json:"flags"`
+	DataPoolID  int64                  `json:"data_pool_id"`
+	Snapshots   []rbdBaseSnapshot      `json:"snapshots"`
+	ClassCalls  []rbdBaseClassCall     `json:"class_calls"`
+	Writes      []rbdBaseWrite         `json:"writes,omitempty"`
+	Objects     []rbdBaseObject        `json:"objects,omitempty"`
+	Blobs       map[string]rbdBaseBlob `json:"blobs,omitempty"`
+	PoolObjects []string               `json:"pool_objects,omitempty"`
+	Phases      []rbdBaseWatchPhase    `json:"phases,omitempty"`
 }
 
 var rbdBaseClassMethods = []string{"get_id", "get_size", "get_size", "get_object_prefix", "get_features", "get_snapcontext", "get_snapshot_name", "snapshot_get"}
@@ -564,23 +553,18 @@ var rbdBaseClassMethods = []string{"get_id", "get_size", "get_size", "get_object
 // owned plan. Binary views are checked separately against their files.
 func decodeRBDBaseNative(action, token string, request int64, plan rbdBasePlan, data []byte) (rbdBaseNative, error) {
 	var result rbdBaseNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD output exceeds its bound or is invalid")
+	if err := decodeRBDResult("base", data, &result); err != nil {
+		return rbdBaseNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdBaseNative{}, fmt.Errorf("native RBD output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image {
 		return rbdBaseNative{}, errors.New("native RBD output identity differs")
 	}
 	s := result.Stat
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID && result.IDObject == "rbd_id."+plan.Image &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
-		result.Features == plan.Features && result.StripeUnit == s.ObjectSize && result.StripeCount == 1 && len(result.Snapshots) == 1 && result.Snapshots[0].Name == plan.Snapshot &&
-		result.Snapshots[0].ID != 0 && result.Snapshots[0].Size == plan.Size && result.Snapshots[0].Namespace == 0 && len(result.ClassCalls) == len(rbdBaseClassMethods)
+	if !(result.rbdParentlessImage.valid(plan.Image, plan.Order, plan.Features) &&
+		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)) {
+		return rbdBaseNative{}, errors.New("native RBD base image differs")
+	}
+	ok := len(result.ClassCalls) == len(rbdBaseClassMethods)
 	for i, call := range result.ClassCalls {
 		_, inErr := hex.DecodeString(call.InputHex)
 		_, outErr := hex.DecodeString(call.OutputHex)

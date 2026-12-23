@@ -1456,23 +1456,16 @@ type rbdJournalCLI struct {
 // rbdJournalNative is one complete journal-driver output; unknown fields are
 // refused.
 type rbdJournalNative struct {
-	Action    string `json:"action"`
-	Token     string `json:"token"`
-	RequestID int64  `json:"request_id"`
-	Pool      string `json:"pool"`
-	PoolID    int64  `json:"pool_id"`
+	rbdNativeIdentity
+	rbdImageHeader
 	// JournalPoolID is the journal pool's ID when the plan names one.
 	JournalPoolID  int64                  `json:"journal_pool_id,omitempty"`
 	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
 	StartedNS      int64                  `json:"started_ns"`
 	FinishedNS     int64                  `json:"finished_ns"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
 	JournalHeader  string                 `json:"journal_header"`
 	JournalPrefix  string                 `json:"journal_prefix"`
 	Stat           *rbdJournalStat        `json:"stat"`
-	Features       uint64                 `json:"features"`
 	Flags          uint64                 `json:"flags"`
 	Lockers        *rbdWriteLockers       `json:"lockers"`
 	Watchers       []rbdBaseWatcher       `json:"watchers"`
@@ -1707,25 +1700,21 @@ func rbdJournalEventsValid(applied []rbdJournalApplied, phase string, plan []rbd
 // stopping the control loop.
 func decodeRBDJournalNative(action, token string, request int64, plan rbdJournalPlan, data []byte) (rbdJournalNative, error) {
 	var result rbdJournalNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD journal output exceeds its bound or is invalid")
+	if err := decodeRBDResult("journal", data, &result); err != nil {
+		return rbdJournalNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdJournalNative{}, fmt.Errorf("native RBD journal output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 || result.StartedNS <= 0 || result.FinishedNS < result.StartedNS ||
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image || result.StartedNS <= 0 || result.FinishedNS < result.StartedNS ||
 		(plan.JournalPool != "") != (result.JournalPoolID > 0) || result.JournalPoolID == result.PoolID {
 		return rbdJournalNative{}, errors.New("native RBD journal output identity differs")
 	}
 	s := result.Stat
 	prefix := fmt.Sprintf("journal_data.%d.%s.", result.PoolID, result.ImageID)
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID &&
+	if !(s != nil && result.rbdImageHeader.valid(plan.Features, s.Prefix) &&
 		result.JournalHeader == "journal."+result.ImageID && result.JournalPrefix == prefix &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order &&
-		result.Features == plan.Features && rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) &&
+		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order) {
+		return rbdJournalNative{}, errors.New("native RBD journal image differs")
+	}
+	ok := rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) &&
 		len(result.ClassCalls) == len(rbdJournalCalls) && len(result.JournalObjects) == plan.objects() && len(result.Blobs) == len(rbdJournalBlobViews)
 	for i, method := range rbdJournalCalls {
 		if i < len(result.ClassCalls) {

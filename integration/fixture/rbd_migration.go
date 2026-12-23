@@ -600,13 +600,8 @@ type rbdMigrationRemoval struct {
 // rbdMigrationNative is one complete migration-driver output; unknown
 // fields are refused.
 type rbdMigrationNative struct {
-	Action                string                  `json:"action"`
-	Token                 string                  `json:"token"`
-	RequestID             int64                   `json:"request_id"`
-	Pool                  string                  `json:"pool"`
-	PoolID                int64                   `json:"pool_id"`
+	rbdNativeIdentity
 	SecondPoolID          int64                   `json:"second_pool_id"`
-	NativeGlobalID        uint64                  `json:"native_global_id"`
 	ImagesListed          []string                `json:"images_listed"`
 	GroupsListed          []string                `json:"groups_listed"`
 	TrashListed           []string                `json:"trash_listed"`
@@ -687,16 +682,10 @@ func rbdMigrationImageViewValid(action string, v rbdMigrationImageView, key stri
 // by the test instead of stopping the control loop.
 func decodeRBDMigrationNative(action, token string, request int64, plan rbdMigrationPlan, data []byte) (rbdMigrationNative, error) {
 	var result rbdMigrationNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD migration output exceeds its bound or is invalid")
+	if err := decodeRBDResult("migration", data, &result); err != nil {
+		return rbdMigrationNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdMigrationNative{}, fmt.Errorf("native RBD migration output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.PoolID < 0 || result.SecondPoolID < 0 ||
-		result.PoolID == result.SecondPoolID || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || !result.distinctPool(result.SecondPoolID) {
 		return rbdMigrationNative{}, errors.New("native RBD migration output identity differs")
 	}
 	ok := len(result.ImagesListed) <= 16 && len(result.GroupsListed) <= 16 && len(result.TrashListed) <= 16 &&

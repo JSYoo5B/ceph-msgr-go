@@ -520,17 +520,12 @@ type rbdMigrationSourcesImage struct {
 
 // rbdMigrationSourcesNative is the driver's output.
 type rbdMigrationSourcesNative struct {
-	Action         string                     `json:"action"`
-	Token          string                     `json:"token"`
-	RequestID      int64                      `json:"request_id"`
-	Pool           string                     `json:"pool"`
-	PoolID         int64                      `json:"pool_id"`
-	SecondPoolID   int64                      `json:"second_pool_id"`
-	NativeGlobalID uint64                     `json:"native_global_id"`
-	ParentSnapID   uint64                     `json:"parent_snap_id"`
-	Writes         []rbdMigrationSourcesWrite `json:"writes"`
-	Images         []rbdMigrationSourcesImage `json:"images"`
-	Removed        []struct {
+	rbdNativeIdentity
+	SecondPoolID int64                      `json:"second_pool_id"`
+	ParentSnapID uint64                     `json:"parent_snap_id"`
+	Writes       []rbdMigrationSourcesWrite `json:"writes"`
+	Images       []rbdMigrationSourcesImage `json:"images"`
+	Removed      []struct {
 		Key         string `json:"key"`
 		ImageID     string `json:"image_id"`
 		HeaderErrno int    `json:"header_errno"`
@@ -605,16 +600,10 @@ func (p rbdMigrationSourcesPlan) image(k string) (name, pool string) {
 // action; the records and contents are the test's judgment.
 func decodeRBDMigrationSourcesNative(action, token string, request int64, plan rbdMigrationSourcesPlan, data []byte) (rbdMigrationSourcesNative, error) {
 	var result rbdMigrationSourcesNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD migration-sources output exceeds its bound or is invalid")
+	if err := decodeRBDResult("migration-sources", data, &result); err != nil {
+		return rbdMigrationSourcesNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdMigrationSourcesNative{}, fmt.Errorf("native RBD migration-sources output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.PoolID < 0 || result.SecondPoolID < 0 ||
-		result.PoolID == result.SecondPoolID || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || !result.distinctPool(result.SecondPoolID) {
 		return rbdMigrationSourcesNative{}, errors.New("native RBD migration-sources output identity differs")
 	}
 	ok := action == "setup" && len(result.Writes) == len(plan.ParentWrites)+len(plan.CloneWrites)+len(plan.FlattenWrites)+len(plan.JournalWrites)+len(plan.SnapshotWrites)+
