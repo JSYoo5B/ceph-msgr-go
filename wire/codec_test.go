@@ -79,3 +79,41 @@ func FuzzDecoder(f *testing.F) {
 		_ = d.Done()
 	})
 }
+
+func TestDecoderFailurePosition(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    []byte
+		read     func(*Decoder)
+		consumed int
+		want     error
+	}{
+		{"Raw", []byte{1, 2}, func(d *Decoder) { d.Raw(3) }, 0, io.ErrUnexpectedEOF},
+		{"U32", []byte{1, 2}, func(d *Decoder) { d.U32() }, 0, io.ErrUnexpectedEOF},
+		{"Bytes", []byte{5, 0, 0, 0, 'a', 'b'}, func(d *Decoder) { d.Bytes() }, 4, io.ErrUnexpectedEOF},
+		{"String", []byte{5, 0, 0, 0, 'a', 'b'}, func(d *Decoder) { _ = d.String() }, 4, io.ErrUnexpectedEOF},
+		{"Bool", []byte{2, 7}, func(d *Decoder) { d.Bool() }, 1, nil},
+		{"Count", []byte{2, 0, 0, 0, 7, 8}, func(d *Decoder) { d.Count(1, 1) }, 4, ErrLimit},
+		{"Struct", []byte{1, 2, 1, 0, 0, 0, 9, 7}, func(d *Decoder) { d.Struct(1) }, 7, ErrVersion},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewDecoder(tc.input)
+			before := d.Remaining()
+			if before != len(tc.input) || d.Err() != nil {
+				t.Fatalf("before read: remaining %d, error %v", before, d.Err())
+			}
+			tc.read(d)
+			first := d.Err()
+			if first == nil || (tc.want != nil && !errors.Is(first, tc.want)) {
+				t.Fatalf("unexpected first error: %v", first)
+			}
+			want := before - tc.consumed
+			if d.Remaining() != want {
+				t.Fatalf("after failure: remaining %d, want %d", d.Remaining(), want)
+			}
+			if d.U8() != 0 || d.Remaining() != want || d.Err() != first || d.Done() != first {
+				t.Fatalf("after another read: remaining %d, error %v, want %d and %v", d.Remaining(), d.Err(), want, first)
+			}
+		})
+	}
+}

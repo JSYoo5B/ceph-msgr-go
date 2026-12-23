@@ -54,7 +54,11 @@ func (e *Encoder) Struct(version, compat uint8, payload []byte) {
 }
 
 // Decoder owns no input memory. Slice-returning methods borrow from the input.
-// The first error is sticky; failed reads do not move the cursor.
+// A failed Raw or fixed-width integer read leaves the cursor unchanged.
+// Bytes and String can consume a length prefix before failing. Bool and
+// Count can consume an invalid value, and Struct can consume the entire
+// envelope before rejecting its version. Once an error is recorded, later
+// reads preserve both the first error and the cursor position.
 type Decoder struct {
 	data  []byte
 	pos   int
