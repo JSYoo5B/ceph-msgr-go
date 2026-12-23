@@ -139,7 +139,35 @@ func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, s
 		t.Fatal(err)
 	}
 	base := integrationOptions(t)
-	d, err := mgr.Dial(ctx, mgr.Options{Monitors: []string{seed}, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: base.DialContext})
+	base.Monitors = []string{seed}
+	// The MON that issued the credential may be ahead of the allocator.
+	// Wait for readback there before the first standby authentication.
+	allocator, err := control.Dial(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(allocator)
+	raw, err := json.Marshal(map[string]string{"prefix": "auth get", "entity": entity, "format": "json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		result, err := allocator.MonCommand(ctx, ceph.Command{JSON: raw})
+		if result.Code != -2 {
+			var found []struct{ Key string }
+			if err != nil || json.Unmarshal(result.Data, &found) != nil || len(found) != 1 || found[0].Key != created[0].Key {
+				t.Fatal("standby credential readback", result.Code, err)
+			}
+			break
+		}
+		t.Log("standby credential not yet visible at allocating MON")
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	d, err := mgr.Dial(ctx, mgr.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: base.DialContext})
 	if err != nil {
 		t.Fatal(err)
 	}
