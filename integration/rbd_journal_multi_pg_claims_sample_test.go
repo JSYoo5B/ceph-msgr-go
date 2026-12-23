@@ -279,6 +279,8 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 		stage  string
 		change func(*rec)
 	}{
+		"expired pause":           {false, "observe-answered", func(r *rec) { r.Held.Lease.Reason = "expired" }},
+		"missing pause time":      {false, "observe-answered", func(r *rec) { r.Held.Lease.PausedAt = 0 }},
 		"one PG":                  {false, "observe-held", func(r *rec) { m(r).Split2.After.PGID, r.Held.Placed.Second.PGID = "4.0", "4.0" }},
 		"PG B led by PG A's OSD":  {false, "observe-held", func(r *rec) { m(r).SecondPrimary = 0 }},
 		"setup hash differs":      {false, "observe-held", func(r *rec) { m(r).Split.Hashes[1] = 0x23 }},

@@ -539,7 +539,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			// it names (PrimaryLogPG::do_request queues it on
 			// waiting_for_map until then; an MOSDOp's min epoch is its map
 			// epoch, messages/MOSDFastDispatchOp.h), and answers with its own.
-			if reached >= 1 && o.ReplyTransaction != 0 && o.ReplyMapEpoch < c.NamedEpoch {
+			if o.ReplyTransaction != 0 && o.ReplyMapEpoch < c.NamedEpoch {
 				fail("outcome: entry %d was answered at map epoch %d, before the epoch %d it names", i, o.ReplyMapEpoch, c.NamedEpoch)
 			}
 			continue
@@ -572,6 +572,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	}
 
 	if !restart {
+		if multi && !three && !fenced {
+			lease()
+		}
 		for i, c := range p.Calls {
 			o := c.Outcome
 			if o == nil {

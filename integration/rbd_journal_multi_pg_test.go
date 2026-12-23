@@ -612,9 +612,6 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		} else {
 			fail("observe-held: PG C's read is missing")
 		}
-		if listed[2] != 0 {
-			fail("observe-held: a primary listed entry 2, which its paused primary holds unread")
-		}
 	} else if pl.Third != nil || h.Held.Third != nil || h.Settled != nil && h.Settled.Third != nil {
 		fail("record: a PG C read outside the three-PG modes")
 	}

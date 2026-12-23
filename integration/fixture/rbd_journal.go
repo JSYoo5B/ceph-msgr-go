@@ -579,9 +579,9 @@ func rbdJournalBlobName(action, key string) string {
 	return "rbd-journal-" + action + "-" + rbdJournalBlobViews[key] + ".bin"
 }
 
-// rbdJournalObjectCount is the number of journal data objects every
+// rbdJournalObjectCount is the number of journal data objects a non-consumer
 // observation reads: the first two object sets of the default splay width
-// (four). The plan never fills object set 0, so set 1 must stay absent.
+// (four). The trim plan fills set 0. The consumer reads four sets.
 const rbdJournalObjectCount = 8
 
 // rbdJournalObjectLimit bounds one journal data object read.
@@ -1484,7 +1484,7 @@ type rbdJournalNative struct {
 	Blobs          map[string]rbdBaseBlob `json:"blobs"`
 	OracleRegister *rbdWriteClassCall     `json:"oracle_register,omitempty"`
 	// Split is the multi-PG setup's record of the image it kept: its
-	// creation attempts, journal objects 0 and 1, their hashes and PGs.
+	// creation attempts, journal objects 0 and 1 (also 2 for four PGs), their hashes and PGs.
 	Split *struct {
 		Attempts int      `json:"attempts"`
 		Objects  []string `json:"objects"`

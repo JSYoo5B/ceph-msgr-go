@@ -227,8 +227,7 @@ var _ = defineRequestControl("mgr-vip", controlAfterRanked, (*fixtureCluster).mg
 
 var _ = collectDiagnosticFiles(mgrVIPReceiptFile)
 
-// chooseMgrVIP returns the highest host address of the IPv4 subnet below
-// its broadcast address, which Docker's sequential IPAM reaches last, and
+// chooseMgrVIP returns the IPv4 address two below broadcast and
 // refuses one that an endpoint of the network already holds.
 func chooseMgrVIP(subnet netip.Prefix, endpoints []netip.Addr) (netip.Addr, error) {
 	subnet = subnet.Masked()

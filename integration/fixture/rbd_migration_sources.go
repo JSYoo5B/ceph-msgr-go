@@ -91,8 +91,8 @@ var rbdMigrationSourcesActions = []string{"setup", "prepare-clone", "execute-clo
 // r and its destination r2 whose migration is aborted.
 var rbdMigrationSourcesKeys = []string{"p", "c", "c2", "f", "f2", "j", "j2", "s", "s2", "m", "m2", "r", "r2"}
 
-// rbdMigrationSourcesPlan is the fixed recipe. Pool holds p, c, f, j, s and
-// m; SecondPool holds c2, f2, j2 and m2, and would hold s2.
+// rbdMigrationSourcesPlan is the fixed recipe. Pool holds p, c, f, j, s, m
+// and r. SecondPool holds c2, f2, j2, m2 and r2, and would hold s2.
 type rbdMigrationSourcesPlan struct {
 	Pool             string          `json:"pool"`
 	SecondPool       string          `json:"second_pool"`
@@ -328,6 +328,8 @@ def observe(key, parent_snap):
         try:
             length, _ = ioctx.stat(oid)
             data = ioctx.read(oid, length, 0) if length else b''
+            if len(data) != length:
+                raise ValueError('migration object read differs from stat size')
             view['objects'].append({'index': index, 'errno': 0, 'size': length, 'sha256': hashlib.sha256(data).hexdigest()})
         except rados.ObjectNotFound:
             view['objects'].append({'index': index, 'errno': 2, 'size': 0, 'sha256': ''})

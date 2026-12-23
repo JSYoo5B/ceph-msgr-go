@@ -347,7 +347,7 @@ func (s *rbdMirrorScope) save() error {
 	return os.WriteFile(filepath.Join(s.out, rbdMirrorReceipt), append(raw, '\n'), 0o644)
 }
 
-// rbdMirrorPhases are the checkpoint's phases after start, each admitted
+// rbdMirrorPhases are the checkpoint's phases starting with start, each admitted
 // once and only after the one before it completed without error.
 var rbdMirrorPhases = []string{"start", "cut", "restore", "group-snapshot", "journal-group-snapshot", "journal-cut", "journal-restore", "migration-prepare",
 	"migration-execute", "migration-commit"}

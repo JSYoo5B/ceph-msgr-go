@@ -49,10 +49,10 @@ func imageArchitecture(ctx context.Context, image string) (architecture string, 
 }
 
 // registryFetchStatus intentionally recognizes only the registry status text
-// returned by this pinned Testcontainers/Moby stack. Moby v0.6.2's httpError is
+// returned by this pinned Testcontainers/Moby stack. Moby v0.6.4's httpError is
 // private and exposes an errdefs class, not the original registry status code.
 // IsInternal alone is therefore insufficient: it also describes permanent
-// daemon failures. Testcontainers v0.44.0's attemptToPullImage treats that class
+// daemon failures. Testcontainers v0.45.0's attemptToPullImage treats that class
 // as permanent and does not retry JSON stream errors returned by io.Copy.
 func registryFetchStatus(err error) int {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||

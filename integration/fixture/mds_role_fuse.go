@@ -217,7 +217,7 @@ func (c *fixtureCluster) controlMDSRoleFuse(ctx context.Context, out string, fie
 		r.Exit, r.Output, err = c.mdsRoleFuseKill(ctx, s, r.Instance)
 	case "log":
 		_, _, _, log, _ := mdsRoleFusePaths(r.Instance)
-		r.Exit, r.Log, err = mdsRoleFuseExec(ctx, s.helper, time.Minute, "sh", "-c", `grep -E "$1" "$2" | tail -c 60000`, "sh", mdsRoleFuseLogPattern, log)
+		r.Exit, r.Log, err = mdsRoleFuseExec(ctx, s.helper, time.Minute, "bash", "-o", "pipefail", "-c", `{ grep -E "$1" "$2" || test "$?" = 1; } | tail -c 60000`, "bash", mdsRoleFuseLogPattern, log)
 	case "finish":
 		r.Helpers, err = c.mdsRoleFuseFinish(ctx)
 	}
