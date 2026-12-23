@@ -1,6 +1,7 @@
 """Reconcile a saved native plan with one Actions attempt's REST jobs offline."""
 import argparse
 from collections import Counter, defaultdict
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -55,22 +56,43 @@ def entries(plan, workflow):
             yield dict(entry, name=name, profiles=rows, arch=job.get("arch", "amd64"), state="missing")
 
 
+def execution_attempt(job):
+    """GitHub can copy a previous execution into a newly created job record."""
+    listed = job["run_attempt"]
+    if listed == 1:
+        return listed, False
+    try:
+        created = datetime.fromisoformat(job["created_at"])
+        started = datetime.fromisoformat(job["started_at"])
+    except (KeyError, TypeError, ValueError):
+        return "unknown", None
+    if not created.tzinfo or not started.tzinfo:
+        return "unknown", None
+    if started < created:
+        # Only the second attempt has exactly one possible predecessor.
+        return 1 if listed == 2 else "unknown", True
+    return listed, False
+
+
 def observation(job, url, attempt):
     if not isinstance(job, dict):
         return {"state": "malformed"}
-    result = dict(id=job.get("id"), attempt=job.get("run_attempt"), name=job.get("name"), state="malformed")
-    if not (positive(result["id"]) and positive(result["attempt"])
+    result = dict(id=job.get("id"), listed_attempt=job.get("run_attempt"),
+                  name=job.get("name"), state="malformed")
+    if not (positive(result["id"]) and positive(result["listed_attempt"])
             and isinstance(result["name"], str) and result["name"].strip()
             and positive(job.get("run_id")) and isinstance(job.get("run_url"), str)):
         return result
     if (job["run_url"].lower() != url.lower() or str(job["run_id"]) != url.split("/")[-1]
-            or result["attempt"] > attempt):
+            or result["listed_attempt"] > attempt):
         result["state"] = "foreign"
         return result
     labels = job.get("labels")
     if not isinstance(labels, list) or not all(isinstance(v, str) for v in labels):
         return result
     arches = {RUNNERS[v] for v in labels if v in RUNNERS}
+    origin, copied = execution_attempt(job)
+    result.update(attempt=origin, carried=result["listed_attempt"] < attempt or copied)
     result.update(arch=next(iter(arches)) if len(arches) == 1 else "unknown", state="out_of_scope")
     return result
 
@@ -152,7 +174,10 @@ def reconcile(repository, run, attempt, plan, jobs, history=(), workflow="period
         if len(positions) > 1 or ids[job["id"]] > 1:
             state = "duplicate"
         else:
-            state = "carried" if job["attempt"] < attempt else "observed"
+            state = "carried" if job["carried"] else "observed"
+            if job["carried"] is None:
+                state = "unknown_attempt"
+            entry["attempt"] = job["attempt"]
             entry.update(evidence(entry, job["attempt"], history if workflow == "periodic" else (), run, sha))
         entry.update(state=state, jobs=positions)
         for pos in positions:

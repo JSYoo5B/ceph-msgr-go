@@ -567,7 +567,8 @@ from a filename. Missing metadata stays unknown.
 
 Save the periodic native plan or frozen history plan and the complete
 REST jobs listing **for one attempt**. Combine all pages into one jobs
-array. Keep `id`, `name`, `run_url`, `run_id`, `run_attempt` and `labels`.
+array. Keep `id`, `name`, `run_url`, `run_id`, `run_attempt`, `labels`,
+`created_at` and `started_at`.
 Do not combine listings from different attempts. For a qualification
 plan use `--workflow qualification` to match its full scenario names.
 
@@ -597,7 +598,13 @@ rmdir "$sample"
 Positions 0 and 1 are missing from the sample. Position 2 is observed
 on the amd64 runner label. The planned entries refer to zero-based
 positions in the output jobs array, which also retains unrelated jobs.
-A carried job belongs to its original attempt. Duplicate or ambiguous
+On reruns, GitHub can assign a new ID and `run_attempt` to a carried
+job. The report keeps that number in `listed_attempt`. A start before
+record creation indicates a carried execution. In attempt 2 it belongs
+to attempt 1. On later attempts the listing alone cannot identify which
+earlier attempt ran it. An unknown execution `attempt`, including one
+with missing or invalid rerun timestamps, supplies no history evidence.
+An explicitly earlier listing also counts as carried. Duplicate or ambiguous
 matches cannot supply execution evidence. For a raw periodic plan add
 `--sha` with the tested commit. A frozen plan already includes it.
 Repeat `--history runs/RUN-ATTEMPT.json` for the relevant saved attempts

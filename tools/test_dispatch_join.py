@@ -10,6 +10,7 @@ SID = "mon-mgr.aes256k.ip4.crc.host"
 
 def job(**changes):
     record = dict(id=1, run_id=7, run_attempt=2, run_url="https://api.github.com/repos/example/client/actions/runs/7",
+                  created_at="2026-12-22T01:00:00Z", started_at="2026-12-22T01:00:01Z",
                   name="ceph (0) / 0 " + SID, labels=["ubuntu-24.04"], conclusion="success")
     return dict(record, **changes)
 
@@ -56,6 +57,22 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual((entry["state"], entry["checkout"], entry["test_result"]), ("observed", "unknown", "unknown"))
         self.assertEqual(self.report([actual, job(name="Plan")], selection)["planned"][0]["state"], "duplicate")
 
+    def test_rerun_timestamps(self):
+        selection = plan(dict(scenario=SID))
+        copied = job(run_attempt=3, started_at="2026-12-22T00:59:00Z")
+        report = join.reconcile("example/client", 7, 3, selection, [copied])
+        self.assertEqual(report["planned"][0]["state"], "carried")
+        self.assertEqual(report["jobs"][0]["attempt"], "unknown")
+        self.assertEqual(report["jobs"][0]["listed_attempt"], 3)
+        self.assertEqual(report["planned"][0]["test_result"], "unknown")
+        earlier = self.report([job(run_attempt=1)])["jobs"][0]
+        self.assertEqual((earlier["state"], earlier["attempt"]), ("carried", 1))
+        for start in (None, "invalid"):
+            entry = self.report([job(started_at=start)])["jobs"][0]
+            self.assertEqual((entry["state"], entry["attempt"]), ("unknown_attempt", "unknown"))
+        same = self.report([job(started_at=job()["created_at"])])["jobs"][0]
+        self.assertEqual((same["state"], same["attempt"]), ("observed", 2))
+
     def test_history_belongs_to_original_attempt(self):
         selection = periodic_plan.record(7, SHA, b'{"batches":[{"batch":0,"include":[{"scenario":"test"}]}],"batch_ids":[0]}\n')
         record = dict(schema=join.scenario_history.SCHEMA, run_id=7, attempt=1, job="native", profiles=["test"],
@@ -64,7 +81,8 @@ class DispatchTest(unittest.TestCase):
                                   test_result="failed", test_evidence="partial"))
 
         def entry(*history):
-            actual = job(run_attempt=1, name="ceph (0) / 0 test")
+            actual = job(id=27, run_attempt=2, name="ceph (0) / 0 test",
+                         started_at="2026-12-21T23:00:00Z", completed_at="2026-12-21T23:05:00Z")
             return self.report([actual], selection, history=history)["planned"][0]
 
         observed = entry(record)
