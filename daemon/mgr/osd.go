@@ -32,6 +32,13 @@ type OSDSession struct{ session *objectsession.Session }
 // number and numeric v2 public address including the nonce from the OSDMap.
 // A different server number fails with messenger.ErrPeerIdentity. The peer
 // must accept the MGR command feature mask. ctx bounds setup only.
+//
+// Keep one session per OSD and share it across concurrent commands. A stock
+// OSD can replace the earlier connection when this daemon opens another at
+// the same address, even if the new call returns messenger.ErrPeerIdentity.
+// The OSD can close the old connection before sending SERVER_IDENT. Commands
+// whose writes started on that connection may return a
+// messenger.OutcomeUnknownError. Later commands on it return ErrPeerExpired.
 func (d *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*OSDSession, error) {
 	s, err := d.osds.Open(ctx, target)
 	if err != nil {
