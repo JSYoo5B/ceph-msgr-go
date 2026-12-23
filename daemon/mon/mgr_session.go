@@ -41,6 +41,11 @@ func (s *MgrSession) decodeManager(m message.Message) (any, error) {
 // config blobs. A stock MON uses an empty service or "mon" when supplying
 // metadata. A configure may precede refusal if the MGR lacks daemon state.
 func (s *MgrSession) SendOpen(ctx context.Context, name, service string, config, configDefaults []byte) error {
+	release, err := admitStatelessSend(ctx, s.sends, s.session)
+	if err != nil {
+		return err
+	}
+	defer release()
 	m, err := mgr.EncodeMgrDaemonOpen(name, service, config, configDefaults, s.maxFrame)
 	if err != nil {
 		return daemon.NotSent(err)
@@ -51,6 +56,11 @@ func (s *MgrSession) SendOpen(ctx context.Context, name, service string, config,
 // SendUpdate writes replacement metadata for mon.name. Empty metadata is
 // refused before transmission. The caller decides when an update is due.
 func (s *MgrSession) SendUpdate(ctx context.Context, name string, metadata map[string]string) error {
+	release, err := admitStatelessSend(ctx, s.sends, s.session)
+	if err != nil {
+		return err
+	}
+	defer release()
 	m, err := mgr.MgrUpdate("mon", name, metadata)
 	if err != nil {
 		return daemon.NotSent(err)
@@ -63,7 +73,17 @@ func (s *MgrSession) SendUpdate(ctx context.Context, name string, metadata map[s
 // ceph.ErrDaemonClientContent. Completed and uncertain writes advance the
 // session schema. The caller schedules reports from the configure period.
 func (s *MgrSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
-	return s.reports.Send(ctx, r, s.maxFrame, s.send)
+	release, err := admitStatelessSend(ctx, s.sends, s.session)
+	if err != nil {
+		return err
+	}
+	defer release()
+	err = s.reports.Send(ctx, r, s.maxFrame, s.send)
+	var unknown *messenger.OutcomeUnknownError
+	if errors.Is(err, messenger.ErrLimitExceeded) && !errors.As(err, &unknown) && !errors.Is(err, messenger.ErrNotSent) {
+		return daemon.NotSent(err)
+	}
+	return err
 }
 
 func (s *MgrSession) routeReply(m message.Message) {
@@ -77,7 +97,7 @@ func (s *MgrSession) routeReply(m message.Message) {
 
 // Command proxies raw words and bulk input to the MGR under the MON's
 // authority. The caller checks authorization and proxy limits. The result
-// owns its output and retains negative server codes. A cancellation or
+// owns its output and retains negative server codes alongside *ceph.CommandError. A cancellation or
 // loss after writing starts without a known reply returns a
 // *messenger.OutcomeUnknownError. Commands are never replayed.
 func (s *MgrSession) Command(ctx context.Context, words []string, input []byte) (ceph.Result, error) {
@@ -105,7 +125,7 @@ func (s *MgrSession) Command(ctx context.Context, words []string, input []byte) 
 	if err == nil {
 		select {
 		case r := <-reply:
-			return command.CommandReply(r, s.maxFrame)
+			return s.commandResult(r)
 		case <-ctx.Done():
 			err = &messenger.OutcomeUnknownError{Cause: ctx.Err()}
 		case <-s.Done():
@@ -118,9 +138,20 @@ func (s *MgrSession) Command(ctx context.Context, words []string, input []byte) 
 	if !errors.Is(err, messenger.ErrNotSent) {
 		select {
 		case r := <-reply:
-			return command.CommandReply(r, s.maxFrame)
+			return s.commandResult(r)
 		default:
 		}
 	}
 	return ceph.Result{}, err
+}
+
+func (s *MgrSession) commandResult(m message.Message) (ceph.Result, error) {
+	result, err := command.CommandReply(m, s.maxFrame)
+	if err != nil {
+		return result, &messenger.OutcomeUnknownError{Cause: err}
+	}
+	if result.Code < 0 {
+		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
+	}
+	return result, nil
 }

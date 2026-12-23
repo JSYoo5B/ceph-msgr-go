@@ -56,6 +56,7 @@ func monManagerPair(t *testing.T) (context.Context, *MgrSession, *presence.Peer)
 	}
 	return ctx, s, peer
 }
+
 func TestMonMgrSessionCarriesTypedMessages(t *testing.T) {
 	ctx, s, p := monManagerPair(t)
 	next := func() presence.InboundMessage {
@@ -105,7 +106,8 @@ func TestMonMgrSessionCarriesTypedMessages(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			res, err := s.Command(ctx, []string{"test"}, []byte{byte(i)})
-			if err != nil || res.Code != -int32(i) || res.Message != "reply" || string(res.Data) != string([]byte{byte(i)}) {
+			var refused *ceph.CommandError
+			if (i == 0 && err != nil) || (i == 1 && (!errors.As(err, &refused) || refused.Code != -1)) || res.Code != -int32(i) || res.Message != "reply" || string(res.Data) != string([]byte{byte(i)}) {
 				t.Errorf("command %d: %+v %v", i, res, err)
 			}
 		}()
@@ -131,6 +133,7 @@ func TestMonMgrSessionCarriesTypedMessages(t *testing.T) {
 		t.Fatal(m, err)
 	}
 }
+
 func TestMonMgrSessionCommandInterruptedByLoss(t *testing.T) {
 	ctx, s, p := monManagerPair(t)
 	done := make(chan error, 1)

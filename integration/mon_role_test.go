@@ -11,13 +11,16 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -264,7 +267,9 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // mon-mgrc: with the MGR service secret a scoped mgr.<id> receives from
 // mon.a (CEPHX_GET_ROTATING_KEY), the endpoint's MON-to-MGR authorizer is
 // accepted by the active stock MGR, whose SERVER_IDENT is lossy, and the
-// session stays up.
+// session stays up. A report for mon.a must appear in health detail and
+// disappear when stock reporting resumes. The MON proxies service dump
+// and an unknown command without replacing stock metadata.
 //
 // A stock MON whose MON-peer session the endpoint closed may reconnect to
 // the address the endpoint advertised (lossless_peer reconnects from both
@@ -289,7 +294,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //scenario:row mon-role.aes.ip4.crc.container.t-monrole key=aes service=aes mode=crc family=4 stress= runtime=container
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
-//fixture:isolated holds MON-peer and mon-mgrc sessions on the stock daemons and creates a scoped MGR credential
+//fixture:isolated temporarily changes mon.a health metrics in the active MGR and creates a scoped MGR credential
 func TestCephMonRoleIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
@@ -522,7 +527,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 	}
 	t.Logf("mon-mgrc: mgr.%s (gid %d) accepted the MON-to-MGR authorizer under MGR secret ID %d, features %#x", mgrMap.ActiveName, mgrMap.ActiveGID, rotating.ID, mgrc.Features())
-	_ = mgrc.Close()
+	verifyMonManager(t, ctx, admin, mgrc)
 
 	// MMonJoin last: it changes the stock MonMap until monJoin removes the
 	// member again.
@@ -550,4 +555,60 @@ func parseFSID(text string) (fsid [16]byte, err error) {
 	}
 	copy(fsid[:], raw)
 	return fsid, nil
+}
+
+func verifyMonManager(t *testing.T, ctx context.Context, admin *control.Client, s *mon.MgrSession) {
+	t.Helper()
+	defer cleanuptest.Close(s)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	if err := s.SendOpen(ctx, "a", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.Next(ctx)
+	cfg, ok := m.Decoded.(mgrservice.Configure)
+	if err != nil || !ok || cfg.StatsPeriod <= 0 {
+		t.Fatal("configure", m, err)
+	}
+	result, err := admin.MgrTell(ctx, ceph.Command{JSON: []byte(`{"prefix":"config get","var":"mgr_stats_period","format":"json"}`)})
+	var running map[string]string
+	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &running) != nil {
+		t.Fatal("mgr_stats_period", result.Code, err)
+	}
+	secs, err := strconv.ParseFloat(running["mgr_stats_period"], 64)
+	if err != nil || time.Duration(secs*float64(time.Second)) != cfg.StatsPeriod {
+		t.Fatal("period", running, cfg.StatsPeriod, err)
+	}
+	var packed wire.Encoder
+	packed.Struct(1, 1, make([]byte, 8))
+	r := cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mon.go_probe", Type: 2}}, Packed: packed.Data, HealthMetrics: []cephmgr.MgrHealthMetric{{Value: 137<<32 | 73}}}
+	health := func() string { return reportChecks(t, ctx, admin, "SLOW_OPS")["SLOW_OPS"].Summary }
+	for {
+		if err := s.SendReport(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		r.Declare = nil
+		time.Sleep(250 * time.Millisecond)
+		if summary := health(); strings.Contains(summary, "73 slow ops, oldest one blocked for 137 sec") && strings.Contains(summary, "mon.a") {
+			t.Log(summary)
+			break
+		}
+	}
+	for _, prefix := range []string{"service dump", "__unknown_mon_proxy__"} {
+		raw, err := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.Command(ctx, []string{string(raw)}, nil)
+		var refused *ceph.CommandError
+		if (prefix == "service dump" && (err != nil || res.Code != 0 || !json.Valid(res.Data))) || (prefix != "service dump" && (res.Code >= 0 || !errors.As(err, &refused) || refused.Code != res.Code)) {
+			t.Fatal(prefix, res.Code, res.Message, err)
+		}
+		t.Logf("proxied %s code %d", prefix, res.Code)
+	}
+	_ = s.Close()
+	for health() != "" {
+		time.Sleep(time.Second)
+	}
+	t.Log("stock MON cleared SLOW_OPS")
 }
