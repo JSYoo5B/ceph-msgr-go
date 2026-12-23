@@ -190,8 +190,7 @@ func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
 		"suffix-shortened":          func(r *Reply) { r.Operations[2].Length = 0 },
 		"suffix-checksum-shortened": func(r *Reply) { r.Operations[3].Length = 4 },
 		"prefix-count": func(r *Reply) {
-			r.Operations[0].Data = compoundChecksumData(cephosd.ChecksumCRC32C, 11)
-			r.Operations[0].PayloadLength = 8
+			r.Operations[0].Length = 4
 		},
 		"prefix-width":       func(r *Reply) { r.Operations[0].Data = []byte{2, 0, 0, 0}; r.Operations[0].PayloadLength = 4 },
 		"prefix-zero-length": func(r *Reply) { r.Operations[0].Length = 0 },

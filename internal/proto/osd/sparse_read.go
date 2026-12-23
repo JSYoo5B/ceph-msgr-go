@@ -24,7 +24,8 @@ import (
 // READ); MemStore reports the logical range with zero-filled holes and
 // BlueStore its allocation map, neither of them physical extents. Extents must
 // be nonempty, ordered, nonoverlapping and inside the request, and their sum
-// must equal the byte count, which is the returned Length. A failed operation
+// must equal the byte count. Length reports this count locally and keeps the
+// requested length on a proxied read. A failed operation
 // keeps its union and returns no output. EC is not supported.
 type SparseReadInput struct{ MaxOutputBytes uint32 }
 
@@ -92,7 +93,7 @@ func validateSparseReadReply(requested Operation, reply OperationResult, policy 
 	if err != nil {
 		return err
 	}
-	if uint64(len(result.Data)) != reply.Length {
+	if !extentLengthMatches(requested, reply.Length, uint64(len(result.Data))) {
 		return errors.New("OSD sparse read returned length differs from data")
 	}
 	for _, e := range result.Extents {
