@@ -318,7 +318,6 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	}
 	mon, err := policy.Handshake(ctx, monConn, policy.DialOptions{Target: ceph.Address{Type: 2, Endpoint: monAddress},
 		Role:    1,
-		Profile: policy.Profile{MonPG: isReplicatedPGFixtureProfile()},
 		Auth:    policy.MonAuth{Client: auth},
 		Mode:    mode,
 		Limit:   mdsFreshLimit,

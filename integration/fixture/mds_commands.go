@@ -31,8 +31,8 @@ func mdsCommandsCaps() ceph.ClientCaps {
 	return ceph.ClientCaps{Mon: "allow r", MDS: "allow *"}
 }
 
-// prepareMDSCommands needs one legacy-v6 OSD with no-HASHPSPOOL pools so the
-// Go client enables MDS without OSD or modern MON admission bits. The native
+// prepareMDSCommands uses one legacy-v6 OSD and pools without HASHPSPOOL.
+// The Go client enables MDS and requests no OSD ticket. The native
 // oracle sends three fixed actions through libcephfs mds_command to the
 // recorded daemon GID, without a mount or OPEN, and keeps the signed code, raw
 // data and status unparsed; native TIDs are not equated with Go TIDs. The

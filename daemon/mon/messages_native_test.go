@@ -113,10 +113,10 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
-	// The native objects were encoded under the masks this package's
-	// listener advertises; a mask change invalidates the vectors.
-	for name, want := range map[string]uint64{"mon_peer": policy.MonPeerFeatures, "client": policy.MonClientPeerFeatures,
-		"osd": policy.MonOSDPeerFeatures, "mds": policy.MonMDSPeerFeatures, "mgr": policy.MonMgrPeerFeatures} {
+	// The retained encoders ignore pool hash and upmap admission bits.
+	// The MOSDMap vector already contains opaque inner maps.
+	for name, want := range map[string]uint64{"mon_peer": policy.MonPeerFeatures &^ (1 << 30), "client": policy.MonClientPeerFeatures,
+		"osd": policy.MonOSDPeerFeatures &^ (1<<30 | 1<<21), "mds": policy.MonMDSPeerFeatures, "mgr": policy.MonMgrPeerFeatures} {
 		if proof.Features[name] != fmt.Sprintf("0x%016x", want) {
 			t.Fatalf("native %s session features %s, listener advertises %#x", name, proof.Features[name], want)
 		}

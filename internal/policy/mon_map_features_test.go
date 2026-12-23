@@ -9,14 +9,12 @@ import "testing"
 func TestMONMapFeaturesKeepImplementedCapabilitiesScoped(t *testing.T) {
 	const pgid64 = uint64(1 << 9)
 	const objectLocator = uint64(1 << 8)
-	// MON-only CRUSH admission bits; CRUSH_V2 (36) is the one admission bit
+	// MON additions to the default client profile. CRUSH_V2 (36) is the one admission bit
 	// also sent to OSDs, because erasure-code rules make both peers require it.
-	const admission = uint64(1<<18 | 1<<25 | 1<<41 | 1<<48 | 1<<58)
+	const admission = uint64(1<<18 | 1<<21 | 1<<25 | 1<<30 | 1<<39 | 1<<41 | 1<<48 | 1<<58)
 	const crushV2 = uint64(1 << 36)
-	// INCSUBOSDMAP, PGPOOL3, OSDREPLYMUX, OSDENC, RADOS_BACKOFF/
-	// OSDMAP_PG_UPMAP/RESEND_ON_SPLIT/CRUSH_CHOOSE_ARGS, CRUSH_MSR,
-	// OSDMAP_ENC, OSD_POOLRESEND, NEW_OSDOP_ENCODING and encoder sentinels.
-	const unimplemented = uint64(1<<10 | 1<<11 | 1<<12 | 1<<13 | 1<<21 | 1<<38 | 1<<39 | 1<<43 | 1<<56 | 1<<62 | 1<<63)
+	// Unsupported client features and encoder sentinels.
+	const unimplemented = uint64(1<<10 | 1<<11 | 1<<12 | 1<<13 | 1<<38 | 1<<43 | 1<<56 | 1<<62 | 1<<63)
 	for _, test := range []struct {
 		name string
 		role uint8
@@ -32,7 +30,7 @@ func TestMONMapFeaturesKeepImplementedCapabilitiesScoped(t *testing.T) {
 				t.Fatalf("%s advertises unsupported wire capabilities: got %#x want %#x", test.name, got, test.want)
 			}
 			if test.role != 1 && got&admission != 0 {
-				t.Fatal("MON CRUSH admission exception leaked into another peer role")
+				t.Fatal("MON client mask leaked into another peer role")
 			}
 		})
 	}

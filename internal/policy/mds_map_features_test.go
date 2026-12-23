@@ -31,27 +31,19 @@ func TestMDSMapFeaturePolicyAddsOnlyMDSENCOnOptInMON(t *testing.T) {
 	const mdsENC = uint64(1 << 29) // Pinned ceph_features.h MDSENC.
 	for _, role := range []uint8{0, 1, 2, 4, 8, 16, 32, 255} {
 		for _, enabled := range []bool{false, true} {
-			for _, pgV8 := range []bool{false, true} {
-				selection := Profile{MonMaps: enabled, MonPG: pgV8}
-				mon := MonAuth{}
-				embedded := mdsMapHandshakeAuth{}
-				for _, auth := range []messenger.Authenticator{mon, &mon, embedded, &embedded} {
-					cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: selection})
-					gotSupported, gotRequired := cfg.Supported, cfg.Required
-					wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
-					if role == 1 {
-						if enabled {
-							wantSupported |= mdsENC
-							wantRequired |= mdsENC
-						}
-						if pgV8 {
-							wantSupported |= 1 << 30
-							wantRequired |= 1 << 30
-						}
-					}
-					if gotSupported != wantSupported || gotRequired != wantRequired {
-						t.Fatalf("MDS opt-in escaped its MON-only fixed mask: role=%d enabled=%t pgV8=%t auth=%T got=%x/%x want=%x/%x", role, enabled, pgV8, auth, gotSupported, gotRequired, wantSupported, wantRequired)
-					}
+			selection := Profile{MonMaps: enabled}
+			mon := MonAuth{}
+			embedded := mdsMapHandshakeAuth{}
+			for _, auth := range []messenger.Authenticator{mon, &mon, embedded, &embedded} {
+				cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: selection})
+				gotSupported, gotRequired := cfg.Supported, cfg.Required
+				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
+				if role == 1 && enabled {
+					wantSupported |= mdsENC
+					wantRequired |= mdsENC
+				}
+				if gotSupported != wantSupported || gotRequired != wantRequired {
+					t.Fatalf("MDS opt-in escaped its MON-only fixed mask: role=%d enabled=%t auth=%T got=%x/%x want=%x/%x", role, enabled, auth, gotSupported, gotRequired, wantSupported, wantRequired)
 				}
 			}
 		}

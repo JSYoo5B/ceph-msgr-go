@@ -180,11 +180,11 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{fixture: fixture}
-				// MON already admits bit 58 for its own CRUSH policy. Requiring
-				// OSD's bit 21 there must still fail; MDS/MGR admit neither bit.
+				// MON already offers bits 58 and 21 for map admission. Require
+				// NEW_OSDOP_ENCODING (56) there and bit 58 on MDS and MGR.
 				extra := uint64(1 << 58)
 				if role == 1 {
-					extra = 1 << 21
+					extra = 1 << 56
 				}
 				done := make(chan error, 1)
 				go func() {

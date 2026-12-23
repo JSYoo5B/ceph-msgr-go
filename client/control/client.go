@@ -167,7 +167,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, Hostname: options.Hostname,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxFrameSize: options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
-		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools, MonPG: options.EnableOSD && options.OSDProfile.ReplicatedPG()},
+		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
 		EnableMgrService: options.EnableMgrService,
 	}, auth, options.MaxInFlight)

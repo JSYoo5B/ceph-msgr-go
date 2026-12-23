@@ -28,7 +28,7 @@ func validateOSDProfile(options Options) error {
 // 1<<21|1<<57 it shares with RADOS_BACKOFF, OSDMAP_PG_UPMAP,
 // CRUSH_CHOOSE_ARGS and SERVER_LUMINOUS), OSDHASHPSPOOL (30) and
 // NEW_OSDOP_ENCODING (56) to the OSD sessions' supported and required
-// features, and HASHPSPOOL to MON admission; the MON-only CRUSH admission
+// features. The MON-only CRUSH admission
 // bits are never copied to OSD sessions. A peer that requires a missing bit
 // fails negotiation, without a weaker retry. The ReplyV8 profile also
 // requires NEW_OSDOPREPLY_ENCODING (58), which shares its bit with
@@ -38,8 +38,10 @@ func validateOSDProfile(options Options) error {
 // follows redirects or handles PG splits. A request older than the PG's
 // current primary interval, split or force-resend epoch can be dropped by the
 // OSD without a reply (osd/PG.cc), and the client never replays it. Native
-// acceptance covers legacy CRUSH with HASHPSPOOL; default optimal CRUSH, MSR,
-// upmap routing and general pool topologies are not established.
+// acceptance covers legacy CRUSH with HASHPSPOOL. Clients can reach MON and
+// MGR on default clusters, but optimal CRUSH tunables require bits omitted
+// on OSD connections, so the OSDs refuse them. MSR, upmap routing and
+// general pool topologies are unverified.
 //
 // Every profile accepts exactly one reply version (v6/compat2, or v8/compat2
 // for the ReplyV8 profiles); the received header never selects another

@@ -10,7 +10,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // incarnation 2 also needs bit 57, which Features always carries.
 
 // OSDMonFeatures is what the OSD role advertises on its MON session. Beyond
-// the base Features and the CRUSH admission bits every MON session carries
+// the base Features and the map admission bits every MON session carries
 // (monAdmissionFeatures), each bit is classified:
 //
 //   - UID (0): admission only. The stock OSD requires it of its MON
@@ -33,7 +33,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 //     which this role does not send.
 //
 // Bits OSDMap::get_features adds only for map content this role does not
-// track (OSD_CACHEPOOL for tiered pools, OSD_PRIMARY_AFFINITY,
+// track (OSD_CACHEPOOL for tiered pools,
 // SERVER_REEF for pg_upmap_primaries and STRETCH_MODE) are not advertised:
 // a MON of such a cluster answers IDENT_MISSING_FEATURES, a reported
 // outcome.

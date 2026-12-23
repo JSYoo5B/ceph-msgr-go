@@ -53,10 +53,10 @@ func sessionMessageVectors(t *testing.T) map[string]sessionMessageVector {
 	}
 	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
 		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 12 {
+		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 18 {
 		t.Fatal("pinned native provenance missing")
 	}
-	for role, mask := range map[string]uint64{"mgr": policy.MonMgrPeerFeatures, "osd": policy.OSDMonFeatures, "mds": policy.MDSMonFeatures} {
+	for role, mask := range map[string]uint64{"mgr": policy.MonMgrPeerFeatures, "osd": policy.OSDMonFeatures, "mds": policy.MDSMonFeatures, "mgr_mon": policy.MgrMonFeatures} {
 		if proof.Features[role] != fmt.Sprintf("0x%016x", mask) {
 			t.Fatal("wrong mask", role)
 		}
@@ -104,6 +104,7 @@ func sameMessage(t *testing.T, name string, got, native message.Message) {
 
 // TestMonSessionNative compares both directions with fresh native encodings.
 //
+//spec:vector MGR daemon MON channel
 //spec:vector MON daemon role
 //spec:vector OSD daemon control and heartbeat
 //spec:vector MDS daemon MON/MGR control
@@ -136,7 +137,7 @@ func TestMonSessionNative(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for role, what := range map[string]string{"osd": "osdmap", "mds": "fsmap"} {
+	for role, what := range map[string]string{"osd": "osdmap", "mds": "fsmap", "mgr": "fsmap"} {
 		check := func(shape string, m message.Message, tid uint64) message.Message {
 			t.Helper()
 			name := shape + "-" + role

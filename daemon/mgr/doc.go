@@ -2,7 +2,10 @@
 // MON, MDS, standby MGR, OSD and CLIENT sessions of a manager daemon.
 //
 // Dial opens the MON control channel of a Daemon. MonitorSession binds
-// beacons, reports, MgrMaps and digests to one MON session.
+// beacons, reports, commands, version queries and subscriptions to one MON
+// session. Drain Next in arrival order. Dial maintains monmap and mgrmap.
+// Subscribe again for other items, including mgrdigest, after reconnect.
+// Consumers apply maps and KV updates and match command replies by TID.
 // Daemon.DialManager opens a separate session for standby reporting.
 // Daemon.Listen serves incoming connections
 // through presence.Listener in daemon/presence.

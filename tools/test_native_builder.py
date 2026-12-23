@@ -116,10 +116,14 @@ class NativeBuilderTests(unittest.TestCase):
             (osd_role_native_encoder, "osd", "osd_mon_session_features"),
             (osd_role_peer_native_encoder, "osd", "osd_public_session_features"),
         ):
-            with self.subTest(driver=driver.__name__):
+            with self.subTest(driver=driver.__name__), tempfile.TemporaryDirectory() as directory:
                 name = driver.__name__.removesuffix("_native_encoder").replace("_", "-")
                 proof = json.loads((proto / role / "testdata" / (name + "-native-provenance.json")).read_text())
-                with mock.patch.object(driver, "build_role", return_value=({}, None)), \
+                output = Path(directory)
+                if driver is mon_session_native_encoder:
+                    # The wrapper records the mask used for MGR publications in decimal.
+                    (output / "features").write_text(str(0x2F050E90F2A5AA36))
+                with mock.patch.object(driver, "build_role", return_value=({}, output)), \
                      mock.patch.object(driver, "digest", return_value=""), \
                      mock.patch.object(driver, "collect", return_value={}), \
                      mock.patch("sys.stdout", new_callable=io.StringIO) as out:

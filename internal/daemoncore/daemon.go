@@ -520,6 +520,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 			Timeout: d.options.ConnectTimeout}, self)
 	} else {
 		transport, err = policy.Handshake(linked, conn, policy.DialOptions{Target: address,
+			Profile: policy.Profile{MonMgr: true},
 			Role:    uint8(ceph.EntityTypeMon),
 			Auth:    policy.MonAuth{Client: auth},
 			Mode:    connect.Mode(d.options.ConnectionMode),

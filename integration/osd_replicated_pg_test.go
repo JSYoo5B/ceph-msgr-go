@@ -80,8 +80,8 @@ func TestReplicatedPGFixtureProfiles(t *testing.T) {
 	}
 }
 
-// Select the profile before MON admission because HASHPSPOOL is a cluster-wide
-// required bit. The legacy helper deliberately skips these explicit-PG cases.
+// Select the fixture's explicit-PG request format for OSD sessions.
+// Every control profile advertises HASHPSPOOL to the MON.
 func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
 	t.Helper()
 	if nativeProfile().OSD != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || !isReplicatedPGFixtureProfile() {

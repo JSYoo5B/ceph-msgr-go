@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -20,17 +21,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -252,8 +252,8 @@ func nextMgrEvent(t *testing.T, ctx context.Context, daemon *mgr.Daemon, label s
 		if err != nil {
 			t.Fatal(err)
 		}
-		var event mgr.MapEvent
-		event, err = monitor.NextMgrMap(ctx)
+		var msg mgr.ControlMessage
+		msg, err = monitor.Next(ctx)
 		if errors.Is(err, mgr.ErrMonitorExpired) {
 			monitor, err = daemon.Monitor(ctx)
 			continue
@@ -261,6 +261,10 @@ func nextMgrEvent(t *testing.T, ctx context.Context, daemon *mgr.Daemon, label s
 		if err != nil {
 			t.Fatalf("MgrMap event %s: %v", label, err)
 		}
+		if msg.MgrMap == nil || msg.MgrMap.Stale {
+			continue
+		}
+		event := *msg.MgrMap
 		t.Logf("%s MgrMap event: epoch %d null %v role %d active %s/%d available %v addrs %v (MON session %d)", time.Now().Format("15:04:05.000"), event.Map.Epoch, event.Null, event.Role, event.Map.ActiveName, event.Map.ActiveGlobalID, event.Map.Available, event.Map.ActiveAddresses, event.MonitorGeneration)
 		if ok(event) {
 			return event
@@ -681,6 +685,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	}
 	t.Logf("stock OSD at %s dialed the published endpoint: HELLO entity type %d, target %v nonce %d", osd.Remote, osd.Entity, osd.Target.Endpoint, osd.Target.Nonce)
 
+	checkActiveMgrSubscriptions(t, ctx, daemon, admin, name)
 	// MON loss: stop the MON holding the session.
 	before := daemon.State()
 	var mons struct {
@@ -806,4 +811,109 @@ func waitDaemonState(t *testing.T, ctx context.Context, daemon *mgr.Daemon, ok f
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// checkActiveMgrSubscriptions compares the first full OSDMap with the
+// stored quorum bytes and observes two ordered changes after the KV dump.
+func checkActiveMgrSubscriptions(t *testing.T, parent context.Context, d *mgr.Daemon, admin *control.Client, name string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	h, err := d.Monitor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []cephmon.SubscribeItem
+	pending := map[string]bool{"metadata": true}
+	for _, item := range []string{"log-info", "mgrdigest", "fsmap", "servicemap", "kv:config/", "kv:mgr/", "kv:device/", "osdmap"} {
+		items = append(items, cephmon.SubscribeItem{What: item})
+		pending[item] = true
+	}
+	if err := h.Subscribe(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SendCommand(ctx, 1, []string{`{"prefix":"osd metadata","format":"json"}`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "log", "logtext": []string{name}})
+	var version uint64
+	for len(pending) > 0 {
+		m, err := h.Next(ctx)
+		if err != nil {
+			t.Fatalf("pending %v: %v", pending, err)
+		}
+		switch {
+		case m.Log != nil:
+			if len(m.Log.Entries) > 0 {
+				delete(pending, "log-info")
+			}
+		case m.Digest != nil:
+			delete(pending, "mgrdigest")
+		case m.Type == ceph.FSMapMessage && len(m.Front) > 0:
+			delete(pending, "fsmap")
+		case m.Type == ceph.ServiceMapMessage && len(m.Front) > 0:
+			delete(pending, "servicemap")
+		case m.KV != nil && !m.KV.Incremental:
+			delete(pending, "kv:"+m.KV.Prefix)
+			if m.KV.Prefix == "mgr/" {
+				version = m.KV.Version
+			}
+		case m.OSDMap != nil && pending["osdmap"]:
+			if len(m.OSDMap.FullMaps) != 1 {
+				t.Fatal("missing initial full map")
+			}
+			full := m.OSDMap.FullMaps[0]
+			stored := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap", "epoch": full.Epoch})
+			if !bytes.Equal(full.Data, stored) {
+				t.Fatalf("OSDMap epoch %d differs from quorum encoding", full.Epoch)
+			}
+			delete(pending, "osdmap")
+		case m.CommandReply != nil && m.Transaction == 1:
+			var rows []json.RawMessage
+			if m.CommandReply.Result != 0 || json.Unmarshal(m.Data, &rows) != nil || len(rows) == 0 {
+				t.Fatal("osd metadata", m.CommandReply.Result, len(m.Data))
+			}
+			delete(pending, "metadata")
+		}
+	}
+	key := "mgr/" + name + "/k"
+	remove := map[string]any{"prefix": "config-key rm", "key": key}
+	removed := false
+	defer func() {
+		if removed {
+			return
+		}
+		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+		defer stop()
+		adminCommand(t, cleanup, admin, remove)
+	}()
+	for _, deleted := range []bool{false, true} {
+		if deleted {
+			adminCommand(t, ctx, admin, remove)
+			removed = true
+		} else {
+			adminCommand(t, ctx, admin, map[string]any{"prefix": "config-key set", "key": key, "val": "v"})
+		}
+	wait:
+		for {
+			m, err := h.Next(ctx)
+			if err != nil {
+				t.Fatalf("KV deletion=%t: %v", deleted, err)
+			}
+			if m.KV == nil || m.KV.Prefix != "mgr/" {
+				continue
+			}
+			for _, e := range m.KV.Entries {
+				if e.Key != key {
+					continue
+				}
+				if !m.KV.Incremental || m.KV.Version <= version || e.Deleted != deleted || (!deleted && string(e.Value) != "v") {
+					t.Fatalf("unexpected KV transition at version %d", m.KV.Version)
+				}
+				version = m.KV.Version
+				break wait
+			}
+		}
+	}
+	t.Logf("MON generation %d answered all eight subscriptions and metadata, KV through version %d", h.Generation(), version)
 }

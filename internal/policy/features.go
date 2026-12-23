@@ -9,13 +9,10 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // that also promises unsupported OSD message codecs.
 const Features uint64 = 1<<ceph.FeatureNoSrcAddr | 1<<ceph.FeatureServerNautilus | 1<<ceph.FeatureSubscribe2 | 1<<ceph.FeatureMonNames | 1<<ceph.FeatureMonEnc | 1<<ceph.FeatureMsgAuth | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureMsgrKeepalive2 | 1<<ceph.FeatureServerJewel | 1<<ceph.FeatureMsgAddr2 | 1<<ceph.FeatureCephXV2
 
-// Ceph MON admission requires these CRUSH-generation bits from every CLIENT,
-// even clients that only issue commands. These bits satisfy MON admission
-// only; they do not imply OSDMap subscriptions or CRUSH placement support.
-// CRUSH_V2 (36) is required as soon as any rule uses indep or SET_*_TRIES
-// steps, as every erasure-code rule does (OSDMap::get_features,
-// CrushWrapper::is_v2_rule); see crushV2AdmissionFeature.
-const monAdmissionFeatures uint64 = 1<<ceph.FeatureCrushTunables | 1<<ceph.FeatureCrushTunables2 | 1<<ceph.FeatureCrushTunables3 | 1<<ceph.FeatureCrushV4 | 1<<ceph.FeatureCrushTunables5 | crushV2AdmissionFeature
+// OSDMap::get_features can require CRUSH, HASHPSPOOL (30) and upmap
+// (21) even of command-only clients. These bits grant no placement
+// capability or subscription. CRUSH_V2 also covers erasure-code rules.
+const monAdmissionFeatures uint64 = 1<<ceph.FeatureCrushTunables | 1<<ceph.FeatureCrushTunables2 | 1<<ceph.FeatureCrushTunables3 | 1<<ceph.FeatureCrushV4 | 1<<ceph.FeatureCrushTunables5 | crushV2AdmissionFeature | 1<<ceph.FeatureOSDHashPSPool | 1<<ceph.FeatureOSDMapPGUpmap
 
 // crushV2AdmissionFeature is include/ceph_features.h CRUSH_V2. It is the one CRUSH bit also advertised on OSD
 // connections: MONs and OSDs refuse every client lacking it once the OSDMap
@@ -25,10 +22,10 @@ const crushV2AdmissionFeature uint64 = 1 << ceph.FeatureCrushV2
 
 func featuresForRole(role uint8) uint64 {
 	if role == uint8(ceph.EntityTypeMon) {
-		// PGID64 is implemented by our 64-bit pool/PG wire codecs. MON map
-		// acquisition negotiates that same format while delivering inner maps
-		// as opaque bytes; it does not enable placement or map application.
-		return Features | monAdmissionFeatures | 1<<ceph.FeaturePGID64
+		// PGID64 selects 64-bit PGs. Pair CRUSH_CHOOSE_ARGS (21) with
+		// OSDMAP_ENC (39) so CrushWrapper::encode can preserve per-pool
+		// weight sets in full maps. The client delivers opaque map bytes.
+		return Features | monAdmissionFeatures | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDMapEnc
 	}
 	if role == uint8(ceph.EntityTypeOSD) {
 		// Implemented OSD object-locator and PGID64 encodings. In particular,
@@ -70,12 +67,8 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 			supported |= 1 << ceph.FeatureMDSEnc
 			required |= 1 << ceph.FeatureMDSEnc
 		}
-		if profile.MonPG {
-			// include/ceph_features.h OSDHASHPSPOOL, bit 30/incarnation 1.
-			// MON admission precedes choosing an OSD target, so only this
-			// fixed opt-in pool capability is declared on the MON session.
-			supported |= 1 << ceph.FeatureOSDHashPSPool
-			required |= 1 << ceph.FeatureOSDHashPSPool
+		if profile.MonMgr {
+			supported |= MgrMonFeatures
 		}
 	}
 	if role == uint8(ceph.EntityTypeOSD) {

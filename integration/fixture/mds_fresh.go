@@ -380,8 +380,8 @@ func mdsFreshCaps(name string) ceph.ClientCaps {
 }
 
 // validateMDSFreshPoolPolicy checks every pool after cephfs.Start created the
-// owned filesystem's pools: the legacy profiles' clients lack HASHPSPOOL, so
-// no pool may carry it, the new metadata and data pools included
+// owned filesystem's pools. The legacy fixture keeps HASHPSPOOL off for
+// every pool, including the new metadata and data pools
 // (ceph-testcontainers-go v0.3.0 "Profiles": check every pool's flags, not
 // only the pool under test). Flags are verified, never repaired.
 func validateMDSFreshPoolPolicy(policy poolPolicy, name string, managers bool) error {

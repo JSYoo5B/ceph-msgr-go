@@ -17,6 +17,8 @@ class MonSessionReceiptTests(unittest.TestCase):
                 for segment in ("header", "front", "middle", "data"):
                     value = bytes.fromhex(fixture.get(segment + "_hex", ""))
                     (root / f"{name}.{segment}.bin").write_bytes(value)
+            for kind in ("full", "incremental"):
+                (root / (kind + ".bin")).write_bytes(bytes.fromhex(fixtures["osdmap-mgr"][kind + "_hex"]))
             self.assertEqual(oracle.collect(root), fixtures)
             for name, offset in (("kv-full", 16), ("command-osd", 20), ("get-version-reply-mds", 37)):
                 with self.subTest(name=name):

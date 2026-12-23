@@ -27,6 +27,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		s, r := handshakeFeatures(role, Profile{})
 		return [2]uint64{s, r}
 	}
+	mgrS, mgrR := handshakeFeatures(1, Profile{MonMgr: true})
 	for _, row := range []struct {
 		profile string
 		got     [2]uint64
@@ -37,10 +38,9 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// MSG_AUTH (23), SERVER_MIMIC (28), MSGR_KEEPALIVE2 (42),
 		// SERVER_JEWEL/MON_STATEFUL_SUB (57), MSG_ADDR2 (59), CEPHX_V2 (61).
 		{"base", full(16), [2]uint64{0x2a00040010808036, 0x0800000000000000}},
-		// MON adds PGID64 (9) and the MON-only CRUSH admission bits 18, 25,
-		// 36, 41, 48 and 58: admission only, never OSDMap subscription
-		// permission or CRUSH/object I/O.
-		{"MON", full(1), [2]uint64{0x2e01061012848236, 0x0800000000000000}},
+		// MON adds map admission, PGID64 and OSDMAP_ENC.
+		{"MON", full(1), [2]uint64{0x2e01069052a48236, 0x0800000000000000}},
+		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f050e90f2a5aa36, 0x0800000000000000}},
 		// OSD adds OBJECTLOCATOR (8), PGID64 (9) and CRUSH_V2 (36, admission
 		// only: required once any erasure-code rule exists).
 		{"OSD", full(4), [2]uint64{0x2a00041010808336, 0x0800000000000000}},
@@ -58,10 +58,8 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// each also required, so a missing one is refused before any CephFS
 		// message.
 		{"fresh CephFS", [2]uint64{CephFSFeatures, CephFSFeatures&^Features | messenger.RequiredFeatures}, [2]uint64{0x2e0085201c8080be, 0x0c0081200c000088}},
-		// MON MDSENC (29) for EnableMDSMaps, MON OSDHASHPSPOOL (30) for the
-		// replicated-PG profile, OSD_CACHEPOOL (35) for EnableOSDCachePools.
+		// Optional MDS maps and cache pools.
 		{"adds MON MDSENC", delta(1, Profile{MonMaps: true}), [2]uint64{0x0000000020000000, 0x0000000020000000}},
-		{"adds MON HASHPSPOOL", delta(1, Profile{MonPG: true}), [2]uint64{0x0000000040000000, 0x0000000040000000}},
 		{"adds MON CACHEPOOL", delta(1, Profile{MonCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
 		{"adds OSD CACHEPOOL", delta(4, Profile{OSDCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
 		// The MGR acceptor's SERVER_IDENT to an OSD peer: the base plus UID
@@ -77,20 +75,20 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"MGR acceptor to MDS", [2]uint64{MgrMDSPeerFeatures, MgrMDSPeerRequiredFeatures}, [2]uint64{0x2a00040010b09036, 0x0800000000200000}},
 		{"MGR acceptor to MGR", [2]uint64{MgrMgrPeerFeatures, MgrMgrPeerRequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
 		// A MON-role endpoint to a MON peer (connector and acceptor): the
-		// base, PGID64 (9), the CRUSH admission bits 18, 25, 36, 41, 48 and
+		// base, HASHPSPOOL (30), the CRUSH admission bits 18, 25, 36, 41, 48 and
 		// 58, and the quorum bits SERVER_KRAKEN (14), SERVER_OCTOPUS (16),
 		// SERVER_PACIFIC (20), SERVER_LUMINOUS (21), SERVER_REEF (31),
 		// SERVER_QUINCY (33), OSDMAP_ENC (39), SERVER_SQUID (49) and
 		// SERVER_TENTACLE (50); required is native
 		// lossless_peer_reuse(SERVER_LUMINOUS) (bit 21 alone) and MSG_ADDR2.
-		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e07069292b5c036, 0x0800000000200000}},
+		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e070692d2b5c036, 0x0800000000200000}},
 		// A MON acceptor to a client adds OSDREPLYMUX (12), the MOSDMap 4/3
 		// bits PGID64 (9), PGPOOL3 (11) and OSDENC (13), and MDSENC (29) for
 		// the current MMDSMap form, and requires MSG_ADDR2 alone
 		// (stateless_server(0)).
 		{"MON acceptor to client", [2]uint64{MonClientPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a0004003080ba36, 0x0800000000000000}},
-		// To an OSD: UID (0, admission only) and the MOSDMap 4/3 bits.
-		{"MON acceptor to OSD", [2]uint64{MonOSDPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2e0106101284aa37, 0x0800000000000000}},
+		// To an OSD: UID (0, admission only) map admission and the MOSDMap 4/3 bits.
+		{"MON acceptor to OSD", [2]uint64{MonOSDPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2e01061052a4aa37, 0x0800000000000000}},
 		// To an MDS: UID, the MOSDMap 4/3 bits and MDSENC.
 		{"MON acceptor to MDS", [2]uint64{MonMDSPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a0004003080aa37, 0x0800000000000000}},
 		// To a MGR: the MOSDMap 4/3 bits.
@@ -99,9 +97,9 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// of a MON.
 		{"mon-mgrc", [2]uint64{MonMgrcFeatures, messenger.RequiredFeatures}, [2]uint64{0x2a00040010808237, 0x0800000000000000}},
 		// The MDS role's MON session: the MON mask plus UID (0), SERVER_OCTOPUS
-		// (16, for the MRemoveSnaps answer), MDSENC (29) and OSDHASHPSPOOL (30);
+		// (16, for the MRemoveSnaps answer), and MDSENC (29);
 		// it requires UID, PGID64, MDSENC and MSG_ADDR2.
-		{"MDS role to MON", [2]uint64{MDSMonFeatures, MDSMonRequiredFeatures}, [2]uint64{0x2e01061072858237, 0x0800000020000201}},
+		{"MDS role to MON", [2]uint64{MDSMonFeatures, MDSMonRequiredFeatures}, [2]uint64{0x2e01069072a58237, 0x0800000020000201}},
 		// Its MGR session adds OSDREPLYMUX (12, also required) and
 		// SERVER_LUMINOUS (21), both admission only.
 		{"MDS role to MGR", [2]uint64{MDSMgrFeatures, MDSMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},

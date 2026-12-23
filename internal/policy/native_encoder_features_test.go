@@ -22,7 +22,7 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"replicatedPGV8Features":        base | (replicatedPGV8Features &^ (1 << 30)),
 		"replicatedPGReplyV8Features":   base | replicatedPGReplyV8Features,
 		"replicatedPGRequestV9Features": base | replicatedPGRequestV9Features,
-		"MDSMonFeatures":                MDSMonFeatures,
+		"MDSMonFeatures":                MDSMonFeatures &^ (1<<21 | 1<<39),
 		"MDSOSDFeatures":                MDSOSDFeatures &^ MDSOSDMapAdmissionFeatures,
 		"MDSPeerFeatures":               MDSPeerFeatures,
 		"MgrOSDPeerFeatures":            MgrOSDPeerFeatures,
@@ -30,11 +30,11 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"MonClientPeerFeatures":         MonClientPeerFeatures,
 		"MonMDSPeerFeatures":            MonMDSPeerFeatures,
 		"MonMgrPeerFeatures":            MonMgrPeerFeatures,
-		"MonOSDPeerFeatures":            MonOSDPeerFeatures,
-		"MonPeerFeatures":               MonPeerFeatures,
+		"MonOSDPeerFeatures":            MonOSDPeerFeatures &^ (1<<21 | 1<<30),
+		"MonPeerFeatures":               MonPeerFeatures &^ (1 << 30),
 		"OSDMonFeatures":                OSDMonFeatures,
 		"OSDPublicFeatures":             OSDPublicFeatures,
-		"offlineMonFeatures":            mon &^ (1 << 36),
+		"offlineMonFeatures":            mon &^ (1<<36 | 1<<30 | 1<<21 | 1<<39),
 	}
 	if strings.Count(string(data), "constexpr std::uint64_t ") != len(masks) {
 		t.Fatal("native feature set differs from policy table")

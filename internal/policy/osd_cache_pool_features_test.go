@@ -18,7 +18,7 @@ func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
 	for _, role := range []uint8{1, 2, 4, 16} {
 		for _, enabled := range []bool{false, true} {
 			for _, modern := range []int{0, 1, 2, 3} {
-				mon := Profile{MonCache: enabled, MonPG: modern != 0, MonMaps: true}
+				mon := Profile{MonCache: enabled, MonMaps: true}
 				monBase := mon
 				monBase.MonCache = false
 				service := Profile{OSDCache: enabled, PG: modern == 1, Reply: modern == 2, Request: modern == 3}
@@ -41,7 +41,7 @@ func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
 			}
 		}
 	}
-	if monAdmissionFeatures != 1<<18|1<<25|1<<36|1<<41|1<<48|1<<58 {
+	if monAdmissionFeatures != 1<<18|1<<21|1<<25|1<<30|1<<36|1<<41|1<<48|1<<58 {
 		t.Fatal("MON CRUSH admission exception changed")
 	}
 }

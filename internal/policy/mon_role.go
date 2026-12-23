@@ -42,10 +42,10 @@ import (
 //     SERVER_TENTACLE (50); their markers 28 and 57 and SERVER_NAUTILUS and
 //     CEPHX_V2 are in the base Features. No MON-to-MON message header or
 //     field the library decodes reads them. SERVER_LUMINOUS is required of
-//     the peer, as the stock policy requires it. And the CRUSH-generation
+//     the peer, as the stock policy requires it. And the CRUSH, pool-hash and upmap
 //     bits of monAdmissionFeatures: OSDMonitor::update_msgr_features
 //     (ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc) raises a stock MON's
-//     requirement of MON peers to the features its OSDMap's CRUSH map
+//     requirement of MON peers to the features its OSDMap
 //     needs, observed as CRUSH_TUNABLES (18), CRUSH_TUNABLES2 (25),
 //     CRUSH_TUNABLES3 (41), CRUSH_V4 (48) and CRUSH_TUNABLES5 (58) on a
 //     stock Tentacle fixture (TestCephMonRoleIntegration), CRUSH_V2 (36)
@@ -72,11 +72,11 @@ import (
 //     ceph/ceph/blob/v20.2.4/src/ceph_mds.cc); no pinned code reads it
 //     outside messenger policies. The map bytes inside a push are the
 //     consumer's, encoded for the session's negotiated features. OSD
-//     sessions also carry the CRUSH-generation bits of
+//     sessions also carry the CRUSH, pool-hash and upmap bits of
 //     monAdmissionFeatures: once a stock OSD holds an OSDMap,
 //     OSD::check_osdmap_features
 //     (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc) raises its requirement of
-//     MONs to what that map's CRUSH map needs (OSDMap::get_features for
+//     MONs to what that map needs (OSDMap::get_features for
 //     TYPE_MON), so a stock OSD drops a MON without them, observed as bits
 //     18, 25, 41 and 58 on a stock Tentacle fixture
 //     (TestCephMonRoleIntegration). They are admission-only there, as on
