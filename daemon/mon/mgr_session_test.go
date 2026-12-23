@@ -1,0 +1,152 @@
+package mon
+
+import (
+	"context"
+	"errors"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
+
+func monManagerPair(t *testing.T) (context.Context, *MgrSession, *presence.Peer) {
+	t.Helper()
+	ctx := daemontest.Bounded(t)
+	o := daemontest.NewFakeMon(t).Options()
+	d, err := mgr.Dial(ctx, mgr.Options{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, DialContext: o.DialContext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if _, err = d.WaitRotatingKeys(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	addrs := []ceph.Address{{Type: 2, Nonce: 31, Endpoint: l.Addr().(*net.TCPAddr).AddrPort()}}
+	listener, err := d.Listen(presence.ListenerOptions{Listener: l, Addresses: addrs, Authorize: func(context.Context, presence.PeerIdentity) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer)
+	key, _ := clienttest.CredentialKey(t)
+	s, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: addrs, GlobalID: d.Identity().GlobalID, SecretID: 6, Secret: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := listener.Accept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ctx, s, peer
+}
+func TestMonMgrSessionCarriesTypedMessages(t *testing.T) {
+	ctx, s, p := monManagerPair(t)
+	next := func() presence.InboundMessage {
+		t.Helper()
+		m, err := p.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if err := s.SendOpen(ctx, "a", "mon", []byte{1}, []byte{2}); err != nil {
+		t.Fatal(err)
+	}
+	if o := next().Open; o == nil || o.DaemonName != "a" || o.ServiceName != "mon" || string(o.Config) != "\x01" || string(o.ConfigDefaults) != "\x02" {
+		t.Fatal(o)
+	}
+	if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 5}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.Next(ctx)
+	if c, ok := m.Decoded.(mgrservice.Configure); err != nil || !ok || c.StatsPeriod != 5*time.Second {
+		t.Fatal(m, err)
+	}
+	if err := s.SendUpdate(ctx, "a", map[string]string{"hostname": "example"}); err != nil {
+		t.Fatal(err)
+	}
+	if u := next().Update; u == nil || u.DaemonName != "a" || u.ServiceName != "mon" || u.Metadata["hostname"] != "example" {
+		t.Fatal(u)
+	}
+	var packed wire.Encoder
+	packed.Struct(1, 1, make([]byte, 8))
+	r := cephmgr.MgrDaemonReport{DaemonName: "a", ServiceName: "mon", Packed: packed.Data, HealthMetrics: []cephmgr.MgrHealthMetric{{Value: 19<<32 | 3}}}
+	if err := s.SendReport(ctx, r); !errors.Is(err, ceph.ErrDaemonClientContent) {
+		t.Fatal(err)
+	}
+	r.Declare = []cephmgr.MgrPerfCounterType{{Path: "mon.test", Type: 2}}
+	if err := s.SendReport(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if v := next().Report; v == nil || v.DaemonName != "a" || len(v.HealthMetrics) != 1 || v.HealthMetrics[0] != r.HealthMetrics[0] {
+		t.Fatal(v)
+	}
+	var wg sync.WaitGroup
+	var requests [2]*presence.PeerCommand
+	for i := range requests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := s.Command(ctx, []string{"test"}, []byte{byte(i)})
+			if err != nil || res.Code != -int32(i) || res.Message != "reply" || string(res.Data) != string([]byte{byte(i)}) {
+				t.Errorf("command %d: %+v %v", i, res, err)
+			}
+		}()
+		requests[i] = next().Command
+		if c := requests[i]; c == nil || c.Transaction != uint64(i) || c.FSID != (ceph.FSID{}) {
+			t.Fatal(c)
+		}
+	}
+	for _, i := range []int{1, 0} {
+		if err := requests[i].Reply(ctx, -int32(i), "reply", requests[i].Input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wg.Wait()
+	closeMsg, err := mgrproto.MgrClose("mon", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.enqueue(closeMsg); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.Next(ctx); err != nil || m.Decoded != (MgrClose{"mon", "a"}) {
+		t.Fatal(m, err)
+	}
+}
+func TestMonMgrSessionCommandInterruptedByLoss(t *testing.T) {
+	ctx, s, p := monManagerPair(t)
+	done := make(chan error, 1)
+	go func() { _, err := s.Command(ctx, []string{"test"}, nil); done <- err }()
+	if m, err := p.Next(ctx); err != nil || m.Command == nil {
+		t.Fatal(m, err)
+	}
+	_ = p.Close()
+	var unknown *messenger.OutcomeUnknownError
+	if err := <-done; !errors.As(err, &unknown) {
+		t.Fatal(err)
+	}
+	if _, err := s.Command(ctx, nil, nil); !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal(err)
+	}
+	if len(s.pending) != 0 {
+		t.Fatal("pending command after loss")
+	}
+}

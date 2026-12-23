@@ -72,7 +72,7 @@ import (
 // messenger.ErrLinkOverflow): the lossless session is not resumed, since the peer
 // would write the same frame again.
 //
-// Sends (Peer.Send, MgrSession.Send) are refused before any write
+// Peer.Send and MgrSession writes are refused before any write
 // (messenger.ErrNotSent) when their frame exceeds MaxFrameSize (also
 // messenger.ErrLimitExceeded), and Peer sends name the generation they are for and
 // are refused the same way for another one. A MON peer's send reports
@@ -1109,8 +1109,15 @@ func (l *Listener) Close() error {
 // MgrSession is the lossy mon-mgrc session to a MGR. Its undelivered
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
-// messenger.ErrLinkOverflow.
+// messenger.ErrLinkOverflow. Inputs may be reused after return. SendOpen,
+// SendReport and SendUpdate confirm a local write only. A transport refusal
+// wraps messenger.ErrNotSent and an uncertain write returns a
+// *messenger.OutcomeUnknownError. No operation reconnects or retries.
 type MgrSession struct {
+	reports  daemoncore.ManagerReports
+	mu       sync.Mutex
+	nextTID  uint64
+	pending  map[uint64]chan message.Message
 	endpoint *Endpoint
 	session  *messenger.Session
 	features uint64
@@ -1203,8 +1210,12 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 }
 
 func (s *MgrSession) enqueue(m message.Message) error {
-	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
-		CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data), DecodeErr: ErrMessageType}
+	if m.Type == ceph.MgrCommandReplyMessage {
+		s.routeReply(m)
+		return nil
+	}
+	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+	in.Decoded, in.DecodeErr = s.decodeManager(m)
 	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
 		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
@@ -1220,18 +1231,16 @@ func (s *MgrSession) closed(_ error) {
 // Features is the negotiated feature set.
 func (s *MgrSession) Features() uint64 { return s.features }
 
-// Next returns the oldest undelivered message from the MGR. A canceled
-// ctx consumes nothing.
+// Next returns the oldest non-command message with owned segments and a
+// decoded mgrservice.Configure or MgrClose. DecodeErr reports malformed
+// content or ErrMessageType. Cancellation consumes nothing. After draining
+// the queue, Next keeps returning the session's terminal cause.
 func (s *MgrSession) Next(ctx context.Context) (InboundMessage, error) {
 	return s.inbound.Next(ctx, s.session, func(err error) error { return err })
 }
 
-// Send writes m: nil once written (the session is lossy, so delivery stays
-// unconfirmed), an error wrapping messenger.ErrNotSent when never started, or an
-// *messenger.OutcomeUnknownError.
-func (s *MgrSession) Send(ctx context.Context, m presence.OutboundMessage) error {
-	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
-		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
+func (s *MgrSession) send(ctx context.Context, m message.Message) error {
+	data := m
 	if err := frameFits(data, s.maxFrame); err != nil {
 		return err
 	}
