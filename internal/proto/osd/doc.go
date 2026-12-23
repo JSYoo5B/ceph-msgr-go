@@ -89,18 +89,27 @@
 // Without RADOS_BACKOFF the OSD may instead hold requests in its own queues,
 // so the absence of a backoff is no promise of prompt service.
 //
-// Failed operations and redirects carry no output. Earlier successful
-// operations may retain output when a later operation fails the vector.
-// For a write with RETURNVEC, the OSD checks each output size after
-// execution. It clears oversized outputs and reports -EOVERFLOW for those
-// operations and the vector. Other operations can retain validated output
-// on either side of the overflow, even though the transaction did not
-// commit (Ceph v20.2.4 src/osd/PrimaryLogPG.cc, lines 4287-4322).
-// Two failures can retain bounded raw bytes (Ceph v20.2.4,
-// src/osd/PrimaryLogPG.cc). A terminal failed READ can retain data from
-// do_read's asynchronous EC path. FillInVerifyExtent::finish sets -EIO
-// and zero length on a digest mismatch without clearing the output buffer
-// (lines 5398-5418, 5874-5894). A failed CALL can retain method output
-// (method output length and RETURNVEC handling, lines 6257 and 4287-4306).
-// Neither exception establishes successful completion.
+// A redirect reply carries no output. For other replies, the aggregate
+// and per-operation results determine which outputs can be used. A proxy
+// or duplicate reply may echo the request union even when data is present.
+// An ordinary failure stops the vector, but earlier successful operations
+// may retain their output. FAILOK allows execution to continue.
+//
+// Two write checks can refuse the transaction after execution. With
+// RETURNVEC, the OSD clears oversized outputs and reports -EOVERFLOW for
+// those operations and the vector. Other operations on either side of an
+// overflow may retain validated output. With FULL_TRY and no ordinary
+// operation failure, a full pool (-ENOSPC, -28) or quota (-EDQUOT, -122)
+// can leave all operation outputs intact. Neither refusal commits the write
+// (Ceph v20.2.4 src/osd/PrimaryLogPG.cc, lines 4287-4322 and 9012-9025).
+//
+// Failed operations may retain bounded raw bytes in three cases. CALL can
+// return method output and GETXATTRS can return an encoded map, including
+// with FAILOK. An erasure-coded READ can retain bytes on a digest mismatch
+// even when the OSD sets its length to zero and its result to -EIO. Later
+// READs may already have fetched their data. A chunked manifest can also
+// leave partially assembled data in a READ-only vector whose only error is
+// the aggregate result. In both cases a zero per-operation result with
+// data does not establish a completed read (Ceph v20.2.4
+// src/osd/PrimaryLogPG.cc, lines 3018-3046, 5398-5418, 6257 and 6445-6459).
 package osd
