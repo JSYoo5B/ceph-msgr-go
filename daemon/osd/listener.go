@@ -204,6 +204,7 @@ func (a *osdAcceptor[S, I]) accept(ctx context.Context) (S, error) {
 		}
 		if len(a.pending) > 0 {
 			s := a.pending[0]
+			a.pending[0] = none
 			a.pending = a.pending[1:]
 			a.signal()
 			a.mu.Unlock()

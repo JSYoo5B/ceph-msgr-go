@@ -206,6 +206,7 @@ func (l *Listener) Accept(ctx context.Context) (*presence.Peer, error) {
 		}
 		if len(l.pending) > 0 {
 			p := l.pending[0]
+			l.pending[0] = nil
 			l.pending = l.pending[1:]
 			l.signal()
 			l.mu.Unlock()
