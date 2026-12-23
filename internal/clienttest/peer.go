@@ -359,6 +359,24 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		if cfg.Action != nil {
 			action = cfg.Action(m)
 		}
+		if m.Type == ceph.GetPoolStatsMessage && cfg.Role == 1 {
+			if action == Ignore {
+				continue
+			}
+			var e wire.Encoder
+			codec.PaxosPrefix(&e, 41)
+			e.Raw(cfg.FSID[:])
+			e.U32(0)
+			e.U8(1)
+			reply := message.Message{Type: ceph.GetPoolStatsReplyMessage, Version: 2, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data}
+			if cfg.Reply != nil {
+				cfg.Reply(&reply)
+			}
+			if err := send(reply); err != nil {
+				return err
+			}
+			continue
+		}
 		if m.Type == ceph.StatfsMessage && cfg.Role == 1 {
 			if action == Ignore {
 				continue

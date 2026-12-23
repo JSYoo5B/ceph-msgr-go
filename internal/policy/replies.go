@@ -13,6 +13,7 @@ func Replies() map[uint16]uint16 {
 		ceph.TellCommandMessage:   ceph.TellCommandReplyMessage,
 		ceph.OSDOpMessage:         ceph.OSDOpReplyMessage,
 		ceph.PoolOpMessage:        ceph.PoolOpReplyMessage,
+		ceph.GetPoolStatsMessage:  ceph.GetPoolStatsReplyMessage,
 		ceph.StatfsMessage:        ceph.StatfsReplyMessage,
 		ceph.MonGetVersionMessage: ceph.MonGetVersionReplyMessage,
 	}
