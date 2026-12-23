@@ -57,6 +57,10 @@ class Refusal(ValueError):
     """Untrusted or stale evidence; no write is permitted."""
 
 
+class Retargeted(Exception):
+    """The associated branch differs from the one measured at collection."""
+
+
 class TargetMoved(Exception):
     """Verified evidence of the associated head measured against another target.
 
@@ -153,13 +157,14 @@ def association(run, repository):
         raise Refusal("not a completed structural evidence pull request run")
     pulls = run.get("pull_requests", [])
     if not pulls:
-        # GitHub drops the association once the PR is merged or closed, which
-        # a run that ends after the merge regularly meets.
+        # Forks and closed PRs can lack an association. Never infer a
+        # destination from the artifact, branch name or a shared head SHA.
         return None
     if len(pulls) != 1:
         raise Refusal("no unique GitHub PR association")
     pull = pulls[0]
     if (pull["head"]["sha"] != run["head_sha"]
+            or pull["head"]["ref"] != run["head_branch"]
             or pull["head"]["repo"]["id"] != run["head_repository"]["id"]
             or pull["base"]["repo"]["id"] != run["repository"]["id"]):
         raise Refusal("run source identity mismatch")
@@ -168,6 +173,7 @@ def association(run, repository):
 
 def current(pull, linked, repository):
     return (pull.get("state") == "open" and pull["head"]["sha"] == linked["head"]["sha"]
+            and pull["head"]["ref"] == linked["head"]["ref"]
             and pull["head"]["repo"]["id"] == linked["head"]["repo"]["id"]
             and pull["base"]["repo"]["full_name"] == repository
             and pull["base"]["ref"] == linked["base"]["ref"])
@@ -211,6 +217,12 @@ def evidence(raw, run, linked):
                 raise Refusal("evidence digest mismatch: " + shown("member", name))
         if receipt["status"] == "complete" and set(names) != FILES:
             raise Refusal("complete report lacks raw evidence: missing [%s]" % ", ".join(shown("member", n) for n in sorted(FILES-set(names))))
+        # GitHub can refresh the association after a retarget. Two branches
+        # may even name the same commit during a default-branch switch.
+        if not isinstance(receipt.get("target_ref"), str) or not receipt["target_ref"]:
+            raise Refusal("missing target branch identity")
+        if receipt["target_ref"] != linked["base"]["ref"]:
+            raise Retargeted
         if moved:
             raise TargetMoved(shown("target_base", receipt["target_base"]), shown("target_base", linked["base"]["sha"]))
         text = archive.read("summary.md").decode("utf-8")
@@ -334,13 +346,15 @@ def publish(repository, run_id, attempt, dry_run=False):
         raise Refusal("downloaded archive digest mismatch")
     try:
         receipt, text, details = evidence(raw, run, linked)
+    except Retargeted:
+        return "PR retargeted since collection; nothing published"
     except TargetMoved as moved:
         # Same run, attempt, PR head and target branch, but GitHub's association
         # names another target commit than the one the evidence measured, for
-        # example after a retarget or a target push between the event and this
+        # example after a target push between the event and this
         # read. Neither report can be bound to the other base, so nothing is
         # published and an earlier run's report is withdrawn as for an
-        # unmeasured head. A rerun of the evidence workflow measures afresh.
+        # unmeasured head. A new PR event measures afresh.
         return withdraw(root, number, run, linked, repository, dry_run, "target base moved (%s)" % moved)
     comparison = api(root+"/compare/"+linked["base"]["sha"]+"..."+linked["head"]["sha"])
     if comparison["merge_base_commit"]["sha"] != receipt["base"]:
