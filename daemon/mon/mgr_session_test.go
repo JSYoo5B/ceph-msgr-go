@@ -44,7 +44,9 @@ func monManagerPair(t *testing.T) (context.Context, *MgrSession, *presence.Peer)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer)
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
+		o.MaxQueuedMessages = 1
+	})
 	key, _ := clienttest.CredentialKey(t)
 	s, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: addrs, GlobalID: d.Identity().GlobalID, SecretID: 6, Secret: key})
 	if err != nil {
@@ -182,5 +184,36 @@ func TestCanceledProxyDropsLateReply(t *testing.T) {
 	defer s.mu.Unlock()
 	if len(s.pending) != 0 {
 		t.Fatal("pending command after cancellation")
+	}
+}
+
+func TestPendingProxyLeavesSendSlotForReport(t *testing.T) {
+	ctx, s, p := monManagerPair(t)
+	done := make(chan error, 1)
+	go func() { _, err := s.Command(ctx, []string{"test"}, nil); done <- err }()
+	request, err := p.Next(ctx)
+	if err != nil || request.Command == nil {
+		t.Fatal(request, err)
+	}
+
+	// The sole send slot must be reusable before the command is answered.
+	var packed wire.Encoder
+	packed.Struct(1, 1, nil)
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed.Data}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := p.Next(ctx); err != nil || m.Report == nil || m.Report.DaemonName != "a" {
+		t.Fatal(m, err)
+	}
+	if err := request.Command.Reply(ctx, 0, "ok", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

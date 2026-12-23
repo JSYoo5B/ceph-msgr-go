@@ -105,9 +105,9 @@ func (s *MgrSession) Command(ctx context.Context, words []string, input []byte) 
 	if err != nil {
 		return ceph.Result{}, err
 	}
-	defer release()
 	m := command.MgrCommand(ceph.FSID{}, words, input)
 	if err := frameFits(m, s.maxFrame); err != nil {
+		release()
 		return ceph.Result{}, err
 	}
 	m.Data = append([]byte(nil), input...)
@@ -122,6 +122,7 @@ func (s *MgrSession) Command(ctx context.Context, words []string, input []byte) 
 	s.mu.Unlock()
 
 	err = s.session.Deliver(ctx, m)
+	release()
 	if err == nil {
 		select {
 		case r := <-reply:

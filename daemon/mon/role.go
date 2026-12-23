@@ -1251,7 +1251,7 @@ func (s *MgrSession) send(ctx context.Context, data message.Message) error {
 // (MaxQueuedMessages) before the message is copied, so a refused Send
 // copies nothing and the copies held by Sends in progress stay bounded.
 // Taking a slot ends with ctx or the session; release returns it once
-// Deliver has returned or the command wait has ended.
+// Deliver has returned.
 func admitStatelessSend(ctx context.Context, slots chan struct{}, s *messenger.Session) (release func(), err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, daemon.NotSent(err)
