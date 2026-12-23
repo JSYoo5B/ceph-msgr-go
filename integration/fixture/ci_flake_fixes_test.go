@@ -88,6 +88,44 @@ func TestNativeCrashClassifiesManagerAuthServerSegfault(t *testing.T) {
 	}
 }
 
+func TestForcedOSDKillSendsSIGKILLOnceAndRequiresExit137(t *testing.T) {
+	ctx := context.Background()
+	for _, test := range []struct {
+		name   string
+		states []*container.State
+		ok     bool
+	}{
+		{"killed", []*container.State{{Running: true}, {Running: false, ExitCode: 137}}, true},
+		{"fast shutdown after SIGTERM", []*container.State{{Running: false, ExitCode: 0}}, false},
+		{"OOM", []*container.State{{Running: false, ExitCode: 137, OOMKilled: true}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			kills, reads := 0, 0
+			state, err := forceKill(ctx, func(context.Context) error { kills++; return nil }, func(context.Context) (*container.State, error) {
+				current := test.states[min(reads, len(test.states)-1)]
+				reads++
+				return current, nil
+			}, time.Second)
+			if kills != 1 || (err == nil) != test.ok || test.ok && (state == nil || state.ExitCode != 137) {
+				t.Fatal("forced kill receipt", kills, state, err)
+			}
+		})
+	}
+	kills := 0
+	if _, err := forceKill(ctx, func(context.Context) error { kills++; return errors.New("no such container") }, nil, time.Second); err == nil || kills != 1 {
+		t.Fatal("failed SIGKILL must not be retried or ignored", err)
+	}
+	_, err := forceKill(ctx, func(context.Context) error { return nil }, func(context.Context) (*container.State, error) {
+		return &container.State{Running: true}, nil
+	}, 200*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "did not stop") {
+		t.Fatal("still-running OSD accepted after SIGKILL", err)
+	}
+	if _, err := forceKill(ctx, nil, nil, 0); err == nil {
+		t.Fatal("unbounded forced kill accepted")
+	}
+}
+
 type crashDaemon struct {
 	testcontainers.Container
 	stopped bool
