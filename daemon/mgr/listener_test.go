@@ -317,23 +317,26 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending, _ := f.osd(t, daemontest.OSDPeerConfig{Osd: 2}) // published, never accepted
+	pending, err := f.osd(t, daemontest.OSDPeerConfig{Osd: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
 	waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
 	waits := make(chan error, 2)
 	next, accept := newWaitContext(ctx), newWaitContext(ctx)
 	go func() { _, err := peer.Next(next); waits <- err }()
 	next.wait(t)
-	if _, err := f.listener.Accept(ctx); err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, err := f.listener.Accept(accept); waits <- err }()
+	// A blocked Accept needs its own empty queue. Keep the second peer pending.
+	empty := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
+	go func() { _, err := empty.listener.Accept(accept); waits <- err }()
 	accept.wait(t)
+	_ = empty.listener.Close()
+	_ = empty.daemon.Close()
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Add(1)
 		go func() { defer wg.Done(); _ = f.listener.Close() }()
 	}
-	wg.Wait()
 	for range 2 {
 		select {
 		case err := <-waits:
@@ -347,10 +350,12 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	for _, c := range []*daemontest.OSDPeer{osd, stalled, pending} {
 		_ = c.Conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		if _, err := io.ReadAll(c.Conn); err != nil {
+			_ = c.Conn.Close()
 			t.Fatal("peer socket not closed by Close", err)
 		}
 		_ = c.Conn.Close()
 	}
+	wg.Wait()
 	if _, err := net.Dial("tcp", f.listener.State().Bound.String()); err == nil {
 		t.Fatal("listener socket still accepts")
 	}
