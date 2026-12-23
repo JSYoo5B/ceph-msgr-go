@@ -546,6 +546,7 @@ func (c *osdClientConsumer) backoffAck(s *osd.PeerSession, b *osd.ClientBackoff)
 // (tools/osd_pool_mode_osdclient_oracle.py).
 type osdClientResult struct {
 	Client struct {
+		Source    stockCopySource
 		WriteFull int    `json:"write_full"`
 		Write     int    `json:"write"`
 		ReadCode  int    `json:"read_code"`
@@ -663,6 +664,9 @@ type osdClientResult struct {
 // ceph/ceph/blob/v20.2.4/src/osdc/Objecter.cc (handle_osd_backoff,
 // handle_osd_map, handle_watch_notify).
 //
+// The reverse path compares chunked COPY_GET data, xattrs, OMAP, size
+// and mtime with stock reads and the request IDs with osd.0 history.
+//
 //spec:live OSD daemon client operation traffic
 //scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdroleclienttraffic key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-client-traffic
 //scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdroleclienttraffic key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-client-traffic
@@ -684,6 +688,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Skip("placing pools on an extra Go OSD identity requires this test alone with fixture capability osd-role-client-traffic")
 	}
 	base := integrationOptions(t)
+	base.EnableOSD = true
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
@@ -959,6 +964,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	}, &got)
 	c := got.Client
 	t.Logf("oracle: %+v", c)
+	checkStockCopy(t, ctx, admin, daemon, id, stockPool, c.Source)
 
 	consumer.mu.Lock()
 	failures, records, sessions, commands := slices.Clone(consumer.failures), slices.Clone(consumer.records), slices.Clone(consumer.sessions), slices.Clone(consumer.commands)

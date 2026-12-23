@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,6 +114,7 @@ func TestEmptyPGInfoSetsOnlyThePG(t *testing.T) {
 // reply to every replicated write (ReplicatedBackend::repop_commit). It
 // keeps no object data: the primary serves the reads.
 type peeringReplica struct {
+	shares  chan *osd.ClusterMessage
 	t       *testing.T
 	ctx     context.Context
 	maps    *osdMapStore
@@ -267,6 +269,14 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 			}
 		}
 		switch {
+		case m.OSDMap != nil:
+			if r.shares != nil {
+				select {
+				case r.shares <- m:
+				default:
+					r.fail("map queue full")
+				}
+			}
 		case m.ECWrite != nil:
 			w := m.ECWrite
 			r.mu.Lock()
@@ -391,6 +401,10 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 // log. A separate k=2,m=1 PG places the Go daemon on parity shard 2.
 // The extra stock daemon required by this topology is outside that PG.
 //
+// On memstore the Go replica checks received map epochs with ceph-dencoder.
+// The stock primary reports its older epoch before a Go share, logs the
+// sender and applied range, and reports the resulting epoch.
+//
 //spec:live OSD daemon peering and replication messages
 //scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolepeering key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
 //scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolepeering key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
@@ -433,6 +447,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	controlDir, base := fixture.controlDir, fixture.base
+	base.EnableOSD = true
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
@@ -573,6 +588,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 	hold := []byte("ceph-msgr-peering-held-" + tag)
 	var authorized []osd.ClusterIdentity
 	var authMu sync.Mutex
+	var heartbeatEpoch atomic.Uint32
 	faults := nativeProfile().OSDReplicas == "3"
 	boot := func(floor uint32) (*peeringReplica, *osd.Cluster, func()) {
 		nonce += 2
@@ -637,7 +653,12 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 			if err != nil {
 				t.Fatal(err)
 			}
-			server := &heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: store.newest, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}
+			server := &heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: func() uint32 {
+				if held := heartbeatEpoch.Load(); held != 0 {
+					return held
+				}
+				return store.newest()
+			}, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}
 			if probe != nil && channel == osd.HeartbeatFront {
 				probe.server = server
 			}
@@ -672,6 +693,9 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { cleanuptest.Close(clusterPeers) })
+		if !faults && probe == nil {
+			replica.shares = make(chan *osd.ClusterMessage, 64)
+		}
 		go replica.serve(clusterPeers)
 
 		// Boot.
@@ -784,6 +808,9 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 	}
 	pair := []int{0, id}
 	waitPG(pool, pgid, pair, 1)
+	if !faults {
+		checkClusterMaps(t, ctx, admin, controlDir, pool, replica, &heartbeatEpoch)
+	}
 
 	if faults {
 		old := osdRoleDump(t, ctx, admin)

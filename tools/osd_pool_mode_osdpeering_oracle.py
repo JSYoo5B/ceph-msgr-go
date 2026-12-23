@@ -23,6 +23,7 @@ Nothing is resent by this oracle and it judges nothing.
 """
 import base64
 import ctypes as C
+import json
 import pathlib
 import subprocess
 import tempfile
@@ -39,6 +40,12 @@ TEMPLATES = (("pg_info", "pg_info_t"), ("past_intervals", "PastIntervals"))
 
 def check_request(request):
     action = request.get("action") if isinstance(request, dict) else None
+    if action == "maps":
+        if set(request) != {"action", "kind", "blob"} or request["kind"] not in ("OSDMap", "OSDMap::Incremental"):
+            raise ValueError("invalid map type")
+        if not isinstance(request["blob"], str) or not 0 < len(request["blob"]) <= 1 << 20:
+            raise ValueError("invalid map blob")
+        return
     if action == "templates":
         if set(request) != {"action"}:
             raise ValueError("osdpeering templates takes only action")
@@ -70,6 +77,13 @@ def template(type_name, run=subprocess.run):
 def mode_osdpeering(rados, cluster, request, out, run=subprocess.run, clock=time.monotonic):
     """Native templates, or stock writes and a read of one object."""
     check_request(request)
+    if request["action"] == "maps":
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "map"
+            path.write_bytes(base64.b64decode(request["blob"], validate=True))
+            proc = run(["ceph-dencoder", "type", request["kind"], "import", str(path), "decode", "dump_json"],
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            return {"epoch": json.loads(proc.stdout)["epoch"]}
     if request["action"] == "templates":
         return {"osd_peering": {name: base64.b64encode(template(type_name, run)).decode() for name, type_name in TEMPLATES}}
     lib = rados.lib
