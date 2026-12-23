@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -167,6 +168,10 @@ func (f *fakeRBDJournalFence) ops() rbdJournalFenceOps {
 }
 
 func TestRBDJournalFenceAddress(t *testing.T) {
+	synctest.Test(t, testRBDJournalFenceAddress)
+}
+
+func testRBDJournalFenceAddress(t *testing.T) {
 	ctx := context.Background()
 	f := &fakeRBDJournalFence{epoch: 30, pg: []uint32{30, 30, 31}}
 	r, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", nil, f.ops())
@@ -264,6 +269,10 @@ func TestRBDJournalAlignPrimary(t *testing.T) {
 }
 
 func TestRBDJournalObservePrimaryDead(t *testing.T) {
+	synctest.Test(t, testRBDJournalObservePrimaryDead)
+}
+
+func testRBDJournalObservePrimaryDead(t *testing.T) {
 	ctx := context.Background()
 	reads := 0
 	info := func(down int) func(context.Context, int) (rbdJournalOSDInfo, error) {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -23,7 +24,7 @@ import (
 // directory.
 func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 	for _, stage := range []string{"resumed", "expired first", "no acknowledgement"} {
-		t.Run(stage, func(t *testing.T) {
+		run := func(t *testing.T) {
 			dir := t.TempDir()
 			r := copyPrimaryRecovery{dir: dir, frozen: map[int32]bool{}, killed: map[int32]bool{}}
 			parent, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -57,7 +58,10 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			deadline := time.Now().Add(300 * time.Millisecond)
+			deadline, _ := parent.Deadline()
+			if stage == "no acknowledgement" {
+				deadline = time.Now().Add(300 * time.Millisecond)
+			}
 			paused := make(chan []string, 1)
 			go func() {
 				pause := request("pause-daemon")
@@ -117,6 +121,7 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 			if err := <-done; err != nil || r.frozen[2] || !r.killed[2] {
 				t.Fatal("uncertain replica was not scheduled for restart", err, r.frozen, r.killed)
 			}
-		})
+		}
+		t.Run(stage, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
