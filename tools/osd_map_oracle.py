@@ -14,7 +14,9 @@ import sys
 # peer features; this oracle does not substitute Ceph's all-features mask.
 from native_features import FEATURES as OSD_MASKS, MON_FEATURES
 FEATURES = OSD_MASKS[6]
-PEER_FEATURES = {"osd": FEATURES, "mon": MON_FEATURES}
+MON_SESSION_FEATURES = MON_FEATURES | 1 << 36 | 1 << 30 | 1 << 21 | 1 << 39
+SIGNIFICANT_FEATURES = sum(1 << bit for bit in (2, 9, 11, 13, 16, 21, 28, 31, 39, 43, 50, 56, 57, 58, 59))
+PEER_FEATURES = {"osd": FEATURES, "mon": MON_SESSION_FEATURES & SIGNIFICANT_FEATURES}
 MAX_MAP_BYTES = 2**20
 # ceph-dencoder adds RESERVED itself before encoding. Its set_features parser
 # uses signed atoll; pass only peer bits, without RESERVED (62) or retired bit 63.
@@ -84,7 +86,7 @@ def collect(output, fixture_root):
         decode_identity(path, type_name, fsid, epoch, "Native decoded map")
         encode_input = path
         if kind == "full":
-            # A classic full map has an unordered blocklist. Decoding its wire
+            # A full map has an unordered blocklist. Decoding its wire
             # representation can reorder entries, so it is not a valid encoder
             # input for byte identity. Fetch the same epoch's native canonical
             # map, then mirror the server's canonical -> peer encoding instead.
@@ -99,9 +101,9 @@ def collect(output, fixture_root):
             bounded_map(canonical, "Canonical native map")
             decode_identity(canonical, type_name, fsid, epoch, "Canonical native map")
             encode_input = canonical
-        # Incremental classic containers are ordered maps/sets/vectors, including
+        # MON uses current encoding and OSD uses classic. Incremental containers are ordered maps/sets/vectors, including
         # new_blocklist (OSDMap.h:415). Embedded fullmap/crush buffers are copied
-        # unchanged by encode_classic (OSDMap.cc:490-491), not decoded again.
+        # unchanged by the incremental encoder, not decoded again.
         encoded = path.with_suffix(".native")
         encoded.unlink(missing_ok=True)
         # Standalone OSDMap classes invoke their encoder here. A MOSDMap message
