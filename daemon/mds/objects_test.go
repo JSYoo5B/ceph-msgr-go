@@ -33,12 +33,13 @@ import (
 // integration test's (TestCephMDSRoleObjectTrafficIntegration).
 
 type fakeMDSOSD struct {
-	mu       sync.Mutex
-	idents   []daemontest.ClientIdent
-	seqs     []uint64
-	hello    []uint8
-	requests chan message.Message
-	conns    chan *daemontest.FakeMonConn
+	vectorPeer bool
+	mu         sync.Mutex
+	idents     []daemontest.ClientIdent
+	seqs       []uint64
+	hello      []uint8
+	requests   chan message.Message
+	conns      chan *daemontest.FakeMonConn
 }
 
 func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) error {
@@ -50,6 +51,9 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) error {
 		ClientAddresses: func(a []ceph.Address) { ident.Addresses = a },
 		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
 		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
+	if o.vectorPeer {
+		cfg.ServerFeatures &^= policy.MDSOSDMapAdmissionFeatures
+	}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return err

@@ -50,7 +50,14 @@ import (
 // fixture's termination finishes a scope the test left unfinished.
 var capMgrPeerMDS = defineCapability("mgr-peer-mds",
 	"start an owned filesystem with one stock MDS beside the stock MGRs, inject socket failures on that MDS through its admin socket, and remove the filesystem",
-	"+mgr-daemon-control OSD=1 OSD_REPLICAS=1 OSD_PROFILE=legacy-v6 MGR_COUNT=2 RUNTIME=container MDS_FRESH=0 RBD=0 OSD_CACHE_POOLS=0 MGR_SERVICE=0 OSD_SOAK=", nil)
+	"+mgr-daemon-control OSD=1 MGR_COUNT=2 RUNTIME=container MDS_FRESH=0 RBD=0 OSD_CACHE_POOLS=0 MGR_SERVICE=0 OSD_SOAK=", func(p profile) bool {
+		// On four OSDs the topology admits both client profiles. The
+		// daemon uses its own v6 session independently of that selection.
+		if p.osdReplicas == "4" {
+			return p.declares(capMDSRoleData)
+		}
+		return p.osdReplicas == "1" && p.osdProfile == "legacy-v6"
+	})
 
 const (
 	mgrPeerMDSReceipt = "mgr-peer-mds.json"

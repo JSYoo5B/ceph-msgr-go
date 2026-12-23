@@ -87,10 +87,15 @@ const (
 // A stock OSD admits an MDS under its public messenger's default policy,
 // stateless_registered_server, whose required mask OSD::check_osdmap_features
 // raises to what OSDMap::get_features(CEPH_ENTITY_TYPE_CLIENT) returns for the
-// current map. No CRUSH bit is advertised here, not even the CRUSH_V2
-// admission bit the CLIENT OSD session carries: an OSD whose map requires one
-// answers IDENT_MISSING_FEATURES, a reported outcome.
-const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux
+// current map. OSDHASHPSPOOL (30) and CRUSH_V2 (36) admit the session
+// when a pool hashes its PG seed with the pool ID or an EC rule exists.
+// The v6 front carries the negotiated mask, but neither bit selects
+// another codec. Maps stay opaque and the caller chooses the primary.
+const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux | MDSOSDMapAdmissionFeatures
+
+// MDSOSDMapAdmissionFeatures identifies the map-dependent admission bits
+// the MDS role offers to an OSD without requiring them in return.
+const MDSOSDMapAdmissionFeatures = 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
 
 // MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,

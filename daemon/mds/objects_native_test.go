@@ -111,7 +111,8 @@ func mdsObjectHex(t *testing.T, s string) []byte {
 //spec:vector MDS daemon object traffic
 func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 	vectors := mdsObjectVectors(t)
-	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *daemontest.FakeMonConn, 4)}
+	// Match the negotiated feature word embedded in the native front.
+	fake := &fakeMDSOSD{vectorPeer: true, requests: make(chan message.Message, 8), conns: make(chan *daemontest.FakeMonConn, 4)}
 	var dials atomic.Int32
 	d := dialTestMDSWithOSD(t, fake, &dials)
 	if err := d.SetMessengerName(1); err != nil {
