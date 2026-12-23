@@ -660,16 +660,22 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		fail("record: the multi-PG hold carries a fence")
 	}
 	if reached >= settledAt && h.Settled != nil {
-		settled := func(pg string, q, placed *nativeRBDJournalPGQuery) {
+		settled := func(pg string, moved bool, q, placed *nativeRBDJournalPGQuery) {
 			if q != nil && placed != nil && (q.SameIntervalSince != placed.SameIntervalSince || q.SameUpSince != placed.SameUpSince || q.SamePrimarySince != placed.SamePrimarySince ||
-				q.LastUpdate == placed.LastUpdate) {
-				fail("observe-settled: PG %s changed interval, or its last update did not move: %s, before %s", pg, text(q), text(placed))
+				(q.LastUpdate != placed.LastUpdate) != moved) {
+				fail("observe-settled: PG %s changed interval, or unexpected last update (want movement=%t): %s, before %s", pg, moved, text(q), text(placed))
 			}
 		}
-		settled("B", secondRead("observe-settled", h.Settled.Second), placed)
+		settled("B", true, secondRead("observe-settled", h.Settled.Second), placed)
 		if three {
 			q := read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, 0)
-			settled("C", q, thirdPlaced)
+			// A blocklisted append never updates PG C.
+			moved := true
+			if fenced && len(h.Pending.Calls) > 2 {
+				o := h.Pending.Calls[2].Outcome
+				moved = o == nil || o.ReplyCode != rbdOSDBlocklisted
+			}
+			settled("C", moved, q, thirdPlaced)
 			// The fence could not wait for C's map while C's primary was
 			// paused: once resumed, C's PG has the fenced map.
 			if fenced && q != nil && (h.Fenced.Fence == nil || q.Epoch < h.Fenced.Fence.Epoch) {
