@@ -39,8 +39,8 @@ ARM64 = (
 )
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
 IMAGE_SOURCES = {
-    "windows": ("tools/ceph_releases.json", None),
-    "race": ("integration/fixture/ceph_releases.json", None),
+    "windows": ("tools/native_env.py", "IMAGE"),
+    "race": ("integration/fixture/profile.go", "profileDefaultImage"),
     "mgr_vip": ("integration/fixture/mgr_vip.go", "mgrVIPHelperImage"),
     "rbd_mirror": ("integration/fixture/rbd_mirror.go", "rbdMirrorNetemImage"),
 }
@@ -102,15 +102,27 @@ def pinned(image):
 
 def candidate_images(sha):
     """Read candidate-owned runtime pins without importing or building the candidate."""
-    images = {}
-    for role, (path, name) in IMAGE_SOURCES.items():
-        source = subprocess.check_output(["git", "show", sha + ":" + path], text=True)
-        if name is None:
-            definition = json.loads(source)
-            errors = native_env.release_problems(definition)
-            require(not errors, "; ".join(errors))
-            images[role] = pinned(definition["releases"][definition["reference"]]["image"])
+    definitions = []
+    # Candidates predating release selection have two literal runtime
+    # constants. Read those only when neither definition exists.
+    for path in ("tools/ceph_releases.json", "integration/fixture/ceph_releases.json"):
+        try:
+            source = subprocess.check_output(["git", "show", sha + ":" + path], text=True,
+                                             stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError:
             continue
+        definitions.append(source)
+    images = {}
+    if definitions:
+        require(len(definitions) == 2 and definitions[0] == definitions[1], "candidate fixture definition differs")
+        definition = json.loads(definitions[0])
+        errors = native_env.release_problems(definition)
+        require(not errors, "; ".join(errors))
+        images = dict.fromkeys(("windows", "race"), pinned(definition["releases"][definition["reference"]]["image"]))
+    for role, (path, name) in IMAGE_SOURCES.items():
+        if role in images:
+            continue
+        source = subprocess.check_output(["git", "show", sha + ":" + path], text=True)
         values = re.findall(r'(?m)^[ \t]*(?:const )?' + name + r'[ \t]*=[ \t]*"([^"]+)"[ \t]*$', source)
         require(len(values) == 1, f"expected one runtime pin for {name}")
         images[role] = pinned(values[0])

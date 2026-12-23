@@ -141,6 +141,26 @@ class Planning(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inputs differ"):
             release.validate_scope(plan, self.catalog)
 
+    def test_candidate_images_require_consistent_copies_and_keep_literal_history(self):
+        pin = release.native_env.IMAGE
+        current = (release.planner.ROOT / "tools/ceph_releases.json").read_text()
+        for copies in ([], [current], [current, current], [current, current + " "]):
+            files = dict(zip(("tools/ceph_releases.json", "integration/fixture/ceph_releases.json"), copies))
+            files.update({path: f'{key} = "{pin}"' for path, key in release.IMAGE_SOURCES.values()})
+
+            def read(command, **kwargs):
+                path = command[2].split(":")[1]
+                if path not in files:
+                    raise subprocess.CalledProcessError(128, command)
+                return files[path]
+
+            with self.subTest(copies=len(copies)), mock.patch.object(subprocess, "check_output", side_effect=read):
+                if copies and copies != [current, current]:
+                    with self.assertRaisesRegex(ValueError, "fixture definition"):
+                        release.candidate_images(SHA)
+                else:
+                    self.assertEqual(release.candidate_images(SHA), dict.fromkeys(release.IMAGE_SOURCES, pin))
+
     def test_frozen_artifact_and_dispatch_boundary(self):
         def read_object(command, **kwargs):
             self.assertEqual(command[:2], ["git", "show"])
