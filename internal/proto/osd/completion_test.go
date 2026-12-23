@@ -11,12 +11,12 @@ import (
 func TestReadOutputRequiresExecution(t *testing.T) {
 	read := Operation{Code: ceph.OSDOpRead, Length: 4}
 	out := OperationResult{Code: read.Code, Data: []byte("data"), PayloadLength: 4}
-	in := Request{Operations: []Operation{read}}
-	reply := Reply{Result: -2, Operations: []OperationResult{out}}
+	in := Request{Operations: []Operation{{Code: ceph.OSDOpStat}, read}}
+	reply := Reply{Result: -2, Operations: []OperationResult{{Code: ceph.OSDOpStat}, out}}
 	if err := ValidateReply(in, reply, false); !errors.Is(err, errFailedOutput) {
 		t.Fatalf("aggregate failure with no per-operation result: %v", err)
 	}
-	reply.Result, reply.Operations[0].Result = -5, -5
+	reply.Result, reply.Operations[1].Result = -5, -5
 	if err := ValidateReply(in, reply, false); err != nil {
 		t.Fatalf("failed digest with bounded raw bytes: %v", err)
 	}
@@ -54,6 +54,10 @@ func TestWriteReplyOverflowKeepsOtherCallOutput(t *testing.T) {
 	}
 	in.Operations[1].Class.Mode = ClassWrite
 	reply.Operations[0].Class.OutputLength = 0
+	if err := ValidateReply(in, reply, false); err != nil {
+		t.Fatal("proxied overflow refused", err)
+	}
+	reply.Result, reply.Operations[0].Result = -5, -5
 	if err := ValidateReply(in, reply, false); !errors.Is(err, errFailedOutput) {
 		t.Fatal("method error without a cleared output admitted later bytes", err)
 	}
@@ -83,8 +87,7 @@ func TestWriteReplyOverflowChecksRetainedOmapOutput(t *testing.T) {
 	}
 }
 
-// A later one-byte READ distinguishes a cleared result from a terminal
-// failure. STAT can overflow when the configured limit is below 16 bytes.
+// A prefetched READ can survive another READ failure. STAT can overflow when the configured limit is below 16 bytes.
 func TestWriteReplyOverflowKeepsLaterRead(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -111,8 +114,13 @@ func TestWriteReplyOverflowKeepsLaterRead(t *testing.T) {
 				t.Fatal("retained READ rejected after write reply overflow", err)
 			}
 			reply.Result, reply.Operations[0].Result = -5, -5
-			if err := ValidateReply(in, reply, false); !errors.Is(err, errFailedOutput) {
-				t.Fatal("accepted READ after ordinary failure", err)
+			reply.Operations[0].Xattr.ValueLength = 0
+			want := errFailedOutput
+			if first.Code == ceph.OSDOpRead {
+				want = nil
+			}
+			if err := ValidateReply(in, reply, false); !errors.Is(err, want) {
+				t.Fatalf("later READ: got %v, want %v", err, want)
 			}
 		})
 	}

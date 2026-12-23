@@ -54,10 +54,19 @@ func helloType(auth messenger.Authenticator) uint8 {
 	return uint8(ceph.EntityTypeClient)
 }
 
+// clientCompression is the offer of a client connection. A daemon role
+// offers what its DaemonIdentity lists.
+func clientCompression(self uint8) []messenger.Compression {
+	if self != uint8(ceph.EntityTypeClient) {
+		return nil
+	}
+	return []messenger.Compression{messenger.CompressionZstd, messenger.CompressionSnappy}
+}
+
 // lossyConfig is the lossy identification of auth toward a peer of role.
 func lossyConfig(o DialOptions) messenger.DialConfig {
 	supported, required := handshakeFeatures(o.Role, o.Profile)
-	config := messenger.DialConfig{Target: o.Target, PeerType: o.Role, PeerID: o.PeerID, Self: helloType(o.Auth), Supported: supported, Required: required, Policy: messenger.LossyClient, Auth: o.Auth, Mode: o.Mode, Limit: o.Limit, Timeout: o.Timeout, Instance: o.Instance}
+	config := messenger.DialConfig{Compression: clientCompression(helloType(o.Auth)), Target: o.Target, PeerType: o.Role, PeerID: o.PeerID, Self: helloType(o.Auth), Supported: supported, Required: required, Policy: messenger.LossyClient, Auth: o.Auth, Mode: o.Mode, Limit: o.Limit, Timeout: o.Timeout, Instance: o.Instance}
 	if a, ok := o.Auth.(ServiceAuth); ok && a.entity == uint8(ceph.EntityTypeMon) {
 		config.Name = &a.rank
 	}
@@ -138,7 +147,7 @@ func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, o DialOptions, ran
 // finds the existing connection by the address vector and nonce
 // (ProtocolV2::handle_reconnect).
 func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, o DialOptions, state messenger.ResumeState) (*messenger.Transport, error) {
-	config := messenger.DialConfig{Target: o.Target, PeerType: uint8(ceph.EntityTypeMDS), Self: helloType(o.Auth), Auth: o.Auth, Mode: o.Mode, Limit: o.Limit, Timeout: o.Timeout, Policy: messenger.StatefulClient, Resume: &state}
+	config := messenger.DialConfig{Compression: clientCompression(helloType(o.Auth)), Target: o.Target, PeerType: uint8(ceph.EntityTypeMDS), Self: helloType(o.Auth), Auth: o.Auth, Mode: o.Mode, Limit: o.Limit, Timeout: o.Timeout, Policy: messenger.StatefulClient, Resume: &state}
 	return messenger.Dial(ctx, conn, config)
 }
 
@@ -155,6 +164,8 @@ type DaemonIdentity struct {
 	ID                  uint64
 	Addresses           []ceph.Address
 	Supported, Required uint64
+	// Compression is the onwire offer (messenger.DialConfig.Compression).
+	Compression []messenger.Compression
 	// Instance, when set, supplies the CLIENT_IDENT global sequence: its
 	// next value, so the daemon's connections present increasing values as
 	// one stock messenger's do (AsyncMessenger::get_global_seq). Its nonce
@@ -176,6 +187,7 @@ func HandshakeDaemon(ctx context.Context, conn net.Conn, o DialOptions, self Dae
 	}
 	config := lossyConfig(o)
 	config.Self, config.Name = self.EntityType, &self.ID
+	config.Compression = self.Compression
 	config.Addresses, config.Supported, config.Required, config.Instance = slices.Clone(self.Addresses), self.Supported, self.Required, self.Instance
 	return messenger.Dial(ctx, conn, config)
 }

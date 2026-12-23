@@ -39,17 +39,25 @@ var ErrPeerExpired = errors.New("ceph: OSD role peer session ended")
 // osdPeer is one OSD-role session the daemon opened or accepted besides its
 // MON session: a heartbeat or public session.
 type osdPeer struct {
-	daemon     *Daemon
-	session    *messenger.Session
-	inbound    *daemon.Queue[ControlMessage]
-	peer       uint8
-	generation uint64
-	features   uint64
-	limit      uint32
+	daemon      *Daemon
+	session     *messenger.Session
+	inbound     *daemon.Queue[ControlMessage]
+	peer        uint8
+	generation  uint64
+	features    uint64
+	limit       uint32
+	compression messenger.Compression
 	// public decodes the client operation traffic of a public session.
 	// peerID is the peer's presented numeric name.
 	public bool
 	peerID uint64
+}
+
+// osdPeerCompression is what an acceptor of this role accepts: the
+// configured methods from OSD peers and none from others, as a stock OSD
+// compresses only toward OSDs.
+func (o *Daemon) osdPeerCompression() map[uint8][]messenger.Compression {
+	return map[uint8][]messenger.Compression{uint8(ceph.EntityTypeOSD): o.role.compression}
 }
 
 func (p *osdPeer) receive(m message.Message) error {
@@ -134,7 +142,7 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int3
 	if err != nil {
 		return nil, err
 	}
-	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Replies: policy.Replies()}
 	config.OnMessage = p.receive
 	config.OnClose = func(error) {}

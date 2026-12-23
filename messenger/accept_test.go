@@ -34,6 +34,7 @@ type acceptFixture struct {
 	policy  AcceptPolicy
 	seq     uint64
 	mu      sync.Mutex
+	offers  []Compression
 }
 
 func newAcceptFixture(t *testing.T, kind uint16, mode ConnectionMode) *acceptFixture {
@@ -69,7 +70,7 @@ type osdIdent struct {
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, transport.Frame, error) {
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
-	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, cephxAuth{f.Authorizer()}, mode, 1<<20, f.Entity())
+	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, cephxAuth{f.Authorizer()}, mode, 1<<20, f.Entity(), f.offers)
 	if err != nil {
 		return nil, transport.Frame{}, err
 	}

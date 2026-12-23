@@ -6,8 +6,10 @@ package osd
 // implementation is copied.
 
 // ClassResult preserves the echoed cls union. OutputLength is the method
-// output length recorded by the OSD; it can exceed PayloadLength only when an
-// -EOVERFLOW write-reply bound cleared the output.
+// output length only when the OSD that answers ran the method itself. A
+// duplicate reply or a proxied method leaves it zero, and an -EOVERFLOW
+// write-reply bound keeps it after clearing the output. Use PayloadLength for
+// the size of the returned data.
 type ClassResult struct {
 	ClassLength, MethodLength, Argc uint8
 	InputLength                     uint32

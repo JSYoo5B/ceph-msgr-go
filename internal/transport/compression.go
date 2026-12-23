@@ -2,9 +2,10 @@
 // Wire behaviour was determined from Ceph v20.2.4
 // (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc, frames_v2.h,
-// frames_v2.cc, compression_onwire.cc and the Compressor plugins.
+// frames_v2.cc, compression_onwire.cc, src/msg/compressor_registry.cc
+// and the Compressor plugins.
 //
-// The client offers SupportedCompressionMethods in CompressionRequest only on
+// The dialer offers its configured methods in CompressionRequest only on
 // CRC connections whose peer banner advertises compression; secure connections
 // send is_compress=0 with no methods (messenger.Dial). Once a
 // method is negotiated, the writer tries each nonempty segment separately
@@ -19,10 +20,11 @@
 // added framing.
 //
 // Limits: zlib (whose format depends on compressor_zlib_winsize) and
-// secure-mode compression are not implemented. Codec and frame round trips
-// are unit evidence only. The pinned daemons decline compression toward
-// client peers, so the live test observes the declined offer, not compressed
-// frames from a daemon; live compressed-frame interoperability is unverified.
+// secure-mode compression are not implemented. Zstd has unit coverage only.
+// The pinned MON and OSD declined CLIENT offers. The stock OSD with
+// ms_osd_compress_mode=force and a Go OSD exchanged Snappy-compressed CRC
+// front heartbeats in both directions with each side dialing. Stock defaults
+// left those connections uncompressed.
 
 package transport
 
@@ -52,10 +54,8 @@ const (
 	CompAlgBrotli CompressionAlgorithm = 5
 )
 
-// SupportedCompressionMethods are the algorithms this client implements, in the
-// preference order sent in CompressionRequest. Only algorithms with a pure-Go
-// codec and an unambiguous Ceph onwire format are listed; zlib is deferred
-// until its window-size format is pinned, so the server never selects it.
+// SupportedCompressionMethods lists the implemented pure-Go wire codecs.
+// The dialing policy chooses which methods to offer and in what order.
 var SupportedCompressionMethods = []CompressionAlgorithm{CompAlgZstd, CompAlgSnappy}
 
 // compressionSupported reports whether the negotiated method has a codec here.

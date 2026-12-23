@@ -7,7 +7,20 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
-type outputPolicy struct{ success bool }
+// outputPolicy states what an operation's output is: a complete result, raw
+// bytes bounded by the request, or, when neither is set, forbidden.
+type outputPolicy struct{ success, raw bool }
+
+func (p outputPolicy) refuses(op OperationResult) bool {
+	return !p.success && !p.raw && (op.PayloadLength != 0 || len(op.Data) != 0)
+}
+
+// Aggregate codes that refuse a vector after all of its operations ran.
+const (
+	noSpaceResult  int32 = -28
+	overflowResult int32 = -75
+	quotaResult    int32 = -122
+)
 
 var errFailedOutput = errors.New("failed OSD operation returned output")
 
@@ -56,17 +69,15 @@ func (p PreparedRequest) ValidateReply(reply Reply, redirect bool) error {
 
 // clearedWriteOutput identifies a possible post-execution RETURNVEC
 // overflow. An ordinary guard can also return -EOVERFLOW, but it never
-// produces output. CALL retains the original output length in its union.
+// produces output. The union does not separate the two: it keeps the original
+// output length after a local execution and echoes the request when the vector
+// was proxied.
 func clearedWriteOutput(op OperationResult) bool {
-	if op.Result != -75 || op.PayloadLength != 0 {
+	if op.Result != overflowResult || op.PayloadLength != 0 {
 		return false
 	}
 	switch op.Code {
-	case ceph.OSDOpCall:
-		return op.Class.OutputLength != 0
-	case ceph.OSDOpRead:
-		return op.Length != 0
-	case ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs,
+	case ceph.OSDOpCall, ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs,
 		ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues,
 		ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapGetHeader:
 		return true
@@ -74,31 +85,80 @@ func clearedWriteOutput(op OperationResult) bool {
 	return false
 }
 
-// outputPrefix bounds the operations whose output can be validated as
-// successful. PrimaryLogPG::do_osd_ops stops at an ordinary failure, but
-// execute_ctx checks write output sizes after all operations ran.
-func outputPrefix(input Request, reply Reply, redirect bool, flags uint64) int {
+// executedVector locates the operations of a reply that can carry output.
+type executedVector struct {
+	// prefix operations ran to completion; the one at prefix, if any, is the
+	// ordinary failure that stopped the vector.
+	prefix int
+	// laterReads admits bounded bytes on READs from prefix on.
+	laterReads bool
+}
+
+// executedOperations derives what ran from the aggregate and the per-operation
+// results alone, because the union can be an unmodified request echo.
+// PrimaryLogPG::do_osd_ops stops at an ordinary failure. Three refusals come
+// after the whole vector ran: the RETURNVEC bound, which clears the oversized
+// outputs, and a full pool or quota answered to FULL_TRY, which keeps all of
+// them. An erasure-coded primary fetches every READ before it evaluates the
+// first, so READs after a failed READ keep their bytes. A chunked manifest
+// proxies a READ-only vector in parts and reports a failed part only in the
+// aggregate.
+func executedOperations(input Request, reply Reply, redirect bool, flags uint64) executedVector {
 	if redirect {
-		return 0
+		return executedVector{}
 	}
 	if reply.Result >= 0 {
-		return len(reply.Operations)
+		return executedVector{prefix: len(reply.Operations)}
 	}
-	overflow := reply.Result == -75 && flags&FlagWrite != 0 && reply.Flags&FlagReturnVec != 0
+	write := flags&FlagWrite != 0
+	overflow := write && reply.Result == overflowResult && reply.Flags&FlagReturnVec != 0
 	cleared := false
+	onlyReads := true
 	for i, op := range reply.Operations {
+		onlyReads = onlyReads && input.Operations[i].Code == ceph.OSDOpRead
 		if overflow && clearedWriteOutput(op) {
 			cleared = true
 			continue
 		}
 		if op.Result < 0 && input.Operations[i].Flags&OpFailOK == 0 {
-			return i
+			return executedVector{prefix: i, laterReads: input.Operations[i].Code == ceph.OSDOpRead}
 		}
 	}
-	if cleared {
-		return len(reply.Operations)
+	full := write && input.FullTry && (reply.Result == noSpaceResult || reply.Result == quotaResult)
+	if cleared || full {
+		return executedVector{prefix: len(reply.Operations)}
 	}
-	return 0
+	return executedVector{laterReads: onlyReads}
+}
+
+// output returns the policy for operation i. Bytes of a failed operation are
+// raw: bounded by the request, never decoded as a result.
+func (v executedVector) output(i int, requested Operation, reply Reply) outputPolicy {
+	op := reply.Operations[i]
+	policy := outputPolicy{success: i < v.prefix && op.Result >= 0 && (reply.Result >= 0 || op.PayloadLength != 0)}
+	switch requested.Code {
+	case ceph.OSDOpRead:
+		policy.raw = v.laterReads && i >= v.prefix
+	case ceph.OSDOpCall, ceph.OSDOpGetXattrs:
+		// A method can fail with output, and GETXATTRS encodes its map
+		// even when reading the attributes failed.
+		policy.raw = op.Result < 0 && i <= v.prefix
+	}
+	return policy
+}
+
+// outputLengthMatches checks the output length the OSD stores in the GETXATTR
+// and CALL unions. A duplicate reply and a proxied operation keep the
+// request's zero, and an overflow clears the output but not the length.
+func outputLengthMatches(length uint64, op OperationResult) bool {
+	return length == uint64(op.PayloadLength) || length == 0 || op.Result == overflowResult && op.PayloadLength == 0
+}
+
+// extentLengthMatches checks the extent length of a read that returned n
+// bytes. A local execution stores n; a duplicate reply and a proxied
+// operation keep the requested length.
+func extentLengthMatches(requested Operation, length, n uint64) bool {
+	return n <= requested.Length && (length == n || length == requested.Length)
 }
 
 func validateCompletion(input Request, reply Reply, redirect bool, flags uint64) error {
@@ -114,7 +174,7 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 	if !redirect && SparseReadCompound(input.Operations) {
 		return validateSparseReadCompoundReply(input.Operations, reply)
 	}
-	prefix := outputPrefix(input, reply, redirect, flags)
+	executed := executedOperations(input, reply, redirect, flags)
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
 		normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate
@@ -138,21 +198,22 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !tierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {
 			return errors.New("OSD successful vector contains a failed ordinary operation")
 		}
-		success := i < prefix && op.Result >= 0 && (reply.Result >= 0 || op.PayloadLength != 0)
-		failedRead := requested.Code == ceph.OSDOpRead && i == prefix && requested.Flags&OpFailOK == 0
-		rawFailure := !redirect && op.Result < 0 && (failedRead || requested.Code == ceph.OSDOpCall && i <= prefix)
-		if !success && op.PayloadLength != 0 && !rawFailure {
+		policy := outputPolicy{}
+		if !redirect {
+			policy = executed.output(i, requested, reply)
+		}
+		if policy.refuses(op) {
 			return errFailedOutput
 		}
 		switch requested.Code {
 		case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
 			ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
-			if err := validateOmapReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateOmapReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
-			if err := validateXattrReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateXattrReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
@@ -172,27 +233,27 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 			}
 			continue
 		case ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
-			if err := validateWatchReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateWatchReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpSparseRead:
-			if err := validateSparseReadReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateSparseReadReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpMapExt:
-			if err := validateMapExtReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateMapExtReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpChecksum:
-			if err := validateChecksumReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateChecksumReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpListWatchers:
-			if err := validateListWatchersReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateListWatchersReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
@@ -207,7 +268,7 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 			}
 			continue
 		case ceph.OSDOpListSnaps:
-			if err := validateListSnapsReply(requested, op, outputPolicy{success: success}); err != nil {
+			if err := validateListSnapsReply(requested, op, policy); err != nil {
 				return err
 			}
 			continue
@@ -220,17 +281,17 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 			// A local read sets the extent length to the bytes returned; a read
 			// the OSD proxies to a manifest object's redirect target echoes
 			// the requested length instead (observed live, Tentacle 20.2.4).
-			if uint64(op.PayloadLength) > requested.Length || success && uint64(op.PayloadLength) != op.Length && op.Length != requested.Length {
+			if uint64(op.PayloadLength) > requested.Length || policy.success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
 				return errors.New("OSD read reply exceeds requested length or has inconsistent output")
 			}
 		case ceph.OSDOpStat:
-			if op.PayloadLength > 16 || success && op.PayloadLength != 16 {
+			if op.PayloadLength > 16 || policy.success && op.PayloadLength != 16 {
 				return errors.New("OSD stat reply has invalid size and mtime output")
 			}
 		case ceph.OSDOpIsdirty:
 			// ISDIRTY encodes one bool (1 byte) into its output; a successful
 			// read returns exactly that, a failed one returns nothing.
-			if op.PayloadLength > 1 || success && op.PayloadLength != 1 {
+			if op.PayloadLength > 1 || policy.success && op.PayloadLength != 1 {
 				return errors.New("OSD isdirty reply has invalid dirty-flag output")
 			}
 		default:

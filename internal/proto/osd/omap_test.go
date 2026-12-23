@@ -259,8 +259,12 @@ func TestMetadataOutputBeforeOrdinaryFailure(t *testing.T) {
 		}
 		reply.Operations[0].Result = -34
 		reply.Operations[1].Result = 0
-		if !errors.Is(ValidateReply(in, reply, false), errFailedOutput) {
-			t.Errorf("%x: accepted output on failure", op.Code)
+		want := errFailedOutput
+		if op.Code == ceph.OSDOpGetXattrs {
+			want = nil
+		}
+		if err := ValidateReply(in, reply, false); !errors.Is(err, want) {
+			t.Errorf("%x: got %v, want %v", op.Code, err, want)
 		}
 	}
 }

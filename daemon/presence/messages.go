@@ -17,6 +17,8 @@ type LinkState struct {
 	// written and not acknowledged.
 	Queued, Unacked int
 	InSeq, OutSeq   uint64
+	// Compression is the current transport's onwire method.
+	Compression messenger.Compression
 }
 
 // Send tracks a message through its final transport outcome.

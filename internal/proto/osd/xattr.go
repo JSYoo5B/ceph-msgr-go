@@ -123,7 +123,7 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 // completion and payload splitting. success excludes an aborted/unexecuted op.
 func validateXattrReply(requested Operation, reply OperationResult, policy outputPolicy) error {
 	success := policy.success
-	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+	if policy.refuses(reply) {
 		return errFailedOutput
 	}
 	if !isXattrOperation(requested.Code) {
@@ -134,11 +134,11 @@ func validateXattrReply(requested Operation, reply OperationResult, policy outpu
 	}
 	switch requested.Code {
 	case ceph.OSDOpGetXattr:
-		if reply.PayloadLength > requested.Xattr.MaxOutputBytes || reply.Xattr.ValueLength > requested.Xattr.MaxOutputBytes {
+		if reply.PayloadLength > requested.Xattr.MaxOutputBytes {
 			return wire.ErrLimit
 		}
-		if success && reply.Xattr.ValueLength != reply.PayloadLength {
-			return errors.New("OSD xattr value length differs from successful output")
+		if !outputLengthMatches(uint64(reply.Xattr.ValueLength), reply) {
+			return errors.New("OSD xattr value length differs from output")
 		}
 	case ceph.OSDOpGetXattrs:
 		if reply.Xattr.ValueLength != 0 {

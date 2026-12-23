@@ -204,8 +204,13 @@
 // ends the handshake with that refusal when the peer closes, sends anything
 // else or the deadline passes. A CLIENT_IDENT without addresses or whose
 // target is not one of this acceptor's addresses ends the handshake without
-// a frame, as native does. Compression is never selected: COMPRESSION_DONE
-// always declines, which is also the stock daemon default.
+// a frame, as native does.
+//
+// Compression defaults to off. DialConfig and LosslessConfig specify the
+// ordered offer. AcceptPolicy lists permitted methods per peer type. In CRC
+// mode the first offered method on that list wins. Secure mode declines.
+// The uncompressed COMPRESSION_DONE precedes the switch in both directions.
+// Each new transport negotiates independently, even on lossless resume.
 //
 // Stricter than native, for identity binding: the peer's HELLO entity type
 // must be an admitted peer type, the policy's CheckIdentity decides what the

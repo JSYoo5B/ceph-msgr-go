@@ -12,6 +12,8 @@ import (
 const Checksum Opcode = Opcode(ceph.OSDOpChecksum)
 
 // ChecksumResult preserves the echoed checksum union and decoded values.
+// A proxy can echo the requested Length even when EOF reduced the number
+// of chunks. Use len(Values) for the number of digests.
 // Values preserve raw Ceph digests, widened to uint64 for 32-bit algorithms. An empty
 // slice with empty Data means the requested offset was at or past EOF.
 type ChecksumResult struct {

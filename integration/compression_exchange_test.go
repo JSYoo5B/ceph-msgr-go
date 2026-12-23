@@ -43,12 +43,16 @@ func (t *compressionTap) dialer(dial func(context.Context, string, string) (net.
 		if err != nil {
 			return conn, err
 		}
-		c := &compressionTapConn{Conn: conn, tap: t, endpoint: endpoint}
-		t.mu.Lock()
-		t.conns = append(t.conns, c)
-		t.mu.Unlock()
-		return c, nil
+		return t.record(conn, endpoint), nil
 	}
+}
+
+func (t *compressionTap) record(conn net.Conn, endpoint string) net.Conn {
+	c := &compressionTapConn{Conn: conn, tap: t, endpoint: endpoint}
+	t.mu.Lock()
+	t.conns = append(t.conns, c)
+	t.mu.Unlock()
+	return c
 }
 
 func (c *compressionTapConn) Write(p []byte) (int, error) {
@@ -132,6 +136,8 @@ type compressionExchange struct {
 type compressionMessage struct {
 	kind       uint16
 	negotiated bool
+	compressed bool
+	logical    int
 }
 
 // The limit of one recorded frame segment. A map can be large; the copies
@@ -139,23 +145,27 @@ type compressionMessage struct {
 const compressionTapFrameLimit = 1 << 28
 
 // readCompressionExchange reads back the two directions of one connection.
-// It reads each direction independently, so nothing depends on how the
+// Read the response first to learn the codec for both streams. Nothing depends on how the
 // directions interleaved, and stops a direction at its first incomplete
 // frame.
 func readCompressionExchange(out, in []byte) compressionExchange {
 	var x compressionExchange
-	x.localSupported, x.localBanner, x.request, x.requestAfter, x.requestEnabled, x.requestMethods, x.laterOut, x.compressedOut, x.messagesOut, x.outEnd =
-		readCompressionDirection(out, transport.CompressionRequest)
 	var method []uint32
 	x.peerSupported, x.peerBanner, x.done, x.doneAfter, x.doneEnabled, method, x.laterIn, x.compressedIn, x.messagesIn, x.inEnd =
-		readCompressionDirection(in, transport.CompressionDone)
+		readCompressionDirection(in, transport.CompressionDone, 0)
 	if len(method) == 1 {
 		x.doneMethod = method[0]
 	}
+	var selected transport.CompressionAlgorithm
+	if x.doneEnabled {
+		selected = transport.CompressionAlgorithm(x.doneMethod)
+	}
+	x.localSupported, x.localBanner, x.request, x.requestAfter, x.requestEnabled, x.requestMethods, x.laterOut, x.compressedOut, x.messagesOut, x.outEnd =
+		readCompressionDirection(out, transport.CompressionRequest, selected)
 	return x
 }
 
-func readCompressionDirection(stream []byte, subject transport.Tag) (supported uint64, banner, found bool, after transport.Tag, enabled bool, methods []uint32, later, compressed int, messages []compressionMessage, end error) {
+func readCompressionDirection(stream []byte, subject transport.Tag, selected transport.CompressionAlgorithm) (supported uint64, banner, found bool, after transport.Tag, enabled bool, methods []uint32, later, compressed int, messages []compressionMessage, end error) {
 	// The banner: the prefix, a 16-bit length of 16, then the supported
 	// and required masks.
 	const head = len(transport.BannerPrefix) + 2
@@ -176,7 +186,13 @@ func readCompressionDirection(stream []byte, subject transport.Tag) (supported u
 		flagged := len(rest) >= 32 && rest[26]&transport.FrameEarlyDataCompressed != 0 &&
 			wire.CRC(0, rest[:28]) == binary.LittleEndian.Uint32(rest[28:])
 		input := bytes.NewReader(rest)
-		f, err := transport.NewReader(input, compressionTapFrameLimit).Read()
+		reader := transport.NewReader(input, compressionTapFrameLimit)
+		if found && selected != 0 {
+			if err := reader.EnableCompression(selected); err != nil {
+				return supported, banner, found, after, enabled, methods, later, compressed, messages, err
+			}
+		}
+		f, err := reader.Read()
 		if err != nil {
 			if errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 				// A frame cut inside its preamble or body.
@@ -197,7 +213,11 @@ func readCompressionDirection(stream []byte, subject transport.Tag) (supported u
 			if len(f.Segments) == 0 || len(f.Segments[0]) < 18 {
 				return supported, banner, found, after, enabled, methods, later, compressed, messages, errors.New("a message frame without a header")
 			}
-			messages = append(messages, compressionMessage{binary.LittleEndian.Uint16(f.Segments[0][16:]), found})
+			size := 0
+			for _, seg := range f.Segments {
+				size += len(seg)
+			}
+			messages = append(messages, compressionMessage{kind: binary.LittleEndian.Uint16(f.Segments[0][16:]), negotiated: found, compressed: flagged, logical: size})
 		}
 		switch {
 		case found:
@@ -215,6 +235,9 @@ func readCompressionDirection(stream []byte, subject transport.Tag) (supported u
 				}
 			} else {
 				methods = []uint32{d.U32()}
+				if enabled {
+					selected = transport.CompressionAlgorithm(methods[0])
+				}
 			}
 			if err := d.Done(); err != nil {
 				return supported, banner, found, after, enabled, methods, later, compressed, messages, fmt.Errorf("tag %d payload: %w", subject, err)

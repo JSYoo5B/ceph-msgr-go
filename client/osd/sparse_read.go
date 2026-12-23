@@ -25,8 +25,9 @@ import (
 // has a write newer than the replica's committed point, at a snapshot too;
 // the client neither redirects nor repeats it. Decoded compound results
 // appear only after the whole reply validates; on a negative aggregate they
-// cover the completed prefix. The returned Length is the byte count, which
-// may be shorter than the range; past EOF the map and bytes are empty. A
+// cover the completed prefix. Length reports the returned byte count locally
+// and the requested length on a proxied read. Use len(SparseRead.Data) for
+// the byte count. Past EOF the map and bytes are empty. A
 // failed operation carries no output. The local budget neither caps server
 // work nor truncates output: output over budget fails the session. Guards in
 // compounds, MAPEXT, ISDIRTY or UNDIRTY in compounds and EC are not

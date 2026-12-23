@@ -186,7 +186,7 @@ func validateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 		// A local read sets the extent length to the bytes returned (pinned
 		// PrimaryLogPG.cc:5910-5921). A failed read zeroes the length, but a
 		// full-object digest mismatch can leave the bytes it already read.
-		if uint64(op.PayloadLength) > requested.Length || success && uint64(op.PayloadLength) != op.Length {
+		if uint64(op.PayloadLength) > requested.Length || success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
 			return errors.New("OSD sparse-read compound read has inconsistent output")
 		}
 	}

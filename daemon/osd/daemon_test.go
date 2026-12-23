@@ -88,10 +88,10 @@ func newFakeOSDMon(t *testing.T, id, ticketEntity string) *daemontest.FakeMon {
 
 var testOSDPublic = []ceph.Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}, {Type: 1, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6801")}}
 
-func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
+func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string, methods ...messenger.Compression) *Daemon {
 	t.Helper()
 	key, _ := clienttest.CredentialKey(t)
-	options := Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
+	options := Options{Compression: methods, Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
 		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
