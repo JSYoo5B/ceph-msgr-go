@@ -1,0 +1,343 @@
+{
+  "binary_sha256": "93697e3ad2568892878b94d8733bcb17da58c8eaa73bdf1fd599fa07d858b077",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f",
+    "native_env.py": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
+  },
+  "build_driver": "tools/osd_alloc_hint_native_encoder.py",
+  "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
+  "builder_termination_completed": true,
+  "ceph_commit": "8d786039e2c281d4fabce0ca5097a5873a169fc7",
+  "ceph_release": "umbrella",
+  "fixtures": {
+    "alloc-hint-native-reply-v6-enospc": {
+      "data_bytes": 0,
+      "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_operations": [
+        {
+          "alloc_hint_flags": 257,
+          "code": 8739,
+          "expected_object_size": 4194304,
+          "expected_write_size": 65536,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": -28,
+          "union_hex": "00004000000000000000010000000000010100000000000000000000"
+        }
+      ],
+      "front_bytes": 207,
+      "front_sha256": "ff859a138d99920c096278fdb5813f164e85f7d698d27b9249e574df1f266f13",
+      "header_bytes": 41,
+      "header_sha256": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+      "native_header": {
+        "ack_seq": 3,
+        "compat": 2,
+        "data_len": 0,
+        "data_off": 0,
+        "flags": 1,
+        "front_len": 207,
+        "middle_len": 0,
+        "priority": 127,
+        "reserved": 0,
+        "seq": 1,
+        "tid": 77,
+        "type": 43,
+        "version": 6
+      }
+    },
+    "alloc-hint-native-reply-v6-failok-refused": {
+      "data_bytes": 0,
+      "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_operations": [
+        {
+          "alloc_hint_flags": 257,
+          "code": 8739,
+          "expected_object_size": 4194304,
+          "expected_write_size": 65536,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": -95,
+          "union_hex": "00004000000000000000010000000000010100000000000000000000"
+        },
+        {
+          "code": 8706,
+          "flags": 0,
+          "indata_hex": "",
+          "length": 3,
+          "offset": 0,
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": 0,
+          "truncate_seq": 0,
+          "truncate_size": 0,
+          "union_hex": "00000000000000000300000000000000000000000000000000000000"
+        }
+      ],
+      "front_bytes": 249,
+      "front_sha256": "208041a76da7332d786bda35b470557ac1f780a7dc074bbdd61ad5f28187dda4",
+      "header_bytes": 41,
+      "header_sha256": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+      "native_header": {
+        "ack_seq": 3,
+        "compat": 2,
+        "data_len": 0,
+        "data_off": 0,
+        "flags": 1,
+        "front_len": 249,
+        "middle_len": 0,
+        "priority": 127,
+        "reserved": 0,
+        "seq": 1,
+        "tid": 77,
+        "type": 43,
+        "version": 6
+      }
+    },
+    "alloc-hint-native-reply-v6-max": {
+      "data_bytes": 0,
+      "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_operations": [
+        {
+          "alloc_hint_flags": 2047,
+          "code": 8739,
+          "expected_object_size": 18446744073709551615,
+          "expected_write_size": 18446744073709551615,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": 0,
+          "union_hex": "ffffffffffffffffffffffffffffffffff0700000000000000000000"
+        }
+      ],
+      "front_bytes": 207,
+      "front_sha256": "c353f8462ee4c853bb2341cf1fbc42f247f6f8226c7ab83f5240481364765ebc",
+      "header_bytes": 41,
+      "header_sha256": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+      "native_header": {
+        "ack_seq": 3,
+        "compat": 2,
+        "data_len": 0,
+        "data_off": 0,
+        "flags": 1,
+        "front_len": 207,
+        "middle_len": 0,
+        "priority": 127,
+        "reserved": 0,
+        "seq": 1,
+        "tid": 77,
+        "type": 43,
+        "version": 6
+      }
+    },
+    "alloc-hint-native-reply-v6-success": {
+      "data_bytes": 0,
+      "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_operations": [
+        {
+          "alloc_hint_flags": 257,
+          "code": 8739,
+          "expected_object_size": 4194304,
+          "expected_write_size": 65536,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": 0,
+          "union_hex": "00004000000000000000010000000000010100000000000000000000"
+        },
+        {
+          "code": 8706,
+          "flags": 0,
+          "indata_hex": "",
+          "length": 3,
+          "offset": 0,
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": 0,
+          "truncate_seq": 0,
+          "truncate_size": 0,
+          "union_hex": "00000000000000000300000000000000000000000000000000000000"
+        },
+        {
+          "alloc_hint_flags": 0,
+          "code": 8739,
+          "expected_object_size": 0,
+          "expected_write_size": 0,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "result": 0,
+          "union_hex": "00000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "front_bytes": 291,
+      "front_sha256": "05339b8f540cf0d338a00630416e0fa3dc30f203204db6aab1de16e342b3c132",
+      "header_bytes": 41,
+      "header_sha256": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+      "native_header": {
+        "ack_seq": 3,
+        "compat": 2,
+        "data_len": 0,
+        "data_off": 0,
+        "flags": 1,
+        "front_len": 291,
+        "middle_len": 0,
+        "priority": 127,
+        "reserved": 0,
+        "seq": 1,
+        "tid": 77,
+        "type": 43,
+        "version": 6
+      }
+    },
+    "alloc-hint-native-request-v6-all": {
+      "data_bytes": 3,
+      "data_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "decoded_operations": [
+        {
+          "alloc_hint_flags": 257,
+          "code": 8739,
+          "expected_object_size": 4194304,
+          "expected_write_size": 65536,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "union_hex": "00004000000000000000010000000000010100000000000000000000"
+        },
+        {
+          "code": 8706,
+          "flags": 0,
+          "indata_hex": "616263",
+          "length": 3,
+          "offset": 0,
+          "outdata_hex": "",
+          "payload_len": 3,
+          "truncate_seq": 0,
+          "truncate_size": 0,
+          "union_hex": "00000000000000000300000000000000000000000000000000000000"
+        },
+        {
+          "alloc_hint_flags": 0,
+          "code": 8739,
+          "expected_object_size": 0,
+          "expected_write_size": 0,
+          "flags": 2,
+          "indata_hex": "",
+          "outdata_hex": "",
+          "payload_len": 0,
+          "union_hex": "00000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "front_bytes": 293,
+      "front_sha256": "ec7c1d3f975d365ea7e359236cd14b5260c681d3d7f4aca9358798ea57c0267e",
+      "header_bytes": 41,
+      "header_sha256": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+      "native_header": {
+        "ack_seq": 3,
+        "compat": 3,
+        "data_len": 3,
+        "data_off": 0,
+        "flags": 1,
+        "front_len": 293,
+        "middle_len": 0,
+        "priority": 127,
+        "reserved": 0,
+        "seq": 1,
+        "tid": 77,
+        "type": 42,
+        "version": 6
+      }
+    }
+  },
+  "generated_config_sha256": "16081ed2c139f2566228b65fd1f33651478aebf07ca66663f8d03c6525697949",
+  "generator": "tools/osd_alloc_hint_native_encoder.cc",
+  "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
+  "image": "quay.io/ceph/ceph:v21.2.2@sha256:f2b9ba5d37f385a605906d879ff33f680efcd7293f32739305e589a5a3cfdefb",
+  "loader_audit": [
+    "libceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2"
+  ],
+  "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
+  "native_library_sha256": "77eb0b03a462ff0d5b7768ce084068f178dfdbd622a3dc3081c5dff3910195e2",
+  "native_message_header_verified": true,
+  "native_payload_decoder_verified": true,
+  "native_payload_encoder_verified": true,
+  "offline_transport_inputs": {
+    "ack_sequence": 3,
+    "message_crc_flags": "MSG_CRC_ALL",
+    "priority": "CEPH_MSG_PRIO_DEFAULT",
+    "sequence": 1
+  },
+  "pinned_submodules": {
+    "src/BLAKE3": {
+      "archive_sha256": "88930a1b7f3f910eda85219d29197611ee8ef468b9617285233af885eab86533",
+      "commit": "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210",
+      "repository": "BLAKE3-team/BLAKE3"
+    },
+    "src/erasure-code/jerasure/gf-complete": {
+      "archive_sha256": "8ff04510527262fbc741d9d84b1c9c6066e1dd909b3d5d37dc33dde27b0bc749",
+      "commit": "7e61b44404f0ed410c83cfd3947a52e88ae044e1",
+      "repository": "ceph/gf-complete"
+    },
+    "src/erasure-code/jerasure/jerasure": {
+      "archive_sha256": "d6c24102341e7ec40cc63925e3a8b53a39bff088c8c04f166991f69bd954457c",
+      "commit": "96c76b89d661c163f65a014b8042c9354ccf7f31",
+      "repository": "ceph/jerasure"
+    },
+    "src/fmt": {
+      "archive_sha256": "95f89f1eb3b53478417185afc0b7e3d40ec889687af86e890da20068534d29f7",
+      "commit": "123913715afeb8a437e6388b4473fcc4753e1c9a",
+      "repository": "ceph/fmt"
+    },
+    "src/isa-l": {
+      "archive_sha256": "dbbc990d6a3f0f0c4959da0899c0d588d0cc95e7a0444a4e137bef2de227e576",
+      "commit": "c196241ae89b1aa4f62efeb849a937c011b3a926",
+      "repository": "ceph/isa-l"
+    },
+    "src/rocksdb": {
+      "archive_sha256": "323c630aaf76a02ff0ed4bcc5b34e100d34d286ce0ac21b90a267c165e1b4667",
+      "commit": "24ea35870fe9b3ba15285ec8746ba97ed5d67ff3",
+      "repository": "ceph/rocksdb"
+    },
+    "src/xxHash": {
+      "archive_sha256": "716fbe4fc85ecd36488afbbc635b59b5ab6aba5ed3b69d4a32a46eae5a453d38",
+      "commit": "bbb27a5efb85b92a0486cf361a8635715a53f6ba",
+      "repository": "ceph/xxHash"
+    },
+    "src/zstd": {
+      "archive_sha256": "33eaa5611d330dbc037e32554521d4e4a8edf2358df7d9b74d586c510a4bcec6",
+      "commit": "794ea1b0afca0f020f4e57b6732332231fb23c70",
+      "repository": "facebook/zstd"
+    }
+  },
+  "source_archive_sha256": "c368a3d408167f3112b22046956efd610154d9127c035ed45e67b3039f6f9bc9",
+  "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/8d786039e2c281d4fabce0ca5097a5873a169fc7",
+  "source_files": {
+    "COPYING": "1021e984d0c594fd9cbe183b2cda46d47e752a9c68dc5e73149685bc87c05ab2",
+    "src/include/buffer.h": "370f6400db4e780fe7c7e1b0fefd8f3696b7fbb7d89dbe26cf51b43dec4b91fd",
+    "src/include/encoding.h": "8fad661f37cc881deb851b9eb0031ebc02314862d7c8229b8f4b0c739ca7c465",
+    "src/include/msgr.h": "7eb1d06765ef153f6480b0a28c410df7c56946e42ac98637139079b372134e23",
+    "src/include/rados.h": "050684609db8f6fd642b2ec3c47c4fbf5bd297c277d55f09358e9cd92bb526d9",
+    "src/messages/MOSDOp.h": "5430dd8bddb67fbbd4800670b1bfc6be536a4a9dfcd9998dbebc2b4a452e287e",
+    "src/messages/MOSDOpReply.h": "75bd90c7deb37858439ab094164ef30f88aed81f662a82cc34f5dd60e1641793",
+    "src/msg/Message.cc": "632a20b4eac8081ff442619b582011c1e7024fd8ff522f0a8957eaf0b9d194af",
+    "src/msg/Message.h": "5b59d09f016dabf4f2ba84501637831fa8482b5103549f36c0ae258905c6a07d",
+    "src/msg/async/frames_v2.h": "269f3d6991eee34d910988f60806fb110895f1bee029800a63a8602b1941aa03",
+    "src/osd/PrimaryLogPG.cc": "1ae0e1268a6b60832a30fe6e419ad1295ff3da8574e0eeaaa36a2abb3e4ee43f",
+    "src/osd/osd_op_util.cc": "aca61d1e76ad6a31089de273a0841a6cdc4490e0cda05127fc51b6f20f138973",
+    "src/osd/osd_types.cc": "f7c0a7d7990d842e5836bca308160cb830b6d067e2b99e7010912af49f0bb1fa",
+    "src/osd/osd_types.h": "2da14ee91241a0fc56c2c91e068a001dea01b215323bdc19e0bf92511a7e2b07",
+    "src/osdc/Objecter.h": "51c8d5f8522f7dff67437c238560e91276e7843b7b6f53e42e24484bd62300cb"
+  },
+  "source_license": "Ceph v21.2.2, LGPL-2.1 notices and COPYING (LGPL-2.1 or LGPL-3). The independent test wrapper calls the native implementation.",
+  "status": "five freshly constructed native SETALLOCHINT messages directly encoded and separately decoded; decoded objects never re-encoded",
+  "wrapper_sha256": "bf30125b7e28f747d37dc43b6b0bffec11e3b3df1b5f1e85b5519dc2be377dbc"
+}

@@ -16,21 +16,22 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 )
 
-const nativeEncoderCommit = "7f793731f1b39eb4f465e960113d2363c311b964"
+var nativeEncoderCommit = cephReleases.reference().Commit
 
-// runNativeEncoder regenerates one checked-in native vector suite:
+// runNativeEncoder regenerates a native vector suite for the requested release.
 //
-//	go -C integration/fixture run . <spec.command> -cache .artifacts/native-sdk -output <proof.json>
+//	go -C integration/fixture run . <spec.command> -ceph <family> -cache .artifacts/native-sdk -output <proof.json>
 //
 // It copies the tools/ wrappers and spec.driver into a disposable container of
-// profileDefaultImage, where the driver builds the pinned Ceph source with its
+// the selected image, where the driver builds the pinned Ceph source with its
 // official CMake configuration, links only the selected wrapper and prints the
 // proof. Each fixture's front_hex, data_hex and header_hex become the
 // <name>.{front,data,header}.hex files in the consuming package's testdata and
-// the proof becomes the suite's *-native-provenance.json. The cache must not
-// be shared by concurrent runs.
+// the proof becomes the suite's *-native-provenance.json. Other releases use
+// a subdirectory named for the family. Serialize builds sharing a cache.
 func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec) (result error) {
 	flags := flag.NewFlagSet(spec.command, flag.ContinueOnError)
+	family := flags.String("ceph", cephReleases.Reference, "Ceph release family")
 	project := flags.String("project", "../..", "product checkout")
 	cache := flags.String("cache", "", "optional persistent native build cache")
 	output := flags.String("output", "", "required native proof JSON output")
@@ -39,6 +40,13 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	if flags.NArg() != 0 || *output == "" {
 		return fmt.Errorf("%s requires -output PATH and no positional arguments", spec.command)
+	}
+	pin, ok := cephReleases.Releases[*family]
+	if !ok || spec.kind != osdEncoder && *family != cephReleases.Reference {
+		return fmt.Errorf("unsupported encoder release %q", *family)
+	}
+	if *cache != "" {
+		*cache = filepath.Join(*cache, pin.Commit)
 	}
 	root, err := filepath.Abs(*project)
 	if err != nil {
@@ -78,7 +86,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	defer stop()
 	target, err := testcontainers.GenericContainer(build, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image: profileDefaultImage, Entrypoint: []string{"/usr/bin/sleep"}, Cmd: []string{"infinity"},
+			Image: pin.Image, Env: map[string]string{"CEPH_MSGR_NATIVE_CEPH": pin.Family}, Entrypoint: []string{"/usr/bin/sleep"}, Cmd: []string{"infinity"},
 			Labels: map[string]string{"ceph-msgr-go.native-encoder": "true"},
 			HostConfigModifier: func(host *container.HostConfig) {
 				host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeBind, Source: *cache, Target: "/native-cache"})
@@ -103,7 +111,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := append([]string{spec.driver, allocHintEncoderSpec.driver}, encoderInputs[:]...)
+	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json"}, encoderInputs[:]...)
 	for _, suite := range nativeEncoders {
 		files = append(files, suite.wrapper)
 	}
@@ -128,7 +136,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	if err := log.Close(); err != nil {
 		return err
 	}
-	proof, err := readNativeEncoderProofFor(*output+".log", wrapperHash, spec)
+	proof, err := readReleaseProof(*output+".log", wrapperHash, spec, pin, true)
 	if err != nil {
 		return err
 	}

@@ -1,7 +1,8 @@
 {
   "native_builder.py": {
     "original": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
-    "current": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef"
+    "current": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f",
+    "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef"
   },
   "native_features.py": {
     "original": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1",
@@ -14,5 +15,9 @@
   "osd_role_peer_native_encoder.py": {
     "original": "4ce5ae6980754257b21f497ae6d042031c753822a2a75c7f2d5c2c988348fb74",
     "current": "527a3c5429cb242e48aca99439d5413111718d9d4ee6cbf3115e428c346221b9"
+  },
+  "native_env.py": {
+    "original": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "current": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532"
   }
 }

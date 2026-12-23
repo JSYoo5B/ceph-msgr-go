@@ -23,17 +23,34 @@ func CurrentEncoderDigest(t testing.TB, path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
+// TentacleEncoderDigest checks the last Tentacle producer before release selection.
+func TentacleEncoderDigest(t testing.TB, path string) string {
+	t.Helper()
+	switch filepath.Base(path) {
+	case "native_env.py":
+		return EncoderDigest(t, path)
+	case "native_builder.py":
+		return retainedDigest(t, path, true)
+	}
+	return CurrentEncoderDigest(t, path)
+}
+
 // EncoderDigest returns the digest expected in retained native receipts.
 // It checks the current source against its pin for tools changed since
 // generation. Other inputs must match the checkout directly.
 func EncoderDigest(t testing.TB, path string) string {
+	t.Helper()
+	return retainedDigest(t, path, false)
+}
+
+func retainedDigest(t testing.TB, path string, previous bool) string {
 	t.Helper()
 	current := CurrentEncoderDigest(t, path)
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "native_builder_digests.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pins map[string]struct{ Original, Current string }
+	var pins map[string]struct{ Original, Current, Previous string }
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +60,12 @@ func EncoderDigest(t testing.TB, path string) string {
 	}
 	if pin.Current != current || pin.Original == "" || pin.Original == current {
 		t.Fatalf("unexpected native encoder digests for %s", filepath.Base(path))
+	}
+	if previous {
+		if pin.Previous == "" {
+			t.Fatal("missing previous builder digest")
+		}
+		return pin.Previous
 	}
 	return pin.Original
 }

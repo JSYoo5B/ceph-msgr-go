@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,8 +37,7 @@ func TestOSDScrubMatchesNative(t *testing.T) {
 		inputs[path] = proof.Bootstrap[path]
 	}
 	for path, want := range inputs {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != want {
+		if prototest.TentacleEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("scrub producer differs", path)
 		}
 	}
