@@ -24,6 +24,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -174,7 +175,8 @@ type mdsRoleConsumer struct {
 	replies  map[uint64]uint64 // beacon reply seq -> MON session generation
 	maps     []mds.RoleMap
 	snaps    []cephmds.RemoveSnaps
-	commands map[uint64]mds.MonCommandReply
+	version  *cephmon.MapVersion
+	commands map[uint64]cephmon.MonCommandReply
 	output   map[uint64][]byte
 	mgr      *presence.ManagerMap
 }
@@ -196,6 +198,8 @@ func (c *mdsRoleConsumer) record(m mds.ControlMessage) {
 		c.replies[m.BeaconReply.Seq] = m.Generation
 	case m.RemoveSnaps != nil:
 		c.snaps = append(c.snaps, *m.RemoveSnaps)
+	case m.MapVersion != nil && m.Transaction == 78:
+		c.version = m.MapVersion
 	case m.CommandReply != nil:
 		c.commands[m.Transaction] = *m.CommandReply
 		c.output[m.Transaction] = m.Data
@@ -252,7 +256,9 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 // through libcephfs reaches the messenger on a CLIENT session as
 // client.admin and gets the consumer's reply. MRemoveSnaps for a pool that
 // does not exist is answered with the same snaps, and a MON command reply
-// arrives with its TID. Renewal: the daemon renews its tickets in session and refreshes the
+// arrives with its TID. Two fs dumps bracket the newest fsmap version
+// returned on the query TID and the oldest retained version is positive.
+// Renewal: the daemon renews its tickets in session and refreshes the
 // rotating MDS secrets while it stays a standby. Connection loss: the
 // test closes the daemon's MON connection; the daemon reconnects under the
 // same global ID and its beacons are answered on the new session.
@@ -438,7 +444,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("capless MDS key", err)
 		}
-		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
+		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 		c.base.GlobalID = d.Identity().GlobalID
 		run, stop := context.WithCancel(ctx)
 		go c.run(run)
@@ -518,7 +524,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 	}()
 
-	consumer := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
+	consumer := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 	consumer.base.GlobalID = gid
 	run, stopRun := context.WithCancel(ctx)
 	defer stopRun()
@@ -648,13 +654,19 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if err := h.SendCommand(ctx, 77, []string{`{"prefix":"fsid"}`}, nil); err != nil {
 		t.Fatal(err)
 	}
-	consumer.until(t, ctx, "the MRemoveSnaps reply and the command reply", func() bool {
+	low := fsDump(t, ctx, controlDir, "mds-role-version-before").Epoch
+	if err := h.QueryMapVersion(ctx, 78, "fsmap"); err != nil {
+		t.Fatal(err)
+	}
+	consumer.until(t, ctx, "the MRemoveSnaps, version and command replies", func() bool {
 		_, command := consumer.commands[77]
-		return len(consumer.snaps) != 0 && command
+		return len(consumer.snaps) != 0 && command && consumer.version != nil
 	})
 	consumer.mu.Lock()
+	fsVersion := *consumer.version
 	snapReply, commandReply, commandOutput := consumer.snaps[0], consumer.commands[77], string(consumer.output[77])
 	consumer.mu.Unlock()
+	checkDaemonRange(t, "fsmap", fsVersion, low, fsDump(t, ctx, controlDir, "mds-role-version-after").Epoch)
 	if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid.String()) {
 		t.Fatalf("MON replies: snaps %+v, command %+v %q", snapReply, commandReply, commandOutput)
 	}

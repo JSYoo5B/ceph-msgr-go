@@ -289,6 +289,8 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return monproto.EncodeMonLog(m.Batch, limit)
 	case Config:
 		return monproto.EncodeMonConfig(m.Config, limit)
+	case cephmon.KVData:
+		return monproto.EncodeKVData(m, limit)
 	case GetVersionReply:
 		return monproto.EncodeMonGetVersionReply(m.Handle, m.Version, m.OldestVersion, limit)
 	case MapPush:
@@ -347,6 +349,7 @@ type Payload interface {
 		cephmon.MonGetPoolStatsReply |
 		LogPush |
 		Config |
+		cephmon.KVData |
 		GetVersionReply |
 		MapPush |
 		cephmaps.OSDMessage |

@@ -12,6 +12,7 @@ import native_builder
 import native_env
 import native_features
 import mon_service_native_encoder
+import mon_session_native_encoder
 import osd_role_native_encoder
 import osd_role_peer_native_encoder
 
@@ -21,7 +22,7 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # The MGR messages, OSD control, scrub and recovery receipts use the current builder. Earlier receipts
+        # The MON session, MGR message and recent OSD receipts use the current builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
         current_shared = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
@@ -43,7 +44,8 @@ class NativeBuilderTests(unittest.TestCase):
             with self.subTest(receipt=path):
                 self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
                 self.assertEqual(proof["image"], native_env.IMAGE)
-                current = {"osd-role-native-provenance.json",
+                current = {"mon-session-native-provenance.json",
+                           "osd-role-native-provenance.json",
                            "mgr-messages-native-provenance.json",
                            "osd-role-scrub-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
@@ -110,6 +112,7 @@ class NativeBuilderTests(unittest.TestCase):
         proto = Path(__file__).parent.parent / "internal/proto"
         for driver, role, field in (
             (mon_service_native_encoder, "mon", "session_features"),
+            (mon_session_native_encoder, "mon", "session_features"),
             (osd_role_native_encoder, "osd", "osd_mon_session_features"),
             (osd_role_peer_native_encoder, "osd", "osd_public_session_features"),
         ):

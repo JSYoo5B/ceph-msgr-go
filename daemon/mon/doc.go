@@ -405,7 +405,7 @@
 // those peers: MAuthReply 18, MMonCommandAck 51, MCommandReply 98,
 // MMonSubscribeAck 16, MMonMap 4, MOSDMap 41, MMDSMap 21, MFSMap 45,
 // MFSMapUser 103, MMgrMap 0x704, MMgrDigest 0x705, MServiceMap 0x707, MConfig
-// 62, MLog 52, MLogAck 53, MMonGetVersionReply 20, MStatfsReply 14,
+// 62, MLog 52, MLogAck 53, MKVData 54, MMonGetVersionReply 20, MStatfsReply 14,
 // MGetPoolStatsReply 59, MPoolOpReply 48, MMonGetPurgedSnapsReply 77,
 // MRemoveSnaps 90, MOSDPGCreate2 120, MOSDMarkMeDown 74 (the acknowledgement),
 // MMDSBeacon 100 (the reply), MNVMeofGwMap 0x800 and the MPing reply 2.
@@ -727,6 +727,7 @@
 // OSD, MDS and MGR session masks in internal/policy, and the public types
 // and Peer.SendMessage in this package. The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (this package),
+// TestMonSessionNative (internal/proto/mon, MKVData),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
 // (internal/proto/mon and internal/proto/osd, over the existing OSD-role and MPing native vectors) and
 // TestCephMonRoleIntegration (integration). The scope below is the
@@ -744,7 +745,9 @@
 // directions per type (in the format of the existing *-native-provenance.json
 // vectors), and stock-peer exchanges in which a native client and stock OSD,
 // MDS and MGR daemons reach a Go MON-role endpoint driven by a test-fixture
-// consumer under integration/fixture.
+// consumer under integration/fixture. For MKVData the consumer supplies
+// the subscription policy, prefix, versions and changes. A starting stock
+// MGR logs the full and incremental changes applied before module startup.
 //
 // # Unverified
 //

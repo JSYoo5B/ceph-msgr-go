@@ -183,6 +183,30 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	}
 }
 
+func TestMDSMonitorCommandFrameLimit(t *testing.T) {
+	f := newFakeMDSMon(t)
+	const limit = 4096
+	d := dialTestMDS(t, f, func(o *Options) { o.MaxFrameSize = limit })
+	ctx := daemontest.Bounded(t)
+	h, err := d.Monitor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each word fits alone. First exceed the limit with raw bytes,
+	// then only when the frame header and command fields are included.
+	for _, size := range []int{limit, limit - message.HeaderSize} {
+		if err := h.SendCommand(ctx, 12, []string{"status"}, make([]byte, size)); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, cephmds.ErrDaemonControlContent) || !errors.Is(err, messenger.ErrNotSent) {
+			t.Fatal(size, err)
+		}
+	}
+	if err := h.SendCommand(ctx, 13, []string{"status"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := receivedOf(t, &f.Mu, &f.Received, ceph.MonCommandMessage, 1)[0]; got.Transaction != 13 {
+		t.Fatal("refused request reached the MON", got.Transaction)
+	}
+}
+
 func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, nil)
@@ -220,7 +244,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err := h.SendCommand(ctx, 9, []string{`{"prefix":"osd blocklist"}`}, []byte("in")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SendCommand(ctx, 9, nil, nil); err == nil {
+	if err := h.SendCommand(ctx, 9, nil, nil); !errors.Is(err, cephmds.ErrDaemonControlContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty command sent")
 	}
 	beacons := receivedOf(t, &f.Mu, &f.Received, ceph.MDSBeaconMessage, 1)
@@ -247,6 +271,18 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatalf("command %+v", command)
 	}
 
+	if err := h.QueryMapVersion(ctx, 10, "fsmap"); err != nil {
+		t.Fatal(err)
+	}
+	q := receivedOf(t, &f.Mu, &f.Received, ceph.MonGetVersionMessage, 1)[0]
+	if got, err := mon.DecodeMonGetVersion(q, 0); err != nil || q.Transaction != 10 || got.Handle != 10 || got.What != "fsmap" {
+		t.Fatal(q, got, err)
+	}
+	vr, err := mon.EncodeMonGetVersionReply(10, 45, 7, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vr.Transaction = 10
 	// Inbound: every type in arrival order, decoded where the role decodes.
 	reply := testMDSBeacon(50, cephmds.StateStandby)
 	reply.Compat = cephmds.CompatSet{Compatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}, ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}, Incompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}}
@@ -257,7 +293,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	snapReply, _ := mdsproto.EncodeRemoveSnaps(cephmds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
-	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
+	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), vr, daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
 		if err := c.Push(m); err != nil {
 			t.Fatal(err, h.monitor.Session().Err())
 		}
@@ -278,8 +314,11 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if m = nextMDS(t, h.Next); m.RemoveSnaps == nil || !reflect.DeepEqual(m.RemoveSnaps.Snaps, map[int32][]uint64{2: {5, 4}}) {
 		t.Fatalf("remove snaps reply %+v", m)
 	}
-	if m = nextMDS(t, h.Next); m.CommandReply == nil || *m.CommandReply != (MonCommandReply{Result: -13, Status: "denied"}) || m.Transaction != 9 || string(m.Data) != "out" {
+	if m = nextMDS(t, h.Next); m.CommandReply == nil || *m.CommandReply != (cephmon.MonCommandReply{Result: -13, Status: "denied"}) || m.Transaction != 9 || string(m.Data) != "out" {
 		t.Fatalf("command reply %+v", m)
+	}
+	if m = nextMDS(t, h.Next); m.Transaction != 10 || m.MapVersion == nil || *m.MapVersion != (cephmon.MapVersion{Newest: 45, Oldest: 7}) {
+		t.Fatal("version", m)
 	}
 	if m = nextMDS(t, h.Next); m.MgrMap == nil || m.MgrMap.Epoch != 4 || m.MgrMap.ActiveGlobalID != 99 {
 		t.Fatalf("MgrMap %+v", m)
