@@ -412,10 +412,14 @@ Manual scenario dispatches and advisory runs never change a requirement.
 
 The gate runs from the default branch when Basic CI, Code quality or
 PR native is requested for a PR.
-A separate trusted edit handler reevaluates the current bases on a retarget
-even before the next Basic CI request. Title and body edits skip that job
-and leave the shared status unchanged. Every publisher checks the latest
-base change on each PR sharing the head. Even without requested selections
+The trusted gate also handles manual base edits and branch deletions.
+On deletion it checks open PRs still targeting the deleted branch and
+those whose latest automatic move was from that branch. The gate marks
+affected heads pending before reevaluating them. This path does not
+depend on delivery of an edit event for an automatic move. Title and
+body edits leave the shared status unchanged. Every publisher checks
+the latest successful manual or automatic base change on each PR
+sharing the head. Even without requested selections
 the status stays pending until all three workflows have fresh PR runs
 linked to that PR, target and head after the change. An old rerun keeps
 its original creation time. A missing PR association or a creation time
@@ -893,8 +897,9 @@ A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
 Editing a title or body leaves the PR workflows and their results alone on
-every target. GitHub delivers a base change through the same edit event.
-After retargeting, push a new commit (an empty commit works) or close and
+every target. A manual edit or deletion of a merged stack base can
+retarget a PR. For [unlinked forks](#fork-pr-recovery), replace the PR.
+For a same-repository PR, push a new commit (an empty commit works) or close and
 reopen the PR to start all PR workflows for the new test merge. Reject
 earlier job results even if the context names and head still match.
 Check the new run IDs, PR number, target branch and tested revision before
@@ -928,6 +933,20 @@ has to be renewed for the new one. If that one attempt starts nothing,
 record the cause as unresolved and go back to the checks above instead of
 pushing again. Never create a status for a required context by hand or relax
 the ruleset to get a merge through.
+
+### Fork PR recovery
+
+GitHub can return an empty `pull_requests` list for every workflow run
+from a fork. After a retarget, pushing or reopening cannot clear the
+hold while those associations are missing. A head SHA alone cannot
+identify the PR and target.
+
+Record the outstanding review and CI requirements. Close the retargeted
+PR and open a new PR from the fork directly against the intended target.
+Link the two PRs and carry the requirements into the new review. The old
+PR must be closed because the status covers every open PR on the head.
+Confirm fresh required checks and the shared status on the replacement.
+A status refresh cannot substitute for those checks.
 
 ### Extended PR checks
 

@@ -19,6 +19,20 @@ REQUIRED_WORKFLOWS = {".github/workflows/" + name + ".yml" for name in ("ci", "c
 STATES = ("error", "failure", "pending", "success")
 
 
+# Request one ordered union. A manual move may precede or follow a stack update.
+TIMELINE = """
+fragment Target on PullRequest {
+  headRefOid baseRefName
+  timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT], last:1) {
+    nodes {
+      ... on BaseRefChangedEvent { createdAt currentRefName }
+      ... on AutomaticBaseChangeSucceededEvent { createdAt oldBase newBase }
+    }
+  }
+}
+"""
+
+
 class GitHub:
     def __init__(self, repo):
         self.repo = repo
@@ -37,29 +51,48 @@ class GitHub:
             return [row for page in reply for row in page]
         return reply
 
-    def last_retarget(self, number, base, sha):
-        """Use the PR timeline, which survives retries, status changes and retargets back."""
+    def targets(self, query, *args):
         owner, name = self.repo.split("/")
-        query = """
+        return json.loads(subprocess.check_output([
+            "gh", "api", "graphql", "-f", "query=" + query + TIMELINE, "-f", "owner=" + owner,
+            "-f", "name=" + name, *args], timeout=30))
+
+    def last_retarget(self, number, base, sha):
+        result = self.targets("""
         query($owner:String!, $name:String!, $number:Int!) {
           repository(owner:$owner, name:$name) {
-            pullRequest(number:$number) {
-              headRefOid baseRefName
-              timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT], last:1) {
-                nodes { ... on BaseRefChangedEvent { createdAt currentRefName } }
-              }
-            }
+            pullRequest(number:$number) { ...Target }
           }
-        }"""
-        result = json.loads(subprocess.check_output([
-            "gh", "api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
-            "-f", "name=" + name, "-F", f"number={number}"], timeout=30))
+        }""", "-F", f"number={number}")
         pull = result["data"]["repository"]["pullRequest"]
         changes = pull["timelineItems"]["nodes"]
-        if (pull["headRefOid"] != sha or pull["baseRefName"] != base or
-                (changes and changes[0]["currentRefName"] != base)):
+        if pull["headRefOid"] != sha or pull["baseRefName"] != base:
             raise ValueError("PR changed during status evaluation")
-        return changes[0]["createdAt"] if changes else None
+        if changes:
+            change = changes[0]
+            if change.get("newBase", change.get("currentRefName")) != base:
+                raise ValueError("timeline target differs from live PR")
+            return change["createdAt"]
+        return None
+
+    def deleted_base_heads(self, branch):
+        """Find stacks even if the delete signal arrives before the base moves."""
+        pages = self.targets("""
+        query($owner:String!, $name:String!, $endCursor:String) {
+          repository(owner:$owner, name:$name) {
+            pullRequests(states:OPEN, first:100, after:$endCursor) {
+              pageInfo { hasNextPage endCursor }
+              nodes { ...Target }
+            }
+          }
+        }""", "--paginate", "--slurp")
+        heads = set()
+        for page in pages:
+            for pull in page["data"]["repository"]["pullRequests"]["nodes"]:
+                changes = pull["timelineItems"]["nodes"]
+                if pull["baseRefName"] == branch or (changes and changes[0].get("oldBase") == branch):
+                    heads.add(pull["headRefOid"])
+        return heads
 
     def fresh_checks(self, number, base, sha):
         changed = self.last_retarget(number, base, sha)
@@ -193,9 +226,10 @@ def prepare(records, op, selectors, head, base, comment):
     return key, ""
 
 
-def evaluate(api, sha, expected=None):
+def evaluate(api, sha, expected=None, *, deleted=None):
     """Reduce every PR on this head, including no-requirement and fork PRs."""
-    pulls = {p["number"]: p["base"]["ref"] for p in api.open_pulls() if p["head"]["sha"] == sha}
+    shared = [p for p in api.open_pulls() if p["head"]["sha"] == sha]
+    pulls = {p["number"]: p["base"]["ref"] for p in shared}
     if expected and expected["op"] != "result" and pulls.get(expected["pull"]) != expected["base"]:
         raise ValueError("the registered PR no longer has this base and head")
     if not pulls:
@@ -205,7 +239,7 @@ def evaluate(api, sha, expected=None):
     states = []
     waiting = []
     for number, base in pulls.items():
-        if not api.fresh_checks(number, base, sha):
+        if (deleted and base == deleted) or not api.fresh_checks(number, base, sha):
             waiting.append(number)
         records = ledger(api.comments(number), number)
         if expected and expected["pull"] == number and expected not in records:
@@ -217,6 +251,9 @@ def evaluate(api, sha, expected=None):
     if waiting and state in ("success", "pending"):
         state = "pending"
         description = "Push or reopen for fresh PR checks after retargeting " + ", ".join(map(str, waiting))
+        if any(p["number"] in waiting and (p["head"].get("repo") or {}).get("full_name") != api.repo
+               for p in shared):
+            description = "Unlinked fork checks after retarget. See fork PR recovery in the scenario guide."
     api.status(sha, state, description)
 
 
@@ -240,7 +277,21 @@ def result(env):
     return "success"
 
 
+def refresh_deleted_base(api, branch):
+    # This signal has no single event SHA for the workflow fallback. Withdraw
+    # stale successes for every affected head before evaluating any ledger.
+    heads = api.deleted_base_heads(branch)
+    for sha in heads:
+        api.status(sha, "pending", "Checking targets after branch deletion")
+    for sha in heads:
+        evaluate(api, sha, deleted=branch)
+
+
 def apply(api, env, phase):
+    if phase == "evaluate" and env.get("GITHUB_EVENT_NAME") == "delete":
+        refresh_deleted_base(api, env["DELETED_BRANCH"])
+        write_output(settled="true")
+        return
     sha = env["SHA"]
     if not SHA.fullmatch(sha):
         raise ValueError("missing full head SHA")

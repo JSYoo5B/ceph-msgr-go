@@ -64,7 +64,9 @@ collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. Basic CI keeps push,
 schedule and manual dispatches separate.
 
-After changing the target, push a new commit or close and reopen the PR.
+After a manual target change or an automatic move following deletion of a
+stacked base, push a new commit or close and reopen a same-repository PR.
+For an unlinked fork, follow [fork PR recovery](.github/scenarios/README.md#fork-pr-recovery).
 Do not merge until the [fresh runs and status](.github/scenarios/README.md#required-pull-request-checks)
 cover the new target. The same head can still display old green checks.
 Required requested CI holds the shared head pending until all three
