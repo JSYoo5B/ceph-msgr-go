@@ -21,7 +21,8 @@
 // and SERVER_NAUTILUS (messages/MMDSMap.h encode_payload).
 //
 // The codecs are independently written from LGPL-2.1 Ceph v20.2.4 sources;
-// no code is copied. The native vectors under testdata were produced by fresh
+// no code is copied. The full FSMap vectors preserve live MON fronts with
+// documentation addresses. The FSMapUser and MDSMap vectors came from fresh
 // native objects through canonical Message::encode, whose zero-compat
 // normalization is why FSMapUser compat 0 is refused here.
 package mds
