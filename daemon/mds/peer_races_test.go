@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 )
 
@@ -384,7 +385,7 @@ func TestMDSCanceledDialTakeover(t *testing.T) {
 		t.Run(end, func(t *testing.T) {
 			ctx := daemontest.Bounded(t)
 			silent, target := listenMDS(t, 1)
-			defer silent.Close()
+			defer cleanuptest.Close(silent)
 			bound, addresses := listenMDS(t, 2)
 			gate := &daemontest.PausingListener{Listener: bound, Entered: make(chan struct{}), Resume: make(chan struct{})}
 			a := startMDSNode(t, "a", 50, addresses, gate, func(o *MessengerOptions) { o.MaxPeers = 1 })
@@ -404,7 +405,7 @@ func TestMDSCanceledDialTakeover(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer conn.Close()
+			defer cleanuptest.Close(conn)
 			if _, err := b.messenger.DialPeer(ctx, addresses); err != nil {
 				t.Fatal(err)
 			}
@@ -463,7 +464,7 @@ func TestMDSDialReservesOnlyOpenCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer silent.Close()
+	defer cleanuptest.Close(silent)
 	target := []ceph.Address{{Type: 2, Nonce: 99, Endpoint: silent.Addr().(*net.TCPAddr).AddrPort()}}
 	dial, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -477,7 +478,7 @@ func TestMDSDialReservesOnlyOpenCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer cleanuptest.Close(conn)
 	if _, err := b.DialPeer(ctx, addresses); err != nil {
 		t.Fatal("incoming peer", err, n.State())
 	}
