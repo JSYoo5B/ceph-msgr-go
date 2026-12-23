@@ -812,7 +812,7 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	}
 	var owned *rbdBasePoolPolicy
 	for _, pool := range policy.Pools {
-		// The legacy-v6 client admits no HASHPSPOOL bit on any pool.
+		// The legacy-v6 client's OSD sessions omit HASHPSPOOL.
 		if pool.Flags&1 != 0 || strings.Contains(","+pool.FlagNames+",", ",hashpspool,") {
 			return fmt.Errorf("RBD base fixture pool %s requires HASHPSPOOL", pool.Name)
 		}

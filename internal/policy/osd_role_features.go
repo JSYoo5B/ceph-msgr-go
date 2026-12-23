@@ -10,7 +10,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // incarnation 2 also needs bit 57, which Features always carries.
 
 // OSDMonFeatures is what the OSD role advertises on its MON session. Beyond
-// the base Features and the CRUSH admission bits every MON session carries
+// the base Features and the map admission bits every MON session carries
 // (monAdmissionFeatures), each bit is classified:
 //
 //   - UID (0): admission only. The stock OSD requires it of its MON

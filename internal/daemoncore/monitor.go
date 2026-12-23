@@ -99,11 +99,10 @@ func SubscribeMonMap(hostname string, limit uint32) (message.Message, error) {
 	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
-// QueueDelivery is the Delivery of a role whose MON sessions queue the
-// delivered form of every message for MonitorSession.Next, the OSD and MDS
-// roles: an inbound session (Delivery.Inbound) whose queue is bounded at
-// max bytes. decode builds the delivered form, and its error ends the
-// session; overflow is the cause a message the queue refuses returns.
+// QueueDelivery builds the inbound MON queue used by the OSD, MDS and MGR
+// roles. MonitorSession.Next reads decoded messages in arrival order.
+// A decode error ends the session. If the queue refuses a message under
+// its max byte limit, Deliver returns the error from overflow.
 func QueueDelivery[T any](max uint64, decode func(message.Message) (T, error), overflow func() error) Delivery {
 	queue := daemon.NewQueue[T](max)
 	return Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {

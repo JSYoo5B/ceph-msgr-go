@@ -394,7 +394,7 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	if p.rbdBase {
 		// The RBD base, clone, journaling, write and exclusive-lock acceptances own
 		// a pool, two identities and six native images on the single-OSD
-		// legacy-v6 fixture; their Go client admits no HASHPSPOOL bit, so
+		// legacy-v6 fixture; their OSD sessions omit HASHPSPOOL, so
 		// every pool must keep the legacy placement seed. The replicated-PG
 		// profiles are refused: their explicit-PG requests and HASHPSPOOL
 		// pools are not verified with RBD.
@@ -556,8 +556,8 @@ func (p profile) mdsFreshOSDAllowed() bool {
 }
 
 // mdsPublicClient reports the closed MDS profiles whose public Go clients
-// enable only MDS. They use the legacy/no-HASHPSPOOL fixture so MON admission
-// needs neither EnableOSD nor the modern OSD profile's extra feature bits.
+// enable only MDS. These profiles use the legacy fixture without HASHPSPOOL.
+// MON admission is independent of the client's OSD profile.
 func (p profile) mdsPublicClient() bool {
 	return p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.mdsCephFSRanks || p.mdsCephFSCompletion || p.mdsCephFSData
 }
