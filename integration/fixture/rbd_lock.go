@@ -951,37 +951,26 @@ type rbdLockCheck struct {
 // rbdLockNative is one complete lock-driver output; unknown fields are
 // refused.
 type rbdLockNative struct {
-	Action         string                 `json:"action"`
-	Token          string                 `json:"token"`
-	RequestID      int64                  `json:"request_id"`
-	Pool           string                 `json:"pool"`
-	PoolID         int64                  `json:"pool_id"`
-	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
-	IDObject       string                 `json:"id_object"`
-	MapObject      string                 `json:"map_object"`
-	Stat           *rbdBaseStat           `json:"stat"`
-	Features       uint64                 `json:"features"`
-	OpFeatures     uint64                 `json:"op_features"`
-	Flags          uint64                 `json:"flags"`
-	StripeUnit     uint64                 `json:"stripe_unit"`
-	StripeCount    uint64                 `json:"stripe_count"`
-	DataPoolID     int64                  `json:"data_pool_id"`
-	Snapshots      []rbdBaseSnapshot      `json:"snapshots"`
-	Lockers        *rbdWriteLockers       `json:"lockers"`
-	Watchers       []rbdBaseWatcher       `json:"watchers"`
-	Diff           []rbdLockDiffExtent    `json:"diff"`
-	ClassCalls     []rbdWriteClassCall    `json:"class_calls"`
-	MapRaw         *rbdLockRawObject      `json:"map_raw"`
-	Writes         []rbdLockWrite         `json:"writes,omitempty"`
-	Objects        []rbdLockObjectView    `json:"objects"`
-	Blobs          map[string]rbdBaseBlob `json:"blobs"`
-	Phases         []rbdLockPhase         `json:"phases,omitempty"`
-	Check          *rbdLockCheck          `json:"check,omitempty"`
-	SetID          *rbdLockSetID          `json:"set_id,omitempty"`
-	SetIDGo        *rbdLockSetIDGo        `json:"set_id_go,omitempty"`
+	rbdNativeIdentity
+	rbdParentlessImage
+	Image      string                 `json:"image"`
+	MapObject  string                 `json:"map_object"`
+	OpFeatures uint64                 `json:"op_features"`
+	Flags      uint64                 `json:"flags"`
+	DataPoolID int64                  `json:"data_pool_id"`
+	Snapshots  []rbdBaseSnapshot      `json:"snapshots"`
+	Lockers    *rbdWriteLockers       `json:"lockers"`
+	Watchers   []rbdBaseWatcher       `json:"watchers"`
+	Diff       []rbdLockDiffExtent    `json:"diff"`
+	ClassCalls []rbdWriteClassCall    `json:"class_calls"`
+	MapRaw     *rbdLockRawObject      `json:"map_raw"`
+	Writes     []rbdLockWrite         `json:"writes,omitempty"`
+	Objects    []rbdLockObjectView    `json:"objects"`
+	Blobs      map[string]rbdBaseBlob `json:"blobs"`
+	Phases     []rbdLockPhase         `json:"phases,omitempty"`
+	Check      *rbdLockCheck          `json:"check,omitempty"`
+	SetID      *rbdLockSetID          `json:"set_id,omitempty"`
+	SetIDGo    *rbdLockSetIDGo        `json:"set_id_go,omitempty"`
 	// The lock-owner-loss sequence only: the OSDMap blocklist of every
 	// observation, and the final owner's read of the Go extents.
 	Blocklist *[]rbdLockBlocklistEntry `json:"blocklist,omitempty"`
@@ -1081,43 +1070,73 @@ func rbdLockExtentSumsValid(sums []rbdLockExtentSum, plan []rbdBaseExtent) bool 
 // Go failure is reported by the test instead of stopping the control loop.
 func decodeRBDLockNative(action, token string, request int64, plan rbdLockPlan, data []byte) (rbdLockNative, error) {
 	var result rbdLockNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD lock output exceeds its bound or is invalid")
+	if err := decodeRBDResult("lock", data, &result); err != nil {
+		return rbdLockNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdLockNative{}, fmt.Errorf("native RBD lock output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image {
 		return rbdLockNative{}, errors.New("native RBD lock output identity differs")
 	}
-	s := result.Stat
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID &&
-		result.IDObject == "rbd_id."+plan.Image && result.MapObject == "rbd_object_map."+result.ImageID &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
-		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && result.Features == plan.Features && result.StripeUnit == s.ObjectSize && result.StripeCount == 1 &&
-		len(result.Snapshots) == 0 && rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) && rbdLockDiffValid(result.Diff, plan.Size) &&
-		len(result.ClassCalls) == len(rbdLockClassCalls) && rbdLockRawValid(result.MapRaw, result.MapObject) && len(result.Objects) == int(s.Objects) &&
-		len(result.Blobs) == len(rbdLockBlobViews)
-	objects := map[string]string{"id": result.IDObject, "header": result.HeaderObject, "map": result.MapObject}
-	for i := range result.ClassCalls {
-		c := rbdLockClassCalls[i]
-		ok = ok && rbdLockCallValid(&result.ClassCalls[i], objects[c[0]], c[1], c[2])
+	if err := result.validateImage(plan); err != nil {
+		return rbdLockNative{}, err
 	}
-	offset := uint64(0)
+	if !result.validAction(plan) {
+		return rbdLockNative{}, fmt.Errorf("native RBD lock action %s differs", action)
+	}
+	if err := result.validatePhases(plan); err != nil {
+		return rbdLockNative{}, err
+	}
+	return result, nil
+}
+
+func (result *rbdLockNative) validateImage(plan rbdLockPlan) error {
+	s := result.Stat
+	imageValid := result.validParentlessImage(plan.Image, plan.Order, plan.Features) && result.MapObject == "rbd_object_map."+result.ImageID &&
+		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Snapshots) == 0
+	if !imageValid {
+		return errors.New("native RBD lock image differs")
+	}
+	if !rbdLockLockersValid(result.Lockers) || !rbdWriteWatchersValid(result.Watchers) || !rbdLockDiffValid(result.Diff, plan.Size) || !rbdLockRawValid(result.MapRaw, result.MapObject) {
+		return errors.New("native RBD lock image observations differ")
+	}
+	if len(result.ClassCalls) != len(rbdLockClassCalls) {
+		return errors.New("native RBD lock class call count differs")
+	}
+	objects := map[string]string{"id": result.IDObject, "header": result.HeaderObject, "map": result.MapObject}
+	for i, c := range rbdLockClassCalls {
+		if !rbdLockCallValid(&result.ClassCalls[i], objects[c[0]], c[1], c[2]) {
+			return fmt.Errorf("native RBD lock class call %d differs", i)
+		}
+	}
+	if len(result.Objects) != int(s.Objects) {
+		return errors.New("native RBD lock object count differs")
+	}
+	var offset uint64
 	for i, o := range result.Objects {
 		view := o.Head
-		ok = ok && o.Index == uint64(i) && o.Name == fmt.Sprintf("%s.%016x", s.Prefix, i) && view.Offset == offset && view.Size <= s.ObjectSize &&
-			(view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == "")
+		headValid := view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == ""
+		if o.Index != uint64(i) || o.Name != fmt.Sprintf("%s.%016x", s.Prefix, i) || view.Offset != offset || view.Size > s.ObjectSize ||
+			!headValid {
+			return fmt.Errorf("native RBD lock object %d differs", i)
+		}
 		offset += view.Size
+	}
+	if len(result.Blobs) != len(rbdLockBlobViews) {
+		return errors.New("native RBD lock blob count differs")
 	}
 	for key := range rbdLockBlobViews {
 		blob, present := result.Blobs[key]
-		ok = ok && present && blob.Name == rbdLockBlobName(action, key) && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
+		if !present || blob.Name != rbdLockBlobName(result.Action, key) || blob.Length > rbdBaseBlobLimit || len(blob.SHA256) != 64 {
+			return fmt.Errorf("native RBD lock blob %s differs", key)
+		}
 	}
-	ok = ok && result.Blobs["image_head"].Length == s.Size && result.Blobs["objects_head"].Length == offset
+	if result.Blobs["image_head"].Length != s.Size || result.Blobs["objects_head"].Length != offset {
+		return errors.New("native RBD lock blob lengths differ")
+	}
+	return nil
+}
+
+func (result *rbdLockNative) validAction(plan rbdLockPlan) bool {
+	action := result.Action
 	checked := func(c *rbdLockCheck) bool {
 		return c != nil && c.ElapsedNS > 0 && len(c.Stdout) <= 4096 && len(c.Stderr) <= 4096 &&
 			slices.Equal(c.Argv, []string{"--rbd_cache=false", "--log_to_stderr=false", "--err_to_stderr=true", "object-map", "check", "--no-progress", plan.Pool + "/" + plan.Image})
@@ -1125,60 +1144,76 @@ func decodeRBDLockNative(action, token string, request int64, plan rbdLockPlan, 
 	// Only the lock-owner-loss observations carry a blocklist, and only its
 	// final action the owner's read of the Go extents.
 	lossAction := rbdLockOwnerLossAction(action)
-	ok = ok && lossAction == (result.Blocklist != nil) && (!lossAction || rbdLockBlocklistValid(result.Blocklist)) && (action == "final") == (result.GoExtents != nil)
+	if lossAction != (result.Blocklist != nil) || lossAction && !rbdLockBlocklistValid(result.Blocklist) || (action == "final") != (result.GoExtents != nil) {
+		return false
+	}
 	switch action {
 	case "setup":
-		ok = ok && rbdLockWritesValid(result.Writes, "setup", plan.SetupWrites) && result.Phases == nil && result.Check == nil && len(result.Watchers) == 0 &&
-			rbdLockSetIDValid(result.SetID, token) && result.SetIDGo == nil
+		return rbdLockWritesValid(result.Writes, "setup", plan.SetupWrites) && result.Phases == nil && result.Check == nil && len(result.Watchers) == 0 &&
+			rbdLockSetIDValid(result.SetID, result.Token) && result.SetIDGo == nil
 	case "observe-released":
-		ok = ok && result.Writes == nil && result.Phases == nil && result.Check == nil && result.SetID == nil && rbdLockSetIDGoValid(result.SetIDGo, token)
+		return result.Writes == nil && result.Phases == nil && result.Check == nil && result.SetID == nil && rbdLockSetIDGoValid(result.SetIDGo, result.Token)
 	case "observe-go-owner", "observe-go-broke", "observe-answered":
-		ok = ok && result.Writes == nil && result.Phases == nil && result.Check == nil && result.SetID == nil && result.SetIDGo == nil
+		return result.Writes == nil && result.Phases == nil && result.Check == nil && result.SetID == nil && result.SetIDGo == nil
 	case "final":
-		ok = ok && rbdLockWritesValid(result.Writes, "reacquire", plan.ReacquireWrites) && result.Phases == nil && checked(result.Check) && result.SetID == nil && result.SetIDGo == nil &&
+		return rbdLockWritesValid(result.Writes, "reacquire", plan.ReacquireWrites) && result.Phases == nil && checked(result.Check) && result.SetID == nil && result.SetIDGo == nil &&
 			rbdLockExtentSumsValid(result.GoExtents, plan.GoWrites)
 	case "takeover":
-		ok = ok && result.Writes == nil && result.Check == nil && result.SetID == nil && result.SetIDGo == nil && len(result.Phases) == 1
-		if len(result.Phases) == 1 {
-			p := result.Phases[0]
-			ok = ok && p.Phase == "acquired" && rbdLockLockersValid(p.Lockers) && p.Size == plan.Size && rbdLockDiffValid(p.Diff, plan.Size) &&
-				rbdLockCallValid(p.HeaderLock, result.HeaderObject, "lock", "get_info") && rbdLockCallValid(p.MapLock, result.MapObject, "lock", "get_info") &&
-				rbdLockRawValid(p.MapRaw, result.MapObject) && rbdWriteWatchersValid(p.Watchers) && len(p.Owners) <= 1 && p.WaitNS > 0 && p.CloseNS == 0 && p.Negative == nil &&
-				rbdLockWritesValid(p.Writes, "owner", plan.OwnerWrites) && p.WriteNS > 0 && p.GoExtents == nil &&
-				rbdLockBlocklistValid(p.BlocklistBefore) && rbdLockBlocklistValid(p.Blocklist)
-		}
+		return result.Writes == nil && result.Check == nil && result.SetID == nil && result.SetIDGo == nil
 	case "lock":
-		c := result.Check
-		ok = ok && result.Writes == nil && result.SetID == nil && result.SetIDGo == nil && len(result.Phases) == len(rbdLockPhases) && checked(c)
-		for i, label := range rbdLockPhases {
-			if i >= len(result.Phases) {
-				break
-			}
-			p := result.Phases[i]
-			closed := label == "closed"
-			ok = ok && p.Phase == label && p.BlocklistBefore == nil && p.Blocklist == nil && rbdLockLockersValid(p.Lockers) && p.Size == plan.Size && rbdLockDiffValid(p.Diff, plan.Size) &&
-				rbdLockCallValid(p.HeaderLock, result.HeaderObject, "lock", "get_info") && rbdLockCallValid(p.MapLock, result.MapObject, "lock", "get_info") &&
-				rbdLockRawValid(p.MapRaw, result.MapObject) && rbdWriteWatchersValid(p.Watchers) && len(p.Owners) <= 1 &&
-				(i == 0) == (p.WaitNS == 0) && p.WaitNS >= 0 && closed == (p.CloseNS > 0) && (!closed || !p.IsOwner && p.Owners == nil && p.Watchers == nil)
-			ok = ok && (label == "owner") == (p.Negative != nil)
-			switch label {
-			case "owner":
-				ok = ok && rbdLockWritesValid(p.Writes, "owner", plan.OwnerWrites) && p.WriteNS == 0 && p.GoExtents == nil && rbdLockCompoundValid(p.Negative, result.MapObject)
-			case "reacquired":
-				ok = ok && rbdLockWritesValid(p.Writes, "reacquire", plan.ReacquireWrites) && p.WriteNS > 0 && rbdLockExtentSumsValid(p.GoExtents, plan.GoWrites)
-			case "go-owner":
-				ok = ok && p.Writes == nil && p.WriteNS == 0 && rbdLockExtentSumsValid(p.GoExtents, plan.GoWrites)
-			default:
-				ok = ok && p.Writes == nil && p.WriteNS == 0 && p.GoExtents == nil
-			}
-		}
+		return result.Writes == nil && result.SetID == nil && result.SetIDGo == nil && checked(result.Check)
 	default:
-		ok = false
+		return false
 	}
-	if !ok {
-		return rbdLockNative{}, fmt.Errorf("native RBD lock %s output shape differs", action)
+}
+
+func (result *rbdLockNative) validatePhases(plan rbdLockPlan) error {
+	var labels []string
+	switch result.Action {
+	case "takeover":
+		labels = []string{"acquired"}
+	case "lock":
+		labels = rbdLockPhases
+	default:
+		return nil
 	}
-	return result, nil
+	if len(result.Phases) != len(labels) {
+		return fmt.Errorf("native RBD lock %s phase count differs", result.Action)
+	}
+	for i, label := range labels {
+		if !result.validPhase(&result.Phases[i], label, plan) {
+			return fmt.Errorf("native RBD lock %s phase %s differs", result.Action, label)
+		}
+	}
+	return nil
+}
+
+func (result *rbdLockNative) validPhase(p *rbdLockPhase, label string, plan rbdLockPlan) bool {
+	if p.Phase != label || !rbdLockLockersValid(p.Lockers) || p.Size != plan.Size || !rbdLockDiffValid(p.Diff, plan.Size) ||
+		!rbdLockCallValid(p.HeaderLock, result.HeaderObject, "lock", "get_info") || !rbdLockCallValid(p.MapLock, result.MapObject, "lock", "get_info") ||
+		!rbdLockRawValid(p.MapRaw, result.MapObject) || !rbdWriteWatchersValid(p.Watchers) || len(p.Owners) > 1 {
+		return false
+	}
+	if label == "acquired" {
+		return p.WaitNS > 0 && p.CloseNS == 0 && p.Negative == nil &&
+			rbdLockWritesValid(p.Writes, "owner", plan.OwnerWrites) && p.WriteNS > 0 && p.GoExtents == nil &&
+			rbdLockBlocklistValid(p.BlocklistBefore) && rbdLockBlocklistValid(p.Blocklist)
+	}
+	closed := label == "closed"
+	if p.BlocklistBefore != nil || p.Blocklist != nil || (label == "owner") != (p.WaitNS == 0) || p.WaitNS < 0 ||
+		closed != (p.CloseNS > 0) || closed && (p.IsOwner || p.Owners != nil || p.Watchers != nil) || (label == "owner") != (p.Negative != nil) {
+		return false
+	}
+	switch label {
+	case "owner":
+		return rbdLockWritesValid(p.Writes, "owner", plan.OwnerWrites) && p.WriteNS == 0 && p.GoExtents == nil && rbdLockCompoundValid(p.Negative, result.MapObject)
+	case "reacquired":
+		return rbdLockWritesValid(p.Writes, "reacquire", plan.ReacquireWrites) && p.WriteNS > 0 && rbdLockExtentSumsValid(p.GoExtents, plan.GoWrites)
+	case "go-owner":
+		return p.Writes == nil && p.WriteNS == 0 && rbdLockExtentSumsValid(p.GoExtents, plan.GoWrites)
+	default:
+		return p.Writes == nil && p.WriteNS == 0 && p.GoExtents == nil
+	}
 }
 
 // checkRBDLockBlobs verifies that each published binary view of one action

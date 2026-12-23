@@ -68,7 +68,7 @@ func TestRBDMigrationPlanAndRequests(t *testing.T) {
 // every image with an ID, its header present and one snapshot.
 func rbdMigrationSample(action, token string, plan rbdMigrationPlan) rbdMigrationNative {
 	sum := strings.Repeat("0", 64)
-	n := rbdMigrationNative{Action: action, Token: token, RequestID: 7, Pool: plan.Pool, PoolID: 3, SecondPoolID: 4, NativeGlobalID: 4100, ImagesListed: []string{}, GroupsListed: []string{}, TrashListed: []string{}}
+	n := rbdMigrationNative{rbdNativeIdentity: rbdNativeIdentity{Action: action, Token: token, RequestID: 7, Pool: plan.Pool, PoolID: 3, NativeGlobalID: 4100}, SecondPoolID: 4, ImagesListed: []string{}, GroupsListed: []string{}, TrashListed: []string{}}
 	call := func(object, class, method string, code int32) *rbdWriteClassCall {
 		return &rbdWriteClassCall{Object: object, Class: class, Method: method, InputHex: "00", Code: code}
 	}

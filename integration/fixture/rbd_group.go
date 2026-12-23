@@ -941,21 +941,16 @@ type rbdGroupRemoval struct {
 // rbdGroupNative is one complete group-driver output; unknown fields are
 // refused.
 type rbdGroupNative struct {
-	Action         string              `json:"action"`
-	Token          string              `json:"token"`
-	RequestID      int64               `json:"request_id"`
-	Pool           string              `json:"pool"`
-	PoolID         int64               `json:"pool_id"`
-	SecondPoolID   int64               `json:"second_pool_id"`
-	NativeGlobalID uint64              `json:"native_global_id"`
-	ImagesListed   []string            `json:"images_listed"`
-	GroupsListed   []string            `json:"groups_listed"`
-	Writes         []rbdGroupWrite     `json:"writes,omitempty"`
-	Creation       *rbdGroupCreation   `json:"creation,omitempty"`
-	RolledBackTo   string              `json:"rolled_back_to,omitempty"`
-	Group          *rbdGroupView       `json:"group,omitempty"`
-	Images         []rbdGroupImageView `json:"images,omitempty"`
-	Removed        *rbdGroupRemoval    `json:"removed,omitempty"`
+	rbdNativeIdentity
+	SecondPoolID int64               `json:"second_pool_id"`
+	ImagesListed []string            `json:"images_listed"`
+	GroupsListed []string            `json:"groups_listed"`
+	Writes       []rbdGroupWrite     `json:"writes,omitempty"`
+	Creation     *rbdGroupCreation   `json:"creation,omitempty"`
+	RolledBackTo string              `json:"rolled_back_to,omitempty"`
+	Group        *rbdGroupView       `json:"group,omitempty"`
+	Images       []rbdGroupImageView `json:"images,omitempty"`
+	Removed      *rbdGroupRemoval    `json:"removed,omitempty"`
 }
 
 func rbdGroupIDValid(id string) bool {
@@ -1062,16 +1057,10 @@ func rbdGroupCreationValid(action string, c *rbdGroupCreation, plan rbdGroupPlan
 // control loop.
 func decodeRBDGroupNative(action, token string, request int64, plan rbdGroupPlan, data []byte) (rbdGroupNative, error) {
 	var result rbdGroupNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD group output exceeds its bound or is invalid")
+	if err := decodeRBDResult("group", data, &result); err != nil {
+		return rbdGroupNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdGroupNative{}, fmt.Errorf("native RBD group output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.PoolID < 0 || result.SecondPoolID < 0 ||
-		result.PoolID == result.SecondPoolID || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || !result.distinctPool(result.SecondPoolID) {
 		return rbdGroupNative{}, errors.New("native RBD group output identity differs")
 	}
 	ok := len(result.ImagesListed) <= 16 && len(result.GroupsListed) <= 16

@@ -159,6 +159,28 @@ func TestRBDWriteNativeOutputShapeIsClosed(t *testing.T) {
 		}
 		return data
 	}
+	for _, tc := range []struct{ action, field, section string }{
+		{"setup", "class_calls", "class calls"},
+		{"setup", "lockers", "lockers"},
+		{"setup", "objects", "objects"},
+		{"setup", "blobs", "blobs"},
+		{"setup", "writes", "action"},
+		{"watch", "phases", "phases"},
+	} {
+		size := plan.Size
+		if tc.action == "watch" {
+			size = plan.GoResizeWatched
+		}
+		value := rbdWriteOutput(token, plan, tc.action, size)
+		value[tc.field] = nil
+		if tc.field == "blobs" {
+			value[tc.field] = map[string]any{}
+		}
+		_, err := decodeRBDWriteNative(tc.action, token, 9, plan, encode(value))
+		if err == nil || !strings.Contains(err.Error(), tc.section) || strings.Contains(err.Error(), token) {
+			t.Errorf("%s without %s: want redacted %s diagnostic, got %v", tc.action, tc.field, tc.section, err)
+		}
+	}
 	for _, tc := range []struct {
 		action string
 		size   uint64

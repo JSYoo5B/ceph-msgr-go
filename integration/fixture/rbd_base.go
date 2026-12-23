@@ -532,30 +532,19 @@ type rbdBaseWatchPhase struct {
 
 // rbdBaseNative is one complete driver output; unknown fields are refused.
 type rbdBaseNative struct {
-	Action         string                 `json:"action"`
-	Token          string                 `json:"token"`
-	RequestID      int64                  `json:"request_id"`
-	Pool           string                 `json:"pool"`
-	PoolID         int64                  `json:"pool_id"`
-	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
-	IDObject       string                 `json:"id_object"`
-	Stat           *rbdBaseStat           `json:"stat"`
-	Features       uint64                 `json:"features"`
-	OpFeatures     uint64                 `json:"op_features"`
-	Flags          uint64                 `json:"flags"`
-	StripeUnit     uint64                 `json:"stripe_unit"`
-	StripeCount    uint64                 `json:"stripe_count"`
-	DataPoolID     int64                  `json:"data_pool_id"`
-	Snapshots      []rbdBaseSnapshot      `json:"snapshots"`
-	ClassCalls     []rbdBaseClassCall     `json:"class_calls"`
-	Writes         []rbdBaseWrite         `json:"writes,omitempty"`
-	Objects        []rbdBaseObject        `json:"objects,omitempty"`
-	Blobs          map[string]rbdBaseBlob `json:"blobs,omitempty"`
-	PoolObjects    []string               `json:"pool_objects,omitempty"`
-	Phases         []rbdBaseWatchPhase    `json:"phases,omitempty"`
+	rbdNativeIdentity
+	rbdParentlessImage
+	Image       string                 `json:"image"`
+	OpFeatures  uint64                 `json:"op_features"`
+	Flags       uint64                 `json:"flags"`
+	DataPoolID  int64                  `json:"data_pool_id"`
+	Snapshots   []rbdBaseSnapshot      `json:"snapshots"`
+	ClassCalls  []rbdBaseClassCall     `json:"class_calls"`
+	Writes      []rbdBaseWrite         `json:"writes,omitempty"`
+	Objects     []rbdBaseObject        `json:"objects,omitempty"`
+	Blobs       map[string]rbdBaseBlob `json:"blobs,omitempty"`
+	PoolObjects []string               `json:"pool_objects,omitempty"`
+	Phases      []rbdBaseWatchPhase    `json:"phases,omitempty"`
 }
 
 var rbdBaseClassMethods = []string{"get_id", "get_size", "get_size", "get_object_prefix", "get_features", "get_snapcontext", "get_snapshot_name", "snapshot_get"}
@@ -564,34 +553,32 @@ var rbdBaseClassMethods = []string{"get_id", "get_size", "get_size", "get_object
 // owned plan. Binary views are checked separately against their files.
 func decodeRBDBaseNative(action, token string, request int64, plan rbdBasePlan, data []byte) (rbdBaseNative, error) {
 	var result rbdBaseNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD output exceeds its bound or is invalid")
+	if err := decodeRBDResult("base", data, &result); err != nil {
+		return rbdBaseNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdBaseNative{}, fmt.Errorf("native RBD output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image {
 		return rbdBaseNative{}, errors.New("native RBD output identity differs")
 	}
 	s := result.Stat
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID && result.IDObject == "rbd_id."+plan.Image &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
-		result.Features == plan.Features && result.StripeUnit == s.ObjectSize && result.StripeCount == 1 && len(result.Snapshots) == 1 && result.Snapshots[0].Name == plan.Snapshot &&
-		result.Snapshots[0].ID != 0 && result.Snapshots[0].Size == plan.Size && result.Snapshots[0].Namespace == 0 && len(result.ClassCalls) == len(rbdBaseClassMethods)
+	imageValid := result.validParentlessImage(plan.Image, plan.Order, plan.Features) &&
+		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)
+	if !imageValid {
+		return rbdBaseNative{}, errors.New("native RBD base image differs")
+	}
+	callsValid := len(result.ClassCalls) == len(rbdBaseClassMethods)
 	for i, call := range result.ClassCalls {
 		_, inErr := hex.DecodeString(call.InputHex)
 		_, outErr := hex.DecodeString(call.OutputHex)
-		ok = ok && call.Method == rbdBaseClassMethods[i] && inErr == nil && outErr == nil && call.Code <= 0 && len(call.OutputHex) <= 8192 && (i == 0) == (call.Object == result.IDObject) && (i == 0 || call.Object == result.HeaderObject)
+		callsValid = callsValid && call.Method == rbdBaseClassMethods[i] && inErr == nil && outErr == nil && call.Code <= 0 && len(call.OutputHex) <= 8192 && (i == 0) == (call.Object == result.IDObject) && (i == 0 || call.Object == result.HeaderObject)
+	}
+	if !callsValid {
+		return rbdBaseNative{}, errors.New("native RBD base class calls differ")
 	}
 	switch action {
 	case "setup":
-		ok = ok && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Objects) == int(s.Objects) &&
-			len(result.Blobs) == len(rbdBaseBlobNames) && len(result.PoolObjects) > 0 && len(result.PoolObjects) <= 64 && result.Phases == nil
+		actionValid := s.Size == plan.Size && result.Phases == nil
 		if len(result.Writes) != len(plan.PreWrites)+len(plan.PostWrites) {
-			return result, errors.New("unexpected setup write count")
+			return result, errors.New("native RBD base action: unexpected setup write count")
 		}
 		for i, w := range result.Writes {
 			want, phase := rbdBaseExtent{}, "pre"
@@ -600,37 +587,52 @@ func decodeRBDBaseNative(action, token string, request int64, plan rbdBasePlan, 
 			} else {
 				want, phase = plan.PostWrites[i-len(plan.PreWrites)], "post"
 			}
-			ok = ok && w.Phase == phase && w.Offset == want.Offset && w.Length == want.Length && w.Written == want.Length && len(w.SHA256) == 64
+			actionValid = actionValid && w.Phase == phase && w.Offset == want.Offset && w.Length == want.Length && w.Written == want.Length && len(w.SHA256) == 64
 		}
-		var offsets = map[string]uint64{"head": 0, "snap": 0}
+		if !actionValid {
+			return rbdBaseNative{}, errors.New("native RBD base action differs")
+		}
+		objectsValid := s.Objects == plan.Size>>plan.Order && len(result.Objects) == int(s.Objects) && len(result.PoolObjects) > 0 && len(result.PoolObjects) <= 64
+		offsets := map[string]uint64{"head": 0, "snap": 0}
 		for i, o := range result.Objects {
-			ok = ok && o.Index == uint64(i) && o.Name == fmt.Sprintf("%s.%016x", s.Prefix, i)
+			objectsValid = objectsValid && o.Index == uint64(i) && o.Name == fmt.Sprintf("%s.%016x", s.Prefix, i)
 			for label, view := range map[string]rbdBaseObjectView{"head": o.Head, "snap": o.Snap} {
-				ok = ok && view.Offset == offsets[label] && view.Size <= s.ObjectSize && (view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == "")
+				objectsValid = objectsValid && view.Offset == offsets[label] && view.Size <= s.ObjectSize && (view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == "")
 				offsets[label] += view.Size
 			}
 		}
+		if !objectsValid {
+			return rbdBaseNative{}, errors.New("native RBD base objects differ")
+		}
+		blobsValid := len(result.Blobs) == len(rbdBaseBlobNames)
 		for key, name := range rbdBaseBlobNames {
 			blob, present := result.Blobs[key]
-			ok = ok && present && blob.Name == name && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
+			blobsValid = blobsValid && present && blob.Name == name && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
 		}
-		ok = ok && result.Blobs["image_head"].Length == plan.Size && result.Blobs["image_snap"].Length == plan.Size &&
+		blobsValid = blobsValid && result.Blobs["image_head"].Length == plan.Size && result.Blobs["image_snap"].Length == plan.Size &&
 			result.Blobs["objects_head"].Length == offsets["head"] && result.Blobs["objects_snap"].Length == offsets["snap"]
+		if !blobsValid {
+			return rbdBaseNative{}, errors.New("native RBD base blobs differ")
+		}
 	case "watch":
-		ok = ok && s.Size == plan.ResizeNoAck && result.Writes == nil && result.Objects == nil && result.Blobs == nil && result.PoolObjects == nil && len(result.Phases) == 3
+		actionValid := s.Size == plan.ResizeNoAck && result.Writes == nil && result.Objects == nil && result.Blobs == nil && result.PoolObjects == nil
+		if !actionValid {
+			return rbdBaseNative{}, errors.New("native RBD base action differs")
+		}
+		phasesValid := len(result.Phases) == 3
 		for i, label := range []string{"opened", "resized-acknowledged", "resized-unacknowledged"} {
 			if i >= len(result.Phases) {
 				break
 			}
 			p := result.Phases[i]
 			size := []uint64{plan.Size, plan.ResizeAck, plan.ResizeNoAck}[i]
-			ok = ok && p.Phase == label && p.Size == size && len(p.Watchers) <= 16 && (i == 0) == (p.ResizeNS == 0) && p.ResizeNS >= 0 && p.WaitNS >= 0
+			phasesValid = phasesValid && p.Phase == label && p.Size == size && len(p.Watchers) <= 16 && (i == 0) == (p.ResizeNS == 0) && p.ResizeNS >= 0 && p.WaitNS >= 0
+		}
+		if !phasesValid {
+			return rbdBaseNative{}, errors.New("native RBD base phases differ")
 		}
 	default:
-		ok = false
-	}
-	if !ok {
-		return rbdBaseNative{}, fmt.Errorf("native RBD %s output shape differs", action)
+		return rbdBaseNative{}, errors.New("native RBD base action differs")
 	}
 	return result, nil
 }

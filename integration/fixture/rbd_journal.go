@@ -1456,23 +1456,16 @@ type rbdJournalCLI struct {
 // rbdJournalNative is one complete journal-driver output; unknown fields are
 // refused.
 type rbdJournalNative struct {
-	Action    string `json:"action"`
-	Token     string `json:"token"`
-	RequestID int64  `json:"request_id"`
-	Pool      string `json:"pool"`
-	PoolID    int64  `json:"pool_id"`
+	rbdNativeIdentity
+	rbdImageHeader
 	// JournalPoolID is the journal pool's ID when the plan names one.
 	JournalPoolID  int64                  `json:"journal_pool_id,omitempty"`
 	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
 	StartedNS      int64                  `json:"started_ns"`
 	FinishedNS     int64                  `json:"finished_ns"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
 	JournalHeader  string                 `json:"journal_header"`
 	JournalPrefix  string                 `json:"journal_prefix"`
 	Stat           *rbdJournalStat        `json:"stat"`
-	Features       uint64                 `json:"features"`
 	Flags          uint64                 `json:"flags"`
 	Lockers        *rbdWriteLockers       `json:"lockers"`
 	Watchers       []rbdBaseWatcher       `json:"watchers"`
@@ -1707,90 +1700,106 @@ func rbdJournalEventsValid(applied []rbdJournalApplied, phase string, plan []rbd
 // stopping the control loop.
 func decodeRBDJournalNative(action, token string, request int64, plan rbdJournalPlan, data []byte) (rbdJournalNative, error) {
 	var result rbdJournalNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD journal output exceeds its bound or is invalid")
+	if err := decodeRBDResult("journal", data, &result); err != nil {
+		return rbdJournalNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdJournalNative{}, fmt.Errorf("native RBD journal output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 || result.StartedNS <= 0 || result.FinishedNS < result.StartedNS ||
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image || result.StartedNS <= 0 || result.FinishedNS < result.StartedNS ||
 		(plan.JournalPool != "") != (result.JournalPoolID > 0) || result.JournalPoolID == result.PoolID {
 		return rbdJournalNative{}, errors.New("native RBD journal output identity differs")
 	}
 	s := result.Stat
 	prefix := fmt.Sprintf("journal_data.%d.%s.", result.PoolID, result.ImageID)
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID &&
+	imageValid := s != nil && result.validHeader(plan.Features, s.Prefix) &&
 		result.JournalHeader == "journal."+result.ImageID && result.JournalPrefix == prefix &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order &&
-		result.Features == plan.Features && rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) &&
-		len(result.ClassCalls) == len(rbdJournalCalls) && len(result.JournalObjects) == plan.objects() && len(result.Blobs) == len(rbdJournalBlobViews)
+		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order
+	if !imageValid {
+		return rbdJournalNative{}, errors.New("native RBD journal image differs")
+	}
+	if !rbdLockLockersValid(result.Lockers) || !rbdWriteWatchersValid(result.Watchers) {
+		return rbdJournalNative{}, errors.New("native RBD journal lockers or watchers differ")
+	}
+	if len(result.ClassCalls) != len(rbdJournalCalls) {
+		return rbdJournalNative{}, errors.New("native RBD journal class calls differ")
+	}
 	for i, method := range rbdJournalCalls {
-		if i < len(result.ClassCalls) {
-			ok = ok && rbdLockCallValid(&result.ClassCalls[i], result.JournalHeader, "journal", method) && len(result.ClassCalls[i].OutputHex) <= 131072
+		if !rbdLockCallValid(&result.ClassCalls[i], result.JournalHeader, "journal", method) || len(result.ClassCalls[i].OutputHex) > 131072 {
+			return rbdJournalNative{}, errors.New("native RBD journal class calls differ")
 		}
 	}
+	objectsValid := len(result.JournalObjects) == plan.objects()
 	offset := uint64(0)
 	for i, o := range result.JournalObjects {
-		ok = ok && o.Number == uint64(i) && o.Object == prefix+strconv.Itoa(i) && o.Offset == offset && o.Size <= rbdJournalObjectLimit &&
+		objectsValid = objectsValid && o.Number == uint64(i) && o.Object == prefix+strconv.Itoa(i) && o.Offset == offset && o.Size <= rbdJournalObjectLimit &&
 			(o.Exists && len(o.SHA256) == 64 || !o.Exists && o.Size == 0 && o.SHA256 == "")
 		offset += o.Size
 	}
+	if !objectsValid {
+		return rbdJournalNative{}, errors.New("native RBD journal objects differ")
+	}
+	blobsValid := len(result.Blobs) == len(rbdJournalBlobViews)
 	for key := range rbdJournalBlobViews {
 		blob, present := result.Blobs[key]
-		ok = ok && present && blob.Name == rbdJournalBlobName(action, key) && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
+		blobsValid = blobsValid && present && blob.Name == rbdJournalBlobName(action, key) && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
+	}
+	blobsValid = blobsValid && result.Blobs["image_head"].Length == s.Size && result.Blobs["journal_objects"].Length == offset
+	if !blobsValid {
+		return rbdJournalNative{}, errors.New("native RBD journal blobs differ")
 	}
 	spec := plan.Pool + "/" + result.ImageID
-	ok = ok && result.Blobs["image_head"].Length == s.Size && result.Blobs["journal_objects"].Length == offset &&
-		rbdJournalCLIValid(result.Info, "info", "--format", "json", spec) && rbdJournalCLIValid(result.Status, "status", "--format", "json", spec)
+	cliValid := rbdJournalCLIValid(result.Info, "info", "--format", "json", spec) && rbdJournalCLIValid(result.Status, "status", "--format", "json", spec)
 	if rbdJournalInspected(action) {
-		ok = ok && rbdJournalCLIValid(result.Inspect, "inspect", "--verbose", spec)
+		cliValid = cliValid && rbdJournalCLIValid(result.Inspect, "inspect", "--verbose", spec)
 	} else {
-		ok = ok && result.Inspect == nil
+		cliValid = cliValid && result.Inspect == nil
 	}
-	ok = ok && (action == "concurrent") == (result.Phases != nil) && (action == "concurrent") == (result.AioReturns != nil) && (action == "concurrent" || action == "produce") == (result.FinalWaitNS > 0)
-	ok = ok && (action == "produce") == (result.ProducePhases != nil) && (action == "produce") == (result.LaggyLog != nil) &&
-		(action != "produce" || plan.consumer() && rbdJournalProducePhasesValid(result.ProducePhases, plan, result.JournalHeader) && result.LaggyLog.validWithin(rbdJournalLaggyLines))
-	ok = ok && (action == "setup" && plan.JournalSplitPGs > 0) == (result.Split != nil) &&
+	if !cliValid {
+		return rbdJournalNative{}, errors.New("native RBD journal CLI output differs")
+	}
+	actionValid := (action == "concurrent") == (result.AioReturns != nil) && (action == "concurrent" || action == "produce") == (result.FinalWaitNS > 0)
+	actionValid = actionValid && (action == "produce") == (result.LaggyLog != nil) &&
+		(action != "produce" || plan.consumer() && result.LaggyLog.validWithin(rbdJournalLaggyLines))
+	actionValid = actionValid && (action == "setup" && plan.JournalSplitPGs > 0) == (result.Split != nil) &&
 		(result.Split == nil || result.Split.Attempts >= 1 && result.Split.Attempts <= rbdJournalSplitTries && len(result.Split.Objects) == rbdJournalSplitObjects(plan.JournalSplitPGs) &&
 			len(result.Split.Hashes) == len(result.Split.Objects) && len(result.Split.PGs) == len(result.Split.Objects)) && (action == "setup") == (result.OracleRegister != nil) && (action == "replay" || action == "takeover") == (result.Owner != nil) && (action == "replay") == (result.AcquireNS > 0)
-	ok = ok && (action == "takeover") == (result.WriteNS > 0) && (action == "force-break") == (result.ForceBreak != nil) && (action != "force-break" || result.ForceBreak.valid())
-	ok = ok && rbdJournalBlocklisted(action) == (result.Blocklist != nil) && (!rbdJournalBlocklisted(action) || rbdLockBlocklistValid(result.Blocklist))
-	ok = ok && (action == "takeover") == (result.BlocklistBefore != nil) && (action != "takeover" || rbdLockBlocklistValid(result.BlocklistBefore))
-	ok = ok && (action == "takeover") == (result.Boundary != nil) && (action != "takeover" || result.Boundary.valid())
-	ok = ok && rbdJournalLockLogged(action) == (result.LockLog != nil) && (!rbdJournalLockLogged(action) || result.LockLog.valid())
-	ok = ok && (action == "disconnect-oracle") == (result.Disconnect != nil) &&
+	actionValid = actionValid && (action == "takeover") == (result.WriteNS > 0) && (action == "force-break") == (result.ForceBreak != nil) && (action != "force-break" || result.ForceBreak.valid())
+	actionValid = actionValid && rbdJournalBlocklisted(action) == (result.Blocklist != nil) && (!rbdJournalBlocklisted(action) || rbdLockBlocklistValid(result.Blocklist))
+	actionValid = actionValid && (action == "takeover") == (result.BlocklistBefore != nil) && (action != "takeover" || rbdLockBlocklistValid(result.BlocklistBefore))
+	actionValid = actionValid && (action == "takeover") == (result.Boundary != nil) && (action != "takeover" || result.Boundary.valid())
+	actionValid = actionValid && rbdJournalLockLogged(action) == (result.LockLog != nil) && (!rbdJournalLockLogged(action) || result.LockLog.valid())
+	actionValid = actionValid && (action == "disconnect-oracle") == (result.Disconnect != nil) &&
 		(action != "disconnect-oracle" || rbdJournalCLIValid(result.Disconnect, "client", "disconnect", "--client-id", plan.OracleClient, spec))
 	trimmed, logged := action == "takeover" && plan.JournalOrder != 0, action == "produce" && plan.JournalOrder != 0
-	ok = ok && trimmed == (result.TrimWait != nil) && (trimmed || logged) == (result.TrimLog != nil) && (!trimmed || result.TrimWait.valid()) && (!trimmed && !logged || result.TrimLog.valid())
+	actionValid = actionValid && trimmed == (result.TrimWait != nil) && (trimmed || logged) == (result.TrimLog != nil) && (!trimmed || result.TrimWait.valid()) && (!trimmed && !logged || result.TrimLog.valid())
 	if result.OracleRegister != nil {
-		ok = ok && rbdLockCallValid(result.OracleRegister, result.JournalHeader, "journal", "client_register") && result.OracleRegister.Code == 0
+		actionValid = actionValid && rbdLockCallValid(result.OracleRegister, result.JournalHeader, "journal", "client_register") && result.OracleRegister.Code == 0
 	}
 	switch action {
 	case "setup":
-		ok = ok && rbdJournalEventsValid(result.Events, "setup", plan.SetupEvents) && result.CloseNS > 0
+		actionValid = actionValid && rbdJournalEventsValid(result.Events, "setup", plan.SetupEvents) && result.CloseNS > 0
 	case "write":
-		ok = ok && rbdJournalEventsValid(result.Events, "write", plan.WriteEvents) && result.CloseNS > 0
+		actionValid = actionValid && rbdJournalEventsValid(result.Events, "write", plan.WriteEvents) && result.CloseNS > 0
 	case "replay":
-		ok = ok && result.Events == nil && result.CloseNS > 0
+		actionValid = actionValid && result.Events == nil && result.CloseNS > 0
 	case "takeover":
-		ok = ok && rbdJournalEventsValid(result.Events, "takeover", plan.TakeoverEvents) && result.CloseNS > 0
+		actionValid = actionValid && rbdJournalEventsValid(result.Events, "takeover", plan.TakeoverEvents) && result.CloseNS > 0
 	case "produce":
 		produced := min(len(plan.ProduceEvents), len(result.Events))
-		ok = ok && rbdJournalEventsValid(result.Events[:produced], "produce", plan.ProduceEvents) && rbdJournalEventsValid(result.Events[produced:], "laggy", plan.LaggyEvents) &&
+		actionValid = actionValid && rbdJournalEventsValid(result.Events[:produced], "produce", plan.ProduceEvents) && rbdJournalEventsValid(result.Events[produced:], "laggy", plan.LaggyEvents) &&
 			result.CloseNS > 0
 	case "concurrent":
 		owner := min(len(plan.ConcurrentOwnerEvents), len(result.Events))
-		ok = ok && rbdJournalEventsValid(result.Events[:owner], "concurrent-owner", plan.ConcurrentOwnerEvents) &&
+		actionValid = actionValid && rbdJournalEventsValid(result.Events[:owner], "concurrent-owner", plan.ConcurrentOwnerEvents) &&
 			rbdJournalEventsValid(result.Events[owner:], "concurrent", plan.ConcurrentEvents) && result.CloseNS > 0 &&
-			len(result.AioReturns) == len(plan.ConcurrentEvents) && result.FinalWaitNS > 0 && rbdJournalPhasesValid(result.Phases, plan)
+			len(result.AioReturns) == len(plan.ConcurrentEvents) && result.FinalWaitNS > 0
 	default:
-		ok = ok && result.Events == nil && result.CloseNS == 0
+		actionValid = actionValid && result.Events == nil && result.CloseNS == 0
 	}
-	if !ok {
-		return rbdJournalNative{}, fmt.Errorf("native RBD journal %s output shape differs", action)
+	if !actionValid {
+		return rbdJournalNative{}, errors.New("native RBD journal action differs")
+	}
+	if (action == "concurrent") != (result.Phases != nil) || action == "concurrent" && !rbdJournalPhasesValid(result.Phases, plan) ||
+		(action == "produce") != (result.ProducePhases != nil) || action == "produce" && !rbdJournalProducePhasesValid(result.ProducePhases, plan, result.JournalHeader) {
+		return rbdJournalNative{}, errors.New("native RBD journal phases differ")
 	}
 	return result, nil
 }

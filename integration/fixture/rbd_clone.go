@@ -545,14 +545,9 @@ type rbdCloneCopyupLine struct {
 // rbdCloneNative is one complete clone-driver output; unknown fields are
 // refused.
 type rbdCloneNative struct {
-	Action             string                 `json:"action"`
-	Token              string                 `json:"token"`
-	RequestID          int64                  `json:"request_id"`
-	Pool               string                 `json:"pool"`
-	PoolID             int64                  `json:"pool_id"`
+	rbdNativeIdentity
 	Parent             string                 `json:"parent"`
 	Clone              string                 `json:"clone"`
-	NativeGlobalID     uint64                 `json:"native_global_id"`
 	CloneView          *rbdCloneImageView     `json:"clone_view"`
 	CloneSnapshotView  *rbdCloneImageView     `json:"clone_snapshot_view,omitempty"`
 	ParentView         *rbdCloneImageView     `json:"parent_view"`
@@ -664,16 +659,10 @@ func rbdCloneCopyupTraceValid(lines []rbdCloneCopyupLine) bool {
 // control loop.
 func decodeRBDCloneNative(action, token string, request int64, plan rbdClonePlan, data []byte) (rbdCloneNative, error) {
 	var result rbdCloneNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD clone output exceeds its bound or is invalid")
+	if err := decodeRBDResult("clone", data, &result); err != nil {
+		return rbdCloneNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdCloneNative{}, fmt.Errorf("native RBD clone output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Parent != plan.Parent ||
-		result.Clone != plan.Clone || result.PoolID < 0 || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || result.Parent != plan.Parent || result.Clone != plan.Clone {
 		return rbdCloneNative{}, errors.New("native RBD clone output identity differs")
 	}
 	snapshot := rbdCloneHasSnapshot(action)

@@ -230,6 +230,28 @@ func TestRBDBaseNativeOutputShapeIsClosed(t *testing.T) {
 		}
 		return data
 	}
+	for _, tc := range []struct{ action, field, section string }{
+		{"setup", "class_calls", "class calls"},
+		{"setup", "objects", "objects"},
+		{"setup", "blobs", "blobs"},
+		{"setup", "writes", "action"},
+		{"watch", "phases", "phases"},
+	} {
+		value := rbdBaseSetupOutput(token, plan)
+		request := int64(0)
+		if tc.action == "watch" {
+			value = rbdBaseWatchOutput(token, plan)
+			request = 9
+		}
+		value[tc.field] = nil
+		if tc.field == "blobs" {
+			value[tc.field] = map[string]any{}
+		}
+		_, err := decodeRBDBaseNative(tc.action, token, request, plan, encode(value))
+		if err == nil || !strings.Contains(err.Error(), tc.section) || strings.Contains(err.Error(), token) {
+			t.Errorf("%s without %s: want redacted %s diagnostic, got %v", tc.action, tc.field, tc.section, err)
+		}
+	}
 	extra := rbdBaseSetupOutput(token, plan)
 	writes := extra["writes"].([]map[string]any)
 	extra["writes"] = append(writes, writes[0])

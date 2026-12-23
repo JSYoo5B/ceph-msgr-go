@@ -83,7 +83,7 @@ func TestRBDGroupPlanAndRequests(t *testing.T) {
 // rbdGroupSample is a structurally valid driver output for the plan.
 func rbdGroupSample(action, token string, plan rbdGroupPlan) rbdGroupNative {
 	sum := strings.Repeat("0", 64)
-	n := rbdGroupNative{Action: action, Token: token, RequestID: 7, Pool: plan.Pool, PoolID: 3, SecondPoolID: 4, NativeGlobalID: 4100, ImagesListed: []string{}, GroupsListed: []string{}}
+	n := rbdGroupNative{rbdNativeIdentity: rbdNativeIdentity{Action: action, Token: token, RequestID: 7, Pool: plan.Pool, PoolID: 3, NativeGlobalID: 4100}, SecondPoolID: 4, ImagesListed: []string{}, GroupsListed: []string{}}
 	call := func(object, class, method string) rbdWriteClassCall {
 		return rbdWriteClassCall{Object: object, Class: class, Method: method, InputHex: "00", OutputHex: ""}
 	}

@@ -359,32 +359,21 @@ type rbdWritePhase struct {
 // rbdWriteNative is one complete write-driver output; unknown fields are
 // refused.
 type rbdWriteNative struct {
-	Action         string                 `json:"action"`
-	Token          string                 `json:"token"`
-	RequestID      int64                  `json:"request_id"`
-	Pool           string                 `json:"pool"`
-	PoolID         int64                  `json:"pool_id"`
-	Image          string                 `json:"image"`
-	NativeGlobalID uint64                 `json:"native_global_id"`
-	ImageID        string                 `json:"image_id"`
-	HeaderObject   string                 `json:"header_object"`
-	IDObject       string                 `json:"id_object"`
-	Stat           *rbdBaseStat           `json:"stat"`
-	Features       uint64                 `json:"features"`
-	OpFeatures     uint64                 `json:"op_features"`
-	Flags          uint64                 `json:"flags"`
-	StripeUnit     uint64                 `json:"stripe_unit"`
-	StripeCount    uint64                 `json:"stripe_count"`
-	DataPoolID     int64                  `json:"data_pool_id"`
-	Snapshots      []rbdBaseSnapshot      `json:"snapshots"`
-	Metadata       []rbdWriteMetadata     `json:"metadata"`
-	Lockers        *rbdWriteLockers       `json:"lockers"`
-	Watchers       []rbdBaseWatcher       `json:"watchers"`
-	ClassCalls     []rbdWriteClassCall    `json:"class_calls"`
-	Writes         []rbdBaseWrite         `json:"writes,omitempty"`
-	Objects        []rbdBaseObject        `json:"objects"`
-	Blobs          map[string]rbdBaseBlob `json:"blobs"`
-	Phases         []rbdWritePhase        `json:"phases,omitempty"`
+	rbdNativeIdentity
+	rbdParentlessImage
+	Image      string                 `json:"image"`
+	OpFeatures uint64                 `json:"op_features"`
+	Flags      uint64                 `json:"flags"`
+	DataPoolID int64                  `json:"data_pool_id"`
+	Snapshots  []rbdBaseSnapshot      `json:"snapshots"`
+	Metadata   []rbdWriteMetadata     `json:"metadata"`
+	Lockers    *rbdWriteLockers       `json:"lockers"`
+	Watchers   []rbdBaseWatcher       `json:"watchers"`
+	ClassCalls []rbdWriteClassCall    `json:"class_calls"`
+	Writes     []rbdBaseWrite         `json:"writes,omitempty"`
+	Objects    []rbdBaseObject        `json:"objects"`
+	Blobs      map[string]rbdBaseBlob `json:"blobs"`
+	Phases     []rbdWritePhase        `json:"phases,omitempty"`
 }
 
 func rbdWriteWatchersValid(watchers []rbdBaseWatcher) bool {
@@ -397,52 +386,61 @@ func rbdWriteWatchersValid(watchers []rbdBaseWatcher) bool {
 // failure is reported by the test instead of stopping the control loop.
 func decodeRBDWriteNative(action, token string, request int64, plan rbdWritePlan, data []byte) (rbdWriteNative, error) {
 	var result rbdWriteNative
-	if len(data) == 0 || len(data) > rbdBaseJSONLimit || !json.Valid(data) {
-		return result, errors.New("native RBD write output exceeds its bound or is invalid")
+	if err := decodeRBDResult("write", data, &result); err != nil {
+		return rbdWriteNative{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return rbdWriteNative{}, fmt.Errorf("native RBD write output decoding: %w", err)
-	}
-	if result.Action != action || result.Token != token || result.RequestID != request || result.Pool != plan.Pool || result.Image != plan.Image ||
-		result.PoolID < 0 || result.NativeGlobalID == 0 {
+	if !result.matches(action, token, request, plan.Pool) || result.Image != plan.Image {
 		return rbdWriteNative{}, errors.New("native RBD write output identity differs")
 	}
 	s := result.Stat
-	ok := s != nil && result.ImageID != "" && !strings.ContainsAny(result.ImageID, "./ \x00") && result.HeaderObject == "rbd_header."+result.ImageID && result.IDObject == "rbd_id."+plan.Image &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
+	imageValid := result.validParentlessImage(plan.Image, plan.Order, plan.Features) &&
 		slices.Contains(plan.sizes(), s.Size) && s.Objects == (s.Size+s.ObjectSize-1)/s.ObjectSize &&
-		result.Features == plan.Features && result.StripeUnit == s.ObjectSize && result.StripeCount == 1 && len(result.Snapshots) == 1 && result.Snapshots[0].Name == plan.Snapshot &&
-		result.Snapshots[0].ID != 0 && result.Snapshots[0].Size == plan.Size && result.Snapshots[0].Namespace == 0 && len(result.ClassCalls) == len(rbdWriteClassCalls) &&
-		len(result.Metadata) <= 16 && result.Lockers != nil && len(result.Lockers.Lockers) <= 16 && result.Lockers.Empty == (len(result.Lockers.Lockers) == 0) &&
-		(!result.Lockers.Empty || result.Lockers.Tag == "" && !result.Lockers.Exclusive) && rbdWriteWatchersValid(result.Watchers) && len(result.Objects) == int(s.Objects) &&
-		len(result.Blobs) == len(rbdWriteBlobViews)
+		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)
+	if !imageValid {
+		return rbdWriteNative{}, errors.New("native RBD write image differs")
+	}
+	observationsValid := len(result.Metadata) <= 16 && result.Lockers != nil && len(result.Lockers.Lockers) <= 16 && result.Lockers.Empty == (len(result.Lockers.Lockers) == 0) &&
+		(!result.Lockers.Empty || result.Lockers.Tag == "" && !result.Lockers.Exclusive) && rbdWriteWatchersValid(result.Watchers)
+	if !observationsValid {
+		return rbdWriteNative{}, errors.New("native RBD write metadata, lockers or watchers differ")
+	}
+	callsValid := len(result.ClassCalls) == len(rbdWriteClassCalls)
 	for i, call := range result.ClassCalls {
 		_, inErr := hex.DecodeString(call.InputHex)
 		_, outErr := hex.DecodeString(call.OutputHex)
-		ok = ok && call.Class == rbdWriteClassCalls[i][0] && call.Method == rbdWriteClassCalls[i][1] && inErr == nil && outErr == nil && call.Code <= 0 && len(call.OutputHex) <= 16384 &&
+		callsValid = callsValid && call.Class == rbdWriteClassCalls[i][0] && call.Method == rbdWriteClassCalls[i][1] && inErr == nil && outErr == nil && call.Code <= 0 && len(call.OutputHex) <= 16384 &&
 			(i == 0) == (call.Object == result.IDObject) && (i == 0 || call.Object == result.HeaderObject)
 	}
+	if !callsValid {
+		return rbdWriteNative{}, errors.New("native RBD write class calls differ")
+	}
+	objectsValid := len(result.Objects) == int(s.Objects)
 	offsets := map[string]uint64{"head": 0, "snap": 0}
 	for i, o := range result.Objects {
-		ok = ok && o.Index == uint64(i) && o.Name == fmt.Sprintf("%s.%016x", s.Prefix, i)
+		objectsValid = objectsValid && o.Index == uint64(i) && o.Name == fmt.Sprintf("%s.%016x", s.Prefix, i)
 		for label, view := range map[string]rbdBaseObjectView{"head": o.Head, "snap": o.Snap} {
-			ok = ok && view.Offset == offsets[label] && view.Size <= s.ObjectSize && (view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == "")
+			objectsValid = objectsValid && view.Offset == offsets[label] && view.Size <= s.ObjectSize && (view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == "")
 			offsets[label] += view.Size
 		}
 	}
+	if !objectsValid {
+		return rbdWriteNative{}, errors.New("native RBD write objects differ")
+	}
+	blobsValid := len(result.Blobs) == len(rbdWriteBlobViews)
 	for key := range rbdWriteBlobViews {
 		blob, present := result.Blobs[key]
-		ok = ok && present && blob.Name == rbdWriteBlobName(action, key) && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
+		blobsValid = blobsValid && present && blob.Name == rbdWriteBlobName(action, key) && blob.Length <= rbdBaseBlobLimit && len(blob.SHA256) == 64
 	}
-	ok = ok && result.Blobs["image_head"].Length == s.Size && result.Blobs["image_snap"].Length == plan.Size &&
+	blobsValid = blobsValid && result.Blobs["image_head"].Length == s.Size && result.Blobs["image_snap"].Length == plan.Size &&
 		result.Blobs["objects_head"].Length == offsets["head"] && result.Blobs["objects_snap"].Length == offsets["snap"]
+	if !blobsValid {
+		return rbdWriteNative{}, errors.New("native RBD write blobs differ")
+	}
 	switch action {
 	case "setup":
-		ok = ok && s.Size == plan.Size && result.Phases == nil && len(result.Metadata) == 0 && result.Lockers.Empty && len(result.Watchers) == 0
+		actionValid := s.Size == plan.Size && result.Phases == nil && len(result.Metadata) == 0 && result.Lockers.Empty && len(result.Watchers) == 0
 		if len(result.Writes) != len(plan.PreWrites)+len(plan.PostWrites) {
-			return result, errors.New("unexpected setup write count")
+			return result, errors.New("native RBD write action: unexpected setup write count")
 		}
 		for i, w := range result.Writes {
 			want, phase := rbdBaseExtent{}, "pre"
@@ -451,29 +449,37 @@ func decodeRBDWriteNative(action, token string, request int64, plan rbdWritePlan
 			} else {
 				want, phase = plan.PostWrites[i-len(plan.PreWrites)], "post"
 			}
-			ok = ok && w.Phase == phase && w.Offset == want.Offset && w.Length == want.Length && w.Written == want.Length && len(w.SHA256) == 64
+			actionValid = actionValid && w.Phase == phase && w.Offset == want.Offset && w.Length == want.Length && w.Written == want.Length && len(w.SHA256) == 64
+		}
+		if !actionValid {
+			return rbdWriteNative{}, errors.New("native RBD write action differs")
 		}
 	case "observe-written", "observe-resized", "observe-locked", "observe-unlocked":
-		ok = ok && result.Writes == nil && result.Phases == nil
+		if result.Writes != nil || result.Phases != nil {
+			return rbdWriteNative{}, errors.New("native RBD write action differs")
+		}
 	case "watch":
-		ok = ok && result.Writes == nil && len(result.Phases) == 3
+		if result.Writes != nil {
+			return rbdWriteNative{}, errors.New("native RBD write action differs")
+		}
+		phasesValid := len(result.Phases) == 3
 		for i, label := range []string{"opened", "stale", "refreshed"} {
 			if i >= len(result.Phases) {
 				break
 			}
 			p := result.Phases[i]
-			ok = ok && p.Phase == label && slices.Contains(plan.sizes(), p.Size) && slices.Contains(plan.sizes(), p.StatSize) && rbdWriteWatchersValid(p.Watchers) &&
+			phasesValid = phasesValid && p.Phase == label && slices.Contains(plan.sizes(), p.Size) && slices.Contains(plan.sizes(), p.StatSize) && rbdWriteWatchersValid(p.Watchers) &&
 				(i == 0) == (p.WaitNS == 0) && p.WaitNS >= 0 && (i == 1) == (p.HeaderSize != nil)
 			if h := p.HeaderSize; h != nil {
 				_, outErr := hex.DecodeString(h.OutputHex)
-				ok = ok && h.Object == result.HeaderObject && h.Class == "rbd" && h.Method == "get_size" && h.InputHex == "feffffffffffffff" && h.Code <= 0 && outErr == nil && len(h.OutputHex) <= 64
+				phasesValid = phasesValid && h.Object == result.HeaderObject && h.Class == "rbd" && h.Method == "get_size" && h.InputHex == "feffffffffffffff" && h.Code <= 0 && outErr == nil && len(h.OutputHex) <= 64
 			}
 		}
+		if !phasesValid {
+			return rbdWriteNative{}, errors.New("native RBD write phases differ")
+		}
 	default:
-		ok = false
-	}
-	if !ok {
-		return rbdWriteNative{}, fmt.Errorf("native RBD write %s output shape differs", action)
+		return rbdWriteNative{}, errors.New("native RBD write action differs")
 	}
 	return result, nil
 }
