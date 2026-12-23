@@ -30,7 +30,7 @@ on:
         type: string
         default: ''
       matrix:
-        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include"}
+        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include", optional "names"}
         required: true
         type: string
       ref:
@@ -54,22 +54,13 @@ defaults:
     shell: bash
 
 jobs:
-  capacity:
-    cache-mode: read
-    uses: ./.github/workflows/native-capacity.yml
-    with:
-      family: scenario
-      demand: ${{ toJSON(fromJSON(inputs.matrix).include.*.scenario) }}
-      batch: ${{ fromJSON(inputs.matrix).batch }}
-
   ceph:
     # Campaign evidence expects the exact ID. A sequence uses its first row's ID.
-    name: ${{ inputs.campaign && matrix.scenario || fromJSON(needs.capacity.outputs.names || '{}')[matrix.scenario] || matrix.scenario }}${{ !inputs.campaign && matrix.sequence_rows && format(' ({0} rows)', matrix.sequence_rows) || '' }}
+    name: ${{ inputs.campaign && matrix.scenario || fromJSON(inputs.matrix).names[strategy.job-index] || matrix.scenario }}${{ !inputs.campaign && matrix.sequence_rows && format(' ({0} rows)', matrix.sequence_rows) || '' }}
     # An architecture request's jobs carry the planner's arch
     # (scenario_plan.py ARCHITECTURES); only the labels listed here are
     # honored, every other job keeps ubuntu-24.04
     # (tools/test_scenario_plan_architectures.py).
-    needs: capacity
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     # The cache outcome is unknown when the job starts. Reserve one build
     # for jobs staging OSD clients, even when qualification gets two test
@@ -90,10 +81,6 @@ jobs:
       max-parallel: 6
       matrix:
         include: ${{ fromJSON(inputs.matrix).include }}
-    concurrency:
-      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}
-      cancel-in-progress: false
-      queue: max
     steps:
       # The job's budget counts from here; the run step derives the fixture
       # runner's deadline from it.

@@ -412,10 +412,14 @@ def platform_names(text):
 
 
 def expected_names(plan, attempt, platform):
-    return platform_names(platform) | {
+    # The trusted controller determines whether allocation was mandatory.
+    names = platform_names(platform)
+    if "uses: ./.github/workflows/native-capacity.yml" in platform:
+        names.add("Platform / capacity / allocate")
+        names.update("Native (%d) / capacity / allocate" % batch["batch"] for batch in plan["batches"])
+    return names | {
         "Plan " + plan["sha"], "Qualification %s attempt %d" % (plan["sha"], attempt),
-        "Platform / capacity / allocate",
-    } | {"Native (%d) / capacity / allocate" % batch["batch"] for batch in plan["batches"]} | {
+    } | {
         "Native (%d) / %s" % (batch["batch"], job["scenario"])
          for batch in plan["batches"] for job in batch["include"]}
 
@@ -484,8 +488,12 @@ def verify(get, run, attempt, sha, names):
 def evidence(args):
     revision(args.sha)
     plan = build(args.sha, planner.load_catalog_document(args.sha), "qualify")
-    names = expected_names(plan, args.attempt, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
-    controller = verify(api, args.run, args.attempt, args.sha, names)
+    controller = api("actions/runs/%d" % args.run)["head_sha"]
+    revision(controller)
+    platform = subprocess.check_output(
+        ["git", "show", controller + ":.github/workflows/platform-checks.yml"], text=True)
+    names = expected_names(plan, args.attempt, platform)
+    require(verify(api, args.run, args.attempt, args.sha, names) == controller, "controller changed")
     print("Qualified %s in run %d attempt %d, controller %s, %d jobs" %
           (args.sha, args.run, args.attempt, controller, len(names)))
 

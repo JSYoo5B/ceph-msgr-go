@@ -250,7 +250,11 @@ the controller checkout and the candidate Git objects available locally.
 It compares the workflow, event, run, latest attempt, candidate and complete
 job set with the API. GitHub lists carried successes in the latest attempt
 when only failed jobs run again. The verifier requires that listing to be
-complete. It never fills gaps from earlier attempts.
+complete. It never fills gaps from earlier attempts. The verifier reads
+the platform workflow at the run's controller SHA. Older controllers
+require the platform and per-batch allocation jobs. Current controllers
+reject these extra jobs. Offline dispatch reconciliation ignores historical
+allocation jobs when matching scenarios.
 
 The native verdict uses the planning attempt recorded in the frozen plan.
 Retries can reuse earlier results under that plan. Rerunning the plan
@@ -686,40 +690,19 @@ failure stays visible after a later pass.
 
 ### Native runner budget
 
-The native ceiling across this repository is 32 hosted jobs. Subtract
-eight runners of headroom for peers from the measured account capacity
-of 40. Other repositories and cluster-free jobs compete for the same
-capacity. GitHub determines actual availability. There is no per-PR quota.
+Each scenario matrix requests up to six runners at once. Controllers
+with multiple batches dispatch one batch at a time. As soon as a matrix
+place opens, the next eligible job can request a runner. No native job
+holds a shared concurrency group and there is no repository-wide ceiling.
+Once prerequisites finish, delay comes from the per-run limit or GitHub
+runner availability. Concurrent runs can use the entire hosted capacity
+shared with other repositories.
 
-Before fan-out, `native-capacity.yml` briefly serializes registration.
-It reads the names of demand artifacts from in-progress runs and publishes
-its own choice before releasing the registration lock. No fixture, batch
-or verdict runs under that lock. The allocator prefers unused permits,
-randomizes ties and favors the fewest advertised job entries at saturation.
-Each marker records job count and permit order so even the remainder of
-an uneven batch counts toward the correct queues. These estimates include
-completed jobs until the batch is replaced or the run finishes.
-It ignores run-number parity. A run's newest scenario batch replaces its
-previous demand. Platform demand is independent of that batch.
-
-The hard bound comes from [job concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
-Every native job, including baseline, race, Windows, live capture and
-standalone RGW, takes one of the same 32 exclusive permits before GitHub
-assigns a runner. A scenario matrix keeps its six-job fan-out to limit
-simultaneous fixture builds and image pulls. A full 256-job matrix adds
-at most 43 entries per chosen permit. Each group allows 100 pending jobs
-with `queue: max`. The allocator cannot guarantee a pending queue bound.
-Overlapping batches can exceed that limit and GitHub can cancel excess jobs.
-The automatic workflows still supersede older runs per PR.
-
-If the snapshot fails, returns malformed data or exceeds its 60-second
-budget, registration warns and places jobs randomly within the same limit.
-Artifact visibility affects placement only. A stale snapshot, an individual
-job rerun or a permit chosen at saturation can cause a collision even if
-another permit later becomes free. GitHub does not migrate queued jobs.
-A run can still advertise demand while finalizing results. None of these
-conditions expands the permit namespace. Distinguish registration time,
-concurrency waits and hosted runner availability when diagnosing delays.
+Automatic PR checks still cancel superseded runs. The request queue
+orders commands per PR and the status queue serializes status writes.
+Neither assigns runners. The planning step attaches indexed display
+names to the matrix output and leaves the frozen plan unchanged.
+Campaigns keep their exact scenario IDs.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.

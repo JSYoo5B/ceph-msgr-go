@@ -96,30 +96,61 @@ class QueueWorkflowTest(unittest.TestCase):
             self.assertIn(source.replace("      queue: max\n", "\n"), inputs)
             self.assertTrue(all("-stdin-filename" in call.args[0] for call in run.call_args_list))
 
-    def test_native_admission(self):
+    def test_native_jobs_request_runners_directly(self):
         root = Path(__file__).resolve().parents[1] / ".github/workflows"
-        for name, jobs in {"native-scenarios": ["ceph"], "platform-checks": ["race", "windows-ceph"],
-                           "msgr-capture-poc": ["live"], "rgw-native": ["native"]}.items():
-            path = root / (name + ".yml")
-            source = path.read_text()
-            self.assertIn("uses: ./.github/workflows/native-capacity.yml", source)
-            self.assertEqual(list(lint.QUEUES[path.name]), jobs)
-            lint.queue_source(path.name, source)
-            for i, job in enumerate(jobs):
-                index = str(i) if name == "platform-checks" else "strategy.job-index"
-                group = "native-demand-${{ fromJSON(needs.capacity.outputs.permits)[%s] }}" % index
-                self.assertEqual(lint.QUEUES[path.name][job], group)
-                with self.assertRaises(ValueError):
-                    lint.queue_source(path.name, source.replace(group, "fixed"))
-        name = "native-capacity.yml"
-        source = (root / name).read_text()
-        lint.queue_source(name, source)
-        with self.assertRaises(ValueError):
-            lint.queue_source(name, source.replace("queue: max", "queue: single"))
-        for workflow in ("native-baseline", "native-arm64"):
+        for name, jobs in lint.NATIVE_JOBS.items():
+            source = (root / name).read_text()
+            lint.check_native_jobs(name, source)
+            self.assertNotIn("needs: capacity", source)
+            for job in jobs:
+                header = f"  {job}:\n"
+                for key in ("concurrency: shared", "'concurrency': {group: shared}", "concurrency:\n      group: shared"):
+                    with self.subTest(workflow=name, job=job, key=key), self.assertRaisesRegex(ValueError, "runner"):
+                        lint.check_native_jobs(name, source.replace(header, header + "    " + key + "\n"))
+        self.assertIn("max-parallel: 6", (root / "native-scenarios.yml").read_text())
+        for workflow in ("ci-command-request", "periodic", "release"):
+            self.assertIn("max-parallel: 1", (root / (workflow + ".yml")).read_text())
+        for workflow in ("native-baseline", "native-arm64", "native-extended"):
             source = (root / (workflow + ".yml")).read_text()
             self.assertIn("github.event.pull_request.number", source)
             self.assertIn("cancel-in-progress: true", source)
+
+    def test_reusable_native_workflows_cannot_serialize_runs(self):
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        for name in ("native-scenarios.yml", "platform-checks.yml", "automated-native.yml"):
+            source = (root / name).read_text()
+            lint.check_native_jobs(name, source)
+            for group in ("concurrency: {group: shared}", "'concurrency': shared", "concurrency:\n  group: shared"):
+                with self.subTest(workflow=name, group=group), self.assertRaisesRegex(ValueError, "workflow concurrency"):
+                    lint.check_native_jobs(name, group + "\n" + source)
+
+    def test_native_callers_cannot_queue_batches(self):
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        callers = {
+            "automated-native": ("ceph",),
+            "ci-command-request": ("run", "checks"),
+            "diagnostics-proof": ("proof",),
+            "native-arm64": ("native",),
+            "native-baseline": ("native",),
+            "native-extended": ("native",),
+            "patch-discovery": ("observe",),
+            "periodic": ("ceph", "checks"),
+            "release": ("native", "platform"),
+        }
+        for workflow, jobs in callers.items():
+            name = workflow + ".yml"
+            source = (root / name).read_text()
+            lint.check_native_jobs(name, source)
+            for job in jobs:
+                header = f"  {job}:\n"
+                changed = source.replace(header, header + "    concurrency: shared\n")
+                with self.subTest(workflow=name, job=job), self.assertRaisesRegex(ValueError, "job concurrency"):
+                    lint.check_native_jobs(name, changed)
+
+        source = ("jobs:\n  another:\n    'uses': './.github/workflows/native-scenarios.yml' # batch\n"
+                  "    concurrency:\n      group: shared\n")
+        with self.assertRaisesRegex(ValueError, "job concurrency"):
+            lint.check_native_jobs("another.yml", source)
 
     def test_repo_keeps_baseline_cancellation_and_request_status(self):
         root = Path(__file__).resolve().parents[1]

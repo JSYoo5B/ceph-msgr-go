@@ -33,7 +33,7 @@ class AutomaticNativeTests(unittest.TestCase):
         self.assertEqual(native_job_names.label("osd.aes.ip4.suite-part-1-of-3"), "osd 1-of-3")
         job = dict(jobs((WORKFLOWS / "native-scenarios.yml").read_text()))["ceph"]
         self.assertIn("    name: ${{ inputs.campaign && matrix.scenario || "
-                      "fromJSON(needs.capacity.outputs.names || '{}')[matrix.scenario] || matrix.scenario }}"
+                      "fromJSON(inputs.matrix).names[strategy.job-index] || matrix.scenario }}"
                       "${{ !inputs.campaign && matrix.sequence_rows && format(' ({0} rows)', matrix.sequence_rows) || '' }}",
                       job.splitlines())
 

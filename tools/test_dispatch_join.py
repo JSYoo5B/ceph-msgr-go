@@ -23,6 +23,12 @@ class DispatchTest(unittest.TestCase):
     def report(self, jobs, selection=None, **options):
         return join.reconcile("example/client", 7, 2, selection or plan(dict(scenario=SID)), jobs, **options)
 
+    def test_historical_allocator_is_not_a_scenario(self):
+        for prefix in ("ceph", "Native"):
+            name = prefix + " (0) / capacity / allocate"
+            report = self.report([job(), job(id=2, name=name), job(id=3, name=name + " extra")])
+            self.assertEqual([j["state"] for j in report["jobs"]], ["observed", "out_of_scope", "unexpected"])
+
     def test_accounting(self):
         jobs = [job(), job(id=2), job(id=3, name="Plan"), None, job(id=True),
                 job(id=5, run_url="https://api.github.com/repos/other/client/actions/runs/7"),

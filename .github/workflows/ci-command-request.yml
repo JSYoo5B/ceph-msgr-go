@@ -157,8 +157,9 @@ jobs:
           if python3 tools/scenario_plan.py plan --revision "$SHA" "${args[@]}" \
               > "$RUNNER_TEMP/native-plan.json" 2> "$RUNNER_TEMP/plan.txt" &&
             python3 tools/scenario_plan.py outputs "$RUNNER_TEMP/native-plan.json" \
-              > "$RUNNER_TEMP/plan-outputs.txt" 2>> "$RUNNER_TEMP/plan.txt"; then
-            echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
+              > "$RUNNER_TEMP/plan-outputs.txt" 2>> "$RUNNER_TEMP/plan.txt" &&
+            python3 .github/scripts/native_matrix.py < "$RUNNER_TEMP/native-plan.json" \
+              >> "$RUNNER_TEMP/plan-outputs.txt" 2>> "$RUNNER_TEMP/plan.txt"; then
             cat "$RUNNER_TEMP/plan-outputs.txt" >> "$GITHUB_OUTPUT"
             echo "planned=true" >> "$GITHUB_OUTPUT"
           else
@@ -257,7 +258,6 @@ jobs:
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:
-      actions: read
       contents: read
     # One call per batch; one batch at a time keeps the request within one
     # batch's max-parallel of native jobs.
@@ -309,7 +309,6 @@ jobs:
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.has_checks == 'true'
     permissions:
-      actions: read
       contents: read
     uses: ./.github/workflows/platform-checks.yml
     with:

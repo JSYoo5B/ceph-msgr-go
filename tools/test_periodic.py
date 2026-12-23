@@ -73,7 +73,7 @@ class PeriodicTests(unittest.TestCase):
         self.assertFalse(periodic.release_active("example/module"))
         jobs[1].append(dict(name="Plan 123", conclusion="skipped"))
         self.assertFalse(periodic.release_active("example/module"))
-        for name in ("Native (0) / capacity / allocate", "Platform / unit"):
+        for name in ("Native (0) / mon-mgr.aes256k.ip4", "Native (0) / capacity / allocate", "Platform / unit"):
             jobs[2] = [dict(name=name, conclusion=None)]
             self.assertTrue(periodic.release_active("example/module"))
         runs.append(dict(id=3, event="workflow_dispatch"))
