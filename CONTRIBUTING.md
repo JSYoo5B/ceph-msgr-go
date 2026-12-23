@@ -61,7 +61,10 @@ platform-sensitive changes independently. Both use the event base's tools.
 
 Basic CI, Code quality, PR native, ARM64, extended native and structural
 collection start on open, synchronize and reopen. Editing a title or body
-starts none of them and preserves their results. Basic CI keeps push,
+starts none of them and preserves their results. A separate
+[PR target signal](.github/scenarios/README.md#automatic-qualification)
+distinguishes text edits from base changes for the default-branch gate
+and release planner. It supplies no check evidence. Basic CI keeps push,
 schedule and manual dispatches separate.
 
 After a manual target change or an automatic move following deletion of a

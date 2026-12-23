@@ -180,8 +180,9 @@ variable `QUALIFICATION_STAGE` unset until the trusted workflow is installed.
 Use the [branch policy](../../docs/contributing/releasing.md#check-branch-eligibility-offline).
 Set `QUALIFICATION_SUPPORT` to space-separated registered maintenance
 branches only. The default list is empty. Before registering a branch,
-account for fork PRs into that branch. At the full stage they start the
-entire matrix without the approval prompt used for some fork PR workflows.
+account for fork PRs into that branch. At the full stage a workflow
+request can trigger the entire matrix without waiting for the signal
+job to run or pass.
 
 1. Set the stage to `plan` after verifying protection of each publication
    branch. Open, reopen or synchronize a promotion or maintenance PR, or
@@ -205,9 +206,18 @@ entire matrix without the approval prompt used for some fork PR workflows.
    ruleset, authorizes a release or replaces the manual evidence command.
    Verify full results before considering any separate enforcement change.
 
-The PR controller uses `pull_request_target` from the default branch.
-Only a base change qualifies on edit. A text edit can produce an empty
-controller run, with no shared cancellation group, verdict or status.
+The default branch listens for a `workflow_run` request from
+[PR target](../workflows/pr-target.yml). This separate `pull_request`
+workflow needs no permissions or checkout. Its run name suggests the
+activity, target and PR number. A title or body edit signals `text` and
+starts no controller job. The controllers share no cancellation group.
+
+Treat the signal as untrusted. The release controller checks the source
+workflow path and event, then matches the run's head repository, branch
+and SHA and the proposed target against the live PR at planning and
+verdict. It also checks the PR association when GitHub supplies one.
+The plan records the signal run ID separately from the controller run ID.
+No artifact, job output or success from the signal selects a commit.
 Pushes use the protected publication workflow revision. The controller
 reads candidate declarations as Git objects. Candidate checkout is
 explicitly enabled for the pinned merge only in planning and isolated
@@ -415,8 +425,14 @@ Manual scenario dispatches and advisory runs never change a requirement.
 
 The gate runs from the default branch when Basic CI, Code quality or
 PR native is requested for a PR.
-The trusted gate also handles manual base edits and branch deletions.
-On deletion it checks open PRs still targeting the deleted branch and
+A manual base change requests PR target with `edited` in its run name.
+The gate takes only the head SHA from the run and checks the live target
+history. PR target never counts as one of the three required runs.
+Like other PR workflows, the signal can be absent during conflicts, on
+branches missing the workflow or when fork approval is needed. In that
+case reject the old status and use the refresh below. Confirm the new
+status ID and target history before merging.
+On branch deletion the gate checks open PRs still targeting the deleted branch and
 those whose latest automatic move was from that branch. The gate marks
 affected heads pending before reevaluating them. This path does not
 depend on delivery of an edit event for an automatic move. Title and
@@ -978,8 +994,9 @@ Native baseline. Required requested CI is a separate [commit status](#requiring-
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
-Editing a title or body leaves the PR workflows and their results alone on
-every target. A manual edit or deletion of a merged stack base can
+Editing a title or body leaves the check workflows and their results alone
+on every target. The separate [PR target signal](#automatic-qualification)
+can appear with a skipped job. A manual edit or deletion of a merged stack base can
 retarget a PR. For [unlinked forks](#fork-pr-recovery), replace the PR.
 For a same-repository PR, push a new commit (an empty commit works) or close and
 reopen the PR to start all PR workflows for the new test merge. Reject
