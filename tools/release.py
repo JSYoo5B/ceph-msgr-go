@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 import native_env
 import native_verdict
@@ -264,12 +265,18 @@ def select_event(event, payload, env, get):
     require(repo == REPOSITORY and number == payload["number"], "wrong pull request")
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
-    current = get(f"pulls/{number}")
-    require(current["state"] == "open" and pull_revision(current) == pull_revision(pr),
-            "superseded pull request")
+    # GitHub may send the previous test merge in the webhook. Wait only for
+    # computation of the merge for these exact refs, never for another push.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        current = get(f"pulls/{number}")
+        require(current["state"] == "open" and pull_revision(current) == pull_revision(pr),
+                "superseded pull request")
+        if current["mergeable"] is not None:
+            break
+    require(current["mergeable"] is True, "test merge unavailable")
     sha = full_sha(current["merge_commit_sha"])
-    require(current["mergeable"] is True and pr.get("merge_commit_sha") in (None, sha),
-            "test merge changed or unavailable")
     return dict(execution, action=action, pull=number, target=target, base=base, head=head,
                 tested=sha, mode="qualify", stage=stage)
 

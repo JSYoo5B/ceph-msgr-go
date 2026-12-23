@@ -56,9 +56,28 @@ class Events(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.select("edited", changes)
 
+    @patch("release.time.sleep")
+    def test_stale_webhook_and_computing_merge(self, sleep):
+        stale = dict(self.pr, merge_commit_sha=HEAD, mergeable=None)
+        for action in ("synchronize", "edited"):
+            payload = dict(action=action, number=8, pull_request=stale,
+                           changes=dict(base=dict(ref={"from": "develop"})))
+            get = Mock(side_effect=[stale, self.pr])
+            selected = release.select_event("pull_request_target", payload, self.env, get)
+            self.assertEqual(selected["tested"], MERGE)
+            self.assertEqual(get.call_count, 2)
+        self.assertEqual(sleep.call_count, 2)
+        for value, count in ((False, 1), (None, 5)):
+            get = Mock(return_value=dict(stale, mergeable=value))
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                release.select_event("pull_request_target", payload, self.env, get)
+            self.assertEqual(get.call_count, count)
+        changed = dict(self.pr, head=dict(self.pr["head"], sha=BASE))
+        with self.assertRaisesRegex(ValueError, "superseded"):
+            release.select_event("pull_request_target", payload, self.env, Mock(side_effect=[stale, changed]))
+
     def test_overlapping_updates_and_unrelated_pr(self):
         for path, value in (("head.sha", BASE), ("base.sha", HEAD), ("base.ref", "develop"),
-                            ("merge_commit_sha", HEAD), ("mergeable", None),
                             ("state", "closed"), ("number", 9)):
             current = copy.deepcopy(self.pr)
             owner, _, key = path.rpartition(".")
