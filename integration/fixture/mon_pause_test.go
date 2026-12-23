@@ -54,9 +54,9 @@ func TestMonPauseTicketValidityFollowsSelection(t *testing.T) {
 		}
 	}
 	for name, overrides := range map[string]map[string]string{
-		"wider":   {"CEPH_MSGR_TEST_RUN": "^TestCephPaused.*Integration$"},
-		"one MGR": {"CEPH_MSGR_TEST_MGR_COUNT": "1"},
-		"OSD":     {"CEPH_MSGR_TEST_OSD": "1"},
+		"wider":  {"CEPH_MSGR_TEST_RUN": "^TestCephPaused.*Integration$"},
+		"no MGR": {"CEPH_MSGR_TEST_MGR_COUNT": "0"},
+		"OSD":    {"CEPH_MSGR_TEST_OSD": "1"},
 	} {
 		if p, err := monPauseProfile(overrides); err == nil {
 			t.Fatal("mon-pause accepted outside one exact test on the three-MON/two-MGR fixture", name, p.testRun)

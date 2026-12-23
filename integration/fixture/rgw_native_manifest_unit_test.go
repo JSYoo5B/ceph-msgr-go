@@ -63,7 +63,7 @@ func TestRGWNativeManifestAcceptsOnlyCompleteMultiObjectLayouts(t *testing.T) {
 		"unprefixed tail":        testManifest(100, testStripe(0, 0, 60, testHead), testStripe(1, 60, 40, testMarker+"_other")),
 		"empty tail name":        testManifest(100, testStripe(0, 0, 60, testHead), testStripe(1, 60, 40, testMarker+"__shadow_")),
 		"first not head":         testManifest(100, testStripe(0, 0, 60, tail), testStripe(1, 60, 40, tail+"x")),
-		"duplicate identity":     testManifest(100, testStripe(0, 0, 60, testHead), testStripe(1, 60, 40, tail), testStripe(2, 100, 0, tail)),
+		"duplicate identity":     testManifest(100, testStripe(0, 0, 60, testHead), testStripe(1, 60, 20, tail), testStripe(2, 80, 20, tail)),
 		"logical size mismatch":  testManifest(99, testStripe(0, 0, 60, testHead), testStripe(1, 60, 39, tail)),
 		"misplaced sentinel":     testManifest(100, testStripe(0, 0, 60, testHead), testStripe(-1, 0, 0, testHead), testStripe(1, 60, 40, tail)),
 		"sentinel with size":     testManifest(100, testStripe(-1, 0, 5, testHead), testStripe(0, 0, 100, tail)),

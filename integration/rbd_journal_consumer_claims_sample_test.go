@@ -148,6 +148,9 @@ func TestRBDJournalConsumerClaims(t *testing.T) {
 		stage  string
 		change func(r *rbdJournalLostAppendRecord)
 	}{
+		"short trimmed hashes":        {"trimmed", func(r *rbdJournalLostAppendRecord) { phase(r, "trimmed").ObjectSHA256 = nil }},
+		"short disconnected sizes":    {"disconnected", func(r *rbdJournalLostAppendRecord) { phase(r, "disconnected").ObjectSizes = nil }},
+		"short final hashes":          {"produce", func(r *rbdJournalLostAppendRecord) { r.Views["produce"].ObjectSHA256 = nil }},
 		"registration refused":        {"observe-registered", func(r *rbdJournalLostAppendRecord) { r.Consumer.Register.Class = "refused" }},
 		"registered with a position":  {"observe-registered", func(r *rbdJournalLostAppendRecord) { r.Consumer.Registered.Positions = []rbdJournalPosition{{0, 1, 0}} }},
 		"registered with other data":  {"observe-registered", func(r *rbdJournalLostAppendRecord) { r.Consumer.Registered.Data = []byte{9} }},
@@ -213,6 +216,7 @@ func TestRBDJournalConsumerClaims(t *testing.T) {
 		"set 0 kept after its removal": {"produce", func(r *rbdJournalLostAppendRecord) {
 			r.Consumer.TrimLog = append(r.Consumer.TrimLog, "object set 0 still in-use by client x")
 		}},
+		"laggy log truncated": {"produce", func(r *rbdJournalLostAppendRecord) { r.Consumer.LaggyLogTruncated = true }},
 		"trim log truncated":  {"produce", func(r *rbdJournalLostAppendRecord) { r.Consumer.TrimLogTruncated = true }},
 		"no laggy disconnect": {"produce", func(r *rbdJournalLostAppendRecord) { r.Consumer.LaggyLog = r.Consumer.LaggyLog[:1] }},
 		"oracle disconnected too": {"produce", func(r *rbdJournalLostAppendRecord) {

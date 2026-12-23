@@ -121,10 +121,7 @@ func TestDeclaredInputIsReadForwardedAndAdmitted(t *testing.T) {
 	}
 }
 
-// For every catalog row, and every job of the planner's default coverage
-// (fixture sequences included), the profile loads as it did before inputs could
-// be declared: no input is declared outside tests, so the declared part is
-// empty, and declaring one changes nothing but that part.
+// Adding a test input changes only the declared inputs of catalog and planned profiles.
 func TestDeclaredInputsLeaveEveryRowProfileUnchanged(t *testing.T) {
 	var matrices []map[string]string
 	for _, row := range ciRepositoryCatalog(t) {
@@ -136,9 +133,6 @@ func TestDeclaredInputsLeaveEveryRowProfileUnchanged(t *testing.T) {
 		p, err := ciProfile(ciScenario{Params: matrix})
 		if err != nil {
 			t.Fatal(matrix, err)
-		}
-		if len(fixtureInputs) == 0 && p.inputs != "" {
-			t.Fatalf("%v: inputs %q without a declaration", matrix, p.inputs)
 		}
 		before[i] = p
 	}

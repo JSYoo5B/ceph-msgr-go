@@ -152,6 +152,10 @@ func TestRBDJournalTrimClaims(t *testing.T) {
 	}
 	type change = func(*rbdJournalLostAppendRecord)
 	for name, mutate := range map[string]change{
+		"missing name":   func(r *rbdJournalLostAppendRecord) { r.Entry.ObjectName = "" },
+		"missing client": func(r *rbdJournalLostAppendRecord) { r.Views["setup"].Clients = nil },
+		"short sizes":    func(r *rbdJournalLostAppendRecord) { r.Trim.SizesAppended = nil },
+		"short hashes":   func(r *rbdJournalLostAppendRecord) { r.Trim.SHA256Appended = nil },
 		// The setup and the appends.
 		"setup object already full": func(r *rbdJournalLostAppendRecord) { r.Views["setup"].ObjectSizes[2] = 4096 },
 		"setup entry in set 1":      func(r *rbdJournalLostAppendRecord) { r.Views["setup"].ObjectExists[4] = true },

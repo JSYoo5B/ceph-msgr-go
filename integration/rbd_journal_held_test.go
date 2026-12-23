@@ -193,8 +193,7 @@ func TestCephRBDJournalDeadPrimaryIntegration(t *testing.T) {
 // Consumer choices kept explicit: which shard is paused, the erasure-code
 // profile, and keeping the journal header (omap) in the replicated pool,
 // which librbd requires (an erasure-coded pool keeps no omap,
-// src/osd/osd_types.h supports_omap). Not covered: an erasure-coded journal
-// pool in the dead-primary, primary-change and pending-append cells, a
+// src/osd/osd_types.h supports_omap). Not covered: a
 // missing shard (min_size), optimized erasure coding, and an image whose data
 // pool is erasure-coded.
 //

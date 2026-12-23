@@ -270,7 +270,7 @@ type rbdMirrorMigrationReceipt struct {
 	SourceListedAfterPrepare []string                  `json:"source_listed_after_prepare"`
 }
 
-// sourceJournalStatus reads `rbd journal status` of a source image.
+// rbdMirrorSourceJournalStatus reads `rbd journal status` of a source image.
 func (c *fixtureCluster) rbdMirrorSourceJournalStatus(ctx context.Context, image string) (rbdMirrorJournalStatus, error) {
 	out, err := c.rbdMirrorSourceShell(ctx, "rbd journal status --pool "+rbdMirrorPool+" --image "+image+" --format json")
 	if err != nil {

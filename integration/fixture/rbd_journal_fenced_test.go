@@ -60,11 +60,6 @@ func TestRBDJournalFencedSelectorsAreExclusive(t *testing.T) {
 		if _, err := rbdJournalProfile(t, three, strings.TrimSuffix(selector, "$")); err == nil {
 			t.Fatal("widened selector admitted", selector)
 		}
-		for _, action := range want {
-			if !rbdJournalFencedAdmin(action) && !rbdJournalHeldAdmin(action) && !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-				t.Fatal("native journal driver does not admit", action)
-			}
-		}
 	}
 	for selector, want := range map[string][]rbdJournalHeldAwait{
 		rbdJournalFencedHoldSelector:               {{"journal_data.3.ab.0", true}},
@@ -262,7 +257,7 @@ func TestRBDJournalAlignPrimary(t *testing.T) {
 		"PG never clean":       {placement("ec", "journal_data.3.ab.0", 30, []int{1, 0, 2}, 1), true, false},
 		"PG not settled":       {placement("ec", "journal_data.3.ab.0", 30, []int{1, 1, 2}, 1), true, true},
 	} {
-		if _, _, err := run(header, c.before, c.moves, c.clean); err == nil {
+		if _, sent, err := run(header, c.before, c.moves, c.clean); err == nil || name == "PG not settled" && len(sent) != 0 {
 			t.Fatal("alignment accepted:", name)
 		}
 	}

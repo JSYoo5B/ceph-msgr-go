@@ -29,6 +29,11 @@ func TestMDSCephFSMixedWritebackCapabilityAdmission(t *testing.T) {
 	if err != nil || p.testRun != mdsCephFSMixedWritebackSelector || !p.admits(capMDSWritebackMixed) || !p.admits(capMDSWritebackFence) {
 		t.Fatal("the mixed-extent selector was not admitted with both capabilities", p, err)
 	}
+	withoutFence := p
+	withoutFence.capabilities = capMDSWritebackMixed.name
+	if capMDSWritebackMixed.supported(withoutFence) {
+		t.Fatal("capability supported without writeback fence")
+	}
 	for _, change := range []map[string]string{
 		// The object-bytes view extends the OSD drop controls.
 		{"CEPH_MSGR_TEST_CAPABILITIES": "mds-writeback-mixed"},

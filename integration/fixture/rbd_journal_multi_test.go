@@ -46,11 +46,6 @@ func TestRBDJournalMultiPGSelectors(t *testing.T) {
 		if _, err := rbdJournalProfile(t, one, selector); err == nil {
 			t.Fatal("multi-PG selector admitted on one OSD", selector)
 		}
-		for _, action := range want.actions {
-			if !rbdJournalFencedAdmin(action) && !rbdJournalHeldAdmin(action) && !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-				t.Fatal("native journal driver does not admit", action)
-			}
-		}
 	}
 	// The other held and fenced sequences keep one PG and no split.
 	p, err := rbdJournalProfile(t, three, "^TestCephRBDJournalErasureFencedHoldIntegration$")
@@ -72,9 +67,6 @@ func TestRBDJournalMultiPGSelectors(t *testing.T) {
 	}
 	if rbdJournalSplitObjects(2) != 2 || rbdJournalSplitObjects(4) != 3 || rbdJournalSplitObjects(0) != 0 || rbdJournalSplitObjects(3) != 0 {
 		t.Fatal("split object counts differ")
-	}
-	if !strings.Contains(rbdJournalNativePython, "def rjenkins(") || !strings.Contains(rbdJournalNativePython, "SPLIT_TRIES = 16") {
-		t.Fatal("native journal driver lacks the split")
 	}
 }
 

@@ -2024,6 +2024,7 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 				}
 				entry := mdsCephFSRanksPinCleanup{Target: target, Baseline: baseline}
 				entry.State, entry.Readback, err = c.mdsCephFSRanksRestorePin(ctx, target, baseline)
+				receipt.Pins = x.pins
 				if err != nil {
 					entry.Error = err.Error()
 					receipt.PinsRestored = false

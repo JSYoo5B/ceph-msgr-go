@@ -138,6 +138,7 @@ func TestSettledElectionIncompleteSchemaAndWrongIdentityFailImmediately(t *testi
 			members[3].Rank = 2
 			monmap["mons"] = members
 		case "duplicate quorum":
+			value["quorum"] = []uint32{0, 0, 2}
 			value["quorum_names"] = []string{"a", "a", "c"}
 		case "wrong rank":
 			value["quorum"] = []uint32{1, 0, 2}

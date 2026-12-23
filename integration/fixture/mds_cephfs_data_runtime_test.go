@@ -59,7 +59,7 @@ func TestMDSCephFSDataRuntimeOneShotAndNativeGate(t *testing.T) {
 	}
 	c := &fixtureCluster{mdsCephFSData: x}
 	var result mdsCephFSDataResult
-	if err := c.mdsCephFSDataAct(context.Background(), 4, mdsCephFSDataAction{name: "layout-set", target: "dir"}, &result); err == nil || len(x.mutations) != 0 {
+	if err := c.mdsCephFSDataAct(context.Background(), 4, mdsCephFSDataAction{name: "layout-set", target: "dir"}, &result); wrongRefusal(t, err, "native action refused while") || len(x.mutations) != 0 {
 		t.Fatal("paused native mutation consumed an intent", err, x.mutations)
 	}
 	for _, state := range []string{"intended", "applied", "uncertain", "restore-intended", "restore-uncertain"} {
@@ -98,7 +98,7 @@ func TestMDSCephFSDataRuntimeIntentJournalFailureConsumesAttempt(t *testing.T) {
 	if err := c.mdsCephFSDataRuntimeAct(context.Background(), 1, mdsCephFSDataAction{name: "log-pause"}, &result); err == nil || result.Runtime == nil || result.Runtime.State != "intended" {
 		t.Fatal(result, err)
 	}
-	if err := c.mdsCephFSDataRuntimeAct(context.Background(), 2, mdsCephFSDataAction{name: "log-pause"}, &result); err == nil || len(x.runtime) != 1 {
+	if err := c.mdsCephFSDataRuntimeAct(context.Background(), 2, mdsCephFSDataAction{name: "log-pause"}, &result); wrongRefusal(t, err, "runtime change was already issued") || len(x.runtime) != 1 {
 		t.Fatal("runtime intent reissued", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestMDSCephFSDataCapLogRequiresRegisteredIdentity(t *testing.T) {
 	c := &fixtureCluster{mdsCephFSData: x}
 	var result mdsCephFSDataResult
 	for _, a := range []mdsCephFSDataAction{{name: "cap-log", gid: 123, nonce: 77}, {name: "debug-off"}, {name: "cap-log-mark"}, {name: "other"}} {
-		if err := c.mdsCephFSDataRuntimeAct(context.Background(), 1, a, &result); err == nil {
+		if err := c.mdsCephFSDataRuntimeAct(context.Background(), 1, a, &result); wrongRefusal(t, err, map[string]string{"cap-log": "requires a mark", "debug-off": "no owned runtime change", "cap-log-mark": "requires its owned debug change", "other": "runtime action is not admitted"}[a.name]) {
 			t.Fatal("unregistered/no-mark control reached native", a)
 		}
 	}
@@ -314,7 +314,7 @@ func TestMDSCephFSDataFlushBarrierOutputAndDurableIntent(t *testing.T) {
 	if err := c.mdsCephFSDataFlushJournal(context.Background(), 5, &result); err == nil || x.flushJournal == nil || x.flushJournal.State != "intended" || x.flushJournal.IncarnationGID != 100 {
 		t.Fatal(x.flushJournal, err)
 	}
-	if err := c.mdsCephFSDataFlushJournal(context.Background(), 6, &result); err == nil || x.flushJournal.RequestID != 5 {
+	if err := c.mdsCephFSDataFlushJournal(context.Background(), 6, &result); wrongRefusal(t, err, "journal barrier already issued") || x.flushJournal.RequestID != 5 {
 		t.Fatal("uncertain barrier was reissued", err, x.flushJournal)
 	}
 	// The real owned journal retains intent, rather than only the result file.

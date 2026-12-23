@@ -41,6 +41,11 @@ func TestMDSCephFSWritebackPersistCapabilityAdmission(t *testing.T) {
 	if p, err := loadProfile(func(k string) string { return env[k] }); err != nil || !p.admits(capMDSWritebackMixed) || p.admits(capMDSWritebackPersist) {
 		t.Fatal("the writeback outcomes profile differs", err)
 	}
+	withoutFence := p
+	withoutFence.capabilities = capMDSWritebackPersist.name
+	if capMDSWritebackPersist.supported(withoutFence) {
+		t.Fatal("capability supported without writeback fence")
+	}
 	for _, change := range []map[string]string{
 		// The restart extends the OSD drop controls.
 		{"CEPH_MSGR_TEST_CAPABILITIES": "mds-writeback-persist"},

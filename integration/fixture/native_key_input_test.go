@@ -157,7 +157,7 @@ print(json.dumps({'len': len(NATIVE_KEY), 'mode': mode, 'dmode': dmode, 'body_ok
 		"no newline": []byte(testNativeKey),
 		"two lines":  []byte(testNativeKey + "\n" + testNativeKey + "\n"),
 		"alphabet":   []byte("AQB" + testNativeKey + "'\n"),
-		"oversized":  bytes.Repeat([]byte("A"), nativeKeyInputLimit+1),
+		"oversized":  append(bytes.Repeat([]byte("A"), nativeKeyInputLimit), '\n'),
 	} {
 		stdout, stderr, err := run(input)
 		if err == nil {
@@ -180,6 +180,8 @@ func TestKeyedNativeWorkersCompileWithoutHostKeyrings(t *testing.T) {
 		t.Skip("python3 unavailable")
 	}
 	for name, script := range map[string]string{
+		"charmap": mdsCephFSCharmapNativePython, "consumer": mdsCephFSConsumerNativePython,
+		"inode": mdsCephFSInodeNativePython, "ranks charmap": mdsCephFSRanksCharmapNativePython,
 		"cephfs": mdsCephFSNativePython, "completion": mdsCephFSCompletionNativePython, "data": mdsCephFSDataNativePython,
 		"push": mdsCephFSPushNativePython, "ranks": mdsCephFSRanksNativePython, "rbd base": rbdBaseNativePython,
 		"rbd clone": rbdCloneNativePython, "rbd journal": rbdJournalNativePython, "rbd lock": rbdLockNativePython, "rbd write": rbdWriteNativePython,

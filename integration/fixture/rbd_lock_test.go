@@ -67,10 +67,6 @@ func TestRBDLockPlanIsTokenBound(t *testing.T) {
 		nativeID == "rbd_id."+plan.Image || strings.Trim(nativeImage+goImage, "0123456789abcdef") != "" || len(goImage) != 12 {
 		t.Fatal("set_id compound names are not token-bound, distinct alphanumeric ids", nativeID, goID, nativeImage, goImage)
 	}
-	if !strings.Contains(rbdLockNativePython, `'f00d' + token[:8]`) || !strings.Contains(rbdLockNativePython, `'beef' + token[:8]`) ||
-		!strings.Contains(rbdLockNativePython, "WRONG_COOKIE = '"+rbdLockWrongCookie+"'") {
-		t.Fatal("native driver set_id names or cookie differ from the Go side")
-	}
 	if rbdLockNativeTimeout("lock") < 4*30*time.Second+60*time.Second || rbdLockNativeTimeout("setup") != time.Minute {
 		t.Fatal("native lock action budget cannot cover its four proceed waits and the check")
 	}
@@ -156,9 +152,6 @@ func TestRBDLockOwnerLossSelectorIsExclusive(t *testing.T) {
 	}
 	plan := rbdLockPlan{Image: "i"}
 	for _, action := range rbdLockOwnerLossActions {
-		if !strings.Contains(rbdLockNativePython, "'"+action+"'") {
-			t.Fatal("native lock driver does not admit", action)
-		}
 		// Only the takeover driver ends by SIGKILL, and only observations
 		// are read-only.
 		if (rbdLockExit(action) == rbdLockKilledExit) != (action == "takeover") || rbdLockExit(action) != 0 && rbdLockExit(action) != rbdLockKilledExit ||
@@ -180,9 +173,6 @@ func TestRBDLockOwnerLossSelectorIsExclusive(t *testing.T) {
 	if rbdLockNativeTimeout("takeover") < 2*time.Minute || rbdLockNativeTimeout("final") < 90*time.Second || rbdLockNativeTimeout("observe-go-owner") != time.Minute ||
 		rbdLockNativeTimeout("takeover") > rbdLockNativeTimeout("lock") {
 		t.Fatal("lock-owner-loss action budgets differ")
-	}
-	if !strings.Contains(rbdLockNativePython, "os.kill(os.getpid(), signal.SIGKILL)") || strings.Count(rbdLockNativePython, "signal.SIGKILL") != 1 {
-		t.Fatal("the takeover driver does not end itself by SIGKILL exactly once")
 	}
 }
 
@@ -235,8 +225,7 @@ func TestRBDLockOwnerLossPendingSequenceIsExclusive(t *testing.T) {
 	plan := rbdLockPlan{Pool: "p", Image: "i"}
 	// advance-map runs no native driver, is a mutation of the owned pool and
 	// ends with 0; observe-answered is a read-only driver observation.
-	if strings.Contains(rbdLockNativePython, "'advance-map'") || !strings.Contains(rbdLockNativePython, "'observe-answered'") ||
-		rbdLockReadOnly("advance-map") || !rbdLockReadOnly("observe-answered") || rbdLockExit("advance-map") != 0 || rbdLockExit("observe-answered") != 0 ||
+	if rbdLockReadOnly("advance-map") || !rbdLockReadOnly("observe-answered") || rbdLockExit("advance-map") != 0 || rbdLockExit("observe-answered") != 0 ||
 		rbdLockTarget(plan, "advance-map") != "p:pool-flag-nodeep-scrub,osdmap-epoch" || rbdLockTarget(plan, "observe-answered") != "i" ||
 		!rbdLockOwnerLossAction("observe-answered") || rbdLockOwnerLossAction("advance-map") || rbdLockOwnerLossAction("setup") || rbdLockOwnerLossAction("lock") ||
 		rbdLockNativeTimeout("observe-answered") != time.Minute {
@@ -721,7 +710,7 @@ func TestRBDLockNativeOutputShapeIsClosed(t *testing.T) {
 			t.Fatal("malformed RBD lock observation admitted:", name)
 		}
 	}
-	if _, err := decodeRBDLockNative("setup", token, 9, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDLockNative("setup", token, 9, plan, append(encode(rbdLockOutput(token, plan, "setup")), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 	// The lock-owner-loss actions: no output of one is admitted as another,

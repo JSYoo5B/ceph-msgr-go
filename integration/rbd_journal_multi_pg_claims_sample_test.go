@@ -196,6 +196,8 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three, admitted bool) *rbdJourna
 		// before C's PG had that map, or refused by the OSD at it.
 		h.Settled.Third.Query.Epoch, h.Settled.Third.Epoch = 31, 31
 		if !admitted {
+			h.Settled.Third.Query = queryC(h.Placed.Third.Query.LastUpdate)
+			h.Settled.Third.Query.Epoch = 31
 			o := p.Calls[2].Outcome
 			o.Class, o.Error, o.ReplyCode, o.ReplyMapEpoch, o.OperationCode = "refused", "ceph: OSD result code -108", rbdOSDBlocklisted, 31, nil
 		}
@@ -277,8 +279,11 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 		stage  string
 		change func(*rec)
 	}{
+		"expired pause":           {false, "observe-answered", func(r *rec) { r.Held.Lease.Reason = "expired" }},
+		"missing pause time":      {false, "observe-answered", func(r *rec) { r.Held.Lease.PausedAt = 0 }},
 		"one PG":                  {false, "observe-held", func(r *rec) { m(r).Split2.After.PGID, r.Held.Placed.Second.PGID = "4.0", "4.0" }},
 		"PG B led by PG A's OSD":  {false, "observe-held", func(r *rec) { m(r).SecondPrimary = 0 }},
+		"both hash lists missing": {false, "observe-held", func(r *rec) { m(r).Split.Hashes, m(r).Hashes = nil, nil }},
 		"setup hash differs":      {false, "observe-held", func(r *rec) { m(r).Split.Hashes[1] = 0x23 }},
 		"setup split into one PG": {false, "observe-held", func(r *rec) { m(r).Split.PGs[1] = 0 }},
 		"PG A apart from the header": {false, "observe-held", func(r *rec) {
@@ -610,6 +615,15 @@ func TestRBDJournalMultiPGErasureReadHold(t *testing.T) {
 func TestRBDJournalMultiPGThreeFencedClaims(t *testing.T) {
 	type rec = rbdJournalLostAppendRecord
 	m := func(r *rec) *rbdJournalMultiPG { return r.Held.Multi }
+	update := func(version string) func(*rec) {
+		return func(r *rec) {
+			q := r.Held.Settled.Third.Query
+			q.LastUpdate = version
+			for i := range q.Peers {
+				q.Peers[i].LastUpdate = version
+			}
+		}
+	}
 	rbdJournalMultiPGCases(t, rbdJournalMultiPGThreeFencedSample, map[string]rbdJournalMultiPGCase{
 		"PG C waited for by the fence": {"refusal_recorded", func(r *rec) {
 			f := r.Held.Fenced.Fence
@@ -627,6 +641,7 @@ func TestRBDJournalMultiPGThreeFencedClaims(t *testing.T) {
 		"control missing":                  {"observe-fenced", func(r *rec) { r.Held.Fenced.Control = nil }},
 		"PG C settled before the fence":    {"observe-fenced", func(r *rec) { r.Held.Settled.Third.Query.Epoch = 30 }},
 		"PG C settled without its query":   {"observe-fenced", func(r *rec) { r.Held.Settled.Third.Query = nil }},
+		"PG C changed after refusal":       {"observe-fenced", update("30'45")},
 		"entry 2 refused before the fence": {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 30 }},
 		"entry 2 refused before the resume": {"observe-fenced", func(r *rec) {
 			r.Held.Pending.Calls[2].Outcome.RecordedUTC = "2026-11-23T13:33:50Z"
@@ -649,6 +664,7 @@ func TestRBDJournalMultiPGThreeFencedClaims(t *testing.T) {
 	// Admitted by C's primary before its PG had the fenced map: applied,
 	// answered at an earlier epoch, and replayed.
 	rbdJournalMultiPGCases(t, rbdJournalMultiPGThreeFencedAdmittedSample, map[string]rbdJournalMultiPGCase{
+		"PG C unchanged after execution":       {"observe-fenced", update("29'40")},
 		"entry 2 executed at the fenced epoch": {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 31 }},
 		"entry 2 answered at an older map":     {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 29 }},
 		"entry 2 answered before the resume": {"observe-fenced", func(r *rec) {

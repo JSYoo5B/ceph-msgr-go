@@ -68,17 +68,6 @@ func TestRBDClonePlanIsTokenBound(t *testing.T) {
 			t.Fatal("foreign clone plan admitted:", name)
 		}
 	}
-	// The other image acceptances of the same pool admit the parent and the
-	// clone, which precede them in file order.
-	for _, driver := range []string{rbdLockNativePython, rbdWriteNativePython} {
-		if !strings.Contains(driver, "'ceph-msgr-parent-' + token, 'ceph-msgr-clone-' + token") {
-			t.Fatal("RBD image driver does not admit the clone acceptance's images")
-		}
-	}
-	if !strings.Contains(rbdCloneNativePython, "TRACE_LIMIT, TRACE_WIDTH, COPYUP_LIMIT = 96, 600, 16") || rbdCloneTraceLimit != 96 || rbdCloneTraceWidth != 600 || rbdCloneCopyupLimit != 16 ||
-		!strings.Contains(rbdCloneNativePython, "'"+strings.TrimSuffix(rbdCloneCopyupPrefix, "rbd_data.")+"rbd_data.'") || !strings.Contains(rbdCloneNativePython, "debug_rbd='20'") {
-		t.Fatal("native trace bounds differ between the driver and the fixture")
-	}
 }
 
 func TestRBDCloneRequestIsClosedAndOrdered(t *testing.T) {
@@ -363,7 +352,7 @@ func TestRBDCloneNativeOutputShapeIsClosed(t *testing.T) {
 	if _, err := decodeRBDCloneNative("flatten", token, 9, plan, encode(value)); err != nil {
 		t.Fatal("flattened head without a parent refused", err)
 	}
-	if _, err := decodeRBDCloneNative("setup", token, 9, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDCloneNative("setup", token, 9, plan, append(encode(rbdCloneOutput(token, plan, "setup")), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 }

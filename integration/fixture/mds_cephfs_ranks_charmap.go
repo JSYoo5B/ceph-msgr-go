@@ -97,7 +97,9 @@ try:
         fs.mkdir(base + '/' + extra[0], 0o755)
         out['charmap'] = charmap(base)
         out['stat'] = stat(base)
-        out['entries'] = [{'name': extra[0], 'd_ino': 1, 'stat': stat(base + '/' + extra[0]), 'charmap': charmap(base + '/' + extra[0])}]
+        child = stat(base + '/' + extra[0])
+        # Seed observes the inode by stat. Only names reads directory entries.
+        out['entries'] = [{'name': extra[0], 'd_ino': child['ino'], 'stat': child, 'charmap': charmap(base + '/' + extra[0])}]
     elif action == 'names' and not extra:
         out['charmap'] = charmap(base)
         out['stat'] = stat(base)

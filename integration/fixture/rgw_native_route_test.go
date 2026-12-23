@@ -102,13 +102,16 @@ func TestRGWNativeRouteRefusesAMissingDiagnosticsDirectoryAndAnOldStream(t *test
 	if err := runRGWNative(context.Background(), t.TempDir(), p, &out); err == nil || !strings.Contains(err.Error(), "stream") {
 		t.Fatalf("reused an earlier stream: %v", err)
 	}
-	ordinary, err := loadProfile(rgwRouteEnv(map[string]string{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ordinary.diagnostics = t.TempDir()
-	if err := runRGWNative(context.Background(), t.TempDir(), ordinary, &out); err == nil {
-		t.Fatal("routed an unrouted profile")
+	for name, change := range map[string]func(*profile){
+		"no route":         func(q *profile) { q.rgwNative = false },
+		"invalid selector": func(q *profile) { q.testRun = "" },
+	} {
+		q := p
+		change(&q)
+		q.diagnostics = t.TempDir()
+		if err := runRGWNative(t.Context(), t.TempDir(), q, &out); wrongRefusal(t, err, "requires an admitted RGW profile") {
+			t.Fatal("route guard", name, err)
+		}
 	}
 	if out.Len() != 0 {
 		t.Fatalf("printed a suite before refusing: %q", out.String())

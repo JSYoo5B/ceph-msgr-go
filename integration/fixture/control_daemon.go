@@ -129,6 +129,11 @@ func (c *fixtureCluster) runDaemonAction(ctx context.Context, out, kind, action,
 	if err != nil {
 		return err
 	}
+	return c.applyDaemonAction(ctx, out, kind, action, name, daemon, dockerKill)
+}
+
+func (c *fixtureCluster) applyDaemonAction(ctx context.Context, out, kind, action, name string, daemon testcontainers.Container, kill func(string) func(context.Context) error) error {
+	var err error
 	key := kind + "." + name
 	switch action {
 	case "kill":
@@ -140,7 +145,7 @@ func (c *fixtureCluster) runDaemonAction(ctx context.Context, out, kind, action,
 		// SIGKILL; a MON would shut down in order. Send SIGKILL itself
 		// so the 137 receipt holds.
 		var state *container.State
-		state, err = forceKill(ctx, dockerKill(daemon.GetContainerID()), daemon.State, forcedKillTimeout)
+		state, err = forceKill(ctx, kill(daemon.GetContainerID()), daemon.State, forcedKillTimeout)
 		if err == nil {
 			data, encodeErr := json.Marshal(map[string]any{"daemon": key, "id": daemon.GetContainerID(), "exit_code": state.ExitCode, "oom_killed": state.OOMKilled})
 			if encodeErr != nil {

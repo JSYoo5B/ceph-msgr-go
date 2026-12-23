@@ -47,7 +47,7 @@ func TestOSDPathAdmissionAnswersOnlyForItsCapabilities(t *testing.T) {
 	if admitted, err := answer(p, "osd-recovery-paths"); err != nil || admitted {
 		t.Fatal("undeclared osd-recovery-paths admitted", admitted, err)
 	}
-	if _, err := answer(p, "osd-upmap"); err == nil {
+	if _, err := answer(p, "osd-upmap"); wrongRefusal(t, err, "invalid OSD path admission request") {
 		t.Fatal("a capability of another control was answered")
 	}
 	// A broad suite of the topology declares nothing and admits neither.
@@ -94,7 +94,7 @@ func TestOSDPathAdmissionAnswersOnlyForItsCapabilities(t *testing.T) {
 func TestOSDHeartbeatRefusesRequestsOutOfOrder(t *testing.T) {
 	out := t.TempDir()
 	c := &fixtureCluster{profile: profile{osd: true, osdReplicas: "3", osdStore: "bluestore"}}
-	if err := c.osdHeartbeatRequest(context.Background(), out, []string{"1", "cut", "2"}); err == nil {
+	if err := c.osdHeartbeatRequest(context.Background(), out, []string{"1", "cut", "2"}); wrongRefusal(t, err, "profile does not admit osd-heartbeat") {
 		t.Fatal("a cut without the capability was accepted")
 	}
 	c.profile = profile{osd: true, osdReplicas: "3", osdStore: "bluestore", osdProfile: "replicated-pg-v8", runtime: "container", ipFamily: "4", mappedIPv6: false,
@@ -102,8 +102,9 @@ func TestOSDHeartbeatRefusesRequestsOutOfOrder(t *testing.T) {
 	if !c.profile.admits(capOSDHeartbeat) {
 		t.Fatal("the direct profile does not admit osd-heartbeat")
 	}
-	for _, fields := range [][]string{{"1", "exit", "2"}, {"1", "restore", "2"}, {"1", "cut", "x"}, {"1", "cut", "-1"}, {"1", "drop", "2"}, {"1", "cut"}} {
-		if err := c.osdHeartbeatRequest(context.Background(), out, fields); err == nil {
+	want := []string{"needs the cut", "needs the exit", "invalid OSD heartbeat target", "invalid OSD heartbeat target", "invalid OSD heartbeat action", "invalid OSD heartbeat request"}
+	for i, fields := range [][]string{{"1", "exit", "2"}, {"1", "restore", "2"}, {"1", "cut", "x"}, {"1", "cut", "-1"}, {"1", "drop", "2"}, {"1", "cut"}} {
+		if err := c.osdHeartbeatRequest(context.Background(), out, fields); wrongRefusal(t, err, want[i]) {
 			t.Fatal("request accepted", fields)
 		}
 	}

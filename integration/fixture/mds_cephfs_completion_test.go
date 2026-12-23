@@ -273,7 +273,7 @@ func TestMDSCephFSCompletionRuntimeAndRestartRules(t *testing.T) {
 	c := &fixtureCluster{mdsFresh: &mdsFreshScope{out: out, token: token, name: "owned"}, mdsCephFSCompletion: x}
 	var result mdsCephFSCompletionResult
 	for _, name := range []string{"restart-fire", "restart-status", "restart-adopt", "restart-unknown"} {
-		if err := c.mdsCephFSCompletionRestartAct(context.Background(), 5, mdsCephFSCompletionAction{name: name}, &result); err == nil {
+		if err := c.mdsCephFSCompletionRestartAct(context.Background(), 5, mdsCephFSCompletionAction{name: name}, &result); wrongRefusal(t, err, restartReason[name]) {
 			t.Fatal("restart step admitted without an armed restart", name)
 		}
 	}
@@ -281,7 +281,7 @@ func TestMDSCephFSCompletionRuntimeAndRestartRules(t *testing.T) {
 	if x.pending() != nil {
 		t.Fatal("an armed restart must not block ordinary actions")
 	}
-	if err := c.mdsCephFSCompletionRestartAct(context.Background(), 6, mdsCephFSCompletionAction{name: "restart-arm"}, &result); err == nil {
+	if err := c.mdsCephFSCompletionRestartAct(context.Background(), 6, mdsCephFSCompletionAction{name: "restart-arm"}, &result); wrongRefusal(t, err, "before the previous one was adopted") {
 		t.Fatal("a second restart was armed before the first was adopted")
 	}
 	x.restarts[0].State = "applied"
@@ -291,44 +291,44 @@ func TestMDSCephFSCompletionRuntimeAndRestartRules(t *testing.T) {
 	// Runtime changes other than debug levels are refused during a restart,
 	// before any admin socket command.
 	for _, name := range []string{"log-pause", "blackhole-on", "early-reply-off", "async-dirops-off"} {
-		if err := c.mdsCephFSCompletionDaemonAct(context.Background(), 7, mdsCephFSCompletionAction{name: name}, 41, &result); err == nil {
+		if err := c.mdsCephFSCompletionDaemonAct(context.Background(), 7, mdsCephFSCompletionAction{name: name}, 41, &result); wrongRefusal(t, err, "runtime change refused during a restart") {
 			t.Fatal("runtime change admitted during a restart", name)
 		}
 	}
 	x.restarts[0].State = "adopted"
 	x.restarts = append(x.restarts, &mdsCephFSRestart{State: "adopted"}, &mdsCephFSRestart{State: "adopted"}, &mdsCephFSRestart{State: "adopted"})
-	if err := c.mdsCephFSCompletionRestartAct(context.Background(), 8, mdsCephFSCompletionAction{name: "restart-arm"}, &result); err == nil {
+	if err := c.mdsCephFSCompletionRestartAct(context.Background(), 8, mdsCephFSCompletionAction{name: "restart-arm"}, &result); wrongRefusal(t, err, "restart budget is exhausted") {
 		t.Fatal("the restart budget was exceeded")
 	}
 	// Restores need an owned change in effect on that incarnation.
 	for _, name := range []string{"log-resume", "blackhole-off", "early-reply-on", "debug-off", "async-dirops-on"} {
-		if err := c.mdsCephFSCompletionDaemonAct(context.Background(), 9, mdsCephFSCompletionAction{name: name}, 40, &result); err == nil {
+		if err := c.mdsCephFSCompletionDaemonAct(context.Background(), 9, mdsCephFSCompletionAction{name: name}, 40, &result); wrongRefusal(t, err, "has no owned change to restore") {
 			t.Fatal("restore admitted without an owned change", name)
 		}
 	}
 	x.runtime = []*mdsCephFSCompletionRuntime{{Kind: "blackhole-on", IncarnationGID: 40, State: "applied"}, {Kind: "log-pause", IncarnationGID: 39, State: "applied"}}
-	if err := c.mdsCephFSCompletionDaemonAct(context.Background(), 10, mdsCephFSCompletionAction{name: "blackhole-on"}, 40, &result); err == nil {
+	if err := c.mdsCephFSCompletionDaemonAct(context.Background(), 10, mdsCephFSCompletionAction{name: "blackhole-on"}, 40, &result); wrongRefusal(t, err, "already in effect") {
 		t.Fatal("a runtime change was applied twice")
 	}
 	if err := x.quiesced(40); err == nil || x.quiesced(39) == nil || x.quiesced(41) != nil {
 		t.Fatal("native-work refusal does not follow the incarnation's blackhole or journal pause")
 	}
-	if err := c.mdsCephFSCompletionNative(context.Background(), 11, mdsCephFSCompletionAction{name: "stat", target: "dir"}, &result); err == nil {
+	if err := c.mdsCephFSCompletionNative(context.Background(), 11, mdsCephFSCompletionAction{name: "stat", target: "dir"}, &result); wrongRefusal(t, err, "refused while client messages") {
 		t.Fatal("native work admitted while client messages are blackholed")
 	}
 	for _, name := range []string{"deny-off", "window-off", "deleg-zero-off"} {
-		if err := c.mdsCephFSCompletionCentralAct(context.Background(), 12, name, &result); err == nil {
+		if err := c.mdsCephFSCompletionCentralAct(context.Background(), 12, name, &result); wrongRefusal(t, err, "no owned override to restore") {
 			t.Fatal("central restore admitted without an owned override", name)
 		}
 	}
 	x.central = []*mdsCephFSCompletionCentral{{Kind: "deny", State: "applied"}}
-	if err := c.mdsCephFSCompletionCentralAct(context.Background(), 13, "window-on", &result); err == nil {
+	if err := c.mdsCephFSCompletionCentralAct(context.Background(), 13, "window-on", &result); wrongRefusal(t, err, "one unrestored central override") {
 		t.Fatal("a second central override was applied before the first was restored")
 	}
-	if err := c.mdsCephFSCompletionCentralAct(context.Background(), 14, "deny-on", &result); err == nil {
+	if err := c.mdsCephFSCompletionCentralAct(context.Background(), 14, "deny-on", &result); wrongRefusal(t, err, "already applied once") {
 		t.Fatal("a central override was applied twice")
 	}
-	if err := c.mdsCephFSCompletionCentralAct(context.Background(), 15, "deleg-zero-on", &result); err == nil {
+	if err := c.mdsCephFSCompletionCentralAct(context.Background(), 15, "deleg-zero-on", &result); wrongRefusal(t, err, "one unrestored central override") {
 		t.Fatal("the delegation percentage override was applied beside an unrestored override")
 	}
 }

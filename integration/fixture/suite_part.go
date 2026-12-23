@@ -13,7 +13,7 @@ import (
 
 // A suite part runs one contiguous part of a fixture's default selection on
 // a fixture of its own. A broad suite row (//scenario:suite) runs every test
-// its fixture configuration enables, the api suite and then the client
+// its fixture configuration enables, the api, daemon and client
 // suite, in one native job; when that selection outgrows the job's budget,
 // the row is declared as several rows of one configuration that differ only
 // in suite_part=K/N, and part K runs the K-th of N contiguous slices of the

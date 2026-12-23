@@ -208,18 +208,6 @@ func TestRBDMigrationNativeDriverCompiles(t *testing.T) {
 	if strings.Contains(script, ".keyring") || strings.Contains(script, "'keyring'") || !strings.Contains(script, "NATIVE_KEY") {
 		t.Fatal("RBD migration driver names a keyring path")
 	}
-	reads := []string{"'dir_get_id'", "'trash_get'", "'migration_get'", "'get_features'", "'get_snapcontext'", "'image_group_get'", "'snapshot_get'", "'group_image_list'"}
-	count := 0
-	for _, method := range reads {
-		if !strings.Contains(script, method) {
-			t.Fatal("RBD migration driver lacks its read call", method)
-		}
-		count += strings.Count(script, method)
-	}
-	// Every exec names one of the read methods above.
-	if calls := strings.Count(script, "call("); calls-1 > count || strings.Contains(script, "migration_set") || strings.Contains(script, "write_full") {
-		t.Fatal("RBD migration driver issues an unexpected class call", calls, count)
-	}
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 unavailable")

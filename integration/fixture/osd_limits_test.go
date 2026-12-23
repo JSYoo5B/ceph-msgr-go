@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,7 +129,7 @@ func TestDecodeOSDLimitBoundedSelectedFields(t *testing.T) {
 			t.Fatal("accepted invalid selected reply", data)
 		}
 	}
-	if _, err := decodeOSDLimit(make([]byte, 4097), name); err == nil {
+	if _, err := decodeOSDLimit([]byte(`{"osd_max_attr_size":32}`+strings.Repeat(" ", 4096)), name); err == nil {
 		t.Fatal("accepted oversized selected reply")
 	}
 }

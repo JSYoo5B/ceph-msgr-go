@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -102,7 +103,11 @@ func TestMgrHandshakesKeepResetsTimesAndExactEndpoints(t *testing.T) {
 	if last := events[len(events)-1]; last.Process != 2 || last.Conn != "0x1" || last.GlobalSeq != "2" {
 		t.Fatalf("second process %+v", last)
 	}
-	if strings.Contains(strings.Join(kinds, " "), "a1b2c3d4") {
+	published, err := json.Marshal([][]mgrHandshakeEvent{events, unattributed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(published), "a1b2c3d4") {
 		t.Fatal("raw cookie published")
 	}
 }

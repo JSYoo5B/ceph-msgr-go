@@ -171,6 +171,12 @@ func TestRBDWriteNativeOutputShapeIsClosed(t *testing.T) {
 			t.Fatal("output of another request admitted", tc.action)
 		}
 	}
+	extra := rbdWriteOutput(token, plan, "setup", plan.Size)
+	writes := extra["writes"].([]map[string]any)
+	extra["writes"] = append(writes, writes[0])
+	if _, err := decodeRBDWriteNative("setup", token, 9, plan, encode(extra)); err == nil || !strings.Contains(err.Error(), "setup write count") {
+		t.Fatal("extra setup write", err)
+	}
 	if _, err := decodeRBDWriteNative("observe-written", token, 9, plan, encode(rbdWriteOutput(token, plan, "observe-resized", plan.GoResize))); err == nil {
 		t.Fatal("output of another action admitted")
 	}
@@ -229,7 +235,7 @@ func TestRBDWriteNativeOutputShapeIsClosed(t *testing.T) {
 			t.Fatal("malformed RBD write watch output admitted:", name)
 		}
 	}
-	if _, err := decodeRBDWriteNative("setup", token, 9, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDWriteNative("setup", token, 9, plan, append(encode(rbdWriteOutput(token, plan, "setup", plan.Size)), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 }

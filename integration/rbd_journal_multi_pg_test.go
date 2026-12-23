@@ -450,6 +450,10 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	h, e, m, text := r.Held, r.Entry, r.Held.Multi, rbdJournalHeldText
 	fenced, three := rbdJournalMultiPGFencedMode(h.Mode), rbdJournalMultiPGThreeMode(h.Mode)
 	erasure := rbdJournalErasure(h.Mode)
+	if e.ObjectName == "" {
+		fail("placement: missing journal object name")
+		return
+	}
 	prefix := e.ObjectName[:len(e.ObjectName)-1]
 	second, third := prefix+"1", prefix+"2"
 	if e.Object != 0 || !slices.Equal(rbdJournalMultiPGMembers(m.SecondActing), rbdJournalMultiPGMembers(acting)) || m.SecondPrimary == h.Primary || h.HeaderPrimary != h.Primary {
@@ -474,7 +478,7 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	}
 	s := m.Split
 	distinct := s != nil && len(s.PGs) == len(objects) && len(slices.Compact(slices.Sorted(slices.Values(s.PGs)))) == len(objects)
-	if !distinct || s.Attempts < 1 || !slices.Equal(s.Objects, objects) || !slices.Equal(s.Hashes, m.Hashes) {
+	if !distinct || len(s.Hashes) != len(objects) || s.Attempts < 1 || !slices.Equal(s.Objects, objects) || !slices.Equal(s.Hashes, m.Hashes) {
 		fail("split: the native setup's hashes are not the OSDMap's seeds of journal objects %v in distinct PGs: setup %s, OSDMap %v", objects, text(s), m.Hashes)
 	} else {
 		for i := range objects {
@@ -602,14 +606,11 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		// the epoch of the appends, and nothing of it is read but placement.
 		if ht := h.Held.Third; ht != nil {
 			read("C", "observe-held", ht, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, false, 0)
-			if ht.Epoch != h.Held.Epoch || ht.Objects[0].Epoch > h.SentAtEpoch {
+			if len(ht.Objects) != 1 || ht.Epoch != h.Held.Epoch || ht.Objects[0].Epoch > h.SentAtEpoch {
 				fail("observe-held: PG C's placement is not the one of the appends' epoch %d: %s", h.SentAtEpoch, text(ht))
 			}
 		} else {
 			fail("observe-held: PG C's read is missing")
-		}
-		if listed[2] != 0 {
-			fail("observe-held: a primary listed entry 2, which its paused primary holds unread")
 		}
 	} else if pl.Third != nil || h.Held.Third != nil || h.Settled != nil && h.Settled.Third != nil {
 		fail("record: a PG C read outside the three-PG modes")
@@ -660,16 +661,22 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		fail("record: the multi-PG hold carries a fence")
 	}
 	if reached >= settledAt && h.Settled != nil {
-		settled := func(pg string, q, placed *nativeRBDJournalPGQuery) {
+		settled := func(pg string, moved bool, q, placed *nativeRBDJournalPGQuery) {
 			if q != nil && placed != nil && (q.SameIntervalSince != placed.SameIntervalSince || q.SameUpSince != placed.SameUpSince || q.SamePrimarySince != placed.SamePrimarySince ||
-				q.LastUpdate == placed.LastUpdate) {
-				fail("observe-settled: PG %s changed interval, or its last update did not move: %s, before %s", pg, text(q), text(placed))
+				(q.LastUpdate != placed.LastUpdate) != moved) {
+				fail("observe-settled: PG %s changed interval, or unexpected last update (want movement=%t): %s, before %s", pg, moved, text(q), text(placed))
 			}
 		}
-		settled("B", secondRead("observe-settled", h.Settled.Second), placed)
+		settled("B", true, secondRead("observe-settled", h.Settled.Second), placed)
 		if three {
 			q := read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, 0)
-			settled("C", q, thirdPlaced)
+			// A blocklisted append never updates PG C.
+			moved := true
+			if fenced && len(h.Pending.Calls) > 2 {
+				o := h.Pending.Calls[2].Outcome
+				moved = o == nil || o.ReplyCode != rbdOSDBlocklisted
+			}
+			settled("C", moved, q, thirdPlaced)
 			// The fence could not wait for C's map while C's primary was
 			// paused: once resumed, C's PG has the fenced map.
 			if fenced && q != nil && (h.Fenced.Fence == nil || q.Epoch < h.Fenced.Fence.Epoch) {

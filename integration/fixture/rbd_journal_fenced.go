@@ -337,11 +337,10 @@ func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid s
 	return r, nil
 }
 
-// rbdJournalAlign is the `align-primary` receipt: the image header's and
-// the erasure-coded journal object's placements before, the journal
-// object's after, the command (none when the primaries already agree) and
-// the erasure-coded PG's query once it is clean under the header's
-// primary.
+// rbdJournalAlign records align-primary, split-primary or third-primary
+// on replicated or erasure-coded pools. It includes both initial placements,
+// the final journal placement, any override and the clean PG query under
+// the selected primary.
 type rbdJournalAlign struct {
 	Header   rbdJournalPlacement `json:"header"`
 	Before   rbdJournalPlacement `json:"before"`
@@ -353,7 +352,7 @@ type rbdJournalAlign struct {
 	ElapsedMS int64 `json:"elapsed_ms"`
 }
 
-// rbdJournalAlignOps are align-primary's reads and its one command.
+// rbdJournalAlignOps are the alignment reads and optional override.
 type rbdJournalAlignOps struct {
 	place       func(ctx context.Context, object string) (rbdJournalPlacement, error)
 	query       func(ctx context.Context, pgid string) (rbdJournalPGQuery, error)
@@ -362,7 +361,7 @@ type rbdJournalAlignOps struct {
 	pause       time.Duration
 }
 
-// rbdJournalAlignPrimary makes the erasure-coded journal object's acting
+// rbdJournalAlignPrimary makes the journal object's acting
 // primary the header's, keeping every shard in its slot. With apart it
 // instead keeps them different: when the journal object's acting primary is
 // the header's, the first other member of its acting set becomes it.
@@ -424,7 +423,7 @@ func rbdJournalAlignPrimaryTo(ctx context.Context, pool, journalPool, header, ob
 			}
 		}
 		if !time.Now().Before(deadline) {
-			return r, errors.New("the erasure-coded journal PG is not clean under the header's primary")
+			return r, fmt.Errorf("journal PG %s did not settle cleanly under osd.%d", r.Before.PGID, target)
 		}
 		select {
 		case <-ctx.Done():
@@ -615,7 +614,7 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 		return "fence", fence, err
 	case "align-primary":
 		if !c.profile.rbdJournalAlignedSequence() || x.group.secondPool == nil {
-			return "align", nil, errors.New("the primary alignment has no erasure-coded journal pool")
+			return "align", nil, errors.New("the primary alignment requires an aligned sequence and a journal pool")
 		}
 		ops := rbdJournalAlignOps{place: held.place, query: held.query, bound: 30 * time.Second, pause: 200 * time.Millisecond,
 			primaryTemp: func(ctx context.Context, pgid string, osd int) error {

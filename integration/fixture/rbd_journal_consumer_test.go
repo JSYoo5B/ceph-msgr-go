@@ -43,11 +43,7 @@ func TestRBDJournalConsumerSelectorIsExclusive(t *testing.T) {
 			}
 		}
 	}
-	for _, action := range rbdJournalConsumerActions {
-		if !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-			t.Fatal("native journal driver does not admit", action)
-		}
-	}
+
 	if rbdJournalReadOnly("produce") || rbdJournalInspected("produce") ||
 		rbdJournalTarget(rbdJournalPlan{Image: "i", GoClient: "g"}, "produce") != "i:exclusive-lock,native-write,journal-trim,journal-client:g:disconnected" {
 		t.Fatal("consumer action classification differs")

@@ -440,7 +440,10 @@ func decodeRBDWriteNative(action, token string, request int64, plan rbdWritePlan
 		result.Blobs["objects_head"].Length == offsets["head"] && result.Blobs["objects_snap"].Length == offsets["snap"]
 	switch action {
 	case "setup":
-		ok = ok && s.Size == plan.Size && len(result.Writes) == len(plan.PreWrites)+len(plan.PostWrites) && result.Phases == nil && len(result.Metadata) == 0 && result.Lockers.Empty && len(result.Watchers) == 0
+		ok = ok && s.Size == plan.Size && result.Phases == nil && len(result.Metadata) == 0 && result.Lockers.Empty && len(result.Watchers) == 0
+		if len(result.Writes) != len(plan.PreWrites)+len(plan.PostWrites) {
+			return result, errors.New("unexpected setup write count")
+		}
 		for i, w := range result.Writes {
 			want, phase := rbdBaseExtent{}, "pre"
 			if i < len(plan.PreWrites) {

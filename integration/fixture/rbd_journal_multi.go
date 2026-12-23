@@ -141,7 +141,7 @@ func (p profile) rbdJournalMultiPGLockPaused() bool {
 	return p.declares(capRBDJournalMultiPGLockPaused)
 }
 
-// The two sequences: the replica hold's and the fenced hold's, with both
+// Two- and three-PG holds, with and without fencing, with all
 // alignments before the placement read.
 var (
 	rbdJournalMultiPGHoldActions   = []string{"setup", "observe-locked", "align-primary", "split-primary", "observe-placed", "observe-held", "observe-settled", "observe-answered", "replay"}

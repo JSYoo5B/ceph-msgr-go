@@ -152,7 +152,7 @@ func rbdJournalConsumerClaims(r *rbdJournalLostAppendRecord, stage string) []str
 			return nil
 		}
 		v := r.Views[name]
-		if v == nil || v.Action != name || len(v.ObjectSizes) != rbdJournalConsumerObjects || len(v.ObjectExists) != rbdJournalConsumerObjects {
+		if v == nil || v.Action != name || len(v.ObjectSHA256) != rbdJournalConsumerObjects || len(v.ObjectSizes) != rbdJournalConsumerObjects || len(v.ObjectExists) != rbdJournalConsumerObjects {
 			fail("%s: native observation missing or incomplete", name)
 			return nil
 		}
@@ -183,6 +183,10 @@ func rbdJournalConsumerClaims(r *rbdJournalLostAppendRecord, stage string) []str
 		p := x.Phases[name]
 		if p == nil {
 			fail("%s: the producer's phase is missing", name)
+			return nil
+		}
+		if len(p.ObjectSHA256) != rbdJournalConsumerObjects || len(p.ObjectSizes) != rbdJournalConsumerObjects {
+			fail("%s: incomplete object hashes or sizes", name)
 			return nil
 		}
 		if goPositions == nil {

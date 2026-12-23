@@ -126,19 +126,25 @@ func TestForcedOSDKillSendsSIGKILLOnceAndRequiresExit137(t *testing.T) {
 	}
 }
 
+type crashDaemon struct {
+	testcontainers.Container
+	stopped bool
+}
+
+func (*crashDaemon) GetContainerID() string                       { return "owned" }
+func (d *crashDaemon) Stop(context.Context, *time.Duration) error { d.stopped = true; return nil }
+func (*crashDaemon) State(context.Context) (*container.State, error) {
+	return &container.State{ExitCode: 137}, nil
+}
+
 func TestForcedOSDKillNoLongerUsesDockerStop(t *testing.T) {
-	source, err := os.ReadFile("control_daemon.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
-	start := strings.Index(text, `case "kill":`)
-	end := strings.Index(text, `case "stop":`)
-	if start < 0 || end < start {
-		t.Fatal("daemon kill control not found")
-	}
-	if kill := text[start:end]; strings.Contains(kill, ".Stop(") || !strings.Contains(kill, "forceKill(") || !strings.Contains(kill, "dockerKill(") {
-		t.Fatal("forced OSD crash must send SIGKILL itself", kill)
+	d := new(crashDaemon)
+	var ids []string
+	err := new(fixtureCluster).applyDaemonAction(t.Context(), t.TempDir(), "osd", "kill", "0", d, func(id string) func(context.Context) error {
+		return func(context.Context) error { ids = append(ids, id); return nil }
+	})
+	if err != nil || d.stopped || len(ids) != 1 || ids[0] != "owned" {
+		t.Fatal("forced crash", err, d.stopped, ids)
 	}
 }
 

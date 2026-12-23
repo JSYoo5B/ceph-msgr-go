@@ -157,7 +157,11 @@ func TestSparseOracleStagingRejectsMismatchedOrUnboundedEvidence(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "oversized proof":
-				if err := os.WriteFile(path+".proof.json", bytes.Repeat([]byte{' '}, (128<<10)+1), 0600); err != nil {
+				valid, err := json.Marshal(proof)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path+".proof.json", append(valid, bytes.Repeat([]byte{' '}, 128<<10)...), 0600); err != nil {
 					t.Fatal(err)
 				}
 			case "not ELF":
@@ -173,6 +177,14 @@ func TestSparseOracleStagingRejectsMismatchedOrUnboundedEvidence(t *testing.T) {
 				if err := os.Truncate(path, (32<<20)+1); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if strings.HasSuffix(kind, " ELF") {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				proof["binary_sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
+				writeSparseOracleProof(t, path, proof)
 			}
 			out := t.TempDir()
 			if err := stageAssets(project, out, p); err == nil {

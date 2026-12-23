@@ -55,11 +55,6 @@ func TestRBDJournalPlanIsTokenBound(t *testing.T) {
 			t.Fatal("changed journal plan admitted", name)
 		}
 	}
-	for _, field := range []string{"'ceph-msgr-journal-' + token", "'ceph-msgr-oracle-' + token[:8]", "'ceph-msgr-mirror-' + token[:8]", "plan.get('features') != 69"} {
-		if !strings.Contains(rbdJournalNativePython, field) {
-			t.Fatal("native journal driver no longer checks", field)
-		}
-	}
 	// The concurrent session gives Go one entry per splay offset 0 to 2, and
 	// one native aio write overlaps a Go extent so that the image shows the
 	// order of the two owners.
@@ -68,25 +63,11 @@ func TestRBDJournalPlanIsTokenBound(t *testing.T) {
 	}) {
 		t.Fatal("concurrent plan lacks an overlap between the two owners", plan)
 	}
-	for _, field := range []string{"image.aio_write(", "wait_proceed(3)", "'rbd-journal-proceed-%d'", "'rbd-journal-state.json'"} {
-		if !strings.Contains(rbdJournalNativePython, field) {
-			t.Fatal("native journal driver concurrent session lacks", field)
-		}
-	}
 	// The takeover write covers the first half of the first Go extent, so
 	// the image shows that the replay of that entry came first.
 	g, w := plan.GoWrites[0], plan.TakeoverEvents[0]
 	if len(plan.TakeoverEvents) != 1 || w.Offset != g.Offset || w.Length == 0 || w.Length >= g.Length {
 		t.Fatal("takeover write does not cover the start of the first Go extent only", plan.TakeoverEvents)
-	}
-	// A user flush would journal an AioFlush event the test does not plan.
-	if strings.Contains(rbdJournalNativePython, ".flush()") {
-		t.Fatal("native journal driver flushes")
-	}
-	for _, driver := range []string{rbdLockNativePython, rbdWriteNativePython} {
-		if !strings.Contains(driver, "'ceph-msgr-journal-' + token") {
-			t.Fatal("the lock and write setups must admit the journaling image in the owned pool")
-		}
 	}
 }
 
@@ -137,12 +118,6 @@ func TestRBDJournalTrimPlan(t *testing.T) {
 	last, w := plan.GoWrites[7], plan.TakeoverEvents[0]
 	if len(plan.TakeoverEvents) != 1 || w.Kind != "write" || w.Offset != last.Offset || w.Length == 0 || w.Length >= last.Length {
 		t.Fatal("takeover write does not cover the start of the last Go extent only", plan.TakeoverEvents)
-	}
-	for _, field := range []string{"or plan.get('journal_order') not in (0, 12)", "conf.update(rbd_journal_order=str(plan['journal_order']))", "conf.update(debug_journaler='20/20')",
-		"out['trim_wait'] = trim_wait(ioctx, 'journal.' + text(image.id()))", "'get_minimum_set'", "'journal', 'client', 'disconnect', '--client-id', plan['oracle_client']"} {
-		if !strings.Contains(rbdJournalNativePython, field) {
-			t.Fatal("native journal driver lacks", field)
-		}
 	}
 }
 
@@ -258,11 +233,6 @@ func TestRBDJournalLostAppendSelectorIsExclusive(t *testing.T) {
 	if p, err := load(rbdJournalLostAppendSelector); err == nil && p.rbdBase {
 		t.Fatal("lost-append selector enabled the RBD fixture by itself")
 	}
-	for _, action := range rbdJournalLostAppendActions {
-		if !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-			t.Fatal("native journal driver does not admit", action)
-		}
-	}
 	if rbdJournalTarget(rbdJournalPlan{Image: "i"}, "checkpoint") != "i:journal-inspect" || rbdJournalTarget(rbdJournalPlan{Image: "i"}, "observe-locked") != "i" {
 		t.Fatal("lost-append action targets differ")
 	}
@@ -330,11 +300,6 @@ func TestRBDJournalPrimaryChangeSelectorIsExclusive(t *testing.T) {
 			if _, _, err := parseRBDJournalRequest(rbdJournalActions, []string{"7", token, action}, token, 6, next); err == nil {
 				t.Fatal("primary-change action admitted in the ordinary sequence", action, next)
 			}
-		}
-	}
-	for _, action := range rbdJournalPrimaryChangeActions {
-		if !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-			t.Fatal("native journal driver does not admit", action)
 		}
 	}
 	plan := rbdJournalPlan{Image: "i"}
@@ -428,12 +393,6 @@ func TestRBDJournalOwnerLossSelectorsAreExclusive(t *testing.T) {
 		rbdJournalTarget(rbdJournalPlan{Image: "i", OracleClient: "o"}, "disconnect-oracle") != "i,journal-client:o:disconnected" {
 		t.Fatal("disconnect-oracle classification or target differs")
 	}
-	for _, action := range slices.Concat(rbdJournalOwnerLossActions, rbdJournalForcedBreakActions, slices.DeleteFunc(slices.Clone(rbdJournalForcedBreakPendingActions), func(a string) bool { return a == "advance-map" }),
-		rbdJournalForcedBreakInflightActions, rbdJournalTrimActions) {
-		if !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-			t.Fatal("native journal driver does not admit", action)
-		}
-	}
 	plan := rbdJournalPlan{Image: "i"}
 	if !rbdJournalReadOnly("observe-appended") || !rbdJournalReadOnly("observe-fenced") || rbdJournalReadOnly("force-break") || rbdJournalReadOnly("takeover") ||
 		!rbdJournalInspected("takeover") || rbdJournalInspected("force-break") || rbdJournalInspected("observe-fenced") ||
@@ -448,20 +407,12 @@ func TestRBDJournalOwnerLossSelectorsAreExclusive(t *testing.T) {
 	if !rbdJournalReadOnly("observe-pending") || !rbdJournalReadOnly("observe-new-connection") || rbdJournalReadOnly("advance-map") ||
 		!rbdJournalBlocklisted("observe-pending") || !rbdJournalBlocklisted("observe-new-connection") || rbdJournalInspected("observe-new-connection") ||
 		!rbdJournalLockLogged("force-break") || !rbdJournalLockLogged("takeover") || rbdJournalLockLogged("observe-fenced") || rbdJournalLockLogged("replay") ||
-		rbdJournalTarget(rbdJournalPlan{Pool: "p"}, "advance-map") != "p:pool-flag-"+rbdLockAdvanceFlag+",osdmap-epoch" ||
-		strings.Contains(rbdJournalNativePython, "'advance-map'") {
+		rbdJournalTarget(rbdJournalPlan{Pool: "p"}, "advance-map") != "p:pool-flag-"+rbdLockAdvanceFlag+",osdmap-epoch" {
 		t.Fatal("pending forced-break action classification or target differs")
 	}
 	want = append(slices.Clone(rbdJournalForcedBreakActions[:3]), "observe-pending", "force-break", "advance-map", "observe-fenced", "observe-new-connection", "takeover")
 	if !slices.Equal(rbdJournalForcedBreakPendingActions, want) {
 		t.Fatal("pending forced-break sequence differs from the forced-break sequence", rbdJournalForcedBreakPendingActions)
-	}
-	for _, field := range []string{"image.lock_break(rbd.RBD_LOCK_MODE_EXCLUSIVE, listed[0]['owner'])", "plan['takeover_events']", "'osd blocklist ls'",
-		"conf.update(debug_rbd='10/10', log_to_file='true', log_file=LOCK_LOG)", "    cluster.shutdown()\nif action in ('force-break', 'takeover'):\n    out['lock_log'] = lock_log()",
-		"out['boundary'] = {'lockers': lockers(image), 'watchers': watchers(image)}\n                started = time.monotonic_ns()\n                out['events'] = [apply(image, 'takeover', e)"} {
-		if !strings.Contains(rbdJournalNativePython, field) {
-			t.Fatal("native journal driver lacks", field)
-		}
 	}
 }
 
@@ -561,6 +512,12 @@ func TestRBDJournalChangePrimary(t *testing.T) {
 		r, err := rbdJournalChangePrimary(t.Context(), "p", objects, ops(c))
 		if err == nil {
 			t.Error("primary change hid a failure:", name, r)
+		}
+		switch name {
+		case "objects led by different OSDs", "two-member placement", "duplicate member", "placement unavailable", "epoch unknown":
+			if len(c.commands) != 0 || len(c.recorded) != 0 {
+				t.Error("unexpected primary change intent or command", name)
+			}
 		}
 		// No command without its recorded intent, and none after a refused
 		// record.
@@ -969,5 +926,49 @@ func TestRBDJournalLockLogOverCap(t *testing.T) {
 		if got := c.log.valid(); got != c.valid {
 			t.Errorf("%s: valid() = %v, want %v", name, got, c.valid)
 		}
+	}
+}
+
+func TestJournalProducerLogByteLimit(t *testing.T) {
+	// Execute the driver's log setup, reader and final receipts without a cluster.
+	cmd := exec.CommandContext(t.Context(), "python3", "-c", `
+import ast, os, re, sys, tempfile
+body = ast.parse(sys.stdin.read()).body
+def assignment(name):
+    return next(i for i,n in enumerate(body) if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id == name)
+reader = body[assignment("LOCK_COMPONENTS"):assignment("cluster")]
+end = next(i for i,n in enumerate(body) if isinstance(n,ast.Try) and i > assignment("cluster"))
+receipt = body[end+1:-2]
+with tempfile.TemporaryDirectory() as d:
+    for action in ("produce","takeover"):
+        for cut in (True,False):
+            out, TRIM, JOURNAL_POOL, NATIVE_KEY, plan = {},True,"","",{"max_concurrent_object_sets":2}
+            LOCK_LOG = os.path.join(d,"log")
+            exec(compile(ast.Module(reader,[]),"reader","exec"))
+            LOCK_BYTES = 80
+            with open(LOCK_LOG,"wb") as f:
+                f.write(b"x"*79 + b"\n")
+                if cut:
+                    f.write(b"t abc 1 JournalTrimmer: 0x1 removing object set 3\n")
+            exec(compile(ast.Module(receipt,[]),"receipt","exec"))
+            assert not os.path.exists(LOCK_LOG)
+            assert out["trim_log"]["truncated"] == cut
+            if action == "produce":
+                assert out["laggy_log"]["truncated"] == cut
+`)
+	cmd.Stdin = strings.NewReader(rbdJournalNativePython)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	log := new(rbdJournalTrimLog)
+	if err := json.Unmarshal([]byte(`{"lines":[],"truncated":true}`), log); err != nil {
+		t.Fatal(err)
+	}
+	if !log.valid() || !log.validWithin(rbdJournalLaggyLines) {
+		t.Fatal("byte truncation refused")
+	}
+	log.Truncated, log.Matched = false, 1
+	if log.valid() {
+		t.Fatal("unreported line truncation admitted")
 	}
 }

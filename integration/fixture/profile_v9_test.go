@@ -22,10 +22,12 @@ func TestRequestV9FixtureKeepsClosedOSDTopologyAndConsumerContract(t *testing.T)
 		}
 		delete(env, key)
 	}
+	env["CEPH_MSGR_TEST_OSD_STORE"] = "bluestore"
 	env["CEPH_MSGR_TEST_OSD_REPLICAS"] = "3"
 	if _, err := loadProfile(func(k string) string { return env[k] }); err == nil {
 		t.Fatal("v9 fixture silently expanded to unverified three-OSD recipes")
 	}
+	delete(env, "CEPH_MSGR_TEST_OSD_STORE")
 	delete(env, "CEPH_MSGR_TEST_OSD_REPLICAS")
 	delete(env, "CEPH_MSGR_TEST_OSD")
 	if _, err := loadProfile(func(k string) string { return env[k] }); err == nil {

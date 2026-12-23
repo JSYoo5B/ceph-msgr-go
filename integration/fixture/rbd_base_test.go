@@ -230,6 +230,12 @@ func TestRBDBaseNativeOutputShapeIsClosed(t *testing.T) {
 		}
 		return data
 	}
+	extra := rbdBaseSetupOutput(token, plan)
+	writes := extra["writes"].([]map[string]any)
+	extra["writes"] = append(writes, writes[0])
+	if _, err := decodeRBDBaseNative("setup", token, 0, plan, encode(extra)); err == nil || !strings.Contains(err.Error(), "setup write count") {
+		t.Fatal("extra setup write", err)
+	}
 	if _, err := decodeRBDBaseNative("setup", token, 0, plan, encode(rbdBaseSetupOutput(token, plan))); err != nil {
 		t.Fatal("valid setup output refused", err)
 	}
@@ -281,7 +287,7 @@ func TestRBDBaseNativeOutputShapeIsClosed(t *testing.T) {
 			t.Fatal("malformed watch output admitted:", name)
 		}
 	}
-	if _, err := decodeRBDBaseNative("setup", token, 0, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDBaseNative("setup", token, 0, plan, append(encode(rbdBaseSetupOutput(token, plan)), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 }
@@ -340,8 +346,14 @@ func TestRBDBaseJournalIsOneShotAndCleanupIsCached(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &receipt) != nil || !receipt.Completed || !receipt.PoolRemoved || !receipt.ClientIdentityRemoved {
 		t.Fatal("empty-scope cleanup receipt differs", string(data), err)
 	}
+	if err := os.Remove(filepath.Join(dir, "rbd-base-cleanup.json")); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.finishRBDBase(context.Background()); err != nil {
 		t.Fatal("cached cleanup changed", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "rbd-base-cleanup.json")); !os.IsNotExist(err) {
+		t.Fatal("cleanup rewrote its receipt", err)
 	}
 	// An intended identity whose creation outcome is unknown is reported.
 	c.rbdBase = &rbdBaseScope{out: dir, token: token, plan: rbdBasePlanFor(token), poolID: -1, goIntent: true}

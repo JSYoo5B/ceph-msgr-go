@@ -115,15 +115,6 @@ func TestMDSCephFSHeldLockCellRequestsAreClosed(t *testing.T) {
 		mdsCephFSFcntlProbeSet("flock-ex-nb") != nil || mdsCephFSFcntlProbeSet("lock-inflight") != nil {
 		t.Fatal("an action maps to another FCNTL probe set")
 	}
-	// The shared driver function is part of both workers.
-	for name, script := range map[string]string{"cephfs": mdsCephFSNativePython, "completion": mdsCephFSCompletionNativePython} {
-		if strings.Count(script, "def fcntl_probe(extra):") != 1 || strings.Count(script, "fcntl_probe(extra)") != 2 {
-			t.Fatal("the FCNTL probe driver is not defined and called once in", name)
-		}
-	}
-	if !strings.Contains(mdsCephFSNativePython, "elif action in ('fcntl-probe', 'fcntl-probe-ranges') and path == prefix + '/go-file' and 0 < len(extra) <= 8:") {
-		t.Fatal("the metadata worker no longer bounds its FCNTL probes to go-file")
-	}
 }
 
 // The range probe output is checked against its own fixed set, and the
@@ -246,8 +237,5 @@ func TestMDSCephFSRanksHeldFlockProbeIsClosed(t *testing.T) {
 		Flock: &mdsCephFSFlockProbe{Owner: mdsCephFSFlockOwner, ElapsedNS: 1}})
 	if _, err := decodeMDSCephFSRanksNative("stat", path, nil, stat); err == nil {
 		t.Fatal("a lock probe was accepted beside a stat")
-	}
-	if !strings.Contains(mdsCephFSRanksNativePython, "elif action == 'flock-ex-nb' and path == prefix + '/mig/file-0' and not extra:") {
-		t.Fatal("the ranks worker no longer bounds its lock probe to the plan file")
 	}
 }

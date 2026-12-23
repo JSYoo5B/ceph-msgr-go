@@ -579,9 +579,9 @@ func rbdJournalBlobName(action, key string) string {
 	return "rbd-journal-" + action + "-" + rbdJournalBlobViews[key] + ".bin"
 }
 
-// rbdJournalObjectCount is the number of journal data objects every
+// rbdJournalObjectCount is the number of journal data objects a non-consumer
 // observation reads: the first two object sets of the default splay width
-// (four). The plan never fills object set 0, so set 1 must stay absent.
+// (four). The trim plan fills set 0. The consumer reads four sets.
 const rbdJournalObjectCount = 8
 
 // rbdJournalObjectLimit bounds one journal data object read.
@@ -1386,10 +1386,12 @@ finally:
 if action in ('force-break', 'takeover'):
     out['lock_log'] = lock_log()
 if action == 'produce':
-    lock_log()
-    out['laggy_log'] = {'matched': laggy_matched[0], 'truncated': laggy_matched[0] > len(laggy_lines), 'lines': laggy_lines}
+    over_cap = lock_log()['over_cap']
+    out['laggy_log'] = {'matched': laggy_matched[0], 'truncated': over_cap or laggy_matched[0] > len(laggy_lines), 'lines': laggy_lines}
 if TRIM and action in ('takeover', 'produce'):
-    out['trim_log'] = {'matched': trim_matched[0], 'truncated': trim_matched[0] > len(trim_lines), 'lines': trim_lines}
+    if action == 'takeover':
+        over_cap = out['lock_log']['over_cap']
+    out['trim_log'] = {'matched': trim_matched[0], 'truncated': over_cap or trim_matched[0] > len(trim_lines), 'lines': trim_lines}
 out['finished_ns'] = time.time_ns()
 print(json.dumps(out, sort_keys=True))
 `
@@ -1482,7 +1484,7 @@ type rbdJournalNative struct {
 	Blobs          map[string]rbdBaseBlob `json:"blobs"`
 	OracleRegister *rbdWriteClassCall     `json:"oracle_register,omitempty"`
 	// Split is the multi-PG setup's record of the image it kept: its
-	// creation attempts, journal objects 0 and 1, their hashes and PGs.
+	// creation attempts, journal objects 0 and 1 (also 2 for four PGs), their hashes and PGs.
 	Split *struct {
 		Attempts int      `json:"attempts"`
 		Objects  []string `json:"objects"`
@@ -1556,7 +1558,7 @@ func (w *rbdJournalTrimWait) valid() bool {
 func (l *rbdJournalTrimLog) valid() bool { return l.validWithin(rbdJournalTrimLines) }
 
 func (l *rbdJournalTrimLog) validWithin(limit int) bool {
-	if l == nil || l.Lines == nil || len(l.Lines) > limit || l.Matched < len(l.Lines) || l.Truncated != (l.Matched > len(l.Lines)) {
+	if l == nil || l.Lines == nil || len(l.Lines) > limit || l.Matched < len(l.Lines) || !l.Truncated && l.Matched > len(l.Lines) {
 		return false
 	}
 	for _, line := range l.Lines {

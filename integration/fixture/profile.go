@@ -609,7 +609,7 @@ func (p profile) cleanupBudget() time.Duration {
 	if p.mdsSessions || p.mdsCephFS || p.mdsCephFSData || p.rbdBase {
 		// The CephFS data cleanup reads the namespace back natively before
 		// removing two identities. The RBD cleanup removes its owned pool (with the temporary
-		// mon_allow_pool_delete window, the three images) and two identities.
+		// mon_allow_pool_delete window and all images in the pool) and two identities.
 		return 2 * time.Minute
 	}
 	return time.Minute

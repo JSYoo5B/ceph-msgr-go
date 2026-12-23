@@ -310,7 +310,7 @@ func (c *fixtureCluster) mdsCephFSPushWaitConfig(ctx context.Context, min, max u
 	}
 }
 
-// preparePush records the push baseline and creates the push oracle
+// prepareMDSCephFSPush records the push baseline and creates the push oracle
 // identity. The filesystem must already allow snapshots and neither recall
 // option may have a central entry, so restoration is exact.
 func (c *fixtureCluster) prepareMDSCephFSPush(ctx context.Context, out string) error {

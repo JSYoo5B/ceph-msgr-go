@@ -272,7 +272,7 @@ func TestAuthBundleRequestIsStrictAndOwned(t *testing.T) {
 		"empty":         "",
 		"not base64":    "%%%",
 		"unknown field": base64.RawURLEncoding.EncodeToString([]byte(`{"label":"auth-epoch","key":"x"}`)),
-		"oversized":     strings.Repeat("A", authBundleRequestLimit+1),
+		"oversized":     base64.RawURLEncoding.EncodeToString(append(data, []byte(strings.Repeat(" ", authBundleRequestLimit))...)),
 	} {
 		if _, err := decodeAuthBundleRequest(bad); err == nil {
 			t.Fatal(name, "accepted")

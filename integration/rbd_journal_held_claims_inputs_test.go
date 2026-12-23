@@ -88,6 +88,20 @@ func rbdJournalHeldBreakers(views []string) []rbdJournalHeldBreaker {
 	part := func(name string, f func(r *rbdJournalLostAppendRecord) bool) {
 		out = append(out, rbdJournalHeldBreaker{name, f})
 	}
+	part("PG C held without placement", func(r *rbdJournalLostAppendRecord) bool {
+		if r.Held.Held.Third == nil {
+			return false
+		}
+		r.Held.Held.Third.Objects = nil
+		return true
+	})
+	part("empty multi object name", func(r *rbdJournalLostAppendRecord) bool {
+		if r.Held.Multi == nil {
+			return false
+		}
+		r.Entry.ObjectName = ""
+		return true
+	})
 	part("gate state missing", func(r *rbdJournalLostAppendRecord) bool { r.Gate = nil; return true })
 	part("outcome missing", func(r *rbdJournalLostAppendRecord) bool { r.Outcome = nil; return true })
 	part("dial count missing", func(r *rbdJournalLostAppendRecord) bool { r.DialsTotal = nil; return true })

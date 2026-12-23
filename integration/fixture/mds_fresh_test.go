@@ -191,7 +191,7 @@ func TestMDSFreshNativeMapRejectsForeignOrAmbiguousIdentity(t *testing.T) {
 			x.info["addrs"] = map[string]any{"addrvec": []any{map[string]any{"type": "v1", "addr": "172.18.0.9:6800"}}}
 		},
 		"unspecified addr": func(x *freshNativeTest) {
-			x.info["addrs"] = map[string]any{"addrvec": []any{map[string]any{"type": "v2", "addr": "0.0.0.0:6800"}}}
+			x.info["addrs"] = map[string]any{"addrvec": []any{map[string]any{"type": "v2", "addr": "0.0.0.0:6800", "nonce": 7}}}
 		},
 		"zero port": func(x *freshNativeTest) {
 			x.info["addrs"] = map[string]any{"addrvec": []any{map[string]any{"type": "v2", "addr": "172.18.0.9:0"}}}
@@ -299,7 +299,7 @@ func TestMDSFreshCleanupCachesUnknownAndLocksAreBounded(t *testing.T) {
 	mu.Unlock()
 }
 
-func TestMDSFreshEvidencePublicNoSecrets(t *testing.T) {
+func TestMDSFreshEvidencePermissionsAndSize(t *testing.T) {
 	out := t.TempDir()
 	data := map[string]any{"source_commit": mdsFreshSource, "token": strings.Repeat("a1", 16), "client_identity": "client.mds-fresh-owned"}
 	if err := writeMDSFreshJSON(out, "mds-fresh-oracle.json", data); err != nil {

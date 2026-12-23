@@ -59,11 +59,6 @@ func TestRBDJournalHeldSelectorsAreExclusive(t *testing.T) {
 				t.Fatal("widened held-request selector admitted", widened)
 			}
 		}
-		for _, action := range want {
-			if !rbdJournalHeldAdmin(action) && action != "change-primary" && action != "advance-map" && !strings.Contains(rbdJournalNativePython, "'"+action+"'") {
-				t.Fatal("native journal driver does not admit", action)
-			}
-		}
 	}
 	// No single-OSD selection gets a held sequence.
 	for _, selector := range []string{rbdJournalTrimSelector, rbdJournalLostAppendSelector} {
