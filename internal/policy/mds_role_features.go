@@ -14,7 +14,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // stateful_server(0) for CLIENT peers.
 
 // MDSMonFeatures is what the MDS role advertises on its MON session. Beyond
-// the base Features and the CRUSH admission bits every MON session carries
+// the base Features and the map admission bits every MON session carries
 // (monAdmissionFeatures), each bit is classified:
 //
 //   - UID (0): admission only. The stock MDS requires it of its MON and so
@@ -28,16 +28,13 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 //     only on a session with this mask; the role decodes that answer. On this
 //     session it otherwise selects only OSDMap encodings, which the role
 //     delivers as raw bytes.
-//   - OSDHASHPSPOOL (30): admission only. OSDMap::get_features adds it to
-//     what the MON requires of MDS peers (OSDMonitor::update_msgr_features)
-//     once any pool has FLAG_HASHPSPOOL; on this session it selects only
-//     OSDMap and pg_pool_t encodings, which are raw bytes here.
+//   - OSDMAP_ENC (39) preserves CRUSH choose arguments with bit 21 in raw maps.
 //
 // Bits OSDMap::get_features adds only for map content this role does not
-// track (OSD_CACHEPOOL for tiered pools, OSD_PRIMARY_AFFINITY and
+// track (OSD_CACHEPOOL for tiered pools, and
 // SERVER_REEF for pg_upmap_primaries) are not advertised: a MON of such a
 // cluster answers IDENT_MISSING_FEATURES, a reported outcome.
-const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDHashPSPool
+const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDMapEnc
 
 // MDSMonRequiredFeatures is what the MDS role requires of its MON: the stock
 // MDS's UID and PGID64, MDSENC for the MMDSMap form it decodes, and

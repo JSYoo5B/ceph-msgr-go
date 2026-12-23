@@ -61,10 +61,8 @@ func (a ServiceAuth) entityType() uint8 {
 // supply an arbitrary mask or change authentication or transport security.
 // Each selection affects only the named peer type.
 type Profile struct {
-	// MonPG adds only OSDHASHPSPOOL to MON admission for the replicated
-	// PG profile. It neither widens the MON-only CRUSH admission exception
-	// nor selects OSD codecs, placement or an OSDMap subscription.
-	MonPG bool
+	// MonMgr selects MgrMonFeatures for the MGR role dialing a MON.
+	MonMgr bool
 	// MonMaps requires MDSENC on MON sessions for current MDS maps.
 	MonMaps bool
 	// MonCache requires the cache-pool capability on MON sessions only.

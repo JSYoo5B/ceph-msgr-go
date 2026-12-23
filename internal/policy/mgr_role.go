@@ -59,3 +59,19 @@ const MgrMDSPeerRequiredFeatures uint64 = 1<<ceph.FeatureServerLuminous | messen
 // under DaemonServer's default stateless_server(0) policy for standbys.
 const MgrMgrPeerFeatures uint64 = Features
 const MgrMgrPeerRequiredFeatures uint64 = messenger.RequiredFeatures
+
+// osdMapFeatures are the bits of OSDMap::SIGNIFICANT_FEATURES (osd/OSDMap.h),
+// the only ones that select an OSDMap encoding.
+const osdMapFeatures uint64 = 1<<ceph.FeatureServerNautilus | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerOctopus | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureOSDPoolResend | 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureNewOSDOpEncoding | 1<<ceph.FeatureServerJewel | 1<<ceph.FeatureCrushTunables5 | 1<<ceph.FeatureMsgAddr2
+
+// MgrMonFeatures is what the MGR role advertises on its MON session. A stock
+// MON checks no OSDMap content bit of a MGR (OSDMonitor::update_msgr_features
+// lists OSD, CLIENT, MDS and MON) and re-encodes maps for a session whose
+// osdMapFeatures differ from the quorum's. That encoder asserts on content the
+// session cannot carry: per-pool CRUSH weight-sets without both 21 and 39,
+// upmap entries without 21, upmap primaries without 31. With all of
+// osdMapFeatures the MON sends its stored maps, delivered as raw bytes.
+//
+// MDSENC (29) selects the current FSMap form, also raw. SERVER_OCTOPUS (16)
+// also ends the MON's rerouting of old "tell"-style commands.
+const MgrMonFeatures uint64 = Features | monAdmissionFeatures | osdMapFeatures | 1<<ceph.FeatureMDSEnc

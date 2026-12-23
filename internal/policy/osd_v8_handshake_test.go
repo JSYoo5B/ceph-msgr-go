@@ -50,7 +50,7 @@ func TestReplicatedPGV8HandshakeFeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 				if supported != wantSupported || required != wantRequired {
 					t.Fatal("profile escaped role or changed a default", role, enabled, supported, required)
 				}
-				if role == 4 && supported&(1<<58|1<<49|monAdmissionFeatures&^crushV2AdmissionFeature) != 0 {
+				if role == 4 && supported&(1<<58|1<<49|monAdmissionFeatures&^crushV2AdmissionFeature&^profile) != 0 {
 					t.Fatal("OSD profile added unsupported reply, server or MON bits")
 				}
 			}

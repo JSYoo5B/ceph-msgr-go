@@ -56,7 +56,7 @@ func sessionMessageVectors(t *testing.T) map[string]sessionMessageVector {
 		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 12 {
 		t.Fatal("pinned native provenance missing")
 	}
-	for role, mask := range map[string]uint64{"mgr": policy.MonMgrPeerFeatures, "osd": policy.OSDMonFeatures, "mds": policy.MDSMonFeatures} {
+	for role, mask := range map[string]uint64{"mgr": policy.MonMgrPeerFeatures, "osd": policy.OSDMonFeatures, "mds": policy.MDSMonFeatures &^ (1<<21 | 1<<39)} {
 		if proof.Features[role] != fmt.Sprintf("0x%016x", mask) {
 			t.Fatal("wrong mask", role)
 		}

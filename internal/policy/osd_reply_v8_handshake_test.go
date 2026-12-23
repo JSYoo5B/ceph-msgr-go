@@ -184,7 +184,7 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 				// OSD's bit 21 there must still fail; MDS/MGR admit neither bit.
 				extra := uint64(1 << 58)
 				if role == 1 {
-					extra = 1 << 21
+					extra = 1 << 56
 				}
 				done := make(chan error, 1)
 				go func() {

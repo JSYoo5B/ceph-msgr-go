@@ -289,11 +289,12 @@
 //     the legacy-command check of Monitor::handle_command (line 3602) and OSD
 //     and MDS service decisions on other session types. Admission-only on
 //     MON-peer sessions.
-//   - The CRUSH-generation bits CRUSH_TUNABLES (18), CRUSH_TUNABLES2 (25),
+//   - The map admission bits OSDHASHPSPOOL (30), OSDMAP_PG_UPMAP (21),
+//     CRUSH_TUNABLES (18), CRUSH_TUNABLES2 (25),
 //     CRUSH_V2 (36), CRUSH_TUNABLES3 (41), CRUSH_V4 (48) and CRUSH_TUNABLES5
 //     (58). OSDMonitor::update_msgr_features (mon/OSDMonitor.cc lines
 //     1094-1112) raises the MON, OSD, CLIENT and MDS policies' required masks
-//     to what the OSDMap's CRUSH map needs (OSDMap::get_features), so a stock
+//     to what the OSDMap needs (OSDMap::get_features), so a stock
 //     MON's handshake requirement of a MON peer is more than SERVER_LUMINOUS
 //     once its OSDMap is active. A stock Tentacle fixture required
 //     0x0401020002040000 (bits 18, 25, 41, 48 and 58) of the Go MON-peer

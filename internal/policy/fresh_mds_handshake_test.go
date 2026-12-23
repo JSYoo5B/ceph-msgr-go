@@ -62,7 +62,7 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 						Auth:     auth,
 
 						// A fresh MDS always uses its fixed masks.
-						Profile: Profile{MonMaps: true, MonPG: true, PG: true, Reply: true},
+						Profile: Profile{MonMaps: true, PG: true, Reply: true},
 						Mode:    mode,
 						Limit:   4096,
 						Timeout: time.Second}, rank)

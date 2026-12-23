@@ -24,7 +24,9 @@ var ErrMapOverflow = errors.New("ceph: OSD map queue exceeded")
 // which can extend beyond the included blobs; both are absent (zero) in v1.
 // They do not describe a map applied by this library. Each slice belongs to the
 // caller; blob Data slices are views into RawFront's complete envelope.
-// No map is applied here.
+// Stock Tentacle MONs send the current map encoding including pg_upmap.
+// Client connections still receive version 2 pool entries. Use osd dump
+// for flags, min_size and erasure-code profiles. No map is applied here.
 type MapBatch struct {
 	FSID                      ceph.FSID
 	Version, CompatVersion    uint16
