@@ -142,3 +142,36 @@ func TestFuseTailFailureAndLaterLog(t *testing.T) {
 		t.Fatal(err, len(data))
 	}
 }
+
+func TestJournalCatchUpInterruptedRead(t *testing.T) {
+	for _, mismatch := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 6500*time.Millisecond)
+			defer cancel()
+			cause := errors.New("rados: object not found")
+			calls := 0
+			err := waitJournalObject(ctx, "wanted", func(call context.Context) (string, error) {
+				calls++
+				select {
+				case <-call.Done():
+					return "", call.Err()
+				case <-time.After(time.Second):
+					if mismatch && calls == 2 {
+						return "older", nil
+					}
+					return "", cause
+				}
+			})
+			if calls != 3 || !errors.Is(err, context.DeadlineExceeded) || strings.Count(err.Error(), context.DeadlineExceeded.Error()) != 1 {
+				t.Fatal(calls, err)
+			}
+			if mismatch {
+				if errors.Is(err, cause) || !strings.Contains(err.Error(), "digest mismatch") {
+					t.Fatal(err)
+				}
+			} else if !errors.Is(err, cause) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
