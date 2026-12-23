@@ -39,15 +39,10 @@ func (c *fixtureCluster) controlMonitorRestartRequest(ctx context.Context, out s
 		if len(fields) != 2 {
 			return errors.New("invalid restart request")
 		}
-		d, err := c.daemon(ctx, "mon", fields[1])
-		if err != nil {
-			return err
-		}
-		if err = d.Stop(ctx, nil); err != nil {
-			return err
-		}
-		if err = d.Start(ctx); err != nil {
-			return err
+		for _, action := range []string{"stop", "start"} {
+			if err := c.runDaemonAction(ctx, out, "mon", action, fields[1]); err != nil {
+				return err
+			}
 		}
 		if err = c.waitReady(ctx, false); err != nil {
 			return err
@@ -81,17 +76,8 @@ func (c *fixtureCluster) controlMonitorQuorumRequests(ctx context.Context, out s
 		}
 		// MON a's Start waits for CLI readiness: restore a quorum with b/c first.
 		for _, name := range []string{"b", "c", "a"} {
-			d, e := c.daemon(ctx, "mon", name)
-			if e != nil {
-				return e
-			}
-			if action == "stop" {
-				e = d.Stop(ctx, nil)
-			} else {
-				e = d.Start(ctx)
-			}
-			if e != nil {
-				return e
+			if err := c.runDaemonAction(ctx, out, "mon", action, name); err != nil {
+				return err
 			}
 		}
 		if action == "start" {
@@ -111,14 +97,10 @@ var _ = defineControl("mon-quorum", frozenControlRank(56), (*fixtureCluster).con
 
 func (c *fixtureCluster) controlLegacyMonitorStopRequest(ctx context.Context, out string) error {
 	if fileExists(filepath.Join(out, "stop-mon-a")) && !fileExists(filepath.Join(out, "mon-a-stopped")) {
-		d, e := c.daemon(ctx, "mon", "a")
-		if e != nil {
-			return e
+		if err := c.runDaemonAction(ctx, out, "mon", "stop", "a"); err != nil {
+			return err
 		}
-		if e = d.Stop(ctx, nil); e != nil {
-			return e
-		}
-		if e = publishAck(out, "mon-a-stopped"); e != nil {
+		if e := publishAck(out, "mon-a-stopped"); e != nil {
 			return e
 		}
 	}

@@ -285,11 +285,11 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 		if s == nil || s.target.ID != id || s.receipt.Phase != "exit" {
 			return errors.New("a restore request needs the exit of the same OSD first")
 		}
-		if err := s.cut.Restore(ctx); err != nil {
+		if err := boundedControl(ctx, s.cut.Restore); err != nil {
 			return fmt.Errorf("restore the cluster endpoint of osd.%d: %w", id, err)
 		}
 		s.receipt.Restored = true
-		if err := s.target.Start(ctx); err != nil {
+		if err := boundedControl(ctx, s.target.Start); err != nil {
 			return fmt.Errorf("start osd.%d: %w", id, err)
 		}
 		s.receipt.Started = true
@@ -321,7 +321,7 @@ func (c *fixtureCluster) finishOSDHeartbeat(ctx context.Context) error {
 	}
 	var errs []error
 	if !s.receipt.Restored {
-		if err := s.cut.Restore(ctx); err != nil {
+		if err := boundedControl(ctx, s.cut.Restore); err != nil {
 			errs = append(errs, fmt.Errorf("restore the cluster endpoint of osd.%d: %w", s.receipt.Target, err))
 		} else {
 			s.receipt.Restored = true
@@ -331,7 +331,7 @@ func (c *fixtureCluster) finishOSDHeartbeat(ctx context.Context) error {
 		if state, err := s.target.State(ctx); err != nil {
 			errs = append(errs, err)
 		} else if !state.Running {
-			errs = append(errs, s.target.Start(ctx))
+			errs = append(errs, boundedControl(ctx, s.target.Start))
 		}
 	}
 	return errors.Join(errs...)

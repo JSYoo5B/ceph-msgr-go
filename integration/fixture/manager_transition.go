@@ -383,11 +383,11 @@ func (c *fixtureCluster) restartManagersWithReceipt(ctx context.Context, out, id
 		return write(err)
 	}
 	for _, d := range managers {
-		if err := d.Stop(ctx, nil); err != nil {
+		if err := boundedControl(ctx, func(call context.Context) error { return d.Stop(call, nil) }); err != nil {
 			receipt.Result = "stop mgr." + d.DaemonName + ": " + err.Error()
 			return write(err)
 		}
-		if err := d.Start(ctx); err != nil {
+		if err := boundedControl(ctx, d.Start); err != nil {
 			receipt.Result = "start mgr." + d.DaemonName + ": " + err.Error()
 			return write(err)
 		}

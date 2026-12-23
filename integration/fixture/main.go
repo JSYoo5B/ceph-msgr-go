@@ -299,6 +299,12 @@ func serve(ctx context.Context, project, out string, p profile) (result error) {
 	if p.runtime != "host" {
 		return recordUnstarted(out, errors.New("serve requires CEPH_MSGR_TEST_RUNTIME=host"))
 	}
+	if p.sequence != "" {
+		return recordUnstarted(out, errors.New("serve does not support sequence"))
+	}
+	if p.input(suitePartInput) != "" {
+		return recordUnstarted(out, errors.New("serve does not support suite_part"))
+	}
 	// Staging copies files into the output directory; the cluster below is
 	// the first fixture resource.
 	if err := stageAssets(project, out, p); err != nil {

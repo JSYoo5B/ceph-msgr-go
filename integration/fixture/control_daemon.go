@@ -123,13 +123,24 @@ func (c *fixtureCluster) controlDaemonRequests(ctx context.Context, out string) 
 // every control one request at a time, so an unbounded Docker call would
 // hold the undo request of every other control behind it.
 func (c *fixtureCluster) runDaemonAction(ctx context.Context, out, kind, action, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, fixtureStartupTimeout)
+	return boundedControl(ctx, func(ctx context.Context) error {
+		daemon, err := c.daemon(ctx, kind, name)
+		if err != nil {
+			return err
+		}
+		return c.applyDaemonAction(ctx, out, kind, action, name, daemon, dockerKill)
+	})
+}
+
+// boundedControl gives one Docker operation its own
+// deadline. Cleanup can use a fresh context after a failed request.
+func boundedControl(ctx context.Context, operation func(context.Context) error) error {
+	call, cancel := context.WithTimeout(ctx, fixtureStartupTimeout)
 	defer cancel()
-	daemon, err := c.daemon(ctx, kind, name)
-	if err != nil {
+	if err := call.Err(); err != nil {
 		return err
 	}
-	return c.applyDaemonAction(ctx, out, kind, action, name, daemon, dockerKill)
+	return operation(call)
 }
 
 func (c *fixtureCluster) applyDaemonAction(ctx context.Context, out, kind, action, name string, daemon testcontainers.Container, kill func(string) func(context.Context) error) error {
