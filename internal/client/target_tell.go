@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TargetTell binds one command to an authenticated target. Validate checks
@@ -57,10 +54,9 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if err := s.Err(); err != nil {
 		return result, err
 	}
-	var object map[string]json.RawMessage
-	var prefix string
-	if err := json.Unmarshal(input.JSON, &object); err != nil || object == nil || json.Unmarshal(object["prefix"], &prefix) != nil || strings.TrimSpace(prefix) == "" {
-		return result, errors.New("ceph: command JSON requires a string prefix")
+	object, err := command.TargetObject(input.JSON)
+	if err != nil {
+		return result, err
 	}
 	if t.Validate != nil {
 		if err := t.Validate(object); err != nil {
@@ -88,19 +84,8 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if err != nil {
 		return result, t.OperationError(err)
 	}
-	if reply.Type != ceph.TellCommandReplyMessage || reply.Version != 1 || reply.CompatVersion != 1 {
-		err = wire.ErrVersion
-	} else if len(reply.Middle) != 0 {
-		err = message.ErrFrame
-	} else if uint64(len(reply.Front))+uint64(len(reply.Middle))+uint64(len(reply.Data))+41 > uint64(t.Limit) {
-		err = wire.ErrLimit
-	} else {
-		result, err = command.CommandReply(reply, t.Limit)
-	}
+	result, err = command.TargetReply(reply, t.Limit)
 	if err != nil {
-		if result.Data == nil {
-			result.Data = append([]byte(nil), reply.Data...)
-		}
 		cause := fmt.Errorf("%w: invalid target command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
