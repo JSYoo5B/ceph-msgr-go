@@ -127,9 +127,29 @@ class RequiredTests(unittest.TestCase):
 
     def test_no_requirement_including_dependabot(self):
         self.api.pulls[1]["user"] = dict(login="dependabot[bot]")
-        gate.apply(self.api, {"SHA": HEAD}, "evaluate")
+        gate.apply(self.api, event(GITHUB_EVENT_NAME="workflow_run"), "evaluate")
         self.check("success")
         self.out.assert_called_once_with(settled="true")
+
+    def test_workflow_run_without_open_pr_settles_without_writing(self):
+        with patch("builtins.print") as log:
+            gate.apply(self.api, event(GITHUB_EVENT_NAME="workflow_run", SHA=NEW), "evaluate")
+        self.assertIn(NEW, str(log.call_args))
+        self.assertEqual(self.api.writes, [])
+        self.out.assert_called_once_with(settled="true")
+
+    def test_manual_refresh_without_open_pr_fails(self):
+        with self.assertRaisesRegex(ValueError, "no open PR"):
+            gate.apply(self.api, event(GITHUB_EVENT_NAME="workflow_dispatch", SHA=NEW), "evaluate")
+        self.assertEqual(self.api.writes, [])
+        self.out.assert_not_called()
+
+    def test_workflow_run_with_unreadable_pulls_leaves_fallback_enabled(self):
+        with patch.object(self.api, "open_pulls", side_effect=RuntimeError("lookup failed")):
+            with self.assertRaisesRegex(RuntimeError, "lookup failed"):
+                gate.apply(self.api, event(GITHUB_EVENT_NAME="workflow_run"), "evaluate")
+        self.assertEqual(self.api.writes, [])
+        self.out.assert_not_called()
 
     def test_register_before_acknowledgement_and_drop_exactly_one_set(self):
         gate.apply(self.api, event(selectors="race unit"), "register")
