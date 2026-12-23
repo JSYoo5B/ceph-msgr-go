@@ -41,8 +41,8 @@ time) reports the start-state check after each test on a line
 test then fails the gate with the check's conditions, and the tests the
 sequence did not reach are missing. A snapshot taken with --sequence
 (the job forwards CEPH_MSGR_TEST_SEQUENCE) also requires a passed check line
-after every expected test, so a fixture that ran the union selector without
-the checks between tests cannot pass.
+after each PASS and before the next test starts, including a final check
+after the last PASS.
 
 A row with rgw_native=1 runs one RGW checkpoint of the nested fixture module
 instead of the product suites (integration/fixture/rgw_native_route.go). Its
@@ -172,6 +172,7 @@ def verify(request, text, stream=None, head=None):
     the test2json text (read from the request's file when None) and head the
     checkout's revision after the run (unchecked when None)."""
     suite, observed, problems, passed_checks = None, {}, [], set()
+    pending = None
     selected = {}
     backend = request.get("backend")
     for line in text.splitlines():
@@ -188,7 +189,10 @@ def verify(request, text, stream=None, head=None):
             continue
         if line in ["Running Ceph test suite: " + suite for suite, _ in SUITES] + [
                 "Running Ceph test suite: " + RGW_SUITE[0]]:
+            pending = None
             suite = line.rsplit(" ", 1)[1]
+        if re.fullmatch(r"=== RUN\s+Test\w*", line):
+            pending = None
         cell = re.fullmatch(r" +--- (SKIP|FAIL): (Test\w*/\S+) \([^\r\n]*\)", line)
         if suite and cell:
             problems.append("%s/%s: %s" % (suite, cell[2], cell[1]))
@@ -198,18 +202,20 @@ def verify(request, text, stream=None, head=None):
             if key in observed:
                 problems.append("duplicate result: %s/%s" % key)
             observed[key] = match[1]
+            pending = key if match[1] == "PASS" else None
         check = re.fullmatch(r"Fixture start state after (" + SUITE_NAMES + r")/(Test\w*): FAILED: ([^\r\n]*)", line)
         if check:
             problems.append("%s/%s: the fixture start-state check after it failed: %s" % (check[1], check[2], check[3]))
         checked = re.fullmatch(r"Fixture start state after (" + SUITE_NAMES + r")/(Test\w*): passed \([^\r\n]*\)", line)
-        if checked:
-            passed_checks.add((checked[1], checked[2]))
+        if checked and pending == (checked[1], checked[2]):
+            passed_checks.add(pending)
+            pending = None
     for key in map(tuple, request["expected"]):
         if observed.get(key) != "PASS":
             problems.append("%s/%s: %s" % (*key, observed.get(key, "MISSING")))
     if request.get("sequence"):
-        for key in map(tuple, request["expected"]):
-            if observed.get(key) == "PASS" and key not in passed_checks:
+        for key, state in observed.items():
+            if state == "PASS" and key not in passed_checks:
                 problems.append("%s/%s: no passed fixture start-state check after it" % key)
     expected_keys = set(map(tuple, request["expected"]))
     for name, names in selected.items():

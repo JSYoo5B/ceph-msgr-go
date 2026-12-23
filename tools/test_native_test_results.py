@@ -94,6 +94,18 @@ class NativeResultTests(unittest.TestCase):
         # fixture that ran the union without checks cannot pass.
         sequenced = dict(request, sequence=True)
         self.assertTrue(results.verify(sequenced, passed)["passed"])
+        start, first, check, next_suite, second, final = passed.splitlines()
+        for lines, missing in (
+                ([check, start, first, next_suite, second, final], "TestA"),
+                ([start, first, next_suite, second, check, final], "TestA"),
+                ([start, first, next_suite, check, second, final], "TestA"),
+                ([start, first, "=== RUN   TestB", check, second, final], "TestA"),
+                ([start, first, check, next_suite, second], "TestB")):
+            with self.subTest(lines=lines):
+                log = "\n".join(lines)
+                self.assertTrue(results.verify(request, log)["passed"])
+                self.assertIn(f"api/{missing}: no passed fixture start-state check after it",
+                              results.verify(sequenced, log)["problems"])
         unchecked = passed.replace("Fixture start state after api/TestA: passed (1 polls, 300 ms)\n", "")
         self.assertTrue(results.verify(request, unchecked)["passed"])
         self.assertIn("api/TestA: no passed fixture start-state check after it", results.verify(sequenced, unchecked)["problems"])
