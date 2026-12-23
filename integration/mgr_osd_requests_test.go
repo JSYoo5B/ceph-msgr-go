@@ -3,7 +3,6 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephMgrOSDRequestsIntegration disables periodic scrubs and observes
@@ -39,7 +39,7 @@ func TestCephMgrOSDRequestsIntegration(t *testing.T) {
 		t.Fatal("OSD oracle", err)
 	}
 	pools := createOwnedPools(t, ctx, base, 1)
-	degraded := nativePool(t, ctx, "create", map[string]any{"slot": 2, "size": 2, "min_size": 1, "pg_num": 1, "hashpspool": false})
+	degraded := nativePool(t, ctx, "create", map[string]any{"slot": 2, "size": 2, "min_size": 1, "pg_num": 1, "hashpspool": isReplicatedPGFixtureProfile()})
 	if degraded.PoolID <= 0 || degraded.PoolID == pools.ids[1] || degraded.PoolID == base.Pool {
 		t.Fatal("unexpected degraded pool")
 	}
