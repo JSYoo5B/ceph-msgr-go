@@ -1090,8 +1090,9 @@ func decodeRBDLockNative(action, token string, request int64, plan rbdLockPlan, 
 
 func (result *rbdLockNative) validateImage(plan rbdLockPlan) error {
 	s := result.Stat
-	if !(result.rbdParentlessImage.valid(plan.Image, plan.Order, plan.Features) && result.MapObject == "rbd_object_map."+result.ImageID &&
-		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Snapshots) == 0) {
+	imageValid := result.validParentlessImage(plan.Image, plan.Order, plan.Features) && result.MapObject == "rbd_object_map."+result.ImageID &&
+		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Snapshots) == 0
+	if !imageValid {
 		return errors.New("native RBD lock image differs")
 	}
 	if !rbdLockLockersValid(result.Lockers) || !rbdWriteWatchersValid(result.Watchers) || !rbdLockDiffValid(result.Diff, plan.Size) || !rbdLockRawValid(result.MapRaw, result.MapObject) {
@@ -1112,8 +1113,9 @@ func (result *rbdLockNative) validateImage(plan rbdLockPlan) error {
 	var offset uint64
 	for i, o := range result.Objects {
 		view := o.Head
+		headValid := view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == ""
 		if o.Index != uint64(i) || o.Name != fmt.Sprintf("%s.%016x", s.Prefix, i) || view.Offset != offset || view.Size > s.ObjectSize ||
-			!(view.Exists && view.Errno == 0 && len(view.SHA256) == 64 || !view.Exists && view.Errno == 2 && view.Size == 0 && view.SHA256 == "") {
+			!headValid {
 			return fmt.Errorf("native RBD lock object %d differs", i)
 		}
 		offset += view.Size

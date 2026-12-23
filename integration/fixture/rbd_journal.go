@@ -1709,9 +1709,10 @@ func decodeRBDJournalNative(action, token string, request int64, plan rbdJournal
 	}
 	s := result.Stat
 	prefix := fmt.Sprintf("journal_data.%d.%s.", result.PoolID, result.ImageID)
-	if !(s != nil && result.rbdImageHeader.valid(plan.Features, s.Prefix) &&
+	imageValid := s != nil && result.validHeader(plan.Features, s.Prefix) &&
 		result.JournalHeader == "journal."+result.ImageID && result.JournalPrefix == prefix &&
-		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order) {
+		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order
+	if !imageValid {
 		return rbdJournalNative{}, errors.New("native RBD journal image differs")
 	}
 	ok := rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) &&

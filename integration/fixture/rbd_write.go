@@ -393,9 +393,10 @@ func decodeRBDWriteNative(action, token string, request int64, plan rbdWritePlan
 		return rbdWriteNative{}, errors.New("native RBD write output identity differs")
 	}
 	s := result.Stat
-	if !(result.rbdParentlessImage.valid(plan.Image, plan.Order, plan.Features) &&
+	imageValid := result.validParentlessImage(plan.Image, plan.Order, plan.Features) &&
 		slices.Contains(plan.sizes(), s.Size) && s.Objects == (s.Size+s.ObjectSize-1)/s.ObjectSize &&
-		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)) {
+		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)
+	if !imageValid {
 		return rbdWriteNative{}, errors.New("native RBD write image differs")
 	}
 	ok := len(result.ClassCalls) == len(rbdWriteClassCalls) &&

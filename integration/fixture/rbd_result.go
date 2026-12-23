@@ -43,7 +43,7 @@ type rbdImageHeader struct {
 	Features     uint64 `json:"features"`
 }
 
-func (h rbdImageHeader) valid(features uint64, prefix string) bool {
+func (h rbdImageHeader) validHeader(features uint64, prefix string) bool {
 	return h.ImageID != "" && !strings.ContainsAny(h.ImageID, "./ \x00") && h.HeaderObject == "rbd_header."+h.ImageID &&
 		prefix == "rbd_data."+h.ImageID && h.Features == features
 }
@@ -58,9 +58,9 @@ type rbdParentlessImage struct {
 	StripeCount uint64       `json:"stripe_count"`
 }
 
-func (im rbdParentlessImage) valid(image string, order int, features uint64) bool {
+func (im rbdParentlessImage) validParentlessImage(image string, order int, features uint64) bool {
 	s := im.Stat
-	return s != nil && im.rbdImageHeader.valid(features, s.Prefix) && im.IDObject == "rbd_id."+image &&
+	return s != nil && im.validHeader(features, s.Prefix) && im.IDObject == "rbd_id."+image &&
 		s.Order == order && s.ObjectSize == 1<<order && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
 		im.StripeUnit == s.ObjectSize && im.StripeCount == 1
 }

@@ -560,8 +560,9 @@ func decodeRBDBaseNative(action, token string, request int64, plan rbdBasePlan, 
 		return rbdBaseNative{}, errors.New("native RBD output identity differs")
 	}
 	s := result.Stat
-	if !(result.rbdParentlessImage.valid(plan.Image, plan.Order, plan.Features) &&
-		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)) {
+	imageValid := result.validParentlessImage(plan.Image, plan.Order, plan.Features) &&
+		rbdSingleSnapshot(result.Snapshots, plan.Snapshot, plan.Size)
+	if !imageValid {
 		return rbdBaseNative{}, errors.New("native RBD base image differs")
 	}
 	ok := len(result.ClassCalls) == len(rbdBaseClassMethods)
