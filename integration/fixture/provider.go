@@ -26,6 +26,7 @@ import (
 // The provider owns daemons and topology; the adapter owns only the native
 // oracle/test client and the IPC directory. No daemon entrypoint is replaced.
 type fixtureCluster struct {
+	fullFSMap fullFSMapScope
 	testcontainers.Container
 	cluster    *ceph.Container
 	profile    profile
