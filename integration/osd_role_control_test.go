@@ -622,14 +622,17 @@ func (h *heartbeatServer) setWithhold(on bool) { h.mu.Lock(); h.withhold = on; h
 // monitorLog drains the OSD role's MON session handles, keeping the newest
 // OSDMap epoch, the latest MgrMap and the MOSDMarkMeDown echoes.
 type monitorLog struct {
-	version *cephmon.MapVersion
-	command *osd.ControlMessage
-	mu      sync.Mutex
-	changed chan struct{}
-	newest  uint32
-	mgr     *presence.ManagerMap
-	echoes  []cephosd.OSDMarkMeDown
-	types   map[uint16]int
+	version        *cephmon.MapVersion
+	command        *osd.ControlMessage
+	mu             sync.Mutex
+	changed        chan struct{}
+	newest         uint32
+	fullEpoch      uint32
+	fullGeneration uint64
+	fullFSID       ceph.FSID
+	mgr            *presence.ManagerMap
+	echoes         []cephosd.OSDMarkMeDown
+	types          map[uint16]int
 }
 
 func (l *monitorLog) drain(ctx context.Context, daemon *osd.Daemon) {
@@ -651,8 +654,13 @@ func (l *monitorLog) drain(ctx context.Context, daemon *osd.Daemon) {
 			if in.CommandReply != nil && in.Transaction == 2 {
 				l.command = &in
 			}
-			if in.OSDMap != nil && in.OSDMap.NewestMap > l.newest {
-				l.newest = in.OSDMap.NewestMap
+			if batch := in.OSDMap; batch != nil {
+				l.newest = max(l.newest, batch.NewestMap)
+				for _, full := range batch.FullMaps {
+					if len(full.Data) > 0 && full.Epoch > l.fullEpoch {
+						l.fullEpoch, l.fullGeneration, l.fullFSID = full.Epoch, m.Generation(), batch.FSID
+					}
+				}
 			}
 			if in.MgrMap != nil {
 				l.mgr = in.MgrMap
@@ -751,7 +759,9 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 //
 // Boot. The daemon authenticates as osd.<id>, presents the public address
 // vector, subscribes to osdmap, mgrmap and osd_pg_creates and receives
-// MOSDMap 4/3 batches, decoded. Its MOSDBoot carries a superblock for the
+// MOSDMap 4/3 batches. Starting at zero requests a full map. Check the
+// negotiated choose-args and map encoding bits, session, FSID, epoch and
+// nonempty opaque payload. Its MOSDBoot carries a superblock for the
 // cluster FSID and the OSD's UUID, the cluster and heartbeat address
 // vectors, the epoch it holds as Paxos version and osd.0's own feature
 // bits; the native map must then show osd.<id> up and in with exactly the
@@ -1092,14 +1102,20 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if cmd.CommandReply.Result != 0 || !strings.Contains(string(cmd.Data), before.FSID) {
 		t.Fatalf("preboot command %+v output %q", cmd.CommandReply, cmd.Data)
 	}
-	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
+	const mapFeatures = 1<<ceph.FeatureCrushChooseArgs | 1<<ceph.FeatureOSDMapEnc
+	if monitor.Features()&mapFeatures != mapFeatures {
+		t.Fatalf("MON features %#x lack required map bits %#x", monitor.Features(), mapFeatures)
+	}
+	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap"}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
 		t.Fatal(err)
 	}
-	log.until(t, time.Minute, "an OSDMap and a MgrMap", func() bool { return log.newest >= before.Epoch && log.mgr != nil && log.mgr.Available })
+	log.until(t, time.Minute, "a full OSDMap and a MgrMap", func() bool {
+		return uint64(log.fullEpoch) >= version.Newest && log.fullGeneration == monitor.Generation() && log.fullFSID == fsid && log.mgr != nil && log.mgr.Available
+	})
 	log.mu.Lock()
-	types := maps.Clone(log.types)
+	fullEpoch, types := log.fullEpoch, maps.Clone(log.types)
 	log.mu.Unlock()
-	t.Logf("MON session generation %d features %#x; OSDMap epoch %d; message types %v", monitor.Generation(), monitor.Features(), log.epoch(), types)
+	t.Logf("MON session generation %d features %#x; full OSDMap epoch %d; message types %v", monitor.Generation(), monitor.Features(), fullEpoch, types)
 
 	// Refusals: cluster FSID, SERVER_REEF mask, OSD UUID.
 	held := log.epoch()
