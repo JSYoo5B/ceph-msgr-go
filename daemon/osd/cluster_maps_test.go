@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterSharesMaps(t *testing.T) {
 	client, server := newClusterPair(t).connect(t)
 	ctx := daemontest.Bounded(t)

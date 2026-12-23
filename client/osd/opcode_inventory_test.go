@@ -57,6 +57,7 @@ func TestImplementedOSDOpcodesHavePublicRoutes(t *testing.T) {
 	}
 }
 
+//spec:unit OSD daemon outgoing object operations
 func TestClientRejectsDaemonCopyGet(t *testing.T) {
 	if err := preflightConnection().checkOptions(Request{Operations: []Operation{{Code: Opcode(osdproto.OpCopyGet)}}}); err == nil {
 		t.Fatal("COPY_GET admitted on client connection")

@@ -12,6 +12,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
+//spec:unit OSD daemon outgoing object operations
 func TestCopyGetInput(t *testing.T) {
 	get := Operation{Code: OpCopyGet, CopyGet: cephosd.CopyGet{MaxBytes: 4096}}
 	in := appendOperationData(nil, []Operation{get})
@@ -28,6 +29,7 @@ func TestCopyGetInput(t *testing.T) {
 	}
 }
 
+//spec:vector OSD daemon outgoing object operations
 func TestCopyGetNativeOutput(t *testing.T) {
 	raw, err := os.ReadFile("testdata/osd-objecter-native-provenance.json")
 	if err != nil {

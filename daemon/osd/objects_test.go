@@ -65,6 +65,7 @@ func serveObjectPeer(c net.Conn, wrong bool) error {
 	}
 }
 
+//spec:unit OSD daemon outgoing object operations
 func TestOSDObjectSessionOutcomes(t *testing.T) {
 	d := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
 	ctx := daemontest.Bounded(t)

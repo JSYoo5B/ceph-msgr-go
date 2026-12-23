@@ -34,6 +34,7 @@ func objecterVectors(t *testing.T) map[string]map[string]any {
 	return result.Fixtures
 }
 
+//spec:vector OSD daemon outgoing object operations
 func TestOSDObjectRequestFlags(t *testing.T) {
 	vectors := objecterVectors(t)
 	for name, r := range map[string]ObjectRequest{
@@ -71,6 +72,7 @@ func TestOSDObjectRequestFlags(t *testing.T) {
 	}
 }
 
+//spec:vector OSD daemon peering and replication messages
 func TestOSDClusterMapNative(t *testing.T) {
 	vectors := objecterVectors(t)
 	share := MapShare{FSID: ceph.FSID{1}, OldestMap: 2, NewestMap: 12, IncrementalMaps: []cephmaps.OSDBlob{{Epoch: 10, Data: []byte("a")}, {Epoch: 11, Data: []byte("b")}}, FullMaps: []cephmaps.OSDBlob{{Epoch: 12, Data: []byte("full")}}}
