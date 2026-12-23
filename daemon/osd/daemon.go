@@ -90,8 +90,15 @@ type Options struct {
 	Identity       string
 	Key            ceph.Key
 	ConnectionMode messenger.ConnectionMode
-	ExpectedFSID   string
-	Hostname       string
+	// Compression lists the onwire methods this OSD offers an OSD peer it
+	// dials, in order of preference, and accepts from an OSD peer that
+	// dials it, on cluster, heartbeat and public sessions in CRC mode.
+	// Empty, the default, negotiates none, as a stock OSD with
+	// ms_osd_compress_mode=none. Dial copies the list and rejects any
+	// method other than snappy or zstd.
+	Compression  []messenger.Compression
+	ExpectedFSID string
+	Hostname     string
 	// PublicAddresses is the address vector of the consumer's public
 	// endpoint, presented in CLIENT_IDENT on every MON and MGR session.
 	// Each address needs a valid endpoint; the MON refuses a boot from a
@@ -144,6 +151,7 @@ type State struct {
 type presenceRole struct {
 	id              int32
 	public          []ceph.Address
+	compression     []messenger.Compression
 	maxInboundBytes uint64
 }
 
@@ -221,7 +229,12 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	role := &presenceRole{id: id, public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
+	for _, method := range options.Compression {
+		if method != messenger.CompressionSnappy && method != messenger.CompressionZstd {
+			return nil, fmt.Errorf("ceph: compression method %d is not implemented", method)
+		}
+	}
+	role := &presenceRole{id: id, compression: slices.Clone(options.Compression), public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err

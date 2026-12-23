@@ -34,6 +34,11 @@ type AcceptPolicy struct {
 	// lie within its supported mask.
 	Peers map[uint8]AcceptPeerFeatures
 	Mode  ConnectionMode
+	// Compression maps an admitted peer entity type to the onwire methods
+	// this endpoint accepts from it in CRCMode. The first method of the
+	// peer's offer that is listed is selected. A type without an entry is
+	// declined. Accept rejects configured methods without a codec.
+	Compression map[uint8][]Compression
 	// Verifier returns the authentication plugin of one connection from an
 	// admitted peer type, in the acceptor's mode. Its Method is the one
 	// method allowed; its refusals are answered with AUTH_BAD_METHOD
@@ -92,6 +97,8 @@ type AcceptedPeer struct {
 	// Verifier is the plugin that authenticated the peer, kept for a
 	// session that continues its exchange (a MON's in-session CephX).
 	Verifier Verifier
+	// Compression is the onwire method selected for this connection.
+	Compression Compression
 	// Link is the session that took the connection through Lossless or
 	// MoreLossless. Published reports that the connection created it.
 	Link      *Link
@@ -195,6 +202,11 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 			return nil, AcceptedPeer{}, errors.New("ceph messenger: invalid accept policy feature mask")
 		}
 	}
+	for _, methods := range policy.Compression {
+		if err = checkCompression(methods); err != nil {
+			return nil, AcceptedPeer{}, err
+		}
+	}
 	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || policy.Verifier == nil || policy.CheckIdentity == nil || policy.GlobalSeq == nil || policy.Authorize == nil {
 		return nil, AcceptedPeer{}, errors.New("ceph messenger: incomplete accept policy")
 	}
@@ -229,7 +241,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	}
 	a.r.SetLimit(policy.MessageLimit)
 	a.w.SetLimit(policy.MessageLimit)
-	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features}
+	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features, Compression: a.peer.Compression}
 	if a.claim != nil {
 		claim := a.claim
 		a.claim = nil
@@ -327,7 +339,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	if a.compress {
 		*stage = AcceptCompression
-		if err := a.declineCompression(); err != nil {
+		if err := a.negotiateCompression(); err != nil {
 			return err
 		}
 	}
@@ -462,8 +474,17 @@ func identMissingFeaturesPayload(missing uint64) []byte {
 // sessionResetPayload is a full reset.
 func sessionResetPayload() []byte { return []byte{1} }
 
-// compressionDonePayload declines: not compressed, method none.
-func compressionDonePayload() []byte { return []byte{0, 0, 0, 0, 0} }
+// compressionDonePayload names the selected method; CompressionNone declines.
+func compressionDonePayload(method Compression) []byte {
+	e := wire.Encoder{}
+	if method == CompressionNone {
+		e.U8(0)
+	} else {
+		e.U8(1)
+	}
+	e.U32(uint32(method))
+	return e.Data
+}
 
 func (a *acceptor) badMethod(method uint32, code int32) error {
 	return a.write(transport.AuthBadMethod, a.badMethodPayload(method, code))
@@ -574,7 +595,11 @@ func (a *acceptor) verifyTranscripts() error {
 	return nil
 }
 
-func (a *acceptor) declineCompression() error {
+// negotiateCompression answers the peer's offer as native
+// handle_compression_request does: the first offered method this endpoint
+// accepts from the peer's type, or none. COMPRESSION_DONE itself is never
+// compressed.
+func (a *acceptor) negotiateCompression() error {
 	f, err := a.read()
 	if err != nil {
 		return err
@@ -583,15 +608,28 @@ func (a *acceptor) declineCompression() error {
 		return fmt.Errorf("%w: expected compression request, got tag %d", message.ErrFrame, f.Tag)
 	}
 	d := wire.NewDecoder(f.Segments[0])
-	d.Bool()
-	n := d.Count(4, 32)
-	for i := 0; i < n; i++ {
-		d.U32()
+	enabled, selected := d.Bool(), CompressionNone
+	accepted := a.policy.Compression[a.peer.PeerType]
+	for range d.Count(4, 32) {
+		method := Compression(d.U32())
+		if selected == CompressionNone && slices.Contains(accepted, method) {
+			selected = method
+		}
 	}
 	if err := d.Done(); err != nil {
 		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
-	return a.write(transport.CompressionDone, compressionDonePayload())
+	if !enabled || a.policy.Mode != CRCMode {
+		selected = CompressionNone
+	}
+	if err := a.write(transport.CompressionDone, compressionDonePayload(selected)); err != nil || selected == CompressionNone {
+		return err
+	}
+	a.peer.Compression = selected
+	if err := a.r.EnableCompression(transport.CompressionAlgorithm(selected)); err != nil {
+		return err
+	}
+	return a.w.EnableCompression(transport.CompressionAlgorithm(selected), 0)
 }
 
 // identify reads CLIENT_IDENT, answering SESSION_RECONNECT with a full

@@ -44,7 +44,7 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // handle_auth_request.
 //
 // OSD and CLIENT peers are admitted, in the one ConnectionMode selected,
-// and no compression is negotiated. MON and MDS peers, which native MGR
+// and this MGR listener declines compression. MON and MDS peers, which native MGR
 // also accepts, are refused at HELLO; stock MONs do connect to the active
 // MGR (their MgrClient), so their refusals appear in the listener's
 // records. A peer session is lossy, like native: its loss ends it, and a

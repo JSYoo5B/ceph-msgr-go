@@ -317,6 +317,10 @@ type DialConfig struct {
 	// Auth authenticates the connection in Mode, the one mode offered.
 	Auth Authenticator
 	Mode ConnectionMode
+	// Compression lists the onwire methods offered to the peer in CRCMode,
+	// in order of preference. Empty offers none. Dial rejects methods
+	// without a codec even in SecureMode.
+	Compression []Compression
 	// Limit bounds every frame, during setup and on the Transport.
 	Limit uint32
 	// Timeout bounds setup together with the context. Zero selects ten seconds.
@@ -398,6 +402,9 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 	if config.Mode != SecureMode && config.Mode != CRCMode {
 		return nil, errors.New("ceph messenger: invalid connection mode")
 	}
+	if err = checkCompression(config.Compression); err != nil {
+		return nil, err
+	}
 	deadline := time.Now().Add(config.Timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
@@ -405,7 +412,7 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 	if err = conn.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
-	channel, err := authenticateChannel(conn, &stage, target, config.PeerType, config.Auth, config.Mode, config.Limit, config.Self)
+	channel, err := authenticateChannel(conn, &stage, target, config.PeerType, config.Auth, config.Mode, config.Limit, config.Self, config.Compression)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +472,7 @@ type admission struct {
 // frame from the banner through AUTH_DONE is recorded, within 1 MiB per
 // direction, for the AUTH_SIGNATURE exchange. On failure the channel is
 // discarded and its owner closes the socket.
-func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, self uint8) (*authenticatedChannel, error) {
+func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, self uint8, methods []Compression) (*authenticatedChannel, error) {
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
 	c := &authenticatedChannel{r: transport.NewReader(rx, limit), w: transport.NewWriter(tx, limit)}
@@ -495,7 +502,7 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address,
 	}
 	if peer.Supported&transport.Compression != 0 {
 		*stage = "compression negotiation"
-		if c.compression, err = c.negotiateCompression(mode); err != nil {
+		if c.compression, err = c.negotiateCompression(mode, methods); err != nil {
 			return nil, err
 		}
 	}
@@ -648,16 +655,26 @@ func (c *authenticatedChannel) verifyTranscripts(rx *recordingReader, tx *record
 	return nil
 }
 
-// negotiateCompression offers compression only on CRC-mode connections for
+// checkCompression refuses a configured method that has no codec here.
+func checkCompression(methods []Compression) error {
+	for _, method := range methods {
+		if !transport.CompressionSupported(transport.CompressionAlgorithm(method)) {
+			return fmt.Errorf("ceph messenger: compression method %d is not implemented", method)
+		}
+	}
+	return nil
+}
+
+// negotiateCompression offers methods, only on CRC-mode connections for
 // now; the secure frame path is not yet wired for it. CompressionRequest
 // carries is_compress (1 byte) then a u32 count and u32 method ids.
-func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (transport.CompressionAlgorithm, error) {
-	offer := mode == CRCMode && len(transport.SupportedCompressionMethods) > 0
+func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode, methods []Compression) (transport.CompressionAlgorithm, error) {
+	offer := mode == CRCMode && len(methods) > 0
 	e := wire.Encoder{}
 	if offer {
 		e.U8(1)
-		e.U32(uint32(len(transport.SupportedCompressionMethods)))
-		for _, method := range transport.SupportedCompressionMethods {
+		e.U32(uint32(len(methods)))
+		for _, method := range methods {
 			e.U32(uint32(method))
 		}
 	} else {
@@ -683,7 +700,7 @@ func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (transp
 	if !enabled {
 		return transport.CompAlgNone, nil
 	}
-	if !offer || !transport.CompressionSupported(method) {
+	if !offer || !slices.Contains(methods, Compression(method)) {
 		return transport.CompAlgNone, fmt.Errorf("ceph messenger: server selected unsupported compression method %d", method)
 	}
 	if err = c.r.EnableCompression(method); err != nil {

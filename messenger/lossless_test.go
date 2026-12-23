@@ -47,6 +47,7 @@ type monEndpoint struct {
 	refused  chan error
 	wg       sync.WaitGroup
 	config   LosslessConfig
+	accepts  []Compression // guarded by mu
 }
 
 func newMonEndpoint(t *testing.T, rank uint64, key cephx.Key, tune func(*LosslessConfig)) *monEndpoint {
@@ -122,6 +123,9 @@ func (e *monEndpoint) serve() {
 				CheckIdentity: monPeerIdentity, Lossless: reg,
 			}
 			policy.Timeout = 5 * time.Second
+			e.mu.Lock()
+			policy.Compression = map[uint8][]Compression{1: e.accepts}
+			e.mu.Unlock()
 			_, peer, err := Accept(context.Background(), conn, policy)
 			if err != nil {
 				e.refused <- err

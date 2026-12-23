@@ -38,7 +38,7 @@ func TestAcceptFramesMatchNativeAssembly(t *testing.T) {
 		"ident_missing_features": {Tag: transport.IdentMissingFeatures, Segments: [][]byte{identMissingFeaturesPayload(1 << 21)}},
 		"server_ident":           {Tag: transport.ServerIdent, Segments: [][]byte{a.serverIdentPayload()}},
 		"session_reset":          {Tag: transport.SessionReset, Segments: [][]byte{sessionResetPayload()}},
-		"compression_done":       {Tag: transport.CompressionDone, Segments: [][]byte{compressionDonePayload()}},
+		"compression_done":       {Tag: transport.CompressionDone, Segments: [][]byte{compressionDonePayload(CompressionNone)}},
 	} {
 		var out bytes.Buffer
 		if err := transport.NewWriter(&out, 1<<20).Write(frame); err != nil {
