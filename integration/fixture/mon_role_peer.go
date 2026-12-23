@@ -38,8 +38,8 @@ import (
 // once the test's fake MON answered its command, and the daemons run until
 // the bound, since the fake MON never completes their boot. The receipt mon-role-peer-<kind>.json records the exits, the
 // bound and the last lines of the program's own log (debug_ms 1, debug_monc
-// 10; no key material). The test reads the outcome from its listener, not
-// from this receipt.
+// 10). For the MGR the receipt also records debug_mgr 20 dispatch lines
+// to verify which keys the stock daemon applied before initialization.
 
 // monRolePeerInput is the worker's input check. The listener address is the
 // test's fmt.Sprintf("v2:%s/%d", endpoint, nonce) of a netip.AddrPort: a
@@ -116,14 +116,25 @@ elif kind == 'mds':
 else:
     data = os.path.join(work, 'mgr')
     os.mkdir(data, 0o700)
-    run(['ceph-mgr', '-f', '-i', ident, '--no-mon-config', '--mgr-data', data, '--pid-file', os.path.join(work, 'pid')] + common, bound)
-tail = []
+    # Keep MgrStandby from declaring availability while the fake MON
+    # deliberately holds initialization before active modules exist.
+    run(['ceph-mgr', '-f', '-i', ident, '--no-mon-config', '--debug-mgr', '20',
+         '--mgr-module-load-expiration', str(int(bound * 1000) + 10000),
+         '--mgr-data', data, '--pid-file', os.path.join(work, 'pid')] + common, bound)
+tail, kv = [], []
 try:
     with open(os.path.join(work, 'log'), errors='replace') as f:
-        tail = [line[:400] for line in f.read().splitlines()[-40:]]
+        from collections import deque
+        tail = deque(maxlen=40)
+        for line in f:
+            line = line.rstrip('\r\n')[:400]
+            tail.append(line)
+            if kind == 'mgr' and len(kv) < 64 and 'mgr ms_dispatch2 ' in line and any(
+                    op in line for op in ('update on ', ' set ', ' rm ')):
+                kv.append(line)
 except OSError:
     pass
-json.dump({'kind': kind, 'name': name, 'steps': steps, 'log_tail': tail}, sys.stdout)
+json.dump({'kind': kind, 'name': name, 'steps': steps, 'log_tail': list(tail), 'kv_log': kv}, sys.stdout)
 `
 
 // monRolePeerBound is how long a program runs against the Go listener.

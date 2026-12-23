@@ -262,7 +262,10 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // The stock ceph-osd, ceph-mds and ceph-mgr programs, started against the
 // listener with no_mon_config, accept the part-3 service-session masks the
 // listener advertises and are served by the test's fake MON
-// (monServiceExchanges).
+// (monServiceExchanges). It names the MGR active but holds metadata
+// commands open during initialization. The stock MGR log must show a full
+// mgr/ update including an empty value, then a deletion and insertion.
+// The fixture keeps module load expiration beyond the peer runtime bound.
 //
 // mon-mgrc: with the MGR service secret a scoped mgr.<id> receives from
 // mon.a (CEPHX_GET_ROTATING_KEY), the endpoint's MON-to-MGR authorizer is

@@ -21,6 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -221,6 +222,25 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 			for _, s := range v.Entries {
 				f.note("subscribe " + s.Topic)
 				switch s.Topic {
+				case "mgrmap":
+					if strings.HasPrefix(id.Entity, "mgr.") && s.Start <= 1 {
+						send(0, mon.NewOutbound(mon.MgrMap{Map: clienttest.ManagerMap(1, id.GlobalID, false, nil)}))
+					}
+				case "kv:mgr/", "kv:config/", "kv:device/":
+					if !strings.HasPrefix(id.Entity, "mgr.") {
+						continue
+					}
+					prefix := strings.TrimPrefix(s.Topic, "kv:")
+					if s.Start == 0 {
+						full := cephmon.KVData{Prefix: prefix, Version: 10}
+						if prefix == "mgr/" {
+							full.Entries = []cephmon.KVEntry{{Key: "mgr/go/a", Value: []byte("1")}, {Key: "mgr/go/b"}}
+						}
+						send(0, mon.NewOutbound(full))
+					}
+					if prefix == "mgr/" && s.Start <= 11 {
+						send(0, mon.NewOutbound(cephmon.KVData{Prefix: prefix, Version: 11, Incremental: true, Entries: []cephmon.KVEntry{{Key: "mgr/go/a", Deleted: true}, {Key: "mgr/go/c", Value: []byte("2")}}}))
+					}
 				case "monmap":
 					send(0, mon.NewOutbound(mon.MapPush{MonMap: f.monmap}))
 				case "config":
@@ -240,6 +260,11 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 			payload, status := p.CephX(v.Payload)
 			send(m.Transaction, mon.NewOutbound(cephmon.MonAuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload}))
 		case cephmon.MonCommandRequest:
+			// Keep the active MGR in startup, where it logs each applied key.
+			if strings.HasPrefix(id.Entity, "mgr.") && strings.Contains(strings.Join(v.Command, " "), `metadata"`) {
+				f.note("mgr metadata")
+				continue
+			}
 			// The ceph CLI first asks for the command table (ceph.in,
 			// parse_json_funcsigs of src/pybind/ceph_argparse.py) and
 			// validates its command against it; this MON knows only health.
@@ -346,6 +371,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				Exit    *int     `json:"exit"`
 				Timeout *float64 `json:"timeout"`
 			} `json:"steps"`
+			KV   []string `json:"kv_log"`
 			Tail []string `json:"log_tail"`
 		}
 		raw, err := os.ReadFile(filepath.Join(control, "mon-role-peer-"+peer.kind+".json"))
@@ -388,6 +414,22 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				t.Fatalf("stock MDS: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mgr":
+			if len(receipt.Steps) != 1 || receipt.Steps[0].Timeout == nil {
+				t.Fatalf("stock MGR stopped during startup: %v, log %q", steps, receipt.Tail)
+			}
+			want := []string{"full update on mgr/", " set mgr/go/a = 1", " set mgr/go/b = ", "incremental update on mgr/", " rm mgr/go/a", " set mgr/go/c = 2"}
+			for _, line := range receipt.KV {
+				if strings.HasSuffix(line, "mgr ms_dispatch2 "+want[0]) {
+					want = want[1:]
+					if len(want) == 0 {
+						break
+					}
+				}
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing MGR updates %q, dispatch %q, tail %q", want, receipt.KV, receipt.Tail)
+			}
+			t.Logf("stock MGR applied %q", receipt.KV)
 			if fake.seen(monKind(mon.MgrBeacon{})) == 0 {
 				t.Fatalf("stock MGR: received %v; log %v", fake.received, receipt.Tail)
 			}
