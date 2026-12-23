@@ -37,10 +37,15 @@ type CommandResult struct {
 // lowercase, as for OSD commands.
 func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandResult, error) {
 	var result CommandResult
-	t := client.TargetTell{Core: m.client.core, Context: m.ctx, Session: m.session, Closed: &m.closed, Identity: m.globalID, IdentityError: ErrIdentityChanged, Limit: m.client.options.MaxFrameSize, OperationError: m.operationError, Submitted: func(tid uint64) {
+	submitted := func(tid uint64) {
 		result.Submission = CommandSubmission{Transaction: tid, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
-	}}
+	}
 	var err error
-	result.Result, err = t.Call(ctx, input)
+	result.Result, err = m.tell(ctx, input, submitted)
 	return result, err
+}
+
+func (m *Connection) tell(ctx context.Context, input ceph.Command, submitted func(uint64)) (ceph.Result, error) {
+	t := client.TargetTell{Core: m.client.core, Context: m.ctx, Session: m.session, Closed: &m.closed, Identity: m.globalID, IdentityError: ErrIdentityChanged, Limit: m.client.options.MaxFrameSize, OperationError: m.operationError, Submitted: submitted}
+	return t.Call(ctx, input)
 }
