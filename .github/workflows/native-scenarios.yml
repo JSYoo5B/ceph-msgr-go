@@ -158,7 +158,7 @@ jobs:
         id: checkout
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'pull_request_target' }}
+          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Bind execution to the requested commit
         id: bind_commit

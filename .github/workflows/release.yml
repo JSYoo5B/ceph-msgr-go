@@ -1,10 +1,10 @@
 name: Qualification and replay
-run-name: ${{ inputs.mode || github.event_name }} ${{ inputs.sha || github.event.pull_request.head.sha || github.sha }}
+run-name: ${{ inputs.mode || github.event_name }} ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
-    branches: [main, 'support/0.*']
+  workflow_run:
+    workflows: [PR target]
+    types: [requested]
   push:
     branches: [main, 'support/0.*']
   workflow_dispatch:
@@ -43,14 +43,17 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       ((vars.QUALIFICATION_STAGE == 'plan' || vars.QUALIFICATION_STAGE == 'full') &&
        ((github.event_name == 'push' && github.ref_protected && !github.event.deleted) ||
-        (github.event_name == 'pull_request_target' &&
-         (github.event.action != 'edited' || github.event.changes.base.ref.from) &&
-         (github.base_ref != 'main' ||
-          (github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository)))))
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
+         !startsWith(github.event.workflow_run.display_title, 'text ') &&
+         (contains(github.event.workflow_run.display_title, ' support/0.') ||
+          (contains(github.event.workflow_run.display_title, ' main ') &&
+           github.event.workflow_run.head_branch == 'develop' &&
+           github.event.workflow_run.head_repository.full_name == github.repository)))))
     permissions:
       contents: read
       pull-requests: read
-    name: Plan ${{ inputs.sha || github.event.pull_request.number || github.sha }}
+    name: Plan ${{ inputs.sha || github.event.workflow_run.id || github.sha }}
     runs-on: ubuntu-24.04
     cache-mode: read
     timeout-minutes: 15
@@ -73,7 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.route.outputs.sha }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'pull_request_target' }}
+          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           path: candidate
           persist-credentials: false
           fetch-depth: 0
@@ -163,7 +166,7 @@ jobs:
           RELEASE_EXECUTION: ${{ steps.current.outputs.execution }}
           REVISION: ${{ needs.plan.outputs.sha }}
           MODE: ${{ needs.plan.outputs.mode }}
-          GH_TOKEN: ${{ github.event_name != 'pull_request_target' && needs.plan.outputs.mode == 'qualify' && github.token || '' }}
+          GH_TOKEN: ${{ github.event_name != 'workflow_run' && needs.plan.outputs.mode == 'qualify' && github.token || '' }}
         shell: bash
         run: |
           python3 tools/release.py verdict --mode "$MODE" --sha "$REVISION" --run "$GITHUB_RUN_ID" \

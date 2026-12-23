@@ -412,6 +412,10 @@ def evaluate(expression, context):
             expect(")")
             if name == "always":
                 return True
+            if name == "contains":
+                return arguments[1].lower() in arguments[0].lower()
+            if name == "startsWith":
+                return arguments[0].lower().startswith(arguments[1].lower())
             if name == "format":
                 return arguments[0].format(*arguments[1:])
             if name == "fromJSON":
