@@ -177,11 +177,13 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			silent := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:9")}
 			var dials atomic.Int32
 			dialed := make(chan struct{}, 1)
+			hookDone := make(chan struct{})
 			f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x44), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
 				o.HandshakeTimeout = time.Minute
 				o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					dials.Add(1)
 					if address == silent.Endpoint.String() {
+						defer close(hookDone)
 						dialed <- struct{}{}
 						<-ctx.Done()
 						time.Sleep(300 * time.Millisecond)
@@ -222,12 +224,17 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				t.Errorf("Close took %v: it did not end the handshake", took)
 			}
 			select {
+			case <-hookDone:
+			default:
+				t.Errorf("%s hook still active when Close returned", kind)
+			}
+			select {
 			case err := <-done:
 				if !errors.Is(err, messenger.ErrClosed) {
 					t.Errorf("%s ended with %v, want messenger.ErrClosed", kind, err)
 				}
-			default:
-				t.Errorf("%s still in its handshake after Close returned", kind)
+			case <-ctx.Done():
+				t.Fatalf("%s caller did not return: %v", kind, ctx.Err())
 			}
 			select {
 			case <-mgr.Done():
@@ -428,11 +435,11 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	mtr := mgrTransport(t, mgrAccepted)
-	refused("mon-mgrc", mgr.Send(ctx, big))
-	if err := mgr.Send(ctx, fits); err != nil {
+	refused("mon-mgrc", mgr.SendOpen(ctx, "a", "", big.Front, nil))
+	if err := mgr.SendOpen(ctx, "a", "", fits.Front, nil); err != nil {
 		t.Fatal(err)
 	}
-	if m := nextTransportMessage(t, mtr); m.Front[0] != 9 {
+	if m := nextTransportMessage(t, mtr); m.Type != ceph.MgrOpenMessage || m.Front[len(m.Front)-5] != 9 {
 		t.Fatalf("MGR received %+v", m)
 	}
 	select {
@@ -780,13 +787,7 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 	if err := framelink.Writer(tr).Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		mgr.mu.Lock()
-		n := len(mgr.queue)
-		mgr.mu.Unlock()
-		if n == 1 {
-			break
-		}
+	for mgr.inbound.Len() != 1 {
 		if ctx.Err() != nil {
 			t.Fatal("the message was not queued")
 		}
@@ -797,8 +798,18 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 	if _, err := mgr.Next(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Next: %v", err)
 	}
-	if got, err := mgr.Next(ctx); err != nil || got.Front[0] != 9 {
+	if got, err := mgr.Next(ctx); err != nil || !errors.Is(got.DecodeErr, ErrMessageType) || got.Front[0] != 9 {
 		t.Fatalf("live Next after a canceled one: %+v %v", got, err)
+	}
+	_ = mgr.Close()
+	if _, err := mgr.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal(err)
+	}
+	if err := mgr.enqueue(m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
+		t.Fatalf("late delivery after terminal cause: %v", err)
 	}
 }
 
@@ -883,7 +894,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	refuse("all send slots taken", func() error {
 		short, stop := context.WithTimeout(ctx, 5*time.Millisecond)
 		defer stop()
-		return mgr.Send(short, big)
+		return mgr.SendOpen(short, "a", "", big.Front, nil)
 	})
 	<-mgr.sends
 	big.Front[0] = 3
@@ -900,17 +911,19 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		m, err := readTransportMessage(tr)
 		delivered <- delivery{m, err}
 	}()
-	if err := mgr.Send(ctx, big); err != nil {
+	if err := mgr.SendOpen(ctx, "a", "", big.Front, nil); err != nil {
 		t.Fatalf("send with a free slot: %v", err)
 	}
 	if d := <-delivered; d.err != nil {
 		t.Fatalf("MGR read: %v", d.err)
-	} else if d.m.Front[0] != 3 {
-		t.Fatalf("delivered %d", d.m.Front[0])
+	} else if d.m.Type != ceph.MgrOpenMessage || d.m.Front[len(d.m.Front)-4-len(big.Front)] != 3 {
+		t.Fatal("wrong open payload")
 	}
 	if n := len(mgr.sends); n != 0 {
 		t.Fatalf("%d send slots still held", n)
 	}
 	_ = mgr.Close()
-	refuse("ended session", func() error { return mgr.Send(ctx, big) })
+	refuse("ended session", func() error {
+		return mgr.SendOpen(ctx, "a", "", big.Front, nil)
+	})
 }

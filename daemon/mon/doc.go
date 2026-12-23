@@ -494,7 +494,11 @@
 //     other service. Global ID 0 is expected in a MON-peer ticket.
 //  4. The MON-to-MGR authorizer builder (mon. name, global ID 0,
 //     consumer-supplied MGR rotating secret and its ID), and the mon-mgrc
-//     connector policy.
+//     connector policy. MgrSession sends typed opens, reports and metadata
+//     updates and proxies raw commands with session-local TIDs from zero.
+//     Configure and close go to Next. Replies go only to their command.
+//     The consumer supplies health metrics, scheduling, authorization and
+//     proxy byte limits. Neither commands nor reports are replayed.
 //  5. The AUTH_MODE_MON server exchange: decode u8 mode, ceph.EntityName and global
 //     ID, then the three CephX request types, and seal replies with
 //     consumer-supplied material through a consumer callback. Mode, method or

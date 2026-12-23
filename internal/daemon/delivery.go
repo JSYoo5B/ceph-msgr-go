@@ -22,6 +22,7 @@ type Queue[T any] struct {
 	sizes   []uint64
 	bytes   uint64
 	max     uint64
+	count   int
 	// expired is set once Next reported the session's end: a message its
 	// reader still delivers after that is discarded, as nobody reads it.
 	expired bool
@@ -30,6 +31,13 @@ type Queue[T any] struct {
 // NewQueue returns an empty queue bounded at max bytes.
 func NewQueue[T any](max uint64) *Queue[T] {
 	return &Queue[T]{changed: make(chan struct{}), max: max}
+}
+
+// NewCountedQueue also limits the number of queued messages to count.
+func NewCountedQueue[T any](max uint64, count int) *Queue[T] {
+	q := NewQueue[T](max)
+	q.count = count
+	return q
 }
 
 // Cost bounds a queued message: its segments, counted twice for the
@@ -46,7 +54,7 @@ func (q *Queue[T]) Push(m T, size uint64) bool {
 	if q.expired {
 		return true
 	}
-	if len(q.queue) > 0 && q.bytes+size > q.max {
+	if (q.count > 0 && len(q.queue) >= q.count) || (len(q.queue) > 0 && q.bytes+size > q.max) {
 		return false
 	}
 	q.queue = append(q.queue, m)

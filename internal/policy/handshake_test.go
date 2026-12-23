@@ -51,3 +51,19 @@ func TestHandshakeInstanceRequiresAnInstance(t *testing.T) {
 		t.Fatal("refused handshake left the connection open")
 	}
 }
+
+func TestDaemonConnectorAddressPolicy(t *testing.T) {
+	instance, err := messenger.NewInstance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []DaemonIdentity{{}, {Unbound: true}, {Unbound: true, Instance: instance, Addresses: []ceph.Address{{Type: 2}}}} {
+		id.EntityType = uint8(ceph.EntityTypeMgr)
+		id.Supported, id.Required = MgrMgrPeerFeatures, MgrMgrPeerRequiredFeatures
+		client, server := net.Pipe()
+		defer cleanuptest.Close(server)
+		if tr, err := HandshakeDaemon(context.Background(), client, DialOptions{Timeout: time.Second}, id); tr != nil || err == nil || !strings.Contains(err.Error(), "invalid daemon identity") {
+			t.Fatal(tr, err)
+		}
+	}
+}

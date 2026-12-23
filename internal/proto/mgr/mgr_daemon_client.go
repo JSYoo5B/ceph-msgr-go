@@ -12,18 +12,18 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The OSD and MDS roles use EncodeMgrDaemonOpen and EncodeMgrDaemonReport
+// The daemon roles use EncodeMgrDaemonOpen and EncodeMgrDaemonReport
 // to send the messages that DecodeMgrDaemonOpen and DecodeMgrDaemonReport
 // accept for non-service daemons. See ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc
 // (_send_open and _send_report).
 
 // EncodeMgrDaemonOpen builds MMgrOpen 3/1 as a stock non-service daemon sends
-// it: daemon_name (an OSD's ID, an MDS's name), an empty service_name,
+// it: daemon_name, service_name (empty unless set by a MON),
 // service_daemon false, then config_bl and config_defaults_bl as supplied.
-func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uint32) (message.Message, error) {
+func EncodeMgrDaemonOpen(daemon, service string, config, configDefaults []byte, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.String(daemon)
-	e.String("")
+	e.String(service)
 	e.U8(0)
 	e.Bytes(config)
 	e.Bytes(configDefaults)
