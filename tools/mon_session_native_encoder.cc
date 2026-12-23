@@ -13,6 +13,8 @@
 #include "messages/MMonGetVersion.h"
 #include "messages/MMonGetVersionReply.h"
 #include "messages/MKVData.h"
+#include "messages/MLog.h"
+#include "messages/MOSDMap.h"
 #include "msg/async/frames_v2.h"
 #include <chrono>
 #include <filesystem>
@@ -95,6 +97,52 @@ boost::intrusive_ptr<T> redecode(const Message& source, unsigned version = 0) {
   decoded->decode_payload();
   return decoded;
 }
+// MGR dialing MON, distinct from the MON listener's MGR peer mask.
+constexpr uint64_t mgr_features = 0x2f050e90f2a5aa36ULL;
+
+void publications() {
+  write(root / "features", std::to_string(mgr_features));
+  auto id = fsid();
+  auto log = ceph::make_message<MLog>(id);
+  auto& entry = log->entries.emplace_back();
+  require(entry.name.from_str("mon.a"), "monitor name");
+  entry.rank = entity_name_t::MON(0);
+  entry.seq = 6;
+  entry.prio = CLOG_INFO;
+  entry.msg = "monitor election";
+  entry.channel = "cluster";
+  emit("log-push-mgr", log.get(), mgr_features, MSG_LOG, 1, 1);
+  auto decoded = redecode<MLog>(*log);
+  require(decoded->entries.size() == 1 && decoded->entries.front().msg == entry.msg, "log entry");
+
+  OSDMap map;
+  require(map.build_simple_with_pool(context, 40, id, 4, 1, 1) == 0, "build map");
+  map.require_osd_release = ceph_release_t::tentacle;
+  auto pool = map.lookup_pg_pool_name("rbd");
+  require(pool >= 0 && map.crush->create_choose_args(pool, 1), "per-pool weights");
+  auto mask = map.get_encoding_features() & mgr_features;
+  require(mask == map.get_encoding_features(), "incomplete MGR map mask");
+  auto msg = ceph::make_message<MOSDMap>(id, mgr_features);
+  OSDMap::Incremental first(41);
+  first.fsid = id;
+  first.new_pg_upmap_items[pg_t(0, pool)].emplace_back(0, 3);
+  require(map.apply_incremental(first) == 0 && map.have_pg_upmaps(pg_t(0, pool)), "full upmap");
+  map.encode(msg->maps[41], mask | CEPH_FEATURE_RESERVED);
+  OSDMap::Incremental next(42);
+  next.fsid = id;
+  next.new_pg_upmap_items[pg_t(1, pool)].emplace_back(1, 3);
+  map.crush->encode(next.crush, mask);
+  next.encode(msg->incremental_maps[42], mask | CEPH_FEATURE_RESERVED);
+  msg->cluster_osdmap_trim_lower_bound = 41;
+  msg->newest_map = 42;
+  write(root / "full.bin", msg->maps.at(41).to_str());
+  write(root / "incremental.bin", msg->incremental_maps.at(42).to_str());
+  emit("osdmap-mgr", msg.get(), mgr_features, CEPH_MSG_OSD_MAP, 4, 3);
+  auto d = redecode<MOSDMap>(*msg);
+  require(d->maps.at(41).contents_equal(msg->maps.at(41)) &&
+          d->incremental_maps.at(42).contents_equal(msg->incremental_maps.at(42)), "map blobs");
+}
+
 void updates() {
   for (unsigned v = 7; v <= 10; ++v) {
     auto m = ceph::make_message<MKVData>();
@@ -164,7 +212,9 @@ int main(int argc, char** argv) {
     common_init_finish(context);
     updates();
     requests("osd", native_policy::OSDMonFeatures);
-    requests("mds", native_policy::MDSMonFeatures);
+    requests("mds", native_policy::MDSMonFeatures | CEPH_FEATURE_OSDMAP_ENC | CEPH_FEATURE_OSDMAP_PG_UPMAP);
+    requests("mgr", mgr_features);
+    publications();
     return 0;
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
