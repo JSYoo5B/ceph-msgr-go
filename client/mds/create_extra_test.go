@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The reply method decodes both native forms of a created-inode extra and
@@ -42,11 +44,12 @@ func TestMDSReplyDecodeCreateExtra(t *testing.T) {
 	}
 }
 
-// TestCephFSDelegInoIsDecodeOnly binds what the DELEG_INO declaration means
-// here: the CephFS profile (and only it) declares the bit, a reply carrying a
-// delegated range reaches the caller raw, and the client still refuses the
-// ASYNC flag and never presets an inode, so no delegated inode is ever used.
-func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
+func TestCephFSDelegInoAsyncAdmission(t *testing.T) {
+	t.Run("transport-loss", func(t *testing.T) { checkAsyncGrant(t, false) })
+	t.Run("confirmed-close", func(t *testing.T) { checkAsyncGrant(t, true) })
+}
+
+func checkAsyncGrant(t *testing.T, closed bool) {
 	c, _, s, peer, ctx := cephfsOpen(t)
 	if !FeatureBitsetHas(ClientFeatures(c), ceph.CephFSFeatureDelegIno) || FeatureBitsetHas(SessionClientFeatures(), ceph.CephFSFeatureDelegIno) {
 		t.Fatal("DELEG_INO must be declared by the CephFS profile only")
@@ -78,5 +81,70 @@ func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 	created, err := got.DecodeCreateExtra()
 	if err != nil || !reflect.DeepEqual(created, cephmds.CreateExtra{Ino: 1, Delegation: true, Delegated: []cephmds.InodeRange{{Start: 1, Length: 10}}}) {
 		t.Fatal("delegated range lost", created, err)
+	}
+
+	const async = cephmds.RequestFlagAsync
+	path := cephmds.FilePath{Ino: 1, Path: "async"}
+	for _, bad := range []Request{
+		{Op: cephmds.OpCreate, Ino: 2, Delegation: call},
+		{Op: cephmds.OpCreate, Flags: async, Ino: 2},
+		{Op: cephmds.OpCreate, Flags: async, Ino: 11, Delegation: call},
+		{Op: cephmds.OpUnlink, Flags: async, Ino: 2, Delegation: call},
+		{Op: cephmds.OpMkdir, Flags: async},
+	} {
+		if c, err := s.Submit(ctx, bad); err == nil || c != nil {
+			t.Fatal("invalid request admitted", bad)
+		}
+	}
+	request := Request{Op: cephmds.OpCreate, Flags: async | cephmds.RequestFlagWantDentry, Ino: 10, Delegation: call, Path: path}
+	failed, err := s.Submit(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame = peer.next(t)
+	sent, err = mdsproto.DecodeClientRequest(frame, 0)
+	if err != nil || sent.Ino != 10 || sent.Flags != request.Flags || frame.Transaction != failed.Transaction() {
+		t.Fatal(sent, err)
+	}
+	peer.send(t, cephfsReply(cephmds.OpCreate, failed.Transaction(), -17, true, nil))
+	if result, err := failed.WaitSafe(ctx); err != nil || result.Result != -17 {
+		t.Fatal(result, err)
+	}
+	unlink, err := s.Submit(ctx, Request{Op: cephmds.OpUnlink, Flags: async, Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err = mdsproto.DecodeClientRequest(peer.next(t), 0)
+	if err != nil || sent.Op != cephmds.OpUnlink || sent.Ino != 0 || sent.Flags != async {
+		t.Fatal(sent, err)
+	}
+	if closed {
+		peer.send(t, mdsSessionV7(cephmds.SessionClose, 0, nil, 0, false))
+	} else {
+		_ = peer.conn.Close()
+	}
+	var unknown *messenger.OutcomeUnknownError
+	if _, err := unlink.WaitSafe(ctx); !errors.As(err, &unknown) {
+		t.Fatal("lost unlink", err)
+	}
+	request.Ino = 9 // Still unused, but the granting session is gone.
+	if closed {
+		if _, err := s.Submit(ctx, request); !errors.Is(err, ErrSessionClosed) {
+			t.Fatal(err)
+		}
+	}
+	_, _, fresh, _, freshCtx := cephfsOpen(t)
+	if c, err := fresh.Submit(freshCtx, request); err == nil || c != nil {
+		t.Fatal("accepted an expired grant")
+	}
+}
+
+func TestAsyncRequiresLiveWritableDelegationProfile(t *testing.T) {
+	noDelegation := CephFSClientFeatures()
+	noDelegation[1] &= ^byte(1 << (ceph.CephFSFeatureDelegIno % 8))
+	for _, state := range []*Session{{state: SessionOpen, open: SessionOpenInfo{SupportedFeatures: noDelegation}}, {state: SessionStale, open: SessionOpenInfo{SupportedFeatures: CephFSClientFeatures()}}, {state: SessionOpen, readOnly: true, open: SessionOpenInfo{SupportedFeatures: CephFSClientFeatures()}}} {
+		if err := state.checkDirectoryRequest(Request{Op: cephmds.OpUnlink, Flags: cephmds.RequestFlagAsync}); err == nil {
+			t.Fatal("invalid session admitted")
+		}
 	}
 }

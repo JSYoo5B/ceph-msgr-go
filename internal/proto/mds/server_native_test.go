@@ -194,6 +194,12 @@ func TestDecodeClientInboundMatchesFreshNative(t *testing.T) {
 			t.Fatalf("%s: decoded\n%+v\nwant\n%+v", name, got, w)
 		}
 		again := encodeInbound(t, got)
+		if w.Metrics != nil {
+			again, err = EncodeClientMetrics(*w.Metrics, []byte{255, 255})
+			if err != nil || again.Type != m.Type || again.Priority != m.Priority {
+				t.Fatal("native metric envelope", err, again.Priority, m.Priority)
+			}
+		}
 		if again.Version != m.Version || again.CompatVersion != m.CompatVersion ||
 			!bytes.Equal(again.Front, m.Front) || !bytes.Equal(again.Middle, m.Middle) || !bytes.Equal(again.Data, m.Data) {
 			t.Fatal(name, "decoded native message does not re-encode to the native bytes")

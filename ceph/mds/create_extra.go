@@ -12,8 +12,8 @@ type InodeRange struct {
 // sends when mds_allow_async_dirops is set and the session declared DELEG_INO.
 // Delegated holds the raw ranges of that form in wire order; it is empty when
 // the MDS delegated nothing with this reply. The ranges are a server grant
-// for asynchronous creates, which this library does not issue: nothing here
-// allocates from them or tracks them.
+// for asynchronous creates. The caller allocates from them only during the
+// granting session and tracks which numbers it has consumed.
 type CreateExtra struct {
 	Ino        uint64
 	Delegation bool

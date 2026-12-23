@@ -341,6 +341,8 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 			Releases: []cephmds.RequestRelease{{Ino: 0x10000000000, CapID: 0x1234, Caps: 0x0d55, Wanted: 5, Seq: 7, IssueSeq: 6, MSeq: 2, DentrySeq: 3, DentryName: "newdir"}},
 			Stamp:    cephmds.Time{Seconds: 1700000001, Nanoseconds: 5}, GIDs: []uint64{1001}, AlternateName: []byte("alt"), FscryptAuth: []byte{1, 2}, FscryptFile: []byte{3}}},
 		// The native constructor's default owner is -1/-1.
+		{"request-async-create", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 10, Flags: cephmds.RequestFlagWantDentry | cephmds.RequestFlagAsync, Op: cephmds.OpCreate,
+			Ino: 0x10000000003, OwnerUID: ^uint32(0), OwnerGID: ^uint32(0), Path: cephmds.FilePath{Ino: 0x10000000000, Path: "async"}, Stamp: cephmds.Time{Seconds: 1700000003, Nanoseconds: 7}}},
 		{"request-rename", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 10, Flags: cephmds.RequestFlagWantDentry | cephmds.RequestFlagReplay, Retry: 1, Op: cephmds.OpRename,
 			Ino: 0x10000000002, OwnerUID: ^uint32(0), OwnerGID: ^uint32(0),
 			Path: cephmds.FilePath{Ino: 0x10000000000, Path: "dst"}, Path2: cephmds.FilePath{Ino: 0x10000000001, Path: "src"}, Stamp: cephmds.Time{Seconds: 1700000002, Nanoseconds: 999999999}}},
@@ -655,7 +657,7 @@ func TestNativeReplyTargetFieldsAreDistinctive(t *testing.T) {
 
 func TestNativeRequestProvenanceMatchesCurrentSourcesAndSegments(t *testing.T) {
 	proof := readNativeRequestProof(t)
-	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || !proof.Terminated || !proof.Decoder || !proof.Canonical || len(proof.Fixtures) != 7 {
+	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || !proof.Terminated || !proof.Decoder || !proof.Canonical || len(proof.Fixtures) != 8 {
 		t.Fatal("native request proof lacks pinned source, cleanup or decoder")
 	}
 	for _, producer := range []struct{ hash, file string }{{proof.Wrapper, "mds_request_native_encoder.cc"}, {proof.Driver, "mds_request_native_encoder.py"}, {proof.Launcher, "mds_request_native_encoder.py"}} {

@@ -70,8 +70,7 @@ func TestMDSFilelockOldestSkipsOnlySetFilelock(t *testing.T) {
 	filelockOldestWant(t, "GETFILELOCK remains ordinary", request, ordinary2.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary2)
 	filelockOldestComplete(t, ctx, p, ordinary3)
-	// A read-only operation still participates, including WANT_DENTRY. The
-	// product's existing refusal of caller ASYNC is outside this correction.
+	// A read-only operation still participates, including WANT_DENTRY.
 	ordinary4, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpGetattr, Flags: cephmds.RequestFlagWantDentry})
 	filelockOldestWant(t, "ordinary after completed requests", request, ordinary4.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary4)

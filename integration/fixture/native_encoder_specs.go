@@ -181,7 +181,7 @@ var mdsSessionEncoderSpec = nativeEncoderSpec{
 
 var mdsRequestEncoderSpec = nativeEncoderSpec{
 	command: "encode-mds-requests", wrapper: "mds_request_native_encoder.cc", driver: "mds_request_native_encoder.py", kind: encodeMdsRequests,
-	names: []string{"mds-request-native-request-lookup", "mds-request-native-request-mkdir-release", "mds-request-native-request-rename", "mds-request-native-forward", "mds-request-native-reply-lookup", "mds-request-native-reply-readdir", "mds-request-native-reply-unsafe-error"},
+	names: []string{"mds-request-native-request-lookup", "mds-request-native-request-mkdir-release", "mds-request-native-request-rename", "mds-request-native-request-async-create", "mds-request-native-forward", "mds-request-native-reply-lookup", "mds-request-native-reply-readdir", "mds-request-native-reply-unsafe-error"},
 }
 
 var mdsCapsEncoderSpec = nativeEncoderSpec{

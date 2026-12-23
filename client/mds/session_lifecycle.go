@@ -15,7 +15,8 @@ import (
 
 // OpenSession sends one REQUEST_OPEN on this connection and waits for OPEN.
 // An explicit REJECT returns *SessionRejectedError and a server CLOSE
-// returns ErrSessionClosed; both leave no session. When ctx ends after the
+// returns ErrSessionClosed; both leave no session. An OPEN observed before returning wins a concurrent cancellation.
+// When ctx ends after the
 // request was queued, OpenSession returns the still-opening session with a
 // messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
 // or end it with Close. Transport loss while awaiting OPEN returns no
@@ -32,7 +33,17 @@ func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*
 	if uint32(len(options.Metadata)) > mdsproto.MaxSessionMetadata {
 		return nil, fmt.Errorf("ceph: MDS session metadata entry count: %w", messenger.ErrLimitExceeded)
 	}
-	request := mdsproto.EncodeRequestOpen(options.Metadata, c.mdsClientFeatures())
+	features := c.mdsClientFeatures()
+	if options.EnableMetrics {
+		if !c.options.EnableCephFS {
+			return nil, ErrCephFSDisabled
+		}
+		if m.target.Rank != 0 {
+			return nil, errors.New("ceph: client metrics require rank zero")
+		}
+		features = mdsproto.WithMetrics(features)
+	}
+	request := mdsproto.EncodeRequestOpen(options.Metadata, features)
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
@@ -83,7 +94,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		return nil, errors.New("ceph: MDS session generations exhausted")
 	}
 	c.mdsConns().sessionGeneration++
-	session := &Session{conn: m, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
+	session := &Session{conn: m, metrics: options.EnableMetrics, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
 		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), state: SessionOpening,
 		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: uuid}
 	m.cephfs = session
@@ -132,7 +143,12 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		if status.State == SessionLost {
 			return nil, &messenger.OutcomeUnknownError{Cause: status.Err}
 		}
-		if status.State == SessionOpening && ctx.Err() != nil {
+		// OPEN may have arrived after WaitOpen selected ctx.Done.
+		// A live session past Opening has already confirmed admission.
+		if !status.State.terminal() && status.State != SessionOpening {
+			return session, nil
+		}
+		if status.State == SessionOpening {
 			return session, &messenger.OutcomeUnknownError{Cause: err}
 		}
 		return nil, err

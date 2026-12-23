@@ -217,6 +217,11 @@ func cephfsTestInode(e *wire.Encoder, ino uint64) {
 }
 
 func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
+	t.Run("normal", func(t *testing.T) { checkReconnectCalls(t, false) })
+	t.Run("cancel-during-open", func(t *testing.T) { checkReconnectCalls(t, true) })
+}
+
+func checkReconnectCalls(t *testing.T, raceOpen bool) {
 	c, peers, ctx := cephfsTestClient(t)
 	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
@@ -272,9 +277,11 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 		calls   []*RequestCall
 		err     error
 	}
+	wait, cancel := cancelOpening(ctx)
+	defer cancel()
 	done := make(chan result, 1)
 	go func() {
-		s, calls, err := m2.ReconnectSession(ctx, lost, ReconnectState{Resubmit: []*RequestCall{mkdir, getattr}, PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour})
+		s, calls, err := m2.ReconnectSession(wait, lost, ReconnectState{Resubmit: []*RequestCall{mkdir, getattr}, PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour})
 		done <- result{s, calls, err}
 	}()
 	replay, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
@@ -295,9 +302,14 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	if msg := peer2.next(t); msg.Type != ceph.ClientReconnectMessage {
 		t.Fatal("reconnect must follow the resubmissions and chosen cap flushes", msg.Type)
 	}
-	peer2.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
+	if raceOpen {
+		cancel()
+		wait.answer(t, ctx, m2, peer2)
+	} else {
+		peer2.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
+	}
 	got := <-done
-	if got.err != nil || len(got.calls) != 2 || got.calls[0].Transaction() != mkdir.Transaction() || got.calls[1].Transaction() != getattr.Transaction() {
+	if got.err != nil || got.session == nil || len(got.calls) != 2 || got.calls[0].Transaction() != mkdir.Transaction() || got.calls[1].Transaction() != getattr.Transaction() {
 		t.Fatal("reconnect result", got.err, got.calls)
 	}
 	mdsSessionNext(t, peer2, cephmds.SessionRequestRenewCaps)

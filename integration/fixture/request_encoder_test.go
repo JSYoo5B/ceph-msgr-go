@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -11,6 +12,17 @@ import (
 	"strings"
 	"testing"
 )
+
+// This suite was regenerated with the current SDK inputs. Its hashes
+// must match the checkout directly, without legacy digest substitution.
+func decodeRequestReceipt(data []byte, proof *map[string]any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(proof); err != nil {
+		return err
+	}
+	return verifyEncoderInputs("../../tools", *proof)
+}
 
 // All success references are freshly generated native MClientRequest,
 // MClientRequestForward and MClientReply segment files. Corrupting their
@@ -23,7 +35,7 @@ func mdsRequestEncoderReceipt(t *testing.T) (map[string]any, string) {
 		t.Fatal(err)
 	}
 	var p map[string]any
-	if err := decodeEncoderReceipt(raw, &p); err != nil {
+	if err := decodeRequestReceipt(raw, &p); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range mdsRequestEncoderSpec.names {
@@ -95,7 +107,7 @@ func TestMDSRequestNativeProofClosedClassesAndCorruptions(t *testing.T) {
 	}
 	clone := func() map[string]any {
 		var p map[string]any
-		if err := decodeEncoderReceipt(encoded, &p); err != nil {
+		if err := decodeRequestReceipt(encoded, &p); err != nil {
 			t.Fatal(err)
 		}
 		return p
@@ -191,6 +203,13 @@ func TestMDSRequestNativeProofClosedClassesAndCorruptions(t *testing.T) {
 	// the decoder receipt self-consistent, so only the closed vector contract
 	// or the receipt-to-bytes binding can reject it.
 	for kind, edit := range map[string]func(p map[string]any){
+		"async-missing-inode": func(p map[string]any) {
+			f := fixture(p, "mds-request-native-request-async-create")
+			b := front(f)
+			binary.LittleEndian.PutUint64(b[34:42], 0)
+			receipt(f)["ino"] = json.Number("0")
+			f["front_hex"] = hex.EncodeToString(b)
+		},
 		"consistent-foreign-op": func(p map[string]any) {
 			f := fixture(p, "mds-request-native-request-lookup")
 			b := front(f)
