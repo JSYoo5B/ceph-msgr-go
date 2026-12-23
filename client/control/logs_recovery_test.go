@@ -274,12 +274,12 @@ func TestLogWatchRejectsInvalidOptionsBeforeSubscription(t *testing.T) {
 	if _, err := c.WatchLogs(canceled, LogOptions{}); !errors.Is(err, context.Canceled) {
 		t.Fatal("already canceled watch was started", err)
 	}
+	logTestBarrier(t, ctx, c)
 	select {
 	case sub := <-p.subscriptions:
 		t.Fatal("invalid/canceled watch changed the server subscription", fmt.Sprintf("%+v", sub))
 	default:
 	}
-	logTestBarrier(t, ctx, c)
 	valid, err := c.WatchLogs(ctx, LogOptions{})
 	if err != nil {
 		t.Fatal("invalid options retained the watch slot", err)

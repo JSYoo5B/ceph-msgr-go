@@ -84,11 +84,7 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			if o.session.Err() != nil || dials.Load() != 1 {
 				t.Fatal("known numeric refusal invalidated session")
 			}
-			select {
-			case m := <-peer.requests:
-				t.Fatal("numeric operation replayed", m.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

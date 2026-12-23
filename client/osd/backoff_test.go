@@ -314,3 +314,48 @@ func TestOSDBackoffReleasedPendingAcksShareActiveBudget(t *testing.T) {
 	}
 	t.Fatal("released pending ACK receipts escaped the aggregate bound")
 }
+
+func TestOSDBackoffEntryLimits(t *testing.T) {
+	for _, name := range []string{"queue", "active", "queue bytes"} {
+		t.Run(name, func(t *testing.T) {
+			o := backoffUnitConnection()
+			b := newOSDBackoffState(1 << 20)
+			o.backoffState = b
+			count := 64
+			op := uint8(cephosd.BackoffUnblock)
+			if name == "active" {
+				op = cephosd.BackoffBlock
+			}
+			if name == "queue bytes" {
+				count = 1
+				block := backoffUnitControl(t, 1, op)
+				b.limit = uint64(512 + len(block.RawFront) + len(block.Begin.Raw) + len(block.End.Raw))
+			}
+			for i := 1; i <= count+1; i++ {
+				event := backoffUnitControl(t, uint64(i), op)
+				err := b.accept(o, event, o.generation, o.globalID)
+				if i > count {
+					if !errors.Is(err, ErrBackoffOverflow) {
+						t.Fatal("accepted beyond limit", i, err)
+					}
+					break
+				}
+				if err != nil {
+					t.Fatal("refused within limit", i, err)
+				}
+				if name == "active" {
+					if got, err := o.NextBackoff(t.Context()); err != nil || got.ID != uint64(i) {
+						t.Fatal("draining event", got, err)
+					}
+				}
+			}
+			if name == "active" {
+				if len(b.active) != count || len(b.queue) != 0 {
+					t.Fatal("active overflow changed state")
+				}
+			} else if len(b.queue) != count || len(b.active) != 0 {
+				t.Fatal("queue overflow changed state")
+			}
+		})
+	}
+}

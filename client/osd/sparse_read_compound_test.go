@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -12,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -86,18 +84,16 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 		"undirty":          func(r *Request) { r.Operations[1] = Operation{Code: Undirty} },
 	} {
 		t.Run(name, func(t *testing.T) {
-			o := backoffUnitConnection()
-			o.client.core.Calls = make(chan struct{}, 1)
-			o.client.core.Calls <- struct{}{}
+			o := cachePreflightConnection(control.OSDProfileReplicatedPG)
+			o.client.options.MaxFrameSize = 16384
 			r := sparseReadCompoundInput()
-			edit(&r)
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			got, err := o.Request(ctx, r)
-			var unknown *messenger.OutcomeUnknownError
-			if err == nil || errors.As(err, &unknown) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
-				t.Fatal("invalid compound consumed shared admission/identity", got, err)
+			r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
+			want := osdproto.ErrRequest
+			switch name {
+			case "balance-FAILOK", "isdirty", "localize-mapext", "isdirty-snapshot", "balance-isdirty", "FAILOK-read", "FAILOK-sparse", "stat", "write", "mapext", "undirty":
+				want = cephosd.ErrOperation
 			}
+			requirePreflightRefusal(t, o, r, edit, want)
 		})
 	}
 	o := preflightConnection()

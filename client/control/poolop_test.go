@@ -3,10 +3,15 @@ package control
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,7 +64,20 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 	fsid := [16]byte{1, 2, 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, mockOptions(t, 20, fsid))
+	options := mockOptions(t, 20, fsid)
+	var requests atomic.Int32
+	started := make(chan struct{}, 1)
+	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+		local, remote := net.Pipe()
+		clienttest.DaemonUntilDisconnect(t, remote, clienttest.Peer{Role: 1, FSID: fsid, Release: 20, Action: func(m message.Message) clienttest.Action {
+			if m.Type == ceph.PoolOpMessage && requests.Add(1) == 1 {
+				started <- struct{}{}
+			}
+			return clienttest.ControlScript(m)
+		}})
+		return local, nil
+	}
+	c, err := Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +100,32 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 	}
 	// "block" is never answered: the cancelled wait is an unknown outcome and
 	// nothing is replayed.
-	waitCtx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
+	waitCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	_, err = c.PoolOp(waitCtx, PoolOpRequest{Pool: 1, Op: PoolSnapshotCreate, Name: "block"})
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.PoolOp(waitCtx, PoolOpRequest{Pool: 1, Op: PoolSnapshotCreate, Name: "block"})
+		done <- err
+	}()
+	select {
+	case <-started:
+		stop()
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	err = <-done
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) {
 		t.Fatal("unanswered pool op is not an unknown outcome", err)
 	}
 	if _, err := c.PoolOp(ctx, PoolOpRequest{Pool: 1, Op: SelfManagedSnapshotCreate}); err != nil {
 		t.Fatal("the session did not survive a cancelled pool op", err)
+	}
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		t.Fatal("pool operation barrier", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatal("expected one blocked and one follow-up pool operation, got", got)
 	}
 }
 

@@ -79,22 +79,21 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
-				o := backoffUnitConnection()
-				o.client.options.OSDProfile = profile
-				// A foreign owner occupies the sole slot; MON and writer are unstarted.
-				o.client.core.Calls = make(chan struct{}, 1)
-				o.client.core.Calls <- struct{}{}
+				o := cachePreflightConnection(profile)
 				r := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 				if profile.ReplicatedPG() {
 					r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
-				edit(&r)
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-				defer cancel()
-				result, err := o.Request(ctx, r)
-				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
-					t.Fatal("invalid SET_CHUNK passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
+				want := osdproto.ErrRequest
+				switch name {
+				case "nonzero-offset", "failok", "compound", "without-reference":
+					want = cephosd.ErrOperation
+				case "erasure":
+					if profile.RequestV9() {
+						want = cephosd.ErrOperation
+					}
 				}
+				requirePreflightRefusal(t, o, r, edit, want)
 			})
 		}
 	}
@@ -174,11 +173,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != lost.Transaction || lost.Transaction == sent.Transaction || dials.Load() != 1 {
 				t.Fatal("uncertain SET_CHUNK lost identity or redialed", got.r.Submission, got.e, dials.Load())
 			}
-			select {
-			case extra := <-peer.requests:
-				t.Fatal("SET_CHUNK was resent", extra.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -234,6 +229,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("SET_CHUNK reply did not complete locally")
 				}
+				peer.requireNoRequest(t, o)
 				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
 					if got.e != nil || got.r.Code != 0 || got.r.Flags&cephosd.FlagOnDisk == 0 {
@@ -243,11 +239,6 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				}
 				if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 					t.Fatal("SET_CHUNK success without ONDISK was accepted", got.r.Flags, got.e)
-				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("SET_CHUNK was resent", extra.Transaction)
-				default:
 				}
 			})
 		}

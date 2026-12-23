@@ -18,7 +18,7 @@ import (
 // connection is still up in two cases (PrimaryLogPG handle_watch_timeout and
 // _delete_oid): the watcher stopped pinging past its timeout, or another
 // client deleted the object. The handle delivers that event and then reports
-// ErrOSDWatchDisconnected; nothing is re-registered automatically.
+// osd.ErrWatchDisconnected; nothing is re-registered automatically.
 //
 //scenario:covers CLIENT to OSD
 //fixture:shareable watches owned UUID objects and deletes them; checked cleanup removes the remaining owned objects

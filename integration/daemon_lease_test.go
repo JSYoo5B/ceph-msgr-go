@@ -149,18 +149,21 @@ func leaseRequests(t *testing.T, dir, action string) [][]string {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(dir, action+".*.request"))
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return nil
 	}
 	slices.Sort(paths)
 	var requests [][]string
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return nil
 		}
 		requests = append(requests, strings.Fields(string(data)))
 		if err = os.Remove(path); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return nil
 		}
 	}
 	return requests
@@ -171,10 +174,12 @@ func writeLeaseRecord(t *testing.T, dir string, r testcluster.DaemonLeaseRecord)
 	t.Helper()
 	data, err := json.Marshal(r)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	if err = publishLeaseAck(dir, "daemon-lease-"+r.State+"."+r.Lease, data, nil); err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 }
 
@@ -256,7 +261,7 @@ func TestHeldPauseEndsEachLeaseByItsID(t *testing.T) {
 		answered := make(chan struct{})
 		go func() {
 			defer close(answered)
-			for {
+			for t.Context().Err() == nil && time.Now().Before(deadline) {
 				if requests := leaseRequests(t, dir, "pause-daemon"); len(requests) != 0 {
 					for _, r := range requests {
 						writeLeaseRecord(t, dir, testcluster.DaemonLeaseRecord{Lease: r[1], Daemon: r[2] + "." + r[3], State: testcluster.DaemonLeasePaused, PausedAt: 1, Deadline: deadline.UnixNano()})
@@ -271,7 +276,7 @@ func TestHeldPauseEndsEachLeaseByItsID(t *testing.T) {
 		answered = make(chan struct{})
 		go func() {
 			defer close(answered)
-			for {
+			for t.Context().Err() == nil && time.Now().Before(deadline) {
 				if requests := leaseRequests(t, dir, "pause-daemon"); len(requests) != 0 {
 					if len(requests) != 1 || requests[0][4] != strconv.FormatInt(deadline.UnixNano(), 10) {
 						t.Error("the second lease's request", requests)
@@ -301,8 +306,10 @@ func TestHeldPauseEndsEachLeaseByItsID(t *testing.T) {
 			t.Fatal("the held phase outlived the resume")
 		}
 		// The second lease is resumed in time.
+		answered = make(chan struct{})
 		go func() {
-			for {
+			defer close(answered)
+			for t.Context().Err() == nil && time.Now().Before(deadline) {
 				if requests := leaseRequests(t, dir, "end-daemon-lease"); len(requests) != 0 {
 					writeLeaseRecord(t, dir, testcluster.DaemonLeaseRecord{Lease: requests[0][1], State: testcluster.DaemonLeaseEnded, Reason: testcluster.DaemonLeaseResumed, PausedAt: 1, EndedAt: deadline.UnixNano() - int64(time.Second), Deadline: deadline.UnixNano()})
 					return
@@ -313,6 +320,7 @@ func TestHeldPauseEndsEachLeaseByItsID(t *testing.T) {
 		if left, err := second.resume(); err != nil || left != time.Second {
 			t.Fatal("the second resume", left, err)
 		}
+		<-answered
 		// A pause abandoned with its held phase: only its cleanup ends it.
 		abandoned, stop := context.WithCancel(context.Background())
 		stop()

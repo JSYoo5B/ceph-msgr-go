@@ -103,22 +103,21 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 			}
 			for name, edit := range cases {
 				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), name), func(t *testing.T) {
-					o := backoffUnitConnection()
-					o.client.options.OSDProfile = profile
-					// A foreign owner occupies the sole slot; MON and writer are unstarted.
-					o.client.core.Calls = make(chan struct{}, 1)
-					o.client.core.Calls <- struct{}{}
+					o := cachePreflightConnection(profile)
 					r := tierTestRequest(code)
 					if profile.ReplicatedPG() {
 						r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 					}
-					edit(&r)
-					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-					defer cancel()
-					result, err := o.Request(ctx, r)
-					if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
-						t.Fatal("invalid tier operation passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
+					want := osdproto.ErrRequest
+					switch name {
+					case "flags", "with-reference", "compound":
+						want = cephosd.ErrOperation
+					case "erasure":
+						if profile.RequestV9() {
+							want = cephosd.ErrOperation
+						}
 					}
+					requirePreflightRefusal(t, o, r, edit, want)
 				})
 			}
 		}
@@ -220,11 +219,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != lost.Transaction || lost.Transaction == sent.Transaction || dials.Load() != 1 {
 					t.Fatal("uncertain tier operation lost identity or redialed", got.r.Submission, got.e, dials.Load())
 				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("tier operation was resent", extra.Transaction)
-				default:
-				}
+				peer.requireNoRequest(t, o)
 			})
 		}
 	}
@@ -279,6 +274,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 					case <-time.After(5 * time.Second):
 						t.Fatal("tier reply did not complete locally")
 					}
+					peer.requireNoRequest(t, o)
 					var unknown *messenger.OutcomeUnknownError
 					var server *Error
 					switch {
@@ -293,11 +289,6 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 					default:
 						if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 							t.Fatal("tier success without ONDISK was accepted", got.r.Flags, got.e)
-						}
-						select {
-						case extra := <-peer.requests:
-							t.Fatal("tier operation was resent", extra.Transaction)
-						default:
 						}
 					}
 				})
@@ -346,6 +337,7 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("tier reply did not complete locally")
 				}
+				peer.requireNoRequest(t, o)
 				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
 					if got.e != nil || got.r.Code != 0 || len(got.r.Operations) != 1 || got.r.Operations[0].Result != tc.perOp {
@@ -355,11 +347,6 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 				}
 				if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 					t.Fatal("contradictory tier success accepted", got.r.Operations, got.e)
-				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("tier operation was resent", extra.Transaction)
-				default:
 				}
 			})
 		}

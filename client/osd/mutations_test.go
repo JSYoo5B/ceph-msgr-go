@@ -64,12 +64,8 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != m.Transaction || got.reply.Submission.GlobalID != 42 || got.reply.Submission.ClientIncarnation != 9 || got.reply.Submission.MapEpoch != 5 || got.reply.Submission.Attempt != 0 || got.reply.Transaction != 0 || len(got.reply.RawFront) != 0 {
 		t.Fatalf("submission identity/reply distinction lost: %+v %v", got.reply, got.err)
 	}
+	peer.requireNoRequest(t, o)
 	_ = o.Close()
-	select {
-	case replay := <-peer.requests:
-		t.Fatal("mutation replayed", replay.Transaction)
-	default:
-	}
 }
 
 func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
@@ -116,11 +112,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 			}
 		}
 	}
-	select {
-	case request := <-peer.requests:
-		t.Fatal("unsafe native request was transmitted", request.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }
 
 func TestOSDCompareExtentReplyMayShortenAtEOF(t *testing.T) {

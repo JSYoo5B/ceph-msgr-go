@@ -134,7 +134,13 @@ func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
 	if err := notParked(historicOp(t, ctx, route.ID, subject, next.Submission).Events); err != nil {
 		t.Fatal("the compound after the repair:", err)
 	}
+	if err := o.Close(); err != nil {
+		t.Fatal("close original OSD connection", err)
+	}
 	fresh := mutationConnection(t, c, ctx, route)
+	if fresh == o {
+		t.Fatal("reopened the original OSD connection")
+	}
 	served(t, fresh, "fresh session")
 	_ = fresh.Close()
 	if now := poolSparseMapAt(t, ctx, subject, ""); !reflect.DeepEqual(now.SparseMap.State, model.SparseMap.State) || !reflect.DeepEqual(now.SparseMap.Full, model.SparseMap.Full) {

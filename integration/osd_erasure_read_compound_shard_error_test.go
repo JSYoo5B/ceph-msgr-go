@@ -148,7 +148,13 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 	if err != nil || next.Code != 0 || !bytes.Equal(next.Operations[0].Data, data) || next.Transaction != failed.Transaction+1 {
 		t.Fatal("without the option the connection does not read the head with the next TID", next.Code, next.Transaction, failed.Transaction, err)
 	}
+	if err := o.Close(); err != nil {
+		t.Fatal("close original OSD connection", err)
+	}
 	fresh := mutationConnection(t, r.c, ctx, route)
+	if fresh == o {
+		t.Fatal("reopened the original OSD connection")
+	}
 	reply, err := fresh.Request(ctx, r.request(route, rcRead(0, uint64(size)).op))
 	_ = fresh.Close()
 	if err != nil || reply.Code != 0 || !bytes.Equal(reply.Operations[0].Data, data) {

@@ -77,7 +77,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		}()
 		cleanup, stop := context.WithTimeout(context.Background(), 60*time.Second)
 		defer stop()
-		// OpenOSD aliases one connection per target. Remove the isolated head
+		// osd.Open aliases one connection per target. Remove the isolated head
 		// before closing any shared alias, then run independent native cleanup.
 		if namespaceOwned && nsConn != nil {
 			_, err := nsConn.Request(cleanup, replicatedPGRequest(nsRoute, osd.Operation{Code: osd.Delete}))

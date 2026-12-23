@@ -117,13 +117,20 @@ func TestOSDMapBeforeReplyKeepsFIFOAndCallerOwnership(t *testing.T) {
 	}
 	batch.IncrementalMaps[0].Data[0] = 77
 	batch.RawFront[0] = 99
-	if first.Front[0] != 1 {
-		t.Fatal("caller mutation reached the source's envelope")
-	}
 	batch, err = o.NextMap(ctx)
 	if err != nil || batch.Version != 4 || batch.CompatVersion != 3 || batch.OldestMap != 3 || batch.NewestMap != 99 || !bytes.Equal(batch.RawFront, second.Front) || len(batch.IncrementalMaps) != 1 || len(batch.FullMaps) != 1 || batch.IncrementalMaps[0].Epoch != 7 || batch.FullMaps[0].Epoch != 8 || !bytes.Equal(batch.IncrementalMaps[0].Data, []byte{10}) || !bytes.Equal(batch.FullMaps[0].Data, []byte{11, 12}) {
 		t.Fatal("later map was coalesced or changed through an earlier returned slice", batch, err)
 	}
+	// Pass the actual decoder input directly so a retained slice is observable.
+	source := osdMapsMessage(1, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 10, Data: []byte{3}}}, []cephmaps.OSDBlob{{Epoch: 11, Data: []byte{4}}})
+	if err := o.handleMap(o.session, source); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := o.NextMap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkMapOwnership(t, source, owned)
 }
 
 func TestOSDMapCanceledNextDoesNotConsumePublication(t *testing.T) {
@@ -467,5 +474,16 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	source.Wait()
 	if _, err := o.NextMap(ctx); err != cause {
 		t.Fatal("onClose changed the cause after connection cleanup", err, cause)
+	}
+}
+
+func checkMapOwnership(t *testing.T, source message.Message, batch MapBatch) {
+	t.Helper()
+	before := bytes.Clone(source.Front)
+	batch.RawFront[0]++
+	batch.IncrementalMaps[0].Data[0]++
+	batch.FullMaps[0].Data[0]++
+	if !bytes.Equal(before, source.Front) {
+		t.Fatal("map batch aliases decoder input")
 	}
 }

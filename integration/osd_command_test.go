@@ -122,7 +122,7 @@ func osdDumpAddresses(t *testing.T, ctx context.Context, c *control.Client) map[
 // and an absent pool -ENOENT without execution (OSD.cc:2789-2826, v20.2.4); Go
 // does not resend on EAGAIN, while native Objecter does (Objecter.cc:5058-5067)
 // so its call is bounded by rados_osd_op_timeout. A PG command naming another
-// primary is refused locally with ErrOSDCommandTarget. A target naming the
+// primary is refused locally with osd.ErrCommandTarget. A target naming the
 // primary's endpoint with another OSD ID or address nonce is refused by the
 // handshake with the live daemon, before any command. A command cancelled,
 // closed or timed out after sending, including on a paused primary, ends as an

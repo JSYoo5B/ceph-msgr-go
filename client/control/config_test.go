@@ -208,6 +208,7 @@ func TestConfigWatchRejectsOptionsAndDoesNotManufactureDeliveryFromAck(t *testin
 	if stream, err := c.WatchConfig(canceled, ConfigOptions{}); stream != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled watch started", err)
 	}
+	logTestBarrier(t, ctx, c)
 	select {
 	case <-p.configSubscriptions:
 		t.Fatal("invalid/canceled watch sent a subscription")

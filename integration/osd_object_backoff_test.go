@@ -229,7 +229,7 @@ func objectBackoffHeldDegraded(op objectBackoffOp, client string) bool {
 //
 // The backoff gate is range-scoped: on the handle that received and ACKed the
 // BLOCK for X, STAT and READ of an unrelated object Y complete with native
-// bytes, version and mtime, while a fresh X STAT fails with ErrOSDBackoff as
+// bytes, version and mtime, while a fresh X STAT fails with osd.ErrBackoff as
 // known unsent and the original X append stays unresolved. A sent mutation is
 // never retried automatically. Not verified live: non-equal range BLOCKs,
 // several simultaneous object BLOCKs, EC pools, three-replica reply-v8, and a
@@ -420,11 +420,11 @@ samePGPair:
 	}
 	o := replicatedPGConnection(t, c, ctx, route)
 	connections = append(connections, o)
-	// The product keeps one connection per OSD ID within a Client (OpenOSD
+	// The product keeps one connection per OSD ID within a Client (osd.Open
 	// returns the held connection), so an independent daemon session needs a
 	// second authenticated Client.
 	if same := replicatedPGConnection(t, c, ctx, routeY); same != o {
-		t.Fatal("OpenOSD to the same OSD returned a distinct connection; update the session model", same, o)
+		t.Fatal("osd.Open to the same OSD returned a distinct connection; update the session model", same, o)
 	}
 	secondOptions := integrationOptions(t)
 	secondOptions.EnableOSD = true

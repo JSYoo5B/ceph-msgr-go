@@ -86,13 +86,9 @@ func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != request.Transaction || got.reply.Submission.GlobalID != 42 || got.reply.Transaction != 0 {
 		t.Fatal("sent SETALLOCHINT lost its uncertain outcome or submission identity", got.reply, got.err)
 	}
+	peer.requireNoRequest(t, o)
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
-	}
-	select {
-	case replay := <-peer.requests:
-		t.Fatal("client replayed a sent SETALLOCHINT", replay.Transaction)
-	default:
 	}
 	if dials.Load() != 1 {
 		t.Fatal("cancelled SETALLOCHINT automatically reconnected", dials.Load())
@@ -187,6 +183,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			if o.session.Err() != nil {
 				t.Fatal("native SETALLOCHINT reply invalidated the session", o.session.Err())
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -197,11 +194,6 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("native SETALLOCHINT reply automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed a native SETALLOCHINT request", replay.Transaction)
-			default:
 			}
 		})
 	}

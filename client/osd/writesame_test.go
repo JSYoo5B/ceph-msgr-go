@@ -114,11 +114,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 			if o.session.Err() != nil || dials.Load() != 1 {
 				t.Fatal("known refusal ended session")
 			}
-			select {
-			case m := <-peer.requests:
-				t.Fatal("writesame replayed", m.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -170,12 +166,8 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
 		}
+		peer.requireNoRequest(t, o)
 		_ = o.Close()
-		select {
-		case m := <-peer.requests:
-			t.Fatal("uncertain writesame replayed", m.Transaction)
-		default:
-		}
 	})
 }
 
@@ -195,9 +187,5 @@ func TestOSDWriteSameRefusedBeforeSubmission(t *testing.T) {
 			t.Fatal("invalid writesame allocated submission", reply, err)
 		}
 	}
-	select {
-	case m := <-peer.requests:
-		t.Fatal("invalid writesame sent", m.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }

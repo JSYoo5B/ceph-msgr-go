@@ -91,7 +91,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	}
 	select {
 	case result := <-opened:
-		t.Error("OpenOSD returned before cancellation cleanup", result.err)
+		t.Error("osd.Open returned before cancellation cleanup", result.err)
 		opened <- result
 	default:
 	}

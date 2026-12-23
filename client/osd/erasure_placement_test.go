@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -15,8 +16,21 @@ func TestOSDErasurePlacementSendsTheShard(t *testing.T) {
 		input := backoffTransportRequest()
 		input.Placement = &p
 		input.Operations = []Operation{{Code: Stat}}
-		go func() { _, _ = o.Request(ctx, input) }()
+		local, cancel := context.WithCancel(ctx)
+		defer cancel()
+		done := make(chan Reply, 1)
+		go func() { r, _ := o.Request(local, input); done <- r }()
+
 		m := peer.next(t)
+		cancel()
+		reply := <-done
+		saved := reply.Submission.Placement
+		if saved == nil || saved == input.Placement || saved.Shard != p.Shard || reply.Submission.Transaction != m.Transaction {
+			t.Fatal("submission lost its own placement", reply.Submission)
+		}
+		if p.PrimaryFirst != nil && (saved.PrimaryFirst == nil || saved.PrimaryFirst == p.PrimaryFirst || *saved.PrimaryFirst != *p.PrimaryFirst) {
+			t.Fatal("submission lost primary-first facts", saved)
+		}
 		// spg_t opens the v8 front: 6-byte struct header, pg_t (17), then shard.
 		return m.Front[23]
 	}

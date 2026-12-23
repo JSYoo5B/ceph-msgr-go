@@ -28,7 +28,7 @@ import (
 // worker expects, so no append was lost, duplicated or reordered, and the
 // client's goroutines must return to their starting level.
 //
-// Each worker has its own client because OpenOSD shares one handle per OSD
+// Each worker has its own client because osd.Open shares one handle per OSD
 // within a client and Close ends it for every holder. The soak monitor follows
 // every worker client's AUTH and OSD
 // ticket renewals, which the fixture's 12 s tickets make routine, and samples
@@ -126,7 +126,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 				t.Errorf("worker %d: "+format, append([]any{w}, args...)...)
 				stop()
 			}
-			// OpenOSD shares one handle per OSD within a client, and Close ends
+			// osd.Open shares one handle per OSD within a client, and Close ends
 			// it for every holder; each worker owns a client so its churn and
 			// resubmissions stay its own.
 			options := integrationOptions(t)

@@ -195,7 +195,7 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 		})
 	}
 	t.Run("local output budget invalidates only its connection", func(t *testing.T) {
-		// OpenOSD reuses an existing handle for the same OSD on one client.
+		// osd.Open reuses an existing handle for the same OSD on one client.
 		// A separately authenticated client supplies an independent session.
 		options := integrationOptions(t)
 		options.EnableOSD = true

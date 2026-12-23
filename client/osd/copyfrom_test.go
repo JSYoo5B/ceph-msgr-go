@@ -121,11 +121,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			if o.session.Err() != nil || dials.Load() != 1 {
 				t.Fatal("known refusal ended session")
 			}
-			select {
-			case m := <-peer.requests:
-				t.Fatal("copy-from replayed", m.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -177,12 +173,8 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
 		}
+		peer.requireNoRequest(t, o)
 		_ = o.Close()
-		select {
-		case m := <-peer.requests:
-			t.Fatal("uncertain copy replayed", m.Transaction)
-		default:
-		}
 	})
 }
 
@@ -213,11 +205,7 @@ func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 			t.Fatal("invalid copy allocated submission", reply, err)
 		}
 	}
-	select {
-	case m := <-peer.requests:
-		t.Fatal("invalid copy sent", m.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }
 
 // The target object as its own source is refused known-unsent at every snap id
@@ -245,11 +233,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 			}
 		}
 	}
-	select {
-	case m := <-peer.requests:
-		t.Fatal("self source at a snap was sent", m.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 	before := refOf(c).osdConns().next.Load()
 	input := osdValidationRequest()
 	input.Operations = []Operation{{Code: CopyFrom2, CopyFrom: self}}

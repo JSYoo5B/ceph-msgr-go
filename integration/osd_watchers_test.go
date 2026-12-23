@@ -56,7 +56,7 @@ func watcherOracle(t *testing.T, ctx context.Context, action string) nativeWatch
 // matches cookie, global ID and address. The CLI does not expose the timeout,
 // so it is checked against the native registration inputs. An over-budget
 // listing on an independent client fails with an uncertain outcome and its raw
-// reply, while the original client still lists both watchers (OpenOSD returns
+// reply, while the original client still lists both watchers (osd.Open returns
 // the existing handle, so budget isolation needs a second client). A completed
 // native watcher scope can be started again on the same fixture.
 //

@@ -16,9 +16,7 @@ import (
 // so the WRITE -> ISDIRTY(true) -> UNDIRTY -> ISDIRTY(false) sequence is
 // verifiable on an ordinary replicated pool with no cache-tier overlay. UNDIRTY
 // only flips the flag; it leaves the object bytes unchanged, which native
-// observation confirms. (The cache-tier CACHE_FLUSH/EVICT/PIN and dedup
-// SET_CHUNK opcodes return -EINVAL/-EOPNOTSUPP on a plain pool and are not
-// implemented.)
+// observation confirms.
 //
 //scenario:covers CLIENT to OSD
 //fixture:shareable dirty-flag ops in one owned pool only; checked owned-pool cleanup removes it and restores the config it changed

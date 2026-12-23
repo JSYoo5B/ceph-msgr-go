@@ -13,8 +13,7 @@ import (
 
 // FADVISE cache hints ride on the data-path operations and change no result:
 // writes and reads carrying them match the native client's view of the object.
-// Read replies echo the requested hint flags, COPY_FROM2 echoes its source
-// hint mask in the union, and STAT or CREATE carrying a hint is refused
+// COPY_FROM2 carries source hints. STAT or CREATE carrying a hint is refused
 // before submission. Not verified: any cache or I/O-pattern effect inside
 // BlueStore (the hints are advisory and invisible in results).
 //
@@ -60,7 +59,7 @@ func TestCephOSDFadviseIntegration(t *testing.T) {
 	if err != nil || !bytes.Equal(reply.Operations[1].Data, want) {
 		t.Fatal("hinted CMPEXT and READ", err)
 	}
-	t.Logf("echoed op flags: cmpext %#x, read %#x", reply.Operations[0].Flags, reply.Operations[1].Flags)
+	t.Logf("observed reply flags: cmpext %#x, read %#x", reply.Operations[0].Flags, reply.Operations[1].Flags)
 	// COPY_FROM2 carries hints for the OSD's own read of the source.
 	copyRoute := poolPlace(t, ctx, 1, "fadvise-copy", "")
 	co := mutationConnection(t, c, ctx, copyRoute)

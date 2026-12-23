@@ -38,11 +38,7 @@ func TestOSDWatcherLocalRejectionNeverSends(t *testing.T) {
 		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid watcher request submitted", err)
 		}
-		select {
-		case <-peer.requests:
-			t.Fatal("invalid listing transmitted")
-		default:
-		}
+		peer.requireNoRequest(t, o)
 	}
 }
 
@@ -122,14 +118,10 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 					t.Fatal("invalid listing completed", got.err)
 				}
 			}
+			peer.requireNoRequest(t, o)
 			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal("listing reconnected")
-			}
-			select {
-			case <-peer.requests:
-				t.Fatal("listing resent")
-			default:
 			}
 		})
 	}
@@ -226,14 +218,10 @@ func TestOSDWatcherPendingCancellationAndCloseDoNotReplay(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("listing remained pending")
 			}
+			peer.requireNoRequest(t, o)
 			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal("listing reconnected")
-			}
-			select {
-			case <-peer.requests:
-				t.Fatal("listing replayed")
-			default:
 			}
 		})
 	}
