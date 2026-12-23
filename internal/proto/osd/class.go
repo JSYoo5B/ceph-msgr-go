@@ -114,7 +114,7 @@ func decodeClassUnion(d *wire.Decoder) cephosd.ClassResult {
 
 // validateClassReply compares the echoed union, the OSD output length and the
 // local output budget. A positive method result is preserved by the caller.
-func validateClassReply(requested Operation, reply OperationResult) error {
+func validateClassReply(requested Operation, reply OperationResult, policy outputPolicy) error {
 	if requested.Code != ceph.OSDOpCall {
 		return cephosd.ErrOperation
 	}
@@ -130,7 +130,7 @@ func validateClassReply(requested Operation, reply OperationResult) error {
 	}
 	// PrimaryLogPG.cc:6257 records the method output length; the RETURNVEC
 	// bound (4287-4306) can later clear that output with -EOVERFLOW.
-	if !outputLengthMatches(c.OutputLength, reply) {
+	if !policy.cleared && !outputLengthMatches(c.OutputLength, reply) {
 		return errors.New("OSD CALL output length differs from returned data")
 	}
 	return nil

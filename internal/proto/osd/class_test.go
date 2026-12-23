@@ -141,20 +141,20 @@ func TestClassCallReplyValidation(t *testing.T) {
 	output := []byte("Hello, Tester!")
 	valid := OperationResult{Code: ceph.OSDOpCall, PayloadLength: uint32(len(output)), Data: output,
 		Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: uint64(len(output))}}
-	if err := validateClassReply(op, valid); err != nil {
+	if err := validateClassReply(op, valid, outputPolicy{}); err != nil {
 		t.Fatal("valid CALL reply rejected", err)
 	}
 	positive := valid
 	positive.Result = 42
-	if err := validateClassReply(op, positive); err != nil {
+	if err := validateClassReply(op, positive, outputPolicy{}); err != nil {
 		t.Fatal("positive method result rejected", err)
 	}
 	overflow := OperationResult{Code: ceph.OSDOpCall, Result: -75, Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 520}}
-	if err := validateClassReply(op, overflow); err != nil {
+	if err := validateClassReply(op, overflow, outputPolicy{}); err != nil {
 		t.Fatal("EOVERFLOW-cleared output rejected", err)
 	}
 	unexecuted := OperationResult{Code: ceph.OSDOpCall, Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6}}
-	if err := validateClassReply(op, unexecuted); err != nil {
+	if err := validateClassReply(op, unexecuted, outputPolicy{}); err != nil {
 		t.Fatal("unexecuted CALL union echo rejected", err)
 	}
 	for _, edit := range []func(*OperationResult){
@@ -169,13 +169,13 @@ func TestClassCallReplyValidation(t *testing.T) {
 	} {
 		result := valid
 		edit(&result)
-		if err := validateClassReply(op, result); err == nil {
+		if err := validateClassReply(op, result, outputPolicy{}); err == nil {
 			t.Fatal("contradictory CALL reply accepted", result)
 		}
 	}
 	small := op
 	small.Class.MaxOutputBytes = 13
-	if err := validateClassReply(small, valid); !errors.Is(err, wire.ErrLimit) {
+	if err := validateClassReply(small, valid, outputPolicy{}); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("CALL local output budget ignored", err)
 	}
 	union := func(pad byte, argc byte) []byte {

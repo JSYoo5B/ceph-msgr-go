@@ -32,6 +32,9 @@ type ObjectRequest struct {
 
 // ObjectReply owns the response. CopyGet includes the request history
 // when the OSD returns it with a missing-object error.
+// The OSD objecter omits RETURNVEC. A committed write returns an overall
+// result of zero even for a positive method result. It returns no method
+// output or other operation data, even when the reported lengths are nonzero.
 type ObjectReply struct {
 	osdclient.Reply
 	CopyGet *cephosd.CopyData
