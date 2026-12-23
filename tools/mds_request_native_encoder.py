@@ -23,6 +23,7 @@ VECTORS = {
     "mds-request-native-request-lookup": (24, 6, "decoded_request"),
     "mds-request-native-request-mkdir-release": (24, 6, "decoded_request"),
     "mds-request-native-request-rename": (24, 6, "decoded_request"),
+    "mds-request-native-request-async-create": (24, 6, "decoded_request"),
     "mds-request-native-forward": (25, 1, "decoded_forward"),
     "mds-request-native-reply-lookup": (26, 1, "decoded_reply"),
     "mds-request-native-reply-readdir": (26, 1, "decoded_reply"),
@@ -56,7 +57,7 @@ def build(root, wrapper, build_target="mds_request_native_encoder", output_name=
         for segment, value in (("front", front.read_bytes()), ("data", data), ("header", header)):
             fixtures[name][segment + "_sha256"] = hashlib.sha256(value).hexdigest()
     if sorted(fixtures) != sorted(VECTORS):
-        raise RuntimeError("native encoder did not emit exactly the seven request/reply vectors")
+        raise RuntimeError("native encoder did not emit exactly the eight request/reply vectors")
     result = {**built.receipt(wrapper, __file__),
               "native_payload_encoder_verified": True,
               "canonical_message_encode_verified": True,
@@ -65,7 +66,7 @@ def build(root, wrapper, build_target="mds_request_native_encoder", output_name=
               "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
               "offline_transport_inputs": {"sequence": 1, "transaction": 41, "ack_sequence": 3, "priority": "CEPH_MSG_PRIO_DEFAULT", "message_crc_flags": "MSG_CRC_ALL"},
               "launcher_sha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
-              "status": status or "seven freshly constructed native MClientRequest/MClientRequestForward/MClientReply messages canonically Message::encode encoded once and separately decoded; empty payloads required and decoded objects never re-encoded",
+              "status": status or "eight freshly constructed native MClientRequest/MClientRequestForward/MClientReply messages canonically Message::encode encoded once and separately decoded; empty payloads required and decoded objects never re-encoded",
               "trace_proof_scope": "reply trace, readdir and InodeStat bytes restate the MDS REPLY_ENCODING field order (CInode::encode_inodestat, CDir::encode_dirstat, Locker::encode_lease need a live MDS) from native element encoders; they are proven only by complete consumption in the unchanged native client decoders, whose decoded fields form the receipts; snap traces use native SnapRealmInfoNew encode/decode",
               "fixtures": fixtures}
     print(json.dumps(result), flush=True)
