@@ -203,7 +203,15 @@ func TestCephMapWaitIntegration(t *testing.T) {
 		t.Fatal("release held slot", ctx.Err())
 	}
 	closedWait := make(chan error, 1)
-	go func() { _, err := c.WaitMonMap(ctx, ^uint32(0)); closedWait <- err }()
+	observed := &mapWaitObservedContext{Context: ctx, waiting: make(chan struct{})}
+	go func() { _, err := c.WaitMonMap(observed, ^uint32(0)); closedWait <- err }()
+	select {
+	case <-observed.waiting:
+	case err := <-closedWait:
+		t.Fatal("map wait ended before Close", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
