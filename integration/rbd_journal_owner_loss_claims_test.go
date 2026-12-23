@@ -176,6 +176,13 @@ func TestRBDJournalOwnerLossClaims(t *testing.T) {
 		"lock left held":                 func(r *rbdJournalLostAppendRecord) { tk(r).LockFree = false },
 		"subject watch left":             func(r *rbdJournalLostAppendRecord) { tk(r).SubjectWatcher = true },
 		"subject not blocklisted":        func(r *rbdJournalLostAppendRecord) { r.OwnerLoss.Takeover.Blocklist = []rbdLockOwnerLossBlock{} },
+		"missing before list": func(r *rbdJournalLostAppendRecord) {
+			r.OwnerLoss.Takeover.BlocklistBefore = nil
+		},
+		"unreadable before expiry": func(r *rbdJournalLostAppendRecord) {
+			entries := []nativeRBDLockBlock{{Address: r.OwnerLoss.LockerAddress, Until: "invalid"}}
+			r.OwnerLoss.Takeover.BlocklistBefore = rbdJournalTakeoverOf(&nativeRBDJournal{BlocklistBefore: &entries}).BlocklistBefore
+		},
 		"blocklisted before the takeover": func(r *rbdJournalLostAppendRecord) {
 			r.OwnerLoss.Takeover.BlocklistBefore = slices.Clone(r.OwnerLoss.Takeover.Blocklist)
 		},
