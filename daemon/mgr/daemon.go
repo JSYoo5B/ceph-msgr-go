@@ -38,7 +38,7 @@ import (
 // consumer decides availability, what the beacon advertises and what work
 // an active or standby daemon does; stock MON stays the authority that
 // selects the active daemon, publishes the map and issues keys. Listen
-// (presence.Listener) accepts stock OSD sessions with those secrets; the
+// (presence.Listener) accepts daemon and client sessions with those secrets; the
 // addresses a beacon advertises are caller input either way, and the
 // bound listener address is reported by the listener, not here.
 //
@@ -594,8 +594,12 @@ func beaconLowerBound(b Beacon, nameBytes int) uint64 {
 // grace. A daemon that fails closes its listeners' sockets too.
 func (d *Daemon) Close() error { return d.core.Close() }
 
-// Listen starts accepting OSD and client sessions on options.Listener as
-// this daemon.
+// Listen starts accepting MON, MDS, MGR, OSD and CLIENT sessions on
+// options.Listener. Drain every peer allowed by Authorize. A reconnect
+// from the same MON address vector does not displace an earlier session
+// as it does on a stock MGR. Use PeerIdentity.Generation to distinguish
+// sessions and close superseded peers. MON ranks and MDS numeric names
+// are peer claims.
 // The daemon's rotating MGR secrets verify each authorizer, so a peer can
 // be admitted only once WaitRotatingKeys has returned a set holding its
 // ticket's secret ID. Closing the daemon closes the listener and waits for
@@ -607,6 +611,9 @@ func (d *Daemon) Listen(options presence.ListenerOptions) (presence.Listener, er
 	role := daemoncore.ListenerRole{
 		Self: uint8(ceph.EntityTypeMgr), ServerID: func() uint64 { return gid },
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
+			uint8(ceph.EntityTypeMon):    {Supported: policy.MgrMonPeerFeatures, Required: policy.MgrMonPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMDS):    {Supported: policy.MgrMDSPeerFeatures, Required: policy.MgrMDSPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMgr):    {Supported: policy.MgrMgrPeerFeatures, Required: policy.MgrMgrPeerRequiredFeatures},
 			uint8(ceph.EntityTypeOSD):    {Supported: policy.MgrOSDPeerFeatures, Required: policy.MgrOSDPeerRequiredFeatures},
 			uint8(ceph.EntityTypeClient): {Supported: policy.MgrClientPeerFeatures, Required: policy.MgrClientPeerRequiredFeatures},
 		},

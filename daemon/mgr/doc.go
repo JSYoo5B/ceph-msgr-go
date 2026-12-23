@@ -1,5 +1,5 @@
 // Package mgr provides the MON control channel and the acceptor for stock
-// OSD and CLIENT sessions of a manager daemon.
+// MON, MDS, standby MGR, OSD and CLIENT sessions of a manager daemon.
 //
 // Dial opens the MON control channel of a Daemon. MonitorSession binds
 // beacons, reports, MgrMaps and digests to one MON session.

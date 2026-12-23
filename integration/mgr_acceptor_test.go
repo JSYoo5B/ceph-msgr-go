@@ -473,7 +473,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		}
 		for _, r := range listener.State().Recent {
 			if r.Sequence <= after || r.Remote.Addr() != osdHost {
-				continue // records of stock MON peers are refused at HELLO
+				continue // records of stock MON peers are refused by Authorize
 			}
 			after = r.Sequence
 			if r.Refused && r.Stage == "authentication" && errors.Is(r.Err, messenger.ErrModeRefused) {
@@ -492,7 +492,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	monRefusals, recentRecords := 0, 0
 	for _, r := range listener.State().Recent {
 		recentRecords++
-		if r.Stage == "hello" && r.Refused && errors.Is(r.Err, messenger.ErrPeerIdentity) && r.Remote.Addr() != osdHost {
+		if r.Stage == "authorization" && r.Refused && r.Entity == "mon." {
 			monRefusals++
 		}
 	}
@@ -543,9 +543,9 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	osdLog.absent(t, "lossy Go acceptor", "reconnect_sent", "reset_received", "retry_received", "retry_global_received")
 	t.Logf("osd.0 log: %d identification lines and no SESSION_RECONNECT or SESSION_RESET for the MGR endpoint; every one of the %d accepted sessions matches its CLIENT_IDENT global_seq and its SERVER_IDENT MGR global ID %d and generation within one session", len(idents), len(sessions), gid)
 	authorizedMu.Lock()
-	t.Logf("Authorize hook calls: %d, every one for osd.0", len(authorized))
+	t.Logf("Authorize hook calls: %d, only osd.0 admitted", len(authorized))
 	authorizedMu.Unlock()
-	t.Logf("first listener: %d of its latest %d records are other entity types (stock MON MgrClients) refused at HELLO", monRefusals, recentRecords)
+	t.Logf("first listener: %d of its latest %d records are other entity types (stock MON MgrClients) refused by Authorize", monRefusals, recentRecords)
 
 	// Restore a stock active MGR.
 	_ = peer.Close()
@@ -569,7 +569,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 
 // waitRefusalFrom returns the first refusal record after after that ok
 // selects. Stock MONs also open MGR sessions (their MgrClient) and are
-// refused at HELLO; their records are skipped here and counted at the end.
+// refused by Authorize; their records are skipped here and counted at the end.
 func waitRefusalFrom(t *testing.T, ctx context.Context, listener presence.Listener, after uint64, ok func(presence.ListenerRefusal) bool) presence.ListenerRefusal {
 	t.Helper()
 	for {

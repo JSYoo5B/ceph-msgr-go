@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// Listener accepts OSD and client sessions for one daemon. The MDS
+// Listener accepts daemon and client sessions for one daemon. The MDS
 // messenger (mds.Daemon.Serve) holds one without a socket of its own for its
 // MGR command peers (CommandListener). Its methods are safe for concurrent
 // use.
@@ -112,7 +112,7 @@ func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, s
 func (l *Listener) identity(peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort) presence.PeerIdentity {
 	t := policy.PeerTicket(peer.Auth)
 	return presence.PeerIdentity{
-		Generation: peer.ServerGlobalSeq, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID,
+		Generation: peer.ServerGlobalSeq, EntityType: t.EntityType, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID,
 		SecretID: t.SecretID, TicketExpires: t.Expires, Caps: presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		MgrGlobalID: serverID, Addresses: daemon.DetachedAddresses(peer.Addresses), Target: peer.Target,
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,

@@ -26,7 +26,7 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // The MGR role listens with mgr.Daemon.Listen and
 // the MDS messenger hands it its MGR command peers.
 //
-// A Listener accepts msgr2.1 connections from stock OSDs and clients on
+// A Listener accepts msgr2.1 connections from stock daemons and clients on
 // a listener the consumer bound, as the MGR its mgr.Daemon is: it verifies
 // each peer's CephX MGR service authorizer against the daemon's rotating
 // MGR secrets (exact secret ID), answers the native challenge,
@@ -38,16 +38,13 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // the consumer. The wire contract and its refusals are messenger.Accept
 // and internal/cephx.ServiceVerifier. See the
 // native policy in ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
-// (stateless_server policy for OSDs requiring SERVER_LUMINOUS, the default
-// stateless_server(0) for clients, ms_handle_fast_authentication caps
+// (stateless_server policy for OSDs and MDSs requiring SERVER_LUMINOUS, the default
+// stateless_server(0) for clients and managers, ms_handle_fast_authentication caps
 // handling) and ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
 // handle_auth_request.
 //
-// OSD and CLIENT peers are admitted, in the one ConnectionMode selected,
-// and this MGR listener declines compression. MON and MDS peers, which native MGR
-// also accepts, are refused at HELLO; stock MONs do connect to the active
-// MGR (their MgrClient), so their refusals appear in the listener's
-// records. A peer session is lossy, like native: its loss ends it, and a
+// MON, MDS, MGR, OSD and CLIENT peers use the selected ConnectionMode
+// without compression. A peer session is lossy, like native: its loss ends it, and a
 // stock peer reconnects on its own as a new session with a new Generation;
 // nothing is resumed or replayed.
 //
@@ -55,7 +52,7 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // MGR daemon messages are also decoded, and a
 // malformed one ends the session as native decode failure does. Outbound,
 // a peer is sent only what the consumer asks for: MMgrConfigure
-// (Peer.Configure), the MMgrClose acknowledgement (PeerClose) and
+// (Peer.Configure), OSD scrub and recovery requests, the MMgrClose acknowledgement (PeerClose) and
 // command replies (PeerCommand), each through a reply handle bound to
 // its connection.
 
@@ -128,10 +125,12 @@ type PeerIdentity struct {
 	// sequence, increasing over the daemon's accepted connections. Zero
 	// before SERVER_IDENT (in Authorize).
 	Generation uint64
-	// Entity is the authenticated principal (osd.<id>) and GlobalID its
+	// Entity is the authenticated principal and GlobalID its
 	// global ID, both from the verified ticket; SecretID is the rotating MGR
 	// secret ID the ticket was sealed with and TicketExpires its expiry.
-	Entity        string
+	Entity string
+	// EntityType is the verified ticket type, matching HELLO.
+	EntityType    uint32
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
@@ -141,8 +140,9 @@ type PeerIdentity struct {
 	// the handshake (mds.Daemon.SetMessengerName).
 	MgrGlobalID uint64
 	// The peer's CLIENT_IDENT: its address vector, the target it dialed,
-	// numeric name (an OSD's ID, a client's global ID; either is bound to
-	// the ticket), global sequence, feature masks, flags and cookie.
+	// numeric name, global sequence, feature masks, flags and cookie.
+	// PeerID binds to the ticket's OSD ID or CLIENT or MGR global ID.
+	// MON rank and MDS number are unauthenticated claims.
 	Addresses     []ceph.Address
 	Target        ceph.Address
 	PeerID        uint64
@@ -242,7 +242,7 @@ func init() {
 	})
 }
 
-// Peer is one published OSD or client session. Its methods are safe for
+// Peer is one published daemon or client session. Its methods are safe for
 // concurrent use.
 type Peer struct {
 	options      ListenerOptions
@@ -427,7 +427,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 // the consumer's (native DaemonServer sends one in reply to every open and
 // again when its configuration changes). An MDS metric configuration goes
 // as absent to a peer without SERVER_PACIFIC, as native should_encode
-// decides; this acceptor never negotiates it. The outcomes are those of a
+// decides; only MDS peers negotiate it here. The outcomes are those of a
 // reply: nil once written to the socket, messenger.ErrNotSent, or a
 // messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
 // (mds.Messenger.AcceptCommand) is refused before anything is sent: a stock
