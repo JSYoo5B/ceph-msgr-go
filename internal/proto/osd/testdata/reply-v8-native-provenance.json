@@ -295,5 +295,5 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five freshly constructed native MOSDOpReply v8 messages directly encoded and separately decoded; decoded objects never re-encoded",
-  "wrapper_sha256": "e923a30c79cb82af024bef26030e9d5d33127b15dd2e6a1f093f9265d550ef1a"
+  "wrapper_sha256": "dacb484744be3f2fbf76c827339081f9774de24108c2386b0590ccd4e21cea3e"
 }

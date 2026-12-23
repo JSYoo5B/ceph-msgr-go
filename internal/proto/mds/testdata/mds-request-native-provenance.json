@@ -966,5 +966,5 @@
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "seven freshly constructed native MClientRequest/MClientRequestForward/MClientReply messages canonically Message::encode encoded once and separately decoded; empty payloads required and decoded objects never re-encoded",
   "trace_proof_scope": "reply trace, readdir and InodeStat bytes restate the MDS REPLY_ENCODING field order (CInode::encode_inodestat, CDir::encode_dirstat, Locker::encode_lease need a live MDS) from native element encoders; they are proven only by complete consumption in the unchanged native client decoders, whose decoded fields form the receipts; snap traces use native SnapRealmInfoNew encode/decode",
-  "wrapper_sha256": "3548e6d85d54707b855c499a87ba9bfa37203c4405b5c89e9d7d8ce48ba335f7"
+  "wrapper_sha256": "5fee45015297adc67a99cd772715605cfdfb9c12722f8d7fd0679be468c6f036"
 }

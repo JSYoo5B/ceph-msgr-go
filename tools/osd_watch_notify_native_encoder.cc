@@ -103,7 +103,7 @@ void write_decoder_receipt(const std::filesystem::path& root,
   out << "]\n";
 }
 
-// LIST_WATCHERS derives READ mode from the native opcode.
+// Combine READ and WRITE flags from the native modes of all operations.
 ceph::ref_t<MOSDOp> request(std::vector<OSDOp> ops) {
   const hobject_t object(object_t("watch-notify-codec"), "route-key", CEPH_NOSNAP,
                          0x11223344, 7, "tenant");
@@ -117,7 +117,7 @@ ceph::ref_t<MOSDOp> request(std::vector<OSDOp> ops) {
   auto req = ceph::make_message<MOSDOp>(1, 77, object, pg, 11,
                                       request_flags, features);
   req->set_retry_attempt(0);
-  // Read-only observation has no caller mtime.
+  // Use a fixed zero mtime for both reads and writes.
   req->set_mtime(utime_t());
   req->set_snap_seq(snapid_t(0));
   req->set_snaps({});

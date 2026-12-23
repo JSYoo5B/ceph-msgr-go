@@ -23,9 +23,10 @@ daemon-version and bounded osd-omap-write-input.json.
 attrs, OMAP entries; no header) and reserves separate absent UUID names that a
 Go mutation may create. Ownership is published atomically before any Go write.
 --observe records bytes/stat2/version/attrs/OMAP/header for one owned name
+without writes.
 --copy executes one pinned rados cp between two distinct owned names, requiring
 an absent destination, then observes it independently. No copy is retried.
-without writes. --assert executes ONE read-only vector of single-assertion
+--assert executes ONE read-only vector of single-assertion
 CMP operations on one owned name and records per-op prvals and unchanged state. --compare seeds a separate native mirror (or leaves it absent),
 executes ONE native C write vector with explicit mtime, observes before/after
 and removes the mirror. --cleanup removes every owned name. No native mutation

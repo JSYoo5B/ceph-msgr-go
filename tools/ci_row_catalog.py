@@ -8,7 +8,10 @@ is checked separately with the available workflow/YAML tooling.
 Each area module checks only its own rows. No check counts the rows of an
 area or lists the rows a check skips: a new row adds its own checks (in its
 area module or a module of its own) and edits no count or list of another
-row's check. This module holds no test: unittest discovery collects test_*.py
+row's check. One exception is RBD_THREE_OSD_CAPABILITIES in test_ci_rows_rbd.py,
+which lists each RBD capability that requires three OSDs.
+
+This module holds no test: unittest discovery collects test_*.py
 modules only, and the base class below defines no test method.
 """
 from pathlib import Path
