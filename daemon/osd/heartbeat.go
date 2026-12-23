@@ -169,6 +169,7 @@ func endpointOf(a net.Addr) netip.AddrPort {
 // at address (one of the peer's hb_back_addrs or hb_front_addrs),
 // presenting self as CLIENT_IDENT address vector (a stock heartbeat client
 // presents its unbound messenger's learned address). ctx bounds setup only.
+// If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, peerID int32, address ceph.Address, self []ceph.Address) (*HeartbeatSession, error) {
 	if channel != HeartbeatBack && channel != HeartbeatFront {
 		return nil, errors.New("ceph: unknown heartbeat channel")

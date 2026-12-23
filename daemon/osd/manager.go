@@ -130,7 +130,7 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int3
 	defer func() { stop(); release() }()
 	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
-		return nil, err
+		return nil, d.DialError(err)
 	}
 	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
 		Role:    uint8(ceph.EntityTypeOSD),
@@ -140,7 +140,7 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int3
 		Limit:   options.MaxFrameSize,
 		Timeout: options.ConnectTimeout}, self)
 	if err != nil {
-		return nil, err
+		return nil, d.DialError(err)
 	}
 	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Replies: policy.Replies()}
@@ -169,6 +169,7 @@ type ManagerSession interface {
 
 // DialManager tries the supplied msgr2 addresses in order with this daemon's
 // tickets. The context bounds setup only. The caller owns Close and any reconnect.
+// If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (o *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (ManagerSession, error) {
 	role := daemoncore.ManagerRole[ControlMessage]{Name: strconv.FormatInt(int64(o.id), 10), Identity: policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}, Expire: osdPeerExpired, Generation: func() uint64 { return o.generations.Add(1) }, Receive: o.managerDelivery}
 	session, err := daemoncore.DialManager(ctx, o.core, role, dial)

@@ -989,6 +989,15 @@ func (d *Daemon) TerminalLocked() error {
 	return nil
 }
 
+// DialError preserves a failed dial or handshake and any terminal cause
+// that interrupted it through the daemon's context.
+func (d *Daemon) DialError(err error) error {
+	if cause := d.Terminal(); cause != nil {
+		return errors.Join(err, cause)
+	}
+	return err
+}
+
 // Terminal is TerminalLocked under the lock.
 func (d *Daemon) Terminal() error {
 	d.mu.Lock()

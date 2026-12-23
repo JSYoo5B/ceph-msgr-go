@@ -49,6 +49,7 @@ type ManagerSession interface {
 // until it loads the standby's metadata from the MON. Without hostname
 // on the registering beacon the active discards that metadata.
 // Malformed configure or close messages end this session.
+// If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
 func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (ManagerSession, error) {
 	id := d.Identity()
 	role := daemoncore.ManagerRole[ManagerMessage]{
