@@ -216,6 +216,7 @@ func TestRBDJournalConsumerClaims(t *testing.T) {
 		"set 0 kept after its removal": {"produce", func(r *rbdJournalLostAppendRecord) {
 			r.Consumer.TrimLog = append(r.Consumer.TrimLog, "object set 0 still in-use by client x")
 		}},
+		"laggy log truncated": {"produce", func(r *rbdJournalLostAppendRecord) { r.Consumer.LaggyLogTruncated = true }},
 		"trim log truncated":  {"produce", func(r *rbdJournalLostAppendRecord) { r.Consumer.TrimLogTruncated = true }},
 		"no laggy disconnect": {"produce", func(r *rbdJournalLostAppendRecord) { r.Consumer.LaggyLog = r.Consumer.LaggyLog[:1] }},
 		"oracle disconnected too": {"produce", func(r *rbdJournalLostAppendRecord) {

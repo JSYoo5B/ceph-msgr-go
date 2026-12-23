@@ -588,8 +588,11 @@ func decodeRBDBaseNative(action, token string, request int64, plan rbdBasePlan, 
 	}
 	switch action {
 	case "setup":
-		ok = ok && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Writes) == len(plan.PreWrites)+len(plan.PostWrites) && len(result.Objects) == int(s.Objects) &&
+		ok = ok && s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && len(result.Objects) == int(s.Objects) &&
 			len(result.Blobs) == len(rbdBaseBlobNames) && len(result.PoolObjects) > 0 && len(result.PoolObjects) <= 64 && result.Phases == nil
+		if len(result.Writes) != len(plan.PreWrites)+len(plan.PostWrites) {
+			return result, errors.New("unexpected setup write count")
+		}
 		for i, w := range result.Writes {
 			want, phase := rbdBaseExtent{}, "pre"
 			if i < len(plan.PreWrites) {

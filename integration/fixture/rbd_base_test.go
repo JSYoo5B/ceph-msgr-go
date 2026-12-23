@@ -230,6 +230,12 @@ func TestRBDBaseNativeOutputShapeIsClosed(t *testing.T) {
 		}
 		return data
 	}
+	extra := rbdBaseSetupOutput(token, plan)
+	writes := extra["writes"].([]map[string]any)
+	extra["writes"] = append(writes, writes[0])
+	if _, err := decodeRBDBaseNative("setup", token, 0, plan, encode(extra)); err == nil || !strings.Contains(err.Error(), "setup write count") {
+		t.Fatal("extra setup write", err)
+	}
 	if _, err := decodeRBDBaseNative("setup", token, 0, plan, encode(rbdBaseSetupOutput(token, plan))); err != nil {
 		t.Fatal("valid setup output refused", err)
 	}

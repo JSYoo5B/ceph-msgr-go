@@ -971,3 +971,47 @@ func TestRBDJournalLockLogOverCap(t *testing.T) {
 		}
 	}
 }
+
+func TestJournalProducerLogByteLimit(t *testing.T) {
+	// Execute the driver's log setup, reader and final receipts without a cluster.
+	cmd := exec.CommandContext(t.Context(), "python3", "-c", `
+import ast, os, re, sys, tempfile
+body = ast.parse(sys.stdin.read()).body
+def assignment(name):
+    return next(i for i,n in enumerate(body) if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id == name)
+reader = body[assignment("LOCK_COMPONENTS"):assignment("cluster")]
+end = next(i for i,n in enumerate(body) if isinstance(n,ast.Try) and i > assignment("cluster"))
+receipt = body[end+1:-2]
+with tempfile.TemporaryDirectory() as d:
+    for action in ("produce","takeover"):
+        for cut in (True,False):
+            out, TRIM, JOURNAL_POOL, NATIVE_KEY, plan = {},True,"","",{"max_concurrent_object_sets":2}
+            LOCK_LOG = os.path.join(d,"log")
+            exec(compile(ast.Module(reader,[]),"reader","exec"))
+            LOCK_BYTES = 80
+            with open(LOCK_LOG,"wb") as f:
+                f.write(b"x"*79 + b"\n")
+                if cut:
+                    f.write(b"t abc 1 JournalTrimmer: 0x1 removing object set 3\n")
+            exec(compile(ast.Module(receipt,[]),"receipt","exec"))
+            assert not os.path.exists(LOCK_LOG)
+            assert out["trim_log"]["truncated"] == cut
+            if action == "produce":
+                assert out["laggy_log"]["truncated"] == cut
+`)
+	cmd.Stdin = strings.NewReader(rbdJournalNativePython)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	log := new(rbdJournalTrimLog)
+	if err := json.Unmarshal([]byte(`{"lines":[],"truncated":true}`), log); err != nil {
+		t.Fatal(err)
+	}
+	if !log.valid() || !log.validWithin(rbdJournalLaggyLines) {
+		t.Fatal("byte truncation refused")
+	}
+	log.Truncated, log.Matched = false, 1
+	if log.valid() {
+		t.Fatal("unreported line truncation admitted")
+	}
+}

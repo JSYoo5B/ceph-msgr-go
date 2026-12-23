@@ -1386,10 +1386,12 @@ finally:
 if action in ('force-break', 'takeover'):
     out['lock_log'] = lock_log()
 if action == 'produce':
-    lock_log()
-    out['laggy_log'] = {'matched': laggy_matched[0], 'truncated': laggy_matched[0] > len(laggy_lines), 'lines': laggy_lines}
+    over_cap = lock_log()['over_cap']
+    out['laggy_log'] = {'matched': laggy_matched[0], 'truncated': over_cap or laggy_matched[0] > len(laggy_lines), 'lines': laggy_lines}
 if TRIM and action in ('takeover', 'produce'):
-    out['trim_log'] = {'matched': trim_matched[0], 'truncated': trim_matched[0] > len(trim_lines), 'lines': trim_lines}
+    if action == 'takeover':
+        over_cap = out['lock_log']['over_cap']
+    out['trim_log'] = {'matched': trim_matched[0], 'truncated': over_cap or trim_matched[0] > len(trim_lines), 'lines': trim_lines}
 out['finished_ns'] = time.time_ns()
 print(json.dumps(out, sort_keys=True))
 `
@@ -1556,7 +1558,7 @@ func (w *rbdJournalTrimWait) valid() bool {
 func (l *rbdJournalTrimLog) valid() bool { return l.validWithin(rbdJournalTrimLines) }
 
 func (l *rbdJournalTrimLog) validWithin(limit int) bool {
-	if l == nil || l.Lines == nil || len(l.Lines) > limit || l.Matched < len(l.Lines) || l.Truncated != (l.Matched > len(l.Lines)) {
+	if l == nil || l.Lines == nil || len(l.Lines) > limit || l.Matched < len(l.Lines) || !l.Truncated && l.Matched > len(l.Lines) {
 		return false
 	}
 	for _, line := range l.Lines {
