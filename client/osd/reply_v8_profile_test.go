@@ -384,14 +384,10 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 					t.Fatal(got.reply, got.err)
 				}
 			}
+			peer.requireNoRequest(t, o)
 			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal(dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("listing replayed", replay.Transaction)
-			default:
 			}
 		})
 	}

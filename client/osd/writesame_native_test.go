@@ -75,11 +75,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			if aggregate < 0 && o.session.Err() != nil || dials.Load() != 1 {
 				t.Fatal("known native refusal reconnected")
 			}
-			select {
-			case m := <-peer.requests:
-				t.Fatal("native writesame replayed", m.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

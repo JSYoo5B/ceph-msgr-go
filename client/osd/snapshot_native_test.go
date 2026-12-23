@@ -94,11 +94,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 			if o.session.Err() != nil || dials.Load() != 1 {
 				t.Fatal("native snapshot reply invalidated or reconnected the session")
 			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed a snapshot request", replay.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

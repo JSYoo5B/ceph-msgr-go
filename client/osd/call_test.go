@@ -168,11 +168,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 					t.Fatalf("CALL result, output or union echo changed: %+v", op)
 				}
 			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("CALL was resent", replay.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -254,11 +250,7 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 					t.Fatalf("op %d result or output changed: %+v", i, op)
 				}
 			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("compound was resent", replay.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

@@ -67,11 +67,7 @@ func TestOSDXattrU64PublicFreshNativeReplies(t *testing.T) {
 			if o.session.Err() != nil || dials.Load() != 1 {
 				t.Fatal("native known refusal reconnected")
 			}
-			select {
-			case m := <-peer.requests:
-				t.Fatal("U64 native refusal replayed", m.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
