@@ -435,7 +435,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 // MDS sends its command peers no MMgrConfigure.
 func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error {
 	if p.commandsOnly {
-		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
+		return daemon.NotSent(errors.New("ceph: an MDS command peer is sent no MMgrConfigure"))
 	}
 	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.options.MaxFrameSize)
 	return p.deliver(ctx, m, err)

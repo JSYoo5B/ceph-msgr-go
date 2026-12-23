@@ -231,22 +231,23 @@ func (s *ObjectSession) Close() error {
 
 // Request sends one object operation vector of the part-3 subset (see the
 // section above) and returns the OSD's reply. ctx governs the local wait;
-// its cancellation after the write started yields a messenger.OutcomeUnknownError,
+// failures before writing wrap messenger.ErrNotSent. Cancellation after
+// the write started yields a messenger.OutcomeUnknownError,
 // never a remote cancellation.
 func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.Reply, error) {
 	var result osd.Reply
 	if err := ctx.Err(); err != nil {
-		return result, err
+		return result, daemon.NotSent(err)
 	}
 	if request.Placement != nil || request.Resubmit != nil || request.RetryAttempt != 0 || request.IgnoreCache || request.IgnoreOverlay {
-		return result, fmt.Errorf("%w: an MDS object request carries no placement, resubmission or cache-tier flag", cephosd.ErrOperation)
+		return result, daemon.NotSent(fmt.Errorf("%w: an MDS object request carries no placement, resubmission or cache-tier flag", cephosd.ErrOperation))
 	}
 	if len(request.Operations) == 0 || len(request.Operations) > osdproto.MaxOperations {
-		return result, osdproto.ErrRequest
+		return result, daemon.NotSent(osdproto.ErrRequest)
 	}
 	for _, op := range request.Operations {
 		if !mdsObjectOperations[op.Code] {
-			return result, fmt.Errorf("%w: opcode %#x is outside the MDS object subset", cephosd.ErrOperation, uint16(op.Code))
+			return result, daemon.NotSent(fmt.Errorf("%w: opcode %#x is outside the MDS object subset", cephosd.ErrOperation, uint16(op.Code)))
 		}
 	}
 	if cause := s.session.Err(); cause != nil {
@@ -255,7 +256,7 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 	if err := osdproto.OmapEntryBound(len(request.Operations), func(i int) (int, int) {
 		return len(request.Operations[i].Omap.Entries), len(request.Operations[i].Omap.Assertions)
 	}, s.limit); err != nil {
-		return result, err
+		return result, daemon.NotSent(err)
 	}
 	// One MaxInFlight slot, taken before anything is copied or encoded and
 	// held until the reply or the failure: without it the session's pending
@@ -264,7 +265,7 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 	case s.daemon.objectCalls <- struct{}{}:
 		defer func() { <-s.daemon.objectCalls }()
 	case <-ctx.Done():
-		return result, ctx.Err()
+		return result, daemon.NotSent(ctx.Err())
 	case <-s.session.Done():
 		return result, mdsPeerExpired(s.session.Err())
 	}
@@ -284,16 +285,20 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 		if errors.Is(err, osdproto.ErrFeatures) {
 			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 		}
-		return result, err
+		return result, daemon.NotSent(err)
 	}
 	globalID := s.daemon.Identity().GlobalID
 	reply, err := s.session.Call(ctx, m)
 	result.Submission = osd.Submission{Transaction: reply.Transaction, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
 	if err != nil {
-		if cause := s.session.Err(); errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && cause != nil {
-			return result, mdsPeerExpired(cause)
+		var unknown *messenger.OutcomeUnknownError
+		if errors.As(err, &unknown) {
+			return result, err
 		}
-		return result, err
+		if cause := s.session.Err(); cause != nil && ctx.Err() == nil && errors.Is(err, cause) {
+			return result, mdsPeerExpired(err)
+		}
+		return result, daemon.NotSent(err)
 	}
 	decoded, err := osdproto.DecodeReply(reply, s.limit)
 	submission := result.Submission

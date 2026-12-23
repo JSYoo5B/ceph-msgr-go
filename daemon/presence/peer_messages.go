@@ -158,15 +158,16 @@ func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 // MMgrClose, byte for byte, back on its connection. A stock MgrClient
 // waits for it (up to mgr_client_service_daemon_unregister_timeout) before
 // it shuts down. Removing the daemon from any state is the consumer's.
+// A missing handle or invalid echo wraps messenger.ErrNotSent.
 // A duplicate acknowledgement wraps ErrReplyDuplicate and messenger.ErrNotSent.
 // It does not reopen the handle or change the first acknowledgement's outcome.
 func (c *PeerClose) Acknowledge(ctx context.Context) error {
 	if c == nil || c.handle == nil {
-		return errors.New("ceph: no received MGR close to acknowledge")
+		return daemon.NotSent(errors.New("ceph: no received MGR close to acknowledge"))
 	}
 	m, err := mgr.MgrCloseEcho(c.close)
 	if err != nil {
-		return err
+		return daemon.NotSent(err)
 	}
 	return c.handle.answer(ctx, m)
 }
@@ -174,7 +175,8 @@ func (c *PeerClose) Acknowledge(ctx context.Context) error {
 // Reply answers the command in its family (MMgrCommandReply or
 // MCommandReply) with its TID: the signed result, the status string and
 // the bulk output as the data segment. The family and TID are the
-// received ones, captured by the handle; the Family and Transaction fields
+// received ones, captured by the handle. A missing handle wraps
+// messenger.ErrNotSent. The Family and Transaction fields
 // are not read. A reply whose whole message (the 41-byte message header
 // included) exceeds MaxFrameSize is refused with an error wrapping
 // messenger.ErrNotSent and messenger.ErrLimitExceeded without changing
@@ -184,7 +186,7 @@ func (c *PeerClose) Acknowledge(ctx context.Context) error {
 // the same live connection. A completed or uncertain write is final.
 func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
-		return errors.New("ceph: no received command to reply to")
+		return daemon.NotSent(errors.New("ceph: no received command to reply to"))
 	}
 	h := c.handle
 	m, err := command.CommandReplyFor(h.family, h.transaction, ceph.Result{Code: result, Message: status, Data: output}, h.peer.options.MaxFrameSize)

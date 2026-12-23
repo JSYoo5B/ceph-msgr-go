@@ -466,7 +466,7 @@ func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address, rejectNew bool) 
 		// Serialize refusal with DialMon adopting the same installed link.
 		if rejectNew {
 			l.Close()
-			return nil, &messenger.AcceptError{Stage: "admission", Err: errPendingFull}
+			return nil, &messenger.AcceptError{Stage: "admission", Refused: true, Err: errPendingFull}
 		}
 		if err := l.Err(); err != nil {
 			return nil, err

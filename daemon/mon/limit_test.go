@@ -225,7 +225,7 @@ func TestMonCanceledCrossedDialRetainsLinkSlot(t *testing.T) {
 
 // Hold publication until DialMon has acquired the newly installed link.
 func TestMonDialOwnsLinkBeforeListenerPublication(t *testing.T) {
-	for _, mode := range []string{"closed", "full"} {
+	for _, mode := range []string{"closed", "full", "refused"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -290,6 +290,9 @@ func TestMonDialOwnsLinkBeforeListenerPublication(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
+				if mode == "refused" {
+					return
+				}
 				var err error
 				p, err = a.endpoint.DialMon(ctx, target)
 				if err != nil {
@@ -305,6 +308,12 @@ func TestMonDialOwnsLinkBeforeListenerPublication(t *testing.T) {
 				}
 			}
 			s := stateAfterHandshakes(t, ctx, l)
+			if mode == "refused" {
+				if s.Refused != 1 || s.Failed != 0 || len(s.Recent) != 1 || !errors.Is(s.Recent[0].Err, errPendingFull) || a.endpoint.lossless.Live(target) {
+					t.Fatalf("pending refusal: %+v", s)
+				}
+				return
+			}
 			if s.Continued != 1 || s.Refused+s.Failed != 0 || p.Err() != nil {
 				t.Fatalf("state %+v, peer %v", s, p.Err())
 			}

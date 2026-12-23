@@ -151,7 +151,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		{MapEpoch: 1, Object: osd.Object{Pool: 1, Name: "x"}, Operations: []osd.Operation{{Code: osd.Read, Length: 1}}, RetryAttempt: 1},
 		{MapEpoch: 1, Object: osd.Object{Pool: 1, Name: "x"}, Operations: []osd.Operation{{Code: osd.Read, Length: 1}}, IgnoreCache: true},
 	} {
-		if _, err := s.Request(ctx, bad); !errors.Is(err, cephosd.ErrOperation) {
+		if _, err := s.Request(ctx, bad); !errors.Is(err, cephosd.ErrOperation) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatal("refused request", bad, err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	_ = peer2.Conn.Close()
 	got = <-finished
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != 2 {
+	if !errors.As(got.err, &unknown) || errors.Is(got.err, messenger.ErrNotSent) || got.reply.Submission.Transaction != 2 {
 		t.Fatal("lost request outcome", got.err, got.reply.Submission)
 	}
 	<-s2.Done()
@@ -323,7 +323,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	second := start(cancelSecond)
 	sent()
 	short, stopShort := context.WithTimeout(ctx, 50*time.Millisecond)
-	if _, err := s.Request(short, mdsObjectCallRequest()); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := s.Request(short, mdsObjectCallRequest()); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("request beyond MaxInFlight", err)
 	}
 	stopShort()
@@ -430,5 +430,20 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 	}
 	if d.State().Closed || d.State().Err != nil {
 		t.Fatal("daemon ended with its OSD session")
+	}
+}
+
+func TestMDSObjectCallRejectedBeforeWrite(t *testing.T) {
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 1), conns: make(chan *daemontest.FakeMonConn, 1)}
+	d := dialTestMDSWithOSD(t, fake, new(atomic.Int32))
+	ctx := daemontest.Bounded(t)
+	s, err := d.OpenOSD(ctx, osd.Target{ID: 3, Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.objectTransactions.next.Store(^uint64(0))
+	reply, err := s.Request(ctx, mdsObjectCallRequest())
+	if !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrPeerExpired) || reply.Submission.Transaction != 0 {
+		t.Fatalf("exhausted transaction counter: %+v, %v", reply.Submission, err)
 	}
 }
