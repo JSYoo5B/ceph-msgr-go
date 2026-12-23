@@ -122,12 +122,25 @@ try:
         out = {'exists': True, 'size': size, 'data': b(io.read(name, length=max(size, 1))),
                'xattrs': {k: b(v) for k, v in io.get_xattrs(name)}}
         if sys.argv[2] == 'objects':
-            with rados.ReadOpCtx() as op:
-                it, ret = io.get_omap_vals(op, '', '', 4097)
-                io.operate_read_op(op, name)
-                out['omap'] = {k: b(v) for k, v in it}
-                if len(out['omap']) > 4096:
-                    raise ValueError('omap exceeds 4096 entries')
+            # The binding omits the OSD's more flag. Entry and byte caps
+            # can both shorten a page, so only an empty page ends the read.
+            omap = {}
+            after = ''
+            while True:
+                with rados.ReadOpCtx() as op:
+                    it, _ = io.get_omap_vals(op, after, '', 4097 - len(omap))
+                    io.operate_read_op(op, name)
+                    before = len(omap)
+                    for key, value in it:
+                        if key <= after:
+                            raise ValueError('omap cursor did not advance')
+                        if len(omap) == 4096:
+                            raise ValueError('omap exceeds 4096 entries')
+                        omap[key] = b(value)
+                        after = key
+                if len(omap) == before:
+                    break
+            out['omap'] = omap
             with tempfile.NamedTemporaryFile() as f:
                 subprocess.run(['rados', '-p', pool, '-N', ns, 'getomapheader', name, f.name], check=True, timeout=60,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
