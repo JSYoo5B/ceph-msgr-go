@@ -57,18 +57,16 @@ var ErrLimitExceeded = wire.ErrLimit
 // A local timeout or cancellation after transmission ends only the local
 // wait; it neither cancels nor rolls back remote execution, so it is no
 // evidence that a mutation failed and no justification for sending it again.
-// Nothing in this module re-executes such a command or request, including
+// The session does not issue a fresh request for an uncertain operation, even
 // after MON or MGR failover, ticket renewal or reconnection. Before acting
 // again, read the resulting cluster state independently, or rely on an
 // operation whose repetition is harmless by its own definition. Failures that
 // occur before transmission starts return their cause without this wrapper.
 //
-// Transmission starts when the session's writer takes the command, before
-// its first byte leaves, so a failure such as setting the write deadline is
-// already uncertain; this errs toward uncertainty, never toward a false "not
-// sent". A call issued after the session recorded the loss of its connection,
-// or admitted but not yet taken by the writer, gets the session's cause
-// without this wrapper.
+// Transmission starts when the writer commits to a frame after checking
+// admission, frame size and the unacknowledged message bound. Even a write
+// deadline failure after this point is uncertain. A stateful session may
+// retransmit an unacknowledged frame under its original sequence.
 type OutcomeUnknownError struct{ Cause error }
 
 func (e *OutcomeUnknownError) Error() string {
@@ -140,8 +138,11 @@ type Config struct {
 	// OnClose receives the first failure after the connection closes.
 	OnClose                                           func(error)
 	WriteTimeout, KeepaliveInterval, KeepaliveTimeout time.Duration
-	// OSD request identities must not restart on a new connection belonging to
-	// the same client. The coordinator can supply a client-wide transaction source.
+	// NextTransaction supplies a unique nonzero ID for each Call, for
+	// example from a client-wide OSD counter spanning connections. It
+	// runs under the session lock and must return promptly without calling
+	// session methods. An error or a pending ID rejects the call. A nil
+	// callback selects the session counter. CallAt bypasses both sources.
 	NextTransaction func() (uint64, error)
 	// BeforeWrite runs on the single writer immediately before a queued
 	// message starts transmission, outside the session lock. The message is
@@ -418,20 +419,34 @@ func (s *Session) abandon(id uint64, r *request, err error) error {
 }
 
 // Call assigns a transaction ID and waits for the reply specified by
-// Config.Replies. Keep the message bytes immutable, even after cancellation.
-// If ctx ends or the session fails after transmission starts and before a
-// reply is known, an OutcomeUnknownError leaves remote execution uncertain.
+// Config.Replies. An unmapped type fails before ID allocation. A pending
+// ID returns ErrTransactionInUse. A writer frame or retention limit returns
+// ErrNotSent wrapping ErrLimitExceeded. If ctx ends or the session fails
+// after transmission starts and before a reply is known, an
+// OutcomeUnknownError leaves remote execution uncertain.
+//
+// Keep Front, Middle and Data immutable from entry until Session.Wait
+// returns. Cancellation can leave a write or BeforeWrite in progress.
+// With Config.Resume, even a reply need not acknowledge the request frame.
+// The session can retransmit it until acknowledged and exposes no ACK wait.
 func (s *Session) Call(ctx context.Context, m message.Message) (message.Message, error) {
 	return s.call(ctx, m, 0)
 }
 
-// ErrTransactionInUse reports that CallAt's transaction ID is still pending on
-// this session.
+// ErrTransactionInUse reports a pending ID collision in Call or CallAt.
 var ErrTransactionInUse = errors.New("ceph: transaction ID is still pending")
 
-// CallAt is Call with a caller-chosen nonzero transaction ID, used to repeat an
-// earlier request under its original identity. It does not advance the
-// session's or the client's ID counter; the caller proves the ID was issued.
+// CallAt waits for the configured reply using a nonzero ID the caller
+// knows was already issued. It advances neither ID source. A type absent
+// from Config.Replies or an ID still pending (ErrTransactionInUse) fails
+// before queuing. Writer frame and retention limits return ErrNotSent
+// wrapping ErrLimitExceeded. Failure or cancellation after start can leave
+// an OutcomeUnknownError and does not undo remote execution.
+//
+// Keep Front, Middle and Data immutable from entry until Session.Wait
+// returns. A write or BeforeWrite can outlast cancellation. Config.Resume
+// allows retransmission until ACK, which a reply need not carry. There is
+// no public per-frame ACK signal.
 func (s *Session) CallAt(ctx context.Context, m message.Message, id uint64) (message.Message, error) {
 	if id == 0 {
 		return message.Message{}, errors.New("ceph: invalid transaction ID")
@@ -512,18 +527,29 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 	}
 }
 
-// Send queues m without waiting for a write or reply. The writer can discard
-// a queued message if ctx ends before transmission starts. Keep the message
-// bytes immutable after entry.
+// Send queues m without waiting for a write, ACK or reply. An already
+// ended ctx or session prevents admission. Concurrent shutdown can race
+// with successful admission. The writer can discard a queued message if
+// ctx ends before transmission starts.
+//
+// Keep Front, Middle and Data immutable from entry. On admission error
+// they may be reused immediately. After success wait for Session.Wait,
+// even after cancellation. Config.Resume can retransmit the bytes until
+// ACK and the session exposes no per-frame ACK signal.
 func (s *Session) Send(ctx context.Context, m message.Message) error {
 	return s.enqueue(ctx, &request{ctx: ctx, message: m})
 }
 
-// SendControl queues a protocol message on the ordinary ordered writer.
-// ctx governs queue admission only: after success, later caller cancellation
-// cannot discard this message before a later application message. Session
-// failure still stops transmission. Success is not proof of a full write or
-// peer receipt. The caller must keep the message bytes immutable after entry.
+// SendControl queues m on the ordered writer. An already ended ctx or
+// session prevents admission. Concurrent shutdown can race with success.
+// ctx governs admission only. Later cancellation cannot discard this
+// message ahead of a later application message. Session failure still
+// stops transmission. Success establishes neither a full write nor an ACK.
+//
+// Keep Front, Middle and Data immutable from entry. On admission error
+// they may be reused immediately. After success wait for Session.Wait.
+// Config.Resume can retransmit the bytes until ACK and the session exposes
+// no per-frame ACK signal.
 func (s *Session) SendControl(ctx context.Context, m message.Message) error {
 	return s.enqueue(ctx, &request{ctx: context.Background(), message: m})
 }
@@ -548,24 +574,26 @@ func (s *Session) enqueue(ctx context.Context, r *request) error {
 	}
 }
 
-// ErrNotSent wraps the cause of a Deliver whose message was never started
-// on the wire: it is known not to have reached the peer.
+// ErrNotSent identifies a message known not to have started transmission.
+// The returned error also wraps the local cause.
 var ErrNotSent = errors.New("ceph messenger: message not sent")
 
 func notSent(cause error) error { return fmt.Errorf("%w: %w", ErrNotSent, cause) }
 
-// Deliver queues m on the ordered writer, as SendControl does, and waits for
-// its local outcome. nil means the whole frame was written to the socket: a
-// local send, not proof that the peer received or processed it. An error
-// wrapping ErrNotSent means the frame was never started (ctx ended or the
-// session failed first) and is known not to have been sent. An
-// OutcomeUnknownError means the write started and then the transport
-// failed, or ctx ended after the start: the peer may have received it.
-// ctx stays with the queued message: the writer observes its Done channel
-// inside the session-lock critical section that marks the write started,
-// and the caller's withdrawal takes that lock too, so a message whose ctx
-// ended before that section is never written, whether the writer or the
-// waiting caller sees the end first.
+// Deliver queues m on the ordered writer and waits for a local write.
+// A nil result means the complete frame was written to the socket. It
+// does not establish peer receipt, processing or acknowledgement. An error
+// wrapping ErrNotSent means the frame never started, including cancellation
+// before the writer commits, admission refusal and frame or retention
+// limits. An OutcomeUnknownError means the transport failed or ctx ended
+// after that commitment. Cancellation ends the wait and cannot undo a write.
+//
+// Keep Front, Middle and Data immutable from entry. Without Config.Resume,
+// a nil return permits immediate reuse. With Config.Resume the session
+// may retransmit the same bytes until ACK and exposes no per-frame ACK
+// signal. Wait for Session.Wait to return before reuse in that case or
+// after an error. Cancellation may return while a write or BeforeWrite
+// is still reading the bytes.
 func (s *Session) Deliver(ctx context.Context, m message.Message) error {
 	r, err := s.queueDelivery(ctx, m)
 	if err != nil {
