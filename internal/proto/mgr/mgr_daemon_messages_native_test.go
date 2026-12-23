@@ -478,7 +478,12 @@ func TestNativeManagerDaemonPeers(t *testing.T) {
 		if name == "open-mon-service" {
 			service = "mon"
 		}
-		o, err := DecodeMgrDaemonOpen(nativeMgrMessage(t, v, name), 1<<20)
+		native := nativeMgrMessage(t, v, name)
+		o, err := DecodeMgrDaemonOpen(native, 1<<20)
+		encoded, encodeErr := EncodeMgrDaemonOpen(daemon, service, o.Config, o.ConfigDefaults, 1<<20)
+		if encodeErr != nil || !bytes.Equal(encoded.Front, native.Front) {
+			t.Fatal(name, encodeErr)
+		}
 		if err != nil || o.DaemonName != daemon || o.ServiceName != service || o.ServiceDaemon {
 			t.Fatal(name, o, err)
 		}
@@ -490,6 +495,14 @@ func TestNativeManagerDaemonPeers(t *testing.T) {
 	mon, err := DecodeMgrDaemonReport(nativeMgrMessage(t, v, "report-mon"), 1<<20)
 	if err != nil || mon.DaemonName != "a" || !reflect.DeepEqual(mon.HealthMetrics, []cephmgr.MgrHealthMetric{{Type: 0, Value: 19<<32 | 3}}) {
 		t.Fatal(mon, err)
+	}
+	update, err := MgrUpdate("mon", "a", u.Metadata)
+	if err != nil || !bytes.Equal(update.Front, nativeMgrMessage(t, v, "update-mon").Front) {
+		t.Fatal("MON update", err)
+	}
+	report, err := EncodeMgrDaemonReport(mon, 1<<20)
+	if err != nil || !bytes.Equal(report.Front, nativeMgrMessage(t, v, "report-mon").Front) {
+		t.Fatal("MON report", err)
 	}
 	standby, err := DecodeMgrDaemonReport(nativeMgrMessage(t, v, "report-mgr"), 1<<20)
 	if err != nil || standby.DaemonName != "b" || standby.MetricReport != nil {

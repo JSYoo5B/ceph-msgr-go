@@ -21,7 +21,7 @@ func TestMgrDaemonClientEncodersRefuseContentAndLimits(t *testing.T) {
 	if _, err := EncodeMgrDaemonReport(cephmgr.MgrDaemonReport{OSDPerfMetricReports: []cephmgr.MgrOpaqueEntry{{Key: []byte{1}, Value: []byte{1, 1, 0, 0, 0, 0}}}}, 0); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("raw entry", err)
 	}
-	if _, err := EncodeMgrDaemonOpen("a", make([]byte, 1024), nil, 1024); !errors.Is(err, wire.ErrLimit) {
+	if _, err := EncodeMgrDaemonOpen("a", "", make([]byte, 1024), nil, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("open limit", err)
 	}
 }

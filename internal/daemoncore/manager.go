@@ -58,10 +58,7 @@ type ManagerSession[T any] struct {
 	mgrGlobalID uint64
 	endpoint    string
 
-	// reports serializes SendReport and guards counters, the counter
-	// declarations of this session as the MGR has been sent them.
-	reports  sync.Mutex
-	counters mgr.MgrCounterSchema
+	reports ManagerReports
 }
 
 // DialManager connects to the MGR whose global ID is globalID at one of
@@ -178,23 +175,35 @@ func (s *ManagerSession[T]) Close() error {
 // role's name, no service, with the consumer's config and
 // config-defaults blobs.
 func (s *ManagerSession[T]) SendOpen(ctx context.Context, config, configDefaults []byte) error {
-	message, err := mgr.EncodeMgrDaemonOpen(s.peer.role.Name, config, configDefaults, s.peer.limit)
+	message, err := mgr.EncodeMgrDaemonOpen(s.peer.role.Name, "", config, configDefaults, s.peer.limit)
 	return s.peer.send(ctx, message, err)
 }
 
 // SendReport commits the schema on a completed or uncertain write.
 func (s *ManagerSession[T]) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
-	s.reports.Lock()
-	defer s.reports.Unlock()
+	return s.reports.Send(ctx, r, s.peer.limit, func(ctx context.Context, m message.Message) error { return s.peer.send(ctx, m, nil) })
+}
+
+// ManagerReports serializes schema validation and delivery on one session.
+// A completed or uncertain write commits its declarations.
+type ManagerReports struct {
+	mu       sync.Mutex
+	counters mgr.MgrCounterSchema
+}
+
+// Send validates r against earlier declarations before calling deliver.
+func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, limit uint32, deliver func(context.Context, message.Message) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	next := s.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
 		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err)
 	}
-	message, err := mgr.EncodeMgrDaemonReport(r, s.peer.limit)
+	message, err := mgr.EncodeMgrDaemonReport(r, limit)
 	if err != nil {
 		return err
 	}
-	err = s.peer.send(ctx, message, nil)
+	err = deliver(ctx, message)
 	var unknown *messenger.OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) {
 		s.counters = next

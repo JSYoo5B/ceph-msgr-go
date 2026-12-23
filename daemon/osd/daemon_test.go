@@ -542,7 +542,7 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) || !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("subscribe refusal", err)
 	}
-	_, err = mgrproto.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
+	_, err = mgrproto.EncodeMgrDaemonOpen("3", "", make([]byte, 1024), nil, 1024)
 	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("open refusal", err)
 	}
