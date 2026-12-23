@@ -14,4 +14,12 @@
 // authenticated peer it admits and what an active or standby daemon does.
 // The library runs no modules, aggregates no statistics and decides no
 // configuration.
+//
+// Daemon.OpenOSD uses the unbound default client policy and mgr.<global ID>.
+// In Tentacle v20.2.4, mgr/MgrStandby.cc sets Objecter incarnation zero.
+// The objecter calls in mgr/BaseMgrModule.cc wait for maps or send OSD and
+// PG commands. MCommand carries a daemon-wide TID and no incarnation.
+// This path issues no MOSDOp and handles no MOSDBackoff. Unsolicited
+// messages are discarded. Consumers obtain maps through MON, choose
+// targets and decide when to reopen a lost session.
 package mgr
