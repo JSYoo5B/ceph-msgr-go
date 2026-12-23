@@ -45,14 +45,14 @@ func (m Message) Segments() [][]byte {
 	return [][]byte{e.Data, m.Front, m.Middle, m.Data}
 }
 
-// Decode returns the message carried by the segments of a msgr2 MESSAGE
-// frame. The first segment must be a header of HeaderSize bytes with zero
-// padding and reserved fields and a compat version not above the version;
-// otherwise Decode returns ErrFrame. Missing payload segments are empty, and
-// the payload segments are kept, not copied.
+// Decode accepts one to four segments of an msgr2 MESSAGE frame. The first
+// must be a HeaderSize-byte header with zero padding and reserved fields and
+// a compat version no higher than the version. Decode returns ErrFrame for
+// an invalid segment count or header. It borrows Front, Middle and Data from
+// the remaining segments in order. Omitted trailing payloads are empty.
 func Decode(segments [][]byte) (Message, error) {
 	var m Message
-	if len(segments) < 1 || len(segments[0]) != HeaderSize {
+	if len(segments) < 1 || len(segments) > 4 || len(segments[0]) != HeaderSize {
 		return m, ErrFrame
 	}
 	d := wire.NewDecoder(segments[0])
