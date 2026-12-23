@@ -70,7 +70,7 @@ func (x *mdsCephFSDataScope) nativeReady() error {
 // The name is the exact owned container name, never a caller-provided daemon.
 func (c *fixtureCluster) mdsCephFSDataDaemon() (*cephfs.MDS, error) {
 	for _, d := range c.mdsFresh.fs.MDSs() {
-		if d != nil && d.Container != nil && d.GetContainerID() != "" && d.ID == c.mdsCephFSData.current.Name {
+		if d != nil && d.Container != nil && d.GetContainerID() != "" && d.DaemonName == c.mdsCephFSData.current.Name {
 			return d, nil
 		}
 	}
@@ -84,7 +84,7 @@ func (c *fixtureCluster) mdsCephFSDataAsokTimeout(ctx context.Context, timeout t
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.cluster.RunNativeCommand(ctx, d.Container, ceph.NativeCommand{Argv: append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + d.ID + ".asok"}, args...), Timeout: timeout, MaxStdout: mdsCephFSDataJSONLimit, MaxStderr: 16 << 10, Label: "owned DATA MDS admin socket " + args[0]})
+	p, err := c.cluster.RunNativeCommand(ctx, d.Container, ceph.NativeCommand{Argv: append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + d.DaemonName + ".asok"}, args...), Timeout: timeout, MaxStdout: mdsCephFSDataJSONLimit, MaxStderr: 16 << 10, Label: "owned DATA MDS admin socket " + args[0]})
 	if err != nil || !p.Complete() || p.ExitCode != 0 {
 		return nil, errors.Join(err, errors.New("owned DATA MDS admin socket command did not complete"))
 	}
@@ -168,7 +168,7 @@ func (c *fixtureCluster) mdsCephFSDataRuntimeConfig(d mdsFreshDaemon, kind strin
 		if err != nil {
 			return "", err
 		}
-		return daemon.ID, nil
+		return daemon.DaemonName, nil
 	}, "DATA daemon", windowed, c.mdsCephFSDataAsok)
 	r.scope, r.scopeErr = mdsCephFSDataRuntimeConfigNames, errors.New("DATA runtime setting is outside closed scope")
 	r.guard = func(ctx context.Context) error { return c.mdsCephFSDataCheckDaemon(ctx, d) }

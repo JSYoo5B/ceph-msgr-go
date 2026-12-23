@@ -1002,7 +1002,7 @@ func (c *fixtureCluster) mdsCephFSRankedOwned() func(string) bool {
 	owned := map[string]bool{}
 	for _, daemon := range c.mdsFresh.fs.MDSs() {
 		if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" {
-			owned[daemon.ID] = true
+			owned[daemon.DaemonName] = true
 		}
 	}
 	return func(name string) bool { return owned[name] }

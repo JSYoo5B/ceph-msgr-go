@@ -250,7 +250,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 			// Flush after libcephfs shutdown releases the file's capabilities.
 			daemon := s.fs.MDSs()[0]
 			proc, runErr := c.cluster.RunNativeCommand(call, daemon.Container, ceph.NativeCommand{
-				Argv:    []string{"ceph", "daemon", "mds." + daemon.ID, "flush", "journal"},
+				Argv:    []string{"ceph", "daemon", "mds." + daemon.DaemonName, "flush", "journal"},
 				Timeout: 45 * time.Second, MaxStdout: mdsRoleJSONLimit, MaxStderr: 16 << 10, Label: "flush stock MDS journal",
 			})
 			if runErr != nil || !proc.Complete() || proc.ExitCode != 0 {
@@ -362,7 +362,7 @@ func mdsRoleRestore(ctx context.Context, fs *cephfs.Filesystem) ([]string, error
 	for _, d := range status.Active {
 		active = append(active, d.Name)
 	}
-	if len(status.Active) != 1 || len(fs.MDSs()) != 1 || fs.MDSs()[0].ID != status.Active[0].Name {
+	if len(status.Active) != 1 || len(fs.MDSs()) != 1 || fs.MDSs()[0].DaemonName != status.Active[0].Name {
 		return active, fmt.Errorf("the owned filesystem's stock MDS is not its one active MDS: %+v", status)
 	}
 	return active, nil

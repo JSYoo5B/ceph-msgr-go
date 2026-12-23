@@ -52,7 +52,7 @@ func (c *fixtureCluster) daemon(ctx context.Context, kind, name string) (testcon
 	if kind == "mds" {
 		for _, fs := range cephfs.Filesystems(c.cluster) {
 			for _, d := range fs.MDSs() {
-				if d != nil && d.Container != nil && d.ID == name {
+				if d != nil && d.Container != nil && d.DaemonName == name {
 					return d.Container, nil
 				}
 			}

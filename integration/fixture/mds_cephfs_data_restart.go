@@ -25,7 +25,7 @@ func (c *fixtureCluster) mdsCephFSDataRankStatus(ctx context.Context) (mdsCephFS
 	owned := map[string]bool{}
 	for _, daemon := range s.fs.MDSs() {
 		if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" {
-			owned[daemon.ID] = true
+			owned[daemon.DaemonName] = true
 		}
 	}
 	armed := uint64(0)

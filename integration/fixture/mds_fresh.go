@@ -234,7 +234,7 @@ func (c *fixtureCluster) mdsFreshOwnership() map[string]string {
 		}
 		for _, daemon := range fs.MDSs() {
 			if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" {
-				result["mds."+daemon.ID] = daemon.GetContainerID()
+				result["mds."+daemon.DaemonName] = daemon.GetContainerID()
 			}
 		}
 	}
@@ -264,7 +264,7 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 		owned := map[string]bool{}
 		for _, daemon := range s.fs.MDSs() {
 			if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" {
-				owned[daemon.ID] = true
+				owned[daemon.DaemonName] = true
 			}
 		}
 		result, err := parseMDSFreshOracle(c.profile, s.token, s.name, "client.mds-fresh-"+s.token, owned, status, get, dump, osd)
