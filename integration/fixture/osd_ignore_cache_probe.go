@@ -82,11 +82,7 @@ func writeIgnoreCacheJSON(out, name string, value any) error {
 	if len(data) > 256<<10 {
 		return errors.New("cache probe receipt exceeds bound")
 	}
-	temporary := filepath.Join(out, name+".tmp")
-	if err = os.WriteFile(temporary, append(data, '\n'), 0644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, name))
+	return publishAckData(out, name, append(data, '\n'))
 }
 
 // Validate raw pool metadata independently of the C-API object's read results.

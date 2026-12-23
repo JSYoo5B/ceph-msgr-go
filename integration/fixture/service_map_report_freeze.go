@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 )
@@ -197,11 +195,7 @@ func writeServiceMapFreezeReceipt(out string, r serviceMapFreezeReceiptV1) error
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, serviceMapFreezeReceipt+".tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, serviceMapFreezeReceipt))
+	return publishAckData(out, serviceMapFreezeReceipt, data)
 }
 
 var _ = defineRequestControl("service-map-report-freeze", controlAfterRanked, (*fixtureCluster).serviceMapReportFreezeControl)

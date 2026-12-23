@@ -16,16 +16,33 @@ import (
 	"time"
 )
 
-func publishAck(out, name string) error {
+// publishAckData publishes an acknowledgement that carries data, atomically.
+func publishAckData(out, name string, data []byte) error {
+	return publishFile(out, name, data, 0o644)
+}
+
+func publishFile(out, name string, data []byte, mode os.FileMode) error {
 	f, err := os.CreateTemp(out, "ack-")
 	if err != nil {
 		return err
 	}
 	defer func(name string) { _ = os.Remove(name) }(f.Name())
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err = f.Chmod(mode); err != nil {
+		_ = f.Close()
+		return err
+	}
 	if err = f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(f.Name(), filepath.Join(out, name))
+}
+
+func publishAck(out, name string) error {
+	return publishFile(out, name, nil, 0600)
 }
 
 // recordControlFailure records the first failure of the control loop or the

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -118,11 +116,7 @@ func (s *mgrPeerMDSScope) save() error {
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(s.out, "mgr-peer-mds.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(s.out, mgrPeerMDSReceipt))
+	return publishAckData(s.out, mgrPeerMDSReceipt, data)
 }
 
 // mgrPeerMDSAdmitted reports whether action may run on the scope: start

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -44,11 +42,7 @@ func (c *fixtureCluster) writeOSDRoleAdmission(out string, fields []string, capa
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, file+".tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, file))
+	return publishAckData(out, file, data)
 }
 
 var _ = defineRequestControl("osd-role-admission", controlAfterRanked, (*fixtureCluster).osdRoleAdmission)
@@ -186,11 +180,7 @@ func (c *fixtureCluster) osdRoleMONLog(ctx context.Context, out string, fields [
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "osd-role-mon-log.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "osd-role-mon-log.json"))
+	return publishAckData(out, "osd-role-mon-log.json", data)
 }
 
 var _ = defineRequestControl("osd-role-mon-log", controlAfterRanked, (*fixtureCluster).osdRoleMONLog)
@@ -275,11 +265,7 @@ func (c *fixtureCluster) osdRoleOSDLog(ctx context.Context, out string, fields [
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "osd-role-osd-log.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "osd-role-osd-log.json"))
+	return publishAckData(out, "osd-role-osd-log.json", data)
 }
 
 var _ = defineRequestControl("osd-role-osd-log", controlAfterRanked, (*fixtureCluster).osdRoleOSDLog)

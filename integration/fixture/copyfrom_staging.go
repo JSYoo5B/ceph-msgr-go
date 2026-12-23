@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -184,21 +182,7 @@ func writeCopyReceipt(out, name string, receipt any) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(out, "copy-receipt-")
-	if err != nil {
-		return err
-	}
-	defer func(name string) { _ = os.Remove(name) }(file.Name())
-	if _, err = file.Write(raw); err == nil {
-		err = file.Chmod(0644)
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filepath.Join(out, name))
+	return publishAckData(out, name, raw)
 }
 
 // saveMetadata collects these public receipts of this

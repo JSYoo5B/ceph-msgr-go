@@ -208,19 +208,7 @@ func writeMDSFreshJSON(out, name string, value any) error {
 	if err != nil || len(data) > 1<<20 {
 		return errors.Join(err, errors.New("MDS fresh public evidence cannot be encoded within its bound"))
 	}
-	f, err := os.CreateTemp(out, name+"-")
-	if err != nil {
-		return err
-	}
-	defer func(name string) { _ = os.Remove(name) }(f.Name())
-	if _, err = f.Write(append(data, '\n')); err == nil {
-		err = f.Chmod(0644)
-	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(out, name))
+	return publishAckData(out, name, append(data, '\n'))
 }
 
 func (c *fixtureCluster) mdsFreshOwnership() map[string]string {

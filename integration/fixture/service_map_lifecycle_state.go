@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -156,11 +154,7 @@ func (c *fixtureCluster) serviceMapLifecycleState(ctx context.Context, out strin
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "service-map-lifecycle-state.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "service-map-lifecycle-state.json"))
+	return publishAckData(out, "service-map-lifecycle-state.json", data)
 }
 
 func serviceLifecycleLabel(label string) bool {

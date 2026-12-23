@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -133,11 +131,7 @@ func (c *fixtureCluster) mdsRolePeerSave(out string, r mdsRolePeerReceiptData) e
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mds-role-peer.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, mdsRolePeerReceipt))
+	return publishAckData(out, mdsRolePeerReceipt, data)
 }
 
 // mdsRolePeerArgument reports whether argument is valid for action.

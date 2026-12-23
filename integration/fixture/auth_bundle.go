@@ -719,11 +719,7 @@ func (c *fixtureCluster) collectAuthBundleControl(ctx context.Context, out, id, 
 	if err := checkAuthBundleSecrecy(data, sources.secrets...); err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, authBundleFile+".tmp")
-	if err := os.WriteFile(temporary, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, authBundleFile))
+	return publishAckData(out, authBundleFile, data)
 }
 
 // saveMetadata collects these public receipts of this

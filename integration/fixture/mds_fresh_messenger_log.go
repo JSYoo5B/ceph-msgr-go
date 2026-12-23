@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -79,11 +77,7 @@ func saveMDSFreshMessengerLog(out string, receipt mdsFreshMessengerLogData) erro
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mds-fresh-messenger-log.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, mdsFreshMessengerLogReceipt))
+	return publishAckData(out, mdsFreshMessengerLogReceipt, data)
 }
 
 // controlMDSFreshMessengerLog serves "mds-fresh-messenger-log <label>

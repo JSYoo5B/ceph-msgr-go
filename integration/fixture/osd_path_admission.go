@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 )
 
 // capOSDRecoveryPaths admits the log-recovery and backfill attribution of
@@ -37,11 +35,7 @@ func (c *fixtureCluster) osdPathAdmission(_ context.Context, out string, fields 
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "osd-path-admission.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, osdPathAdmissionFile))
+	return publishAckData(out, osdPathAdmissionFile, data)
 }
 
 var _ = defineRequestControl("osd-path-admission", controlAfterRanked, (*fixtureCluster).osdPathAdmission)

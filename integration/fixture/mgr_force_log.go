@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"time"
@@ -50,11 +48,7 @@ func (c *fixtureCluster) mgrForceLog(ctx context.Context, out string, fields []s
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(out, "mgr-force-log.tmp")
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(out, "mgr-force-log.json"))
+	return publishAckData(out, "mgr-force-log.json", data)
 }
 
 var _ = defineRequestControl("mgr-force-log", controlAfterRanked, (*fixtureCluster).mgrForceLog)
