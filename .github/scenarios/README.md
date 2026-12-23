@@ -534,6 +534,74 @@ A changed or missing downloaded file is a corrupt download.
 The successful proof still records a failed native test and cannot
 satisfy a native scenario request.
 
+#### Inspecting retained files offline
+
+Run `python3 tools/archive_audit.py ceph-diagnostics.zip` on one saved
+Actions ZIP or substitute the directory containing `ceph-tests.log` and
+`ceph-diagnostics/`. The command reads files in place and never extracts,
+uploads or reruns anything. It refuses unsafe paths, links and duplicate
+ZIP names. An unreadable archive appears as `.` in the unreadable list.
+
+If available, add `--hashes diagnostics-hashes.json` with the original
+write-time map of relative names to SHA-256 digests. The controlled proof
+uses this file on the runner and does not upload it with the diagnostics.
+Without an independent list the tool cannot establish missing or extra
+entries or confirm integrity. A digest computed from the download itself
+cannot establish what the producer wrote.
+
+`integrity` compares the download with that list. `producer` describes
+the provider and crash reports' own complete flags. A matching download
+can contain partial reports. Unexpected and mismatched files supply no metadata.
+`cleanup` comes from the bundled inventory when available. Supply
+`--result result.json` from the matching scenario artifact (same run,
+attempt, batch and index) to also display its reported `result_cleanup`
+and `test_result`. These are separate statements from the supplied file.
+The tool cannot bind a detached result to a ZIP or infer a test outcome
+from a filename. Missing metadata stays unknown.
+
+#### Reconciling a native dispatch offline
+
+Save the periodic native plan or frozen history plan and the complete
+REST jobs listing **for one attempt**. Combine all pages into one jobs
+array. Keep `id`, `name`, `run_url`, `run_id`, `run_attempt` and `labels`.
+Do not combine listings from different attempts. For a qualification
+plan use `--workflow qualification` to match its full scenario names.
+
+This reduced example keeps the first three positions from periodic run
+51033050630, attempt 1, and only one job. Repository and IDs are synthetic.
+Run from the checkout with a temporary directory for inputs.
+
+```sh
+sample=$(mktemp -d)
+cat > "$sample/plan.json" <<'JSON'
+{"batch_ids":[0],"batches":[{"batch":0,"include":[
+  {"scenario":"mds-cephfs-fcntl-recovery.t-mdscephfsfcntlrangerecovery"},
+  {"scenario":"mds-sessions.t-mdssessions"},
+  {"scenario":"mon-mgr.aes256k.ip4.crc.host"}
+]}]}
+JSON
+cat > "$sample/jobs.json" <<'JSON'
+[{"id":1,"run_id":7,"run_attempt":1,"labels":["ubuntu-24.04"],
+  "run_url":"https://api.github.com/repos/example/client/actions/runs/7",
+  "name":"ceph (0) / 2 mon-mgr.aes256k.ip4.crc.host"}]
+JSON
+python3 tools/dispatch_join.py example/client 7 1 "$sample/plan.json" "$sample/jobs.json"
+rm "$sample/plan.json" "$sample/jobs.json"
+rmdir "$sample"
+```
+
+Positions 0 and 1 are missing from the sample. Position 2 is observed
+on the amd64 runner label. The planned entries refer to zero-based
+positions in the output jobs array, which also retains unrelated jobs.
+A carried job belongs to its original attempt. Duplicate or ambiguous
+matches cannot supply execution evidence. For a raw periodic plan add
+`--sha` with the tested commit. A frozen plan already includes it.
+Repeat `--history runs/RUN-ATTEMPT.json` for the relevant saved attempts
+to display checkout and test fields from a unique matching native history
+row. Use history from the same repository, as those rows omit repository
+identity and Actions job IDs. The report makes no API calls, dispatches
+nothing and never replaces the native verdict.
+
 ### Scheduled native history
 
 The scheduled `periodic.yml` run on the default branch has a separate History job.
