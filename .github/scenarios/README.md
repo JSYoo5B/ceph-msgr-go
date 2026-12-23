@@ -96,6 +96,16 @@ required jobs share its time.
 
 ## Declarations
 
+Omitting `ceph` selects Tentacle. Set `ceph=umbrella` or `ceph=squid`
+on a row with an explicit test and include the matching `ceph-<family>`
+component in its ID. The `family` parameter still selects IPv4 or IPv6.
+The planner supplies the pinned image. Select these rows by exact ID.
+Broad selectors, periodic coverage and release qualification stay on
+the reference family. ARM64, Windows, native OSD clients, RGW checkpoints,
+patch discovery and successful-evidence collectors remain reference-only.
+The Squid row expects `ceph.ErrRelease`. These observations do not
+expand product support.
+
 ```go
 // TestCephOSDCopyFromSnapTruncateIntegration checks ...
 //
@@ -108,8 +118,8 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 - Rows, suite rows and covered paths: `tools/scenario_declarations.py`, their
   one reader. A row selects the test it is declared beside unless it gives
   an explicit `test_run`; a `//scenario:suite` row runs its whole fixture
-  configuration. Every row is in the default coverage (`all`) except a
-  long row (below).
+  configuration. Default coverage (`all`) excludes long rows and rows
+  that declare another Ceph family.
 - Suite parts: `integration/fixture/suite_part.go`. A suite row whose
   selection outgrows one native job is declared as rows that differ only in
   `suite_part=K/N` (identifier suffix `.suite-part-K-of-N`), one job each;
@@ -143,7 +153,36 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
   previous cleanup was confirmed. `tools/test_platform_windows_budget.py`
   sizes the job and driver step bounds by the listed rows.
 
+### Adding a release pin
+
+Add the stable version, release number, full tag commit and matching
+multi-platform image digest to `tools/ceph_releases.json`. Check the
+image's source label and daemon version against the tag. Copy the file to
+`integration/fixture/ceph_releases.json` and run planner validation,
+the release definition tests and the fixture tests. Add the selected
+source's submodule commits to `tools/native_builder.py` before encoding.
+Keep previous receipts and their digests intact.
+
+From the repository root run:
+
+```sh
+go -C integration/fixture run . encode-osd-alloc-hint -ceph umbrella -cache /tmp/sdk -output /tmp/alloc-hint-native-provenance.json
+```
+
+The runner separates caches by source commit. Store the proof and hex
+files in the package's `testdata/<family>/`. Reference vectors stay in
+their existing locations. Check the producer, source and byte digests
+separately from product parity. Another family's MDS encoding requires
+its own reviewed archive digest first.
+
 ## Local commands
+
+For a release observation use either
+`mon-mgr.aes256k.ip4.ceph-umbrella.t-ceph` or
+`mon-mgr.aes.ip4.ceph-squid.t-releaserefusal` as `ID` below.
+The terminal record compares
+`planned_ceph` with `observed_ceph` from the manifest and stores `ceph_check`.
+Another family's result requires a matching daemon version, commit and image.
 
 ```sh
 python3 tools/scenario_plan.py validate
@@ -264,7 +303,7 @@ documentation edit, needs a new qualification.
 Rehearsal, replay and representative campaigns only record observations.
 
 `tools/release.py` owns the release scope.
-It schedules every declared row on Linux amd64, including long rows,
+It schedules every reference-family row on Linux amd64, including long rows,
 and the representative MON/MGR, OSD and MDS rows on Linux arm64.
 Each row gets its own fixture so a failure cannot truncate another row.
 All five platform suites run, including the Windows IPv4 relay profiles.
@@ -274,7 +313,7 @@ the platform workflow. A skipped, canceled or missing job blocks acceptance.
 The qualification artifact stores a version 1 `coverage` manifest and
 `coverage_sha256`. Hash the compact, ASCII-escaped JSON with sorted object
 keys and no trailing newline. Native rows sort by architecture and scenario.
-Each carries the dispatch parameters, resolved Ceph image and selector.
+Each carries the dispatch parameters, planned Ceph family, resolved image and selector.
 An empty `test_run` selects the fixture default for those parameters.
 The manifest also records the platform jobs, ordered Windows suite selectors
 and pinned candidate and controller images. The candidate SHA, planning
@@ -383,7 +422,7 @@ gh workflow run ci-command.yml --ref main \
 ### Periodic coverage
 
 Dispatch `gh workflow run periodic.yml` on the repository default branch
-for the default catalog (all except long rows) and every check suite.
+for the default catalog (reference rows except long rows) and every check suite.
 Every day at 03:17 UTC, the workflow keeps every fixed check and samples
 up to 21 default native rows there.
 With six parallel jobs, 21 rows take four waves before fixture sharing.
@@ -784,13 +823,9 @@ Adopt a patch in a separate decision and pull request.
    manifests and compare the observed daemon commit with the source tag.
    Review the protocol and fixture changes listed in the module root
    `SPEC.md` under “Maintenance and sources”.
-2. Update the controller pin in `tools/native_env.py`, the standalone
-   fixture default in `integration/fixture/profile.go` and the matching
-   native client build inputs in `tools/build_sparse_read_oracle.py`.
-   Update the corresponding daemon version, source commit and admission
-   checks in the fixture, evidence collectors, Windows driver and RGW
-   gate. Update workflow display names and remove the adopted patch from
-   discovery. Run `tools/test_patch_discovery.py` via unittest discovery.
+2. Update the Tentacle entry and fixture copy as described under
+   [Adding a release pin](#adding-a-release-pin). Update workflow display
+   names, remove the adopted patch from discovery and run the patch tests.
 3. Audit other occurrences by purpose. Historical reproductions, negative
    controls, captured bytes and stored vector provenance retain the
    image that produced them. Regenerate affected vectors with their
@@ -898,6 +933,9 @@ request; its summary comment and status name the commit it actually tested.
 which (up to v1.7.12) does not know the `queue` key.
 
 ## Trust split
+
+Copy `tools/ceph_releases.json` beside `tools/native_env.py` from the same
+trusted checkout. Job and artifact IDs retain the explicit release component.
 
 Automatic baseline and ARM64 checks on pull requests use the event base SHA
 (main for a PR targeting main) for change classification, planning, the
