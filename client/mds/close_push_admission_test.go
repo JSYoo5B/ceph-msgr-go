@@ -231,3 +231,17 @@ func TestMDSClosePushWriterPauseCanSelectStandaloneACK(t *testing.T) {
 		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
 	}
 }
+
+func TestMDSCloseResendTimeoutRestoresSignal(t *testing.T) {
+	// A full queue with no writer guarantees the resend hits its deadline.
+	_, m, _, _ := reconnectSlotFixture(t, 0, 64)
+	s := &Session{conn: m, state: SessionClosing, push: 1, renewInterval: time.Millisecond, closeNow: make(chan struct{}, 1)}
+	for range 2 {
+		s.retryClose()
+		select {
+		case <-s.closeNow:
+		default:
+			t.Fatal("CLOSE admission timeout consumed the last resend signal")
+		}
+	}
+}

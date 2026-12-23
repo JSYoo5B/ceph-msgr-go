@@ -14,7 +14,7 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 		t.Run(stateName(state), func(t *testing.T) {
 			c := &clientRef{options: &control.Options{}, core: &client.Core{}}
 			m := &Connection{client: c}
-			s := &Session{conn: m, state: SessionOpening, changed: make(chan struct{}), done: make(chan struct{})}
+			s := &Session{conn: m, state: SessionOpening, queued: true, changed: make(chan struct{}), done: make(chan struct{})}
 			m.cephfs = s
 			cause := errors.New("terminal session")
 			unresolved := state == SessionLost
@@ -22,7 +22,7 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 			started, finished := make(chan struct{}), make(chan struct{})
 			go func() {
 				close(started)
-				s.finish(state, cause, unresolved)
+				s.finish(state, cause)
 				close(finished)
 			}()
 			<-started

@@ -64,7 +64,9 @@ type ReconnectState struct {
 	PendingCapFlushes []ReconnectCapFlush
 	// Resubmit lists calls of the Lost session that the caller explicitly
 	// chooses to send again with their original TIDs, before the reconnect
-	// message (as native clients do). A call that received an unsafe reply
+	// message. Caller order is preserved. Every resend carries the smallest
+	// selected TID excluding SETFILELOCK, or zero for locks alone.
+	// A call that received an unsafe reply
 	// is sent with the REPLAY flag and the target inode from that reply; a
 	// call without any reply is sent with its retry count increased. Cap
 	// releases are dropped (they predate the capability reconnect). The MDS
@@ -84,7 +86,9 @@ type ReconnectState struct {
 // to an MDS that already left its reconnect phase is denied. The state is sent as MClientReconnect v5
 // (split into several messages with the "more" flag when it exceeds a frame);
 // the MDS answers OPEN, which starts a new local session generation with push
-// sequence zero, or CLOSE (ErrSessionReconnectDenied). REJECT returns
+// sequence zero, or CLOSE (ErrSessionReconnectDenied). Reconnect ignores
+// options.Metadata because MClientReconnect carries no client metadata.
+// Reclaim still checks the uuid from the original OPEN. REJECT returns
 // *SessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
 // OpenSession: after the first message is queued its expiry returns the
@@ -155,26 +159,29 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		}
 		return nil, nil, err
 	}
+	// Protect completed records even for calls that have not yet been
+	// registered, regardless of resend order or early replies.
+	var oldest uint64
+	for _, r := range resends {
+		oldest = oldestRequest(oldest, r.transaction, r.request.Op)
+	}
 	var calls []*RequestCall
 	var opening *Session
 	prepare := func(session *Session) error {
 		opening = session
 		for i, r := range resends {
-			call, err := session.submit(ctx, r.request, features, r.transaction)
+			call, err := session.submit(ctx, r.request, features, r.transaction, &oldest)
 			if err != nil {
 				for range len(resends) - i - 1 {
 					c.core.ReleaseCall()
 				}
 				return err
 			}
-			session.mu.Lock()
-			session.queued = true
-			session.mu.Unlock()
 			calls = append(calls, call)
 		}
 		return nil
 	}
-	session, err := m.beginSession(ctx, options, messages, status.Generation, prepare)
+	session, err := m.beginSession(ctx, options, messages, previous.uuid, status.Generation, prepare)
 	if err != nil {
 		if opening == nil {
 			// beginSession can refuse before prepare transfers these slots

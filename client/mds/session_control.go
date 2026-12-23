@@ -135,24 +135,7 @@ func (s *Session) renewLoop() {
 		case <-ticker.C:
 		case <-s.renewNow:
 		case <-s.closeNow:
-			// A counted push raised the sequence while closing; the MDS drops
-			// a REQUEST_CLOSE that is behind, so resend it as natively.
-			s.mu.Lock()
-			state, seq := s.state, s.push
-			s.mu.Unlock()
-			if state != SessionClosing {
-				continue
-			}
-			message, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestClose, seq)
-			if err != nil {
-				return
-			}
-			ctx, cancel := context.WithTimeout(s.conn.ctx, s.renewInterval)
-			err = s.conn.session.SendControl(ctx, message)
-			cancel()
-			if err != nil && s.conn.session.Err() != nil {
-				return
-			}
+			s.retryClose()
 			continue
 		}
 		s.mu.Lock()
@@ -174,5 +157,32 @@ func (s *Session) triggerRenewal() {
 	select {
 	case s.renewNow <- struct{}{}:
 	default:
+	}
+}
+
+func (s *Session) triggerClose() {
+	select {
+	case s.closeNow <- struct{}{}:
+	default:
+	}
+}
+
+// A counted push made the previous CLOSE stale. The MDS drops it without
+// replying, so a local admission timeout must not consume the last signal.
+func (s *Session) retryClose() {
+	s.mu.Lock()
+	state, seq := s.state, s.push
+	s.mu.Unlock()
+	if state != SessionClosing {
+		return
+	}
+	msg, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestClose, seq)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.conn.ctx, s.renewInterval)
+	defer cancel()
+	if err := s.conn.session.SendControl(ctx, msg); errors.Is(err, context.DeadlineExceeded) && s.conn.ctx.Err() == nil && s.conn.session.Err() == nil {
+		s.triggerClose()
 	}
 }

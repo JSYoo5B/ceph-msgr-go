@@ -85,7 +85,6 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -116,6 +115,7 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 			defer cancel()
 			idents := make(chan clientIdent, 16)
 			c := identityTestClient(t, ctx, cephfs, idents)
+			defer cleanuptest.Close(c)
 			shared := c.Snapshot().AddressNonce
 			if shared == 0 {
 				t.Fatal("dialed client has no address nonce")
@@ -158,6 +158,7 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 				t.Fatal("address nonce changed within the client")
 			}
 			other := identityTestClient(t, ctx, cephfs, idents)
+			defer cleanuptest.Close(other)
 			if other.Snapshot().AddressNonce == 0 || other.Snapshot().AddressNonce == shared {
 				t.Fatal("a new client did not sample its own nonce", other.Snapshot().AddressNonce, shared)
 			}

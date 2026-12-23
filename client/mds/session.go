@@ -126,11 +126,11 @@ type SessionOpenInfo struct {
 	CapAuths          []cephmds.CapAuth
 }
 
-// SessionOptions configures OpenSession.
+// SessionOptions configures OpenSession and ReconnectSession.
 type SessionOptions struct {
-	// Metadata is sent unchanged as client metadata. The MDS interprets some
+	// OpenSession sends Metadata unchanged. The MDS interprets some
 	// keys: "root" is a claimed mount root checked against MDS caps and "uuid"
-	// is refused when another session already uses it. Nothing is added.
+	// is refused when another session already uses it. ReconnectSession ignores Metadata.
 	Metadata map[string]string
 	// RenewInterval is required. While the session is open or stale the
 	// library sends REQUEST_RENEWCAPS on this period (and once immediately
@@ -219,7 +219,7 @@ type Session struct {
 	readOnly  bool
 	events    []SessionEvent
 	closeSent bool
-	// queued records that REQUEST_OPEN entered the ordered writer; from then on
+	// queued records that an opening message entered the ordered writer; from then on
 	// the MDS may hold the session even if the transport ends.
 	queued    bool
 	admitting bool
@@ -238,7 +238,7 @@ type Session struct {
 	// Reclaim refuses to target; reclaim holds the one pending reclaim wait.
 	uuid    string
 	reclaim chan cephmds.ReclaimReply
-	// reclaimUncertain is set when a reclaim wait ended without its reply. The
+	// reclaimUncertain is set when a reply may be late or duplicated. The
 	// reply carries no request identity, so a late one could not be told from
 	// the answer to a new reclaim; further reclaims on this session are refused.
 	reclaimUncertain bool

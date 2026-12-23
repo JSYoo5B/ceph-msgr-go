@@ -162,3 +162,34 @@ func TestMDSReclaimRequiresAnOpenSessionWithTheFeature(t *testing.T) {
 		t.Fatal("finish sent to an MDS without RECLAIM_CLIENT", err)
 	}
 }
+
+func TestMDSReclaimEPERMFencesDuplicateReply(t *testing.T) {
+	_, m, peer, ctx, _ := mdsTestOpen(t)
+	s := mdsOpenUUIDSession(t, ctx, m, peer, "own")
+	done := make(chan error, 1)
+	go func() {
+		reply, err := s.Reclaim(ctx, "foreign")
+		if err == nil && (reply.Result != -1 || reply.Epoch != 42) {
+			err = errors.New("lost the original EPERM reply")
+		}
+		done <- err
+	}()
+	peer.next(t)
+	peer.send(t, mdsReclaimReplyMessage(-1, 42))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		if _, err := s.Reclaim(ctx, "next"); !errors.Is(err, ErrReclaimUncertain) {
+			t.Fatal("reclaim admitted after EPERM", err)
+		}
+	}
+	check()
+	peer.send(t, mdsReclaimReplyMessage(-1, 43))
+	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
+	if _, err := s.Next(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}

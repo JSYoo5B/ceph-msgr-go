@@ -28,8 +28,8 @@ var (
 	// ErrReclaimSelf refuses reclaiming this session's own uuid.
 	ErrReclaimSelf = errors.New("ceph: a session cannot reclaim its own uuid")
 	// ErrReclaimUncertain refuses a reclaim on a session whose earlier reclaim
-	// ended without its reply: the reply has no request identity, so a late one
-	// could not be told apart from the answer to a new request. Open a new
+	// ended without its reply or returned -EPERM. A late or duplicate reply
+	// has no request identity to distinguish it from a new answer. Open a new
 	// session instead.
 	ErrReclaimUncertain = errors.New("ceph: an earlier MDS reclaim on this session has an unknown outcome")
 	// ErrReclaimPending refuses a second concurrent reclaim on a session.
@@ -241,7 +241,7 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 		s.conn.client.core.ReleaseCall()
 		return nil, err
 	}
-	return s.submit(ctx, request, features, transaction)
+	return s.submit(ctx, request, features, transaction, nil)
 }
 
 func requestFeatures(features []byte) error {
@@ -263,9 +263,18 @@ func (s *Session) acquireSlot(ctx context.Context) error {
 	return err
 }
 
+// Client.cc excludes only SETFILELOCK from the completed-request trim
+// cursor. Zero means there is no outstanding request that participates.
+func oldestRequest(oldest, tid uint64, op uint32) uint64 {
+	if op != cephmds.OpSetFileLock && (oldest == 0 || tid < oldest) {
+		return tid
+	}
+	return oldest
+}
+
 // submit registers and queues one request with an already allocated TID
 // and an acquired MaxInFlight slot, which it releases on failure.
-func (s *Session) submit(ctx context.Context, request Request, features []byte, transaction uint64) (*RequestCall, error) {
+func (s *Session) submit(ctx context.Context, request Request, features []byte, transaction uint64, reconnectOldest *uint64) (*RequestCall, error) {
 	m := s.conn
 	c := m.client
 	release := func() { c.core.ReleaseCall() }
@@ -306,13 +315,12 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		return nil, errors.New("ceph: MDS request TID already tracked")
 	}
 	s.requests[transaction] = call
-	// SETFILELOCK changes only the MDS's in-memory lock state and is not
-	// recorded among journaled completed requests. Native Client::make_request
-	// and unregister_request exclude it from the completed-request trim cursor.
 	var oldest uint64
-	for tid, pending := range s.requests {
-		if pending.op != cephmds.OpSetFileLock && (oldest == 0 || tid < oldest) {
-			oldest = tid
+	if reconnectOldest != nil {
+		oldest = *reconnectOldest
+	} else {
+		for tid, pending := range s.requests {
+			oldest = oldestRequest(oldest, tid, pending.op)
 		}
 	}
 	s.mu.Unlock()
@@ -326,7 +334,12 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	}
 	if err == nil {
 		msg.Transaction = transaction
-		err = m.session.SendControl(ctx, msg)
+		send := func() error { return m.session.SendControl(ctx, msg) }
+		if reconnectOldest != nil {
+			err = s.admitOpening(send)
+		} else {
+			err = send()
+		}
 	}
 	if err != nil {
 		s.mu.Lock()
@@ -411,7 +424,7 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 		undo()
 		return nil, err
 	}
-	resent, err := s.submit(ctx, request, features, call.transaction)
+	resent, err := s.submit(ctx, request, features, call.transaction, nil)
 	if err != nil {
 		undo()
 	}

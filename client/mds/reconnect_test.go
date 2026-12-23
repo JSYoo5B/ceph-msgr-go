@@ -32,7 +32,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session
 		t.Fatal(err)
 	}
 	peer := <-peers
-	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{Metadata: map[string]string{"uuid": "original"}, RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	opened := <-pending
@@ -98,6 +98,9 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
+	}
+	if _, err := got.session.Reclaim(ctx, "original"); !errors.Is(err, ErrReclaimSelf) {
+		t.Fatal("reconnected session accepted its own uuid", err)
 	}
 	status := got.session.Status()
 	if status.State != SessionOpen || status.ReconnectedFrom != lost.Status().Generation || status.Generation <= lost.Status().Generation || status.PushSequence != 0 || status.Target != newTarget {

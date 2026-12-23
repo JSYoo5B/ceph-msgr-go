@@ -16,9 +16,11 @@ import (
 // OpenSession sends one REQUEST_OPEN on this connection and waits for OPEN.
 // An explicit REJECT returns *SessionRejectedError and a server CLOSE
 // returns ErrSessionClosed; both leave no session. When ctx ends after the
-// request was queued, OpenSession returns the still-opening session with an
+// request was queued, OpenSession returns the still-opening session with a
 // messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
-// or end it with Close; an abandoned open session is eventually evicted.
+// or end it with Close. Transport loss while awaiting OPEN returns no
+// session and a messenger.OutcomeUnknownError wrapping the cause. This
+// client refuses the unresolved MDS address with ErrSessionActive.
 func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -34,7 +36,7 @@ func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	return m.beginSession(ctx, options, []message.Message{request}, 0, nil)
+	return m.beginSession(ctx, options, []message.Message{request}, options.Metadata["uuid"], 0, nil)
 }
 
 func validateSessionOptions(options *SessionOptions) error {
@@ -52,7 +54,7 @@ func validateSessionOptions(options *SessionOptions) error {
 
 // beginSession admits one session on m, queues its opening messages
 // (REQUEST_OPEN, or the MClientReconnect sequence) and waits for OPEN.
-func (m *Connection) beginSession(ctx context.Context, options SessionOptions, messages []message.Message, reconnectFrom uint64, prepare func(*Session) error) (*Session, error) {
+func (m *Connection) beginSession(ctx context.Context, options SessionOptions, messages []message.Message, uuid string, reconnectFrom uint64, prepare func(*Session) error) (*Session, error) {
 	c := m.client
 	c.core.Mu.Lock()
 	if c.core.Closed || m.closed || m.ctx.Err() != nil {
@@ -83,7 +85,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	c.mdsConns().sessionGeneration++
 	session := &Session{conn: m, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
 		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), state: SessionOpening,
-		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: options.Metadata["uuid"]}
+		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: uuid}
 	m.cephfs = session
 	c.core.Mu.Unlock()
 	if prepare != nil {
@@ -92,7 +94,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 			session.mu.Lock()
 			queued := session.queued
 			session.mu.Unlock()
-			session.finish(SessionLost, err, queued)
+			session.finish(SessionLost, err)
 			if queued {
 				return nil, &messenger.OutcomeUnknownError{Cause: err}
 			}
@@ -110,7 +112,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		session.mu.Lock()
 		queued := session.queued
 		session.mu.Unlock()
-		session.finish(SessionLost, err, queued)
+		session.finish(SessionLost, err)
 		// A peer refusal can win the race with admission of a later
 		// fragment. ReconnectSession handles any earlier cap flushes.
 		if status := session.Status(); status.State == SessionClosed || status.State == SessionRejected {
@@ -126,7 +128,11 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	}
 	go session.renewLoop()
 	if _, err := session.WaitOpen(ctx); err != nil {
-		if session.Status().State == SessionOpening && ctx.Err() != nil {
+		status := session.Status()
+		if status.State == SessionLost {
+			return nil, &messenger.OutcomeUnknownError{Cause: status.Err}
+		}
+		if status.State == SessionOpening && ctx.Err() != nil {
 			return session, &messenger.OutcomeUnknownError{Cause: err}
 		}
 		return nil, err
@@ -142,7 +148,8 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 // refuses further connections to that MDS address. Server::handle_client_session drops a REQUEST_CLOSE whose sequence is behind the
 // push sequence without replying, so a counted push that arrives while the
 // CLOSE waits for writer admission makes the session send a fresh CLOSE with
-// the current sequence, as Client::got_mds_push does.
+// the current sequence, as Client::got_mds_push does. If admission of
+// that resend times out, the session keeps retrying while Closing.
 func (s *Session) Close(ctx context.Context) error {
 	if err := s.lockRequestAdmission(ctx); err != nil {
 		return s.closeResult(err)
@@ -180,10 +187,7 @@ func (s *Session) Close(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 		if retry {
-			select {
-			case s.closeNow <- struct{}{}:
-			default:
-			}
+			s.triggerClose()
 		}
 	}
 	s.unlockRequestAdmission()
@@ -247,9 +251,9 @@ func (s *Session) setStateLocked(state SessionState) {
 }
 
 // finish publishes a terminal state once and releases the connection's
-// session slot. unresolved records the address because the MDS may still hold
-// the session; the caller must not hold s.mu or the client mutex.
-func (s *Session) finish(state SessionState, err error, unresolved bool) {
+// session slot. Check admission under the same lock as retirement so loss
+// cannot race a stale snapshot. The caller holds neither mutex.
+func (s *Session) finish(state SessionState, err error) {
 	m := s.conn
 	c := m.client
 	// Match the client-before-session lock order used for admission. Retire
@@ -264,7 +268,7 @@ func (s *Session) finish(state SessionState, err error, unresolved bool) {
 	if m.cephfs == s {
 		m.cephfs = nil
 	}
-	if unresolved {
+	if state == SessionLost && (s.queued || s.admitting) {
 		if c.mdsConns().unresolved == nil {
 			c.mdsConns().unresolved = make(map[ceph.Address]bool)
 		}
@@ -281,10 +285,7 @@ func (s *Session) finish(state SessionState, err error, unresolved bool) {
 // lost is called when the owning transport ends. A session whose
 // REQUEST_OPEN was queued may exist remotely and becomes unresolved.
 func (s *Session) lost(cause error) {
-	s.mu.Lock()
-	queued := s.queued || s.admitting
-	s.mu.Unlock()
-	s.finish(SessionLost, cause, queued)
+	s.finish(SessionLost, cause)
 }
 
 // mdsTransportEnded marks a live CephFS session as lost when its transport

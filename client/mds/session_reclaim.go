@@ -13,8 +13,12 @@ import (
 // Reclaim asks the MDS to evict the session whose client metadata uuid is
 // uuid and blocklist its address, then answer (MClientReclaim with
 // CEPH_RECLAIM_RESET, as Client::start_reclaim sends it). The target must
-// belong to the same CephX identity (the MDS answers EPERM otherwise) and this
-// session must not use that uuid itself. The MDS must advertise
+// belong to the same CephX identity and must not use this session's uuid.
+// On an identity mismatch Ceph v20.2.4 sends -EPERM but continues to
+// evict the target, may blocklist it and can send another reply. Reclaim
+// returns the first reply unchanged with nil error. Further reclaims on
+// this session fail with ErrReclaimUncertain because replies have no TID.
+// The MDS must advertise
 // RECLAIM_CLIENT. One reclaim may be pending per session. ctx bounds only the
 // local wait; after the message is sent a cancelled wait or session end
 // returns a messenger.OutcomeUnknownError because the target may already be evicted.
@@ -115,13 +119,18 @@ func (s *Session) FinishReclaim(ctx context.Context) error {
 }
 
 // deliverReclaim hands a reply to the pending Reclaim. A reply with no waiter
-// is a late answer to an abandoned wait and is ignored.
+// may be late or duplicated and is ignored.
 func (s *Session) deliverReclaim(reply cephmds.ReclaimReply) {
 	s.mu.Lock()
 	wait := s.reclaim
-	s.reclaim = nil
-	s.mu.Unlock()
 	if wait != nil {
+		// Publish the guard and buffered answer before another caller can
+		// claim the slot. See v20.2.4 src/mds/Server.cc, reclaim_session.
+		if reply.Result == -1 { // -EPERM on the wire
+			s.reclaimUncertain = true
+		}
+		s.reclaim = nil
 		wait <- reply
 	}
+	s.mu.Unlock()
 }
