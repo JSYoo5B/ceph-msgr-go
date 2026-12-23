@@ -233,7 +233,7 @@ func (l *PeerListener) identity(peer messenger.AcceptedPeer, local, remote netip
 		TicketExpires: t.Expires, Caps: presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
-		Features: peer.Features, Compression: peer.Compression, ConnectionMode: l.options.ConnectionMode, Local: local, Remote: remote,
+		Features: peer.Features, Compression: peer.Compression, ConnectionMode: connect.Mode(l.options.ConnectionMode), Local: local, Remote: remote,
 	}
 }
 

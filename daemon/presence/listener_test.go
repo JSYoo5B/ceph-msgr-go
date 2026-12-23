@@ -5,8 +5,10 @@ import (
 	"errors"
 	"testing"
 
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // rawOnlyType is a message type the peer delivers raw only (no MGR daemon
@@ -67,5 +69,22 @@ func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || len(p.queue) != 1 {
 		t.Fatal("Next consumed a message published after cancellation", err, p.queue)
+	}
+}
+
+func TestPeerPreSendFailures(t *testing.T) {
+	ctx := t.Context()
+	command := &Peer{commandsOnly: true}
+	small := &Peer{options: ListenerOptions{MaxFrameSize: 1}}
+	for name, err := range map[string]error{
+		"command peer":       command.Configure(ctx, cephmgr.MgrConfigureData{}),
+		"configure encoding": small.Configure(ctx, cephmgr.MgrConfigureData{}),
+		"missing close":      new(PeerClose).Acknowledge(ctx),
+		"missing command":    new(PeerCommand).Reply(ctx, 0, "", nil),
+		"missing echo":       (&PeerClose{handle: &peerReply{}}).Acknowledge(ctx),
+	} {
+		if !errors.Is(err, messenger.ErrNotSent) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

@@ -222,3 +222,104 @@ func TestMonCanceledCrossedDialRetainsLinkSlot(t *testing.T) {
 		t.Fatal("slot retained after link close", s)
 	}
 }
+
+// Hold publication until DialMon has acquired the newly installed link.
+func TestMonDialOwnsLinkBeforeListenerPublication(t *testing.T) {
+	for _, mode := range []string{"closed", "full", "refused"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			secret := monTestKey(t, cephx.AES256K, 0x52)
+			keys := &fixedKeyServer{}
+			entered, resume := make(chan struct{}), make(chan struct{})
+			a := newMonRoleFixtureWith(t, 0, secret, keys, func(_ context.Context, id PeerIdentity) error {
+				if !id.Dialed && id.PresentedID == 1 {
+					close(entered)
+					select {
+					case <-resume:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return nil
+			}, func(o *EndpointOptions) { o.MaxPendingPeers = 1 })
+			b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
+			target := []ceph.Address{b.addr}
+			var old *Peer
+			if mode != "closed" {
+				// Authorize sees a live key and skips the pending reservation.
+				var err error
+				old, err = a.endpoint.DialMon(ctx, target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := accepted(t, b.listener).Close(); err != nil {
+					t.Fatal(err)
+				}
+				c := newMonRoleFixture(t, 2, secret, keys, admitMonPeer)
+				if _, err := c.endpoint.DialMon(ctx, []ceph.Address{a.addr}); err != nil {
+					t.Fatal(err)
+				}
+				if s := stateAfterHandshakes(t, ctx, a.listener); s.Pending != 1 {
+					t.Fatal(s)
+				}
+			}
+			done := make(chan error, 1)
+			go func() { _, err := b.endpoint.DialMon(ctx, []ceph.Address{a.addr}); done <- err }()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if old != nil {
+				if err := old.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l := a.listener
+			var p *Peer
+			func() {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				close(resume)
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				if mode == "refused" {
+					return
+				}
+				var err error
+				p, err = a.endpoint.DialMon(ctx, target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == "closed" {
+					l.closed = true
+				}
+			}()
+			if mode == "closed" {
+				if err := l.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := stateAfterHandshakes(t, ctx, l)
+			if mode == "refused" {
+				if s.Refused != 1 || s.Failed != 0 || len(s.Recent) != 1 || !errors.Is(s.Recent[0].Err, errPendingFull) || a.endpoint.lossless.Live(target) {
+					t.Fatalf("pending refusal: %+v", s)
+				}
+				return
+			}
+			if s.Continued != 1 || s.Refused+s.Failed != 0 || p.Err() != nil {
+				t.Fatalf("state %+v, peer %v", s, p.Err())
+			}
+			if again, err := a.endpoint.DialMon(ctx, target); err != nil || again != p {
+				t.Fatalf("lost dialed peer: %v", err)
+			}
+		})
+	}
+}

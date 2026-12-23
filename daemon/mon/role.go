@@ -454,7 +454,7 @@ func (e *Endpoint) releaseMon(key ceph.Address, link *messenger.Link) {
 
 // peerFor retains one slot reference per admitted link, even if a crossed
 // dial ends without returning the Peer to its caller.
-func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address) (*Peer, error) {
+func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address, rejectNew bool) (*Peer, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -463,6 +463,14 @@ func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address) (*Peer, error) {
 	}
 	p := e.peers[l]
 	if p == nil {
+		// Serialize refusal with DialMon adopting the same installed link.
+		if rejectNew {
+			l.Close()
+			return nil, &messenger.AcceptError{Stage: "admission", Refused: true, Err: errPendingFull}
+		}
+		if err := l.Err(); err != nil {
+			return nil, err
+		}
 		e.slots[key]++
 		p = &Peer{endpoint: e, link: l, key: key}
 		e.peers[l] = p
@@ -512,7 +520,7 @@ func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer
 	if err != nil {
 		return nil, err
 	}
-	return e.peerFor(l, key)
+	return e.peerFor(l, key, false)
 }
 
 // Close is idempotent: it closes every listener, session (MON peer,
@@ -952,42 +960,26 @@ func (l *Listener) handshake(conn net.Conn) {
 	}
 	accept.Timeout = l.endpoint.options.HandshakeTimeout
 	transport, peer, err := messenger.Accept(l.ctx, conn, accept)
-	var published *Peer
-	if err == nil && peer.Link != nil {
-		// A crossed CLIENT_IDENT can complete the first admission of a
-		// dialed link after the dialer has canceled. Retain the link's
-		// slot even when the listener has no new Peer to enqueue.
-		published, err = l.endpoint.peerFor(peer.Link, messenger.LinkKey(peer.Addresses))
-		if err == nil && !peer.Published {
-			l.mu.Lock()
-			if reserved {
-				l.reserved--
-			}
-			l.admission.Finish()
-			l.continued++
-			l.signal()
-			l.mu.Unlock()
-			return
-		}
-	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.admission.Finish()
 	if reserved {
 		l.reserved--
 	}
-	if err == nil && (l.closed || (!reserved && len(l.pending)+l.reserved >= l.endpoint.options.MaxPendingPeers)) {
-		if transport != nil {
-			_ = transport.Conn.Close()
+	full := !reserved && len(l.pending)+l.reserved >= l.endpoint.options.MaxPendingPeers
+	var published *Peer
+	if err == nil && peer.Link != nil {
+		// Listener shutdown leaves admitted MON links with the endpoint.
+		// A full queue can refuse only a new link nobody has adopted.
+		published, err = l.endpoint.peerFor(peer.Link, messenger.LinkKey(peer.Addresses), peer.Published && !l.closed && full)
+		if err == nil && (!peer.Published || l.closed || full) {
+			l.continued++
+			l.signal()
+			return
 		}
-		if published != nil {
-			published.link.Close()
-		}
-		cause := messenger.ErrClosed
-		if !l.closed {
-			cause = errPendingFull
-		}
-		err = &messenger.AcceptError{Stage: "admission", Err: cause}
+	} else if err == nil && l.closed {
+		_ = transport.Conn.Close()
+		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
 		l.record(daemoncore.AcceptRefusal(remote, peer, err))

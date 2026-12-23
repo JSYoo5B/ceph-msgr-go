@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 )
 
@@ -374,5 +375,123 @@ func TestMDSDelayedRenameKeepsANewerSession(t *testing.T) {
 	}
 	if id := p.link.Identity(); id.Name != 3 {
 		t.Fatalf("session identity %+v", id)
+	}
+}
+
+// The lower nonce wins the crossed dial. Hold its incoming claim while
+// the outgoing dial to a silent socket returns cancellation.
+func TestMDSCanceledDialTakeover(t *testing.T) {
+	for _, end := range []string{"rename", "close"} {
+		t.Run(end, func(t *testing.T) {
+			ctx := daemontest.Bounded(t)
+			silent, target := listenMDS(t, 1)
+			defer cleanuptest.Close(silent)
+			bound, addresses := listenMDS(t, 2)
+			gate := &daemontest.PausingListener{Listener: bound, Entered: make(chan struct{}), Resume: make(chan struct{})}
+			a := startMDSNode(t, "a", 50, addresses, gate, func(o *MessengerOptions) { o.MaxPeers = 1 })
+			other, _ := listenMDS(t, 3)
+			b := startMDSNode(t, "b", 51, target, other, nil)
+			resume := sync.OnceFunc(func() { close(gate.Resume) })
+			defer resume()
+			dial, cancel := context.WithCancel(ctx)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { _, err := a.messenger.DialPeer(dial, target); result <- err }()
+			deadline, _ := ctx.Deadline()
+			if err := silent.(*net.TCPListener).SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			conn, err := silent.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanuptest.Close(conn)
+			if _, err := b.messenger.DialPeer(ctx, addresses); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-gate.Entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			cancel()
+			select {
+			case err := <-result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			resume()
+			n := a.messenger
+			if s := stateAfterHandshakes(t, ctx, n); s.Peers != 1 || s.Continued != 1 || s.PendingPeers != 0 {
+				t.Fatalf("takeover: %+v", s)
+			}
+			if _, err := n.DialPeer(ctx, addresses); !errors.Is(err, ErrSessionLimit) {
+				t.Fatal("second peer", err)
+			}
+			p, err := n.DialPeer(ctx, target)
+			if err != nil || p.Err() != nil {
+				t.Fatal("retained peer", err)
+			}
+			if end == "rename" {
+				if err := a.daemon.SetMessengerName(0); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := n.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-p.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if end == "rename" && !errors.Is(p.Err(), ErrMessengerRenamed) {
+				t.Fatal(p.Err())
+			}
+		})
+	}
+}
+
+func TestMDSDialReservesOnlyOpenCapacity(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	bound, addresses := listenMDS(t, 31)
+	n := startMDSNode(t, "a", 50, addresses, bound, func(o *MessengerOptions) { o.MaxPeers = 2; o.MaxPendingPeers = 1 }).messenger
+	other, peer := listenMDS(t, 77)
+	b := startMDSNode(t, "b", 51, peer, other, nil).messenger
+	silent, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(silent)
+	target := []ceph.Address{{Type: 2, Nonce: 99, Endpoint: silent.Addr().(*net.TCPAddr).AddrPort()}}
+	dial, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = n.DialPeer(dial, target) }()
+	deadline, _ := ctx.Deadline()
+	if err := silent.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := silent.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(conn)
+	if _, err := b.DialPeer(ctx, addresses); err != nil {
+		t.Fatal("incoming peer", err, n.State())
+	}
+	if _, err := n.AcceptPeer(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.DialPeer(ctx, addresses); !errors.Is(err, ErrSessionLimit) {
+		t.Fatal("third peer", err)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

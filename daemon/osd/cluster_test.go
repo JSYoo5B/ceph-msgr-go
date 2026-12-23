@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -1000,5 +1001,45 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 		}
 		_ = server.Close()
 		_ = client.Close()
+	}
+}
+
+func TestOSDDialReservesOnlyOpenCapacity(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	n, addresses := listeningCluster(t, "3", 33, ClusterOptions{MaxPeers: 2, MaxPendingPeers: 1})
+	b := dialingCluster(t, "7", []ceph.Address{daemontest.UnusedAddress(t, 77)}, ClusterOptions{})
+	silent, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(silent)
+	target := []ceph.Address{{Type: 2, Nonce: 99, Endpoint: silent.Addr().(*net.TCPAddr).AddrPort()}}
+	dial, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = n.Dial(dial, target) }()
+	deadline, _ := ctx.Deadline()
+	if err := silent.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := silent.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(conn)
+	if _, err := b.Dial(ctx, addresses); err != nil {
+		t.Fatal("incoming peer", err, n.State())
+	}
+	if _, err := n.Accept(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Dial(ctx, addresses); !errors.Is(err, ErrClusterPeerLimit) {
+		t.Fatal("third peer", err)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

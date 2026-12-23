@@ -93,7 +93,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(daemontest.Bounded(t), reply); err != nil {
 		t.Fatal(err)
 	}
-	if err := op.Reply(daemontest.Bounded(t), reply); !errors.Is(err, ErrReplyDone) {
+	if err := op.Reply(daemontest.Bounded(t), reply); !errors.Is(err, ErrReplyDone) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("second reply", err)
 	}
 	got := client.Next(t)
@@ -169,7 +169,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 	// After the session ended a reply is not sent.
 	_ = server.Close()
-	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) {
+	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply after a written reply", err)
 	}
 	if err := server.SendWatchNotify(daemontest.Bounded(t), cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify}); !errors.Is(err, messenger.ErrNotSent) {

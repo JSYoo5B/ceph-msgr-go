@@ -156,7 +156,7 @@ type MessengerOptions struct {
 	// at most 65536) and MaxPendingClients (default min(64, MaxClients)),
 	// MaxCommandPeers (default 64, at most 65536) and MaxPendingCommandPeers
 	// (default min(16, MaxCommandPeers)). A peer beyond them is refused
-	// before SERVER_IDENT.
+	// before SERVER_IDENT. Outgoing dials count only toward MaxPeers.
 	MaxPeers, MaxPendingPeers               int
 	MaxClients, MaxPendingClients           int
 	MaxCommandPeers, MaxPendingCommandPeers int
@@ -210,7 +210,7 @@ type MessengerState struct {
 // peer's link shares that peer's one slot.
 type mdsSlots struct {
 	max, maxPending int
-	reserved        map[ceph.Address]int
+	reserved        daemon.Reservations
 }
 
 // Messenger is this daemon's MDS messenger. Its methods are safe for
@@ -310,8 +310,8 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	addresses := m.role.addresses
 	n := &Messenger{daemon: m, options: options, addresses: addresses, changed: make(chan struct{}),
 		reconnect:   make(map[*messenger.Link]mdsReconnectRecord),
-		peerSlots:   mdsSlots{max: options.MaxPeers, maxPending: options.MaxPendingPeers, reserved: make(map[ceph.Address]int)},
-		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients, reserved: make(map[ceph.Address]int)},
+		peerSlots:   mdsSlots{max: options.MaxPeers, maxPending: options.MaxPendingPeers},
+		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients},
 		peers:       make(map[*messenger.Link]*Peer), sessions: make(map[*messenger.Link]*ClientSession)}
 	handshakeLimit := min(64<<10, options.MaxFrameSize)
 	clientSupported := policy.MDSClientFeatures
@@ -476,20 +476,11 @@ func (n *Messenger) reserveLocked(s *mdsSlots, open, pending int, accepted bool,
 	if n.closed {
 		return messenger.ErrClosed
 	}
-	if s.reserved[key] == 0 {
-		if err := s.full(open, pending, accepted, key); err != nil {
-			return err
-		}
+	if err := s.full(open, pending, accepted, key); err != nil {
+		return err
 	}
-	s.reserved[key]++
+	s.reserved.Hold(key, accepted)
 	return nil
-}
-
-// release returns one reservation of key (mu held).
-func (s *mdsSlots) release(key ceph.Address) {
-	if s.reserved[key]--; s.reserved[key] <= 0 {
-		delete(s.reserved, key)
-	}
 }
 
 // full refuses the session whose link key is key beyond the bounds of s,
@@ -499,14 +490,11 @@ func (s *mdsSlots) release(key ceph.Address) {
 // when it was authorized or dialed, and that session ended before this one
 // was published) is checked again at publication.
 func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) error {
-	others := len(s.reserved)
-	if s.reserved[key] > 0 {
-		others--
-	}
+	others, incoming := s.reserved.Others(key)
 	if open+others >= s.max {
 		return ErrSessionLimit
 	}
-	if accepted && pending+others >= s.maxPending {
+	if accepted && pending+incoming >= s.maxPending {
 		return fmt.Errorf("%w: pending sessions", ErrSessionLimit)
 	}
 	return nil
@@ -580,12 +568,12 @@ func (n *Messenger) handshake(conn net.Conn) {
 	defer n.mu.Unlock()
 	n.admission.Finish()
 	if peerReserved {
-		n.peerSlots.release(key)
+		n.peerSlots.reserved.Release(key, true)
 	}
 	if clientReserved {
-		n.clientSlots.release(key)
+		n.clientSlots.reserved.Release(key, true)
 	}
-	if err == nil && peer.Published && n.closed {
+	if err == nil && n.closed {
 		peer.Link.Close()
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
@@ -595,11 +583,11 @@ func (n *Messenger) handshake(conn net.Conn) {
 		peer.Link.CloseWith(ErrMessengerRenamed)
 		err = &messenger.AcceptError{Stage: "admission", Err: ErrMessengerRenamed}
 	}
-	if err == nil && peer.Published && !peerReserved && !clientReserved {
+	if err == nil && !clientReserved {
 		var full error
 		if peer.PeerType == uint8(ceph.EntityTypeMDS) && n.peers[peer.Link] == nil {
-			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), true, messenger.LinkKey(peer.Addresses))
-		} else if peer.PeerType != uint8(ceph.EntityTypeMDS) {
+			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), peer.Published, messenger.LinkKey(peer.Addresses))
+		} else if peer.Published && peer.PeerType != uint8(ceph.EntityTypeMDS) {
 			full = n.clientSlots.full(len(n.sessions), len(n.pendingClients), true, messenger.LinkKey(peer.Addresses))
 		}
 		if full != nil {
@@ -612,6 +600,11 @@ func (n *Messenger) handshake(conn net.Conn) {
 		return
 	}
 	if !peer.Published {
+		// The incoming claim can finish after the dialer has canceled.
+		// Keep the continued link visible to limits, rename and shutdown.
+		if peer.PeerType == uint8(ceph.EntityTypeMDS) && n.peers[peer.Link] == nil {
+			n.adoptPeerLocked(peer.Link)
+		}
 		n.continued++
 		n.signal()
 		return
@@ -698,7 +691,8 @@ func checkPeerAddresses(addresses []ceph.Address) error {
 
 // DialPeer returns the MDS-peer session with the MDS whose address vector
 // is addresses (its MDSMap addrs), establishing one first when none exists:
-// one connection attempt, whose failure is returned and leaves no peer. A
+// one connection attempt. An incoming connection that takes over a canceled
+// dial retains a peer slot, and a later DialPeer returns that peer. A
 // session this call establishes is admitted by AuthorizePeer (Generation 0,
 // Dialed set) before it is used; a refusal, or no hook, closes it and is
 // returned wrapping ErrPeerDenied. A session that presented a messenger
@@ -736,7 +730,7 @@ func (n *Messenger) DialPeer(ctx context.Context, addresses []ceph.Address) (*Pe
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if reserved {
-		n.peerSlots.release(key)
+		n.peerSlots.reserved.Release(key, false)
 	}
 	if err != nil {
 		return nil, err
@@ -754,15 +748,11 @@ func (n *Messenger) DialPeer(ctx context.Context, addresses []ceph.Address) (*Pe
 	if p := n.peers[l]; p != nil {
 		return p, nil
 	}
-	// A dialed session published without a slot is checked now; an
-	// accepted one not yet published holds its handshake's slot.
-	// Reservations of concurrent callers for this same peer are its own
-	// slot.
-	if !reserved && l.Identity().Dialed {
-		if err := n.peerSlots.full(len(n.peers), len(n.pendingPeers), false, key); err != nil {
-			l.Close()
-			return nil, err
-		}
+	// The Live snapshot may refer to an earlier link. Recheck every new
+	// adoption, including an incoming claim that took over a dial.
+	if err := n.peerSlots.full(len(n.peers), len(n.pendingPeers), false, key); err != nil {
+		l.Close()
+		return nil, err
 	}
 	return n.adoptPeerLocked(l), nil
 }

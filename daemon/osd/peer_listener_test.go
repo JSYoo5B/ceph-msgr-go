@@ -103,7 +103,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 		t.Fatal(err)
 	}
 	id := server.Identity()
-	if id.PeerType != uint8(ceph.EntityTypeClient) || id.PeerID != 4100 || !id.IdentityBound ||
+	if id.ConnectionMode != messenger.SecureMode || id.PeerType != uint8(ceph.EntityTypeClient) || id.PeerID != 4100 || !id.IdentityBound ||
 		id.Entity != "client.test" || id.GlobalID != 4100 || id.SecretID != 5 || id.Caps.Text != "allow profile osd" ||
 		id.Target != f.address || id.Local != f.address.Endpoint || id.Generation == 0 {
 		t.Fatal("client identity", id)
