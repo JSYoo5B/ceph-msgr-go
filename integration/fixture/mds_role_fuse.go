@@ -57,7 +57,7 @@ import (
 //	             client that vanishes without closing its session)
 //	log <n>      the session, request, reply and reset lines of the
 //	             instance's client log, bounded
-//	finish       kill what is still mounted, copy each instance's log to
+//	finish       kill what is still mounted, copy the last 256 KiB of each log to
 //	             mds-role-fuse-<n>.log, remove the helper and confirm that
 //	             Docker lists no helper
 //
@@ -228,6 +228,10 @@ var _ = defineRequestControl("mds-role-fuse", controlAfterRanked, (*fixtureClust
 // mdsRoleFuseExec runs cmd in the helper within bound and returns its exit
 // code and bounded combined output.
 func mdsRoleFuseExec(ctx context.Context, helper testcontainers.Container, bound time.Duration, cmd ...string) (int, string, error) {
+	return readFuseOutput(ctx, helper, bound, mdsRoleFuseOutputLimit, cmd...)
+}
+
+func readFuseOutput(ctx context.Context, helper testcontainers.Container, bound time.Duration, limit int, cmd ...string) (int, string, error) {
 	if helper == nil {
 		return 0, "", errors.New("no ceph-fuse helper")
 	}
@@ -236,12 +240,12 @@ func mdsRoleFuseExec(ctx context.Context, helper testcontainers.Container, bound
 	code, stream, err := helper.Exec(call, cmd, tcexec.Multiplexed())
 	var data []byte
 	if err == nil && stream != nil {
-		data, err = io.ReadAll(io.LimitReader(stream, mdsRoleFuseOutputLimit+1))
+		data, err = io.ReadAll(io.LimitReader(stream, int64(limit)+1))
 	}
 	if err != nil {
 		return 0, "", fmt.Errorf("%s: %w", cmd[0], err)
 	}
-	if len(data) > mdsRoleFuseOutputLimit {
+	if len(data) > limit {
 		return code, "", fmt.Errorf("%s output exceeds its bound", cmd[0])
 	}
 	return code, string(data), nil
@@ -349,8 +353,24 @@ func (c *fixtureCluster) mdsRoleFuseKill(ctx context.Context, s *mdsRoleFuseScop
 	return code, output, err
 }
 
+func (s *mdsRoleFuseScope) saveLogTail(ctx context.Context, n int) error {
+	_, _, _, log, _ := mdsRoleFusePaths(n)
+	const probe = mdsRoleFuseOutputLimit + 1
+	code, data, err := readFuseOutput(ctx, s.helper, time.Minute, probe, "tail", "-c", strconv.Itoa(probe), log)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("tail exit=%d: %.200s", code, strings.TrimSpace(data))
+	}
+	if err != nil {
+		return err
+	}
+	if len(data) == probe {
+		data = "[truncated to last 256 KiB]\n" + data[1:]
+	}
+	return os.WriteFile(filepath.Join(s.out, fmt.Sprintf("mds-role-fuse-%d.log", n)), []byte(data), 0o644)
+}
+
 // mdsRoleFuseFinish kills every instance still mounted, keeps each
-// instance's log, removes the helper and returns how many helper
+// instance's bounded log tail, removes the helper and returns how many helper
 // containers Docker still lists.
 func (c *fixtureCluster) mdsRoleFuseFinish(ctx context.Context) (int, error) {
 	s := c.mdsRoleFuse
@@ -369,11 +389,7 @@ func (c *fixtureCluster) mdsRoleFuseFinish(ctx context.Context) (int, error) {
 			if !s.started[n] {
 				continue
 			}
-			_, _, _, log, _ := mdsRoleFusePaths(n)
-			code, data, err := mdsRoleFuseExec(ctx, s.helper, time.Minute, "tail", "-c", strconv.Itoa(mdsRoleFuseOutputLimit), log)
-			if err == nil && code == 0 {
-				err = os.WriteFile(filepath.Join(s.out, fmt.Sprintf("mds-role-fuse-%d.log", n)), []byte(data), 0o644)
-			}
+			err := s.saveLogTail(ctx, n)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("keep the log of ceph-fuse %d: %v", n, err))
 			}

@@ -55,29 +55,27 @@ func saveMetadata(out, diagnostics string) error {
 	if err := os.MkdirAll(diagnostics, 0o700); err != nil {
 		return err
 	}
-	soakNames, err := soakReceiptNames(out)
-	if err != nil {
-		return err
-	}
+	soakNames, scanErr := soakReceiptNames(out)
+	errs := []error{scanErr}
 	for _, name := range append(slices.Sorted(maps.Keys(diagnosticFiles)), soakNames...) {
 		file, err := os.Open(filepath.Join(out, name))
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		if strings.HasPrefix(name, "osd-soak-v1-") {
 			err = saveSoakReceipt(file, filepath.Join(diagnostics, name))
 		} else {
 			err = saveBounded(file, filepath.Join(diagnostics, name))
 		}
-		_ = file.Close()
-		if err != nil {
-			return err
+		if err = errors.Join(err, file.Close()); err != nil {
+			errs = append(errs, fmt.Errorf("save %s: %w", name, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func collectDiagnostics(c *fixtureCluster, out, diagnostics string) error {
@@ -85,11 +83,9 @@ func collectDiagnostics(c *fixtureCluster, out, diagnostics string) error {
 		fmt.Fprintln(os.Stderr, "Ceph fixture failed; set CEPH_MSGR_TEST_DIAGNOSTICS to preserve native logs and oracle metadata.")
 		return nil
 	}
-	if err := saveMetadata(out, diagnostics); err != nil {
-		return err
-	}
+	metadataErr := saveMetadata(out, diagnostics)
 	if c == nil || c.cluster == nil {
-		return nil
+		return metadataErr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -115,7 +111,7 @@ func collectDiagnostics(c *fixtureCluster, out, diagnostics string) error {
 		}
 		writeErrs = append(writeErrs, err)
 	}
-	return errors.Join(diagnosticErr, crashErr, errors.Join(writeErrs...))
+	return errors.Join(metadataErr, diagnosticErr, crashErr, errors.Join(writeErrs...))
 }
 
 func saveBounded(source io.Reader, path string) error {

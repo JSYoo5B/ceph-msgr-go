@@ -256,18 +256,16 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 			}
 		}
 		cancel()
-		reader, err := s.target.Logs(ctx)
-		if err != nil {
-			return err
-		}
-		scanner := bufio.NewScanner(io.LimitReader(reader, 64<<20))
-		scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		for scanner.Scan() {
-			if line := scanner.Text(); strings.Contains(line, "rebind cluster_messenger failed") && len(s.receipt.RebindLines) < 16 {
-				s.receipt.RebindLines = append(s.receipt.RebindLines, boundedLine(line))
+		err := scanContainerLog(ctx, s.target.Logs, 64<<20, func(reader io.Reader) error {
+			scanner := bufio.NewScanner(reader)
+			scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
+			for scanner.Scan() {
+				if line := scanner.Text(); strings.Contains(line, "rebind cluster_messenger failed") && len(s.receipt.RebindLines) < 16 {
+					s.receipt.RebindLines = append(s.receipt.RebindLines, boundedLine(line))
+				}
 			}
-		}
-		err = errors.Join(scanner.Err(), reader.Close())
+			return scanner.Err()
+		})
 		if err != nil {
 			return fmt.Errorf("read the logs of osd.%d: %w", id, err)
 		}

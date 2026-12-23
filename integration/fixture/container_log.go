@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 )
 
 // containerLogOpener opens the complete Docker log stream of one container,
@@ -33,10 +34,30 @@ func withContainerLog(ctx context.Context, open containerLogOpener, read func(io
 	if err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = logs.Close() })
+	closeLog := sync.OnceValue(logs.Close)
+	stop := context.AfterFunc(ctx, func() { _ = closeLog() })
 	readErr := read(logs)
 	stop()
-	return errors.Join(readErr, logs.Close())
+	return errors.Join(readErr, ctx.Err(), closeLog())
+}
+
+// scanContainerLog lets a streaming reader consume up to limit bytes.
+// Probe one more byte so an exact fit is distinguishable from a prefix.
+func scanContainerLog(ctx context.Context, open containerLogOpener, limit int64, scan func(io.Reader) error) error {
+	return withContainerLog(ctx, open, func(r io.Reader) error {
+		bounded := &io.LimitedReader{R: r, N: limit}
+		err := scan(bounded)
+		if bounded.N == 0 {
+			n, probeErr := io.CopyN(io.Discard, r, 1)
+			if n != 0 {
+				return errors.Join(err, errContainerLogExceedsBound)
+			}
+			if !errors.Is(probeErr, io.EOF) {
+				return errors.Join(err, probeErr)
+			}
+		}
+		return err
+	})
 }
 
 // readCompleteContainerLog returns the whole log stream, or
