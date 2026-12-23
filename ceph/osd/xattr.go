@@ -6,8 +6,10 @@ package osd
 // implementation is copied.
 
 // XattrResult preserves the packed reply union. NameLength is an echoed
-// length, not a returned name. GetXattr normalizes ValueLength to its output
-// length. Operation Data retains raw values or the encoded GetXattrs map;
+// length, not a returned name. For GetXattr, ValueLength is the value length
+// when the OSD that answers read the attribute itself; a duplicate reply or a
+// proxied read leaves it zero, and an -EOVERFLOW write-reply bound keeps it
+// after clearing the output. Operation Data retains raw values or the encoded GetXattrs map;
 // this layer does not normalize names or interpret that map as storage policy.
 type XattrResult struct {
 	NameLength, ValueLength      uint32

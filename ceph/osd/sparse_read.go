@@ -7,7 +7,8 @@ package osd
 
 // SparseReadResult preserves ordered allocated ranges and their
 // concatenated bytes; holes are omitted. OperationResult.Data retains the
-// original encoded map and byte buffer. Its Length is the returned byte count.
+// original encoded map and byte buffer. Its Length is the returned byte count,
+// or the requested length when the read was proxied to another object.
 type SparseReadResult struct {
 	Extents []Extent
 	Data    []byte
