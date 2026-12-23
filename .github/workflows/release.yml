@@ -13,7 +13,7 @@ on:
         description: Only qualify produces release evidence
         type: choice
         required: true
-        options: [rehearse, replay, qualify]
+        options: [rehearse, replay, representative, qualify]
       sha:
         description: Full commit SHA
         type: string
@@ -23,7 +23,7 @@ on:
         type: string
         default: ''
       repetitions:
-        description: Replay observations (1 to 10)
+        description: Replay or representative rounds (1 to 10)
         type: number
         default: 1
 

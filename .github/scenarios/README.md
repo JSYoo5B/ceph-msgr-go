@@ -261,7 +261,7 @@ Retries can reuse earlier results under that plan. Rerunning the plan
 excludes artifacts from before the new planning attempt, even when the
 candidate is unchanged. A changed candidate, including a
 documentation edit, needs a new qualification.
-The rehearsal and replay modes only record observations.
+Rehearsal, replay and representative campaigns only record observations.
 
 `tools/release.py` owns the release scope.
 It schedules every declared row on Linux amd64, including long rows,
@@ -314,6 +314,39 @@ corresponding scenario artifacts. No round substitutes for another.
 gh workflow run release.yml --ref main -f mode=replay -f sha="$sha" \
   -f selectors='mon-mgr.aes256k.ip4' -f repetitions=3
 ```
+
+### Representative campaign
+
+To compare the same three Linux amd64 scenarios across fresh fixtures,
+dispatch `representative` explicitly. Omit selectors. The trusted planner
+reads the literal `EXTENDED` dictionary in `tools/automatic_native.py` at
+the requested SHA without importing it. Each of `control`, `osd` and `mds`
+must name one distinct scenario declared at that SHA. A missing declaration,
+duplicate key, shared ID or unknown row stops planning. The recovery row
+and change-based PR selection do not participate.
+
+```sh
+sha=$(git rev-parse HEAD)
+gh workflow run release.yml --ref main -f mode=representative -f sha="$sha" -f repetitions=3
+```
+
+The Plan job shows the SHA, total jobs and reserved job-minutes, then
+each repetition's batch, job index, area, matrix, image and selector
+before native jobs can start. To preview without dispatching, run
+`python3 tools/release.py plan --mode representative --sha "$sha" --repetitions 3 --output plan.json`
+in a checkout at that SHA with the campaign tooling. The same replay
+limits apply, including the cold build allowance.
+
+Each batch repeats all three rows in separate jobs without qualification
+retries. Match `r1/a2` (round 1, attempt 2) to batch 0 in
+`scenario-<run>-2-0-<index>-<scenario>`. Check `result.json` and
+`cleanup-inventory.json` together. Both must confirm verified cleanup.
+The Observation summary groups each scenario by architecture, Go version
+and pulled image ID after checking the pinned image and both commits.
+An unmatched configuration, missing job or failed round fails the campaign.
+A later pass under the same frozen plan leaves the failure visible.
+These observations cannot qualify a release or update scheduled history
+and its sampling counters.
 
 ## Requesting native CI
 
@@ -382,7 +415,8 @@ new run. Verdict and History independently retrieve the plan and compare
 its SHA-256 digest with the dispatched selection.
 
 A scheduled run defers both matrices for active manual `release.yml`
-dispatches, including rehearsals and replays. Automatic runs count once
+dispatches, including rehearsals, replays and representative campaigns.
+Automatic runs count once
 native or platform jobs appear. Ignored edits and plan-only trials do not
 defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
