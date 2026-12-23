@@ -234,6 +234,9 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	if call.Sequence != 1 || send.Sequence != 2 {
 		t.Fatal("initial sequences", call.Sequence, send.Sequence)
 	}
+	s.mu.Lock()
+	backing := s.unacked
+	s.mu.Unlock()
 	// The peer delivers one message to the client, then the TCP stream dies.
 	if err := first.w.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
@@ -247,6 +250,12 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	// PeerSequence 1: the call frame arrived; the Send frame is retransmitted
 	// with its original sequence before anything new.
 	resent := readRequest(t, second.r)
+	s.mu.Lock()
+	cleared := reflect.DeepEqual(backing[0], message.Message{})
+	s.mu.Unlock()
+	if !cleared {
+		t.Fatal("resume kept the acknowledged payload")
+	}
 	if resent.Sequence != 2 || resent.Front[0] != 2 || resent.AckSequence != 1 {
 		t.Fatal("retransmission", resent)
 	}

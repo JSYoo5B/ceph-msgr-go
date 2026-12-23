@@ -365,3 +365,49 @@ func TestAcceptErrorClassifiesRegistryAnswers(t *testing.T) {
 	}
 	acceptRefusal(t, acceptResult{err: <-b.refused}, AcceptIdentification, false, ErrClosed)
 }
+
+func TestLinkReleasesAcknowledgedPayloads(t *testing.T) {
+	l := decisionLink(decisionRegistry(t, PeerReuse), linkReady)
+	var handles []*Outbound
+	for i := byte(1); i <= 5; i++ {
+		o, err := l.Send(t.Context(), 1, message.Message{Front: []byte{i}, Middle: []byte{i}, Data: []byte{i}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handles = append(handles, o)
+	}
+	// No workers run on this link. Keep each backing array across the moves.
+	queue := l.queue
+	for range 4 {
+		l.nextOutboundLocked()
+	}
+	if queue[0] != nil || queue[3] != nil || queue[4] != handles[4] {
+		t.Fatal("writer retained or displaced an outbound")
+	}
+	sent := l.sent
+	l.ackLocked(1)
+	if sent[0] != nil || sent[1] != handles[1] {
+		t.Fatal("sent prefix retained or suffix lost")
+	}
+	l.requeueLocked()
+	requeued := l.queue
+	l.discardRequeuedUpToLocked(2)
+	if requeued[0] != nil || requeued[1] != handles[2] {
+		t.Fatal("requeued prefix retained or suffix lost")
+	}
+	for _, o := range handles[:2] {
+		if o.message.Front != nil || o.message.Middle != nil || o.message.Data != nil {
+			t.Fatal("completed handle kept message bytes")
+		}
+		written, more := o.WrittenIn()
+		if err := o.Result(t.Context()); err != nil || o.AcknowledgedIn() != 1 || o.Generation() != 1 || len(written) != 1 || written[0] != 1 || more != 0 {
+			t.Fatalf("lost completion history: %v, %v", err, written)
+		}
+	}
+	for i := byte(3); i <= 5; i++ {
+		m := l.nextOutboundLocked()
+		if m.Sequence != uint64(i) || m.Front[0] != i || m.Middle[0] != i || m.Data[0] != i {
+			t.Fatalf("out of order at %d: %+v", i, m)
+		}
+	}
+}

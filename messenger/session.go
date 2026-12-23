@@ -655,6 +655,10 @@ func (s *Session) acknowledged(seq uint64) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.acknowledgedLocked(seq)
+}
+
+func (s *Session) acknowledgedLocked(seq uint64) {
 	n := 0
 	for n < len(s.unacked) && s.unacked[n].Sequence <= seq {
 		s.unacked[n] = message.Message{}
@@ -668,7 +672,8 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	defer loops.Done()
 	// Retained messages of the previous transport go first, with their
 	// original sequences, so the peer sees one ordered stream.
-	for _, m := range resend {
+	for i, m := range resend {
+		resend[i] = message.Message{}
 		m.AckSequence = s.received.Load()
 		if err := s.writeFrame(t, transport.MessageFrame(m)); err != nil {
 			s.fault(epoch, err)
@@ -987,11 +992,7 @@ func (s *Session) install(t *Transport, cause error) {
 		s.Fail(fmt.Errorf("%w: peer acknowledged unsent messages on resume", message.ErrFrame))
 		return
 	}
-	n := 0
-	for n < len(s.unacked) && s.unacked[n].Sequence <= t.PeerSequence {
-		n++
-	}
-	s.unacked = s.unacked[n:]
+	s.acknowledgedLocked(t.PeerSequence)
 	resend := append([]message.Message(nil), s.unacked...)
 	s.transport, s.resumeState = t, t.Resume
 	s.epoch++
