@@ -28,8 +28,9 @@ import (
 //scenario:covers Daemon-to-daemon
 //fixture:isolated boots and purges extra OSD identities and sets and removes the stock OSD compression mode
 func TestCephOSDRoleCompressionIntegration(t *testing.T) {
+	fixture := requireOSDReplicaFixture(t)
 	for _, want := range []messenger.Compression{messenger.CompressionNone, messenger.CompressionSnappy} {
-		if !t.Run(fmt.Sprintf("method-%d", want), func(t *testing.T) { runOSDReplica(t, &osdHeartbeatProbe{want: want}) }) {
+		if !t.Run(fmt.Sprintf("method-%d", want), func(t *testing.T) { runOSDReplica(t, fixture, &osdHeartbeatProbe{want: want}) }) {
 			return
 		}
 	}

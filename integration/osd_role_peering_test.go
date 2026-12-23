@@ -399,12 +399,18 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated boots and purges an extra OSD identity, adds it to the default CRUSH root and upmaps a size-2 pool to it
 func TestCephOSDRolePeeringIntegration(t *testing.T) {
-	runOSDReplica(t, nil)
+	runOSDReplica(t, requireOSDReplicaFixture(t), nil)
 }
 
-// runOSDReplica shares identity creation, boot and purge. A heartbeat
-// probe ends after boot, before any pool or placement changes.
-func runOSDReplica(t *testing.T, probe *osdHeartbeatProbe) {
+type osdReplicaFixture struct {
+	controlDir string
+	base       control.Options
+}
+
+// Check admission on the parent. The native result gate treats a skipped
+// subtest as a missing observation even in a broad fixture run.
+func requireOSDReplicaFixture(t *testing.T) osdReplicaFixture {
+	t.Helper()
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().OSD != "1" {
 		t.Skip("requires a disposable OSD fixture")
@@ -416,9 +422,17 @@ func runOSDReplica(t *testing.T, probe *osdHeartbeatProbe) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	if !osdRolePeeringAdmitted(t, ctx, controlDir) {
-		t.Skip("a pool replicated to an extra Go OSD identity requires an isolated peering scenario")
+		t.Skip("booting an extra Go OSD requires an isolated peering scenario")
 	}
-	base := integrationOptions(t)
+	return osdReplicaFixture{controlDir: controlDir, base: integrationOptions(t)}
+}
+
+// runOSDReplica shares identity creation, boot and purge. A heartbeat
+// probe ends after boot, before any pool or placement changes.
+func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatProbe) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	controlDir, base := fixture.controlDir, fixture.base
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
