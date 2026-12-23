@@ -129,6 +129,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if o.session.Err() != nil {
 				t.Fatal("native OMAP comparison reply invalidated the session", o.session.Err())
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -139,11 +140,6 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("native OMAP comparison reply automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed a native OMAP comparison request", replay.Transaction)
-			default:
 			}
 		})
 	}

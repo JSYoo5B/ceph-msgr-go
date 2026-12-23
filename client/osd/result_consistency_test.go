@@ -110,6 +110,7 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			if !tc.invalid && o.session.Err() != nil {
 				t.Fatal("valid result failed the session", o.session.Err())
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -120,11 +121,6 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("result validation automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("result validation replayed mutation", replay.Transaction)
-			default:
 			}
 		})
 	}

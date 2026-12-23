@@ -321,14 +321,10 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 			if kind == "read" && !bytes.Equal(got.reply.Operations[0].Data, []byte{42}) {
 				t.Fatal(got.reply)
 			}
+			peer.requireNoRequest(t, o)
 			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal("reply caused automatic reroute", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("reply caused replay", replay.Transaction)
-			default:
 			}
 			_ = c
 		})

@@ -119,11 +119,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 				if o.session.Err() != nil || dials.Load() != 1 {
 					t.Fatal("metadata read reconnected or invalidated a healthy session")
 				}
-				select {
-				case replay := <-peer.requests:
-					t.Fatal("metadata read replayed", replay.Transaction)
-				default:
-				}
+				peer.requireNoRequest(t, o)
 			})
 		}
 	}

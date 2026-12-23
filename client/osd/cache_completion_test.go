@@ -108,11 +108,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 							t.Fatal("ONDISK cache success refused", got.err)
 						}
 					}
-					select {
-					case extra := <-peer.requests:
-						t.Fatal("cache operation was automatically resent", extra.Transaction)
-					default:
-					}
+					peer.requireNoRequest(t, o)
 				})
 			}
 		}

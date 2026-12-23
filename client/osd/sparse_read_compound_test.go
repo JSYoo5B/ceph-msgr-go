@@ -213,11 +213,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 						}
 					}
 				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("automatic replay", extra.Transaction)
-				default:
-				}
+				peer.requireNoRequest(t, o)
 				if refOf(c).osdConns().next.Load() != 1 {
 					t.Fatal("unexpected transaction allocation")
 				}

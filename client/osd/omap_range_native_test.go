@@ -122,6 +122,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			if o.session.Err() != nil {
 				t.Fatal("native OMAP range removal reply invalidated the session", o.session.Err())
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -132,11 +133,6 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			}
 			if dials.Load() != 1 {
 				t.Fatal("native OMAP range removal reply automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed a native OMAP range removal request", replay.Transaction)
-			default:
 			}
 		})
 	}

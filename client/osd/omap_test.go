@@ -267,6 +267,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			if !reflect.DeepEqual(callerKeys, append([]string{}, tc.op.Omap.Keys...)) {
 				t.Fatal("canonical input encoding sorted caller-owned key slice")
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -277,11 +278,6 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("collection validation automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("client replayed or automatically paginated raw page", replay.Transaction)
-			default:
 			}
 		})
 	}
@@ -375,6 +371,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if !bytes.Equal(joined, data) || o.session.Err() != nil {
 				t.Fatal("native ordered output boundary or valid session lost", o.session.Err())
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -385,11 +382,6 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			}
 			if dials.Load() != 1 {
 				t.Fatal("read-only codec reply automatically reconnected")
-			}
-			select {
-			case page := <-peer.requests:
-				t.Fatal("native more=true automatically requested another page", page.Transaction)
-			default:
 			}
 		})
 	}

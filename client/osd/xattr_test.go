@@ -305,6 +305,7 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 					}
 				}
 			}
+			peer.requireNoRequest(t, o)
 			if err := o.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -315,11 +316,6 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 			}
 			if dials.Load() != 1 {
 				t.Fatal("xattr validation automatically reconnected", dials.Load())
-			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("xattr vector automatically replayed", replay.Transaction)
-			default:
 			}
 		})
 	}
