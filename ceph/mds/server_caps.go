@@ -16,7 +16,8 @@ type ClientMetric struct {
 	Payload         []byte
 }
 
-// ClientMetrics is a decoded MClientMetrics.
+// ClientMetrics holds the ordered updates of one MClientMetrics.
+// The sender supplies the raw payloads described by client/mds.Session.SendMetrics.
 type ClientMetrics struct {
 	Updates []ClientMetric
 }

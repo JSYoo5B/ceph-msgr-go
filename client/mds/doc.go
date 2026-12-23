@@ -3,7 +3,11 @@
 // commands, CephFS MDS sessions with their requests, capabilities and
 // reconnect, and the MON FSMap-user and MDSMap watches. Callers own command
 // construction, result interpretation and path, inode, cache and writeback
-// state.
+// state. For asynchronous directory operations, Session.Submit validates
+// a caller-selected inode against the granting call. The caller owns
+// allocation and late failures. SessionOptions.EnableMetrics allows explicit
+// rank-zero reports with Session.SendMetrics. The caller owns measurement
+// and timing. Renewal checks liveness without repeating REQUEST_OPEN.
 //
 // The functions of this package take the control.Client that owns the
 // connection: Open, WatchFSMapUser, WatchMaps and ClientFeatures. The context

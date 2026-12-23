@@ -88,6 +88,8 @@ type ReconnectState struct {
 // the MDS answers OPEN, which starts a new local session generation with push
 // sequence zero, or CLOSE (ErrSessionReconnectDenied). Reconnect ignores
 // options.Metadata because MClientReconnect carries no client metadata.
+// The original EnableMetrics choice is retained. A new OPEN without metric
+// flags disables sending until the MDS advertises the types again.
 // Reclaim still checks the uuid from the original OPEN. REJECT returns
 // *SessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
@@ -181,6 +183,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		}
 		return nil
 	}
+	options.EnableMetrics = previous.metrics
 	session, err := m.beginSession(ctx, options, messages, previous.uuid, status.Generation, prepare)
 	if err != nil {
 		if opening == nil {

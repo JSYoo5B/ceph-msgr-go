@@ -111,15 +111,21 @@ func sessionMessage(version uint16, front []byte) message.Message {
 
 // EncodeRequestOpen builds the v7 REQUEST_OPEN that a current Tentacle client
 // sends: metadata in key order, the declared feature bitset (ClientFeatures,
-// CephFSClientFeatures or CephFSCharmapClientFeatures), an empty metric spec
-// (no metrics are sent), flags 0, no cap auths and the default oldest TID.
+// CephFSClientFeatures or CephFSCharmapClientFeatures with optional
+// METRIC_COLLECT), the corresponding metric spec, flags 0, no cap auths
+// and the default oldest TID.
 func EncodeRequestOpen(metadata map[string]string, features []byte) message.Message {
 	e := wire.Encoder{}
 	encodeHead(&e, cephmds.SessionRequestOpen, 0)
 	codec.EncodeSortedStringMap(&e, metadata)
 	e.Bytes(features)
 	metric := wire.Encoder{}
-	metric.Bytes(nil)
+	if FeatureBitsetHas(features, ceph.CephFSFeatureMetricCollect) {
+		// Types 0-9 plus average and deviation flags for the three v2 latencies.
+		metric.Bytes([]byte{0xff, 0xff, 0, 0, 0, 0, 0, 0})
+	} else {
+		metric.Bytes(nil)
+	}
 	e.Struct(1, 1, metric.Data)
 	e.U32(0)
 	e.U32(0)

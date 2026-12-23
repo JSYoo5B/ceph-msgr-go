@@ -28,7 +28,7 @@ const (
 	consumerOwned
 	// optIn: the bit promises a policy the caller states it applies; the
 	// CephFS profile declares it only with that explicit opt-in
-	// (CephFSCharmapClientFeatures), never by default.
+	// (CephFSCharmapClientFeatures or WithMetrics), never by default.
 	optIn
 )
 
@@ -54,7 +54,7 @@ const (
 // nothing is retried. The
 // reject_required_withheld_features leaf of TestCephMDSSessionsIntegration
 // requires each of the six in turn and observes the native REJECT of every
-// profile, whose reason names exactly that bit. The reconnect CLOSE for a
+// base profile, whose reason names exactly that bit. The reconnect CLOSE for a
 // missing bit is observed for CHARMAP (bit 22): the
 // reconnect_closed_for_a_missing_required_bit leaf of
 // TestCephMDSCephFSCharmapIntegration adds the requirement while no daemon
@@ -84,19 +84,16 @@ var tentacleCephFSFeatures = []struct {
 	{"lazy_caps_wanted", consumerOwned},
 	{"multi_reconnect", baseline},
 	{"deleg_ino", baseline},
-	// metric_collect: MClientMetrics (type 29) is not represented and
-	// REQUEST_OPEN sends an empty metric spec. The MDS never reads the bit:
-	// MetricsHandler::handle_client_metrics accepts metrics from any session,
-	// and the native client sends them only when rank 0 advertises the bit.
-	// Telemetry values belong to the I/O layer and the MDS sends no
-	// acknowledgement, so there is no caller contract or oracle yet.
-	{"metric_collect", deferred},
+	// metric_collect: rank zero accepts explicit SendMetrics batches.
+	// EnableMetrics adds the feature and metric spec to REQUEST_OPEN.
+	{"metric_collect", optIn},
 	{"alternate_name", baseline},
 	// notify_session_state: handle_client_session reads it from the
 	// supported features of a duplicate REQUEST_OPEN on an open session and
 	// then resends OPEN (and FORCE_RO on a read-only MDS). Supporting it needs
-	// that duplicate-REQUEST_OPEN path; one REQUEST_OPEN is sent per local
-	// session.
+	// a consumer needing refreshed grants. Existing callers use the
+	// original OPEN and renewal for liveness. Duplicate OPEN would not
+	// refresh metric flags because the MDS omits its specification.
 	{"notify_session_state", deferred},
 	// op_getvxattr: Server::handle_client_getvxattr does not read the bit.
 	// CEPH_MDS_OP_GETVXATTR (cephmds.OpGetVxattr) travels through raw Submit with the
@@ -150,7 +147,7 @@ var tentacleCephFSFeatures = []struct {
 // TestClientExtensionDecisionsCoverEveryPinnedFeature binds the decision
 // table to the declared bitsets: a declared bit is baseline, a withheld bit
 // has a decision, the CephFS profile includes every session-profile bit, the
-// opt-in profile adds exactly the opt-in bits to the CephFS profile, no
+// combined profile adds exactly the opt-in bits to the CephFS profile, no
 // declared bit lies beyond the pinned list, and codec constants named after
 // a feature agree with the pinned bit.
 func TestClientExtensionDecisionsCoverEveryPinnedFeature(t *testing.T) {
@@ -162,14 +159,17 @@ func TestClientExtensionDecisionsCoverEveryPinnedFeature(t *testing.T) {
 		if cephfs != (feature.decision == baseline) {
 			t.Errorf("bit %d (%s): declared %v, but decision %d", bit, feature.name, cephfs, feature.decision)
 		}
-		if charmap := FeatureBitsetHas(CephFSCharmapClientFeatures, uint(bit)); charmap != (cephfs || feature.decision == optIn) {
+		charmap := FeatureBitsetHas(CephFSCharmapClientFeatures, uint(bit))
+		metrics := FeatureBitsetHas(WithMetrics(CephFSClientFeatures), uint(bit))
+		combined := FeatureBitsetHas(WithMetrics(CephFSCharmapClientFeatures), uint(bit))
+		if charmap != (cephfs || feature.name == "charmap") || metrics != (cephfs || feature.name == "metric_collect") || combined != (cephfs || feature.decision == optIn) {
 			t.Errorf("bit %d (%s): the opt-in profile must be the CephFS profile plus the opt-in bits, declared %v", bit, feature.name, charmap)
 		}
 		if feature.decision < baseline || feature.decision > optIn {
 			t.Errorf("bit %d (%s): no decision", bit, feature.name)
 		}
 	}
-	for _, profile := range [][]byte{ClientFeatures, CephFSClientFeatures, CephFSCharmapClientFeatures} {
+	for _, profile := range [][]byte{ClientFeatures, CephFSClientFeatures, CephFSCharmapClientFeatures, WithMetrics(CephFSClientFeatures), WithMetrics(CephFSCharmapClientFeatures)} {
 		for bit := uint(len(tentacleCephFSFeatures)); bit < uint(len(profile))*8; bit++ {
 			if FeatureBitsetHas(profile, bit) {
 				t.Errorf("declared bit %d is beyond the pinned feature list", bit)

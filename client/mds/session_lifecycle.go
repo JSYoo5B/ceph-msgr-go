@@ -33,7 +33,17 @@ func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*
 	if uint32(len(options.Metadata)) > mdsproto.MaxSessionMetadata {
 		return nil, fmt.Errorf("ceph: MDS session metadata entry count: %w", messenger.ErrLimitExceeded)
 	}
-	request := mdsproto.EncodeRequestOpen(options.Metadata, c.mdsClientFeatures())
+	features := c.mdsClientFeatures()
+	if options.EnableMetrics {
+		if !c.options.EnableCephFS {
+			return nil, ErrCephFSDisabled
+		}
+		if m.target.Rank != 0 {
+			return nil, errors.New("ceph: client metrics require rank zero")
+		}
+		features = mdsproto.WithMetrics(features)
+	}
+	request := mdsproto.EncodeRequestOpen(options.Metadata, features)
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
@@ -84,7 +94,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		return nil, errors.New("ceph: MDS session generations exhausted")
 	}
 	c.mdsConns().sessionGeneration++
-	session := &Session{conn: m, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
+	session := &Session{conn: m, metrics: options.EnableMetrics, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
 		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), state: SessionOpening,
 		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: uuid}
 	m.cephfs = session
