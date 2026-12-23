@@ -153,3 +153,34 @@ func TestMonMgrSessionCommandInterruptedByLoss(t *testing.T) {
 		t.Fatal("pending command after loss")
 	}
 }
+
+func TestCanceledProxyDropsLateReply(t *testing.T) {
+	ctx, s, p := monManagerPair(t)
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := s.Command(wait, []string{"test"}, nil); done <- err }()
+	m, err := p.Next(ctx)
+	if err != nil || m.Command == nil {
+		t.Fatal(m, err)
+	}
+	cancel()
+	var unknown *messenger.OutcomeUnknownError
+	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := m.Command.Reply(ctx, 0, "late", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.Next(ctx); err != nil || m.Type != ceph.MgrConfigureMessage {
+		t.Fatal(m, err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.pending) != 0 {
+		t.Fatal("pending command after cancellation")
+	}
+}

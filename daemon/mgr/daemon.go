@@ -7,8 +7,6 @@ import (
 	"net"
 	"slices"
 	"sync/atomic"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"time"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -17,6 +15,7 @@ import (
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"

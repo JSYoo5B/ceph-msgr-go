@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -26,5 +27,18 @@ func TestDaemonInboundDefaultBoundQueuesAnAdmittedFrame(t *testing.T) {
 	}
 	if q.Push(message.Message{}, Cost(message.Message{})) {
 		t.Fatal("a message behind one beyond the bound was queued")
+	}
+}
+
+func TestCountedQueueReleasesDequeuedSlot(t *testing.T) {
+	q := NewCountedQueue[*int](100, 1)
+	value := 7
+	if !q.Push(&value, 1) || q.Push(&value, 1) {
+		t.Fatal("message count bound")
+	}
+	slots := q.queue
+	got, err := q.Next(context.Background(), nil, nil)
+	if err != nil || got != &value || slots[0] != nil || !q.Push(&value, 1) {
+		t.Fatal("dequeue did not release slot", got, err)
 	}
 }

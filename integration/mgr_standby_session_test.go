@@ -81,6 +81,9 @@ func TestCephMgrStandbySessionIntegration(t *testing.T) {
 	if !initial.standby(lowest.GID, lowest.Name) {
 		t.Fatal("stock standby is not first for promotion")
 	}
+	if err := s.Err(); err != nil {
+		t.Fatal("standby session ended before failover", err)
+	}
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": active.ActiveName})
 	select {
 	case <-s.Done():
@@ -102,8 +105,8 @@ func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, t
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
+		defer adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "mgr fail", "who": name})
-		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	})
 	if json.Unmarshal(data, &created) != nil || len(created) != 1 {
 		t.Fatal("scoped MGR credential")
