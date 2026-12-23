@@ -90,3 +90,29 @@ func TestRequestClaimsItsOwnInputs(t *testing.T) {
 		_ = os.Remove(filepath.Join(out, requestEnvelopeName("verify-x", "9")))
 	}
 }
+
+func TestPublishAckDataReplacesBytesAndCleansFailedRename(t *testing.T) {
+	out := t.TempDir()
+	path := filepath.Join(out, "result")
+	if err := publishAck(out, "result"); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishAckData(out, "result", []byte("first\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishAckData(out, "result", []byte("last")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "last" {
+		t.Fatalf("published %q: %v", got, err)
+	}
+	if err := os.Mkdir(filepath.Join(out, "blocked"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishAckData(out, "blocked", nil); err == nil {
+		t.Fatal("published over a directory")
+	}
+	if files, err := os.ReadDir(out); err != nil || len(files) != 2 {
+		t.Fatalf("unexpected files after failed rename: %v, %v", files, err)
+	}
+}
