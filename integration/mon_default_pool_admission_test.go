@@ -87,9 +87,13 @@ func TestCephMonDefaultPoolAdmissionIntegration(t *testing.T) {
 	host := probe.LocalAddr().(*net.TCPAddr).AddrPort()
 	_ = probe.Close()
 	// Nothing listens here: these sessions are only dialed.
-	advertised := ceph.Address{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(host.Addr().Unmap(), host.Port())}
-
+	address := netip.AddrPortFrom(host.Addr().Unmap(), host.Port())
+	// A stock MON looks up lossless peers by their full advertised address
+	// vector. Each subtest opens a new messenger with no reconnect state.
+	var nonce uint32
 	admit := func(t *testing.T) {
+		nonce++
+		advertised := ceph.Address{Type: 2, Nonce: nonce, Endpoint: address}
 		for name, change := range map[string]func(*control.Options){
 			"default":       func(*control.Options) {},
 			"MDS maps":      func(o *control.Options) { o.EnableMDSMaps = true },
