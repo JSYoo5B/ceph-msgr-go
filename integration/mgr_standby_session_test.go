@@ -141,6 +141,12 @@ func dialStandby(t *testing.T, ctx context.Context, d *mgr.Daemon, active native
 
 func observeStandbyOpen(t *testing.T, ctx context.Context, admin *control.Client, d *mgr.Daemon, active nativeMgrDump, value string, periods int) mgr.ManagerSession {
 	t.Helper()
+	// The CLI can see a promotion before the admin session receives it.
+	// Bind the config observation to the same active as the standby dial.
+	observed, err := admin.WaitMgrMap(ctx, active.Epoch-1)
+	if err != nil || !observed.Available || observed.GlobalID != active.ActiveGID {
+		t.Fatalf("admin MgrMap epoch %d active %d, want available %d at epoch >= %d: %v", observed.MapEpoch, observed.GlobalID, active.ActiveGID, active.Epoch, err)
+	}
 	// DaemonState.h stores option -> level -> value and ignored MON values.
 	var config wire.Encoder
 	config.U32(1)
