@@ -1005,29 +1005,30 @@ func (c *fixtureCluster) mdsCephFSCompletionLogLines(ctx context.Context) ([]str
 	if err != nil {
 		return nil, err
 	}
-	reader, err := daemon.Logs(ctx)
+	var lines []string
+	err = scanContainerLog(ctx, daemon.Logs, mdsCephFSCompletionLogBytes, func(reader io.Reader) error {
+		buffered := bufio.NewReaderSize(reader, 64<<10)
+		for {
+			line, err := buffered.ReadString('\n')
+			if len(line) > 0 {
+				line = strings.TrimRight(line, "\r\n")
+				if len(line) > 4*mdsCephFSCompletionLogLineBytes {
+					line = line[:4*mdsCephFSCompletionLogLineBytes]
+				}
+				lines = append(lines, line)
+			}
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = reader.Close() }()
-	buffered := bufio.NewReaderSize(io.LimitReader(reader, mdsCephFSCompletionLogBytes), 64<<10)
-	var lines []string
-	for {
-		line, err := buffered.ReadString('\n')
-		if len(line) > 0 {
-			line = strings.TrimRight(line, "\r\n")
-			if len(line) > 4*mdsCephFSCompletionLogLineBytes {
-				line = line[:4*mdsCephFSCompletionLogLineBytes]
-			}
-			lines = append(lines, line)
-		}
-		if errors.Is(err, io.EOF) {
-			return lines, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
+	return lines, nil
 }
 
 func (c *fixtureCluster) mdsCephFSCompletionRankStatus(ctx context.Context, armed uint64) (mdsCephFSRankStatus, error) {

@@ -885,8 +885,8 @@ func (c *fixtureCluster) startStateAdminSocket(ctx context.Context, daemon strin
 	process, err := c.cluster.RunNativeCommand(ctx, target, ceph.NativeCommand{
 		Argv:    append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + id + ".asok"}, args...),
 		Timeout: startStatePollTimeout, MaxStdout: startStateAdminSocketLimit, MaxStderr: 16 << 10, Label: "start-state MDS admin socket"})
-	if err != nil || !process.Complete() || process.ExitCode != 0 {
-		return nil, errors.Join(err, fmt.Errorf("MDS admin socket %s did not complete (exit %d, timed out %v)", args[0], process.ExitCode, process.TimedOut))
+	if err := recipeError("MDS admin socket "+args[0], process, err); err != nil {
+		return nil, err
 	}
 	return process.Stdout, nil
 }

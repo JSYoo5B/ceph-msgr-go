@@ -163,11 +163,8 @@ func (c *fixtureCluster) serviceMapMonOracle(ctx context.Context, timeout time.D
 		command.Input, command.MaxInput = input, 64
 	}
 	result, err := c.cluster.RunNativeCommand(ctx, c.Container, command)
-	if err != nil {
+	if err := recipeError(command.Label, result, err); err != nil {
 		return nil, err
-	}
-	if !result.Complete() || result.ExitCode != 0 {
-		return nil, fmt.Errorf("exit=%d complete=%t timed_out=%t", result.ExitCode, result.Complete(), result.TimedOut)
 	}
 	return result.Stdout, nil
 }

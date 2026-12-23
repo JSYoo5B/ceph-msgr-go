@@ -658,30 +658,69 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 }
 func (c *fixtureCluster) exec(ctx context.Context, args ...string) error {
 	result, err := c.cluster.RunNativeCommand(ctx, c.Container, ceph.NativeCommand{Argv: args, Timeout: fixtureStartupTimeout, MaxStdout: 16 << 20, MaxStderr: 64 << 10, Label: "fixture native recipe"})
-	if err != nil {
-		return err
-	}
-	if !result.Complete() || result.ExitCode != 0 {
-		return fmt.Errorf("fixture native recipe exit=%d complete=%t", result.ExitCode, result.Complete())
-	}
-	return nil
+	return recipeError("fixture native recipe "+strings.Join(args[:min(2, len(args))], " "), result, err)
 }
+
+func recipeError(label string, result ceph.NativeCommandResult, err error) error {
+	if err == nil && result.Complete() && result.ExitCode == 0 {
+		return nil
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(string(result.Stderr)), "\n")
+	return errors.Join(err, fmt.Errorf("%s exit=%d complete=%t timed_out=%t: %.200s", label, result.ExitCode, result.Complete(), result.TimedOut, first))
+}
+
 func (c *fixtureCluster) waitReady(ctx context.Context, managers bool) error {
+	return waitFixtureReady(ctx, func(call context.Context) error {
+		q, err := observe(c.cluster).QuorumStatus(call)
+		if err != nil {
+			err = fmt.Errorf("quorum status: %w", err)
+		} else if len(q.QuorumNames) != 3 {
+			err = fmt.Errorf("quorum members: %v", q.QuorumNames)
+		}
+		if !managers {
+			return err
+		}
+		m, e := observe(c.cluster).ManagerStatus(call)
+		if e != nil {
+			e = fmt.Errorf("manager status: %w", e)
+		} else if !m.Available || len(m.Standbys) != 1 {
+			e = fmt.Errorf("manager available=%t standbys=%d", m.Available, len(m.Standbys))
+		}
+		return errors.Join(err, e)
+	})
+}
+
+// A supervised command can time out before the polling context ends.
+// Keep one interruption alongside the last completed observation until
+// a newer observation supersedes both.
+type pollFailures struct {
+	observation, interruption error
+}
+
+func (p *pollFailures) record(err error) {
+	if errors.Is(err, ceph.ErrNativeCommandIncomplete) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		p.interruption = err
+		return
+	}
+	p.observation, p.interruption = err, nil
+}
+
+func waitFixtureReady(ctx context.Context, probe func(context.Context) error) error {
 	deadline, cancel := context.WithTimeout(ctx, fixtureStartupTimeout)
 	defer cancel()
+	var last pollFailures
 	for {
-		q, err := observe(c.cluster).QuorumStatus(deadline)
-		ready := err == nil && len(q.QuorumNames) == 3
-		if managers {
-			m, e := observe(c.cluster).ManagerStatus(deadline)
-			ready = ready && e == nil && m.Available && len(m.Standbys) == 1
+		err := probe(deadline)
+		if deadline.Err() != nil {
+			return errors.Join(deadline.Err(), last.observation, last.interruption, err)
 		}
-		if ready {
+		if err == nil {
 			return nil
 		}
+		last.record(err)
 		select {
 		case <-deadline.Done():
-			return deadline.Err()
+			return errors.Join(deadline.Err(), last.observation, last.interruption)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

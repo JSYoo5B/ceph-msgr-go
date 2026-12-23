@@ -65,16 +65,18 @@ func soakReceiptNames(out string) ([]string, error) {
 		return nil, err
 	}
 	var names []string
+	var invalid error
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), "osd-soak-v1-") {
 			continue
 		}
 		if !entry.Type().IsRegular() || !soakReceiptName.MatchString(entry.Name()) || len(names) >= soakReceiptLimit {
-			return nil, errors.New("invalid or excessive soak receipt entries")
+			invalid = errors.New("invalid or excessive soak receipt entries")
+			continue
 		}
 		names = append(names, entry.Name())
 	}
-	return names, nil
+	return names, invalid
 }
 
 // Repeated metadata collection is idempotent only for identical bytes; a

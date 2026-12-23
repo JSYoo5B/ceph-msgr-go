@@ -71,10 +71,10 @@ func (c *fixtureCluster) peeringPrimary(ctx context.Context, out string, fields 
 		switch fields[1] {
 		case "restart":
 			timeout := 30 * time.Second
-			if err := d.Stop(ctx, &timeout); err != nil {
+			if err := boundedControl(ctx, func(call context.Context) error { return d.Stop(call, &timeout) }); err != nil {
 				return err
 			}
-			return d.Start(ctx)
+			return boundedControl(ctx, d.Start)
 		case "discard":
 			count := 0
 			err := withContainerLog(ctx, d.Logs, func(r io.Reader) error {

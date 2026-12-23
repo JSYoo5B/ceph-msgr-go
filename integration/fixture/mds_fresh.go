@@ -283,12 +283,8 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	ctx, stop := context.WithTimeout(ctx, fixtureStartupTimeout)
 	defer stop()
 	initial, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
-	var directory struct {
-		Filesystems []json.RawMessage `json:"filesystems"`
-		Standbys    []json.RawMessage `json:"standbys"`
-	}
-	if err != nil || len(initial) > mdsFreshJSONLimit || json.Unmarshal(initial, &directory) != nil || directory.Filesystems == nil || directory.Standbys == nil || len(directory.Filesystems)+len(directory.Standbys) != 0 {
-		return errors.New("MDS fresh preparation requires an independently observed empty filesystem directory")
+	if err := checkFreshDirectory(initial, err); err != nil {
+		return err
 	}
 	var token [16]byte
 	if _, err := rand.Read(token[:]); err != nil {
@@ -685,3 +681,27 @@ var _ = collectDiagnosticFiles(
 	"mds-fresh-results.json",
 	"mds-fresh-session-result.json",
 )
+
+func checkFreshDirectory(initial []byte, err error) error {
+	if err != nil {
+		return fmt.Errorf("MDS fresh fs dump: %w", err)
+	}
+	if len(initial) > mdsFreshJSONLimit {
+		return fmt.Errorf("MDS fresh fs dump exceeds %d bytes", mdsFreshJSONLimit)
+	}
+	var directory struct {
+		Filesystems []json.RawMessage `json:"filesystems"`
+		Standbys    []json.RawMessage `json:"standbys"`
+	}
+
+	if err := json.Unmarshal(initial, &directory); err != nil {
+		return fmt.Errorf("decode MDS fresh fs dump: %w", err)
+	}
+	if directory.Filesystems == nil || directory.Standbys == nil {
+		return errors.New("MDS fresh fs dump missing filesystems or standbys")
+	}
+	if len(directory.Filesystems)+len(directory.Standbys) != 0 {
+		return fmt.Errorf("MDS fresh requires an empty directory, found %d filesystems and %d standbys", len(directory.Filesystems), len(directory.Standbys))
+	}
+	return nil
+}

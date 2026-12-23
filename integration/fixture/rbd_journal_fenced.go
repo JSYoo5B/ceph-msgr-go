@@ -649,30 +649,8 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 		if !c.profile.rbdJournalBeforeDownSequence() || x.journalHeldPrimary < 0 {
 			return "keep_up", nil, errors.New("keep-up has no primary")
 		}
-		started := time.Now()
-		osd := x.journalHeldPrimary
-		r := rbdJournalKeepUp{OSD: osd, Commands: []string{}}
-		var err error
-		defer func() { r.ElapsedMS = time.Since(started).Milliseconds() }()
-		if r.Before, r.After, err = c.rbdJournalFlagNoDown(ctx, osd, &r.Commands); err != nil {
-			return "keep_up", r, err
-		}
-		// observe-primary-dead compares the killed instance's address with
-		// this one.
-		x.journalHeldAddress = r.After.Address
-		if c.profile.admits(capRBDJournalErasureRollback) {
-			// The shard the test kills stays up in the OSDMap too.
-			shard := rbdJournalLastOtherMember(x.journalHeldActing, osd)
-			if shard < 0 {
-				return "keep_up", r, errors.New("keep-up has no shard to flag")
-			}
-			before, after, err := c.rbdJournalFlagNoDown(ctx, shard, &r.Commands)
-			r.Shard, r.ShardBefore, r.ShardAfter = &shard, &before, &after
-			if err != nil {
-				return "keep_up", r, err
-			}
-		}
-		return "keep_up", r, nil
+		r, err := c.keepJournalUp(ctx, c.rbdJournalFlagNoDown)
+		return "keep_up", r, err
 	case "observe-primary-dead":
 		if !c.profile.rbdJournalBeforeDownSequence() || x.journalHeldPrimary < 0 || x.journalHeldAddress == "" {
 			return "dead", nil, errors.New("the primary-dead observation has no primary")
@@ -761,3 +739,31 @@ var _ = collectDiagnosticFiles(
 	"rbd-journal-primary-restart-before-down-outcome.json",
 	"rbd-journal-primary-restart-before-down-results.json",
 )
+
+func (c *fixtureCluster) keepJournalUp(ctx context.Context, flag func(context.Context, int, *[]string) (rbdJournalOSDInfo, rbdJournalOSDInfo, error)) (r rbdJournalKeepUp, err error) {
+	x := c.rbdBase
+	started := time.Now()
+	osd := x.journalHeldPrimary
+	r = rbdJournalKeepUp{OSD: osd, Commands: []string{}}
+
+	defer func() { r.ElapsedMS = time.Since(started).Milliseconds() }()
+	if r.Before, r.After, err = flag(ctx, osd, &r.Commands); err != nil {
+		return r, err
+	}
+	// observe-primary-dead compares the killed instance's address with
+	// this one.
+	x.journalHeldAddress = r.After.Address
+	if c.profile.admits(capRBDJournalErasureRollback) {
+		// The shard the test kills stays up in the OSDMap too.
+		shard := rbdJournalLastOtherMember(x.journalHeldActing, osd)
+		if shard < 0 {
+			return r, errors.New("keep-up has no shard to flag")
+		}
+		before, after, err := flag(ctx, shard, &r.Commands)
+		r.Shard, r.ShardBefore, r.ShardAfter = &shard, &before, &after
+		if err != nil {
+			return r, err
+		}
+	}
+	return r, nil
+}

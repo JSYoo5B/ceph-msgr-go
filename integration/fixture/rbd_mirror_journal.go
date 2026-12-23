@@ -441,16 +441,12 @@ func (c *fixtureCluster) rbdMirrorJournalRestore(ctx context.Context, s *rbdMirr
 	started := time.Now()
 	bounded, stop := context.WithTimeout(ctx, rbdMirrorSyncBound)
 	defer stop()
-	for {
-		got, err := s.rbdMirrorDestinationObject(bounded, f.DestinationImageID)
-		if err == nil && got == f.SourceSHA256 {
-			f.DestinationSHA256 = got
-			break
-		}
-		if err := sleepContext(bounded, 2*time.Second); err != nil {
-			return fmt.Errorf("destination journal catch-up: %w", err)
-		}
+	if err := waitJournalObject(bounded, f.SourceSHA256, func(call context.Context) (string, error) {
+		return s.rbdMirrorDestinationObject(call, f.DestinationImageID)
+	}); err != nil {
+		return err
 	}
+	f.DestinationSHA256 = f.SourceSHA256
 	f.CatchUpSeconds = time.Since(started).Seconds()
 	if f.After, f.AfterPolls, err = c.rbdMirrorJournalSettled(ctx, rbdMirrorJournalImage); err != nil {
 		return fmt.Errorf("journal after the restore: %w", err)
@@ -631,4 +627,27 @@ func (c *fixtureCluster) rbdMirrorMigrationCommit(ctx context.Context, s *rbdMir
 	m.CommitSeconds = time.Since(started).Seconds()
 	m.DestinationListedCommit, err = rbdMirrorListed(ctx, s.destinationRun)
 	return err
+}
+
+func waitJournalObject(ctx context.Context, want string, read func(context.Context) (string, error)) error {
+	var last pollFailures
+	for {
+		got, err := read(ctx)
+		if err == nil && got == want {
+			return nil
+		}
+		// An interrupted read says nothing about the object. Keep the
+		// previous observation alongside the error that ended the wait.
+		if err != nil && errors.Is(err, ctx.Err()) {
+			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last.observation, last.interruption))
+		}
+		if err != nil {
+			last.record(fmt.Errorf("last destination object read: %w", err))
+		} else {
+			last.record(errors.New("last destination object read: digest mismatch"))
+		}
+		if err := sleepContext(ctx, 2*time.Second); err != nil {
+			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last.observation, last.interruption))
+		}
+	}
 }

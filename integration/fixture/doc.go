@@ -4,7 +4,8 @@
 //
 // The run command starts the selected suites or routes a native RGW checkpoint to the
 // fixture tests. The serve command exposes a private directory to a host
-// runner. Wait for provider.ready before reading test-environment.json.
+// runner. Only run supports sequence and suite_part.
+// Wait for provider.ready before reading test-environment.json.
 // The provider.unstarted marker records failure before acquisition.
 // On failure, request provider.diagnostics and wait for
 // provider.diagnostics.done. After successful suites, request provider.finish

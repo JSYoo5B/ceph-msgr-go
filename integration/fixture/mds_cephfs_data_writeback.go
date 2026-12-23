@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"regexp"
 	"slices"
@@ -188,17 +187,9 @@ func (c *fixtureCluster) mdsCephFSDataOSDLogLines(ctx context.Context) ([]string
 	if err != nil {
 		return nil, err
 	}
-	reader, err := d.Logs(ctx)
+	data, err := readCompleteContainerLog(ctx, d.Logs, mdsCephFSDataCapLogBytes)
 	if err != nil {
 		return nil, err
-	}
-	defer func() { _ = reader.Close() }()
-	data, err := io.ReadAll(io.LimitReader(reader, mdsCephFSDataCapLogBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > mdsCephFSDataCapLogBytes {
-		return nil, errors.New("DATA OSD log exceeds bounded drop-log input")
 	}
 	return strings.Split(strings.TrimRight(string(data), "\r\n"), "\n"), nil
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"regexp"
 	"slices"
@@ -323,17 +322,9 @@ func (c *fixtureCluster) mdsCephFSDataLogLines(ctx context.Context) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	reader, err := d.Logs(ctx)
+	data, err := readCompleteContainerLog(ctx, d.Logs, mdsCephFSDataCapLogBytes)
 	if err != nil {
 		return nil, err
-	}
-	defer func() { _ = reader.Close() }()
-	data, err := io.ReadAll(io.LimitReader(reader, mdsCephFSDataCapLogBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > mdsCephFSDataCapLogBytes {
-		return nil, errors.New("DATA daemon log exceeds bounded cap-log input")
 	}
 	return strings.Split(strings.TrimRight(string(data), "\r\n"), "\n"), nil
 }
