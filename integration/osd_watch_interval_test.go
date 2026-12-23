@@ -15,8 +15,8 @@ import (
 )
 
 // A replica of the watched object's PG is SIGKILLed, which starts a new PG
-// interval while the primary keeps its role. The watcher's unchanged
-// connection gets no DISCONNECT; its next Ping is answered with a known -110
+// interval while the primary keeps its role. On the existing connection,
+// the next Ping is answered with a known -110
 // (ETIMEDOUT, the OSD's request to reconnect) while the native watcher list
 // still shows the registration. An explicit RECONNECT on a newer connection
 // restores it and Ping succeeds again. Nothing is re-registered automatically.
@@ -101,7 +101,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	switch {
 	case err == nil:
 		t.Logf("event after the interval change: opcode %d cookie %d", event.Opcode, event.Cookie)
-	case wait.Err() != nil:
+	case errors.Is(err, context.DeadlineExceeded):
 		t.Log("no event within 5 s of the interval change")
 	default:
 		t.Logf("the watch handle ended after the interval change: %v", err)

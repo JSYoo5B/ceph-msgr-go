@@ -411,7 +411,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		}
 	}
 	t.Run("no-flag-at-a-replica", func(t *testing.T) {
-		// A separately authenticated client: OpenOSD reuses one handle per
+		// A separately authenticated client: osd.Open reuses one handle per
 		// OSD on a client, and an unanswered request must not touch the
 		// connections of the cells above.
 		options := integrationOptions(t)

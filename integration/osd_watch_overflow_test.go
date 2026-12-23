@@ -18,7 +18,7 @@ import (
 // fits and a second does not. Neither is acknowledged by receipt: each native
 // notify ends with -110 (ETIMEDOUT) and names the Go cookie as missed. The
 // overflow ends only the local stream: a canceled local wait consumes nothing,
-// the first notification is still delivered, and then ErrOSDWatchOverflow is
+// the first notification is still delivered, and then osd.ErrWatchOverflow is
 // the stable terminal cause; the second notification is never delivered. The
 // OSD still holds the registration (native watcher list), the shared session
 // still serves an explicit Ping and a STAT, and only an explicit Unwatch
@@ -89,7 +89,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	globalID := c.Snapshot().GlobalID
 
 	// A notification's retained size is its front and data plus a fixed
-	// estimate (OSDWatchOptions). The MWatchNotify front carries the payload
+	// estimate (osd.WatchOptions). The MWatchNotify front carries the payload
 	// and under 64 bytes of fields, so one 1 KiB payload fits 2 KiB and two
 	// do not.
 	const payloadSize, budget = 1024, 2048

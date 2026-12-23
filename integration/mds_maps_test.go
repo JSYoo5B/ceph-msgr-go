@@ -179,7 +179,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	options.EnableMDSMaps = true
 	// This fixture's hashpspool profile independently requires replicated-PG
 	// admission. EnableOSD requests an OSD ticket, but this test never calls
-	// OpenOSD. MDS-map opt-in itself neither requests an MDS ticket nor opens
+	// osd.Open. MDS-map opt-in itself neither requests an MDS ticket nor opens
 	// an MDS connection. The fresh unknown-FSCID client uses these same options.
 	options.EnableOSD = true
 	options.OSDProfile = replicatedPGFixtureOSDProfile(t)

@@ -28,7 +28,7 @@ func TestCephOSDErasureFailoverIntegration(t *testing.T) {
 // primary: when the primary is lost the MON picks a parity shard instead, and
 // the caller's placement must carry that shard. src/osd/OSD.cc (v20.2.4) treats
 // a client without SERVER_TENTACLE as pre-Tentacle and converts its shard back
-// from primary-first numbering, so the read sets OSDPlacement.PrimaryFirst
+// from primary-first numbering, so the read sets osd.Placement.PrimaryFirst
 // under a pg_temp; the same read without it is never answered.
 //
 //scenario:covers CLIENT to OSD

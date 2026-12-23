@@ -91,7 +91,7 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		// OpenOSD reuses the same connection for one OSD target. Delete the
+		// osd.Open reuses the same connection for one OSD target. Delete the
 		// isolated head before closing any alias retained in connections.
 		if nsConn != nil {
 			_ = nsConn.Close()

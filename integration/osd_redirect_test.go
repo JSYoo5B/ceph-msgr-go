@@ -282,7 +282,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 			t.Fatal("SKIPRWLOCKS on a write was submitted", err)
 		}
 	}
-	// Local refusals: a target without the opcode, and the opcode with COPY_FROM input.
+	// Local refusals: a target without the opcode, and an empty SetRedirect.
 	for _, op := range []osd.Operation{{Code: osd.Read, Length: 1, Redirect: osd.RedirectInput{TargetName: "x"}}, {Code: osd.SetRedirect}} {
 		if reply, err := send("plain", op); err == nil || reply.Submission != (osd.Submission{}) {
 			t.Fatal("a malformed redirect was submitted", op.Code, err)
