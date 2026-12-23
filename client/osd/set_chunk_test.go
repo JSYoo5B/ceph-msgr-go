@@ -173,11 +173,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != lost.Transaction || lost.Transaction == sent.Transaction || dials.Load() != 1 {
 				t.Fatal("uncertain SET_CHUNK lost identity or redialed", got.r.Submission, got.e, dials.Load())
 			}
-			select {
-			case extra := <-peer.requests:
-				t.Fatal("SET_CHUNK was resent", extra.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -233,6 +229,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("SET_CHUNK reply did not complete locally")
 				}
+				peer.requireNoRequest(t, o)
 				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
 					if got.e != nil || got.r.Code != 0 || got.r.Flags&cephosd.FlagOnDisk == 0 {
@@ -242,11 +239,6 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				}
 				if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 					t.Fatal("SET_CHUNK success without ONDISK was accepted", got.r.Flags, got.e)
-				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("SET_CHUNK was resent", extra.Transaction)
-				default:
 				}
 			})
 		}

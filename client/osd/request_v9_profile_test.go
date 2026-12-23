@@ -82,11 +82,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		if !unchanged {
 			t.Fatal("failed preflight consumed old authority")
 		}
-		select {
-		case <-nextPeer.requests:
-			t.Fatal("failed preflight sent reconnect")
-		default:
-		}
+		nextPeer.requireNoRequest(t, next)
 	}
 	// Verify the retained owner can still send a control after all refusals.
 	pinged := make(chan error, 1)
@@ -112,16 +108,8 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	if _, err := watch.w.Ping(ctx, route.MapEpoch); !errors.Is(err, ErrWatchSuperseded) {
 		t.Fatal("old owner still sends after transfer", err)
 	}
-	select {
-	case <-oldPeer.requests:
-		t.Fatal("reconnect replayed on old session")
-	default:
-	}
-	select {
-	case <-nextPeer.requests:
-		t.Fatal("reconnect automatically replayed")
-	default:
-	}
+	oldPeer.requireNoRequest(t, old)
+	nextPeer.requireNoRequest(t, next)
 }
 
 func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T) {
@@ -157,11 +145,7 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 			if dials.Load() != 1 {
 				t.Fatal("mutation reconnected")
 			}
-			select {
-			case <-peer.requests:
-				t.Fatal("uncertain mutation replayed")
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

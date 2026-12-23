@@ -219,11 +219,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != lost.Transaction || lost.Transaction == sent.Transaction || dials.Load() != 1 {
 					t.Fatal("uncertain tier operation lost identity or redialed", got.r.Submission, got.e, dials.Load())
 				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("tier operation was resent", extra.Transaction)
-				default:
-				}
+				peer.requireNoRequest(t, o)
 			})
 		}
 	}
@@ -278,6 +274,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 					case <-time.After(5 * time.Second):
 						t.Fatal("tier reply did not complete locally")
 					}
+					peer.requireNoRequest(t, o)
 					var unknown *messenger.OutcomeUnknownError
 					var server *Error
 					switch {
@@ -292,11 +289,6 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 					default:
 						if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 							t.Fatal("tier success without ONDISK was accepted", got.r.Flags, got.e)
-						}
-						select {
-						case extra := <-peer.requests:
-							t.Fatal("tier operation was resent", extra.Transaction)
-						default:
 						}
 					}
 				})
@@ -345,6 +337,7 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("tier reply did not complete locally")
 				}
+				peer.requireNoRequest(t, o)
 				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
 					if got.e != nil || got.r.Code != 0 || len(got.r.Operations) != 1 || got.r.Operations[0].Result != tc.perOp {
@@ -354,11 +347,6 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 				}
 				if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 					t.Fatal("contradictory tier success accepted", got.r.Operations, got.e)
-				}
-				select {
-				case extra := <-peer.requests:
-					t.Fatal("tier operation was resent", extra.Transaction)
-				default:
 				}
 			})
 		}

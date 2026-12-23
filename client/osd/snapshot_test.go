@@ -53,11 +53,7 @@ func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
-		select {
-		case m := <-peer.requests:
-			t.Fatalf("%s was transmitted as %d", tc.name, m.Transaction)
-		default:
-		}
+		peer.requireNoRequest(t, o)
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
 		t.Fatal("local snapshot rejection failed/reconnected the session")
@@ -189,11 +185,7 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 					t.Fatalf("snapshot listing not decoded: %+v", l)
 				}
 			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("snapshot request was resent", replay.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }

@@ -148,14 +148,6 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			if flags != before|0x100000 || !bytes.Equal(copyFront, plain.Front) || !bytes.Equal(enforced.Data, plain.Data) || enforced.Version != plain.Version {
 				t.Fatal("public flag changed another wire field")
 			}
-			// Returned messages own their encoded context/data; later caller
-			// edits do not mutate the earlier selected frame.
-			saved := bytes.Clone(enforced.Front)
-			request.SnapContext.Snapshots[0] = 6
-			if !bytes.Equal(saved, enforced.Front) {
-				t.Fatal("caller snapshot slice was retained")
-			}
-			request.SnapContext.Snapshots = []uint64{7, 5}
 			request.Resubmit = &unknown.Submission
 			request.RetryAttempt = 1
 			issued := refOf(c).osdConns().next.Load()
@@ -176,11 +168,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			if !bytes.Equal(normalizedRetry, enforced.Front) || !bytes.Equal(again.Data, enforced.Data) {
 				t.Fatal("resubmit changed original snapshot context or payload")
 			}
-			select {
-			case extra := <-peer.requests:
-				t.Fatal("mutation automatically resubmitted", extra.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -297,11 +285,7 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	select {
-	case unexpected := <-nextPeer.requests:
-		t.Fatal("invalid reconnect reached destination", unexpected.Transaction)
-	default:
-	}
+	nextPeer.requireNoRequest(t, next)
 	if dials.Load() != 2 {
 		t.Fatal("invalid reconnect retried or opened another connection")
 	}

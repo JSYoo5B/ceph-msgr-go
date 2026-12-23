@@ -274,3 +274,41 @@ func TestOSDDisabledAndInvalidTargetsDoNotDial(t *testing.T) {
 // mockOptions selects the synthetic MON and MGR peers of clienttest.Dialer,
 // as the tests of package control and mgrservice do with their own copies of
 // this options literal.
+
+// The marker follows all work queued before the call returned. A terminal
+// session cannot write a marker, so join its reader before inspecting the queue.
+func (p *osdTestPeer) requireNoRequest(t *testing.T, o *Connection) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	o.client.core.Mu.Lock()
+	s := o.session
+	o.client.core.Mu.Unlock()
+	marker := message.Message{Type: 0xffff, Version: 1, Front: []byte("barrier")}
+	if s != nil && s.Err() == nil {
+		if err := s.SendControl(ctx, marker); err == nil {
+			select {
+			case m := <-p.requests:
+				if m.Type != marker.Type || string(m.Front) != "barrier" {
+					t.Fatalf("unexpected OSD frame before barrier, type %d transaction %d", m.Type, m.Transaction)
+				}
+				return
+			case <-p.done:
+			case <-ctx.Done():
+				t.Fatal("waiting for OSD barrier", ctx.Err())
+			}
+		} else if s.Err() == nil {
+			t.Fatal("queue OSD barrier", err)
+		}
+	}
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+		t.Fatal("waiting for OSD peer shutdown", ctx.Err())
+	}
+	select {
+	case m := <-p.requests:
+		t.Fatalf("unexpected OSD frame at shutdown, type %d transaction %d", m.Type, m.Transaction)
+	default:
+	}
+}

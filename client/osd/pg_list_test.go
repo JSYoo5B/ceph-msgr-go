@@ -68,11 +68,7 @@ func TestOSDPGListLocalRejectionNeverSends(t *testing.T) {
 		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid listing submitted", err)
 		}
-		select {
-		case <-peer.requests:
-			t.Fatal("invalid listing transmitted")
-		default:
-		}
+		peer.requireNoRequest(t, o)
 	}
 }
 func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
@@ -141,11 +137,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			if dials.Load() != 1 {
 				t.Fatal("listing reconnected")
 			}
-			select {
-			case <-peer.requests:
-				t.Fatal("listing replayed")
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
@@ -189,11 +181,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 			if dials.Load() != 1 {
 				t.Fatal("listing reconnected")
 			}
-			select {
-			case <-peer.requests:
-				t.Fatal("listing replayed")
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
