@@ -316,7 +316,7 @@ only `ceph`, `wire` and `message`, never each other.
 
 The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
-other. OSD and MDS also use `client/mgrservice`. The roles share tickets, rotating
+other. All four roles also use `client/mgrservice`. The roles share tickets, rotating
 keys, termination causes, the MGR-protocol listener and peer, the ManagerMap projection
 (active identity renamed and secondary addresses omitted)
 and cross-role messages through `daemon/presence`. Only MGR uses

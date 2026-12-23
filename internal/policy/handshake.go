@@ -160,6 +160,9 @@ func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, o DialOptions, st
 // a MON records the address vector as the daemon's address. Required must
 // contain MSG_ADDR2 and lie within Supported.
 type DaemonIdentity struct {
+	// Unbound selects the default connector policy and an instance nonce
+	// on a port-zero address. It requires Instance and no bound addresses.
+	Unbound             bool
 	EntityType          uint8
 	ID                  uint64
 	Addresses           []ceph.Address
@@ -169,19 +172,23 @@ type DaemonIdentity struct {
 	// Instance, when set, supplies the CLIENT_IDENT global sequence: its
 	// next value, so the daemon's connections present increasing values as
 	// one stock messenger's do (AsyncMessenger::get_global_seq). Its nonce
-	// is not used; Addresses are presented as given.
+	// is used only for Unbound. Bound addresses are presented as given.
 	Instance *messenger.Instance
 }
 
 // HandshakeDaemon is Handshake presenting self instead of a client
-// identity. The session is lossy: the connector sends flag LOSSY with a zero
+// identity. Unless Unbound selects the default policy, the session is lossy: the connector sends flag LOSSY with a zero
 // cookie, as Policy::lossy_client does, and requires a SERVER_IDENT with flag
 // LOSSY, which every stateless_server policy answers. The CLIENT_IDENT global
 // sequence is self.Instance's next value, or sampled for this connection
 // when self.Instance is nil. Nothing of self is inferred from the HELLO
 // exchange or the socket.
 func HandshakeDaemon(ctx context.Context, conn net.Conn, o DialOptions, self DaemonIdentity) (*messenger.Transport, error) {
-	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&messenger.RequiredFeatures != messenger.RequiredFeatures || self.Required&^self.Supported != 0 {
+	invalidAddress := len(self.Addresses) == 0
+	if self.Unbound {
+		invalidAddress = len(self.Addresses) != 0 || self.Instance == nil
+	}
+	if self.EntityType == 0 || invalidAddress || self.Required&messenger.RequiredFeatures != messenger.RequiredFeatures || self.Required&^self.Supported != 0 {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: invalid daemon identity")
 	}
@@ -189,5 +196,9 @@ func HandshakeDaemon(ctx context.Context, conn net.Conn, o DialOptions, self Dae
 	config.Self, config.Name = self.EntityType, &self.ID
 	config.Compression = self.Compression
 	config.Addresses, config.Supported, config.Required, config.Instance = slices.Clone(self.Addresses), self.Supported, self.Required, self.Instance
+	if self.Unbound {
+		config.Policy = messenger.DefaultClient
+		config.Addresses = nil
+	}
 	return messenger.Dial(ctx, conn, config)
 }

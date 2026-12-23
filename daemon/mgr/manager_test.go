@@ -1,6 +1,7 @@
 package mgr
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strings"
@@ -8,9 +9,11 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -124,4 +127,71 @@ func TestMgrListenerMonRankIsReportedSeparately(t *testing.T) {
 		t.Fatal(id)
 	}
 	refuseOSDRequests(t, p)
+}
+
+func TestMgrStandbySessionToAGoActiveManager(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
+	mon := daemontest.NewFakeMon(t)
+	mon.Gids = []uint64{777}
+	mon.ExtraTickets = func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
+		ticket, err := daemontest.PeerTicketInfo(key, encoded, ceph.EntityTypeMgr, "x", 777)
+		if err != nil {
+			return nil, err
+		}
+		extra, err := clienttest.ServiceTickets(key, encoded, cephx.MgrDaemonServices&^ceph.EntityTypeMgr, ttl)
+		if err != nil {
+			return nil, err
+		}
+		mgrTicket, err := clienttest.TicketWithBlob(key, encoded, ceph.EntityTypeMgr, ttl, 6, ticket)
+		if err != nil {
+			return nil, err
+		}
+		extra[1]++
+		return append(extra, mgrTicket[5:]...), nil
+	}
+	o := mgrOptions(mon)
+	dial := o.DialContext
+	o.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == f.address.Endpoint.String() {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}
+		return dial(ctx, network, addr)
+	}
+	d, err := Dial(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	s, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: f.daemon.Identity().GlobalID, Addresses: []ceph.Address{f.address}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.listener.Accept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := p.Identity()
+	if id.Entity != "mgr.x" || id.PeerID != 777 || id.PeerFlags != 0 || id.PeerCookie == 0 || len(id.Addresses) != 1 || id.Addresses[0].Endpoint.Port() != 0 || id.PeerSupported != policy.MgrMgrPeerFeatures || id.PeerRequired != messenger.RequiredFeatures {
+		t.Fatal(id)
+	}
+	if err := s.SendOpen(ctx, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := p.Next(ctx); err != nil || m.Open == nil || m.Open.DaemonName != "x" {
+		t.Fatal(m, err)
+	}
+	if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.Next(ctx); err != nil || m.Configure == nil || m.Configure.StatsPeriod != 2*time.Second || m.Generation != s.Generation() {
+		t.Fatal(m, err)
+	}
+	_ = p.Close()
+	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) {
+		t.Fatal(err)
+	}
+	if err := s.SendOpen(ctx, nil, nil); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal(err)
+	}
 }
