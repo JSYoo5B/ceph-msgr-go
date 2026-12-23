@@ -481,7 +481,7 @@ func (c *fixtureCluster) daemonCommandBackend(ctx context.Context, target daemon
 			return daemonCommandBackend{}, errors.New("invalid owned daemon command observation: no owned MDS scope")
 		}
 		for _, daemon := range c.mdsFresh.fs.MDSs() {
-			if daemon == nil || daemon.Container == nil || daemon.ID != target.ID {
+			if daemon == nil || daemon.Container == nil || daemon.DaemonName != target.ID {
 				continue
 			}
 			return daemonCommandBackend{
@@ -490,7 +490,7 @@ func (c *fixtureCluster) daemonCommandBackend(ctx context.Context, target daemon
 					return daemonCommandMDSIdentity(target.ID, data, err)
 				},
 				adminSocket: func(call context.Context, args ...string) ([]byte, error) {
-					argv := append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + daemon.ID + ".asok"}, args...)
+					argv := append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + daemon.DaemonName + ".asok"}, args...)
 					process, err := c.cluster.RunNativeCommand(call, daemon.Container, ceph.NativeCommand{Argv: argv, Timeout: mgrTellCallTimeout,
 						MaxStdout: mgrTellReplyLimit, MaxStderr: 16 << 10, Label: "owned MDS admin socket " + args[0]})
 					if err != nil || !process.Complete() || process.ExitCode != 0 {

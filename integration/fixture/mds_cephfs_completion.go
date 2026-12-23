@@ -939,7 +939,7 @@ func (c *fixtureCluster) mdsCephFSCompletionWriteTarget() error {
 func (c *fixtureCluster) mdsCephFSCompletionDaemon() (*cephfs.MDS, error) {
 	x := c.mdsCephFSCompletion
 	for _, daemon := range c.mdsFresh.fs.MDSs() {
-		if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" && daemon.ID == x.current.Name {
+		if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" && daemon.DaemonName == x.current.Name {
 			return daemon, nil
 		}
 	}
@@ -953,7 +953,7 @@ func (c *fixtureCluster) mdsCephFSCompletionAsok(ctx context.Context, timeout ti
 	if err != nil {
 		return nil, err
 	}
-	argv := append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + daemon.ID + ".asok"}, args...)
+	argv := append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + daemon.DaemonName + ".asok"}, args...)
 	process, err := c.cluster.RunNativeCommand(ctx, daemon.Container, ceph.NativeCommand{Argv: argv, Timeout: timeout, MaxStdout: mdsCephFSCompletionJSONLimit, MaxStderr: 16 << 10,
 		Label: "owned MDS admin socket " + args[0]})
 	if err != nil || !process.Complete() || process.ExitCode != 0 {
@@ -1038,7 +1038,7 @@ func (c *fixtureCluster) mdsCephFSCompletionRankStatus(ctx context.Context, arme
 	owned := map[string]bool{}
 	for _, daemon := range s.fs.MDSs() {
 		if daemon != nil && daemon.Container != nil && daemon.GetContainerID() != "" {
-			owned[daemon.ID] = true
+			owned[daemon.DaemonName] = true
 		}
 	}
 	status, err := parseMDSCephFSRankStatus(data, s.oracle, c.profile.ipFamily, func(name string) bool { return owned[name] }, armed)
@@ -1496,7 +1496,7 @@ func (c *fixtureCluster) mdsCephFSCompletionApplyRuntime(ctx context.Context, r 
 			if err != nil {
 				return "", err
 			}
-			return daemon.ID, nil
+			return daemon.DaemonName, nil
 		}, "MDS daemon", mdsDebugNames, func(ctx context.Context, args ...string) ([]byte, error) {
 			return c.mdsCephFSCompletionAsok(ctx, 15*time.Second, args...)
 		})

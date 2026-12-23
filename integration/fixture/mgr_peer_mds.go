@@ -232,7 +232,7 @@ func (c *fixtureCluster) mgrPeerMDSStart(ctx context.Context, s *mgrPeerMDSScope
 	for _, d := range append(append([]cephfs.MDSDaemonStatus{}, status.Active...), status.Standby...) {
 		s.receipt.MDS = append(s.receipt.MDS, mgrPeerMDSDaemon{Name: d.Name, GID: d.GID, Rank: d.Rank, State: d.State})
 	}
-	if len(status.Active) != 1 || len(status.Standby) != 0 || len(s.fs.MDSs()) != 1 || s.fs.MDSs()[0].ID != status.Active[0].Name {
+	if len(status.Active) != 1 || len(status.Standby) != 0 || len(s.fs.MDSs()) != 1 || s.fs.MDSs()[0].DaemonName != status.Active[0].Name {
 		return fmt.Errorf("the owned filesystem does not have exactly its one active MDS: %+v", status)
 	}
 	s.started = true
@@ -247,17 +247,17 @@ func (c *fixtureCluster) mgrPeerMDSInject(ctx context.Context, s *mgrPeerMDSScop
 	mds := s.fs.MDSs()[0]
 	inject := &mgrOSDInjectReceipt{Label: s.receipt.Label, Admitted: true, Value: value, Code: -1}
 	s.receipt.Inject = inject
-	code, stream, err := mds.Exec(ctx, []string{"ceph", "daemon", "mds." + mds.ID, "config", "set", "ms_inject_socket_failures", field}, tcexec.Multiplexed())
+	code, stream, err := mds.Exec(ctx, []string{"ceph", "daemon", "mds." + mds.DaemonName, "config", "set", "ms_inject_socket_failures", field}, tcexec.Multiplexed())
 	var data []byte
 	if err == nil && stream != nil {
 		data, err = io.ReadAll(io.LimitReader(stream, 4096))
 	}
 	if err != nil {
-		return fmt.Errorf("mds.%s admin socket config set: %w", mds.ID, err)
+		return fmt.Errorf("mds.%s admin socket config set: %w", mds.DaemonName, err)
 	}
 	inject.Code, inject.Output = code, string(data)
 	if code != 0 {
-		return fmt.Errorf("mds.%s admin socket config set exited %d", mds.ID, code)
+		return fmt.Errorf("mds.%s admin socket config set exited %d", mds.DaemonName, code)
 	}
 	return nil
 }

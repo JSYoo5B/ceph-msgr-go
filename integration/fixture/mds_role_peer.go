@@ -238,17 +238,17 @@ func (c *fixtureCluster) mdsRolePeerPin(ctx context.Context, action, name string
 // output (null for a command that prints nothing JSON).
 func mdsRolePeerAdminSocket(ctx context.Context, s *mgrPeerMDSScope, command ...string) (json.RawMessage, error) {
 	mds := s.fs.MDSs()[0]
-	code, stream, err := mds.Exec(ctx, append([]string{"ceph", "daemon", "mds." + mds.ID}, command...), tcexec.Multiplexed())
+	code, stream, err := mds.Exec(ctx, append([]string{"ceph", "daemon", "mds." + mds.DaemonName}, command...), tcexec.Multiplexed())
 	var data []byte
 	if err == nil && stream != nil {
 		data, err = io.ReadAll(io.LimitReader(stream, mdsRoleJSONLimit+1))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("mds.%s admin socket %v: %w", mds.ID, command, err)
+		return nil, fmt.Errorf("mds.%s admin socket %v: %w", mds.DaemonName, command, err)
 	}
 	data = bytes.TrimSpace(data)
 	if code != 0 || len(data) > mdsRoleJSONLimit {
-		return nil, fmt.Errorf("mds.%s admin socket %v exited %d with %d bytes", mds.ID, command, code, len(data))
+		return nil, fmt.Errorf("mds.%s admin socket %v exited %d with %d bytes", mds.DaemonName, command, code, len(data))
 	}
 	if !json.Valid(data) {
 		return json.RawMessage("null"), nil
