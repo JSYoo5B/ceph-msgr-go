@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -364,4 +365,109 @@ func TestAcceptErrorClassifiesRegistryAnswers(t *testing.T) {
 		t.Fatal("dialed a closed registry")
 	}
 	acceptRefusal(t, acceptResult{err: <-b.refused}, AcceptIdentification, false, ErrClosed)
+}
+
+func TestLinkReleasesAcknowledgedPayloads(t *testing.T) {
+	l := decisionLink(decisionRegistry(t, PeerReuse), linkReady)
+	var handles []*Outbound
+	for i := byte(1); i <= 5; i++ {
+		o, err := l.Send(t.Context(), 1, message.Message{Front: []byte{i}, Middle: []byte{i}, Data: []byte{i}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handles = append(handles, o)
+	}
+	// No workers run on this link. Keep each backing array across the moves.
+	queue := l.queue
+	for range 4 {
+		l.nextOutboundLocked()
+	}
+	if queue[0] != nil || queue[3] != nil || queue[4] != handles[4] {
+		t.Fatal("writer retained or displaced an outbound")
+	}
+	sent := l.sent
+	l.ackLocked(1)
+	if sent[0] != nil || sent[1] != handles[1] {
+		t.Fatal("sent prefix retained or suffix lost")
+	}
+	l.requeueLocked()
+	requeued := l.queue
+	l.discardRequeuedUpToLocked(2)
+	if requeued[0] != nil || requeued[1] != handles[2] {
+		t.Fatal("requeued prefix retained or suffix lost")
+	}
+	for _, o := range handles[:2] {
+		if o.message.Front != nil || o.message.Middle != nil || o.message.Data != nil {
+			t.Fatal("completed handle kept message bytes")
+		}
+		written, more := o.WrittenIn()
+		if err := o.Result(t.Context()); err != nil || o.AcknowledgedIn() != 1 || o.Generation() != 1 || len(written) != 1 || written[0] != 1 || more != 0 {
+			t.Fatalf("lost completion history: %v, %v", err, written)
+		}
+	}
+	for i := byte(3); i <= 5; i++ {
+		m := l.nextOutboundLocked()
+		if m.Sequence != uint64(i) || m.Front[0] != i || m.Middle[0] != i || m.Data[0] != i {
+			t.Fatalf("out of order at %d: %+v", i, m)
+		}
+	}
+}
+
+func TestTerminalReaderRemovesOnlyItsLink(t *testing.T) {
+	for _, reason := range []string{"size", "overflow", "decode", "replacement"} {
+		t.Run(reason, func(t *testing.T) {
+			r := decisionRegistry(t, StatefulServer)
+			l := decisionLink(r, linkReady)
+			var frames bytes.Buffer
+			w := transport.NewWriter(&frames, 0)
+			first := message.Message{Sequence: 1, Front: []byte("accepted")}
+			second := message.Message{Sequence: 2}
+			want := ErrLinkOverflow
+			switch reason {
+			case "size":
+				second.Data = make([]byte, r.config.MessageLimit)
+			case "overflow":
+				r.config.MaxInboundMessages = 1
+			default:
+				want = ErrLinkMessageRefused
+				r.config.Decode = func(m message.Message) (any, error) {
+					if m.Sequence == 2 {
+						return nil, errors.New("refused")
+					}
+					return nil, nil
+				}
+			}
+			for _, m := range []message.Message{first, second} {
+				if err := w.Write(transport.MessageFrame(m)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tr := &Transport{reader: transport.NewReader(&frames, r.config.MessageLimit)}
+			var replacement *Link
+			if reason == "replacement" {
+				// Hold off registry removal until the same address has a new owner.
+				r.mu.Lock()
+				r.wg.Add(1)
+				go l.readLoop(tr, l.attempt)
+				select {
+				case <-l.Done():
+					replacement = r.newLinkLocked([]ceph.Address{highAddress})
+					r.mu.Unlock()
+				case <-time.After(3 * time.Second):
+					r.mu.Unlock()
+					t.Fatal("reader failed to close link")
+				}
+				r.wg.Wait()
+			} else {
+				r.wg.Add(1)
+				l.readLoop(tr, l.attempt)
+			}
+			if !errors.Is(l.Err(), want) || r.links[l.key] != replacement {
+				t.Fatalf("cause %v, registry size %d", l.Err(), len(r.links))
+			}
+			if m := next(t, l); string(m.Message.Front) != "accepted" {
+				t.Fatal("lost accepted message")
+			}
+		})
+	}
 }

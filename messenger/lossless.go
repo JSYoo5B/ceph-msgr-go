@@ -472,6 +472,7 @@ func (l *Link) discardRequeuedUpToLocked(seq uint64) {
 	count := l.outSeq
 	for len(l.queue) > 0 && l.queue[0].seq != 0 && l.queue[0].seq <= seq {
 		l.queue[0].acknowledgedLocked(l.identity.Generation)
+		l.queue[0] = nil
 		l.queue = l.queue[1:]
 		count++
 	}
@@ -481,6 +482,7 @@ func (l *Link) discardRequeuedUpToLocked(seq uint64) {
 func (l *Link) ackLocked(seq uint64) {
 	for len(l.sent) > 0 && l.sent[0].seq <= seq {
 		l.sent[0].acknowledgedLocked(l.identity.Generation)
+		l.sent[0] = nil
 		l.sent = l.sent[1:]
 	}
 }
@@ -1348,6 +1350,23 @@ func (c *linkClaim) abort(error) {
 	l.mu.Unlock()
 }
 
+// nextOutboundLocked moves the first queued message to the unacknowledged list.
+func (l *Link) nextOutboundLocked() message.Message {
+	o := l.queue[0]
+	l.queue[0] = nil
+	l.queue = l.queue[1:]
+	l.outSeq++
+	o.seq, o.written = l.outSeq, true
+	o.noteWrittenLocked(l.identity.Generation)
+	if o.state == SendQueued {
+		o.state = SendWritten
+	}
+	m := o.message
+	m.Sequence, m.AckSequence = o.seq, l.inSeq
+	l.sent = append(l.sent, o)
+	return m
+}
+
 func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 	defer l.reg.wg.Done()
 	cfg := l.reg.config
@@ -1369,17 +1388,7 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 			l.ackDue = false
 			f = &transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(l.inSeq)}}
 		case len(l.queue) > 0:
-			o := l.queue[0]
-			l.queue = l.queue[1:]
-			l.outSeq++
-			o.seq, o.written = l.outSeq, true
-			o.noteWrittenLocked(l.identity.Generation)
-			if o.state == SendQueued {
-				o.state = SendWritten
-			}
-			m := o.message
-			m.Sequence, m.AckSequence = o.seq, l.inSeq
-			l.sent = append(l.sent, o)
+			m := l.nextOutboundLocked()
 			frame := transport.MessageFrame(m)
 			f = &frame
 		}
@@ -1437,6 +1446,16 @@ func unwritableFrame(err error) bool {
 
 func (l *Link) readLoop(t *Transport, attempt uint64) {
 	defer l.reg.wg.Done()
+	// Terminal inbound errors close the link under its lock. Remove it
+	// only after unlocking, preserving registry-before-link lock order.
+	// A retired transport of a live link must leave it registered.
+	defer func() {
+		select {
+		case <-l.done:
+			l.reg.remove(l)
+		default:
+		}
+	}()
 	for {
 		f, err := t.reader.Read()
 		if errors.Is(err, transport.ErrAborted) {
@@ -1783,6 +1802,7 @@ func (o *Outbound) finish(state SendState, cause error) { // link mu held
 	if o.state >= SendAcknowledged {
 		return
 	}
+	o.message = message.Message{}
 	o.state, o.cause = state, cause
 	close(o.done)
 }
