@@ -73,6 +73,9 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// of every server (admission only), and requires MSG_ADDR2 alone,
 		// as native stateless_server(0) does.
 		{"MGR acceptor to client", [2]uint64{MgrClientPeerFeatures, MgrClientPeerRequiredFeatures}, [2]uint64{0x2a00040010a0b237, 0x0800000000000000}},
+		{"MGR acceptor to MON", [2]uint64{MgrMonPeerFeatures, MgrMonPeerRequiredFeatures}, [2]uint64{0x2a00040010808237, 0x0800000000000201}},
+		{"MGR acceptor to MDS", [2]uint64{MgrMDSPeerFeatures, MgrMDSPeerRequiredFeatures}, [2]uint64{0x2a00040010b09036, 0x0800000000200000}},
+		{"MGR acceptor to MGR", [2]uint64{MgrMgrPeerFeatures, MgrMgrPeerRequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
 		// A MON-role endpoint to a MON peer (connector and acceptor): the
 		// base, PGID64 (9), the CRUSH admission bits 18, 25, 36, 41, 48 and
 		// 58, and the quorum bits SERVER_KRAKEN (14), SERVER_OCTOPUS (16),

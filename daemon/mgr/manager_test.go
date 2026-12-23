@@ -50,7 +50,7 @@ func TestMgrListenerAdmitsEachDaemonPeerTypeByItsTicket(t *testing.T) {
 			}
 			dial, err := f.osd(t, c)
 			if err == nil {
-				defer dial.Conn.Close()
+				defer func() { _ = dial.Conn.Close() }()
 			}
 			if tc.refusal != "" {
 				if err == nil {
@@ -110,7 +110,7 @@ func TestMgrListenerMonRankIsReportedSeparately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_, err = policy.HandshakeMonMgrc(ctx, conn, policy.DialOptions{Target: f.address, Instance: instance, PeerID: policy.PeerID(f.daemon.Identity().GlobalID), Auth: policy.MonRoleAuth(auth, 2), Mode: messenger.SecureMode, Limit: 1 << 20, Timeout: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)

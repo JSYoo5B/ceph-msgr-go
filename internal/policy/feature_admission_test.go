@@ -185,7 +185,7 @@ type featureBit struct {
 // operation results are separate evidence; the checks below cannot prove an
 // obligation's statement correct.
 var tentacleFeatureBits = [64]featureBit{
-	0:  {"UID", 1, "MGR acceptor to OSD peers, MDS role to its MON and MDS peers, MON acceptor to OSD and MDS peers and MON-role mon-mgrc: admission only, required as the stock OSD, MDS and MGR (of a MON) require it; it carries no field of its own"},
+	0:  {"UID", 1, "MGR acceptor to OSD and MON peers, MDS role to its MON and MDS peers, MON acceptor to OSD and MDS peers and MON-role mon-mgrc: admission only, required as the stock OSD, MDS and MGR (of a MON) require it; it carries no field of its own"},
 	1:  {"NOSRCADDR", 1, "base header2 has no legacy source-entity field; the authenticated connection identifies the peer"},
 	2:  {"SERVER_NAUTILUS", 3, "base current-encoding marker with 28+57; no support for older families or daemon roles"},
 	3:  {"FLOCK", 1, "CephFS flock and reconnect wire fields; the consumer owns lock state, waits and interrupts; the MDS role to a client selects MClientCaps 12 with it"},
@@ -194,10 +194,10 @@ var tentacleFeatureBits = [64]featureBit{
 	6:  {"RECONNECT_SEQ", 1, ""},
 	7:  {"DIRLAYOUTHASH", 1, "CephFS directory layout metadata; hash and rank selection stay with the caller; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	8:  {"OBJECTLOCATOR", 1, "OSD locator pool, namespace, key and hash encoding; the caller supplies placement"},
-	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MON-role MON-peer and mon-mgrc admission only; a MON acceptor advertises it to service peers for the MOSDMap 4/3 header and the current MMDSMap form it writes; with MDSENC it selects the MMDSMap form an MDS peer sends"},
+	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MGR acceptor to MON, MON-role MON-peer and mon-mgrc admission only; a MON acceptor advertises it to service peers for the MOSDMap 4/3 header and the current MMDSMap form it writes; with MDSENC it selects the MMDSMap form an MDS peer sends"},
 	10: {"INCSUBOSDMAP", 1, ""},
 	11: {"PGPOOL3", 1, "MON acceptor to service peers and the OSD role's MON, public and cluster sessions: with PGID64 and OSDENC it selects the MOSDMap 4/3 header the MON role writes and the OSD role carries; the OSDMap bytes inside are the consumer's"},
-	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and MDS role to MGR peers: admission only, required as librados and the stock MDS default policy require it; no pinned encoder or decoder reads it outside messenger policies"},
+	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and between MDS and MGR peers: admission only, required as librados and the stock MDS default policy require it; no pinned encoder or decoder reads it outside messenger policies"},
 	13: {"OSDENC", 1, "MGR acceptor to OSD and client peers: current OSD type encodings, the only form of osd_stat_t, pg_stat_t and pg_t in MPGStats the acceptor decodes; MON acceptor to service peers: the MOSDMap 4/3 header the MON role writes"},
 	14: {"SERVER_KRAKEN", 2, "admission only, on MON-role MON-peer sessions (a stock quorum checks it per connection) and the OSD role's MON and cluster sessions (OSDMap::get_features requires it of an OSD); no message the library decodes on them reads it"},
 	15: {"MONENC", 1, "base current MON map and address forms; envelope parsing does not prove older-release support"},
@@ -205,8 +205,8 @@ var tentacleFeatureBits = [64]featureBit{
 	17: {"OS_PERF_STAT_NS", 3, ""},
 	18: {"CRUSH_TUNABLES", 1, "MON-only admission; never placement capability on another role; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	19: {"OSD_PGLOG_HARDLIMIT", 2, ""},
-	20: {"SERVER_PACIFIC", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
-	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; upmap changes and broader CRUSH semantics are unverified; the MGR acceptor requires it of OSD peers as native DaemonServer does, and the MON role of MON peers as native lossless_peer_reuse does, claiming nothing about its aliases; the MDS role advertises it to its MGR for admission only"},
+	20: {"SERVER_PACIFIC", 3, "MGR acceptor to MDS enables the MDS metric report and configuration variants; MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
+	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; upmap changes and broader CRUSH semantics are unverified; the MGR acceptor requires it of OSD and MDS peers as native DaemonServer does, and the MON role of MON peers as native lossless_peer_reuse does, claiming nothing about its aliases; the MDS role advertises it to its MGR for admission only"},
 	22: {"OSD_FIXED_COLLECTION_LIST", 2, ""},
 	23: {"MSG_AUTH", 1, "base msgr2 transcript verification and CRC/secure framing; no msgr1 transport or per-message signature"},
 	24: {"RECOVERY_RESERVATION_2", 2, "OSD cluster sessions with bit 57 admit extended MBackfillReserve 5/4. Without it the session uses 3/3. A stock primary selects the format from the boot features in the OSDMap"},
@@ -303,6 +303,9 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	advertisedOnly := []featureAdmissionProfile{
 		{name: "mgr-acceptor-osd-peer", supported: MgrOSDPeerFeatures},
 		{name: "mgr-acceptor-client-peer", supported: MgrClientPeerFeatures},
+		{name: "mgr-acceptor-mon-peer", supported: MgrMonPeerFeatures},
+		{name: "mgr-acceptor-mds-peer", supported: MgrMDSPeerFeatures},
+		{name: "mgr-acceptor-mgr-peer", supported: MgrMgrPeerFeatures},
 		{name: "mon-role-mon-peer", supported: MonPeerFeatures},
 		{name: "mon-role-client-peer", supported: MonClientPeerFeatures, required: MonClientPeerRequiredFeatures},
 		{name: "mon-role-osd-peer", supported: MonOSDPeerFeatures, required: MonClientPeerRequiredFeatures},

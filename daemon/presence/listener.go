@@ -53,10 +53,9 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // Inbound messages are delivered in order with their raw segments; the
 // MGR daemon messages are also decoded, and a
 // malformed one ends the session as native decode failure does. Outbound,
-// a peer is sent only what the consumer asks for: MMgrConfigure
-// (Peer.Configure), OSD scrub and recovery requests, the MMgrClose acknowledgement (PeerClose) and
-// command replies (PeerCommand), each through a reply handle bound to
-// its connection.
+// the consumer sends MMgrConfigure and OSD scrub and recovery requests
+// through Peer. Close acknowledgements and command replies use the
+// connection-bound handles PeerClose and PeerCommand.
 
 // ErrPeerOverflow ends a Peer whose undelivered inbound messages
 // exceeded its bounds. Accepted messages still drain before it.
@@ -127,12 +126,12 @@ type PeerIdentity struct {
 	// sequence, increasing over the daemon's accepted connections. Zero
 	// before SERVER_IDENT (in Authorize).
 	Generation uint64
-	// Entity is the authenticated principal and GlobalID its
-	// global ID, both from the verified ticket; SecretID is the rotating MGR
-	// secret ID the ticket was sealed with and TicketExpires its expiry.
+	// Entity is the authenticated principal from the verified ticket.
 	Entity string
 	// EntityType is the verified ticket type, matching HELLO.
-	EntityType    uint32
+	EntityType uint32
+	// GlobalID and expiry come from the ticket. SecretID identifies the
+	// rotating MGR secret that sealed it.
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time

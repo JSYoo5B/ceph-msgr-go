@@ -31,8 +31,8 @@ import (
 // non-service OSD's open, the metric payloads, the PG statistics, a close
 // and a command mean what the consumer decides.
 //
-// Outbound, only three things are sent, each when the consumer asks:
-// Configure, the acknowledgement of a received close
+// The consumer can send Configure and, on an OSD session, Scrub and
+// ForceRecovery. Replies include the acknowledgement of a received close
 // (PeerClose.Acknowledge, native handle_close's echo) and the reply to a
 // received command (PeerCommand.Reply, in the family it came in, with its
 // TID). A close or command carries a reply handle bound to the connection
@@ -64,7 +64,7 @@ var ErrReplyExpired = errors.New("ceph: reply handle expired with its connection
 // whether the caller can retry.
 var ErrReplyDuplicate = errors.New("ceph: command or close reply already sent or in progress")
 
-// Command families a MGR receives: MMgrCommand (a client's mgr command)
+// Command families a MGR receives: MMgrCommand (a client command or MON proxy)
 // and MCommand (a tell to this MGR). A reply goes back in the same family.
 const (
 	// MgrCommandFamily selects the MgrCommand wire format.

@@ -209,3 +209,28 @@ func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerPeerTicketAndNumericClaims(t *testing.T) {
+	for _, tc := range []struct {
+		kind          uint32
+		name          string
+		gid, id       uint64
+		accept, bound bool
+	}{
+		{ceph.EntityTypeMon, "", 0, 2, true, false},
+		{ceph.EntityTypeMon, "", 1, 2, false, false},
+		{ceph.EntityTypeMon, "a", 0, 2, false, false},
+		{ceph.EntityTypeMDS, "a", 9, ^uint64(0), true, false},
+		{ceph.EntityTypeMDS, "a", 9, 9, true, false},
+		{ceph.EntityTypeMDS, "a", 0, 9, false, false},
+		{ceph.EntityTypeMDS, "", 9, 9, false, false},
+		{ceph.EntityTypeMgr, "b", 9, 9, true, true},
+		{ceph.EntityTypeMgr, "b", 9, 10, false, false},
+	} {
+		p := messenger.AcceptedPeer{PeerType: uint8(tc.kind), PeerID: tc.id, Auth: TicketAuth(cephx.PeerTicket{EntityType: tc.kind, EntityID: tc.name, GlobalID: tc.gid})}
+		err := CheckIdentity(BindOSD)(p)
+		if (err == nil) != tc.accept || err != nil && !errors.Is(err, messenger.ErrPeerIdentity) || IdentityBound(p) != tc.bound {
+			t.Fatalf("%+v: %v bound=%t", tc, err, IdentityBound(p))
+		}
+	}
+}
