@@ -13,9 +13,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -26,7 +28,7 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // The MGR role listens with mgr.Daemon.Listen and
 // the MDS messenger hands it its MGR command peers.
 //
-// A Listener accepts msgr2.1 connections from stock OSDs and clients on
+// A Listener accepts msgr2.1 connections from stock daemons and clients on
 // a listener the consumer bound, as the MGR its mgr.Daemon is: it verifies
 // each peer's CephX MGR service authorizer against the daemon's rotating
 // MGR secrets (exact secret ID), answers the native challenge,
@@ -38,26 +40,22 @@ var ErrPeerLimit = errors.New("ceph: peer or pending-session limit reached")
 // the consumer. The wire contract and its refusals are messenger.Accept
 // and internal/cephx.ServiceVerifier. See the
 // native policy in ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
-// (stateless_server policy for OSDs requiring SERVER_LUMINOUS, the default
-// stateless_server(0) for clients, ms_handle_fast_authentication caps
+// (stateless_server policy for OSDs and MDSs requiring SERVER_LUMINOUS, the default
+// stateless_server(0) for clients and managers, ms_handle_fast_authentication caps
 // handling) and ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
 // handle_auth_request.
 //
-// OSD and CLIENT peers are admitted, in the one ConnectionMode selected,
-// and this MGR listener declines compression. MON and MDS peers, which native MGR
-// also accepts, are refused at HELLO; stock MONs do connect to the active
-// MGR (their MgrClient), so their refusals appear in the listener's
-// records. A peer session is lossy, like native: its loss ends it, and a
+// MON, MDS, MGR, OSD and CLIENT peers use the selected ConnectionMode
+// without compression. A peer session is lossy, like native: its loss ends it, and a
 // stock peer reconnects on its own as a new session with a new Generation;
 // nothing is resumed or replayed.
 //
 // Inbound messages are delivered in order with their raw segments; the
 // MGR daemon messages are also decoded, and a
 // malformed one ends the session as native decode failure does. Outbound,
-// a peer is sent only what the consumer asks for: MMgrConfigure
-// (Peer.Configure), the MMgrClose acknowledgement (PeerClose) and
-// command replies (PeerCommand), each through a reply handle bound to
-// its connection.
+// the consumer sends MMgrConfigure and OSD scrub and recovery requests
+// through Peer. Close acknowledgements and command replies use the
+// connection-bound handles PeerClose and PeerCommand.
 
 // ErrPeerOverflow ends a Peer whose undelivered inbound messages
 // exceeded its bounds. Accepted messages still drain before it.
@@ -128,10 +126,12 @@ type PeerIdentity struct {
 	// sequence, increasing over the daemon's accepted connections. Zero
 	// before SERVER_IDENT (in Authorize).
 	Generation uint64
-	// Entity is the authenticated principal (osd.<id>) and GlobalID its
-	// global ID, both from the verified ticket; SecretID is the rotating MGR
-	// secret ID the ticket was sealed with and TicketExpires its expiry.
-	Entity        string
+	// Entity is the authenticated principal from the verified ticket.
+	Entity string
+	// EntityType is the verified ticket type, matching HELLO.
+	EntityType uint32
+	// GlobalID and expiry come from the ticket. SecretID identifies the
+	// rotating MGR secret that sealed it.
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
@@ -141,8 +141,9 @@ type PeerIdentity struct {
 	// the handshake (mds.Daemon.SetMessengerName).
 	MgrGlobalID uint64
 	// The peer's CLIENT_IDENT: its address vector, the target it dialed,
-	// numeric name (an OSD's ID, a client's global ID; either is bound to
-	// the ticket), global sequence, feature masks, flags and cookie.
+	// numeric name, global sequence, feature masks, flags and cookie.
+	// PeerID binds to the ticket's OSD ID or CLIENT or MGR global ID.
+	// MON rank and MDS number are unauthenticated claims.
 	Addresses     []ceph.Address
 	Target        ceph.Address
 	PeerID        uint64
@@ -242,7 +243,7 @@ func init() {
 	})
 }
 
-// Peer is one published OSD or client session. Its methods are safe for
+// Peer is one published daemon or client session. Its methods are safe for
 // concurrent use.
 type Peer struct {
 	options      ListenerOptions
@@ -427,7 +428,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 // the consumer's (native DaemonServer sends one in reply to every open and
 // again when its configuration changes). An MDS metric configuration goes
 // as absent to a peer without SERVER_PACIFIC, as native should_encode
-// decides; this acceptor never negotiates it. The outcomes are those of a
+// decides; only MDS peers negotiate it here. The outcomes are those of a
 // reply: nil once written to the socket, messenger.ErrNotSent, or a
 // messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
 // (mds.Messenger.AcceptCommand) is refused before anything is sent: a stock
@@ -437,8 +438,46 @@ func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error 
 		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
 	}
 	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.options.MaxFrameSize)
+	return p.deliver(ctx, m, err)
+}
+
+// ErrPeerType indicates that a request cannot be sent to this peer role.
+var ErrPeerType = errors.New("ceph: message not sent to this peer type")
+
+// Scrub sends MOSDScrub2 on this accepted OSD session. The caller
+// selects the primary, epoch, PGs and repair or deep flags. A nil error
+// means the request was written. Scheduling has no acknowledgement.
+// Other peers return ErrPeerType with messenger.ErrNotSent. A partial
+// write can return a messenger.OutcomeUnknownError.
+func (p *Peer) Scrub(ctx context.Context, s cephosd.OSDScrub2) error {
+	if p.commandsOnly || p.identity.EntityType != ceph.EntityTypeOSD {
+		return daemon.NotSent(ErrPeerType)
+	}
+	m, err := osd.EncodeOSDScrub2(s, p.options.MaxFrameSize)
+	return p.deliver(ctx, m, err)
+}
+
+// ForceRecovery sends MOSDForceRecovery 2/2 on this accepted OSD
+// session with the supplied PGs and option bits unchanged. A nil error
+// means written. The OSD does not acknowledge scheduling or cancellation.
+// A wrong peer (ErrPeerType) or missing SERVER_MIMIC (ceph.ErrFeatures)
+// returns messenger.ErrNotSent. A partial write can return a
+// messenger.OutcomeUnknownError.
+func (p *Peer) ForceRecovery(ctx context.Context, r cephosd.OSDForceRecovery) error {
+	if p.commandsOnly || p.identity.EntityType != ceph.EntityTypeOSD {
+		return daemon.NotSent(ErrPeerType)
+	}
+	const mimic = 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerJewel
+	if p.identity.Features&mimic != mimic {
+		return daemon.NotSent(ceph.ErrFeatures)
+	}
+	m, err := osd.EncodeOSDForceRecovery(r, p.options.MaxFrameSize)
+	return p.deliver(ctx, m, err)
+}
+
+func (p *Peer) deliver(ctx context.Context, m message.Message, err error) error {
 	if err != nil {
-		return err
+		return daemon.NotSent(err)
 	}
 	p.mu.Lock()
 	cause := p.err

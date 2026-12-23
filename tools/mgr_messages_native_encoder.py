@@ -38,6 +38,12 @@ SHAPES = {"open-osd": (0x700, 3, 1, 0, False), "open-service": (0x700, 3, 1, 0, 
           "mgr-command-reply": (0x70a, 1, 1, 7, True), "tell-command-reply": (98, 1, 1, 9, True),
           "configure-plain": (0x701, 4, 1, 0, False), "configure-osd-queries": (0x701, 4, 1, 0, False),
           "configure-mds": (0x701, 4, 1, 0, False), "configure-mds-nopacific": (0x701, 4, 1, 0, False)}
+for name in ("open-mon", "open-mon-service", "open-mds", "open-mgr"):
+    SHAPES[name] = SHAPES["open-osd"]
+for name in ("report-mon", "report-mgr", "report-mds-populated"):
+    SHAPES[name] = SHAPES["report-declare"]
+SHAPES["update-mon"] = SHAPES["update-metadata"]
+SHAPES["configure-mds-populated"] = SHAPES["configure-mds"]
 # Hand-cut fronts the native decoder refused; they carry no envelope.
 REFUSED = {"report-truncated": 0x702, "pgstats-truncated": 87}
 
@@ -80,7 +86,7 @@ def build(root, wrapper):
                                         "src/messages/MMgrCommandReply.h", "src/messages/MCommand.h",
                                         "src/messages/MCommandReply.h", "src/messages/MPGStats.h",
                                         "src/messages/PaxosServiceMessage.h", "src/mgr/MetricTypes.h",
-                                        "src/mgr/OSDPerfMetricTypes.h", "src/mgr/DaemonHealthMetric.h",
+                                        "src/mgr/OSDPerfMetricTypes.h", "src/mgr/MDSPerfMetricTypes.h", "src/mgr/DaemonHealthMetric.h",
                                         "src/osd/osd_types.h", "src/osd/osd_types.cc", "src/common/histogram.cc",
                                         "src/msg/Message.cc", "src/msg/async/frames_v2.h")},
                   canonical_message_encode_verified=True, native_payload_decoder_verified=True,

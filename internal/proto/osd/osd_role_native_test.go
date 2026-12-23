@@ -64,7 +64,7 @@ func osdRoleVectors(t *testing.T) map[string]osdRoleVector {
 	}
 	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
 		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || proof.MonFeatures != "0x2e01061052a4ea37" || len(proof.Fixtures) != 30 {
+		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || proof.MonFeatures != "0x2e01061052a4ea37" || len(proof.Fixtures) != 35 {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"osd_role_native_encoder.cc": proof.Wrapper, "osd_role_native_encoder.py": proof.Driver}
@@ -72,7 +72,7 @@ func osdRoleVectors(t *testing.T) map[string]osdRoleVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
@@ -166,6 +166,16 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 		"subscribe": func() (message.Message, error) {
 			return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
 		},
+	}
+	for _, name := range []string{"scrub2", "scrub2-plain", "scrub2-deep"} {
+		cases[name] = func() (message.Message, error) {
+			return osd.EncodeOSDScrub2(cephosd.OSDScrub2{FSID: nativeOSDFSID, Epoch: 61, PGs: []cephosd.SPGID{{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: ceph.PGID{Pool: 2, Seed: 1}, Shard: 2}}, Repair: name == "scrub2", Deep: name == "scrub2-deep"}, 1<<20)
+		}
+	}
+	for name, opt := range map[string]uint8{"force-recovery": 5, "force-recovery-set": 1, "force-backfill": 2, "force-backfill-cancel": 6} {
+		cases[name] = func() (message.Message, error) {
+			return osd.EncodeOSDForceRecovery(cephosd.OSDForceRecovery{FSID: nativeOSDFSID, PGs: []cephosd.SPGID{{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: ceph.PGID{Pool: 3, Seed: 4}, Shard: -1}}, Options: opt}, 1<<20)
+		}
 	}
 	for name, encode := range cases {
 		got, err := encode()
@@ -322,5 +332,20 @@ func TestOSDPingMatchesNative(t *testing.T) {
 	}
 	if _, err := osd.EncodeOSDPing(want["ping-padded"], uint32(len(padded.Front)-1)); err == nil {
 		t.Fatal("MOSDPing over the frame limit encoded")
+	}
+}
+
+func TestManagerRequestsRefuseOversizedPGVectorsAndFrames(t *testing.T) {
+	for _, tc := range []struct {
+		count int
+		limit uint32
+	}{{osd.MaxOSDControlEntries + 1, 1 << 30}, {1, 64}} {
+		pgs := make([]cephosd.SPGID, tc.count)
+		if _, err := osd.EncodeOSDScrub2(cephosd.OSDScrub2{PGs: pgs}, tc.limit); !errors.Is(err, cephosd.ErrOSDControlContent) {
+			t.Fatal("scrub", tc, err)
+		}
+		if _, err := osd.EncodeOSDForceRecovery(cephosd.OSDForceRecovery{PGs: pgs}, tc.limit); !errors.Is(err, cephosd.ErrOSDControlContent) {
+			t.Fatal("force recovery", tc, err)
+		}
 	}
 }

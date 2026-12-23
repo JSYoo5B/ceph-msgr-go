@@ -40,3 +40,22 @@ const MgrClientPeerFeatures uint64 = MgrOSDPeerFeatures | 1<<ceph.FeatureOSDRepl
 // sends a client: its default Policy::stateless_server(0) requires nothing
 // beyond ProtocolV2's MSG_ADDR2.
 const MgrClientPeerRequiredFeatures uint64 = messenger.RequiredFeatures
+
+// DaemonServer.cc (Ceph v20.2.4) uses lossy_client(UID|PGID64) for
+// monitors. MgrMonPeerFeatures admits open, update, report, close and
+// commands, including MMgrCommand proxied for a client. The rank is a
+// claim on this connection. The ticket establishes only mon.
+const MgrMonPeerFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64
+const MgrMonPeerRequiredFeatures uint64 = 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | messenger.RequiredFeatures
+
+// MgrMDSPeerFeatures admits open, update, report, close and commands.
+// DaemonServer requires SERVER_LUMINOUS for MDS. Its peer requires
+// OSDREPLYMUX for admission. SERVER_PACIFIC enables the MDS variants
+// of report and configure in src/mgr/MetricTypes.h.
+const MgrMDSPeerFeatures uint64 = Features | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDReplyMux | 1<<ceph.FeatureServerPacific
+const MgrMDSPeerRequiredFeatures uint64 = 1<<ceph.FeatureServerLuminous | messenger.RequiredFeatures
+
+// MgrMgrPeerFeatures admits open, update, report, close and commands
+// under DaemonServer's default stateless_server(0) policy for standbys.
+const MgrMgrPeerFeatures uint64 = Features
+const MgrMgrPeerRequiredFeatures uint64 = messenger.RequiredFeatures

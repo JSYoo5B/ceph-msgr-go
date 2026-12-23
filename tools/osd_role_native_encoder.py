@@ -33,6 +33,8 @@ SHAPES = {"boot": (71, 7, 7), "alive": (73, 1, 1), "failure": (72, 4, 4), "failu
           "full": (75, 1, 1), "beacon": (79, 3, 1), "pg-temp": (78, 2, 1), "pg-created": (116, 1, 1),
           "pg-ready-to-merge": (122, 1, 1), "get-purged-snaps": (76, 1, 1), "subscribe": (15, 3, 1),
           "purged-snaps-reply": (77, 1, 1), "pg-create2": (120, 2, 1), "scrub2": (121, 1, 1),
+          "scrub2-plain": (121, 1, 1), "scrub2-deep": (121, 1, 1),
+          "force-recovery-set": (151, 2, 2), "force-backfill": (151, 2, 2), "force-backfill-cancel": (151, 2, 2),
           "force-recovery": (151, 2, 2), "force-recovery-v1": (151, 1, 1),
           "ping-padded": (70, 5, 4), "ping-plain": (70, 5, 4), "ping-reply": (70, 5, 4), "you-died": (70, 5, 4)}
 REFUSED = ("ping-truncated", "ping-padding-over")

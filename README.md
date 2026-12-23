@@ -30,7 +30,7 @@ You supply its state, admission decisions and replies.
 | Peer | CLIENT (`control.Dial` and the `client/*` packages) | Daemon roles (`daemon/*`, opt-in) | Never done by the library |
 | --- | --- | --- | --- |
 | MON | Authenticates, runs raw commands and Tell, receives maps and subscriptions | `daemon/mon` is a MON endpoint for MON peers, clients and daemons; the MGR, OSD and MDS roles each carry their MON control channel | Join a quorum, elect, run Paxos or serve keys and maps of its own |
-| MGR | Runs raw commands and Tell on the active MGR; optionally registers a service daemon as a CLIENT | `daemon/mgr` accepts OSD and CLIENT sessions as a MGR; the OSD and MDS roles each open their MGR session | Run modules, aggregate reports or decide configuration |
+| MGR | Runs raw commands and Tell on the active MGR; optionally registers a service daemon as a CLIENT | `daemon/mgr` accepts MON, MDS, standby MGR, OSD and CLIENT sessions as a MGR; the OSD and MDS roles each open their MGR session | Run modules, aggregate reports or decide configuration |
 | OSD | Sends object requests and raw commands to a target the caller names | `daemon/osd` exchanges heartbeats, accepts client operation traffic and carries cluster sessions with peering, replication and scrub messages; the MDS role sends its object traffic | Store objects, choose placement, or peer, replicate or recover by itself |
 | MDS | Runs raw commands and the opt-in CephFS session, metadata and capability messages | `daemon/mds` carries MDS-peer migration and recovery messages and accepts CLIENT sessions | Hold rank state, journal or migrate metadata by itself |
 
@@ -113,7 +113,7 @@ Daemon roles have their own entry points.
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `mgr.Dial`, then `WaitRotatingKeys` and `Monitor`, then `SendBeacon`, `NextMgrMap`, `NextDigest` and `SendReport` on `mgr.MonitorSession` | its own `mgr.Options` |
-| Accept OSD and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
+| Accept daemon and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.Peer.Scrub`, `presence.Peer.ForceRecovery`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
 | Act as a MON endpoint | `mon.NewEndpoint`, then `Endpoint.DialMon`, `Endpoint.Listen` and `Endpoint.DialManager` | its own `mon.EndpointOptions` |
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers` and `Cluster` | its own `osd.Options` |
 | Act as an MDS daemon | `mds.Dial`, then `Monitor`, `DialManager`, `OpenOSD` and `Serve` | its own `mds.Options` |

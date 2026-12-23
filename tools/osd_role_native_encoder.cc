@@ -296,21 +296,25 @@ void received_messages(const std::filesystem::path& root) {
     write(root / "pg-create2.history.bin", hbl.to_str());
     write(root / "pg-create2.past_intervals.bin", pbl.to_str());
   }
-  {
+  for (auto [name, repair, deep] : std::vector<std::tuple<std::string, bool, bool>>{
+           {"scrub2", true, false}, {"scrub2-plain", false, false}, {"scrub2-deep", false, true}}) {
     std::vector<spg_t> pgs{spg_t(pg(1, 2)), spg_t(pg(2, 1), shard_id_t(2))};
-    auto m = ceph::make_message<MOSDScrub2>(f, 61, pgs, true, false);
-    auto front = emit(root, "scrub2", m.get(), mon_features, MSG_OSD_SCRUB2, 1, 1);
+    auto m = ceph::make_message<MOSDScrub2>(f, 61, pgs, repair, deep);
+    auto front = emit(root, name, m.get(), mon_features, MSG_OSD_SCRUB2, 1, 1);
     auto d = redecode<MOSDScrub2>(*m, front);
-    require(d->fsid == f && d->epoch == 61 && d->scrub_pgs == pgs && d->repair && !d->deep, "scrub2 redecode");
+    require(d->fsid == f && d->epoch == 61 && d->scrub_pgs == pgs && d->repair == repair && d->deep == deep, "scrub2 redecode");
   }
-  for (const auto& [name, features, version] : std::vector<std::tuple<std::string, uint64_t, unsigned>>{
-           {"force-recovery", all_features, 2},
-           {"force-recovery-v1", all_features & ~CEPH_FEATUREMASK_SERVER_MIMIC, 1}}) {
+  for (const auto& [name, features, version, options] : std::vector<std::tuple<std::string, uint64_t, unsigned, uint8_t>>{
+           {"force-recovery", all_features, 2, OFR_RECOVERY | OFR_CANCEL},
+           {"force-recovery-set", all_features, 2, OFR_RECOVERY},
+           {"force-backfill", all_features, 2, OFR_BACKFILL},
+           {"force-backfill-cancel", all_features, 2, OFR_BACKFILL | OFR_CANCEL},
+           {"force-recovery-v1", all_features & ~CEPH_FEATUREMASK_SERVER_MIMIC, 1, OFR_RECOVERY | OFR_CANCEL}}) {
     std::vector<spg_t> pgs{spg_t(pg(1, 2)), spg_t(pg(3, 4))};
-    auto m = ceph::make_message<MOSDForceRecovery>(f, pgs, OFR_RECOVERY | OFR_CANCEL);
+    auto m = ceph::make_message<MOSDForceRecovery>(f, pgs, options);
     auto front = emit(root, name, m.get(), features, MSG_OSD_FORCE_RECOVERY, version, version);
     auto d = redecode<MOSDForceRecovery>(*m, front);
-    require(d->fsid == f && d->forced_pgs == pgs && d->options == (OFR_RECOVERY | OFR_CANCEL), "force recovery redecode");
+    require(d->fsid == f && d->forced_pgs == pgs && d->options == options, "force recovery redecode");
   }
 }
 

@@ -17,17 +17,12 @@ const (
 )
 
 // CheckIdentity is the AcceptPolicy.CheckIdentity of a daemon's
-// stateless acceptor: it binds the HELLO entity type, the authenticated
-// ticket and the CLIENT_IDENT numeric name to one entity. The ticket must
-// name the HELLO entity type; an OSD's numeric name is its ID (the ticket's
-// osd.<id>), a client's or a MGR's its global ID (a native client names
-// itself client.<global ID> once authenticated, and a native MGR's
-// messenger MGR(<global ID>), MgrStandby::init). Any other peer type is
-// refused. With reportOSD an OSD's numeric name is reported, not bound
-// (IdentityBound): a stock OSD takes a heartbeat peer's ID from the
-// unauthenticated CLIENT_IDENT ID (OSD::handle_osd_ping), and an OSD-role
-// consumer decides what a mismatch means; the HELLO type and the ticket's
-// entity type must still agree.
+// stateless acceptor. HELLO must match the authenticated ticket type.
+// CLIENT_IDENT binds to the ticket global ID for CLIENT and MGR and
+// the osd.<id> number for OSD. ReportOSD permits an unbound heartbeat
+// peer number as in OSD::handle_osd_ping. A MON authenticates as mon.
+// with global ID zero. A named MDS has a nonzero global ID but can start
+// as MDS(-1). Neither ticket authenticates the presented number.
 func CheckIdentity(reportOSD OSDIdentityPolicy) func(messenger.AcceptedPeer) error {
 	return func(p messenger.AcceptedPeer) error {
 		t := PeerTicket(p.Auth)
@@ -35,6 +30,14 @@ func CheckIdentity(reportOSD OSDIdentityPolicy) func(messenger.AcceptedPeer) err
 			return fmt.Errorf("%w: ticket entity type %d, HELLO %d", messenger.ErrPeerIdentity, t.EntityType, p.PeerType)
 		}
 		switch p.PeerType {
+		case uint8(ceph.EntityTypeMon):
+			if t.EntityID != "" || t.GlobalID != 0 {
+				return fmt.Errorf("%w: expected mon. with global ID zero", messenger.ErrPeerIdentity)
+			}
+		case uint8(ceph.EntityTypeMDS):
+			if t.EntityID == "" || t.GlobalID == 0 {
+				return fmt.Errorf("%w: expected named MDS with nonzero global ID", messenger.ErrPeerIdentity)
+			}
 		case uint8(ceph.EntityTypeOSD):
 			id, ok := osdTicketID(t.EntityID)
 			if !ok {
@@ -57,8 +60,7 @@ func CheckIdentity(reportOSD OSDIdentityPolicy) func(messenger.AcceptedPeer) err
 // IdentityBound reports that an accepted peer's CLIENT_IDENT numeric name
 // names its ticket's entity under CheckIdentity: an OSD's name is its
 // ticket's osd.<id>, a client's or a MGR's its ticket's global ID. It is
-// false only for an OSD peer admitted with reportOSD, and for peer types
-// CheckIdentity does not bind.
+// false for MON and MDS and for an OSD mismatch allowed by ReportOSD.
 func IdentityBound(p messenger.AcceptedPeer) bool {
 	t := PeerTicket(p.Auth)
 	if t.EntityType != uint32(p.PeerType) {

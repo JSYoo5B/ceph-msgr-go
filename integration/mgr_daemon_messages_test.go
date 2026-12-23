@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
@@ -520,84 +521,16 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(controlDir, "osd-oracle.json")); err != nil || json.Unmarshal(raw, &base) != nil {
 		t.Fatal("fixture OSD oracle", err)
 	}
-	options := integrationOptions(t)
-	admin, err := control.Dial(ctx, options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(admin)
-	ttl := runningServiceTicketTTL(t, ctx, admin)
 	pools := createOwnedPools(t, ctx, base, 1)
 	pool := uint64(pools.ids[1])
 
-	name := fmt.Sprintf("gomsg%d", time.Now().UnixNano()%1_000_000)
-	entity := "mgr." + name
-	var created []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"}), &created); err != nil || len(created) != 1 {
-		t.Fatal("scoped MGR credential", err)
-	}
-	defer func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
-	}()
-	key, err := ceph.ParseKey(created[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var localMu sync.Mutex
-	var local netip.Addr
-	daemon, err := mgr.Dial(ctx, mgr.Options{
-		Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
-		ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl,
-		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-			conn, err := options.DialContext(ctx, network, endpoint)
-			if err == nil {
-				if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-					localMu.Lock()
-					local = tcp.AddrPort().Addr().Unmap()
-					localMu.Unlock()
-				}
-			}
-			return conn, err
-		},
+	run := activeTestManager(t, ctx, controlDir, nil, func(_ context.Context, id presence.PeerIdentity) error {
+		if id.Entity != "osd.0" && id.Entity != "client.test" {
+			return errors.New("only osd.0 and the fixture's client.test are expected")
+		}
+		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(daemon)
-	gid := daemon.Identity().GlobalID
-	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
-		t.Fatal("rotating MGR secrets", err)
-	}
-	bound, err := net.Listen("tcp4", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	localMu.Lock()
-	host := local
-	localMu.Unlock()
-	var nonce [4]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		t.Fatal(err)
-	}
-	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(presence.ListenerOptions{
-		Listener: bound, Addresses: advertised, ConnectionMode: options.ConnectionMode, HandshakeTimeout: 90 * time.Second,
-		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
-			if id.Entity != "osd.0" && id.Entity != "client.test" {
-				return errors.New("only osd.0 and the fixture's client.test are expected")
-			}
-			return nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(listener)
-
+	daemon, listener, name, advertised := run.daemon, run.listener, run.name, run.addresses
 	const noecho = "gomgr-noecho"
 	clients := &mgrClientLog{opens: map[string]cephmgr.MgrDaemonOpen{}, statuses: map[string]map[string]string{}, closes: map[string]error{}, iso: newMgrIsolation()}
 	osdPeers := make(chan *presence.Peer, 8)
@@ -630,53 +563,6 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			go func() { defer served.Done(); clients.serveClient(serving, p, noecho) }()
 		}
 	}()
-
-	// Become the active MGR. The beacon's mgr_features are the consumer's;
-	// with SERVER_OCTOPUS among them a native client's mgr command goes as
-	// MMgrCommand.
-	const mgrFeatures = 0x3f07fffffffdffff
-	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}, Features: mgrFeatures})
-	defer func() {
-		if err := beacons.close(); err != nil {
-			t.Error("beacon loop", err)
-		}
-	}()
-	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
-	stock := waitMgrDump(t, ctx, controlDir, "messages-standby", func(d nativeMgrDump) bool {
-		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
-	})
-	stockNames := []string{stock.ActiveName}
-	for _, s := range stock.Standbys {
-		if s.GID != gid {
-			stockNames = append(stockNames, s.Name)
-		}
-	}
-	restored := false
-	defer func() {
-		if restored {
-			return
-		}
-		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer stop()
-		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
-				t.Error("restart stock MGR", n, err)
-			}
-		}
-	}()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
-			t.Fatal("stop stock MGR", n, err)
-		}
-	}
-	for _, n := range append(stockNames[1:], stockNames[0]) {
-		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
-	}
-	nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
-	beacons.set(mgr.Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "messages"}, Features: mgrFeatures})
-	waitMgrDump(t, ctx, controlDir, "messages-available", func(d nativeMgrDump) bool {
-		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
-	})
 
 	nextOSD := func(label string) *presence.Peer {
 		t.Helper()
@@ -985,7 +871,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	// unfinished handshake, a native client whose tell is held and one
 	// whose command is answered; then two concurrent listener Closes.
 	iso := clients.iso
-	port := bound.Addr().(*net.TCPAddr).Port
+	port := int(advertised[0].Endpoint.Port())
 	type closeReceipt struct {
 		ready                bool
 		before, after        presence.ListenerState
@@ -1187,19 +1073,148 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	stopServing()
 	_ = listener.Close()
 	served.Wait()
-	if err := beacons.close(); err != nil {
-		t.Fatal("beacon loop", err)
+}
+
+type testManagerRun struct {
+	daemon    *mgr.Daemon
+	listener  presence.Listener
+	admin     *control.Client
+	name      string
+	addresses []ceph.Address
+	stock     string
+	stopped   map[string]bool
+}
+
+// activeTestManager publishes the Go listener and restores stock management
+// before removing its credentials, including on a failed assertion.
+func activeTestManager(t *testing.T, ctx context.Context, controlDir string, commands []cephmaps.MgrCommand, authorize func(context.Context, presence.PeerIdentity) error) *testManagerRun {
+	t.Helper()
+	if _, ok := mgrDaemonDump(t, ctx, controlDir, "active-admission"); !ok {
+		t.Skip("requires mgr-daemon-control")
 	}
-	_ = daemon.Close()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
-			t.Fatal("restart stock MGR", n, err)
+	options := integrationOptions(t)
+	admin, err := control.Dial(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanuptest.Close(admin) })
+	ttl := runningServiceTicketTTL(t, ctx, admin)
+	name := fmt.Sprintf("gomsg%d", time.Now().UnixNano()%1_000_000)
+	entity := "mgr." + name
+	var created []struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+		t.Fatal("scoped MGR credential", err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+		defer stop()
+		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
+	})
+	key, err := ceph.ParseKey(created[0].Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var localMu sync.Mutex
+	var local netip.Addr
+	daemon, err := mgr.Dial(ctx, mgr.Options{
+		Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
+		ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl,
+		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			conn, err := options.DialContext(ctx, network, endpoint)
+			if err == nil {
+				if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
+					localMu.Lock()
+					local = tcp.AddrPort().Addr().Unmap()
+					localMu.Unlock()
+				}
+			}
+			return conn, err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanuptest.Close(daemon) })
+	gid := daemon.Identity().GlobalID
+	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
+		t.Fatal("rotating MGR secrets", err)
+	}
+	bound, err := net.Listen("tcp4", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localMu.Lock()
+	host := local
+	localMu.Unlock()
+	var nonce [4]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		t.Fatal(err)
+	}
+	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	listener, err := daemon.Listen(presence.ListenerOptions{
+		Listener: bound, Addresses: advertised, ConnectionMode: options.ConnectionMode, HandshakeTimeout: 90 * time.Second,
+		Authorize: authorize,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanuptest.Close(listener) })
+
+	// Become the active MGR. The beacon's mgr_features are the consumer's;
+	// with SERVER_OCTOPUS among them a native client's mgr command goes as
+	// MMgrCommand.
+	const mgrFeatures = 0x3f07fffffffdffff
+	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}, Features: mgrFeatures})
+	t.Cleanup(func() {
+		if err := beacons.close(); err != nil {
+			t.Error("beacons", err)
+		}
+	})
+	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
+	stock := waitMgrDump(t, ctx, controlDir, "messages-standby", func(d nativeMgrDump) bool {
+		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
+	})
+	stockNames := []string{stock.ActiveName}
+	for _, s := range stock.Standbys {
+		if s.GID != gid {
+			stockNames = append(stockNames, s.Name)
 		}
 	}
-	restored = true
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := waitMgrDump(t, ctx, controlDir, "messages-restored", func(d nativeMgrDump) bool {
-		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
+	stopped := map[string]bool{}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer stop()
+		_ = beacons.close()
+		_ = daemon.Close()
+		for _, n := range stockNames {
+			if stopped[n] {
+				if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
+					t.Error("restart", n, err)
+				}
+			}
+		}
+		adminCommand(t, cleanup, admin, map[string]any{"prefix": "mgr fail", "who": name})
+		back := waitMgrDump(t, cleanup, controlDir, "messages-restored", func(d nativeMgrDump) bool {
+			return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
+		})
+		t.Logf("restored stock %s/%d at epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
 	})
-	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
+	for _, n := range stockNames {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
+			t.Fatal("stop stock MGR", n, err)
+		}
+		stopped[n] = true
+	}
+	for _, n := range append(stockNames[1:], stockNames[0]) {
+		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
+	}
+	nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
+	beacons.set(mgr.Beacon{Available: true, Commands: commands, Addresses: advertised, Metadata: map[string]string{"gotest": "messages"}, Features: mgrFeatures})
+	waitMgrDump(t, ctx, controlDir, "messages-available", func(d nativeMgrDump) bool {
+		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
+	})
+
+	return &testManagerRun{daemon, listener, admin, name, advertised, stock.ActiveName, stopped}
 }

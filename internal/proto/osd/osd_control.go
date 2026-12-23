@@ -325,6 +325,41 @@ func decodeSPGIDs(d *wire.Decoder) []cephosd.SPGID {
 	return out
 }
 
+func encodeControlPGs(e *wire.Encoder, pgs []cephosd.SPGID) error {
+	if len(pgs) > MaxOSDControlEntries {
+		return fmt.Errorf("%w: too many PGs", cephosd.ErrOSDControlContent)
+	}
+	e.U32(uint32(len(pgs)))
+	for _, pg := range pgs {
+		encodeSPGID(e, pg)
+	}
+	return nil
+}
+
+// EncodeOSDScrub2 writes MOSDScrub2 1/1 with the caller's map epoch.
+func EncodeOSDScrub2(s cephosd.OSDScrub2, limit uint32) (message.Message, error) {
+	var e wire.Encoder
+	e.Raw(s.FSID[:])
+	e.U32(s.Epoch)
+	if err := encodeControlPGs(&e, s.PGs); err != nil {
+		return message.Message{}, err
+	}
+	encodeBool(&e, s.Repair)
+	encodeBool(&e, s.Deep)
+	return OSDControl(codec.Header{Type: ceph.OSDScrub2Message, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
+}
+
+// EncodeOSDForceRecovery writes MOSDForceRecovery 2/2 for a Mimic peer.
+func EncodeOSDForceRecovery(r cephosd.OSDForceRecovery, limit uint32) (message.Message, error) {
+	var e wire.Encoder
+	e.Raw(r.FSID[:])
+	if err := encodeControlPGs(&e, r.PGs); err != nil {
+		return message.Message{}, err
+	}
+	e.U8(r.Options)
+	return OSDControl(codec.Header{Type: ceph.OSDForceRecoveryMessage, Version: 2, Compat: 2, Priority: codec.MonPriorityDefault}, &e, limit)
+}
+
 // DecodeOSDScrub2 reads MOSDScrub2 1/1.
 func DecodeOSDScrub2(m message.Message, limit uint32) (s cephosd.OSDScrub2, err error) {
 	defer codec.WrapDecode("scrub request", &err)
