@@ -160,6 +160,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	}
 	t.Logf("connected MON %s ended by %s after server reply: peer=%s GID=%d connection=%d TID=%d sequence=%d handle=%d epoch=%d oldest=%d terminal=%v transport=%v",
 		peon, action, held.Request.Endpoint, before.GlobalID, held.Request.Connection, held.Request.TID, held.Request.Sequence, held.Request.Handle, held.Newest, held.Oldest, lost.err, ended.Err)
+	lower := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
 	fresh, err := client.MapVersion(ctx, control.OSDMapKind)
 	if err != nil || fresh.Newest == 0 || fresh.Oldest == 0 || fresh.Oldest > fresh.Newest {
 		t.Fatal("fresh explicit map-version request after connected stop", fresh, err)
@@ -178,11 +179,11 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 			before.GlobalID, after.GlobalID, before.FSID == after.FSID, before.Monitor.Endpoint, after.Monitor.Endpoint, held, next, fresh)
 	}
 	native := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
-	if fresh.Newest != native {
-		t.Fatal("recovered map-version does not match the independent native epoch", fresh, native)
+	if !bracketedOSDEpoch(lower, fresh.Newest, native) {
+		t.Fatal("recovered map-version outside native epochs", lower, fresh, native)
 	}
-	t.Logf("explicit recovery: peer=%s GID=%d connection=%d TID=%d sequence=%d handle=%d epoch=%d oldest=%d native=%d; original query not replayed",
-		next.Request.Endpoint, after.GlobalID, next.Request.Connection, next.Request.TID, next.Request.Sequence, next.Request.Handle, fresh.Newest, fresh.Oldest, native)
+	t.Logf("explicit recovery: peer=%s GID=%d connection=%d TID=%d sequence=%d handle=%d epoch=%d oldest=%d native=[%d,%d]; original query not replayed",
+		next.Request.Endpoint, after.GlobalID, next.Request.Connection, next.Request.TID, next.Request.Sequence, next.Request.Handle, fresh.Newest, fresh.Oldest, lower, native)
 	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", peon); err != nil {
 		t.Fatal("restart stopped MON", err)
 	}
@@ -200,4 +201,22 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 // the socket with FIN or, with unread bytes, RST, so SIGKILL admits both.
 func mapVersionPeerLoss(action string, err error) bool {
 	return errors.Is(err, io.EOF) || action == "kill" && errors.Is(err, syscall.ECONNRESET)
+}
+
+func bracketedOSDEpoch(before, got, after uint64) bool {
+	return before != 0 && before <= got && got <= after
+}
+
+func TestRecoveredOSDEpochBounds(t *testing.T) {
+	for _, tc := range []struct {
+		before, got, after uint64
+		want               bool
+	}{
+		{7, 7, 7, true}, {7, 7, 8, true}, {7, 8, 9, true}, {7, 8, 8, true},
+		{0, 7, 8, false}, {7, 6, 8, false}, {7, 9, 8, false}, {8, 8, 7, false},
+	} {
+		if bracketedOSDEpoch(tc.before, tc.got, tc.after) != tc.want {
+			t.Errorf("unexpected epoch comparison %+v", tc)
+		}
+	}
 }
