@@ -256,6 +256,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: uint64(o.id), Addresses: addresses,
 		Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures, Mode: mode,
+		Compression:    o.role.compression,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: o.clusterAuthenticator, Dial: c.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
@@ -270,8 +271,9 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
-		Peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures}},
-		Mode:  mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
+		Peers:       map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures}},
+		Compression: o.osdPeerCompression(),
+		Mode:        mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Lossless: lossless,
 	}

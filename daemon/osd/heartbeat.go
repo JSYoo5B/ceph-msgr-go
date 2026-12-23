@@ -112,6 +112,7 @@ type HeartbeatIdentity struct {
 	// socket endpoints.
 	Features       uint64
 	ConnectionMode messenger.ConnectionMode
+	Compression    messenger.Compression // the selected onwire method
 	Local, Remote  netip.AddrPort
 }
 
@@ -183,14 +184,14 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}
-	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}
+	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures, Compression: o.role.compression}
 	p, err := o.dialPeer(ctx, address, peerID, identity)
 	if err != nil {
 		return nil, err
 	}
 	conn := p.session
 	h := &HeartbeatSession{peer: p, identity: HeartbeatIdentity{
-		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features,
+		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features, Compression: p.compression,
 		ConnectionMode: connect.Mode(o.core.Options().ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
 		Target: address,
 	}}
@@ -286,6 +287,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
 			Peers:          map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
+			Compression:    o.osdPeerCompression(),
 			Mode:           mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
@@ -332,7 +334,7 @@ func (l *HeartbeatListener) identity(peer messenger.AcceptedPeer, local, remote 
 		TicketExpires: t.Expires, Caps: presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
-		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Local: local, Remote: remote,
+		Features: peer.Features, Compression: peer.Compression, ConnectionMode: connect.Mode(l.options.ConnectionMode), Local: local, Remote: remote,
 	}
 }
 

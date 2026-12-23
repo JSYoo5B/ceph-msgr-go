@@ -26,6 +26,8 @@ import (
 // with rotating secret 5, which the other holds.
 
 type clusterPair struct {
+	methods        []messenger.Compression
+	mode           messenger.ConnectionMode
 	server, client *Daemon
 	serverCluster  *Cluster
 	clientCluster  *Cluster
@@ -49,9 +51,12 @@ func (p *clusterPair) seen() []ClusterIdentity {
 	return slices.Clone(p.admitted)
 }
 
-func newClusterPair(t *testing.T) *clusterPair {
+func newClusterPair(t *testing.T, methods ...messenger.Compression) *clusterPair {
 	t.Helper()
-	p := &clusterPair{server: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")}
+	p := &clusterPair{server: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3", methods...), methods: methods}
+	if len(methods) > 0 {
+		p.mode = messenger.CRCMode
+	}
 	if _, err := p.server.WaitRotatingKeys(daemontest.Bounded(t), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +65,7 @@ func newClusterPair(t *testing.T) *clusterPair {
 		t.Fatal(err)
 	}
 	p.serverAddress = []ceph.Address{{Type: 2, Nonce: 33, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
-	p.serverCluster, err = p.server.Cluster(ClusterOptions{Listener: bound, Addresses: p.serverAddress, Authorize: p.authorize})
+	p.serverCluster, err = p.server.Cluster(ClusterOptions{ConnectionMode: p.mode, Listener: bound, Addresses: p.serverAddress, Authorize: p.authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +79,8 @@ func newClusterPair(t *testing.T) *clusterPair {
 // a new daemon and cluster, so a new client cookie.
 func (p *clusterPair) startClient(t *testing.T) {
 	t.Helper()
-	p.client = dialTestOSDDaemon(t, newFakeOSDMon(t, "7", "7"), "7")
-	c, err := p.client.Cluster(ClusterOptions{Addresses: p.clientAddress, Authorize: p.authorize})
+	p.client = dialTestOSDDaemon(t, newFakeOSDMon(t, "7", "7"), "7", p.methods...)
+	c, err := p.client.Cluster(ClusterOptions{ConnectionMode: p.mode, Addresses: p.clientAddress, Authorize: p.authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +100,16 @@ func (p *clusterPair) connect(t *testing.T) (client, server *ClusterPeer) {
 		t.Fatal(err)
 	}
 	return client, server
+}
+
+func TestClusterCompression(t *testing.T) {
+	pair := newClusterPair(t, messenger.CompressionSnappy)
+	client, server := pair.connect(t)
+	for _, peer := range []*ClusterPeer{client, server} {
+		if got := peer.State().Compression; got != messenger.CompressionSnappy {
+			t.Fatalf("cluster method %d", got)
+		}
+	}
 }
 
 var testClusterPG = cephosd.SPGID{PG: ceph.PGID{Pool: 2, Seed: 5}, Shard: -1}

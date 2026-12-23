@@ -76,6 +76,7 @@ type PeerIdentity struct {
 	// socket endpoints.
 	Features       uint64
 	ConnectionMode messenger.ConnectionMode
+	Compression    messenger.Compression // the selected onwire method
 	Local, Remote  netip.AddrPort
 }
 
@@ -196,7 +197,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 		public: true,
 		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers: peers, Mode: mode,
+			Peers: peers, Compression: o.osdPeerCompression(), Mode: mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
 			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD),
@@ -232,7 +233,7 @@ func (l *PeerListener) identity(peer messenger.AcceptedPeer, local, remote netip
 		TicketExpires: t.Expires, Caps: presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
-		Features: peer.Features, ConnectionMode: l.options.ConnectionMode, Local: local, Remote: remote,
+		Features: peer.Features, Compression: peer.Compression, ConnectionMode: l.options.ConnectionMode, Local: local, Remote: remote,
 	}
 }
 
