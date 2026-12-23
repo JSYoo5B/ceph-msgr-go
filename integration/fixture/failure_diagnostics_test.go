@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -174,4 +175,83 @@ func TestJournalCatchUpInterruptedRead(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The native supervisor reserves time to return its result. Its process
+// deadline can therefore precede the context deadline.
+func TestEarlySupervisorTimeout(t *testing.T) {
+	t.Run("journal", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 6500*time.Millisecond)
+			defer cancel()
+			cause := errors.New("rados: object not found")
+			err := waitJournalObject(ctx, "wanted", func(call context.Context) (string, error) {
+				deadline, _ := call.Deadline()
+				remaining := time.Until(deadline)
+				limit := remaining - min(2*time.Second, remaining/4)
+				if limit < time.Second {
+					time.Sleep(limit)
+					if call.Err() != nil {
+						t.Fatal("expected an early process timeout")
+					}
+					return "", fmt.Errorf("destination recipe: %w", ceph.ErrNativeCommandIncomplete)
+				}
+				time.Sleep(time.Second)
+				return "", cause
+			})
+			if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, cause) || !errors.Is(err, ceph.ErrNativeCommandIncomplete) {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("readiness", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3100*time.Millisecond)
+			defer cancel()
+			cause := errors.New("manager available=false standbys=0")
+			interrupted := fmt.Errorf("mgr dump process timed out: %w", context.DeadlineExceeded)
+			err := waitFixtureReady(ctx, func(call context.Context) error {
+				deadline, _ := call.Deadline()
+				remaining := time.Until(deadline)
+				limit := remaining - min(250*time.Millisecond, remaining/4)
+				if limit < time.Second {
+					time.Sleep(limit)
+					if call.Err() != nil {
+						t.Fatal("expected an early process timeout")
+					}
+					return interrupted
+				}
+				time.Sleep(time.Second)
+				return cause
+			})
+			if ctx.Err() == nil || !errors.Is(err, cause) || !errors.Is(err, interrupted) {
+				t.Fatal(err)
+			}
+		})
+	})
+}
+
+func TestPollRecoveryAfterIncompleteCommand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		if err := waitJournalObject(t.Context(), "wanted", func(context.Context) (string, error) {
+			calls++
+			if calls == 1 {
+				return "", ceph.ErrNativeCommandIncomplete
+			}
+			return "wanted", nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		calls = 0
+		if err := waitFixtureReady(t.Context(), func(context.Context) error {
+			calls++
+			if calls == 1 {
+				return context.DeadlineExceeded
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

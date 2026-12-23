@@ -689,22 +689,37 @@ func (c *fixtureCluster) waitReady(ctx context.Context, managers bool) error {
 	})
 }
 
+// A supervised command can time out before the polling context ends.
+// Keep one interruption alongside the last completed observation until
+// a newer observation supersedes both.
+type pollFailures struct {
+	observation, interruption error
+}
+
+func (p *pollFailures) record(err error) {
+	if errors.Is(err, ceph.ErrNativeCommandIncomplete) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		p.interruption = err
+		return
+	}
+	p.observation, p.interruption = err, nil
+}
+
 func waitFixtureReady(ctx context.Context, probe func(context.Context) error) error {
 	deadline, cancel := context.WithTimeout(ctx, fixtureStartupTimeout)
 	defer cancel()
-	var last error
+	var last pollFailures
 	for {
 		err := probe(deadline)
 		if deadline.Err() != nil {
-			return errors.Join(deadline.Err(), last, err)
+			return errors.Join(deadline.Err(), last.observation, last.interruption, err)
 		}
 		if err == nil {
 			return nil
 		}
-		last = err
+		last.record(err)
 		select {
 		case <-deadline.Done():
-			return errors.Join(deadline.Err(), last)
+			return errors.Join(deadline.Err(), last.observation, last.interruption)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

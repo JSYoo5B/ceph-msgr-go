@@ -630,7 +630,7 @@ func (c *fixtureCluster) rbdMirrorMigrationCommit(ctx context.Context, s *rbdMir
 }
 
 func waitJournalObject(ctx context.Context, want string, read func(context.Context) (string, error)) error {
-	var last error
+	var last pollFailures
 	for {
 		got, err := read(ctx)
 		if err == nil && got == want {
@@ -639,15 +639,15 @@ func waitJournalObject(ctx context.Context, want string, read func(context.Conte
 		// An interrupted read says nothing about the object. Keep the
 		// previous observation alongside the error that ended the wait.
 		if err != nil && errors.Is(err, ctx.Err()) {
-			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last))
+			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last.observation, last.interruption))
 		}
 		if err != nil {
-			last = fmt.Errorf("last destination object read: %w", err)
+			last.record(fmt.Errorf("last destination object read: %w", err))
 		} else {
-			last = errors.New("last destination object read: digest mismatch")
+			last.record(errors.New("last destination object read: digest mismatch"))
 		}
 		if err := sleepContext(ctx, 2*time.Second); err != nil {
-			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last))
+			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last.observation, last.interruption))
 		}
 	}
 }
