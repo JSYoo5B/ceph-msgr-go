@@ -93,8 +93,14 @@ class Planning(unittest.TestCase):
                 altered["fixed"].remove("windows-ceph" if case == "windows" else case)
             with self.subTest(case=case), self.assertRaises(ValueError):
                 release.validate_scope(altered, self.catalog)
-        expected = release.expected_names(plan, 1, release.planner.CHECKS_WORKFLOW.read_text())
-        self.assertEqual(len(expected), len(self.catalog["scenarios"]) + 3 + 12 + 2 + 1 + len(plan["batches"]))
+        platform = release.planner.CHECKS_WORKFLOW.read_text()
+        expected = release.expected_names(plan, 1, platform)
+        self.assertEqual(len(expected), len(self.catalog["scenarios"]) + 3 + 12 + 2)
+        legacy = platform + "\n  capacity:\n    uses: ./.github/workflows/native-capacity.yml\n"
+        allocations = {"Platform / capacity / allocate"} | {
+            f"Native ({batch['batch']}) / capacity / allocate" for batch in plan["batches"]}
+        self.assertTrue(expected.isdisjoint(allocations))
+        self.assertEqual(release.expected_names(plan, 1, legacy), expected | allocations)
 
     def test_each_dimension_requires_exact_membership(self):
         plan = release.build(SHA, self.catalog, "qualify")

@@ -23,8 +23,7 @@ on:
         required: true
         type: string
 
-# All callers grant contents: read and actions: read for native capacity.
-# Periodic also uses actions: read to recheck the release queue.
+# Periodic uses actions: read to recheck the release queue.
 
 defaults:
   run:
@@ -37,14 +36,6 @@ env:
 # fixed check of the scenario catalog (tools/scenario_catalog.py), which
 # `/ci run <job>` and the periodic run select by that name.
 jobs:
-  capacity:
-    cache-mode: read
-    if: ${{ contains(fromJSON(inputs.matrix).fixed, 'race') || contains(fromJSON(inputs.matrix).fixed, 'windows-ceph') }}
-    uses: ./.github/workflows/native-capacity.yml
-    with:
-      family: platform
-      demand: ${{ toJSON(fromJSON(inputs.matrix).fixed) }}
-
   # Go unit tests on Linux, macOS and Windows with Go 1.25 and 1.27, vet and the pure-Go dependency policy.
   unit:
     if: contains(fromJSON(inputs.matrix).fixed, 'unit')
@@ -237,16 +228,11 @@ jobs:
   # Race detector with actual Tentacle MON and MGR sessions.
   race:
     if: contains(fromJSON(inputs.matrix).fixed, 'race')
-    needs: capacity
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
-    concurrency:
-      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[0] }}
-      cancel-in-progress: false
-      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -453,7 +439,6 @@ jobs:
   windows-ceph:
     if: contains(fromJSON(inputs.matrix).fixed, 'windows-ceph')
     name: Windows Ceph (IPv4 relay)
-    needs: capacity
     runs-on: windows-2025
     # The WSL import, the three fixtures and a reserve for the other steps
     # (tools/test_platform_windows_budget.py).
@@ -466,10 +451,6 @@ jobs:
       GOTOOLCHAIN: local
       GOWORK: 'off'
       PYTHONIOENCODING: utf-8
-    concurrency:
-      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[1] }}
-      cancel-in-progress: false
-      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

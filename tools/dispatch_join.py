@@ -155,7 +155,8 @@ def reconcile(repository, run, attempt, plan, jobs, history=(), workflow="period
             continue
         options = by_name.get(job["name"], [])
         if not options:
-            if re.match(r"(ceph|Native) \(\d+\) / (?!capacity / )", job["name"]):
+            # Historical allocation jobs never represent a scenario.
+            if re.match(r"(ceph|Native) \(\d+\) / (?!capacity / allocate$)", job["name"]):
                 job["state"] = "unexpected"
             continue
         if job["arch"] == "unknown":

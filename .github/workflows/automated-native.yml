@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 defaults:
   run:
@@ -45,7 +44,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 tools/automatic_native.py "$SELECTION" > "$RUNNER_TEMP/native-plan.json"
-          echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/native_matrix.py < "$RUNNER_TEMP/native-plan.json" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-plan-${{ github.run_id }}

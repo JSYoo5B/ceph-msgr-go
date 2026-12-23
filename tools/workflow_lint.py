@@ -25,11 +25,12 @@ QUEUES = {
     "ci-command.yml": {"serve": GROUP},
     "ci-command-request.yml": {"request": PUBLISH, "report": PUBLISH},
     "requested-ci-gate.yml": {"evaluate": PUBLISH},
-    "native-capacity.yml": {"allocate": "native-capacity-registration"},
-    "native-scenarios.yml": {"ceph": "native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}"},
-    "platform-checks.yml": {"race": "native-demand-${{ fromJSON(needs.capacity.outputs.permits)[0] }}", "windows-ceph": "native-demand-${{ fromJSON(needs.capacity.outputs.permits)[1] }}"},
-    "msgr-capture-poc.yml": {"live": "native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}"},
-    "rgw-native.yml": {"native": "native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}"},
+}
+NATIVE_JOBS = {
+    "native-scenarios.yml": ("ceph",),
+    "platform-checks.yml": ("race", "windows-ceph"),
+    "msgr-capture-poc.yml": ("live",),
+    "rgw-native.yml": ("native",),
 }
 
 
@@ -44,6 +45,14 @@ def job_range(lines, job):
     start = owners[0] + 1
     end = next((i for i in range(start, end) if re.match(r"^  [^ #\n]", lines[i])), end)
     return range(start, end)
+
+
+def check_native_jobs(name, source):
+    lines = source.splitlines()
+    for job in NATIVE_JOBS.get(name, ()):
+        for index in job_range(lines, job):
+            if re.match(r"""^ +['"]?concurrency['"]?\s*:""", lines[index]):
+                raise ValueError(f"{job} must request a runner without job concurrency")
 
 
 def queue_entry(lines, job, group):
@@ -74,7 +83,7 @@ def queue_entry(lines, job, group):
 
 def queue_source(name, source):
     lines = source.splitlines(keepends=True)
-    if name not in ("msgr-capture-poc.yml", "rgw-native.yml") and any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
+    if any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
         raise ValueError("%s must queue jobs only" % name)
     allowed = {queue_entry(lines, job, group) for job, group in QUEUES[name].items()}
     if {i for i, line in enumerate(lines) if QUEUE_KEY.match(line)} != allowed:
@@ -97,13 +106,14 @@ def lint(root):
         if path.suffix not in (".yml", ".yaml"):
             continue
         source = path.read_text(encoding="utf-8")
-        if path.name in QUEUES:
-            try:
+        try:
+            check_native_jobs(path.name, source)
+            if path.name in QUEUES:
                 source = queue_source(path.name, source)
-            except ValueError as error:
-                print(f"{path}: {error}", file=sys.stderr)
-                result = 1
-                continue
+        except ValueError as error:
+            print(f"{path}: {error}", file=sys.stderr)
+            result = 1
+            continue
         checked = subprocess.run(command + ["-stdin-filename", str(path), "-"],
                                  input=source, text=True, cwd=root, check=False)
         if checked.returncode:

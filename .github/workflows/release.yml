@@ -29,7 +29,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 # Independent runs cannot evict one another. Recheck the PR before accepting
 # the frozen plan, including when an old attempt finishes after a retarget.

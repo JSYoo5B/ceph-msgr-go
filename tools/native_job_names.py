@@ -1,6 +1,4 @@
 """Compact display names for one native scenario batch."""
-import json
-import os
 
 
 def label(scenario):
@@ -22,8 +20,3 @@ def label(scenario):
 def batch_names(scenarios):
     """Use the artifact index to distinguish profiles of the same test."""
     return {sid: "%d %s" % (index, label(sid)) for index, sid in enumerate(scenarios)}
-
-
-if __name__ == "__main__":
-    names = batch_names(json.loads(os.environ["DEMAND"]))
-    print("names=" + json.dumps(names, separators=(",", ":")))

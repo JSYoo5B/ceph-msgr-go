@@ -16,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: msgr-capture-poc-${{ github.event.pull_request.number || github.ref }}
@@ -36,13 +35,6 @@ env:
   CAPTURE_IMAGE: 'ghcr.io/jsyoo5b/ceph-testcontainers-images:extension-capture-v1@sha256:183162a5642757f031b84a5db8c75a8bba29d5d91556206ee6e38f8f1008d21a'
 
 jobs:
-  capacity:
-    cache-mode: read
-    uses: ./.github/workflows/native-capacity.yml
-    with:
-      family: capture
-      demand: '["crc","secure"]'
-
   unit:
     name: Analyzer unit tests
     runs-on: ubuntu-24.04
@@ -72,17 +64,12 @@ jobs:
 
   live:
     name: Live MON capture (${{ matrix.mode }})
-    needs: capacity
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         mode: [crc, secure]
-    concurrency:
-      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}
-      cancel-in-progress: false
-      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
