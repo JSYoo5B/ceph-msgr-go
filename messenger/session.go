@@ -445,15 +445,15 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 		s.mu.Unlock()
 		return message.Message{}, ErrRetired
 	}
+	if _, ok := s.replies[m.Type]; !ok {
+		s.mu.Unlock()
+		return message.Message{}, fmt.Errorf("ceph messenger: no reply configured for request type %#x", m.Type)
+	}
 	if fixed == 0 && s.config.NextTransaction == nil && s.nextID == ^uint64(0) {
 		s.mu.Unlock()
 		return message.Message{}, errors.New("ceph: transaction IDs exhausted")
 	}
 	if fixed != 0 {
-		if _, busy := s.pending[fixed]; busy {
-			s.mu.Unlock()
-			return message.Message{}, ErrTransactionInUse
-		}
 		m.Transaction = fixed
 	} else if s.config.NextTransaction != nil {
 		id, err := s.config.NextTransaction()
@@ -468,6 +468,10 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 	} else {
 		s.nextID++
 		m.Transaction = s.nextID
+	}
+	if _, busy := s.pending[m.Transaction]; busy {
+		s.mu.Unlock()
+		return message.Message{}, ErrTransactionInUse
 	}
 	r := &request{ctx: ctx, message: m, result: make(chan response, 1)}
 	s.pending[m.Transaction] = r
@@ -504,15 +508,7 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 // a queued message if ctx ends before transmission starts. Keep the message
 // bytes immutable after entry.
 func (s *Session) Send(ctx context.Context, m message.Message) error {
-	r := &request{ctx: ctx, message: m}
-	select {
-	case <-s.done:
-		return s.Err()
-	case <-ctx.Done():
-		return ctx.Err()
-	case s.queue <- r:
-		return nil
-	}
+	return s.enqueue(ctx, &request{ctx: ctx, message: m})
 }
 
 // SendControl queues a protocol message on the ordinary ordered writer.
@@ -521,10 +517,19 @@ func (s *Session) Send(ctx context.Context, m message.Message) error {
 // failure still stops transmission. Success is not proof of a full write or
 // peer receipt. The caller must keep the message bytes immutable after entry.
 func (s *Session) SendControl(ctx context.Context, m message.Message) error {
+	return s.enqueue(ctx, &request{ctx: context.Background(), message: m})
+}
+
+func (s *Session) enqueue(ctx context.Context, r *request) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	r := &request{ctx: context.Background(), message: m}
+	// A buffered send can win a select even after done has closed.
+	select {
+	case <-s.done:
+		return s.Err()
+	default:
+	}
 	select {
 	case <-s.done:
 		return s.Err()
@@ -593,18 +598,11 @@ func (s *Session) Deliver(ctx context.Context, m message.Message) error {
 // queueDelivery admits one Deliver request, carrying ctx, to the writer's
 // queue; the request's delivered channel then receives its outcome once.
 func (s *Session) queueDelivery(ctx context.Context, m message.Message) (*request, error) {
-	if err := ctx.Err(); err != nil {
+	r := &request{ctx: ctx, message: m, delivered: make(chan error, 1)}
+	if err := s.enqueue(ctx, r); err != nil {
 		return nil, notSent(err)
 	}
-	r := &request{ctx: ctx, message: m, delivered: make(chan error, 1)}
-	select {
-	case <-s.done:
-		return nil, notSent(s.Err())
-	case <-ctx.Done():
-		return nil, notSent(ctx.Err())
-	case s.queue <- r:
-		return r, nil
-	}
+	return r, nil
 }
 
 func (s *Session) control(f transport.Frame) error {
