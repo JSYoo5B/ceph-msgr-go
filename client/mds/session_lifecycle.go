@@ -15,7 +15,8 @@ import (
 
 // OpenSession sends one REQUEST_OPEN on this connection and waits for OPEN.
 // An explicit REJECT returns *SessionRejectedError and a server CLOSE
-// returns ErrSessionClosed; both leave no session. When ctx ends after the
+// returns ErrSessionClosed; both leave no session. An OPEN observed before returning wins a concurrent cancellation.
+// When ctx ends after the
 // request was queued, OpenSession returns the still-opening session with a
 // messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
 // or end it with Close. Transport loss while awaiting OPEN returns no
@@ -132,7 +133,12 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		if status.State == SessionLost {
 			return nil, &messenger.OutcomeUnknownError{Cause: status.Err}
 		}
-		if status.State == SessionOpening && ctx.Err() != nil {
+		// OPEN may have arrived after WaitOpen selected ctx.Done.
+		// A live session past Opening has already confirmed admission.
+		if !status.State.terminal() && status.State != SessionOpening {
+			return session, nil
+		}
+		if status.State == SessionOpening {
 			return session, &messenger.OutcomeUnknownError{Cause: err}
 		}
 		return nil, err
