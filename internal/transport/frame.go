@@ -128,6 +128,14 @@ func (r *Reader) SetLimit(limit uint32) {
 	r.limit = limit
 }
 
+// CheckSize checks the total logical segment length before compression.
+func (w *Writer) CheckSize(size uint64) error {
+	if size > uint64(w.limit) {
+		return wire.ErrLimit
+	}
+	return nil
+}
+
 // SetLimit replaces the frame bound of an idle writer.
 func (w *Writer) SetLimit(limit uint32) {
 	if limit == 0 {
@@ -229,8 +237,8 @@ func (w *Writer) Write(f Frame) error {
 	segs := f.Segments[:n]
 	var flags byte
 	total := segmentsTotal(segs)
-	if total > uint64(w.limit) {
-		return wire.ErrLimit
+	if err := w.CheckSize(total); err != nil {
+		return err
 	}
 	// Compression runs before CRC and encryption (Ceph asm_compress). It is
 	// only enabled on CRC-mode connections for now, so w.crypto is nil here.

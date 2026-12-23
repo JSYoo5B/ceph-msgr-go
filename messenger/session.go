@@ -339,11 +339,19 @@ func (s *Session) Fail(err error) {
 		s.mu.Unlock()
 		return
 	}
+	s.failLocked(err, nil)
+}
+
+// failLocked ends the session and releases mu. Only the request refused
+// by the writer gets the explicit local limit rejection.
+func (s *Session) failLocked(err error, refused *request) {
 	s.err = err
 	close(s.done)
 	for _, r := range s.pending {
 		cause := err
-		if r.started {
+		if r == refused {
+			cause = notSent(err)
+		} else if r.started {
 			cause = &OutcomeUnknownError{Cause: err}
 		}
 		r.completedErr = cause
@@ -622,18 +630,21 @@ func (s *Session) writeFrame(t *Transport, f transport.Frame) error {
 	return t.writer.Write(f)
 }
 
-// retain records a message about to be written so a stateful resume can
-// retransmit it until the peer acknowledges its sequence.
-func (s *Session) retain(m message.Message) error {
-	if s.config.Resume == nil {
-		return nil
+// startLocked checks both bounds before publishing the sequence or
+// committing to a write. ACK processing and Fail take the same lock.
+func (s *Session) startLocked(t *Transport, r *request, m *message.Message) error {
+	if err := t.writer.CheckSize(m.FrameSize()); err != nil {
+		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.unacked) >= s.config.MaxUnacked {
+	if s.config.Resume != nil && len(s.unacked) >= s.config.MaxUnacked {
 		return fmt.Errorf("%w: unacknowledged message bound exceeded", wire.ErrLimit)
 	}
-	s.unacked = append(s.unacked, m)
+	r.started = true
+	m.Sequence = s.sent.Add(1)
+	m.AckSequence = s.received.Load()
+	if s.config.Resume != nil {
+		s.unacked = append(s.unacked, *m)
+	}
 	return nil
 }
 
@@ -733,21 +744,17 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 				s.mu.Unlock()
 				continue
 			}
-			if valid && (r.result != nil || r.delivered != nil) {
-				r.started = true
-			}
-			s.mu.Unlock()
 			if !valid {
+				s.mu.Unlock()
 				r.unsent(cause, ctx)
 				continue
 			}
-			m.Sequence = s.sent.Add(1)
-			m.AckSequence = s.received.Load()
-			if err := s.retain(m); err != nil {
-				r.written(err)
-				s.Fail(err)
+			if err := s.startLocked(t, r, &m); err != nil {
+				s.failLocked(err, r)
+				r.unsent(err, ctx)
 				return
 			}
+			s.mu.Unlock()
 			err = s.writeFrame(t, transport.MessageFrame(m))
 			r.written(err)
 		}
