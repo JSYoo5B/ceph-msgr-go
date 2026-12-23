@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
@@ -177,6 +178,18 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	}
 	if _, err := p.Send(ctx, id.Generation+1, presence.OutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatalf("stale send %v", err)
+	}
+	out := NewOutbound(cephmon.KVData{Prefix: "mgr/", Version: 10})
+	out.Generation = id.Generation + 1
+	if _, err := p.SendMessage(ctx, out); !errors.Is(err, messenger.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("stale KV send", err)
+	}
+	out.Generation = id.Generation
+	if _, err := p.SendMessage(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readTransportMessage(tr); err != nil || got.Type != ceph.KVDataMessage {
+		t.Fatal("KV send", got, err)
 	}
 	// An in-session request the handshake did not answer: rotating keys
 	// for an entity without them is refused with -EACCES.

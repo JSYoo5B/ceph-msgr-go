@@ -405,7 +405,7 @@
 // those peers: MAuthReply 18, MMonCommandAck 51, MCommandReply 98,
 // MMonSubscribeAck 16, MMonMap 4, MOSDMap 41, MMDSMap 21, MFSMap 45,
 // MFSMapUser 103, MMgrMap 0x704, MMgrDigest 0x705, MServiceMap 0x707, MConfig
-// 62, MLog 52, MLogAck 53, MMonGetVersionReply 20, MStatfsReply 14,
+// 62, MLog 52, MLogAck 53, MKVData 54, MMonGetVersionReply 20, MStatfsReply 14,
 // MGetPoolStatsReply 59, MPoolOpReply 48, MMonGetPurgedSnapsReply 77,
 // MRemoveSnaps 90, MOSDPGCreate2 120, MOSDMarkMeDown 74 (the acknowledgement),
 // MMDSBeacon 100 (the reply), MNVMeofGwMap 0x800 and the MPing reply 2.
