@@ -235,7 +235,7 @@ func TestRBDWriteNativeOutputShapeIsClosed(t *testing.T) {
 			t.Fatal("malformed RBD write watch output admitted:", name)
 		}
 	}
-	if _, err := decodeRBDWriteNative("setup", token, 9, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDWriteNative("setup", token, 9, plan, append(encode(rbdWriteOutput(token, plan, "setup", plan.Size)), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 }

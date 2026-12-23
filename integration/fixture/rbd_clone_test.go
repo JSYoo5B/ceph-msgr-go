@@ -352,7 +352,7 @@ func TestRBDCloneNativeOutputShapeIsClosed(t *testing.T) {
 	if _, err := decodeRBDCloneNative("flatten", token, 9, plan, encode(value)); err != nil {
 		t.Fatal("flattened head without a parent refused", err)
 	}
-	if _, err := decodeRBDCloneNative("setup", token, 9, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDCloneNative("setup", token, 9, plan, append(encode(rbdCloneOutput(token, plan, "setup")), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 }

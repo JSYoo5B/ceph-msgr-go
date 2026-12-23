@@ -81,8 +81,10 @@ func TestWriteSameOracleProfileAndAssetProof(t *testing.T) {
 		}
 		proof[field] = original
 	}
+	binary[0] = 0
+	proof["binary_sha256"] = fmt.Sprintf("%x", sha256.Sum256(binary))
 	save()
-	if err := os.WriteFile(path, []byte("not an ELF"), 0600); err != nil {
+	if err := os.WriteFile(path, binary, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := stageWriteSameOracle(project, t.TempDir(), p); err == nil {

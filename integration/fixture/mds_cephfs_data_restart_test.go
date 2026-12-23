@@ -125,19 +125,18 @@ func TestMDSCephFSDataRestartRejectsInvalidStepsAndNativeDuringTransition(t *tes
 		}
 		var result mdsCephFSDataResult
 		for _, name := range []string{"restart-arm", "restart-fire", "restart-status", "restart-adopt", "restart-other"} {
-			// Only invalid steps are called: the cluster is nil, so an accidental
-			// native command here fails this test instead of silently succeeding.
+			// Require the state error before any native work.
 			invalid := name == "restart-other" || name == "restart-arm" && state != "" || name == "restart-fire" && state != "armed" ||
 				(name == "restart-status" || name == "restart-adopt") && state != "applied" && state != "uncertain"
-			if invalid && c.mdsCephFSDataRestartAct(context.Background(), 1, mdsCephFSDataAction{name: name}, &result) == nil {
+			if invalid && wrongRefusal(t, c.mdsCephFSDataRestartAct(context.Background(), 1, mdsCephFSDataAction{name: name}, &result), restartReason[name]) {
 				t.Fatal("invalid restart step admitted", state, name)
 			}
 		}
 		if x.restart.pending() {
-			if err := c.mdsCephFSDataAct(context.Background(), 2, mdsCephFSDataAction{name: "layout-set", target: "dir"}, &result); err == nil || len(x.mutations) != 0 {
+			if err := c.mdsCephFSDataAct(context.Background(), 2, mdsCephFSDataAction{name: "layout-set", target: "dir"}, &result); wrongRefusal(t, err, "owned restart is not adopted") || len(x.mutations) != 0 {
 				t.Fatal("native mutation intent admitted during transition", state, err)
 			}
-			if _, _, err := c.mdsCephFSDataRunNative(context.Background(), "mksnap", "capsnap-a"); err == nil {
+			if _, _, err := c.mdsCephFSDataRunNative(context.Background(), "mksnap", "capsnap-a"); wrongRefusal(t, err, "native action refused while") {
 				t.Fatal("native mutation admitted during transition", state)
 			}
 		}
@@ -167,7 +166,11 @@ func TestMDSCephFSDataRestartAdoptionRequiresTwoExactNativeProofs(t *testing.T) 
 	} {
 		bad := current
 		mutate(&bad)
-		if err := validateMDSCephFSDataAdoption(base, bad, armed, status); err == nil {
+		matching := status
+		observed := rank
+		observed.GID = bad.MDS.GID
+		matching.Rank0 = &observed
+		if err := validateMDSCephFSDataAdoption(base, bad, armed, matching); err == nil {
 			t.Fatal("different FS or old/unproven incarnation adopted", bad)
 		}
 	}

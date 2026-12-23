@@ -513,6 +513,12 @@ func TestRBDJournalChangePrimary(t *testing.T) {
 		if err == nil {
 			t.Error("primary change hid a failure:", name, r)
 		}
+		switch name {
+		case "objects led by different OSDs", "two-member placement", "duplicate member", "placement unavailable", "epoch unknown":
+			if len(c.commands) != 0 || len(c.recorded) != 0 {
+				t.Error("unexpected primary change intent or command", name)
+			}
+		}
 		// No command without its recorded intent, and none after a refused
 		// record.
 		if len(c.commands) > len(c.recorded) || c.markErr != nil && len(c.commands) != 0 || len(c.commands) > 1 {

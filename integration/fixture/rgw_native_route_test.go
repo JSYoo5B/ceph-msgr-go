@@ -107,7 +107,7 @@ func TestRGWNativeRouteRefusesAMissingDiagnosticsDirectoryAndAnOldStream(t *test
 		t.Fatal(err)
 	}
 	ordinary.diagnostics = t.TempDir()
-	if err := runRGWNative(context.Background(), t.TempDir(), ordinary, &out); err == nil {
+	if err := runRGWNative(context.Background(), t.TempDir(), ordinary, &out); wrongRefusal(t, err, "requires an admitted RGW profile") {
 		t.Fatal("routed an unrouted profile")
 	}
 	if out.Len() != 0 {

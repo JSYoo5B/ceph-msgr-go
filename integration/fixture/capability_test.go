@@ -165,13 +165,6 @@ func TestFixtureRefusesCapabilityOutsideItsDeclaration(t *testing.T) {
 	}
 }
 
-// catalogAdmissionProblems is the fixture's admission of catalog rows as the
-// trusted native workflow forwards them: loadProfile accepts the row (every
-// topology, selector and capability rule of the fixture), and a declared
-// capability list is loaded unchanged for the row's own test_run, each
-// capability admitted on the row's topology. A capability's requirement terms
-// are only part of what loadProfile checks, so no reading of those terms can
-// stand in for this.
 // ciSelectorLine is the selectorRowMark line of one admitted row.
 func ciSelectorLine(id string, p profile) string {
 	routed := "0"
@@ -181,6 +174,13 @@ func ciSelectorLine(id string, p profile) string {
 	return fmt.Sprintf("%s %s %s", id, routed, p.testRun)
 }
 
+// catalogAdmissionProblems is the fixture's admission of catalog rows as the
+// trusted native workflow forwards them: loadProfile accepts the row (every
+// topology, selector and capability rule of the fixture), and a declared
+// capability list is loaded unchanged for the row's own test_run, each
+// capability admitted on the row's topology. A capability's requirement terms
+// are only part of what loadProfile checks, so no reading of those terms can
+// stand in for this.
 func catalogAdmissionProblems(rows []ciScenario) []string {
 	var problems []string
 	for _, row := range rows {

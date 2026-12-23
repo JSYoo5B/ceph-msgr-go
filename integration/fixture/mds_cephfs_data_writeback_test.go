@@ -254,22 +254,24 @@ func TestMDSCephFSDataWritebackControlsRequireTheirSelector(t *testing.T) {
 	// With the selector, a restore or log without an applied override and an
 	// eviction during an active drop are refused before any native work.
 	c.profile = writebackProfile(c.profile)
-	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "osd-drop-off"}, &mdsCephFSDataResult{}); err == nil {
+	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "osd-drop-off"}, &mdsCephFSDataResult{}); wrongRefusal(t, err, "restore requires its applied") {
 		t.Fatal("OSD drop restore admitted without an override")
 	}
-	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "osd-log", gid: 4100, nonce: 77}, &mdsCephFSDataResult{}); err == nil {
+	x.owned["owned/77"] = 4100
+	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "osd-log", gid: 4100, nonce: 77}, &mdsCephFSDataResult{}); wrongRefusal(t, err, "log requires its confirmed override") {
 		t.Fatal("OSD drop log admitted without an override")
 	}
+	delete(x.owned, "owned/77")
 	x.osdDrop = &mdsCephFSDataOSDDrop{State: "applied"}
-	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "osd-log", gid: 4100, nonce: 77}, &mdsCephFSDataResult{}); err == nil {
+	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "osd-log", gid: 4100, nonce: 77}, &mdsCephFSDataResult{}); wrongRefusal(t, err, "exact registered owned Go identity") {
 		t.Fatal("OSD drop log admitted for an unregistered identity")
 	}
-	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "evict", gid: 4100}, &mdsCephFSDataResult{}); err == nil || len(x.mutations) != 0 {
+	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "evict", gid: 4100}, &mdsCephFSDataResult{}); wrongRefusal(t, err, "native action refused while") || len(x.mutations) != 0 {
 		t.Fatal("eviction admitted while the OSD drops client messages", err)
 	}
 	x.osdDrop.State = "restored"
 	x.mutations = []*mdsCephFSMutation{{Kind: "eviction", State: "uncertain"}}
-	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "evict", gid: 4100}, &mdsCephFSDataResult{}); err == nil || len(x.mutations) != 1 {
+	if err := c.mdsCephFSDataWritebackAct(context.Background(), 1, mdsCephFSDataAction{name: "evict", gid: 4100}, &mdsCephFSDataResult{}); wrongRefusal(t, err, "eviction was already issued") || len(x.mutations) != 1 {
 		t.Fatal("a second eviction was admitted", err)
 	}
 }

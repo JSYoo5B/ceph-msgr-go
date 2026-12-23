@@ -249,21 +249,21 @@ func TestMDSCephFSDataMutationsAreOneShotAndOrdered(t *testing.T) {
 	c := &fixtureCluster{mdsFresh: &mdsFreshScope{out: out, token: token, name: "owned"}, mdsCephFSData: x}
 	var result mdsCephFSDataResult
 	// Ordered mutations are refused before any native work without their
-	// prerequisite (the cluster is absent, so native work would panic).
+	// prerequisite.
 	for _, name := range []string{"layout-clear", "write-native", "write-trunc", "truncate", "snapshot-create", "snapshot-remove", "capsnap-create-a", "capsnap-create-b", "capsnap-remove-a", "capsnap-remove-b"} {
-		if err := c.mdsCephFSDataAct(context.Background(), 1, mdsCephFSDataAction{name: name, target: "dir"}, &result); err == nil {
+		if err := c.mdsCephFSDataAct(context.Background(), 1, mdsCephFSDataAction{name: name, target: "dir"}, &result); wrongRefusal(t, err, name+" requires an applied "+mdsCephFSDataMutations[name]) {
 			t.Fatal("mutation admitted without its prerequisite", name)
 		}
 	}
 	x.mutations = []*mdsCephFSMutation{{Kind: "layout-set", State: "applied"}, {Kind: "write-trunc", State: "uncertain"}}
 	for _, name := range []string{"layout-set", "write-trunc", "truncate"} {
-		if err := c.mdsCephFSDataAct(context.Background(), 2, mdsCephFSDataAction{name: name, target: "trunc-file"}, &result); err == nil {
+		if err := c.mdsCephFSDataAct(context.Background(), 2, mdsCephFSDataAction{name: name, target: "trunc-file"}, &result); wrongRefusal(t, err, map[string]string{"layout-set": "layout-set was already issued", "write-trunc": "write-trunc was already issued", "truncate": "requires an applied write-trunc"}[name]) {
 			t.Fatal("a repeated or unordered mutation was admitted", name)
 		}
 	}
 	x.mutations = append(x.mutations, &mdsCephFSMutation{Kind: "capsnap-create-a", State: "uncertain"})
 	for _, name := range []string{"capsnap-create-a", "capsnap-create-b", "capsnap-remove-a"} {
-		if err := c.mdsCephFSDataAct(context.Background(), 3, mdsCephFSDataAction{name: name, target: "capsnap-a"}, &result); err == nil {
+		if err := c.mdsCephFSDataAct(context.Background(), 3, mdsCephFSDataAction{name: name, target: "capsnap-a"}, &result); wrongRefusal(t, err, map[string]string{"capsnap-create-a": "already issued", "capsnap-create-b": "requires an applied capsnap-create-a", "capsnap-remove-a": "requires an applied capsnap-create-a"}[name]) {
 			t.Fatal("uncertain cap snapshot permitted replay or dependent mutation", name)
 		}
 	}

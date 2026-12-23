@@ -109,7 +109,7 @@ func TestMDSCephFSRestartStepsAreOrderedAndOneShot(t *testing.T) {
 	// Without an armed restart nothing can be fired, observed or adopted;
 	// these refusals happen before any native command.
 	for _, name := range []string{"restart-fire", "restart-status", "restart-adopt", "restart-unknown"} {
-		if err := c.mdsCephFSRestartAct(context.Background(), 5, mdsCephFSAction{name: name}, &result); err == nil {
+		if err := c.mdsCephFSRestartAct(context.Background(), 5, mdsCephFSAction{name: name}, &result); wrongRefusal(t, err, restartReason[name]) {
 			t.Fatal("restart step admitted without an armed restart", name)
 		}
 	}
@@ -118,21 +118,24 @@ func TestMDSCephFSRestartStepsAreOrderedAndOneShot(t *testing.T) {
 	if x.restart.pending() {
 		t.Fatal("an armed restart must not block ordinary actions")
 	}
-	if err := c.mdsCephFSRestartAct(context.Background(), 6, mdsCephFSAction{name: "restart-arm"}, &result); err == nil {
+	if err := c.mdsCephFSRestartAct(context.Background(), 6, mdsCephFSAction{name: "restart-arm"}, &result); wrongRefusal(t, err, "restart was already armed") {
 		t.Fatal("a second restart was armed")
 	}
 	for _, state := range []string{"intended", "applied", "uncertain"} {
 		x.restart.State = state
+		x.restart.Pause = &mdsCephFSJournalPause{State: "applied"}
+		x.restart.Boundary = &mdsCephFSBoundaryOp{Held: true}
 		if !x.restart.pending() {
 			t.Fatal("an unadopted fired restart must block ordinary actions", state)
 		}
-		if err := c.mdsCephFSRestartAct(context.Background(), 7, mdsCephFSAction{name: "restart-fire"}, &result); err == nil {
+		if err := c.mdsCephFSRestartAct(context.Background(), 7, mdsCephFSAction{name: "restart-fire"}, &result); wrongRefusal(t, err, restartReason["restart-fire"]) {
 			t.Fatal("a fired restart was fired again", state)
 		}
 	}
+	x.restart.Pause, x.restart.Boundary = nil, nil
 	x.restart.State = "adopted"
 	for _, name := range []string{"restart-fire", "restart-status", "restart-adopt", "restart-pause", "restart-inflight", "restart-resume"} {
-		if err := c.mdsCephFSRestartAct(context.Background(), 8, mdsCephFSAction{name: name, gid: 42, tid: 7}, &result); err == nil || x.restart.pending() {
+		if err := c.mdsCephFSRestartAct(context.Background(), 8, mdsCephFSAction{name: name, gid: 42, tid: 7}, &result); wrongRefusal(t, err, restartReason[name]) || x.restart.pending() {
 			t.Fatal("an adopted restart admitted another step", name)
 		}
 	}
@@ -151,7 +154,7 @@ func TestMDSCephFSJournalBoundaryIsOrderedAndOneShot(t *testing.T) {
 	var result mdsCephFSResult
 	refused := func(name string, why string) {
 		t.Helper()
-		if err := c.mdsCephFSRestartAct(context.Background(), 9, mdsCephFSAction{name: name, gid: 42, tid: 7}, &result); err == nil {
+		if err := c.mdsCephFSRestartAct(context.Background(), 9, mdsCephFSAction{name: name, gid: 42, tid: 7}, &result); wrongRefusal(t, err, boundaryReason[name]) {
 			t.Fatal("journal boundary step admitted", name, why)
 		}
 	}
@@ -168,7 +171,7 @@ func TestMDSCephFSJournalBoundaryIsOrderedAndOneShot(t *testing.T) {
 	x.restart.Pause = &mdsCephFSJournalPause{State: "applied"}
 	refused("restart-pause", "twice")
 	refused("restart-fire", "without an in-flight proof")
-	if err := c.mdsCephFSRestartAct(context.Background(), 9, mdsCephFSAction{name: "restart-inflight", gid: 43, tid: 7}, &result); err == nil {
+	if err := c.mdsCephFSRestartAct(context.Background(), 9, mdsCephFSAction{name: "restart-inflight", gid: 43, tid: 7}, &result); wrongRefusal(t, err, "observed owned Go session") {
 		t.Fatal("in-flight check admitted for an unobserved session")
 	}
 	x.restart.Boundary = &mdsCephFSBoundaryOp{GlobalID: 42, TID: 7, InFlight: true}
@@ -325,7 +328,7 @@ func TestMDSCephFSJournalPauseIsBoundToTheArmedGID(t *testing.T) {
 				t.Fatal("the interrupted pause is not recorded as uncertain", p)
 			}
 			onlyArmed(t, fake)
-			if err := act(c, "restart-fire"); err == nil {
+			if err := act(c, "restart-fire"); wrongRefusal(t, err, "applied journal pause") {
 				t.Fatal("a restart was fired behind an uncertain pause")
 			}
 		})
@@ -475,7 +478,7 @@ func TestMDSCephFSHistoricOpsKeepOneClient(t *testing.T) {
 	x := &mdsCephFSScope{owned: map[string]uint64{"172.19.0.9:0/77": 4950}}
 	c := &fixtureCluster{mdsCephFS: x}
 	var result mdsCephFSResult
-	if err := c.mdsCephFSHistoricOps(context.Background(), 4951, &result); err == nil {
+	if err := c.mdsCephFSHistoricOps(context.Background(), 4951, &result); wrongRefusal(t, err, "observed owned Go session") {
 		t.Fatal("historic ops admitted for an unobserved GlobalID")
 	}
 }
@@ -649,4 +652,22 @@ func TestMDSCephFSBlocklistReceiptFieldsKeepOrder(t *testing.T) {
 	if !strings.Contains(string(data), `"kept_new_blocklist":null,"final_blocklist":[{"address":"a","range":false,"until":""}],"blocklist_restored":false}`) {
 		t.Fatal("final blocklist field moved", string(data))
 	}
+}
+
+var restartReason = map[string]string{
+	"restart-arm":      "restart was already armed",
+	"restart-fire":     "fire requires one armed",
+	"restart-status":   "status requires a fired",
+	"restart-adopt":    "adoption requires a fired",
+	"restart-unknown":  "restart action is not admitted",
+	"restart-other":    "restart action is not admitted",
+	"restart-pause":    "journal pause requires one armed",
+	"restart-inflight": "in-flight check requires the applied",
+	"restart-resume":   "journal resume requires a held",
+}
+var boundaryReason = map[string]string{
+	"restart-fire":     "requires the applied journal pause",
+	"restart-pause":    restartReason["restart-pause"],
+	"restart-inflight": restartReason["restart-inflight"],
+	"restart-resume":   restartReason["restart-resume"],
 }

@@ -27,7 +27,7 @@ func TestSetChunkControlIsClosedAndSelectedOnce(t *testing.T) {
 		}
 	}
 	c.setChunkSelected = true
-	if err := c.setChunkNative(context.Background(), out); err == nil {
+	if err := c.setChunkNative(context.Background(), out); wrongRefusal(t, err, "checkpoint was already selected") {
 		t.Fatal("SET_CHUNK checkpoint was reissued")
 	}
 }

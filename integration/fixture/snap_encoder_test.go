@@ -162,6 +162,7 @@ func TestSnapEncoderProofRejectsUnverifiedOrMismatchedReceipts(t *testing.T) {
 		{"empty front", func(p map[string]any) {
 			fixture := p["fixtures"].(map[string]any)["snap-native-reply-v6-rollback"].(map[string]any)
 			fixture["front_hex"], fixture["front_bytes"] = "", json.Number("0")
+			fixture["native_header"].(map[string]any)["front_len"] = json.Number("0")
 		}},
 		{"first request mislabeled as reply consistently", func(p map[string]any) {
 			snapRelabel(p, "snap-native-request-v6-read", 43, 2)

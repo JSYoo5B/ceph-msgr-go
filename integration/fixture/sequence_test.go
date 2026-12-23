@@ -61,8 +61,7 @@ func TestSequenceLoadsTheOneProfileOfItsMembers(t *testing.T) {
 			t.Errorf("%s: sequence accepted: %+v", name, p)
 		}
 	}
-	// Members whose own profiles differ (here by the capability-admitted
-	// fixture mode) cannot share one fixture.
+	// Ordinary members with the same profile can share a fixture.
 	broad := func(change map[string]string) func(string) string {
 		env := map[string]string{"CEPH_MSGR_TEST_KEY_TYPE": "aes", "CEPH_MSGR_TEST_SERVICE_CIPHER": "aes", "CEPH_MSGR_TEST_IP_FAMILY": "4",
 			"CEPH_MSGR_TEST_RUNTIME": "host", "CEPH_MSGR_TEST_CONNECTION_MODE": "crc"}

@@ -75,7 +75,7 @@ func TestCopyFromErrorScopeRejectsInvalidEffectiveValuesBeforeMutation(t *testin
 				}
 				return []byte(raw), nil
 			})
-			if err == nil || scope.receipt.ApplyAttempted || sets != 0 {
+			if err == nil || scope.receipt.Before == "true" && !strings.Contains(err.Error(), "initially disabled") || scope.receipt.ApplyAttempted || sets != 0 {
 				t.Fatal("invalid/originally-enabled option admitted", err, sets)
 			}
 		})

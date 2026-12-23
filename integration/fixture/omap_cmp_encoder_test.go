@@ -127,6 +127,7 @@ func TestOmapCmpEncoderProofRejectsUnverifiedOrMismatchedReceipts(t *testing.T) 
 		{"empty front", func(p map[string]any) {
 			fixture := p["fixtures"].(map[string]any)["omap-cmp-native-reply-v6-enoent"].(map[string]any)
 			fixture["front_hex"], fixture["front_bytes"] = "", json.Number("0")
+			fixture["native_header"].(map[string]any)["front_len"] = json.Number("0")
 		}},
 		{"request mislabeled as reply consistently", func(p map[string]any) {
 			fixture := p["fixtures"].(map[string]any)["omap-cmp-native-request-v6-all"].(map[string]any)

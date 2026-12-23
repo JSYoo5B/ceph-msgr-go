@@ -11,17 +11,17 @@ func TestNamedManagerOracleRejectsUnboundedSelectorsBeforeNativeWork(t *testing.
 	for _, fields := range [][]string{nil, {"1"}, {"1", "anything"}, {"1", "before", "extra"}} {
 		c := fixtureCluster{}
 		c.profile.mgrCount = "2"
-		if err := c.namedManagerOracle(context.Background(), t.TempDir(), fields); err == nil {
+		if err := c.namedManagerOracle(context.Background(), t.TempDir(), fields); wrongRefusal(t, err, "invalid named MGR oracle request") {
 			t.Fatal("accepted arbitrary control selector", fields)
 		}
 	}
 	c := fixtureCluster{}
 	c.profile.mgrCount = "0"
-	if err := c.namedManagerOracle(context.Background(), t.TempDir(), []string{"1", "before"}); err == nil {
+	if err := c.namedManagerOracle(context.Background(), t.TempDir(), []string{"1", "before"}); wrongRefusal(t, err, "invalid named MGR oracle request") {
 		t.Fatal("accepted absent MGR fixture")
 	}
 	c.profile.mgrCount = "2"
-	if err := c.namedManagerOracle(context.Background(), t.TempDir(), []string{"1", "after"}); err == nil {
+	if err := c.namedManagerOracle(context.Background(), t.TempDir(), []string{"1", "after"}); wrongRefusal(t, err, "requires a valid before receipt") {
 		t.Fatal("accepted after observation without baseline")
 	}
 }

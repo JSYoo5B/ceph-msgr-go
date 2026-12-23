@@ -710,7 +710,7 @@ func TestRBDLockNativeOutputShapeIsClosed(t *testing.T) {
 			t.Fatal("malformed RBD lock observation admitted:", name)
 		}
 	}
-	if _, err := decodeRBDLockNative("setup", token, 9, plan, bytes.Repeat([]byte(" "), rbdBaseJSONLimit+1)); err == nil {
+	if _, err := decodeRBDLockNative("setup", token, 9, plan, append(encode(rbdLockOutput(token, plan, "setup")), bytes.Repeat([]byte(" "), rbdBaseJSONLimit)...)); err == nil {
 		t.Fatal("oversized output admitted")
 	}
 	// The lock-owner-loss actions: no output of one is admitted as another,

@@ -167,7 +167,7 @@ func TestLegacyPoolPolicyStrictMapIdentityAndActualFlags(t *testing.T) {
 	if _, err := decodeLegacyPoolPolicy([]byte(readyLegacyPools), ""); err == nil {
 		t.Fatal("empty unpublished expected fixture FSID admitted")
 	}
-	if _, err := decodeLegacyPoolPolicy(make([]byte, (1<<20)+1), "fixture"); err == nil {
+	if _, err := decodeLegacyPoolPolicy([]byte(readyLegacyPools+strings.Repeat(" ", 1<<20)), "fixture"); err == nil {
 		t.Fatal("oversized native JSON admitted")
 	}
 	// Native flags_names is display-only; numeric zero is still required and

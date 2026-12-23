@@ -192,8 +192,15 @@ func TestManagerPreparationRejectsOutsideAndDuplicateIdentitiesWithoutControls(t
 			owned = []string{"a", "a"}
 		}
 		f := fakeManagerPreparation{frames: []managerPreparationFrame{{state: state}}}
-		if err := prepareManagerFailoverWithBackend(context.Background(), owned, f.backend(), time.Second); err == nil || len(f.controls()) != 0 || len(f.receipts) != 0 {
-			t.Fatal("invalid ownership allowed preparation", fault, err, f)
+		want := "outside or duplicate identity"
+		switch fault {
+		case "duplicate owned":
+			want = "two unique owned daemons"
+		case "zero epoch":
+			want = "invalid native MGR preparation map identity"
+		}
+		if err := prepareManagerFailoverWithBackend(context.Background(), owned, f.backend(), time.Second); err == nil || !strings.Contains(err.Error(), want) || len(f.controls()) != 0 || len(f.receipts) != 0 {
+			t.Error("invalid ownership allowed preparation", fault, err, f)
 		}
 	}
 }

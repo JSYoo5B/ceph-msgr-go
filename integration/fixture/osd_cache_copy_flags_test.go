@@ -15,14 +15,14 @@ func TestCacheCopyFlagsControlIsClosed(t *testing.T) {
 		{"10", "owned", cacheCopyFlagsAction, "prepare", "extra"},
 		{"10", "owned", cacheCopyFlagsAction, "overlay"},
 	} {
-		if err := c.osdCachePoolsControl(context.Background(), x.Out, fields); err == nil || x.LastID != 9 || len(x.Steps) != 0 {
+		if err := c.osdCachePoolsControl(context.Background(), x.Out, fields); wrongRefusal(t, err, "unsupported copy cache-flag observer control") || x.LastID != 9 || len(x.Steps) != 0 {
 			t.Fatal("closed control accepted", fields, err)
 		}
 	}
 	// Without owned resources nothing runs, though the identity is consumed.
 	for i, phase := range []string{"prepare", "overlay-set", "overlay-remove", "finish"} {
 		id := []string{"10", "11", "12", "13"}[i]
-		if err := c.osdCachePoolsControl(context.Background(), x.Out, []string{id, "owned", cacheCopyFlagsAction, phase}); err == nil || len(x.Steps) != 0 {
+		if err := c.osdCachePoolsControl(context.Background(), x.Out, []string{id, "owned", cacheCopyFlagsAction, phase}); wrongRefusal(t, err, "requires prepared cache-pool resources") || len(x.Steps) != 0 {
 			t.Fatal("ran without prepared resources", phase, err)
 		}
 	}
