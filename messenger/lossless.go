@@ -1446,6 +1446,16 @@ func unwritableFrame(err error) bool {
 
 func (l *Link) readLoop(t *Transport, attempt uint64) {
 	defer l.reg.wg.Done()
+	// Terminal inbound errors close the link under its lock. Remove it
+	// only after unlocking, preserving registry-before-link lock order.
+	// A retired transport of a live link must leave it registered.
+	defer func() {
+		select {
+		case <-l.done:
+			l.reg.remove(l)
+		default:
+		}
+	}()
 	for {
 		f, err := t.reader.Read()
 		if errors.Is(err, transport.ErrAborted) {
