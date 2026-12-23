@@ -20,6 +20,10 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 //     header (4/3; 2/2 without OSDENC, 1/1 without PGID64 or PGPOOL3,
 //     messages/MOSDMap.h) and the OSDMap encodings inside, which are
 //     consumer bytes. The OSD role decodes only the 4/3 envelope.
+//   - OSDMAP_ENC (39): bit 21 also names CRUSH_CHOOSE_ARGS. OSDMap::encode
+//     passes negotiated features to CRUSH for full maps only with bit 39.
+//     The classic encoding drops them and can trip CrushWrapper::encode's
+//     assertion on per-pool weight-sets. Map contents remain opaque.
 //   - SERVER_KRAKEN (14 with 57), SERVER_LUMINOUS (21 with 57) and
 //     OSDHASHPSPOOL (30): admission only. A stock MON requires
 //     SERVER_LUMINOUS of OSD peers (ceph_mon.cc), and
@@ -37,7 +41,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // SERVER_REEF for pg_upmap_primaries and STRETCH_MODE) are not advertised:
 // a MON of such a cluster answers IDENT_MISSING_FEATURES, a reported
 // outcome.
-const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
+const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
 
 // OSDPeerRequiredFeatures is what the OSD role requires of its MON and MGR:
 // a stock OSD's lossy_client(osd_required) policy for both (UID, PGID64,

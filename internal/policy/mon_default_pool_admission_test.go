@@ -21,7 +21,7 @@ func TestMonSessionsAdmitDefaultClusterMaps(t *testing.T) {
 	}{
 		{"client control to MON", client, true},
 		{"MDS role to MON", MDSMonFeatures, true},
-		{"OSD role to MON", OSDMonFeatures, false}, // receives OSDMaps too; lacks OSDMAP_ENC
+		{"OSD role to MON", OSDMonFeatures, true},
 		{"MON role to MON peer", MonPeerFeatures, false},
 		{"MON role to OSD", MonOSDPeerFeatures, false},
 	} {
