@@ -299,7 +299,7 @@ internal/daemontest/  test doubles shared by the daemon roles' tests
 A message codec lives in the package of the daemon protocol that defines its
 message type, except for shared map traffic such as `MOSDMap` and
 `MMgrBeacon` in `internal/proto/maps`: `MOSD*` in `osd`, `MMgr*` and `MPGStats` in `mgr`, `MMon*`,
-`MLog`, `MConfig`, `MStatfs` and `MPoolOp` in `mon`; encode and decode of one
+`MLog`, `MConfig`, `MStatfs`, `MGetPoolStats` and `MPoolOp` in `mon`; encode and decode of one
 message stay together. The command messages every daemon answers are in
 `command`, and the versioned-structure, bound and refusal rules every codec
 shares are in `codec`. The protocol packages import each other in one

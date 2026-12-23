@@ -312,10 +312,10 @@ const (
 	KVDataMessage uint16 = 54
 	// FSMapMessage is sent by MON and received by clients as MFSMap, header 1/1 (messages/MFSMap.h).
 	FSMapMessage uint16 = 45
-	// GetPoolStatsMessage is received by the MON role: MGetPoolStats, header 1/1
+	// GetPoolStatsMessage is sent by clients and received by the MON role: MGetPoolStats, header 1/1
 	// (messages/MGetPoolStats.h).
 	GetPoolStatsMessage uint16 = 58
-	// GetPoolStatsReplyMessage is sent by the MON role: MGetPoolStatsReply, header 2/1
+	// GetPoolStatsReplyMessage is received by clients and sent by the MON role: MGetPoolStatsReply, header 2/1
 	// (messages/MGetPoolStatsReply.h).
 	GetPoolStatsReplyMessage uint16 = 59
 	// NVMeofGwBeaconMessage is received by the MON role: MNVMeofGwBeacon, header 1/1 or 2/2 by the

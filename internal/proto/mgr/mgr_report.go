@@ -300,3 +300,21 @@ func DecodePGMapDigest(b []byte, limit uint32) (g PGMapDigest, err error) {
 	}
 	return g, nil
 }
+
+// DecodePoolUsage reads one pool_stat_t and projects the unscaled object
+// counters. Without OSDENC the MON emits v4, a single version byte followed
+// by the collection and two log sizes. MGR digests still require v7.
+func DecodePoolUsage(d *wire.Decoder, legacy bool) (bytes, objects int64) {
+	if !legacy {
+		s := decodePoolStat(d)
+		return s.Sum.NumBytes, s.Sum.NumObjects
+	}
+	if d.U8() != 4 {
+		d.Fail(wire.ErrVersion)
+		return 0, 0
+	}
+	sum := decodeObjectStatCollection(d)
+	d.U64()
+	d.U64()
+	return sum.NumBytes, sum.NumObjects
+}
