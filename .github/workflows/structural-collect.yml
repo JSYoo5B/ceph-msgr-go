@@ -8,7 +8,7 @@ name: Structural review evidence
 # documentation and tools alone skip every later step and publish nothing new.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -18,9 +18,8 @@ env:
   # falls back to the module's origin; go.sum verifies either source.
   GOPROXY: 'https://proxy.golang.org|direct'
 
-# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:

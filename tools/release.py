@@ -1,6 +1,6 @@
 """Plan an exact revision, judge the dispatched batches and recheck a release.
 
-The controller comes from main. Only the declaration reader examines Git
+The controller comes from a trusted workflow revision. Only the declaration reader examines Git
 objects of the selected revision. The candidate may predate the controller.
 A campaign's batches need distinct numbers even when the same scenario
 occurs on another runner architecture or in another repetition: that number
@@ -16,11 +16,15 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 import native_env
 import native_verdict
 import scenario_plan as planner
 import windows_interop
+
+sys.path.append(str(planner.ROOT / ".github/scripts"))
+import main_rules
 
 
 REPOSITORY = "JSYoo5B/ceph-msgr-go"
@@ -212,10 +216,104 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
     return plan
 
 
+def full_sha(value):
+    require(isinstance(value, str) and re.fullmatch("[a-f0-9]{40}", value)
+            and value != "0" * 40, "missing commit identity")
+    return value
+
+
+def pull_identity(pr):
+    """Pin the target name and source revision across lookups of the live PR."""
+    return (pr["number"], pr["base"]["repo"]["full_name"], pr["base"]["ref"],
+            pr["head"]["repo"]["full_name"],
+            pr["head"]["ref"], full_sha(pr["head"]["sha"]))
+
+
+def select_event(event, payload, env, get):
+    """Select only immutable revisions. A live lookup may veto an obsolete PR."""
+    require(env["GITHUB_REPOSITORY"] == REPOSITORY, "unexpected repository")
+    controller = full_sha(env["GITHUB_WORKFLOW_SHA"])
+    execution = dict(event=event, controller=controller, run_id=env["GITHUB_RUN_ID"])
+    if event == "workflow_dispatch":
+        require(env["GITHUB_REF"] == "refs/heads/main", "dispatch from main only")
+        inputs = payload["inputs"]
+        sha = full_sha(inputs["sha"])
+        return dict(execution, target="main", base=controller, head=sha, tested=sha,
+                    mode=inputs["mode"], stage="full")
+
+    stage = env["QUALIFICATION_STAGE"]
+    require(stage in ("plan", "full"), "automatic qualification disabled")
+    registered = env.get("QUALIFICATION_SUPPORT", "").split()
+    if event == "push":
+        require(env["GITHUB_REF_PROTECTED"] == "true" and not payload["deleted"]
+                and payload["ref"] == env["GITHUB_REF"] and payload["ref"].startswith("refs/heads/"),
+                "expected protected branch push")
+        target = payload["ref"].removeprefix("refs/heads/")
+        if target != "main":
+            main_rules.require_support(target, registered)
+        sha = full_sha(payload["after"])
+        require(controller == sha == env["GITHUB_SHA"], "wrong publication revision")
+        return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
+                    mode="qualify", stage=stage)
+
+    require(event == "pull_request_target", "unsupported event")
+    action = payload["action"]
+    require(action in ("opened", "reopened", "synchronize") or
+            (action == "edited" and payload.get("changes", {}).get("base", {}).get("ref", {}).get("from")),
+            "not a candidate update")
+    pr = payload["pull_request"]
+    identity = pull_identity(pr)
+    number, repo, target, source, branch, head = identity
+    require(repo == REPOSITORY and number == payload["number"], "wrong pull request")
+    kind = main_rules.classify_pr(target, branch, source, registered)
+    require(kind in ("promotion", "maintenance"), "not a publication target")
+    # GitHub may send the previous test merge in the webhook. Wait only for
+    # computation of the merge for these exact refs, never for another push.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        current = get(f"pulls/{number}")
+        require(current["state"] == "open" and pull_identity(current) == identity,
+                "superseded pull request")
+        if current["mergeable"] is not None:
+            break
+    require(current["mergeable"] is True, "test merge unavailable")
+    sha = full_sha(current["merge_commit_sha"])
+    # Both PR objects can retain an earlier base SHA after the branch moves.
+    # Only the test merge is checked out. Its first parent must be this tip.
+    tip = get(f"git/ref/heads/{target}")
+    require(tip["ref"] == f"refs/heads/{target}" and tip["object"]["type"] == "commit",
+            "unexpected publication ref")
+    base = full_sha(tip["object"]["sha"])
+    return dict(execution, action=action, pull=number, target=target, base=base, head=head,
+                tested=sha, mode="qualify", stage=stage)
+
+
+def event_execution():
+    payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    return select_event(os.environ["GITHUB_EVENT_NAME"], payload, os.environ, api)
+
+
+def route(args):
+    execution = event_execution()
+    print("sha=" + execution["tested"])
+    print("execution=" + canonical(execution).decode())
+
+
+def bind_execution(execution, sha, mode):
+    require(execution["tested"] == sha and execution["mode"] == mode, "wrong event candidate")
+    if execution["event"] == "pull_request_target":
+        parents = subprocess.check_output(["git", "show", "-s", "--format=%P", sha], text=True)
+        require(parents.split() == [execution["base"], execution["head"]], "wrong test merge parents")
+
+
 def plan_command(args):
     revision(args.sha, checkout=True)
     plan = build(args.sha, planner.load_catalog_document(args.sha), args.mode,
                  args.selectors.split(), args.repetitions, plan_attempt=int(os.getenv("GITHUB_RUN_ATTEMPT", "1")))
+    if os.getenv("RELEASE_EXECUTION"):
+        plan["execution"] = json.loads(os.environ["RELEASE_EXECUTION"])
+        bind_execution(plan["execution"], args.sha, args.mode)
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
 
@@ -226,7 +324,6 @@ def plan_command(args):
     # in the frozen artifact consumed by the summary job.
     if args.mode == "qualify":
         plan["runtime_images"] = candidate_images(args.sha)
-        plan["execution"] = dict(run_id=os.getenv("GITHUB_RUN_ID"), controller=os.getenv("GITHUB_WORKFLOW_SHA"))
         plan["coverage"] = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         plan["coverage_sha256"] = fingerprint(plan["coverage"])
     args.output.write_bytes(canonical(plan) + b"\n")
@@ -439,10 +536,15 @@ def verdict(args):
     plan = json.loads(args.plan.read_text())
     require(re.fullmatch("[a-f0-9]{40}", args.sha) and plan["sha"] == args.sha and
             plan["mode"] == args.mode, "wrong frozen plan")
+    execution = json.loads(os.environ["RELEASE_EXECUTION"])
+    require(execution == plan["execution"] and execution["stage"] == "full" and
+            execution["tested"] == args.sha and execution["mode"] == args.mode and
+            execution["run_id"] == str(args.run), "obsolete or incomplete execution")
     if args.mode == "qualify":
         required = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         verify_coverage(plan, required)
-        report_recoveries(args.results, args.sha, args.run, args.attempt)
+        if execution["event"] != "pull_request_target":
+            report_recoveries(args.results, args.sha, args.run, args.attempt)
     else:
         print("Observations only. This run cannot qualify a candidate.")
     evaluate(plan, args.results, args.sha, args.mode, args.run, args.attempt)
@@ -451,6 +553,7 @@ def verdict(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    commands.add_parser("route").set_defaults(handler=route)
     for name, handler in (("plan", plan_command), ("evidence", evidence), ("verdict", verdict)):
         command = commands.add_parser(name)
         command.set_defaults(handler=handler)

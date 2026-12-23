@@ -1,7 +1,12 @@
 name: Qualification and replay
-run-name: ${{ inputs.mode }} ${{ inputs.sha }}
+run-name: ${{ inputs.mode || github.event_name }} ${{ inputs.sha || github.event.pull_request.head.sha || github.sha }}
 
 on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches: [main, 'support/0.*']
+  push:
+    branches: [main, 'support/0.*']
   workflow_dispatch:
     inputs:
       mode:
@@ -26,30 +31,49 @@ permissions:
   contents: read
   actions: read
 
+# Independent runs cannot evict one another. Recheck the PR before accepting
+# the frozen plan, including when an old attempt finishes after a retarget.
+env:
+  QUALIFICATION_STAGE: ${{ vars.QUALIFICATION_STAGE }}
+  QUALIFICATION_SUPPORT: ${{ vars.QUALIFICATION_SUPPORT }}
+
 jobs:
   plan:
-    name: Plan ${{ inputs.sha }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      ((vars.QUALIFICATION_STAGE == 'plan' || vars.QUALIFICATION_STAGE == 'full') &&
+       ((github.event_name == 'push' && github.ref_protected && !github.event.deleted) ||
+        (github.event_name == 'pull_request_target' &&
+         (github.event.action != 'edited' || github.event.changes.base.ref.from) &&
+         (github.base_ref != 'main' ||
+          (github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository)))))
+    permissions:
+      contents: read
+      pull-requests: read
+    name: Plan ${{ inputs.sha || github.event.pull_request.number || github.sha }}
     runs-on: ubuntu-24.04
     cache-mode: read
     timeout-minutes: 15
     outputs:
+      sha: ${{ steps.route.outputs.sha }}
+      mode: ${{ inputs.mode || 'qualify' }}
+      stage: ${{ inputs.mode && 'full' || vars.QUALIFICATION_STAGE }}
       matrix: ${{ steps.plan.outputs.matrix }}
       checks: ${{ steps.plan.outputs.checks }}
     steps:
-      - name: Require the trusted branch and a full commit
-        shell: bash
-        env:
-          REVISION: ${{ inputs.sha }}
-        run: |
-          test "$GITHUB_REF" = refs/heads/main
-          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+      - name: Select the exact candidate from the trusted event
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release.py route >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.sha }}
+          ref: ${{ steps.route.outputs.sha }}
+          allow-unsafe-pr-checkout: ${{ github.event_name == 'pull_request_target' }}
           path: candidate
           persist-credentials: false
           fetch-depth: 0
@@ -58,13 +82,14 @@ jobs:
         working-directory: candidate
         shell: bash
         env:
-          REVISION: ${{ inputs.sha }}
-          MODE: ${{ inputs.mode }}
+          RELEASE_EXECUTION: ${{ steps.route.outputs.execution }}
+          REVISION: ${{ steps.route.outputs.sha }}
+          MODE: ${{ inputs.mode || 'qualify' }}
           SELECTORS: ${{ inputs.selectors }}
-          COUNT: ${{ inputs.repetitions }}
+          COUNT: ${{ github.event.inputs.repetitions || '1' }}
         run: |
           test "$(git rev-parse HEAD)" = "$REVISION"
-          if test "$MODE" = qualify; then
+          if test "$GITHUB_EVENT_NAME" = workflow_dispatch && test "$MODE" = qualify; then
             git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
           fi
           python3 ../tools/release.py plan --sha "$REVISION" --mode "$MODE" \
@@ -80,6 +105,7 @@ jobs:
   native:
     name: Native
     needs: plan
+    if: needs.plan.outputs.stage == 'full'
     cache-mode: read
     strategy:
       fail-fast: false
@@ -89,29 +115,30 @@ jobs:
     uses: ./.github/workflows/native-scenarios.yml
     with:
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
-      ref: ${{ inputs.sha }}
-      campaign: ${{ inputs.mode }}
-      release_retry: ${{ inputs.mode == 'qualify' }}
+      ref: ${{ needs.plan.outputs.sha }}
+      campaign: ${{ needs.plan.outputs.mode }}
+      release_retry: ${{ needs.plan.outputs.mode == 'qualify' }}
       retention_days: '30'
 
   platform:
     name: Platform
     needs: plan
-    if: inputs.mode == 'qualify'
+    if: needs.plan.outputs.stage == 'full' && needs.plan.outputs.mode == 'qualify'
     cache-mode: read
     uses: ./.github/workflows/platform-checks.yml
     with:
       matrix: ${{ needs.plan.outputs.checks }}
-      ref: ${{ inputs.sha }}
+      ref: ${{ needs.plan.outputs.sha }}
 
   summary:
-    name: ${{ inputs.mode == 'qualify' && 'Qualification' || 'Observation' }} ${{ inputs.sha }} attempt ${{ github.run_attempt }}
+    name: ${{ needs.plan.outputs.mode == 'qualify' && 'Qualification' || 'Observation' }} ${{ needs.plan.outputs.sha }} attempt ${{ github.run_attempt }}
     needs: [plan, native, platform]
-    if: always() && github.ref == 'refs/heads/main'
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.stage == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+      pull-requests: read
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,11 +153,17 @@ jobs:
         with:
           pattern: scenario-${{ github.run_id }}-*
           path: ${{ runner.temp }}/results
+      - name: Recheck the event before accepting results
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release.py route >> "$GITHUB_OUTPUT"
       - name: Check every native result and report recovered failures
         env:
-          REVISION: ${{ inputs.sha }}
-          MODE: ${{ inputs.mode }}
-          GH_TOKEN: ${{ inputs.mode == 'qualify' && github.token || '' }}
+          RELEASE_EXECUTION: ${{ steps.current.outputs.execution }}
+          REVISION: ${{ needs.plan.outputs.sha }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request_target' && needs.plan.outputs.mode == 'qualify' && github.token || '' }}
         shell: bash
         run: |
           python3 tools/release.py verdict --mode "$MODE" --sha "$REVISION" --run "$GITHUB_RUN_ID" \
@@ -142,7 +175,7 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           NATIVE: ${{ needs.native.result }}
           PLATFORM: ${{ needs.platform.result }}
-          MODE: ${{ inputs.mode }}
+          MODE: ${{ needs.plan.outputs.mode }}
         run: |
           test "$PLAN:$NATIVE" = success:success
           if test "$MODE" = qualify; then test "$PLATFORM" = success; else test "$PLATFORM" = skipped; fi

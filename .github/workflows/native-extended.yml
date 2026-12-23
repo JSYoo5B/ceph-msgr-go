@@ -2,15 +2,14 @@ name: Extended native advisory
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
   actions: read
 
-# Retargets replace runs in the PR group. Independent title and body edits can finish on an older base.
 concurrency:
-  group: native-extended-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
+  group: native-extended-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:

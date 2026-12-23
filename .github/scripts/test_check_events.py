@@ -6,11 +6,11 @@ ROOT = Path(__file__).resolve().parents[1] / "workflows"
 
 
 class CheckEvents(unittest.TestCase):
-    def test_retarget_repeats_collection_and_both_plans(self):
+    def test_reopen_repeats_collection_and_both_plans(self):
         for workflow in ("ci", "code", "structural-collect"):
             source = (ROOT / (workflow + ".yml")).read_text()
             with self.subTest(workflow=workflow):
-                self.assertIn("on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\n", source)
+                self.assertIn("on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n", source)
                 if workflow != "structural-collect":
                     self.assertIn("  changes:\n    uses: ./.github/workflows/change-plan.yml", source)
 
@@ -21,14 +21,16 @@ class CheckEvents(unittest.TestCase):
                       source)
         self.assertIn("  cancel-in-progress: true", source)
 
-    def test_only_retarget_edits_share_the_pr_queue(self):
-        for workflow in ("ci", "code", "native-baseline", "native-arm64", "structural-collect"):
+    def test_no_edit_run_or_edit_queue(self):
+        for workflow in ("ci", "code", "native-baseline", "native-arm64", "native-extended", "structural-collect"):
             with self.subTest(workflow=workflow):
                 source = (ROOT / (workflow + ".yml")).read_text()
                 group = source.split("concurrency:\n  group: ", 1)[1].splitlines()[0]
                 self.assertIn("github.event.pull_request.number", group)
-                self.assertTrue(group.endswith("${{ github.event.action == 'edited' && !github.event.changes.base "
-                                               "&& format('-edit-{0}', github.run_id) || '' }}"))
+                self.assertIn("types: [opened, synchronize, reopened]", source)
+                self.assertNotIn("edited", source)
+                self.assertNotIn("-edit-", group)
+                self.assertIn("cancel-in-progress: true", source)
 
     def test_maintained_pushes_and_pr_checkout(self):
         for workflow in ("ci", "code"):

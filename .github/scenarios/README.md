@@ -173,6 +173,51 @@ lookup in any other form.
 
 ## Fixed commits, release qualification and replay
 
+### Automatic qualification
+
+The automatic routes in `release.yml` are opt-in. Leave the repository
+variable `QUALIFICATION_STAGE` unset until the trusted workflow is installed.
+Use the [branch policy](../../docs/contributing/releasing.md#check-branch-eligibility-offline).
+Set `QUALIFICATION_SUPPORT` to space-separated registered maintenance
+branches only. The default list is empty. Before registering a branch,
+account for fork PRs into that branch. At the full stage they start the
+entire matrix without the approval prompt used for some fork PR workflows.
+
+1. Set the stage to `plan` after verifying protection of each publication
+   branch. Open, reopen or synchronize a promotion or maintenance PR, or
+   retarget one to a publication branch. Check the plan artifact against
+   the PR number, target, base SHA, head SHA, workflow SHA and test merge.
+   Verify that the merge parents are the target branch tip resolved at
+   planning and the event head, in that order. The PR's recorded base SHA
+   can lag behind the branch. Only the test merge SHA is tested.
+   For a protected publication push, check the previous and pushed commits
+   against `before` and `after`. This stage runs no test matrix.
+2. Set the stage to `full` for independent trial runs. Compare the native
+   and platform coverage with a full plan even for documentation changes.
+   Exercise a retarget and overlapping updates. The controller checks the
+   current PR and resolves the target branch again at verdict time.
+   Discard the run if the tip, target, head or test merge changed. If GitHub
+   is computing the merge, the controller retries four times over 15 seconds
+   and rechecks both refs each time. If no matching merge is available,
+   resolve any conflict and reopen
+   or push to get a fresh event. Each push keeps its own exact revision.
+3. Unset the stage to stop new automatic plans. Neither stage changes a
+   ruleset, authorizes a release or replaces the manual evidence command.
+   Verify full results before considering any separate enforcement change.
+
+The PR controller uses `pull_request_target` from the default branch.
+Only a base change qualifies on edit. A text edit can produce an empty
+controller run, with no shared cancellation group, verdict or status.
+Pushes use the protected publication workflow revision. The controller
+reads candidate declarations as Git objects. Candidate checkout is
+explicitly enabled for the pinned merge only in planning and isolated
+read-only test jobs. Test jobs inherit no secrets, persist no credentials
+and cannot save shared caches. The separate summary checks out only the
+controller. It treats result artifacts as data and withholds the issue
+token from PR verdicts.
+
+### Manual qualification and observations
+
 Dispatch `release.yml` on `main`. Pass a full lowercase Git commit SHA.
 The workflow and verdict code come from the dispatcher commit.
 The tested checkout and the catalog rows come from the selected commit.
@@ -231,8 +276,10 @@ refuses the retry. Platform checks never retry automatically.
 The original log, test report, diagnostics and cleanup inventory remain
 in `first-failure-<run>-<attempt>-<batch>-<index>`.
 A passing retry determines the test outcome, subject to the ordinary
-evidence and cleanup gates. The summary must also record a Bug issue for
-the recovered job identifying every failed parent. Investigate it
+evidence and cleanup gates. For manual qualification and
+publication pushes the summary must also record a Bug issue for the
+recovered job identifying every failed parent. For PR trials, inspect
+the retained failure and record the issue manually before relying on it. Investigate it
 independently. A repeat failure blocks qualification.
 An environment failure requires replacement evidence on the same candidate.
 Cancel a run with a confirmed blocking defect and qualify the corrected
@@ -318,9 +365,10 @@ plan fails the run. If the first attempt failed before persistence, start a
 new run. Verdict and History independently retrieve the plan and compare
 its SHA-256 digest with the dispatched selection.
 
-A scheduled run
-defers both matrices when `release.yml` is active, including rehearsals and
-replays. A deferred run supplies no verdict or history. Rerun all jobs to
+A scheduled run defers both matrices for active manual `release.yml`
+dispatches, including rehearsals and replays. Automatic runs count once
+native or platform jobs appear. Ignored edits and plan-only trials do not
+defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
 A late conflict fails that job so a partial run cannot pass. Already running
 fixtures finish normally. Manual runs do not yield. Both paths keep the
@@ -365,8 +413,20 @@ Manual scenario dispatches and advisory runs never change a requirement.
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI is requested for a PR,
-including edits. Wait for reevaluation after retargeting.
+The gate runs from the default branch when Basic CI, Code quality or
+PR native is requested for a PR.
+The trusted gate also handles manual base edits and branch deletions.
+On deletion it checks open PRs still targeting the deleted branch and
+those whose latest automatic move was from that branch. The gate marks
+affected heads pending before reevaluating them. This path does not
+depend on delivery of an edit event for an automatic move. Title and
+body edits leave the shared status unchanged. Every publisher checks
+the latest successful manual or automatic base change on each PR
+sharing the head. Even without requested selections
+the status stays pending until all three workflows have fresh PR runs
+linked to that PR, target and head after the change. An old rerun keeps
+its original creation time. A missing PR association or a creation time
+in the same second as the change cannot establish freshness.
 A maintainer can refresh a head after a missed event or a shared PR closes
 with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
 (substitute the full head SHA). Before requiring the context in the main
@@ -839,6 +899,16 @@ Native baseline. Required requested CI is a separate [commit status](#requiring-
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
+Editing a title or body leaves the PR workflows and their results alone on
+every target. A manual edit or deletion of a merged stack base can
+retarget a PR. For [unlinked forks](#fork-pr-recovery), replace the PR.
+For a same-repository PR, push a new commit (an empty commit works) or close and
+reopen the PR to start all PR workflows for the new test merge. Reject
+earlier job results even if the context names and head still match.
+Check the new run IDs, PR number, target branch and tested revision before
+merging. Use the new shared status evaluation and retry outstanding
+selections on the new base. A status refresh alone supplies no PR jobs.
+
 When a head has no `pull_request` run of `Basic CI`
 (`gh api "repos/{owner}/{repo}/actions/runs?head_sha=<sha>"`), first rule
 out the reasons GitHub starts none while working normally
@@ -866,6 +936,20 @@ has to be renewed for the new one. If that one attempt starts nothing,
 record the cause as unresolved and go back to the checks above instead of
 pushing again. Never create a status for a required context by hand or relax
 the ruleset to get a merge through.
+
+### Fork PR recovery
+
+GitHub can return an empty `pull_requests` list for every workflow run
+from a fork. After a retarget, pushing or reopening cannot clear the
+hold while those associations are missing. A head SHA alone cannot
+identify the PR and target.
+
+Record the outstanding review and CI requirements. Close the retargeted
+PR and open a new PR from the fork directly against the intended target.
+Link the two PRs and carry the requirements into the new review. The old
+PR must be closed because the status covers every open PR on the head.
+Confirm fresh required checks and the shared status on the replacement.
+A status refresh cannot substitute for those checks.
 
 ### Extended PR checks
 

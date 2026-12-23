@@ -29,6 +29,11 @@ class API(gate.GitHub):
                       for n in (1, 2)}
         self.records = {1: [], 2: []}
         self.writes = []
+        self.changes = {}
+        self.runs = []
+
+    def last_retarget(self, number, base, sha):
+        return self.changes.get(number)
 
     def api(self, resource, body=None, pages=False):
         if body is not None:
@@ -40,11 +45,49 @@ class API(gate.GitHub):
             return {}
         if resource == "pulls?state=open&per_page=100" and pages:
             return list(self.pulls.values())
+        if resource.startswith("actions/runs?"):
+            page = int(resource.split("=")[-1])
+            return {"workflow_runs": self.runs[100 * (page - 1):100 * page]}
         if resource.startswith("pulls/"):
             return self.pulls[int(resource.split("/")[1])]
         if resource.startswith("issues/") and pages:
             return self.records[int(resource.split("/")[1])]
         raise AssertionError(resource)
+
+
+class TargetTests(unittest.TestCase):
+    def test_latest_successful_change_across_both_event_types(self):
+        api = gate.GitHub("o/r")
+        manual = dict(currentRefName="topic", createdAt="2026-12-01T01:00:00Z")
+        automatic = dict(oldBase="topic", newBase="main", createdAt="2026-12-01T02:00:00Z")
+        for history in ([], [manual], [automatic], [manual, automatic], [automatic, manual]):
+            latest = history[-1] if history else {}
+            target = latest.get("newBase", latest.get("currentRefName", "develop"))
+            pull = dict(headRefOid=HEAD, baseRefName=target, timelineItems=dict(nodes=history[-1:]))
+            response = json.dumps(dict(data=dict(repository=dict(pullRequest=pull))))
+            with patch("subprocess.check_output", return_value=response) as call:
+                self.assertEqual(api.last_retarget(1, target, HEAD), latest.get("createdAt"))
+                query = next(arg for arg in call.call_args.args[0] if arg.startswith("query="))
+                self.assertIn("itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT], last:1", query)
+                self.assertIn("on AutomaticBaseChangeSucceededEvent { createdAt oldBase newBase }", query)
+                with self.assertRaises(ValueError):
+                    api.last_retarget(1, target, NEW)
+            if history:
+                pull["baseRefName"] = "unexpected"
+                with patch.object(api, "targets", return_value=dict(data=dict(repository=dict(pullRequest=pull)))):
+                    with self.assertRaisesRegex(ValueError, "timeline target"):
+                        api.last_retarget(1, "unexpected", HEAD)
+
+    def test_deleted_base_discovers_stacks_before_and_after_the_move(self):
+        def page(sha, base, changes):
+            pull = dict(headRefOid=sha, baseRefName=base, timelineItems=dict(nodes=changes))
+            return dict(data=dict(repository=dict(pullRequests=dict(nodes=[pull]))))
+        pages = [page(HEAD, "topic", []), page(NEW, "main", [dict(oldBase="topic", newBase="main")]),
+                 page("c" * 40, "main", [dict(oldBase="other", newBase="main")]),
+                 page("d" * 40, "main", [dict(currentRefName="main")])]
+        with patch("subprocess.check_output", return_value=json.dumps(pages)) as call:
+            self.assertEqual(gate.GitHub("o/r").deleted_base_heads("topic"), {HEAD, NEW})
+            self.assertIn("--paginate", call.call_args.args[0])
 
 
 class RequiredTests(unittest.TestCase):
@@ -127,6 +170,67 @@ class RequiredTests(unittest.TestCase):
         self.check("success", NEW)
         gate.apply(self.api, dict(retry, COMMENT_ID="20", STATE="failure"), "result")
         self.check("success", NEW)
+
+    def test_delete_signal_holds_shared_head_until_fresh_runs(self):
+        env = dict(GITHUB_EVENT_NAME="delete", DELETED_BRANCH="topic")
+        self.api.pulls[1]["base"]["ref"] = "topic"
+        with patch.object(self.api, "deleted_base_heads", return_value={HEAD}) as heads:
+            gate.apply(self.api, env, "evaluate")
+            heads.assert_called_once_with("topic")
+            self.check("pending")
+            self.api.pulls[1]["base"]["ref"] = "main"
+            self.api.changes[1] = "2026-12-01T00:00:01Z"
+            gate.apply(self.api, env, "evaluate")
+            self.check("pending")
+            self.api.runs = [dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
+                                  pull_requests=[dict(number=1, base=dict(ref="main"))], path=path)
+                             for path in gate.REQUIRED_WORKFLOWS]
+            gate.apply(self.api, env, "evaluate")
+            self.check("success")
+            with patch.object(self.api, "open_pulls", side_effect=ValueError("interrupted")):
+                with self.assertRaisesRegex(ValueError, "interrupted"):
+                    gate.apply(self.api, env, "evaluate")
+            self.check("pending")
+
+    def test_unlinked_fork_runs_need_a_new_pr_against_the_intended_base(self):
+        self.api.pulls[1]["head"]["repo"]["full_name"] = "other/fork"
+        self.api.changes[1] = "2026-12-01T00:00:01Z"
+        self.api.runs = [dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
+                              pull_requests=[], path=path) for path in gate.REQUIRED_WORKFLOWS]
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        self.assertIn("fork PR recovery", self.api.writes[-1][1]["description"])
+        self.api.pulls[3] = dict(self.api.pulls.pop(1), number=3)
+        self.api.records[3] = []
+        gate.evaluate(self.api, HEAD)
+        self.check("success")
+
+    def test_retarget_without_requirements_holds_every_publisher_on_shared_head(self):
+        gate.evaluate(self.api, HEAD)
+        self.check("success")
+        self.api.pulls[1]["base"]["ref"] = "main"
+        self.api.changes[1] = "2026-12-01T00:00:01Z"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        for phase in ("register", "result"):
+            gate.apply(self.api, event(NUMBER="2"), phase)
+            self.check("pending")
+        paths = sorted(gate.REQUIRED_WORKFLOWS)
+        run = dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
+                   pull_requests=[dict(number=1, base=dict(ref="main"))], path=paths[0])
+        self.api.runs = [dict(run, path=path) for path in paths[1:]]
+        for change in (dict(created_at=self.api.changes[1]), dict(head_sha=NEW), dict(event="push"),
+                       dict(pull_requests=[]), dict(pull_requests=[dict(number=2, base=dict(ref="main"))]),
+                       dict(pull_requests=[dict(number=1, base=dict(ref="develop"))])):
+            self.api.runs.append(run | change)
+            gate.evaluate(self.api, HEAD)
+            self.check("pending")
+        self.api.runs.extend([dict(run, path="other")] * 100 + [run])
+        gate.evaluate(self.api, HEAD)
+        self.check("success")
+        self.api.changes[1] = "2026-12-01T00:00:03Z"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
 
     def test_retarget_requires_fresh_attempt_even_on_shared_head(self):
         gate.apply(self.api, event(), "register")
@@ -237,14 +341,19 @@ class WorkflowTests(unittest.TestCase):
     def test_every_publisher_withdraws_a_status_if_its_evaluation_did_not_finish(self):
         pipeline = (WORKFLOWS / "ci-command-request.yml").read_text()
         refresh = (WORKFLOWS / "requested-ci-gate.yml").read_text()
-        self.assertIn("workflows: [Basic CI]", refresh)
+        self.assertIn("on:\n  delete:", refresh)
+        self.assertIn("github.event_name == 'delete' && github.event.ref_type == 'branch'", refresh)
+        self.assertIn("DELETED_BRANCH: ${{ github.event.ref }}", refresh)
+        self.assertIn("pull_request_target:\n    types: [edited]", refresh)
+        self.assertIn("github.event_name == 'pull_request_target' && github.event.changes.base.ref.from", refresh)
+        self.assertIn("workflows: [Basic CI, Code quality, PR native]", refresh)
         self.assertIn("types: [requested]", refresh)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", refresh)
         for text, job, publisher, sha in (
             (pipeline, "request", "register", "steps.pull.outputs.sha"),
             (pipeline, "report", "evaluate", "needs.request.outputs.sha"),
-            (refresh, "evaluate", "evaluate", "github.event.workflow_run.head_sha || inputs.sha"),
+            (refresh, "evaluate", "evaluate", "github.event.pull_request.head.sha || github.event.workflow_run.head_sha || inputs.sha"),
         ):
             body = job_slice(text, job)
             self.assertEqual(re.findall(r"^          ref: (.*)$", body, re.M), ["${{ github.workflow_sha }}"])

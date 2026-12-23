@@ -54,14 +54,32 @@ def read_counts(remote, directory, history):
     return counts
 
 
+def pages(url, key):
+    page = 1
+    while True:
+        rows = json.loads(subprocess.check_output(
+            ["gh", "api", f"{url}&per_page=100&page={page}"], timeout=30))[key]
+        yield from rows
+        if len(rows) < 100:
+            break
+        page += 1
+
+
 def release_active(repo):
     # Query by status, including retries of old dispatches. Check queued first
     # so a transition to in_progress cannot slip between the two queries.
+    actions = f"repos/{repo}/actions"
     for status in ("requested", "waiting", "pending", "queued", "in_progress"):
-        url = f"repos/{repo}/actions/workflows/release.yml/runs?status={status}&per_page=1"
-        result = json.loads(subprocess.check_output(["gh", "api", url], timeout=30))
-        if result["total_count"] > 0:
-            return True
+        url = f"{actions}/workflows/release.yml/runs?status={status}"
+        for run in pages(url, "workflow_runs"):
+            if run["event"] == "workflow_dispatch":
+                return True
+            # Merely receiving a PR edit or building a plan consumes no
+            # matrix capacity. Count only automatic runs dispatching suites.
+            jobs = f"{actions}/runs/{run['id']}/jobs?filter=latest"
+            if any(job["conclusion"] != "skipped" and job["name"].startswith(("Native (", "Platform / "))
+                   for job in pages(jobs, "jobs")):
+                return True
     return False
 
 

@@ -259,7 +259,7 @@ class Planning(unittest.TestCase):
 
     def test_only_qualification_can_retry(self):
         workflow = (release.planner.ROOT / release.WORKFLOW).read_text()
-        self.assertIn("release_retry: ${{ inputs.mode == 'qualify' }}", workflow)
+        self.assertIn("release_retry: ${{ needs.plan.outputs.mode == 'qualify' }}", workflow)
         self.assertIn('test "$(git rev-parse HEAD)" = "$REVISION"', workflow)
         self.assertEqual(release.planner.CHECKS_WORKFLOW.read_text().count('test "$(git rev-parse HEAD)"'), 5)
         native = release.planner.NATIVE_WORKFLOW.read_text()

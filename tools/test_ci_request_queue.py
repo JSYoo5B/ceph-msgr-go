@@ -57,7 +57,8 @@ class QueueTests(unittest.TestCase):
         self.assertIn("    permissions:\n      actions: read\n      contents: read\n      pull-requests: write\n      statuses: write\n", serve)
         for job in ("run", "checks"):
             self.assertIn("    permissions:\n      actions: read\n      contents: read\n", job_slice(self.pipeline, job))
-        self.assertNotIn("actions: read", job_slice(self.pipeline, "request"))
+        for publisher in ("request", "report"):
+            self.assertIn("actions: read", job_slice(self.pipeline, publisher))
         self.assertIn("      selectors: ${{ inputs.selectors || '' }}\n", serve)
         self.assertIn("      pull_request: ${{ inputs.pull_request || '' }}\n", serve)
         # The /ci filter decides before the queue: other comments skip serve
