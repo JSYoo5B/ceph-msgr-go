@@ -114,6 +114,7 @@ Daemon roles have their own entry points.
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`), then `Service.Report` with `mgrservice.Report` | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `mgr.Dial`, then `WaitRotatingKeys` and `Monitor`, then `SendBeacon`, `Subscribe`, `Next`, `SendCommand`, `QueryMapVersion` and `SendReport` on `mgr.MonitorSession` | its own `mgr.Options`, renew subscriptions on each new handle |
 | Report to the active MGR as a standby | `mgr.Daemon.DialManager`, then `SendOpen` with `presence.ManagerOpen`, `Next` and `SendReport` on `mgr.ManagerSession` | `presence.ManagerDial` with the active MGR global ID and addresses |
+| Send an OSD or PG tell as a MGR | `mgr.Daemon.OpenOSD`, then `mgr.OSDSession.Command` or `PGCommand` | An explicit `osd.Target`, command JSON and matching `osd.CommandPG` for PG commands |
 | Accept daemon and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.Peer.Scrub`, `presence.Peer.ForceRecovery`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
 | Act as a MON endpoint | `mon.NewEndpoint`, then `Endpoint.DialMon`, `Endpoint.Listen` and `Endpoint.DialManager` | its own `mon.EndpointOptions` |
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers` and `Cluster` | its own `osd.Options` |

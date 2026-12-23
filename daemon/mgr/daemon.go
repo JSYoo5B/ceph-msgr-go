@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -72,7 +74,9 @@ type Options struct {
 	// MaxInboundBytes bounds each MON or dialed MGR queue, admitting one frame
 	// even if its decoded cost exceeds the bound. Zero selects 64 MiB.
 	// The effective limit must be between MaxFrameSize and 1 GiB.
-	MaxInboundBytes   int
+	MaxInboundBytes int
+	// MaxInFlight bounds simultaneous commands across OSD sessions. Zero selects 64. Valid limits are 1 through 1024.
+	MaxInFlight       int
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -153,6 +157,7 @@ type Daemon struct {
 	generations  atomic.Uint64
 	inboundLimit uint64
 	core         *daemoncore.Daemon
+	osds         *objectsession.Sessions
 
 	// Guarded by the core's lock.
 	mgrEpoch  uint32
@@ -199,6 +204,12 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if options.MaxInFlight == 0 {
+		options.MaxInFlight = 64
+	}
+	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
+		return nil, errors.New("ceph: MaxInFlight must be between 1 and 1024")
+	}
 	core := daemoncore.Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
@@ -224,6 +235,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if d.core, err = daemoncore.New(ctx, core, auth, presenceRole{d}); err != nil {
 		return nil, err
 	}
+	d.osds = objectsession.New(d.core, d.osdRole(), options.MaxInFlight)
 	if err := d.core.Start(ctx); err != nil {
 		return nil, err
 	}

@@ -44,9 +44,9 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			return path{delivery.Deliver, func() int { return q.Len() }, ErrInboundOverflow}
 		},
 		"mds object session": func() path {
-			q := daemon.NewQueue[ControlMessage](limit)
-			s := &ObjectSession{inbound: q, generation: 1, limit: frame}
-			return path{s.receive, func() int { return q.Len() }, ErrInboundOverflow}
+			delivery := (&presenceRole{maxInboundBytes: limit}).objectDelivery(1, frame)
+			q := delivery.Queue.(*daemon.Queue[ControlMessage])
+			return path{delivery.Deliver, func() int { return q.Len() }, ErrInboundOverflow}
 		},
 		"mds monitor": func() path {
 			delivery := (&presenceRole{maxInboundBytes: limit}).MonitorInbound(monitor, &messenger.Transport{GlobalID: 4})

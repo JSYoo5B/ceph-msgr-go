@@ -18,9 +18,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// ErrPeerExpired marks a drained or refused operation on an ended manager
+// ErrPeerExpired marks a drained or refused operation on an ended MGR or OSD
 // session. The error also wraps the cause and messenger.ErrNotSent.
 var ErrPeerExpired = errors.New("ceph: MGR peer session ended")
+
+func peerExpired(err error) error { return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(err)) }
 
 // ErrInboundOverflow ends an overflowing dialed MGR session. On the MON
 // channel it ends the daemon. Both paths match messenger.ErrLimitExceeded.
@@ -62,7 +64,7 @@ func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 		},
 		Generation: func() uint64 { return d.generations.Add(1) },
 		Receive:    d.managerDelivery,
-		Expire:     func(err error) error { return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(err)) },
+		Expire:     peerExpired,
 	}
 	s, err := daemoncore.DialManager(ctx, d.core, role, dial)
 	if err != nil {

@@ -45,6 +45,7 @@ class NativeBuilderTests(unittest.TestCase):
                 self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
                 self.assertEqual(proof["image"], native_env.IMAGE)
                 current = {"mds-request-native-provenance.json",
+                           "mgr-osd-native-provenance.json",
                            "mon-session-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "mgr-messages-native-provenance.json",

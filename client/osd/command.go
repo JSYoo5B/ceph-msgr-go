@@ -1,14 +1,14 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 )
 
 // CommandPG identifies an actual placement group selected by the caller's
@@ -67,11 +67,10 @@ func (o *Connection) PGCommand(ctx context.Context, pg CommandPG, command ceph.C
 func (o *Connection) command(ctx context.Context, input ceph.Command, pg *CommandPG) (CommandResult, error) {
 	var result CommandResult
 	t := client.TargetTell{Core: o.client.core, Context: o.ctx, Session: o.session, Closed: &o.closed, Identity: o.globalID, IdentityError: ErrIdentityChanged, Limit: o.client.options.MaxFrameSize, OperationError: o.operationError, Validate: func(object map[string]json.RawMessage) error {
-		if raw, ok := object["pgid"]; pg == nil && ok {
+		if pg == nil && !command.TargetsPG(object, "") {
 			return fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
 		} else if pg != nil {
-			var pgid string
-			if !ok || json.Unmarshal(raw, &pgid) != nil || pgid != fmt.Sprintf("%d.%x", pg.Pool, pg.Seed) || pg.Primary != o.target.ID {
+			if !command.TargetsPG(object, fmt.Sprintf("%d.%x", pg.Pool, pg.Seed)) || pg.Primary != o.target.ID {
 				return ErrCommandTarget
 			}
 		}

@@ -117,6 +117,8 @@ type Peer struct {
 	Reconnect func(transport.Frame) (transport.Tag, []byte)
 	// ClientAddresses observes the ClientIdent address vector.
 	ClientAddresses func([]ceph.Address)
+	// ClientIdent observes the complete decoded connection identity.
+	ClientIdent func(peertest.Identity)
 	// ClientGlobalSeq observes the ClientIdent global sequence.
 	ClientGlobalSeq func(uint64)
 	// ClientName observes the ClientIdent numeric name and feature masks.
@@ -206,6 +208,9 @@ func authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 }
 
 func (cfg Peer) identify(script *peertest.Script, i peertest.Identity) error {
+	if cfg.ClientIdent != nil {
+		cfg.ClientIdent(i)
+	}
 	clientAddresses, target := i.Addresses, i.Target
 	clientID, supported, required, flags, cookie := i.Name, i.Supported, i.Required, i.Flags, i.Cookie
 	if cfg.ClientAddresses != nil {
