@@ -1,8 +1,6 @@
 package osd
 
 import (
-	"errors"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
@@ -136,7 +134,8 @@ func ValidateSparseReadCompoundRequest(r Request) error {
 // already validated compound reply. An early aggregate error with all-zero
 // per-op results (a missing object) has no known prefix.
 func SparseReadCompoundPrefix(r Reply) int {
-	return ChecksumCompoundPrefix(r)
+	prefix, _ := compoundExecution(r)
+	return prefix
 }
 
 // validateSparseReadCompoundReply preserves completed output before an
@@ -151,44 +150,5 @@ func validateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 	if err := validateSparseReadCompoundShape(requested); err != nil {
 		return err
 	}
-	terminal := -1
-	for i, op := range reply.Operations {
-		if op.Result < 0 {
-			terminal = i
-			break
-		}
-	}
-	if reply.Result >= 0 && terminal >= 0 || reply.Result < 0 && terminal >= 0 && reply.Result != reply.Operations[terminal].Result {
-		return errors.New("OSD sparse-read compound aggregate contradicts its terminal operation")
-	}
-	ambiguous := reply.Result < 0 && terminal < 0
-	for i, requested := range requested {
-		op := reply.Operations[i]
-		if op.Code != requested.Code || op.Flags&(OpExclusive|OpFailOK) != 0 || uint64(op.PayloadLength) != uint64(len(op.Data)) {
-			return errors.New("OSD sparse-read compound operation differs from request or payload metadata")
-		}
-		if ambiguous || terminal >= 0 && i > terminal {
-			if op.Result != 0 || op.PayloadLength != 0 || op.Offset != requested.Offset || op.Length != requested.Length || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (cephosd.XattrResult{}) {
-				return errors.New("OSD sparse-read compound unexecuted or ambiguous operation changed its input or returned output")
-			}
-			continue
-		}
-		success := terminal < 0 || i < terminal
-		if requested.Code == ceph.OSDOpSparseRead {
-			if err := validateSparseReadReply(requested, op, outputPolicy{success: success}); err != nil {
-				return err
-			}
-			continue
-		}
-		if op.Offset != requested.Offset || op.Length > requested.Length || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (cephosd.XattrResult{}) {
-			return errors.New("OSD sparse-read compound read extent differs from request")
-		}
-		// A local read sets the extent length to the bytes returned (pinned
-		// PrimaryLogPG.cc:5910-5921). A failed read zeroes the length, but a
-		// full-object digest mismatch can leave the bytes it already read.
-		if uint64(op.PayloadLength) > requested.Length || success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
-			return errors.New("OSD sparse-read compound read has inconsistent output")
-		}
-	}
-	return nil
+	return validateCompoundReply(requested, reply)
 }

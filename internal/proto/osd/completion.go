@@ -177,16 +177,8 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 	executed := executedOperations(input, reply, redirect, flags)
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
-		normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate
-		length := requested.Length
-		if requested.Code == ceph.OSDOpAssertVersion {
-			length = requested.Version
-		}
-		// The OSD trims a WRITE that extends an object past a newer
-		// truncation and echoes the shortened extent (PrimaryLogPG.cc:6768-6777).
-		shortExtent := requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCompareExtent || requested.Code == ceph.OSDOpWrite
-		if op.Code != requested.Code && !normalizedZero || op.Flags&(OpExclusive|OpFailOK) != requested.Flags&(OpExclusive|OpFailOK) || uint64(len(op.Data)) != uint64(op.PayloadLength) {
-			return errors.New("OSD reply operation differs from request or payload metadata")
+		if err := validateReplyIdentity(requested, op); err != nil {
+			return err
 		}
 		// Tentacle stops a vector on an ordinary failed operation. Only
 		// FAILOK can retain a negative per-op result in a successful vector.
@@ -202,102 +194,97 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 		if !redirect {
 			policy = executed.output(i, requested, reply)
 		}
-		if policy.refuses(op) {
-			return errFailedOutput
+		if err := validateReplyOutput(requested, op, policy); err != nil {
+			return err
 		}
-		switch requested.Code {
-		case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
-			ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
-			if err := validateOmapReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
-			if err := validateXattrReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpCall:
-			if err := validateClassReply(requested, op); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpSetAllocHint:
-			if err := validateAllocHintReply(requested, op); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpRollback:
-			if err := validateRollbackReply(requested, op); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
-			if err := validateWatchReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpSparseRead:
-			if err := validateSparseReadReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpMapExt:
-			if err := validateMapExtReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpChecksum:
-			if err := validateChecksumReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpListWatchers:
-			if err := validateListWatchersReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpWriteSame:
-			if err := validateWriteSameReply(requested, op); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
-			if err := validateCopyFromReply(requested, op); err != nil {
-				return err
-			}
-			continue
-		case ceph.OSDOpListSnaps:
-			if err := validateListSnapsReply(requested, op, policy); err != nil {
-				return err
-			}
-			continue
+	}
+	return nil
+}
+
+func validateReplyIdentity(requested Operation, op OperationResult) error {
+	normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate
+	if op.Code != requested.Code && !normalizedZero || op.Flags&(OpExclusive|OpFailOK) != requested.Flags&(OpExclusive|OpFailOK) || uint64(len(op.Data)) != uint64(op.PayloadLength) {
+		return errors.New("OSD reply operation differs from request or payload metadata")
+	}
+	return nil
+}
+
+// Redirects and unexecuted operations forbid output but still check the union.
+func validateReplyOutput(requested Operation, op OperationResult, policy outputPolicy) error {
+	if policy.refuses(op) {
+		return errFailedOutput
+	}
+	switch requested.Code {
+	case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
+		ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
+		return validateOmapReply(requested, op, policy)
+	case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
+		return validateXattrReply(requested, op, policy)
+	case ceph.OSDOpCall:
+		return validateClassReply(requested, op)
+	case ceph.OSDOpSetAllocHint:
+		return validateAllocHintReply(requested, op)
+	case ceph.OSDOpRollback:
+		return validateRollbackReply(requested, op)
+	case ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
+		return validateWatchReply(requested, op, policy)
+	case ceph.OSDOpSparseRead:
+		return validateSparseReadReply(requested, op, policy)
+	case ceph.OSDOpMapExt:
+		return validateMapExtReply(requested, op, policy)
+	case ceph.OSDOpChecksum:
+		return validateChecksumReply(requested, op, policy)
+	case ceph.OSDOpListWatchers:
+		return validateListWatchersReply(requested, op, policy)
+	case ceph.OSDOpWriteSame:
+		return validateWriteSameReply(requested, op)
+	case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
+		return validateCopyFromReply(requested, op)
+	case ceph.OSDOpListSnaps:
+		return validateListSnapsReply(requested, op, policy)
+	default:
+		return validateExtentReply(requested, op, policy)
+	}
+}
+
+func extentMatches(requested Operation, op OperationResult, exact bool) bool {
+	length := requested.Length
+	if requested.Code == ceph.OSDOpAssertVersion {
+		length = requested.Version
+	}
+	// The OSD trims a WRITE that extends an object past a newer
+	// truncation and echoes the shortened extent (PrimaryLogPG.cc:6768-6777).
+	shortExtent := requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCompareExtent || requested.Code == ceph.OSDOpWrite
+
+	return op.Offset == requested.Offset && op.Length <= length && (op.Length == length || !exact && shortExtent) &&
+		op.TruncateSize == requested.TruncateSize && op.TruncateSequence == requested.TruncateSequence && op.Xattr == (cephosd.XattrResult{})
+}
+
+func validateExtentReply(requested Operation, op OperationResult, policy outputPolicy) error {
+	if !extentMatches(requested, op, false) {
+		return errors.New("OSD reply extent differs from request")
+	}
+	switch requested.Code {
+	case ceph.OSDOpRead:
+		// A local read sets the extent length to the bytes returned; a read
+		// the OSD proxies to a manifest object's redirect target echoes
+		// the requested length instead (observed live, Tentacle 20.2.4).
+		if uint64(op.PayloadLength) > requested.Length || policy.success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
+			return errors.New("OSD read reply exceeds requested length or has inconsistent output")
 		}
-		if op.Offset != requested.Offset || op.Length > length || !shortExtent && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (cephosd.XattrResult{}) {
-			return errors.New("OSD reply extent differs from request")
+	case ceph.OSDOpStat:
+		if op.PayloadLength > 16 || policy.success && op.PayloadLength != 16 {
+			return errors.New("OSD stat reply has invalid size and mtime output")
 		}
-		switch requested.Code {
-		case ceph.OSDOpRead:
-			// A local read sets the extent length to the bytes returned; a read
-			// the OSD proxies to a manifest object's redirect target echoes
-			// the requested length instead (observed live, Tentacle 20.2.4).
-			if uint64(op.PayloadLength) > requested.Length || policy.success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
-				return errors.New("OSD read reply exceeds requested length or has inconsistent output")
-			}
-		case ceph.OSDOpStat:
-			if op.PayloadLength > 16 || policy.success && op.PayloadLength != 16 {
-				return errors.New("OSD stat reply has invalid size and mtime output")
-			}
-		case ceph.OSDOpIsdirty:
-			// ISDIRTY encodes one bool (1 byte) into its output; a successful
-			// read returns exactly that, a failed one returns nothing.
-			if op.PayloadLength > 1 || policy.success && op.PayloadLength != 1 {
-				return errors.New("OSD isdirty reply has invalid dirty-flag output")
-			}
-		default:
-			if op.PayloadLength != 0 {
-				return errors.New("OSD mutation/guard reply has unsupported output")
-			}
+	case ceph.OSDOpIsdirty:
+		// ISDIRTY encodes one bool (1 byte) into its output; a successful
+		// read returns exactly that, a failed one returns nothing.
+		if op.PayloadLength > 1 || policy.success && op.PayloadLength != 1 {
+			return errors.New("OSD isdirty reply has invalid dirty-flag output")
+		}
+	default:
+		if op.PayloadLength != 0 {
+			return errors.New("OSD mutation/guard reply has unsupported output")
 		}
 	}
 	return nil
