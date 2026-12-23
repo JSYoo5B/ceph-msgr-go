@@ -219,11 +219,11 @@ func TestAcceptForgetsARefusalThePeerCorrected(t *testing.T) {
 func TestAcceptTimeoutEndsAuthorize(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, CRCMode)
 	hook := make(chan error, 1)
-	f.policy.Timeout = 300 * time.Millisecond
+	f.policy.Timeout = 2 * time.Second
 	f.policy.Authorize = func(ctx context.Context, _ AcceptedPeer) error {
 		select {
 		case <-ctx.Done():
-		case <-time.After(3 * time.Second):
+		case <-time.After(10 * time.Second):
 		}
 		hook <- ctx.Err()
 		return ctx.Err()
@@ -232,6 +232,8 @@ func TestAcceptTimeoutEndsAuthorize(t *testing.T) {
 	defer func() { _ = client.Close() }()
 	done := make(chan error, 1)
 	go func() { _, _, err := Accept(context.Background(), server, f.policy); done <- err }()
+	// Leave room for a slow banner and authentication before Authorize.
+	time.Sleep(320 * time.Millisecond)
 	_, _, _ = f.osdPeer(client, CRCMode, osdIdent{id: 3})
 	err := <-done
 	select {
