@@ -151,7 +151,7 @@ class ArchitectureSelectionTests(unittest.TestCase):
         self.assertTrue(set(ARM64_ROWS) <= {entry["id"] for entry in admitted})
         for entry in self.scenarios:
             params = entry["params"]
-            refused = (plan.routed(params) or plan.long_row_minutes(params)
+            refused = (plan.routed(params) or plan.long_row_minutes(params) or not plan.on_reference(params)
                        or params.get("image", native_env.IMAGE) != native_env.IMAGE)
             with self.subTest(row=entry["id"]):
                 self.assertEqual(entry in admitted, not refused)

@@ -61,7 +61,7 @@ CLIENTS = (
     ("mapext-range-oracle", "osd_mapext_range_oracle.cc", "CEPH_MSGR_TEST_MAPEXT_ORACLE"),
 )
 # The build's own inputs besides the wrappers.
-BUILD_SCRIPTS = ("osd_native_clients.py", "build_sparse_read_oracle.py", "osd_alloc_hint_native_encoder.py", "native_builder.py", "native_env.py")
+BUILD_SCRIPTS = ("osd_native_clients.py", "build_sparse_read_oracle.py", "osd_alloc_hint_native_encoder.py", "native_builder.py", "native_env.py", "ceph_releases.json")
 # The pinned preparation stops after this step of the encoder build.
 CONFIGURED = "native-cmake-configuration"
 # The encoder target whose preparation the clients share: the one the

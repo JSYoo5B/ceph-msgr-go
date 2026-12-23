@@ -82,7 +82,7 @@ jobs:
           persist-credentials: false
       - name: Preserve the trusted result gate
         run: |
-          cp .trusted-gate/tools/native_env.py .trusted-gate/tools/native_pull.py "$RUNNER_TEMP/"
+          cp .trusted-gate/tools/native_env.py .trusted-gate/tools/ceph_releases.json .trusted-gate/tools/native_pull.py "$RUNNER_TEMP/"
           cp .trusted-gate/tools/rgw_native_gate.py "$RUNNER_TEMP/rgw_native_gate.py"
           # The gate loads each checkpoint's receipt check from beside it.
           cp .trusted-gate/tools/rgw_native_gate_*.py "$RUNNER_TEMP/"

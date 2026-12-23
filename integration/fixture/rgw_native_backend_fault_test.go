@@ -62,7 +62,7 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 	cluster, gateway := rgwNativeStartFixture(t, ctx, 1)
 	control := cluster.Container.Container
 	version := string(rgwNativeExec(t, ctx, control, "ceph", "version"))
-	if !strings.Contains(version, "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964)") {
+	if !strings.Contains(version, cephReleases.reference().daemonVersion()) {
 		t.Fatal("unexpected native release/source identity")
 	}
 	osds := rgwNativeOSDs(t, ctx, cluster)
@@ -451,7 +451,7 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		hashes[key] = rgwNativeHash(payloads[key])
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": "7f793731f1b39eb4f465e960113d2363c311b964", "mode": "secure", "key": "aes256k",
+		"image": rgwNativeImage, "source": cephReleases.reference().Commit, "mode": "secure", "key": "aes256k",
 		"bytes": len(payloads[keys[0]]), "sha256": hashes, "gateway_generation": generation,
 		"before_fault": map[string]any{"put_reception": beforeReceipt, "last_tids": lastTIDs},
 		"osd": map[string]any{

@@ -19,7 +19,7 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-const rgwNativeImage = profileDefaultImage
+var rgwNativeImage = profileDefaultImage
 
 // TestRGWNativeCheckpointIntegration is a dedicated fixture-only checkpoint,
 // not a profile of the Messenger product suite. A catalog row with
@@ -53,7 +53,7 @@ func TestRGWNativeCheckpointIntegration(t *testing.T) {
 	cluster, gateway := rgwNativeStartFixture(t, ctx, 1)
 	control := cluster.Container.Container
 	version := string(rgwNativeExec(t, ctx, control, "ceph", "version"))
-	if !strings.Contains(version, "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964)") {
+	if !strings.Contains(version, cephReleases.reference().daemonVersion()) {
 		t.Fatal("unexpected native release/source identity")
 	}
 	user, err := gateway.CreateUser(ctx, rgw.UserConfig{ID: "rgw-native-checkpoint", DisplayName: "Messenger fixture"})
@@ -221,7 +221,7 @@ func TestRGWNativeCheckpointIntegration(t *testing.T) {
 	if err := user.Remove(ctx); err != nil {
 		t.Fatal("remove owned user:", err)
 	}
-	t.Logf("RGW_NATIVE_CHECKPOINT image=%s source=7f793731f1b39eb4f465e960113d2363c311b964 mode=secure key=aes256k bytes=%d sha256=%s native_index_shard=%s mapped_endpoint_changed=%t before=%+v after=%+v put_reception=%+v delete_reception=%+v object_index_user_cleanup=confirmed", rgwNativeImage, len(payload), rgwNativeHash(payload), before, endpointChanged, generation, afterGeneration, putReceipt, deleteReceipt)
+	t.Logf("RGW_NATIVE_CHECKPOINT image=%s source=%s mode=secure key=aes256k bytes=%d sha256=%s native_index_shard=%s mapped_endpoint_changed=%t before=%+v after=%+v put_reception=%+v delete_reception=%+v object_index_user_cleanup=confirmed", rgwNativeImage, cephReleases.reference().Commit, len(payload), rgwNativeHash(payload), before, endpointChanged, generation, afterGeneration, putReceipt, deleteReceipt)
 }
 
 func rgwNativeExec(t *testing.T, parent context.Context, container testcontainers.Container, argv ...string) []byte {

@@ -36,6 +36,8 @@ def record(job, attempt=1, **changes):
     result = {"scenario": job["scenario"], "scenarios": plan.job_rows(job), "commit": SHA,
               "controller_sha": CONTROLLER, "run_id": RUN, "run_attempt": attempt, "result": "success",
               "test_result": "passed", "native_cleanup": "verified", "accepted": True}
+    if "ceph" in job:
+        result.update(planned_ceph=job["ceph"], observed_ceph=job["ceph"], image=job["image"], ceph_check="matched")
     result.update(changes)
     return ("scenario-%d-%d-%s/result.json" % (RUN, attempt, job["scenario"]), result)
 

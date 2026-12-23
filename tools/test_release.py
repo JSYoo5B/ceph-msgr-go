@@ -96,7 +96,7 @@ class Planning(unittest.TestCase):
     def test_every_release_row_and_suite(self):
         plan = release.build(SHA, self.catalog, "qualify")
         self.assertEqual(set(plan["fixed"]), set(release.CHECKS))
-        self.assertEqual(len(release.planner.dispatched_jobs(plan)), len(self.catalog["scenarios"]) + 3)
+        self.assertEqual(len(release.planner.dispatched_jobs(plan)), len(release.qualified_rows(self.catalog)) + 3)
         for case in ("long", "arm", "duplicate", "windows", "unit"):
             altered = copy.deepcopy(plan)
             if case == "long":
@@ -112,7 +112,7 @@ class Planning(unittest.TestCase):
                 release.validate_scope(altered, self.catalog)
         platform = release.planner.CHECKS_WORKFLOW.read_text()
         expected = release.expected_names(plan, 1, platform)
-        self.assertEqual(len(expected), len(self.catalog["scenarios"]) + 3 + 12 + 2)
+        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 12 + 2)
         legacy = platform + "\n  capacity:\n    uses: ./.github/workflows/native-capacity.yml\n"
         allocations = {"Platform / capacity / allocate"} | {
             f"Native ({batch['batch']}) / capacity / allocate" for batch in plan["batches"]}
@@ -301,6 +301,25 @@ class Planning(unittest.TestCase):
                 with self.subTest(listing=listing), mock.patch("subprocess.check_output", return_value=listing), \
                         self.assertRaisesRegex(ValueError, "cannot identify"):
                     named_artifacts.collect(staging, Path(temp) / "results", "scenario", 7)
+
+    def test_release_replay_checks_family_even_with_matching_artifact_name(self):
+        row = "mon-mgr.aes256k.ip4.ceph-umbrella.t-ceph"
+        plan = release.build(SHA, self.catalog, "replay", [row])
+        pin = release.native_env.RELEASES["umbrella"]
+        job, = release.planner.dispatched_jobs(plan)
+        self.assertEqual((job["ceph"], job["image"]), ("umbrella", pin["image"]))
+        self.assertNotIn(row, [r["id"] for r in release.qualified_rows(self.catalog)])
+        good = dict(result(row), planned_ceph="umbrella", observed_ceph="umbrella",
+                    ceph_check="matched", image=pin["image"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = write(root, 0, good)
+            release.evaluate(plan, root, SHA, "replay", 7, 1)
+            for key, wrong in (("planned_ceph", "squid"), ("observed_ceph", "squid"),
+                               ("ceph_check", "unobserved"), ("image", release.native_env.IMAGE)):
+                (folder / "result.json").write_text(json.dumps(good | {key: wrong}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "release check"):
+                    release.evaluate(plan, root, SHA, "replay", 7, 1)
 
     def test_observations_never_substitute_for_each_other(self):
         row = release.ARM64[0]

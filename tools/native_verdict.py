@@ -37,6 +37,7 @@ from pathlib import Path
 import re
 import sys
 
+import native_env
 import scenario_plan
 
 RESULT = "result.json"
@@ -58,6 +59,20 @@ def read_results(directory):
     return records, problems
 
 
+def release_matches(family, record):
+    """Only historical reference records may omit the release identity."""
+    if record.get("planned_ceph", native_env.REFERENCE) != family:
+        return False
+    observed = record.get("observed_ceph", "unobserved")
+    check = record.get("ceph_check", "unobserved")
+    if family == native_env.REFERENCE:
+        return (observed in (family, "unobserved") and check in ("matched", "unobserved")
+                and not any(record.get("image") == pin["image"] for name, pin in native_env.RELEASES.items()
+                            if name != family))
+    return (observed == family and check == "matched" and family in native_env.RELEASES
+            and record.get("image") == native_env.RELEASES[family]["image"])
+
+
 def verdict(planned, records, sha, run_id, attempt):
     """(problems, summary line) for a plan and the results [(source, record)]."""
     problems = list(scenario_plan.batch_problems(planned))
@@ -66,6 +81,7 @@ def verdict(planned, records, sha, run_id, attempt):
     dispatched = scenario_plan.dispatched_jobs(planned)
     jobs = [tuple(scenario_plan.job_rows(job)) for job in dispatched]
     arch = {tuple(scenario_plan.job_rows(job)): job.get(scenario_plan.ARCH) for job in dispatched}
+    ceph = {tuple(scenario_plan.job_rows(job)): job.get(native_env.RELEASE_PARAM, native_env.REFERENCE) for job in dispatched}
     found = {job: [] for job in jobs}
     for source, record in records:
         rows = record.get("scenarios")
@@ -108,6 +124,9 @@ def verdict(planned, records, sha, run_id, attempt):
                 arch[job], arch[job], "matched"):
             problems.append("job %s planned on %s ran on %r with architecture check %r (%s)" % (
                 name, arch[job], record.get("runner_arch"), record.get("architecture_check"), source))
+        elif not release_matches(ceph[job], record):
+            problems.append("job %s planned on %s recorded %r with release check %r (%s)" % (
+                name, ceph[job], record.get("planned_ceph"), record.get("ceph_check"), source))
         else:
             accepted += 1
     rows = sum(len(job) for job in jobs)

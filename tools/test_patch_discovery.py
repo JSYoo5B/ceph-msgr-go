@@ -83,8 +83,9 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(build_sparse_read_oracle.IMAGE, pin)
         self.assertEqual(rgw_native_gate.IMAGE_DIGEST, pin.split("@sha256:")[1])
         fixture = ROOT / "integration/fixture"
-        self.assertIn('const profileDefaultImage = "%s"' % pin, (fixture / "profile.go").read_text())
-        self.assertIn("const rgwNativeImage = profileDefaultImage", (fixture / "rgw_native_integration_test.go").read_text())
+        self.assertEqual((fixture / "ceph_releases.json").read_bytes(), (ROOT / "tools/ceph_releases.json").read_bytes())
+        self.assertIn("var profileDefaultImage = cephReleases.reference().Image", (fixture / "profile.go").read_text())
+        self.assertIn("var rgwNativeImage = profileDefaultImage", (fixture / "rgw_native_integration_test.go").read_text())
         self.assertIn('image=$(python3 "$project_root/tools/native_env.py" image)',
                       (ROOT / "integration/windows-fixture.sh").read_text())
         for name in ("rgw-native.yml", "native-scenarios.yml", "msgr-capture-poc.yml"):

@@ -115,7 +115,11 @@ func TestDeclaredInputIsReadForwardedAndAdmitted(t *testing.T) {
 	}
 	// Every declared input reaches the fixture under its own variable.
 	for _, declared := range fixtureInputs {
-		if env := ciRowEnvironment(t, map[string]string{declared.name: "x"}); env[declared.variable] != "x" {
+		value := "x"
+		if declared == cephInput {
+			value = "umbrella" // the forwarding resolves a declared family only
+		}
+		if env := ciRowEnvironment(t, map[string]string{declared.name: value}); env[declared.variable] != value {
 			t.Errorf("declared input %s is not forwarded as %s", declared.name, declared.variable)
 		}
 	}

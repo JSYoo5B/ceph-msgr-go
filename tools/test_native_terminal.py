@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import native_env
 import native_inventory
 import native_terminal
 
@@ -47,6 +48,19 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(result["native_cleanup"], "inconclusive")
         self.assertFalse((self.root / "scenario-result" / native_inventory.RECORD).exists())
         self.assertEqual(result["result_artifact_upload"], "unobserved")
+
+    def test_only_a_matching_daemon_can_pass_an_explicit_release(self):
+        pin = native_env.RELEASES["umbrella"]
+        self.log("--- PASS: TestNative (1s)\n")
+        manifest = self.root / native_terminal.FIXTURE_MANIFEST
+        manifest.parent.mkdir()
+        for index, observed in enumerate((None, native_env.RELEASES["squid"], pin)):
+            if observed:
+                manifest.write_text(json.dumps(dict(daemon_version=native_env.daemon_version(observed),
+                                                    image=pin["image"])))
+            result = self.record(PLANNED_CEPH="umbrella", IMAGE=pin["image"])
+            self.assertEqual(result["accepted"], index == 2)
+            (self.root / "scenario-result").rename(self.root / str(index))
 
     def test_cancelled_after_parent_pass_preserves_gate_without_acceptance(self):
         self.log("--- PASS: TestNative (1s)\n")

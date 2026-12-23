@@ -39,8 +39,8 @@ ARM64 = (
 )
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
 IMAGE_SOURCES = {
-    "windows": ("tools/native_env.py", "IMAGE"),
-    "race": ("integration/fixture/profile.go", "profileDefaultImage"),
+    "windows": ("tools/ceph_releases.json", None),
+    "race": ("integration/fixture/ceph_releases.json", None),
     "mgr_vip": ("integration/fixture/mgr_vip.go", "mgrVIPHelperImage"),
     "rbd_mirror": ("integration/fixture/rbd_mirror.go", "rbdMirrorNetemImage"),
 }
@@ -105,9 +105,16 @@ def candidate_images(sha):
     images = {}
     for role, (path, name) in IMAGE_SOURCES.items():
         source = subprocess.check_output(["git", "show", sha + ":" + path], text=True)
+        if name is None:
+            definition = json.loads(source)
+            errors = native_env.release_problems(definition)
+            require(not errors, "; ".join(errors))
+            images[role] = pinned(definition["releases"][definition["reference"]]["image"])
+            continue
         values = re.findall(r'(?m)^[ \t]*(?:const )?' + name + r'[ \t]*=[ \t]*"([^"]+)"[ \t]*$', source)
         require(len(values) == 1, f"expected one runtime pin for {name}")
         images[role] = pinned(values[0])
+    require(images["windows"] == images["race"], "candidate fixture pin differs")
     return images
 
 
@@ -125,7 +132,7 @@ def coverage(plan, platform):
     native = []
     for job in planner.dispatched_jobs(plan):
         env = native_env.environment(job)
-        native.append(dict(job, arch=job.get("arch", "amd64"),
+        native.append(dict(job, planned_ceph=native_env.REFERENCE, arch=job.get("arch", "amd64"),
                            image=pinned(env["CEPH_MSGR_TEST_IMAGE"]),
                            test_run=env["CEPH_MSGR_TEST_RUN"]))
     native.sort(key=lambda row: (row["arch"], row["scenario"]))
@@ -146,9 +153,14 @@ def verify_coverage(plan, required):
     require(plan.get("coverage_sha256") == fingerprint(required), "release coverage digest mismatch")
 
 
+def qualified_rows(catalog):
+    """Return the reference rows, including historical patches and long rows."""
+    return [row for row in catalog["scenarios"] if planner.on_reference(row["params"])]
+
+
 def validate_scope(plan, catalog):
     """Prove one occurrence per required (architecture, row), including long rows."""
-    rows = catalog["scenarios"]
+    rows = qualified_rows(catalog)
     declared = {row["id"]: planner.job_parameters([row]) for row in rows}
     require(len(declared) == len(rows), "duplicate declared release row")
     expected = collections.Counter(("amd64", sid) for sid in declared)
@@ -237,7 +249,7 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
         arm, _ = planner.select(rows, ARM64)
         if mode == "qualify":
             fixed = [entry["id"] for entry in catalog["fixed_jobs"]]
-            batches = planner.batches(planner.matrix(rows)["include"])
+            batches = planner.batches(planner.matrix(qualified_rows(catalog))["include"])
         else:
             # select returns catalog order, independent of the selector order.
             arm, _ = planner.select(arm, [REHEARSAL_ROW])
