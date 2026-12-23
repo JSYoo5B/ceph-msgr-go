@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import release
 from test_native_verdict import evaluate, truthy
@@ -25,11 +25,15 @@ class Events(unittest.TestCase):
                         GITHUB_WORKFLOW_SHA=CONTROLLER, GITHUB_REF="refs/heads/main",
                         QUALIFICATION_STAGE="full", QUALIFICATION_SUPPORT="support/0.1")
 
-    def select(self, action="opened", changes=None, current=None):
+    def tip(self, sha=BASE):
+        return dict(ref="refs/heads/" + self.pr["base"]["ref"], object=dict(type="commit", sha=sha))
+
+    def select(self, action="opened", changes=None, current=None, tip=None):
         data = dict(number=self.pr["number"], pull_request=self.pr, action=action, changes=changes or {})
-        get = Mock(return_value=current or self.pr)
+        get = Mock(side_effect=[current or self.pr, tip or self.tip()])
         selected = release.select_event("pull_request_target", data, self.env, get)
-        get.assert_called_once_with("pulls/%d" % self.pr["number"])
+        self.assertEqual(get.call_args_list, [call("pulls/%d" % self.pr["number"]),
+                                             call("git/ref/heads/" + self.pr["base"]["ref"])])
         return selected
 
     def test_promotion_and_maintenance(self):
@@ -62,10 +66,10 @@ class Events(unittest.TestCase):
         for action in ("synchronize", "edited"):
             payload = dict(action=action, number=8, pull_request=stale,
                            changes=dict(base=dict(ref={"from": "develop"})))
-            get = Mock(side_effect=[stale, self.pr])
+            get = Mock(side_effect=[stale, self.pr, self.tip()])
             selected = release.select_event("pull_request_target", payload, self.env, get)
             self.assertEqual(selected["tested"], MERGE)
-            self.assertEqual(get.call_count, 2)
+            self.assertEqual(get.call_count, 3)
         self.assertEqual(sleep.call_count, 2)
         for value, count in ((False, 1), (None, 5)):
             get = Mock(return_value=dict(stale, mergeable=value))
@@ -76,8 +80,41 @@ class Events(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "superseded"):
             release.select_event("pull_request_target", payload, self.env, Mock(side_effect=[stale, changed]))
 
+    def test_branch_tip_supersedes_stale_pr_metadata_on_both_targets(self):
+        tip = "e" * 40
+        for target, source in (("main", "develop"), ("support/0.1", "fix/topic")):
+            self.pr["base"]["ref"] = target
+            self.pr["head"]["ref"] = source
+            for action in ("opened", "reopened", "synchronize", "edited"):
+                for live_base in (BASE, tip):
+                    with self.subTest(target=target, action=action, live_base=live_base):
+                        current = copy.deepcopy(self.pr)
+                        current["base"]["sha"] = live_base
+                        event = self.select(action, dict(base=dict(ref={"from": "other"})),
+                                            current=current, tip=self.tip(tip))
+                        self.assertEqual((event["base"], event["head"], event["tested"]), (tip, HEAD, MERGE))
+                        with patch("subprocess.check_output", return_value=f"{tip} {HEAD}"):
+                            release.bind_execution(event, MERGE, "qualify")
+                        with patch("subprocess.check_output", return_value=f"{BASE} {HEAD}"):
+                            with self.assertRaisesRegex(ValueError, "parents"):
+                                release.bind_execution(event, MERGE, "qualify")
+
+    def test_invalid_tip_and_target_movement_at_verdict(self):
+        for response in (self.tip("0" * 40), self.tip("main"), dict(self.tip(), ref="refs/heads/other"),
+                         dict(self.tip(), object=dict(type="tag", sha=BASE))):
+            with self.assertRaises(ValueError):
+                self.select(tip=response)
+        first = self.select("synchronize")
+        moved = self.select("synchronize", tip=self.tip("e" * 40))
+        with tempfile.TemporaryDirectory() as temp:
+            plan = Path(temp) / "plan.json"
+            plan.write_text(json.dumps(dict(execution=first, sha=MERGE, mode="qualify")))
+            with patch.dict(os.environ, RELEASE_EXECUTION=json.dumps(moved)), self.assertRaisesRegex(
+                    ValueError, "obsolete"):
+                release.verdict(SimpleNamespace(sha=MERGE, mode="qualify", run=42, plan=plan))
+
     def test_overlapping_updates_and_unrelated_pr(self):
-        for path, value in (("head.sha", BASE), ("base.sha", HEAD), ("base.ref", "develop"),
+        for path, value in (("head.sha", BASE), ("head.ref", "topic"), ("base.ref", "develop"),
                             ("state", "closed"), ("number", 9)):
             current = copy.deepcopy(self.pr)
             owner, _, key = path.rpartition(".")

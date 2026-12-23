@@ -222,9 +222,10 @@ def full_sha(value):
     return value
 
 
-def pull_revision(pr):
+def pull_identity(pr):
+    """Pin the target name and source revision across lookups of the live PR."""
     return (pr["number"], pr["base"]["repo"]["full_name"], pr["base"]["ref"],
-            full_sha(pr["base"]["sha"]), pr["head"]["repo"]["full_name"],
+            pr["head"]["repo"]["full_name"],
             pr["head"]["ref"], full_sha(pr["head"]["sha"]))
 
 
@@ -261,7 +262,8 @@ def select_event(event, payload, env, get):
             (action == "edited" and payload.get("changes", {}).get("base", {}).get("ref", {}).get("from")),
             "not a candidate update")
     pr = payload["pull_request"]
-    number, repo, target, base, source, branch, head = pull_revision(pr)
+    identity = pull_identity(pr)
+    number, repo, target, source, branch, head = identity
     require(repo == REPOSITORY and number == payload["number"], "wrong pull request")
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
@@ -271,12 +273,18 @@ def select_event(event, payload, env, get):
         if delay:
             time.sleep(delay)
         current = get(f"pulls/{number}")
-        require(current["state"] == "open" and pull_revision(current) == pull_revision(pr),
+        require(current["state"] == "open" and pull_identity(current) == identity,
                 "superseded pull request")
         if current["mergeable"] is not None:
             break
     require(current["mergeable"] is True, "test merge unavailable")
     sha = full_sha(current["merge_commit_sha"])
+    # Both PR objects can retain an earlier base SHA after the branch moves.
+    # Only the test merge is checked out. Its first parent must be this tip.
+    tip = get(f"git/ref/heads/{target}")
+    require(tip["ref"] == f"refs/heads/{target}" and tip["object"]["type"] == "commit",
+            "unexpected publication ref")
+    base = full_sha(tip["object"]["sha"])
     return dict(execution, action=action, pull=number, target=target, base=base, head=head,
                 tested=sha, mode="qualify", stage=stage)
 

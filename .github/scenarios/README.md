@@ -187,13 +187,16 @@ entire matrix without the approval prompt used for some fork PR workflows.
    branch. Open, reopen or synchronize a promotion or maintenance PR, or
    retarget one to a publication branch. Check the plan artifact against
    the PR number, target, base SHA, head SHA, workflow SHA and test merge.
-   Verify that the merge parents are the event base and head in that order.
+   Verify that the merge parents are the target branch tip resolved at
+   planning and the event head, in that order. The PR's recorded base SHA
+   can lag behind the branch. Only the test merge SHA is tested.
    For a protected publication push, check the previous and pushed commits
    against `before` and `after`. This stage runs no test matrix.
 2. Set the stage to `full` for independent trial runs. Compare the native
    and platform coverage with a full plan even for documentation changes.
    Exercise a retarget and overlapping updates. The controller checks the
-   current PR again at verdict time. Discard obsolete runs. If GitHub
+   current PR and resolves the target branch again at verdict time.
+   Discard the run if the tip, target, head or test merge changed. If GitHub
    is computing the merge, the controller retries four times over 15 seconds
    and rechecks both refs each time. If no matching merge is available,
    resolve any conflict and reopen
