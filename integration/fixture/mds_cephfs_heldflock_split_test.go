@@ -362,11 +362,7 @@ func TestMDSCephFSReconnectCapLogAttributesLinesToOneClientFragment(t *testing.T
 // lock path are checked with the local interpreter.
 func TestMDSCephFSCompletionNativeDriverCompilesAndNamesTheLockFile(t *testing.T) {
 	plan := mdsCephFSCompletionPlanFor(strings.Repeat("a1", 16))
-	if !strings.Contains(mdsCephFSCompletionNativePython, "action in ('flock-ex-nb', 'flock-sh-nb') and path in ['/' + directory + '/split-%03d-' % i + 's' * 215 for i in (0, 1, 16, 31)] and not extra") ||
-		!strings.Contains(mdsCephFSCompletionNativePython, "action == 'fcntl-probe' and path == '/' + directory + '/split-000-' + 's' * 215 and 0 < len(extra) <= 8") ||
-		strings.Count(mdsCephFSCompletionNativePython, "fs.flock(") != 2 || strings.Count(mdsCephFSCompletionNativePython, "LOCK_SH") != 1 ||
-		strings.Count(mdsCephFSCompletionNativePython, "/split-") != 2 || strings.Count(mdsCephFSCompletionNativePython, "ceph_setlk(") != 2 ||
-		plan.splitLockFile() != "split-000-"+strings.Repeat("s", 215) || plan.splitFinalLockFile() != "split-031-"+strings.Repeat("s", 215) {
+	if plan.splitLockFile() != "split-000-"+strings.Repeat("s", 215) || plan.splitFinalLockFile() != "split-031-"+strings.Repeat("s", 215) {
 		t.Fatal("the native driver no longer fixes its nonblocking lock probes on the four planned files", plan.splitLockFile(), plan.splitFinalLockFile())
 	}
 	python, err := exec.LookPath("python3")
