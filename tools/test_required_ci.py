@@ -29,6 +29,11 @@ class API(gate.GitHub):
                       for n in (1, 2)}
         self.records = {1: [], 2: []}
         self.writes = []
+        self.changes = {}
+        self.runs = []
+
+    def last_retarget(self, number, base, sha):
+        return self.changes.get(number)
 
     def api(self, resource, body=None, pages=False):
         if body is not None:
@@ -40,6 +45,9 @@ class API(gate.GitHub):
             return {}
         if resource == "pulls?state=open&per_page=100" and pages:
             return list(self.pulls.values())
+        if resource.startswith("actions/runs?"):
+            page = int(resource.split("=")[-1])
+            return {"workflow_runs": self.runs[100 * (page - 1):100 * page]}
         if resource.startswith("pulls/"):
             return self.pulls[int(resource.split("/")[1])]
         if resource.startswith("issues/") and pages:
@@ -127,6 +135,33 @@ class RequiredTests(unittest.TestCase):
         self.check("success", NEW)
         gate.apply(self.api, dict(retry, COMMENT_ID="20", STATE="failure"), "result")
         self.check("success", NEW)
+
+    def test_retarget_without_requirements_holds_every_publisher_on_shared_head(self):
+        gate.evaluate(self.api, HEAD)
+        self.check("success")
+        self.api.pulls[1]["base"]["ref"] = "main"
+        self.api.changes[1] = "2026-12-01T00:00:01Z"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        for phase in ("register", "result"):
+            gate.apply(self.api, event(NUMBER="2"), phase)
+            self.check("pending")
+        paths = sorted(gate.REQUIRED_WORKFLOWS)
+        run = dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
+                   pull_requests=[dict(number=1, base=dict(ref="main"))], path=paths[0])
+        self.api.runs = [dict(run, path=path) for path in paths[1:]]
+        for change in (dict(created_at=self.api.changes[1]), dict(head_sha=NEW), dict(event="push"),
+                       dict(pull_requests=[]), dict(pull_requests=[dict(number=2, base=dict(ref="main"))]),
+                       dict(pull_requests=[dict(number=1, base=dict(ref="develop"))])):
+            self.api.runs.append(run | change)
+            gate.evaluate(self.api, HEAD)
+            self.check("pending")
+        self.api.runs.extend([dict(run, path="other")] * 100 + [run])
+        gate.evaluate(self.api, HEAD)
+        self.check("success")
+        self.api.changes[1] = "2026-12-01T00:00:03Z"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
 
     def test_retarget_requires_fresh_attempt_even_on_shared_head(self):
         gate.apply(self.api, event(), "register")
@@ -239,7 +274,7 @@ class WorkflowTests(unittest.TestCase):
         refresh = (WORKFLOWS / "requested-ci-gate.yml").read_text()
         self.assertIn("pull_request_target:\n    types: [edited]", refresh)
         self.assertIn("github.event_name == 'pull_request_target' && github.event.changes.base.ref.from", refresh)
-        self.assertIn("workflows: [Basic CI]", refresh)
+        self.assertIn("workflows: [Basic CI, Code quality, PR native]", refresh)
         self.assertIn("types: [requested]", refresh)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", refresh)

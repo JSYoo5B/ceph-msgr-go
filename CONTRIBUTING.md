@@ -67,6 +67,9 @@ schedule and manual dispatches separate.
 After changing the target, push a new commit or close and reopen the PR.
 Do not merge until the [fresh runs and status](.github/scenarios/README.md#required-pull-request-checks)
 cover the new target. The same head can still display old green checks.
+Required requested CI holds the shared head pending until all three
+required workflows have been requested for the new target, even if no
+reviewer requested any extra tests.
 
 Only a push, schedule or dispatch testing the repository default branch's
 own revision can publish shared Go caches. The verified linter archive also

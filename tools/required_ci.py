@@ -15,6 +15,7 @@ from ci_command import MAX_SELECTORS, SELECTOR, SHA, check_pull, write_output
 
 CONTEXT = "Required requested CI"
 MARKER = "<!-- ceph-msgr-required-ci "
+REQUIRED_WORKFLOWS = {".github/workflows/" + name + ".yml" for name in ("ci", "code", "native-baseline")}
 STATES = ("error", "failure", "pending", "success")
 
 
@@ -35,6 +36,49 @@ class GitHub:
                 raise ValueError("invalid paged response")
             return [row for page in reply for row in page]
         return reply
+
+    def last_retarget(self, number, base, sha):
+        """Use the PR timeline, which survives retries, status changes and retargets back."""
+        owner, name = self.repo.split("/")
+        query = """
+        query($owner:String!, $name:String!, $number:Int!) {
+          repository(owner:$owner, name:$name) {
+            pullRequest(number:$number) {
+              headRefOid baseRefName
+              timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT], last:1) {
+                nodes { ... on BaseRefChangedEvent { createdAt currentRefName } }
+              }
+            }
+          }
+        }"""
+        result = json.loads(subprocess.check_output([
+            "gh", "api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
+            "-f", "name=" + name, "-F", f"number={number}"], timeout=30))
+        pull = result["data"]["repository"]["pullRequest"]
+        changes = pull["timelineItems"]["nodes"]
+        if (pull["headRefOid"] != sha or pull["baseRefName"] != base or
+                (changes and changes[0]["currentRefName"] != base)):
+            raise ValueError("PR changed during status evaluation")
+        return changes[0]["createdAt"] if changes else None
+
+    def fresh_checks(self, number, base, sha):
+        changed = self.last_retarget(number, base, sha)
+        if not changed:
+            return True
+        missing = REQUIRED_WORKFLOWS.copy()
+        page = 1
+        while missing:
+            # Reruns retain the original creation time. A matching name on
+            # another PR sharing this commit cannot clear the hold.
+            runs = self.api(f"actions/runs?event=pull_request&head_sha={sha}&per_page=100&page={page}")["workflow_runs"]
+            for run in runs:
+                if (run["event"] == "pull_request" and run["head_sha"] == sha and run["created_at"] > changed
+                        and any(pr["number"] == number and pr["base"]["ref"] == base for pr in run["pull_requests"])):
+                    missing.discard(run["path"])
+            if len(runs) < 100:
+                break
+            page += 1
+        return not missing
 
     def comments(self, number):
         return self.api(f"issues/{number}/comments?per_page=100", pages=True)
@@ -159,7 +203,10 @@ def evaluate(api, sha, expected=None):
             return  # A delayed result for a superseded head.
         raise ValueError("no open PR on this head, refresh after checking the revision")
     states = []
+    waiting = []
     for number, base in pulls.items():
+        if not api.fresh_checks(number, base, sha):
+            waiting.append(number)
         records = ledger(api.comments(number), number)
         if expected and expected["pull"] == number and expected not in records:
             raise ValueError("the new record is not yet visible")
@@ -167,6 +214,9 @@ def evaluate(api, sha, expected=None):
     state = min(states, key=STATES.index, default="success")
     description = ("No requested CI is required" if not states else
                    f"{states.count('success')} of {len(states)} required selections passed across {len(pulls)} PR(s)")
+    if waiting and state in ("success", "pending"):
+        state = "pending"
+        description = "Push or reopen for fresh PR checks after retargeting " + ", ".join(map(str, waiting))
     api.status(sha, state, description)
 
 

@@ -179,7 +179,9 @@ The automatic routes in `release.yml` are opt-in. Leave the repository
 variable `QUALIFICATION_STAGE` unset until the trusted workflow is installed.
 Use the [branch policy](../../docs/contributing/releasing.md#check-branch-eligibility-offline).
 Set `QUALIFICATION_SUPPORT` to space-separated registered maintenance
-branches only. The default list is empty.
+branches only. The default list is empty. Before registering a branch,
+account for fork PRs into that branch. At the full stage they start the
+entire matrix without the approval prompt used for some fork PR workflows.
 
 1. Set the stage to `plan` after verifying protection of each publication
    branch. Open, reopen or synchronize a promotion or maintenance PR, or
@@ -192,7 +194,9 @@ branches only. The default list is empty.
    and platform coverage with a full plan even for documentation changes.
    Exercise a retarget and overlapping updates. The controller checks the
    current PR again at verdict time. Discard obsolete runs. If GitHub
-   cannot provide a matching test merge, resolve any conflict and reopen
+   is computing the merge, the controller retries four times over 15 seconds
+   and rechecks both refs each time. If no matching merge is available,
+   resolve any conflict and reopen
    or push to get a fresh event. Each push keeps its own exact revision.
 3. Unset the stage to stop new automatic plans. Neither stage changes a
    ruleset, authorizes a release or replaces the manual evidence command.
@@ -358,9 +362,10 @@ plan fails the run. If the first attempt failed before persistence, start a
 new run. Verdict and History independently retrieve the plan and compare
 its SHA-256 digest with the dispatched selection.
 
-A scheduled run
-defers both matrices when `release.yml` is active, including rehearsals and
-replays. A deferred run supplies no verdict or history. Rerun all jobs to
+A scheduled run defers both matrices for active manual `release.yml`
+dispatches, including rehearsals and replays. Automatic runs count once
+native or platform jobs appear. Ignored edits and plan-only trials do not
+defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
 A late conflict fails that job so a partial run cannot pass. Already running
 fixtures finish normally. Manual runs do not yield. Both paths keep the
@@ -405,10 +410,16 @@ Manual scenario dispatches and advisory runs never change a requirement.
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI is requested for a PR.
+The gate runs from the default branch when Basic CI, Code quality or
+PR native is requested for a PR.
 A separate trusted edit handler reevaluates the current bases on a retarget
 even before the next Basic CI request. Title and body edits skip that job
-and leave the shared status unchanged.
+and leave the shared status unchanged. Every publisher checks the latest
+base change on each PR sharing the head. Even without requested selections
+the status stays pending until all three workflows have fresh PR runs
+linked to that PR, target and head after the change. An old rerun keeps
+its original creation time. A missing PR association or a creation time
+in the same second as the change cannot establish freshness.
 A maintainer can refresh a head after a missed event or a shared PR closes
 with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
 (substitute the full head SHA). Before requiring the context in the main

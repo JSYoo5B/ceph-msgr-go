@@ -1,13 +1,13 @@
 name: Requested CI gate
 
-# A pull request can change Basic CI. Its request is a signal only.
+# A pull request can change these workflows. Their requests are signals only.
 # Retargets have no Basic CI signal. Refresh their shared status directly.
 # Never consume its checkout, artifacts or outputs in this trusted job.
 on:
   pull_request_target:
     types: [edited]
   workflow_run:
-    workflows: [Basic CI]
+    workflows: [Basic CI, Code quality, PR native]
     types: [requested]
   workflow_dispatch:
     inputs:
@@ -30,6 +30,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       statuses: write

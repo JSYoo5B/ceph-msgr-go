@@ -57,6 +57,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      actions: read
       contents: read
       pull-requests: write
       statuses: write
@@ -326,6 +327,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      actions: read
       contents: read
       pull-requests: write
       statuses: write
