@@ -58,6 +58,7 @@ type Operation struct {
 	MapExt         MapExtInput
 	ListWatchers   ListWatchersInput
 	ListSnaps      ListSnapsInput
+	CopyGet        cephosd.CopyGet
 	CopyFrom       CopyFromInput
 	SetChunk       SetChunkInput
 	Data           []byte
@@ -78,6 +79,7 @@ type Operation struct {
 // ReadSnap zero (or NoSnap) reads the head; LIST_SNAPS sends SnapDir itself.
 // SnapSeq/Snaps form the write SnapContext and OrderSnap sets ORDERSNAP.
 type Request struct {
+	Objecter, Flush, MapSnapClone  bool
 	ClientInc                      uint32
 	MTimeSeconds, MTimeNanoseconds uint32
 	MapEpoch                       uint32
@@ -107,7 +109,7 @@ type Request struct {
 	// bypass manifest redirects or change the caller-selected pool or target.
 	IgnoreCache bool
 	// IgnoreOverlay sets CEPH_OSD_FLAG_IGNORE_OVERLAY, which native cache
-	// flush/try-flush/evict callers send; admitted only on those requests.
+	// flush/try-flush/evict callers and the OSD objecter send.
 	IgnoreOverlay bool
 	// RetryAttempt is the wire retry count. Nonzero sets CEPH_OSD_FLAG_RETRY
 	// and marks a protocol resubmission under the original transaction ID.

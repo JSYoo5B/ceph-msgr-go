@@ -49,8 +49,7 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 // object, actual PG, retry attempt and operation vector it echoes, the
 // completion the operations require and each operation's result and output
 // shape. redirect marks a reply that carries a redirect, whose operations
-// are checked without their success output. The OSD client and the MDS
-// daemon role's object traffic validate every reply with it.
+// are checked without their success output. Client and daemon object sessions use it for reply validation.
 func ValidateReply(input Request, reply Reply, redirect bool) error {
 	flags, _, err := ValidateOperations(input.Operations, ^uint32(0))
 	if err != nil {
@@ -139,6 +138,9 @@ func (v executedVector) output(i int, requested Operation, reply Reply) outputPo
 	switch requested.Code {
 	case ceph.OSDOpRead:
 		policy.raw = v.laterReads && i >= v.prefix
+	case OpCopyGet:
+		// A missing source can still return recent request IDs.
+		policy.raw = i == 0 && reply.Result == -2
 	case ceph.OSDOpCall, ceph.OSDOpGetXattrs:
 		// A method can fail with output, and GETXATTRS encodes its map
 		// even when reading the attributes failed.
@@ -238,6 +240,20 @@ func validateReplyOutput(requested Operation, op OperationResult, policy outputP
 		return validateListWatchersReply(requested, op, policy)
 	case ceph.OSDOpWriteSame:
 		return validateWriteSameReply(requested, op)
+	case OpCopyGet:
+		if op.Offset != uint64(requested.CopyGet.MaxBytes) || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 {
+			return errors.New("COPY_GET union differs")
+		}
+		if policy.success || len(op.Data) > 0 {
+			data, err := DecodeCopyData(op.Data)
+			if err != nil {
+				return err
+			}
+			if len(data.Data) > int(requested.CopyGet.MaxBytes) {
+				return errors.New("COPY_GET exceeds requested size")
+			}
+		}
+		return nil
 	case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
 		return validateCopyFromReply(requested, op)
 	case ceph.OSDOpListSnaps:
