@@ -781,10 +781,7 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		mgr.mu.Lock()
-		n := len(mgr.queue)
-		mgr.mu.Unlock()
-		if n == 1 {
+		if mgr.inbound.Len() == 1 {
 			break
 		}
 		if ctx.Err() != nil {
@@ -797,8 +794,18 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 	if _, err := mgr.Next(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Next: %v", err)
 	}
-	if got, err := mgr.Next(ctx); err != nil || got.Front[0] != 9 {
+	if got, err := mgr.Next(ctx); err != nil || !errors.Is(got.DecodeErr, ErrMessageType) || got.Front[0] != 9 {
 		t.Fatalf("live Next after a canceled one: %+v %v", got, err)
+	}
+	_ = mgr.Close()
+	if _, err := mgr.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal(err)
+	}
+	if err := mgr.enqueue(m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
+		t.Fatalf("late delivery after terminal cause: %v", err)
 	}
 }
 

@@ -1116,12 +1116,7 @@ type MgrSession struct {
 	features uint64
 	maxFrame uint32
 	sends    chan struct{} // admitStatelessSend slots
-	mu       sync.Mutex
-	changed  chan struct{}
-	queue    []InboundMessage
-	sizes    []int
-	bytes    int
-	err      error
+	inbound  *daemon.Queue[InboundMessage]
 }
 
 // DialManager connects the mon-mgrc messenger to a MGR (see presence.ManagerDial). ctx
@@ -1189,7 +1184,7 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 	if err != nil {
 		return nil, err
 	}
-	s := &MgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), changed: make(chan struct{})}
+	s := &MgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), inbound: daemon.NewCountedQueue[InboundMessage](uint64(e.options.MaxBufferedBytes), e.options.MaxBufferedMessages)}
 	s.session = messenger.New(t, messenger.Config{OnMessage: s.enqueue, OnClose: s.closed, WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout})
 	e.mu.Lock()
 	closed := e.closed
@@ -1208,30 +1203,15 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 }
 
 func (s *MgrSession) enqueue(m message.Message) error {
-	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	options := s.endpoint.options
-	if len(s.queue) >= options.MaxBufferedMessages || len(s.queue) > 0 && s.bytes+size > options.MaxBufferedBytes {
+	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
+		CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data), DecodeErr: ErrMessageType}
+	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
 		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
-	s.queue = append(s.queue, InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
-		CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)})
-	s.sizes = append(s.sizes, size)
-	s.bytes += size
-	close(s.changed)
-	s.changed = make(chan struct{})
 	return nil
 }
 
-func (s *MgrSession) closed(err error) {
-	s.mu.Lock()
-	if s.err == nil {
-		s.err = err
-	}
-	close(s.changed)
-	s.changed = make(chan struct{})
-	s.mu.Unlock()
+func (s *MgrSession) closed(_ error) {
 	s.endpoint.mu.Lock()
 	delete(s.endpoint.mgrs, s)
 	s.endpoint.mu.Unlock()
@@ -1243,35 +1223,7 @@ func (s *MgrSession) Features() uint64 { return s.features }
 // Next returns the oldest undelivered message from the MGR. A canceled
 // ctx consumes nothing.
 func (s *MgrSession) Next(ctx context.Context) (InboundMessage, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return InboundMessage{}, err
-		}
-		done := ctx.Done()
-		s.mu.Lock()
-		if daemon.Signaled(done) {
-			s.mu.Unlock()
-			return InboundMessage{}, ctx.Err()
-		}
-		if len(s.queue) > 0 {
-			m := s.queue[0]
-			s.queue = s.queue[1:]
-			s.bytes -= s.sizes[0]
-			s.sizes = s.sizes[1:]
-			s.mu.Unlock()
-			return m, nil
-		}
-		err, changed := s.err, s.changed
-		s.mu.Unlock()
-		if err != nil {
-			return InboundMessage{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return InboundMessage{}, ctx.Err()
-		}
-	}
+	return s.inbound.Next(ctx, s.session, func(err error) error { return err })
 }
 
 // Send writes m: nil once written (the session is lossy, so delivery stays
