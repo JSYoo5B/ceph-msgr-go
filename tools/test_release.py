@@ -15,6 +15,7 @@ from unittest import mock
 import named_artifacts
 import release
 import scenario_declarations
+import scenario_history
 
 
 SHA = "a" * 40
@@ -27,8 +28,8 @@ def result(scenario, number=1, arch="amd64"):
                 commit=SHA, accepted=True, result="success")
 
 
-def write(root, batch, record):
-    name = "scenario-7-%d-%d-0-%s" % (record["run_attempt"], batch, record["scenario"])
+def write(root, batch, record, index=0):
+    name = "scenario-7-%d-%d-%d-%s" % (record["run_attempt"], batch, index, record["scenario"])
     directory = root / name
     directory.mkdir()
     (directory / "result.json").write_text(json.dumps(record))
@@ -56,6 +57,11 @@ class Planning(unittest.TestCase):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(text, encoding="utf-8")
                     git("add", path)
+            mapping = dict(zip(release.REPRESENTATIVE_AREAS, release.ARM64))
+            source = root / "tools/automatic_native.py"
+            source.parent.mkdir(exist_ok=True)
+            source.write_text(f"EXTENDED = {mapping!r}\nraise RuntimeError()")
+            git("add", "tools/automatic_native.py")
             git("commit", "-qm", "candidate")
             sha = git("rev-parse", "HEAD")
             args = [sys.executable, release.__file__, "plan", "--mode", "rehearse",
@@ -71,9 +77,20 @@ class Planning(unittest.TestCase):
                              [("amd64", "mon-mgr.aes256k.ip4"), ("arm64", "mon-mgr.aes256k.ip4")])
             self.assertEqual(plan["fixed"], [])
             self.assertNotIn("coverage", plan)
+            source.write_text("EXTENDED = {}")  # Ignore the working tree and the controller's own rows.
+            args[4] = "representative"
+            summary = root / "summary"
+            done = subprocess.run(args, cwd=temp, capture_output=True, text=True,
+                                  env=dict(os.environ, GITHUB_STEP_SUMMARY=str(summary)))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            frozen = json.loads((root / "plan.json").read_text())
+            self.assertEqual(frozen["representatives"], mapping)
+            self.assertEqual(summary.read_text().strip(), release.representative_preview(frozen))
+            self.assertEqual(json.loads(done.stdout.splitlines()[0].removeprefix("matrix=")), frozen)
+            self.assertNotIn("coverage", frozen)
             git("commit", "-qm", "changed", "--allow-empty")
             for bad in (sha, sha[:12], "HEAD"):
-                args[5] = bad
+                args[6] = bad
                 self.assertNotEqual(subprocess.run(args, cwd=temp, capture_output=True).returncode, 0)
 
     def test_every_release_row_and_suite(self):
@@ -316,6 +333,145 @@ class Planning(unittest.TestCase):
         self.assertIn('exec python3 "$RUNNER_TEMP/release_retry.py"', native)
 
 
+class Representative(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = release.planner.load_catalog_document()
+        cls.source = (release.planner.ROOT / "tools/automatic_native.py").read_bytes()
+
+    def build(self, count=2, source=None, selectors=()):
+        with mock.patch("subprocess.run", return_value=SimpleNamespace(
+                returncode=0, stdout=self.source if source is None else source)) as read:
+            plan = release.build(SHA, self.catalog, "representative", selectors, count)
+            read.assert_called_once_with(["git", "show", SHA + ":tools/automatic_native.py"], capture_output=True)
+        plan["execution"] = dict(controller=CONTROLLER, event="workflow_dispatch", mode="representative",
+                                 stage="full", tested=SHA, run_id="7")
+        return plan
+
+    def test_candidate_only_literal_exact_rows_and_shared_limits(self):
+        plan = self.build(10, self.source + b"\nraise RuntimeError()")
+        self.assertEqual(set(plan["representatives"]), {"control", "osd", "mds"})
+        self.assertEqual(plan["fixed"], [])
+        self.assertEqual(plan["job_minutes"], 1350)
+        preview = release.representative_preview(plan)
+        self.assertIn(SHA, preview)
+        entries = [json.loads(line) for line in preview.splitlines()[2:]]
+        self.assertEqual(len(entries), 30)
+        for entry in entries:
+            batch = plan["batches"][entry["batch"]]
+            self.assertEqual(entry["repetition"], entry["batch"] + 1)
+            self.assertEqual(entry["matrix"], batch["include"][entry["index"]])
+            self.assertEqual(entry["matrix"]["scenario"], plan["representatives"][entry["area"]])
+            self.assertEqual(entry["image"], release.native_env.IMAGE)
+        for count in (0, 11):
+            with self.assertRaisesRegex(ValueError, "repetitions"):
+                self.build(count)
+        for limit, message in (("MAX_JOBS", "100 jobs"), ("MAX_MINUTES", "3000 job-minutes")):
+            with mock.patch.object(release, limit, 5), self.assertRaisesRegex(ValueError, message):
+                self.build()
+        with self.assertRaisesRegex(ValueError, "selectors"):
+            self.build(selectors=["all"])
+        with self.assertRaisesRegex(ValueError, "manual dispatch"):
+            release.bind_execution(dict(plan["execution"], event="push"), SHA, "representative")
+        with self.assertRaisesRegex(ValueError, "no release coverage"):
+            release.coverage(plan, "")
+
+    def test_missing_duplicate_and_nonliteral_selections(self):
+        for source, error in (
+                (b"", "missing EXTENDED"),
+                (self.source + b"\nEXTENDED = {}", "ambiguous EXTENDED"),
+                (b"EXTENDED = {}", "missing representative for control"),
+                (b'EXTENDED = {"mds":"a","mds":"b"}', "ambiguous representative for mds"),
+                (b'EXTENDED = {"control":"a","osd":"a"}', "ambiguous shared"),
+                (b'EXTENDED = {"osd":selector()}', "literal scenario"),
+                (self.source.replace(b"mon-mgr.aes256k.ip4", b"group:mon-mgr"), "missing control scenario")):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.build(source=source)
+
+    def test_observations_cleanup_and_history_isolation(self):
+        plan = self.build()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            args = SimpleNamespace(plan=root / "plan.json", sha=SHA, run=7, attempt=2,
+                                   results=root, mode="representative")
+            args.plan.write_text(json.dumps(plan))
+            folders = {}
+            for batch in plan["batches"]:
+                for index, job in enumerate(batch["include"]):
+                    record = dict(result(job["scenario"]), image=release.native_env.IMAGE, controller_sha=CONTROLLER,
+                                  pulled_image_arch="amd64", go_version="1.27.5", image_id="sha256:" + "1" * 64,
+                                  test_result="passed", native_cleanup="verified")
+                    folder = write(root, batch["batch"], record, index)
+                    folders[batch["batch"], index] = folder
+                    (folder / "cleanup-inventory.json").write_text('{"verdict":"verified"}')
+
+            index = 0
+            folder = folders[1, index]
+            record = json.loads((folder / "result.json").read_text())
+            # Exercise the actual scheduled writer with a prior observation.
+            prior = dict(schema=scenario_history.SCHEMA, run_id=6, attempt=1, job="native",
+                         profiles=[record["scenario"]], config=None, tests={"api/TestPrior": "PASS"},
+                         phases=dict(result="success", test_result="passed", test_evidence="completed"))
+            scenario_history.ingest(root, [prior], (6, 1))
+            counters = {record["scenario"]: 1}
+
+            def judge():
+                with mock.patch.dict(os.environ, RELEASE_EXECUTION=json.dumps(plan["execution"])), \
+                        redirect_stdout(output), mock.patch.object(scenario_history, "publish") as publish, \
+                        mock.patch.object(scenario_history, "ingest") as ingest:
+                    try:
+                        release.verdict(args)
+                    finally:
+                        publish.assert_not_called()
+                        ingest.assert_not_called()
+                        self.assertEqual(json.loads((root / "summary.json").read_text())["periodic_counts"], counters)
+
+            output = io.StringIO()
+            judge()
+            self.assertEqual(output.getvalue().count("r1/a1 passed (cleanup verified), r2/a1 passed"), 3)
+            with self.assertRaisesRegex(ValueError, "only the scheduled"):
+                scenario_history.require_periodic_source(dict(GITHUB_EVENT_NAME="workflow_dispatch"))
+            workflow = (release.planner.ROOT / release.WORKFLOW).read_text()
+            self.assertNotIn("scenario_history", workflow)
+            self.assertNotIn("contents: write", workflow)
+            self.assertIn("release_retry: ${{ needs.plan.outputs.mode == 'qualify' }}", workflow)
+
+            inventory = folder / "cleanup-inventory.json"
+            inventory.unlink()
+            with self.assertRaisesRegex(ValueError, "cleanup missing"):
+                judge()
+            inventory.write_text('{"verdict":"inconclusive"}')
+            (folder / "result.json").write_text(json.dumps(dict(record, native_cleanup="inconclusive")))
+            with self.assertRaisesRegex(ValueError, "cleanup inconclusive"):
+                judge()
+            inventory.write_text('{"verdict":"verified"}')
+            (folder / "result.json").write_text(json.dumps(dict(record, image_id="unobserved")))
+            with self.assertRaisesRegex(ValueError, "r2/a1 incomplete"):
+                judge()
+            (folder / "result.json").write_text(json.dumps(record))
+            # A failed first round and a rerun on a different image remain separate observations.
+            first = folders[0, index]
+            (first / "result.json").write_text(json.dumps(dict(
+                record, accepted=False, result="failure", test_result="failed")))
+            retry = write(root, 0, dict(record, run_attempt=2, image_id="sha256:" + "2" * 64), index)
+            (retry / inventory.name).write_bytes(inventory.read_bytes())
+            output = io.StringIO()
+            with self.assertRaisesRegex(ValueError, "r1/a1 incomplete or failed"):
+                judge()
+            self.assertIn("r1/a1 failed (cleanup verified), r2/a1 passed", output.getvalue())
+            self.assertIn("2" * 64 + "` — r1/a2 passed", output.getvalue())
+
+            # A runner lost before recording leaves no cleanup evidence either.
+            (first / "result.json").unlink()
+            (first / inventory.name).unlink()
+            output = io.StringIO()
+            with self.assertRaisesRegex(ValueError, "r1/a1 no result"):
+                judge()
+            self.assertIn("r1/a1 no result", output.getvalue())
+            self.assertIn("r1/a2 passed (cleanup verified)", output.getvalue())
+            self.assertNotIn("r2/a2 no result", output.getvalue())
+
+
 class Evidence(unittest.TestCase):
     def setUp(self):
         self.info = dict(id=7, run_attempt=2, path=release.WORKFLOW, event="workflow_dispatch", head_branch="main",
@@ -398,6 +554,7 @@ class Evidence(unittest.TestCase):
     def test_changed_candidate_workflow_branch_or_attempt_fails(self):
         for key, value in (("id", 8), ("head_branch", "topic"), ("path", "other.yml"), ("event", "push"),
                            ("display_title", "qualify " + CONTROLLER), ("display_title", "replay " + SHA),
+                           ("display_title", "representative " + SHA),
                            ("run_attempt", 3), ("conclusion", "failure")):
             before = self.info[key]
             self.info[key] = value
