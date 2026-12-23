@@ -622,6 +622,8 @@ func (h *heartbeatServer) setWithhold(on bool) { h.mu.Lock(); h.withhold = on; h
 // monitorLog drains the OSD role's MON session handles, keeping the newest
 // OSDMap epoch, the latest MgrMap and the MOSDMarkMeDown echoes.
 type monitorLog struct {
+	version *cephmon.MapVersion
+	command *osd.ControlMessage
 	mu      sync.Mutex
 	changed chan struct{}
 	newest  uint32
@@ -643,6 +645,12 @@ func (l *monitorLog) drain(ctx context.Context, daemon *osd.Daemon) {
 			}
 			l.mu.Lock()
 			l.types[in.Type]++
+			if in.MapVersion != nil && in.Transaction == 1 {
+				l.version = in.MapVersion
+			}
+			if in.CommandReply != nil && in.Transaction == 2 {
+				l.command = &in
+			}
 			if in.OSDMap != nil && in.OSDMap.NewestMap > l.newest {
 				l.newest = in.OSDMap.NewestMap
 			}
@@ -726,6 +734,11 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // osd.<id> key, and binds four listeners on the host address the fixture's
 // daemons reach: public and cluster listeners (ListenPeers) and back and
 // front heartbeat listeners (ListenHeartbeat).
+//
+// Before the first boot on the profile-osd session, two independent
+// osd dumps bracket the newest osdmap version in the MON reply. The
+// oldest must be positive and the fsid command must return this cluster's
+// identity. Both replies must carry the requested TIDs.
 //
 // Boot refusals. The MON ignores a refused MOSDBoot without a reply
 // (OSDMonitor::preprocess_boot), so each refusal is a new MON log line and
@@ -1064,6 +1077,21 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return m
 	}
 	monitor := mon()
+	low := osdRoleDump(t, ctx, admin).Epoch
+	if err := monitor.QueryMapVersion(ctx, 1, "osdmap"); err != nil {
+		t.Fatal(err)
+	}
+	if err := monitor.SendCommand(ctx, 2, []string{`{"prefix":"fsid"}`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	log.until(t, time.Minute, "preboot version and command replies", func() bool { return log.version != nil && log.command != nil })
+	log.mu.Lock()
+	version, cmd := *log.version, log.command
+	log.mu.Unlock()
+	checkDaemonRange(t, "osdmap", version, low, osdRoleDump(t, ctx, admin).Epoch)
+	if cmd.CommandReply.Result != 0 || !strings.Contains(string(cmd.Data), before.FSID) {
+		t.Fatalf("preboot command %+v output %q", cmd.CommandReply, cmd.Data)
+	}
 	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1763,4 +1791,12 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			t.Fatalf("%s key after cleanup: code %d %v", name, result.Code, err)
 		}
 	}
+}
+
+func checkDaemonRange(t *testing.T, name string, v cephmon.MapVersion, low, high uint32) {
+	t.Helper()
+	if low == 0 || v.Newest < uint64(low) || v.Newest > uint64(high) || v.Oldest == 0 || v.Oldest > v.Newest {
+		t.Fatalf("%s version range %+v outside dump epochs %d..%d", name, v, low, high)
+	}
+	t.Logf("%s version range %+v, dump epochs %d..%d", name, v, low, high)
 }

@@ -63,7 +63,8 @@ import (
 // Every message of a MON session other than MonMap and
 // MAuth replies is queued for that session's handle in arrival order, with
 // its owned raw segments and, for MOSDMap 4/3, MMgrMap, MOSDPGCreate2,
-// MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo, MOSDScrub2 and
+// MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo, MMonCommandAck,
+// MMonGetVersionReply, MOSDScrub2 and
 // MOSDForceRecovery 2/2, its decoded form (MMgrConfigure and MMgrClose only
 // from a MGR, MOSDPing 5/4 only from an OSD); other types are delivered raw. A
 // message of a decoded type that does not decode, or that is in a version
@@ -288,17 +289,20 @@ func (o *Daemon) ticket() *cephx.Client {
 }
 
 // ControlMessage is one inbound message of an OSD-role session, in arrival
-// order. Peer is the sender's entity type (1 MON, 0x10 MGR, 4 OSD); Front,
+// order. Transaction is the header TID. Peer is the sender's entity type (1 MON, 0x10 MGR, 4 OSD); Front,
 // Middle and Data are owned copies of the three raw segments as received,
 // for every message, decoded or not. At most one decoded field is set, by
 // Type; none for a type delivered raw.
 type ControlMessage struct {
 	Peer                   uint8
 	Generation             uint64
+	Transaction            uint64
 	Type                   uint16
 	Version, CompatVersion uint16
 	Front, Middle, Data    []byte
 
+	CommandReply  *cephmon.MonCommandReply
+	MapVersion    *cephmon.MapVersion
 	OSDMap        *osdclient.MapBatch
 	MgrMap        *presence.ManagerMap
 	PGCreate      *cephosd.OSDPGCreate2
@@ -318,7 +322,7 @@ type ControlMessage struct {
 // rawOSDControl is m as delivered without decoding: its header and owned
 // copies of all three segments.
 func rawOSDControl(m message.Message, peer uint8, generation uint64) ControlMessage {
-	return ControlMessage{Peer: peer, Generation: generation, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
+	return ControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
 		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
 }
 
@@ -369,6 +373,13 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		var r cephosd.OSDForceRecovery
 		if r, err = osdproto.DecodeOSDForceRecovery(m, limit); err == nil {
 			out.ForceRecovery = &r
+		}
+	case ceph.MonCommandReplyMessage, ceph.MonGetVersionReplyMessage:
+		if peer == uint8(ceph.EntityTypeMon) {
+			var r daemoncore.MonitorReply
+			if r, err = daemoncore.DecodeMonitorReply(m, limit); err == nil {
+				out.CommandReply, out.MapVersion = r.Command, r.MapVersion
+			}
 		}
 	case ceph.MgrConfigureMessage:
 		if peer == uint8(ceph.EntityTypeMgr) {
@@ -471,7 +482,31 @@ func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.Subscrib
 	return m.monitor.Subscribe(ctx, items, osdContent)
 }
 
-// osdContent marks subscription encoding refusals as cephosd.ErrOSDControlContent.
+// SendCommand writes a raw MON command of 1 to 1024 strings and optional
+// input under the daemon's FSID. Choose a distinct nonzero transaction for
+// each outstanding request. Next delivers the signed result in CommandReply,
+// output in Data and the header TID in Transaction, even for unknown TIDs.
+// Keep cmd and input unchanged until return. Content refusals match
+// cephosd.ErrOSDControlContent and ceph.ErrDaemonClientContent.
+// A nil return confirms only the write. A send error matching messenger.ErrNotSent
+// means nothing was written. A messenger.OutcomeUnknownError or session loss
+// before the reply leaves execution uncertain. No request is replayed.
+// An expiry error from Next says nothing about a previous send.
+func (s *MonitorSession) SendCommand(ctx context.Context, transaction uint64, cmd []string, input []byte) error {
+	return s.monitor.SendCommand(ctx, transaction, cmd, input, osdContent)
+}
+
+// QueryMapVersion writes a query for osdmap, monmap, mdsmap or fsmap.
+// The caller's transaction is both header TID and payload handle. Next
+// delivers the range in MapVersion with that Transaction. A mismatched
+// handle or inverted range ends the session. SendCommand's write outcomes
+// and caller responsibility for correlation apply here too. Invalid names
+// match cephosd.ErrOSDControlContent and ceph.ErrDaemonClientContent.
+func (s *MonitorSession) QueryMapVersion(ctx context.Context, transaction uint64, what string) error {
+	return s.monitor.QueryMapVersion(ctx, transaction, what, osdContent)
+}
+
+// osdContent marks MON request encoding refusals as cephosd.ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)

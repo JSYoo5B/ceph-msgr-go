@@ -373,13 +373,13 @@
 //     (MDSDaemon::handle_mds_map) and osdmap (the Objecter).
 //   - MRemoveSnaps, 90, 1/0 (Paxos): snaps, from the rank that holds the snap
 //     table server (SnapServer::check_osd_map).
-//   - MMonCommand through the existing raw command path: the MDS blocklists
+//   - MMonGetVersion with its TID as handle, and MMonCommand: the MDS blocklists
 //     clients with osd blocklist (MDSRank::evict_client).
 //
 // MON to MDS: the MMDSBeacon reply; MMDSMap 21, 2/1 (fsid, epoch, the encoded
 // MDSMap, map_fs_name) for the filesystem the daemon belongs to, or a null map
 // carrying only the daemon's own standby entry (MDSMonitor::check_sub);
-// MRemoveSnaps (the reply above); MOSDMap, MMonMap, MMgrMap, MConfig and
+// MMonCommandAck, MMonGetVersionReply, MRemoveSnaps (the reply above); MOSDMap, MMonMap, MMgrMap, MConfig and
 // MMonSubscribeAck as for a client. A MSG_MON_COMMAND from a MON is dropped
 // with a cluster-log warning (MDSDaemon::handle_core_message).
 //
@@ -392,7 +392,7 @@
 // -EACCES unless the session caps are allow * (MDSDaemon::handle_command).
 //
 // Part 1 reuses the MMDSMap decoder in internal/proto/maps, the MON
-// session and subscription machinery, the raw MON command path, DecodeMgrClose,
+// session and subscription machinery, the shared daemon MON requests, DecodeMgrClose,
 // DecodeMgrConfigure, EncodeMgrDaemonOpen and EncodeMgrDaemonReport in
 // internal/proto/mgr, and SubscribeItems in internal/proto/mon. The encoders
 // shared with the OSD role carry no CLIENT identity in their payloads.

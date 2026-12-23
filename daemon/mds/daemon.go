@@ -20,7 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -74,7 +73,7 @@ import (
 // Every message of a MON session other than MonMap and
 // MAuth replies is queued for that session's handle in arrival order, with
 // owned copies of its three segments and, for MMDSMap, the MMDSBeacon
-// reply, MRemoveSnaps, MMgrMap and MMonCommandReply, its decoded form;
+// reply, MRemoveSnaps, MMgrMap, MMonCommandAck and MMonGetVersionReply, its decoded form;
 // other types (MOSDMap, MConfig, MMonSubscribeAck) are delivered raw. An
 // MMDSMap is delivered with this daemon's own entry, looked up by global
 // ID, and the map as decoded, so that a consumer sees its GID, rank, state
@@ -372,13 +371,6 @@ type RoleMap struct {
 	NullEpoch bool
 }
 
-// MonCommandReply is a decoded MMonCommandReply: the signed result and
-// the status string; the output is the message's Data.
-type MonCommandReply struct {
-	Result int32
-	Status string
-}
-
 // ControlMessage is one inbound message of an MDS-role MON, MGR or OSD
 // session, in arrival order. Peer is the sender's entity type (1 MON, 0x10
 // MGR, 4 OSD: an OSD session delivers only messages that answer no pending
@@ -397,7 +389,8 @@ type ControlMessage struct {
 	BeaconReply  *cephmds.Beacon
 	RemoveSnaps  *cephmds.RemoveSnaps
 	MgrMap       *presence.ManagerMap
-	CommandReply *MonCommandReply
+	CommandReply *cephmon.MonCommandReply
+	MapVersion   *cephmon.MapVersion
 	MgrConfigure *mgrservice.Configure
 	MgrClose     bool
 }
@@ -432,12 +425,10 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		if r, _, err = mdsproto.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
 		}
-	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MonCommandReplyMessage:
-		var reply MonCommandReply
-		var decoded ceph.Result
-		if decoded, err = command.CommandReply(m, limit); err == nil {
-			reply.Result, reply.Status = decoded.Code, decoded.Message
-			out.CommandReply = &reply
+	case peer == uint8(ceph.EntityTypeMon) && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MonGetVersionReplyMessage):
+		var r daemoncore.MonitorReply
+		if r, err = daemoncore.DecodeMonitorReply(m, limit); err == nil {
+			out.CommandReply, out.MapVersion = r.Command, r.MapVersion
 		}
 	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
@@ -569,27 +560,28 @@ func (s *MonitorSession) SendRemoveSnaps(ctx context.Context, r cephmds.RemoveSn
 	return s.send(ctx, message, err)
 }
 
-// SendCommand sends MMonCommand 1/1 with header TID transaction, the
-// daemon's FSID, command and input (a stock MDS blocklists a client with
-// "osd blocklist", MDSRank::evict_client). The reply arrives through Next
-// with the same Transaction; correlating it is the consumer's.
+// SendCommand writes a raw MON command of 1 to 1024 strings and optional
+// input under the daemon's FSID. Choose a distinct nonzero transaction for
+// each outstanding request. Next delivers the signed result in CommandReply,
+// output in Data and the header TID in Transaction, even for unknown TIDs.
+// Keep cmd and input unchanged until return. Content refusals match
+// cephmds.ErrDaemonControlContent and ceph.ErrDaemonClientContent.
+// A nil return confirms only the write. A send error matching messenger.ErrNotSent
+// means nothing was written. A messenger.OutcomeUnknownError or session loss
+// before the reply leaves execution uncertain. No request is replayed.
+// An expiry error from Next says nothing about a previous send.
 func (s *MonitorSession) SendCommand(ctx context.Context, transaction uint64, cmd []string, input []byte) error {
-	if len(cmd) == 0 || len(cmd) > maxCommandWords {
-		return errors.New("ceph: a MON command needs 1 to 1024 strings")
-	}
-	d := s.daemon.core
-	d.Lock()
-	fsid := d.FSIDLocked()
-	d.Unlock()
-	message := command.MonCommand(fsid, cmd, input)
-	message.Transaction = transaction
-	size := uint64(len(message.Front)) + uint64(len(message.Data)) + 41
-	if size > uint64(s.limit()) {
-		return fmt.Errorf("%w: MON command exceeds the frame limit", cephmds.ErrDaemonControlContent)
-	}
-	return s.send(ctx, message, nil)
+	return s.monitor.SendCommand(ctx, transaction, cmd, input, mdsContent)
 }
 
-// maxCommandWords bounds the strings of one command, as the MGR acceptor's
-// decoder does.
-const maxCommandWords = 1024
+// QueryMapVersion writes a query for osdmap, monmap, mdsmap or fsmap.
+// The caller's transaction is both header TID and payload handle. Next
+// delivers the range in MapVersion with that Transaction. A mismatched
+// handle or inverted range ends the session. SendCommand's write outcomes
+// and caller responsibility for correlation apply here too. Invalid names
+// match cephmds.ErrDaemonControlContent and ceph.ErrDaemonClientContent.
+func (s *MonitorSession) QueryMapVersion(ctx context.Context, transaction uint64, what string) error {
+	return s.monitor.QueryMapVersion(ctx, transaction, what, mdsContent)
+}
+
+func mdsContent(err error) error { return fmt.Errorf("%w: %w", cephmds.ErrDaemonControlContent, err) }

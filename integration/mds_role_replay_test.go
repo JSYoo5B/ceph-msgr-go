@@ -14,6 +14,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
@@ -207,7 +208,7 @@ func TestCephMDSRoleReplayIntegration(t *testing.T) {
 		b := cephmds.Beacon{FSID: r.admin.Snapshot().FSID, GlobalID: gid, Name: d.Identity().Name, FS: r.fs.Filesystem, MDSFeatures: stock.Features,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest) tentacle (stable)", "addr": r.addresses[0].Endpoint.String()}}
-		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: b, state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
+		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: b, state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 		run, cancel := context.WithCancel(ctx)
 		defer cancel()
 		go c.run(run)
