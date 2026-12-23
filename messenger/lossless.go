@@ -55,6 +55,11 @@ type LosslessConfig struct {
 	// includes MSG_ADDR2 and lies within Supported.
 	Supported, Required uint64
 	Mode                ConnectionMode
+	// Compression lists the onwire methods this endpoint offers a peer it
+	// dials, as DialConfig.Compression. What it accepts from a peer that
+	// dials is AcceptPolicy.Compression. NewLossless copies this list
+	// and rejects methods without a codec.
+	Compression []Compression
 	// HandshakeLimit bounds frames before a session is established,
 	// MessageLimit after.
 	HandshakeLimit, MessageLimit uint32
@@ -142,6 +147,9 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 	if len(config.Addresses) == 0 || config.Required&RequiredFeatures != RequiredFeatures || config.Required&^config.Supported != 0 {
 		return nil, errors.New("ceph messenger: invalid lossless session policy")
 	}
+	if err := checkCompression(config.Compression); err != nil {
+		return nil, err
+	}
 	defaults := []struct {
 		value *time.Duration
 		def   time.Duration
@@ -183,6 +191,7 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 		return nil, errors.New("ceph messenger: a lossless session policy that dials needs Dial and Authenticator")
 	}
 	config.Addresses = slices.Clone(config.Addresses)
+	config.Compression = slices.Clone(config.Compression)
 	r := &Lossless{config: config, self: msgr2Of(config.Addresses), links: make(map[ceph.Address]*Link)}
 	instance, err := NewInstance()
 	if err != nil {
@@ -323,10 +332,13 @@ type LinkState struct {
 	// Resumes counts RECONNECT_OK resumptions, Resets session resets.
 	Resumes, Resets uint64
 	Queued, Unacked int
-	ClientCookie    uint64
-	ServerCookie    uint64
-	ConnectSeq      uint64
-	InSeq, OutSeq   uint64
+	// Compression is the current transport's onwire method. Each
+	// connection negotiates its own, a resumption included.
+	Compression   Compression
+	ClientCookie  uint64
+	ServerCookie  uint64
+	ConnectSeq    uint64
+	InSeq, OutSeq uint64
 }
 
 // Link is the lossless session with one peer. Its methods are safe for
@@ -834,7 +846,7 @@ func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.C
 		return err
 	}
 	stage := "banner"
-	channel, err := authenticateChannel(conn, &stage, l.target, cfg.PeerType, auth, cfg.Mode, cfg.HandshakeLimit, cfg.Self)
+	channel, err := authenticateChannel(conn, &stage, l.target, cfg.PeerType, auth, cfg.Mode, cfg.HandshakeLimit, cfg.Self, cfg.Compression)
 	if err != nil {
 		return err
 	}
@@ -1004,7 +1016,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 		}
 		features := supported & cfg.Supported
 		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName, NameEpoch: l.identEpoch}}
-		return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
+		return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: features, Compression: Compression(channel.compression)}, nil
 	case transport.SessionReconnectOK, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReset:
 		reply, err := decodeReconnectAnswer(f.Tag, d, l.reg.instance, true)
 		if err != nil {
@@ -1019,7 +1031,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 				return transport.Frame{}, nil, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", message.ErrFrame, seq)
 			}
 			l.pending = connectResult{resume: true, peerSeq: seq}
-			return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
+			return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features, Compression: Compression(channel.compression)}, nil
 		case transport.SessionRetry:
 			l.connectSeq = reply.sequence
 			return l.reconnectFrameLocked(), nil, nil
@@ -1666,10 +1678,13 @@ func (l *Link) Identity() LinkIdentity {
 func (l *Link) State() LinkState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	id := l.identity
+	id, method := l.identity, CompressionNone
 	id.Addresses = slices.Clone(id.Addresses)
+	if l.transport != nil {
+		method = l.transport.Compression
+	}
 	return LinkState{
-		Closed: l.state == linkClosed, Ready: l.state == linkReady, Err: l.err, Identity: id,
+		Closed: l.state == linkClosed, Ready: l.state == linkReady, Err: l.err, Identity: id, Compression: method,
 		Resumes: l.resumes, Resets: l.resets, Queued: len(l.queue), Unacked: len(l.sent),
 		ClientCookie: l.clientCookie, ServerCookie: l.serverCookie, ConnectSeq: l.connectSeq,
 		InSeq: l.inSeq, OutSeq: l.outSeq,

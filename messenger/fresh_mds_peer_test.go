@@ -93,6 +93,7 @@ func testHandshake(ctx context.Context, conn net.Conn, target ceph.Address, role
 	return Dial(ctx, conn, DialConfig{
 		Target: target, PeerType: role, PeerID: peerID,
 		Supported: testFeatures, Required: RequiredFeatures, Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
+		Compression: []Compression{CompressionZstd, CompressionSnappy},
 	})
 }
 
