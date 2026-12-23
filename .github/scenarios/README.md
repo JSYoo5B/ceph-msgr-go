@@ -131,6 +131,11 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
   `tools/test_platform_fuzz_budget.py` sizes its runner step bound by the
   number of registered targets, so a registration past that bound raises
   the step and job limits instead of shortening the fuzz time.
+  In the `fuzz-results` artifact, each `results.json` row lists new corpus
+  files from a failed or timed-out target under `inputs`. Copy a listed file
+  to the same path in the checkout and run the replay command from the log.
+  Existing seeds stay in the checkout. Failed jobs retain results for 14 days
+  to allow a second week for replay. Other jobs keep the usual 7 days.
 - Windows fixtures: `PROFILES` in `tools/windows_interop.py`. The
   `windows-ceph` job starts one fixture per listed catalog row, in turn,
   inside a dedicated WSL2 distribution; `integration/windows-fixture.sh`

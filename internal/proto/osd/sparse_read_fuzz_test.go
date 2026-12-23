@@ -23,6 +23,8 @@ func FuzzSparseReadDecodeAndReply(f *testing.F) {
 	} {
 		f.Add(seed, uint64(3), uint64(97), uint64(3), uint64(3), uint32(512), true)
 	}
+	// A duplicate or proxied reply can echo the request even with no data.
+	f.Add(make([]byte, 8), uint64(3), uint64(1), uint64(3), uint64(1), uint32(512), true)
 	f.Fuzz(func(t *testing.T, data []byte, requestedOffset, requestedLength, replyOffset, replyLength uint64, budget uint32, success bool) {
 		if len(data) > 4096 {
 			t.Skip()
@@ -69,7 +71,8 @@ func FuzzSparseReadDecodeAndReply(f *testing.F) {
 			}
 			return
 		}
-		if err != nil || replyLength != uint64(len(decoded.Data)) {
+		dataLength := uint64(len(decoded.Data))
+		if err != nil || dataLength > requestedLength || (replyLength != dataLength && replyLength != requestedLength) {
 			t.Fatal("accepted inconsistent decoded reply")
 		}
 		for _, e := range decoded.Extents {

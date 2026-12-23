@@ -446,7 +446,7 @@ jobs:
         with:
           name: fuzz-results
           path: ${{ runner.temp }}/fuzz-results/
-          retention-days: 7
+          retention-days: ${{ job.status == 'failure' && 14 || 7 }}
           if-no-files-found: warn
 
   # Windows binaries against a real Tentacle MON and MGR (aes256k, secure, IPv4 relay).

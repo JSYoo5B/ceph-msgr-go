@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -102,7 +103,15 @@ def write_results(output, fuzztime, targets, rows, complete):
     os.replace(partial, output / "results.json")
 
 
+def corpus_files(directory):
+    """Go writes reproducing inputs directly into the target's corpus."""
+    if directory.resolve() != directory.absolute() or not directory.is_dir():
+        return set()
+    return {path for path in directory.iterdir() if not path.is_symlink() and path.is_file()}
+
+
 def run_targets(root, targets, output, fuzztime):
+    root = root.resolve()
     output.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ, CGO_ENABLED="0", GOWORK="off")
     rows = []
@@ -111,6 +120,8 @@ def run_targets(root, targets, output, fuzztime):
     try:
         for index, (package, name) in enumerate(targets):
             log = output / ("%02d-%s.jsonl" % (index, name))
+            corpus = root / package / "testdata" / "fuzz" / name
+            seeds = corpus_files(corpus)
             outcome = "failed"
             with log.open("w") as stream:
                 try:
@@ -128,7 +139,16 @@ def run_targets(root, targets, output, fuzztime):
                             outcome = "passed"
                     except (ValueError, TypeError):
                         pass
-            rows.append({"package": package, "test": name, "outcome": outcome, "log": log.name})
+            inputs = []
+            if outcome != "passed":
+                for path in sorted(corpus_files(corpus) - seeds):
+                    relative = path.relative_to(root)
+                    destination = output / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, destination)
+                    inputs.append(relative.as_posix())
+            rows.append({"package": package, "test": name, "outcome": outcome,
+                         "log": log.name, "inputs": inputs})
             print("%s/%s: %s" % (package, name, outcome), flush=True)
             write_results(output, fuzztime, targets, rows, complete)
         complete = True

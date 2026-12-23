@@ -58,6 +58,42 @@ class FuzzTargetsTests(unittest.TestCase):
             self.assertTrue(report["complete"])
             self.assertTrue((output / report["results"][0]["log"]).exists())
 
+    def test_only_new_inputs_from_unsuccessful_targets_are_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "results"
+            corpus = root / "internal/a/testdata/fuzz"
+            seed = corpus / "FuzzA/seed"
+            seed.parent.mkdir(parents=True)
+            seed.write_bytes(b"existing")
+
+            def run(args, **kwargs):
+                name = args[args.index("-fuzz") + 1].strip("^$")
+                folder = corpus / name
+                folder.mkdir(exist_ok=True)
+                (folder / "new").write_bytes(name.encode())
+                if name == "FuzzA":
+                    (folder / "link").symlink_to(seed)
+                    (folder / "other").write_bytes(b"second")
+                    return mock.Mock(returncode=1)
+                if name == "FuzzB":
+                    raise fuzz.subprocess.TimeoutExpired(args, 120)
+                kwargs["stdout"].write(events({"Action": "run", "Test": name},
+                                              {"Action": "pass", "Test": name}, {"Action": "pass"}))
+                return mock.Mock(returncode=0)
+
+            targets = [("internal/a", name) for name in ("FuzzA", "FuzzB", "FuzzC")]
+            with mock.patch.object(fuzz.subprocess, "run", side_effect=run):
+                self.assertEqual(fuzz.run_targets(root, targets, output, "1s"), 1)
+            rows = json.loads((output / "results.json").read_text())["results"]
+            self.assertEqual([row["outcome"] for row in rows], ["failed", "timeout", "passed"])
+            prefix = "internal/a/testdata/fuzz/"
+            self.assertEqual([row["inputs"] for row in rows],
+                             [[prefix + "FuzzA/new", prefix + "FuzzA/other"], [prefix + "FuzzB/new"], []])
+            saved = {p.relative_to(output / prefix).as_posix(): p.read_bytes()
+                     for p in (output / prefix).rglob("*") if p.is_file()}
+            self.assertEqual(saved, {"FuzzA/new": b"FuzzA", "FuzzA/other": b"second", "FuzzB/new": b"FuzzB"})
+
     def test_each_target_runs_at_the_ci_fuzztime_within_its_two_bounds(self):
         with tempfile.TemporaryDirectory() as directory:
             calls = []
