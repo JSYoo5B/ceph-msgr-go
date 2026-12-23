@@ -171,3 +171,26 @@ func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
 		})
 	}
 }
+
+// Stop exactly at the return from submit, before the reconnect caller can
+// update any state or admit the next frame.
+func TestReconnectLossImmediatelyAfterResubmit(t *testing.T) {
+	c, m, _, state := reconnectSlotFixture(t, 1, 0)
+	s := &Session{conn: m, state: SessionOpening, changed: make(chan struct{}), done: make(chan struct{})}
+	m.cephfs = s
+	c.core.Calls <- struct{}{}
+	chosen := state.Resubmit[0]
+	oldest := chosen.Transaction()
+	call, err := s.submit(t.Context(), chosen.request, allMDSCephFSFeatures, oldest, &oldest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.mdsTransportEnded(messenger.ErrClosed)
+	var unknown *messenger.OutcomeUnknownError
+	if _, err := call.WaitSafe(t.Context()); !errors.As(err, &unknown) || !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal("resend lost its uncertain outcome", err)
+	}
+	if !c.mdsConns().unresolved[m.address] || m.cephfs != nil || len(c.core.Calls) != 0 {
+		t.Fatal("loss after resend failed to retire the session and fence the address")
+	}
+}

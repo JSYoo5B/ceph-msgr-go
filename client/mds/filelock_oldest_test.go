@@ -113,6 +113,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	c, peers, ctx := cephfsTestClient(t)
 	previous, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
 	lock, _ := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: cephmds.OpSetFileLock})
+	older, _ := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: cephmds.OpMkdir})
 	ordinary, original := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: cephmds.OpSetxattr, Stamp: cephmds.Time{Seconds: 17, Nanoseconds: 23}})
 	p0.send(t, cephfsReply(ordinary.op, ordinary.Transaction(), 0, false, nil))
 	if reply, err := ordinary.Wait(ctx); err != nil || reply.Safe {
@@ -149,7 +150,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		s, calls, err := m.ReconnectSession(ctx, previous, ReconnectState{Resubmit: []*RequestCall{lock, ordinary}}, SessionOptions{RenewInterval: time.Hour})
+		s, calls, err := m.ReconnectSession(ctx, previous, ReconnectState{Resubmit: []*RequestCall{lock, ordinary, older}}, SessionOptions{RenewInterval: time.Hour})
 		done <- result{s, calls, err}
 	}()
 	lockFrame := peer.next(t)
@@ -157,13 +158,15 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if err != nil || lockFrame.Transaction != lock.Transaction() {
 		t.Fatal("reconnected lock changed its TID or wire format", lockFrame, err)
 	}
-	filelockOldestWant(t, "first reconnect lock", lockWire, 0)
+	filelockOldestWant(t, "first reconnect lock", lockWire, older.Transaction())
 	ordinaryFrame := peer.next(t)
 	ordinaryWire, err := mdsproto.DecodeClientRequest(ordinaryFrame, 0)
 	if err != nil || ordinaryFrame.Transaction != ordinary.Transaction() {
 		t.Fatal("replayed ordinary changed its TID or wire format", ordinaryFrame, err)
 	}
-	filelockOldestWant(t, "replayed ordinary after reconnect lock", ordinaryWire, ordinary.Transaction())
+	filelockOldestWant(t, "replayed ordinary after reconnect lock", ordinaryWire, older.Transaction())
+	olderWire := filelockOldestCapture(t, peer, older)
+	filelockOldestWant(t, "older unanswered request after unsafe replay", olderWire, older.Transaction())
 	if lockWire.Flags&cephmds.RequestFlagReplay != 0 || lockWire.Retry != 1 || ordinaryWire.Flags&cephmds.RequestFlagReplay == 0 || ordinaryWire.Retry != 1 || ordinaryWire.Stamp != original.Stamp {
 		t.Fatal("oldest exception changed explicit replay policy, attempts or stamp", lockWire, ordinaryWire)
 	}
@@ -177,8 +180,8 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if got.err != nil || got.s == nil || len(got.calls) != 2 {
-		t.Fatal("explicit reconnect did not return both calls", got.err)
+	if got.err != nil || got.s == nil || len(got.calls) != 3 {
+		t.Fatal("explicit reconnect did not return all calls", got.err)
 	}
 	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	for _, call := range got.calls {

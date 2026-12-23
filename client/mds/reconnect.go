@@ -64,7 +64,9 @@ type ReconnectState struct {
 	PendingCapFlushes []ReconnectCapFlush
 	// Resubmit lists calls of the Lost session that the caller explicitly
 	// chooses to send again with their original TIDs, before the reconnect
-	// message (as native clients do). A call that received an unsafe reply
+	// message. Caller order is preserved. Every resend carries the smallest
+	// selected TID excluding SETFILELOCK, or zero for locks alone.
+	// A call that received an unsafe reply
 	// is sent with the REPLAY flag and the target inode from that reply; a
 	// call without any reply is sent with its retry count increased. Cap
 	// releases are dropped (they predate the capability reconnect). The MDS
@@ -155,21 +157,24 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		}
 		return nil, nil, err
 	}
+	// Protect completed records even for calls that have not yet been
+	// registered, regardless of resend order or early replies.
+	var oldest uint64
+	for _, r := range resends {
+		oldest = oldestRequest(oldest, r.transaction, r.request.Op)
+	}
 	var calls []*RequestCall
 	var opening *Session
 	prepare := func(session *Session) error {
 		opening = session
 		for i, r := range resends {
-			call, err := session.submit(ctx, r.request, features, r.transaction)
+			call, err := session.submit(ctx, r.request, features, r.transaction, &oldest)
 			if err != nil {
 				for range len(resends) - i - 1 {
 					c.core.ReleaseCall()
 				}
 				return err
 			}
-			session.mu.Lock()
-			session.queued = true
-			session.mu.Unlock()
 			calls = append(calls, call)
 		}
 		return nil
