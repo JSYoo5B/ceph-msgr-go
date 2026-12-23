@@ -141,6 +141,18 @@ void decoded(const std::filesystem::path& root, const std::string& name, const s
 }
 
 void opens(const std::filesystem::path& root) {
+  for (auto [name, daemon, service] : std::vector<std::tuple<std::string, std::string, std::string>>{
+           {"open-mon", "a", ""}, {"open-mon-service", "a", "mon"},
+           {"open-mds", "m", ""}, {"open-mgr", "b", ""}}) {
+    auto msg = ceph::make_message<MMgrOpen>();
+    msg->daemon_name = daemon;
+    msg->service_name = service;
+    auto bytes = emit(root, name, msg.get(), CEPH_FEATURES_ALL, MSG_MGR_OPEN, 3, 1);
+    auto check = redecode<MMgrOpen>(*msg, bytes);
+    require(check->daemon_name == daemon && check->service_name == service && !check->service_daemon,
+            "daemon open redecode");
+    decoded(root, name, "\"daemon\":\"" + daemon + "\"");
+  }
   auto osd = ceph::make_message<MMgrOpen>();
   osd->daemon_name = "0";
   osd->config_bl.append("config\0bl", 9);
@@ -177,6 +189,16 @@ void updates(const std::filesystem::path& root) {
   require(d->need_metadata_update && d->daemon_metadata.size() == 2 && d->daemon_status.size() == 1,
           "native update decode differs");
   decoded(root, "update-metadata", "\"daemon\":\"a\"");
+
+  auto mon = ceph::make_message<MMgrUpdate>();
+  mon->daemon_name = "a";
+  mon->service_name = "mon";
+  mon->need_metadata_update = true;
+  mon->daemon_metadata = Map{{"ceph_version_short", "20.2.4"}};
+  front = emit(root, "update-mon", mon.get(), CEPH_FEATURES_ALL, MSG_MGR_UPDATE, 2, 1);
+  d = redecode<MMgrUpdate>(*mon, front);
+  require(d->need_metadata_update && d->daemon_metadata.size() == 1, "MON update redecode");
+  decoded(root, "update-mon", "\"daemon\":\"a\"");
 
   auto plain = ceph::make_message<MMgrUpdate>();
   plain->daemon_name = "a";
@@ -237,7 +259,26 @@ ceph::buffer::list packed_counters(std::initializer_list<uint64_t> values) {
   return bl;
 }
 
+MDSPerfMetricQuery mds_query() {
+  return MDSPerfMetricQuery({{MDSPerfMetricSubKeyType::CLIENT_ID, "(.*)"}},
+                            {MDSPerformanceCounterType::READ_LATENCY_METRIC});
+}
+
 void reports(const std::filesystem::path& root) {
+  for (bool monitor : {true, false}) {
+    auto msg = ceph::make_message<MMgrReport>();
+    msg->daemon_name = monitor ? "a" : "b";
+    msg->packed = packed_counters({});
+    if (monitor) {
+      msg->daemon_health_metrics = {DaemonHealthMetric(daemon_metric::SLOW_OPS, 3u, 19u)};
+    }
+    auto name = monitor ? "report-mon" : "report-mgr";
+    auto bytes = emit(root, name, msg.get(), CEPH_FEATURES_ALL, MSG_MGR_REPORT, 9, 1);
+    auto check = redecode<MMgrReport>(*msg, bytes);
+    require(check->daemon_name == msg->daemon_name && check->daemon_health_metrics.size() == unsigned(monitor),
+            "daemon report redecode");
+    decoded(root, name, "\"values\":[]");
+  }
   const auto scalar = perfcounter_type_d(PERFCOUNTER_U64 | PERFCOUNTER_COUNTER);
   const auto average = perfcounter_type_d(PERFCOUNTER_TIME | PERFCOUNTER_LONGRUNAVG);
   auto first = ceph::make_message<MMgrReport>();
@@ -296,6 +337,20 @@ void reports(const std::filesystem::path& root) {
   require(d->metric_report_message && boost::get<MDSMetricPayload>(&d->metric_report_message->payload),
           "native MDS metric report decode differs");
   decoded(root, "report-mds-metric", "\"values\":[]");
+  MDSPerfMetricReport metrics;
+  metrics.reports.emplace(mds_query(), MDSPerfMetrics());
+  auto populated = ceph::make_message<MMgrReport>();
+  populated->daemon_name = "m";
+  populated->packed = packed_counters({});
+  populated->metric_report_message = MetricReportMessage(MDSMetricPayload(metrics));
+  front = emit(root, "report-mds-populated", populated.get(), CEPH_FEATURES_ALL, MSG_MGR_REPORT, 9, 1);
+  d = redecode<MMgrReport>(*populated, front);
+  require(d->metric_report_message &&
+          boost::get<MDSMetricPayload>(d->metric_report_message->payload).metric_report.reports.count(mds_query()),
+          "MDS report query redecode");
+  ceph::buffer::list payload;
+  encode(MDSMetricPayload(metrics), payload);
+  decoded(root, "report-mds-populated", "\"payload_hex\":\"" + encoded_hex(payload) + "\"");
 }
 
 pg_stat_t pg_stat(int seed) {
@@ -494,15 +549,24 @@ void configures(const std::filesystem::path& root) {
           encoded_hex(encoded_limits) + "\"");
 
   for (auto [name, features] : {std::pair<const char*, uint64_t>{"configure-mds", CEPH_FEATURES_ALL},
+                                std::pair<const char*, uint64_t>{"configure-mds-populated", CEPH_FEATURES_ALL},
                                 std::pair<const char*, uint64_t>{"configure-mds-nopacific", CEPH_FEATURES_ALL & ~CEPH_FEATURE_SERVER_PACIFIC}}) {
     auto mds = ceph::make_message<MMgrConfigure>();
     mds->stats_period = 3;
-    mds->metric_config_message = MetricConfigMessage(MDSConfigPayload());
+    MDSConfigPayload config;
+    if (std::string(name) == "configure-mds-populated") {
+      config.config.emplace(mds_query(), MDSPerfMetricLimits());
+    }
+    mds->metric_config_message = MetricConfigMessage(config);
     front = emit(root, name, mds.get(), features, MSG_MGR_CONFIGURE, 4, 1);
     d = redecode<MMgrConfigure>(*mds, front);
     require(bool(d->metric_config_message) == (features == CEPH_FEATURES_ALL), "native MDS configure decode differs");
     ceph::buffer::list payload;
-    encode(MDSConfigPayload(), payload);
+    if (!config.config.empty()) {
+      require(boost::get<MDSConfigPayload>(d->metric_config_message->payload).config.count(mds_query()),
+              "MDS config query redecode");
+    }
+    encode(config, payload);
     decoded(root, name, "\"payload_hex\":\"" + encoded_hex(payload) + "\",\"features\":" + std::to_string(features));
   }
 }

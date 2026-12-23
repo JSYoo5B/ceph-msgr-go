@@ -59,7 +59,7 @@ func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

@@ -67,7 +67,7 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 	}
 	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
 		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 21 {
+		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 30 {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"mgr_messages_native_encoder.cc": proof.Wrapper, "mgr_messages_native_encoder.py": proof.Driver}
@@ -75,7 +75,7 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
@@ -281,7 +281,7 @@ func TestMgrDaemonMessagesEncodeNativeBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameMessage(t, "configure-osd-queries", queries, nativeMgrMessage(t, vectors, "configure-osd-queries"))
-	for name, features := range map[string]uint64{"configure-mds": serverPacificMask, "configure-mds-nopacific": serverPacificMask &^ (1 << 20)} {
+	for name, features := range map[string]uint64{"configure-mds": serverPacificMask, "configure-mds-populated": serverPacificMask, "configure-mds-nopacific": serverPacificMask &^ (1 << 20)} {
 		var fields struct {
 			Payload string `json:"payload_hex"`
 		}
@@ -468,5 +468,39 @@ func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 			int64(s.PoolStats[0].Statfs.Available) != n.Pools[0]["available"] {
 			t.Fatal(name, "pool statistics", s.PoolStats, n.Pools)
 		}
+	}
+}
+
+func TestNativeManagerDaemonPeers(t *testing.T) {
+	v := mgrMessageVectors(t)
+	for name, daemon := range map[string]string{"open-mon": "a", "open-mon-service": "a", "open-mds": "m", "open-mgr": "b"} {
+		service := ""
+		if name == "open-mon-service" {
+			service = "mon"
+		}
+		o, err := DecodeMgrDaemonOpen(nativeMgrMessage(t, v, name), 1<<20)
+		if err != nil || o.DaemonName != daemon || o.ServiceName != service || o.ServiceDaemon {
+			t.Fatal(name, o, err)
+		}
+	}
+	u, err := DecodeMgrDaemonUpdate(nativeMgrMessage(t, v, "update-mon"), 1<<20)
+	if err != nil || u.ServiceName != "mon" || u.DaemonName != "a" || !u.NeedMetadataUpdate || u.Metadata["ceph_version_short"] != "20.2.4" {
+		t.Fatal(u, err)
+	}
+	mon, err := DecodeMgrDaemonReport(nativeMgrMessage(t, v, "report-mon"), 1<<20)
+	if err != nil || mon.DaemonName != "a" || !reflect.DeepEqual(mon.HealthMetrics, []cephmgr.MgrHealthMetric{{Type: 0, Value: 19<<32 | 3}}) {
+		t.Fatal(mon, err)
+	}
+	standby, err := DecodeMgrDaemonReport(nativeMgrMessage(t, v, "report-mgr"), 1<<20)
+	if err != nil || standby.DaemonName != "b" || standby.MetricReport != nil {
+		t.Fatal(standby, err)
+	}
+	var fields struct {
+		Payload string `json:"payload_hex"`
+	}
+	decodedFields(t, v["report-mds-populated"], &fields)
+	mds, err := DecodeMgrDaemonReport(nativeMgrMessage(t, v, "report-mds-populated"), 1<<20)
+	if err != nil || mds.DaemonName != "m" || mds.MetricReport == nil || mds.MetricReport.Type != MgrMetricMDS || !bytes.Equal(mds.MetricReport.Payload, prototest.Hex(t, fields.Payload)) {
+		t.Fatal(mds, err)
 	}
 }
