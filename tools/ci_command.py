@@ -21,7 +21,6 @@ quoting an earlier command never runs it. A comment without a `/ci` line is not
 a command and is ignored silently; a malformed or ambiguous command is refused
 with an explanation.
 
-  ci_command.py parse    env COMMENT_BODY AUTHOR_ASSOCIATION IS_PULL_REQUEST
   ci_command.py request  comment or default-branch manual selection
   ci_command.py pull     env HEAD_REPO BASE_REPO HEAD_SHA PR_STATE
   ci_command.py notice   env COMMAND SELECTORS REFUSAL REQUEST_SOURCE SERVE_RESULT RUN_URL
@@ -138,24 +137,6 @@ def write_output(**values):
         sys.stdout.writelines(lines)
 
 
-def run_parse(env):
-    try:
-        command = parse_command(env.get("COMMENT_BODY", ""))
-    except CommandError as error:
-        write_output(command="refused", selectors="", reason=str(error))
-        return 0
-    if command is None:
-        write_output(command="none", selectors="", reason="")
-        return 0
-    reason = authorize(env.get("AUTHOR_ASSOCIATION", ""), env.get("IS_PULL_REQUEST") == "true")
-    if reason:
-        write_output(command="refused", selectors="", reason=reason)
-        return 0
-    verb, selectors = command
-    write_output(command="accepted", verb=verb, selectors=" ".join(selectors), reason="")
-    return 0
-
-
 def run_request(env):
     """Normalize both entry points before any PR/API lookup or test execution.
 
@@ -242,7 +223,7 @@ def run_notice(env):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    commands = {"parse": run_parse, "request": run_request, "pull": run_pull, "notice": run_notice}
+    commands = {"request": run_request, "pull": run_pull, "notice": run_notice}
     if len(argv) != 1 or argv[0] not in commands:
         print(__doc__, file=sys.stderr)
         return 2
