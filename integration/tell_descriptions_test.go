@@ -73,7 +73,7 @@ func TestCephTellDescriptionsIntegration(t *testing.T) {
 		request, _ := json.Marshal(map[string]string{"prefix": version.Prefix, "format": "json"})
 		result, err := route.call(ctx, ceph.Command{JSON: request})
 		var output tellVersion
-		if err != nil || json.Unmarshal(result.Data, &output) != nil || output.Release != "tentacle" || !strings.HasPrefix(output.Version, "20.2.") {
+		if err != nil || json.Unmarshal(result.Data, &output) != nil || !testcluster.FixtureRelease(t).Names(output.Version, output.Release) {
 			t.Fatal(route.name, "discovered daemon version command", err)
 		}
 		t.Logf("%s: %d daemon-local descriptions match native CLI; discovered version=%s", route.name, len(catalog.Commands), output.Version)

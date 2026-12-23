@@ -261,7 +261,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	mu.Lock()
 	privatePeers := append([]string(nil), peers...)
 	mu.Unlock()
-	receipt := map[string]any{"source_commit": "7f793731f1b39eb4f465e960113d2363c311b964", "initial_global_id": initial.GlobalID, "fsid": initial.FSID, "observations": observations, "private_dials": privatePeers, "primary_global_id_preserved": c.Snapshot().GlobalID == initial.GlobalID, "subscription_survived": true}
+	receipt := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "initial_global_id": initial.GlobalID, "fsid": initial.FSID, "observations": observations, "private_dials": privatePeers, "primary_global_id_preserved": c.Snapshot().GlobalID == initial.GlobalID, "subscription_survived": true}
 	encoded, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		t.Fatal(err)

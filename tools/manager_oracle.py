@@ -22,7 +22,7 @@ metadata["modules"] = full["modules"]
 metadata["services"] = full["services"]
 # Tentacle dumps policy release keys as names. Its force-disabled object repeats
 # the key "module", so keep every pair rather than losing all but the last one.
-releases = {name: code for code, name in enumerate(("octopus", "pacific", "quincy", "reef", "squid", "tentacle"), 15)}
+releases = {name: code for code, name in enumerate(("octopus", "pacific", "quincy", "reef", "squid", "tentacle", "umbrella"), 15)}
 metadata["always_on_modules"] = {releases[name]: modules for name, modules in full["always_on_modules"].items()}
 policy_pairs = dict(json.loads(payload, object_pairs_hook=list))["force_disabled_modules"]
 if any(name != "module" for name, _ in policy_pairs):

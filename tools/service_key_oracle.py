@@ -8,6 +8,7 @@ Shapes follow pinned Ceph 20.2.4 mon_status, MgrMap and VersionHook output:
 src/mgr/MgrMap.cc and src/common/admin_socket.cc (LGPL-2.1).
 This bounded metadata validator is independently written test-only code.
 """
+import native_env
 import datetime
 import json
 import pathlib
@@ -36,8 +37,7 @@ def validate(value, phase, mon, rank, map_epoch, auth_epoch, manager, manager_id
                     and type(value.get("active_gid")) is int and value["active_gid"] == manager_id)
     elif phase == "mgr-version":
         record.update({k: value.get(k) for k in ("version", "release", "release_type")})
-        accepted = (value.get("release") == "tentacle" and isinstance(value.get("version"), str)
-                    and value["version"].startswith("20.2."))
+        accepted = native_env.names_release(native_env.ORACLE_RELEASE, value.get("version"), value.get("release"))
     else:
         raise ValueError("unknown service-key probe phase")
     return record, accepted
