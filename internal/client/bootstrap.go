@@ -8,8 +8,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func (c *Core) bootstrap(ctx context.Context) error {
-	err := c.ConnectMonitor(ctx)
+func bootstrap(ctx context.Context, timeout time.Duration, connect func(context.Context) error) error {
+	err := connect(ctx)
 	if ctx.Err() != nil || !messenger.RetryableSetupError(err) {
 		return err
 	}
@@ -17,10 +17,10 @@ func (c *Core) bootstrap(ctx context.Context) error {
 	// busy, or an individual endpoint can time out while the caller remains
 	// live. No command has been admitted. Bound additional setup attempts by
 	// ConnectTimeout and the caller's context, preserving both failure causes.
-	retryCtx, cancel := context.WithTimeout(ctx, c.Config.ConnectTimeout)
+	retryCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	backoff := 250 * time.Millisecond
-	if short := c.Config.ConnectTimeout / 4; short < backoff {
+	if short := timeout / 4; short < backoff {
 		backoff = max(short, time.Nanosecond)
 	}
 	for {
@@ -31,7 +31,11 @@ func (c *Core) bootstrap(ctx context.Context) error {
 			timer.Stop()
 			return errors.Join(err, retryCtx.Err())
 		}
-		err = c.ConnectMonitor(retryCtx)
+		err = connect(retryCtx)
+		// As on the first attempt, admission survives the setup deadline.
+		if err == nil {
+			return nil
+		}
 		if retryCtx.Err() != nil {
 			return errors.Join(err, retryCtx.Err())
 		}
