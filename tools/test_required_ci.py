@@ -336,6 +336,114 @@ class RequiredTests(unittest.TestCase):
                 gate.apply(self.api, {"SHA": HEAD}, "evaluate")
         self.out.assert_not_called()
 
+    def test_record_fields_are_checked_independently(self):
+        gate.apply(self.api, event(), "register")
+        record, = gate.ledger(self.api.records[1], 1)
+        for value in ([], dict(record, op="unknown")):
+            with self.assertRaisesRegex(ValueError, "unknown operation"):
+                gate.validate(value, 1)
+        unknown_version = dict(record, v=3)
+        del unknown_version["base"]
+        with self.assertRaisesRegex(ValueError, "wrong record"):
+            gate.validate(unknown_version, 1)
+        for changes, message in (
+                (dict(op="result", state="pending"), "invalid result"),
+                (dict(base=1), "missing base"), (dict(base=""), "missing base"),
+                (dict(base="two words"), "missing base"),
+                (dict(extra=True), "wrong record"),
+                (dict(pull=2), "wrong record"), (dict(pull=True), "invalid attempt"),
+                (dict(run=0), "invalid attempt"), (dict(attempt=-1), "invalid attempt"),
+                (dict(comment=1.0), "invalid attempt"), (dict(sha="short"), "invalid revision"),
+                (dict(selectors=None), "invalid revision"), (dict(selectors=[]), "invalid revision"),
+                (dict(selectors=[f"s{i:02}" for i in range(gate.MAX_SELECTORS + 1)]), "invalid revision"),
+                (dict(selectors=[1]), "invalid revision"), (dict(selectors=["a" * 161]), "invalid revision"),
+                (dict(selectors=["!"]), "invalid revision"), (dict(selectors=["unit", "race"]), "invalid revision"),
+                (dict(selectors=["unit", "unit"]), "invalid revision")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                gate.validate(record | changes, 1)
+
+    def test_only_intact_first_lines_from_the_bot_count(self):
+        gate.apply(self.api, event(), "register")
+        row, = self.api.records[1]
+        first = row["body"].splitlines()[0]
+        for user in (dict(type="Bot", login="other"), dict(type="User", login="github-actions[bot]")):
+            self.assertEqual(gate.ledger([dict(row, user=user)], 1), [])
+        self.assertEqual(gate.ledger([dict(row, body="ordinary comment")], 1), [])
+        for changes, message in ((dict(body="intro\n" + first), "misplaced"),
+                                 (dict(body=first.removesuffix(" -->")), "malformed"),
+                                 (dict(created_at="", updated_at=""), "edited")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                gate.ledger([row | changes], 1)
+
+    def test_attempt_lifecycle_and_publication_refusals(self):
+        gate.apply(self.api, event(), "register")
+        record, = gate.ledger(self.api.records[1], 1)
+        result = dict(record, op="result", state="success")
+        self.assertEqual(gate.active([result]), {})
+        with self.assertRaisesRegex(ValueError, "retry without"):
+            gate.active([dict(record, op="retry")])
+        with self.assertRaisesRegex(ValueError, "duplicate attempt"):
+            gate.active([record, result, result])
+        for key in ("pull", "comment", "run", "attempt", "sha", "base"):
+            foreign = dict(result, **{key: result[key] * 2})
+            with self.subTest(key=key):
+                self.assertEqual(gate.active([record, foreign]), gate.active([record]))
+        for expected, reason in ((dict(record, base="main"), "no longer"),
+                                 (result, "not yet visible")):
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, reason):
+                gate.evaluate(self.api, HEAD, expected)
+        self.api.writes.clear()
+        gate.evaluate(self.api, NEW, expected=result)
+        self.assertFalse(self.api.writes)
+
+    def test_retarget_hold_preserves_failure_and_only_names_waiting_prs(self):
+        self.api.pulls[2]["head"]["repo"] = None
+        self.api.changes[1] = "2026-12-01T00:00:01Z"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        self.assertIn("Push or reopen", self.api.writes[-1][1]["description"])
+        gate.apply(self.api, event(), "register")
+        gate.apply(self.api, event(STATE="failure"), "result")
+        self.check("failure")
+
+    def test_older_commands_and_reruns_cannot_plan_new_attempts(self):
+        gate.apply(self.api, event(), "register")
+        gate.apply(self.api, event(selectors="race", COMMENT_ID="19"), "prepare")
+        self.out.assert_called_with(selectors="race", note="")
+        for env in (event("drop"), event("retry", "", COMMENT_ID="19"),
+                    event(selectors="race", COMMENT_ID="21", GITHUB_RUN_ATTEMPT="2")):
+            with self.subTest(env=env):
+                gate.apply(self.api, env, "prepare")
+                self.assertEqual(self.out.call_args.kwargs["selectors"], "")
+                self.assertTrue(self.out.call_args.kwargs["note"])
+        gate.apply(self.api, event(), "result")
+        gate.apply(self.api, event("retry", "", COMMENT_ID="21"), "prepare")
+        self.assertEqual(self.out.call_args.kwargs["selectors"], "")
+        self.assertIn("No selection", self.out.call_args.kwargs["note"])
+
+    def test_invalid_commands_and_stale_registration_do_not_write(self):
+        for changes, reason in ((dict(SHA="short"), "missing full"),
+                                (dict(GITHUB_EVENT_NAME="push"), "PR comment"),
+                                (dict(VERB="run"), "PR comment"),
+                                (dict(SHA=NEW), "changed while planning"),
+                                (dict(GITHUB_RUN_ATTEMPT="2"), "no longer current"),
+                                (dict(SELECTORS="unit race"), "no longer current"),
+                                (dict(VERB="drop"), "no longer current")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, reason):
+                gate.apply(self.api, event(**changes), "register")
+        with self.assertRaisesRegex(ValueError, "unknown phase"):
+            gate.apply(self.api, event(), "other")
+        self.assertFalse(self.api.writes)
+        with patch("builtins.print") as output:
+            gate.apply(self.api, event(PLATFORM_RUN="cancelled"), "coverage")
+            output.assert_called_once_with("error")
+        for changes in (dict(EXPECTED_NATIVE="yes"), dict(EXPECTED_CHECKS='{"fixed":{}}')):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "invalid plan"):
+                gate.result(event(**changes))
+        for pages in ([], [[1], {}]):
+            with patch("subprocess.check_output", return_value=json.dumps(pages)), self.assertRaisesRegex(ValueError, "paged"):
+                gate.GitHub("o/r").comments(1)
+
     def test_pages_are_combined(self):
         api = gate.GitHub("o/r")
         with patch("subprocess.check_output", return_value=json.dumps([[1], [2]])) as run:

@@ -221,6 +221,72 @@ class NativeEvidenceTests(unittest.TestCase):
         retain(2, current)
         self.assertEqual(evidence.verify(self.output, ctx), original)
 
+    def test_request_and_runtime_refusals(self):
+        matrix = self.request["matrix"]
+        for change, reason in (
+                (dict(execution_source="unknown"), "execution-source"),
+                (dict(tested_sha="a" * 39), "sha-field"),
+                (dict(run_id=True), "numeric-field"), (dict(attempt=0), "numeric-field"),
+                (dict(run_id=1 << 64), "numeric-field"),
+                (dict(matrix=dict(matrix, job_minutes=10)), "matrix-value"),
+                (dict(matrix=dict(matrix, arch="bad arch")), "unsupported-architecture")):
+            with self.subTest(change=change), self.assertRaisesRegex(evidence.EvidenceError, reason):
+                evidence.context(self.request | change)
+        ctx = evidence.context(self.request)
+        with self.assertRaisesRegex(evidence.EvidenceError, "context-mismatch"):
+            evidence.validate_context(dict(ctx, selector="^TestOther$"))
+        runtime = evidence.runtime_projection(self.raw["fixture-manifest.json"], ctx)
+        for change, reason in (
+                (dict(image_id="x" * 7 + "a" * 64), "observed-image-id"),
+                (dict(image_id="sha256:" + "z" * 64), "digest-field"),
+                (dict(architecture="unknown"), "observed-architecture"),
+                (dict(daemon_version="other"), "observed-version"),
+                (dict(fixture_reported_profile=dict(runtime["fixture_reported_profile"], family="6")),
+                 "fixture-profile-mismatch")):
+            with self.subTest(change=change), self.assertRaisesRegex(evidence.EvidenceError, reason):
+                evidence.validate_runtime(runtime | change, ctx)
+        with self.assertRaisesRegex(evidence.EvidenceError, "architecture-mismatch"):
+            evidence.validate_runtime(runtime, dict(ctx, architecture="arm64"))
+
+    def test_bundle_paths_and_manifest_refusals(self):
+        ctx = evidence.context(self.request)
+        receipts = self.root / "linked-input"
+        receipts.symlink_to(self.receipts, target_is_directory=True)
+        with self.assertRaisesRegex(evidence.EvidenceError, "unsafe-receipt-directory"):
+            evidence.collect(self.request, receipts, self.tests, self.output)
+        original = self.collect()
+        bundle = self.root / "linked-output"
+        bundle.symlink_to(self.output, target_is_directory=True)
+        with self.assertRaisesRegex(evidence.EvidenceError, "unsafe-bundle"):
+            evidence.verify(bundle, ctx)
+        with self.assertRaisesRegex(evidence.EvidenceError, "unsupported-profile"):
+            evidence.verify(self.output, dict(ctx, profile={}))
+        files = original["files"]
+        for change, reason in (
+                (dict(kind="other"), "schema-version"),
+                (dict(files=files[1:]), "bundle-inventory"),
+                (dict(files=[dict(files[0], sha256="0" * 64), *files[1:]]), "file-hash-or-size"),
+                (dict(total_bytes=original["total_bytes"] + 1), "total-limit")):
+            self.write(self.output / "manifest.json", original | change)
+            with self.subTest(reason=reason), self.assertRaisesRegex(evidence.EvidenceError, reason):
+                evidence.verify(self.output, ctx)
+
+    def test_cleanup_source_and_residuals(self):
+        data = self.raw["mds-cephfs-data-cleanup.json"]
+        fresh = self.raw["mds-fresh-cleanup.json"]
+        flags = capsend.CLEAN_FLAGS, capsend.FRESH_FLAGS
+        other = {"source_commit": "d" * 40}
+        for left, right, reason in (
+                (other, {}, "cleanup-source"), ({}, other, "cleanup-source"), (other, other, "cleanup-source"),
+                ({"errors": ["failed"]}, {}, "cleanup-incomplete"), ({}, {"error": "failed"}, "cleanup-incomplete"),
+                ({"residual_owned_sessions": [1]}, {}, "cleanup-incomplete"),
+                ({"kept_new_blocklist": [1]}, {}, "cleanup-incomplete")):
+            with self.subTest(data=left, fresh=right), self.assertRaisesRegex(evidence.EvidenceError, reason):
+                evidence.cleanup_projection(data | left, fresh | right, *flags)
+        projected = evidence.cleanup_projection(data, fresh, *flags)
+        with self.assertRaisesRegex(evidence.EvidenceError, "cleanup-source"):
+            evidence.validate_cleanup(projected | other, *flags)
+
     def test_incomplete_cleanup_profile_mismatch_or_wrong_receipt_is_rejected(self):
         cases = [("mds-cephfs-data-cleanup.json", "completed", False),
                  ("mds-cephfs-data-cleanup.json", "errors", ["not restored"]),
