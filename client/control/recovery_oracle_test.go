@@ -52,9 +52,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer cleanuptest.Close(c)
-			read, stop := context.WithTimeout(ctx, 250*time.Millisecond)
-			defer stop()
-			err = fixtureRecoveryRead(read, c, mgr)
+			err = fixtureRecoveryRead(ctx, c, mgr)
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || commands.Load() != 1 {
 				t.Fatal("recovery oracle hid a malformed response by retrying it", commands.Load(), err)

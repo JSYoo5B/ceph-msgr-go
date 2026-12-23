@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -56,6 +57,10 @@ func TestMonitorFailoverDoesNotReplayUncertainCommand(t *testing.T) {
 }
 
 func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
+	synctest.Test(t, testRetirementTimeoutDoesNotReplayTransmittedMutation)
+}
+
+func testRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	options.ConnectTimeout = 100 * time.Millisecond
 	started, release := make(chan struct{}), make(chan struct{})

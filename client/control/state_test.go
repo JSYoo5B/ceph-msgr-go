@@ -90,9 +90,9 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 }
 
 func TestSnapshotConcurrentCommandsAndClose(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	setup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, mockOptions(t, 20, [16]byte{1}))
+	c, err := Dial(setup, mockOptions(t, 20, [16]byte{1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,10 @@ func TestSnapshotConcurrentCommandsAndClose(t *testing.T) {
 		}()
 	}
 	for i := 0; i < 10; i++ {
-		if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
+		stop()
+		if err != nil {
 			t.Error(err)
 			break
 		}

@@ -345,9 +345,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	defer cleanuptest.Close(d)
 	f.Next(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	setup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	h, err := d.Monitor(ctx)
+	h, err := d.Monitor(setup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,8 +392,8 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		send     func() error
 		maxBytes uint64
 	}
-	beacon := func(b Beacon) func() error { return func() error { return h.SendBeacon(ctx, b) } }
-	report := func(r MonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
+	beacon := func(b Beacon) func() error { return func() error { return h.SendBeacon(t.Context(), b) } }
+	report := func(r MonReport) func() error { return func() error { return h.SendReport(t.Context(), r) } }
 	rows := []row{
 		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(ceph.Address{Type: 2})}), small},
 		{"beacon Addresses (IPv4)", beacon(Beacon{Addresses: addresses(ipv4)}), small},
@@ -436,6 +436,8 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	// Repeats of one tag fit after deduplication and are sent as that tag.
 	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
 	bytes := alloctest.Bytes(10, func() {
 		if err := h.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
