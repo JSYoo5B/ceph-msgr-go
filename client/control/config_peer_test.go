@@ -21,6 +21,9 @@ import (
 
 type configTestPeer struct {
 	*logTestPeer
+	controlItems            chan map[string]uint64
+	rejectGate              chan struct{}
+	managerDials            chan string
 	configs                 chan message.Message
 	configSubscriptions     chan logTestSubscription
 	digestSubscriptions     chan logTestSubscription
@@ -60,6 +63,26 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
 		return w.Write(transport.MessageFrame(m))
+	}
+	if p.rejectGate != nil {
+		select {
+		case got := <-frames:
+			if got.err != nil {
+				return
+			}
+			m, e := transport.DecodeMessage(got.frame)
+			if e != nil || m.Type != ceph.SubscribeMessage {
+				return
+			}
+			close(p.controlItems)
+		case <-t.Context().Done():
+			return
+		}
+		select {
+		case <-p.rejectGate:
+		case <-t.Context().Done():
+			return
+		}
 	}
 	if early && send(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 		return
@@ -119,6 +142,9 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 				if d.String() != "" || d.Done() != nil {
 					return
 				}
+				if p.controlItems != nil && p.rejectGate == nil {
+					p.controlItems <- all
+				}
 				if logSub.name != "" {
 					logSub.all = all
 					p.subscriptions <- logSub
@@ -168,6 +194,11 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 	var all []*configTestPeer
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if !strings.HasSuffix(endpoint, ":3300") {
+			mu.Lock()
+			if len(all) > 0 && all[0].managerDials != nil {
+				all[0].managerDials <- endpoint
+			}
+			mu.Unlock()
 			return dial(ctx, network, endpoint)
 		}
 		if err := ctx.Err(); err != nil {

@@ -292,12 +292,7 @@ func (s *Session) Status() SessionStatus {
 // ctx bounds only this wait. A FLUSHMSG event must be answered with
 // AcknowledgeFlush once the caller has sent its capability releases.
 func (s *Session) Next(ctx context.Context) (SessionEvent, error) {
-	if err := ctx.Err(); err != nil {
-		return SessionEvent{}, err
-	}
-	return client.NextStreamItem(ctx, nil, nil, func() (SessionEvent, bool, <-chan struct{}, error) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
+	return client.NextSessionItem(ctx, &s.mu, func() (SessionEvent, bool, <-chan struct{}, error) {
 		if len(s.events) != 0 {
 			event := s.events[0]
 			s.events[0] = SessionEvent{}
@@ -308,7 +303,7 @@ func (s *Session) Next(ctx context.Context) (SessionEvent, error) {
 			return SessionEvent{}, false, nil, s.err
 		}
 		return SessionEvent{}, false, s.changed, nil
-	}, nil)
+	})
 }
 
 func cloneOpenInfo(in SessionOpenInfo) SessionOpenInfo {

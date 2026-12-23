@@ -112,3 +112,10 @@ type MDSMap struct {
 	QuiesceLeader                                  uint64
 	QuiesceMembers                                 []uint64
 }
+
+// FilesystemMap pairs a filesystem ID with its complete MDSMap in an FSMap.
+// Map.Name identifies the filesystem. Map.Daemons includes assigned daemons.
+type FilesystemMap struct {
+	ID  int32
+	Map MDSMap
+}

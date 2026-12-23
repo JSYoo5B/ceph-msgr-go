@@ -1,7 +1,7 @@
 // Package mds provides native Go communication with explicitly targeted Ceph
 // MDS daemons over authenticated msgr2.1, on a control.Client: MDS
 // commands, CephFS MDS sessions with their requests, capabilities and
-// reconnect, and the MON FSMap-user and MDSMap watches. Callers own command
+// reconnect, and the MON FSMap, FSMapUser and MDSMap watches. Callers own command
 // construction, result interpretation and path, inode, cache and writeback
 // state. For asynchronous directory operations, Session.Submit validates
 // a caller-selected inode against the granting call. The caller owns
@@ -10,11 +10,11 @@
 // and timing. Renewal checks liveness without repeating REQUEST_OPEN.
 //
 // The functions of this package take the control.Client that owns the
-// connection: Open, WatchFSMapUser, WatchMaps and ClientFeatures. The context
+// connection: Open, WatchFSMap, WatchFSMapUser, WatchMaps and ClientFeatures. The context
 // that opens a Connection or a Session bounds only that setup; the handle
 // lives until its own Close, control.Client.Close or a terminal failure it
 // reports. Any other context bounds only the call that receives it, with one
-// exception: the context of a map watch (WatchFSMapUser, WatchMaps) also
+// exception: the context of a map watch (WatchFSMap, WatchFSMapUser, WatchMaps) also
 // bounds the returned MON subscription stream. A closed stream keeps an
 // earlier terminal cause, such as an overflow or a source failure, instead of
 // its closed error.

@@ -310,7 +310,7 @@ const (
 	LogAckMessage uint16 = 53
 	// KVDataMessage is sent by the MON role to key-value subscribers as MKVData, header 1/1 (messages/MKVData.h).
 	KVDataMessage uint16 = 54
-	// FSMapMessage is sent by the MON role: MFSMap, header 1/1 (messages/MFSMap.h).
+	// FSMapMessage is sent by MON and received by clients as MFSMap, header 1/1 (messages/MFSMap.h).
 	FSMapMessage uint16 = 45
 	// GetPoolStatsMessage is received by the MON role: MGetPoolStats, header 1/1
 	// (messages/MGetPoolStats.h).

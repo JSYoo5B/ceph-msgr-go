@@ -1,5 +1,5 @@
 // Package mds declares the decoded data of the MDS wire messages the library
-// sends and receives: FSMapUser and MDSMap, the client session, request,
+// sends and receives: FSMap, FSMapUser and MDSMap, the client session, request,
 // reply, capability, lease, snapshot, quota and reconnect messages, the MDS
 // control messages to the MON, and the MDS-to-MDS cache, migrator and peer
 // messages. The types are plain wire values of the pinned Ceph v20.2.4 reference,

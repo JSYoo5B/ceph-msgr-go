@@ -286,11 +286,14 @@ func FuzzDecodeCurrentMaps(f *testing.F) {
 	f.Add(uint8(0), blob)
 	f.Add(uint8(1), testFSMap().Front)
 	f.Add(uint8(2), testMDSMessage(blob).Front)
+	f.Add(uint8(3), testFullMap().Front)
 	f.Fuzz(func(t *testing.T, kind uint8, data []byte) {
 		if len(data) > 65536 {
 			t.Skip()
 		}
-		switch kind % 3 {
+		switch kind % 4 {
+		case 3:
+			_, _ = DecodeFSMap(message.Message{Type: ceph.FSMapMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
 		case 0:
 			_, _ = DecodeMDSMap(data, 65536)
 		case 1:

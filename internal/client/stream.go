@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -28,27 +29,49 @@ func FatalSessionError(err error) bool {
 // c.Mu because cancellation and session-error inspection may invoke caller
 // code. No registration or network work occurs here.
 // A session takes precedence over owner cancellation for its terminal cause.
-// With a nil core the poll function owns its lock and only local waits apply.
 func NextStreamItem[T any](ctx context.Context, c *Core, watch context.Context, pollLocked func() (T, bool, <-chan struct{}, error), stop func(error), session ...*messenger.Session) (T, error) {
-	var zero T
-	var lifetime, owner, ended <-chan struct{}
+	var sources streamSources
 	if len(session) > 0 && session[0] != nil {
-		ended = session[0].Done()
+		sources.ended = session[0].Done()
+		sources.session = session[0]
 	} else if watch != nil {
-		lifetime = watch.Done()
-		owner = c.Ctx.Done()
+		sources.lifetime = watch.Done()
+		sources.watch = watch
+		sources.owner = c.Ctx.Done()
 	}
+	return nextItem(ctx, &c.Mu, pollLocked, sources, stop)
+}
+
+// NextSessionItem polls a session queue under mu. Only the local wait
+// can be canceled. The queue itself supplies its terminal error.
+func NextSessionItem[T any](ctx context.Context, mu *sync.Mutex, pollLocked func() (T, bool, <-chan struct{}, error)) (T, error) {
+	return nextItem(ctx, mu, pollLocked, streamSources{}, nil)
+}
+
+type streamSources struct {
+	lifetime, owner, ended <-chan struct{}
+	watch                  context.Context
+	session                *messenger.Session
+}
+
+func nextItem[T any](ctx context.Context, mu *sync.Mutex, pollLocked func() (T, bool, <-chan struct{}, error), sources streamSources, stop func(error)) (T, error) {
+	var zero T
+	done := ctx.Done()
 	for {
 		if err := ctx.Err(); err != nil {
 			return zero, err
 		}
-		if c != nil {
-			c.Mu.Lock()
+		mu.Lock()
+		// A publisher may have held mu through cancellation. Sample the
+		// channel again before transferring ownership, without calling ctx.
+		select {
+		case <-done:
+			mu.Unlock()
+			return zero, ctx.Err()
+		default:
 		}
 		next, available, changed, err := pollLocked()
-		if c != nil {
-			c.Mu.Unlock()
-		}
+		mu.Unlock()
 		if available {
 			return next, nil
 		}
@@ -57,13 +80,13 @@ func NextStreamItem[T any](ctx context.Context, c *Core, watch context.Context, 
 		}
 		select {
 		case <-changed:
-		case <-ctx.Done():
+		case <-done:
 			return zero, ctx.Err()
-		case <-ended:
-			stop(session[0].Err())
-		case <-lifetime:
-			stop(watch.Err())
-		case <-owner:
+		case <-sources.ended:
+			stop(sources.session.Err())
+		case <-sources.lifetime:
+			stop(sources.watch.Err())
+		case <-sources.owner:
 			stop(messenger.ErrClosed)
 		}
 	}

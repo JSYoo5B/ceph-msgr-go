@@ -256,12 +256,21 @@ func (c *Core) sourceFailed(old *messenger.Session) {
 // MON session, reinstates the previous session and its readiness.
 func (c *Core) restoreMonitor(candidate, old *messenger.Session, wasReady bool, cause error) {
 	candidate.Fail(cause)
+	var renew bool
 	c.Mu.Lock()
 	if c.Mon == candidate {
 		c.Mon, c.MonReady = old, wasReady && old != nil && old.Err() == nil
+		renew = c.MonReady && !c.Closed
 		c.Signal()
 	}
 	c.Mu.Unlock()
+	// The old MON can advance both cursors while HandleMap ignores its
+	// pushes. Ask for current snapshots even when no optional watch exists.
+	if renew {
+		if err := c.Subscribe(c.Ctx, old, mon.ControlItems()); err != nil {
+			old.Fail(err)
+		}
+	}
 }
 
 // errAuthRefreshBarrier discards a MON session whose tickets may predate the
