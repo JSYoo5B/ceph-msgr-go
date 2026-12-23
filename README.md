@@ -108,7 +108,7 @@ Daemon roles have their own entry points.
 | Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | none |
 | Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
 | Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
-| Receive MDS maps | `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
+| Receive MDS maps | `mds.WatchFSMap`, `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
 | Send a raw MDS command | `mds.Open`, then `Connection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`), then `Service.Report` with `mgrservice.Report` | `EnableMgrService` |

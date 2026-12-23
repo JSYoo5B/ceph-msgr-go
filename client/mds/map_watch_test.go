@@ -152,7 +152,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 				for range count {
 					name, next, flags := d.String(), d.U64(), d.U8()
 					sub.all[name] = next
-					if name == "fsmap.user" || strings.HasPrefix(name, "mdsmap.") {
+					if name == "fsmap" || name == "fsmap.user" || strings.HasPrefix(name, "mdsmap.") {
 						sub.topic = name
 						present, sub.next, sub.flags = true, next, flags
 					}
@@ -649,11 +649,12 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				watchBase, watchCancel := context.WithCancel(base)
 				gate := &clienttest.LoopGate{Context: watchBase, Entered: make(chan struct{}), Release: make(chan struct{})}
 				gate.Armed.Store(true)
-				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
+				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, filesystemID: 7, id: 1, changed: make(chan struct{})}
 				var source *messenger.Session
 				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) { c.stopMDSMapsForFailedSession(source, err) }})
 				c.core.Mon, c.core.MonReady = source, true
 				if isMDS {
+					s.topic = rankMap
 					c.mdsMaps().mdsMap = s
 				} else {
 					c.mdsMaps().fsMap = s

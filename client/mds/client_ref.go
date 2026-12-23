@@ -32,14 +32,14 @@ func refOf(owner *control.Client) *clientRef {
 // The state below is kept beside the client core as client kinds, never as
 // fields of control.Client.
 
-// mdsMapWatchState holds the MON FSMap-user and MDSMap watches of a client
+// mdsMapWatchState holds the MON FSMap, FSMapUser and MDSMap watches of a client
 // and their per-MON-session bindings.
 type mdsMapWatchState struct {
-	fsMap, mdsMap     *monMDSMapWatch
-	bindings          map[*messenger.Session]mdsMapBinding
-	sourceGenerations map[*messenger.Session]uint64
-	nextWatchID       uint64
-	generation        uint64
+	fsMap, fullMap, mdsMap *monMDSMapWatch
+	bindings               map[*messenger.Session]mdsMapBinding
+	sourceGenerations      map[*messenger.Session]uint64
+	nextWatchID            uint64
+	generation             uint64
 }
 
 var mdsMapWatchKind = client.NewKind[mdsMapWatchState]("MON FSMap and MDSMap watches")
@@ -56,7 +56,7 @@ func (c *clientRef) mdsMaps() *mdsMapWatchState {
 			}
 		}
 		return w, client.Hooks{
-			MonTypes:     []uint16{ceph.FSMapUserMessage, ceph.MDSMapMessage},
+			MonTypes:     []uint16{ceph.FSMapUserMessage, ceph.FSMapMessage, ceph.MDSMapMessage},
 			HandleMon:    c.handleMonMDSMap,
 			SourceFailed: c.stopMDSMapsForFailedSession,
 			SourceClosedLocked: func(source *messenger.Session) {
@@ -67,7 +67,7 @@ func (c *clientRef) mdsMaps() *mdsMapWatchState {
 			SettleSources: func() {
 				c.core.Mu.Lock()
 				var sources []*messenger.Session
-				for _, watch := range []*monMDSMapWatch{w.fsMap, w.mdsMap} {
+				for _, watch := range []*monMDSMapWatch{w.fsMap, w.fullMap, w.mdsMap} {
 					if watch != nil {
 						sources = append(sources, watch.observed)
 					}

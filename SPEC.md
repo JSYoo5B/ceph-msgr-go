@@ -613,6 +613,13 @@ latest full map, positive epoch ranges are inclusive, and native limits may give
 partial/empty batches. No automatic continuation, placement or replay occurs.
 Continuous watches preserve explicit queue/byte bounds and continuity failures.
 
+With EnableMDSMaps, client/mds.WatchFSMap requests the full fsmap once or
+continuously. The MON checks read access to the mds service and may filter
+filesystems. Consumers receive the original encoding, filesystem MDSMaps and
+standby identities and addresses. They choose targets. A standby without a
+rank cannot be used as an mds.Target. Recovery follows the highest accepted
+epoch without promising every intervening map.
+
 Log streams retain owned batches/cursors. Configuration streams retain raw maps;
 digest streams retain raw health/MON-status pairs. New unread configuration/digest
 snapshots may replace older ones. Local registration and SubscribeAck do not
