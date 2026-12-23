@@ -210,7 +210,7 @@ func checkRefusalKeys(t *testing.T, r presence.ListenerRefusal) {
 	for _, fill := range []byte{0x12, 0x13, 0x21, 0x31} {
 		encoded := peertest.EncodedKey(cephx.AES, fill)
 		for _, key := range [][]byte{encoded, encoded[len(encoded)-16:]} {
-			for _, value := range []string{string(key), hex.EncodeToString(key), base64.StdEncoding.EncodeToString(key), fmt.Sprint(key)} {
+			for _, value := range []string{string(key), hex.EncodeToString(key), base64.StdEncoding.EncodeToString(key), fmt.Sprintf("%d", key)} {
 				if strings.Contains(record, value) {
 					t.Fatal("refusal exposed key material")
 				}
