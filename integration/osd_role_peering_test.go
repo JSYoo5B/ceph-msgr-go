@@ -399,6 +399,12 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated boots and purges an extra OSD identity, adds it to the default CRUSH root and upmaps a size-2 pool to it
 func TestCephOSDRolePeeringIntegration(t *testing.T) {
+	runOSDReplica(t, nil)
+}
+
+// runOSDReplica shares identity creation, boot and purge. A heartbeat
+// probe ends after boot, before any pool or placement changes.
+func runOSDReplica(t *testing.T, probe *osdHeartbeatProbe) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().OSD != "1" {
 		t.Skip("requires a disposable OSD fixture")
@@ -425,20 +431,25 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if stock, up := before.osd(0); !up || stock.Up != 1 || !ok || stockX.Features == 0 {
 		t.Fatal("the stock osd.0 is not up with features in the native map")
 	}
-	var templates osdPeeringResult
-	nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "templates"}, &templates)
-	pgInfo, err := base64.StdEncoding.DecodeString(templates.Peering.PGInfo)
-	if err != nil {
-		t.Fatal(err)
+	var pgInfo, past []byte
+	if probe == nil {
+		var templates osdPeeringResult
+		nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "templates"}, &templates)
+		pgInfo, err = base64.StdEncoding.DecodeString(templates.Peering.PGInfo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		past, err = base64.StdEncoding.DecodeString(templates.Peering.PastIntervals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := emptyPGInfo(pgInfo, ceph.PGID{}); err != nil {
+			t.Fatal(err)
+		}
+	} else if probe.want == messenger.CompressionSnappy {
+		defer osdRoleConfig(t, ctx, admin, "osd.0", "ms_osd_compress_mode", "force")()
+		waitOSDCompressionForce(t, ctx)
 	}
-	past, err := base64.StdEncoding.DecodeString(templates.Peering.PastIntervals)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := emptyPGInfo(pgInfo, ceph.PGID{}); err != nil {
-		t.Fatal(err)
-	}
-
 	// Names this test owns.
 	var suffix [4]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
@@ -525,11 +536,11 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	probe, err := dial(ctx, "tcp", base.Monitors[0])
+	monConn, err := dial(ctx, "tcp", base.Monitors[0])
 	if err != nil {
 		t.Fatal("reach a MON", err)
 	}
-	_ = probe.Close()
+	_ = monConn.Close()
 	localMu.Lock()
 	address := hostAddress
 	localMu.Unlock()
@@ -561,11 +572,17 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		t.Cleanup(func() { cleanuptest.Close(frontListener) })
 		t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
-		daemon, err := osd.Dial(ctx, osd.Options{
+		options := osd.Options{
 			Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
 			ServiceTicketTTL: ttl, DialContext: dial,
-		})
+		}
+		if probe != nil {
+			options.Compression = []messenger.Compression{messenger.CompressionSnappy}
+			options.DialContext = probe.dial.dialer(dial)
+			frontListener = heartbeatTapListener{frontListener, &probe.accept}
+		}
+		daemon, err := osd.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -606,7 +623,11 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			go (&heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: store.newest, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}).serve(ctx, l)
+			server := &heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: store.newest, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}
+			if probe != nil && channel == osd.HeartbeatFront {
+				probe.server = server
+			}
+			go server.serve(ctx, l)
 		}
 		// The public messenger admits nobody: the Go OSD is never primary.
 		publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
@@ -647,9 +668,16 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 			t.Fatal("boot", err)
 		}
 		osdRoleUntil(t, ctx, admin, time.Minute, entity+" up", func(d nativeOSDRoleDump) bool { e, ok := d.osd(id); return ok && e.Up == 1 && e.In == 1 })
+		if probe != nil {
+			probe.verify(t, ctx, admin, daemon, id, fsid, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, 0)})
+		}
 		return replica, clusterPeers, func() { stopDrain(); cleanuptest.Close(clusterPeers); cleanuptest.Close(daemon) }
 	}
 	replica, clusterPeers, shutdown := boot(0)
+	if probe != nil {
+		shutdown()
+		return
+	}
 
 	// Add the Go OSD to the default CRUSH root with a weight of zero on
 	// memstore or one CRUSH unit on BlueStore and use pg_upmap to place
