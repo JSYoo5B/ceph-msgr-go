@@ -140,8 +140,8 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err := first.Push(daemontest.MgrMap(2, 99, false, nil, 4242)); err != nil {
 		t.Fatal(err)
 	}
-	event, err := old.NextMgrMap(ctx)
-	if err != nil || event.MonitorGeneration != old.Generation() {
+	event, err := old.Next(ctx)
+	if err != nil || event.MgrMap == nil || event.Generation != old.Generation() {
 		t.Fatal(event, err)
 	}
 	_ = first.Conn.Close()
@@ -160,10 +160,10 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil || current.Generation() != 2 {
 		t.Fatal("new handle", current, err)
 	}
-	if _, err := old.NextMgrMap(ctx); !errors.Is(err, ErrMonitorExpired) {
+	if _, err := old.Next(ctx); !errors.Is(err, ErrMonitorExpired) {
 		t.Fatal("expired map wait", err)
 	}
-	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := old.SendBeacon(ctx, Beacon{Available: event.MgrMap.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale beacon", err)
 	}
 	if err := current.SendReport(ctx, report); err != nil {
@@ -178,10 +178,10 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	_ = d.Close()
-	if _, err := old.NextMgrMap(ctx); !errors.Is(err, ErrMonitorExpired) {
+	if _, err := old.Next(ctx); !errors.Is(err, ErrMonitorExpired) {
 		t.Fatal("expired map wait", err)
 	}
-	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := old.SendBeacon(ctx, Beacon{Available: event.MgrMap.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale beacon", err)
 	}
 	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {

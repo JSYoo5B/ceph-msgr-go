@@ -15,21 +15,17 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // mgrOptions are the MGR daemon options of f's options.
@@ -51,11 +47,11 @@ func nextEvent(t *testing.T, d *Daemon) MapEvent {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	event, err := testMonitor(t, d).NextMgrMap(ctx)
-	if err != nil {
-		t.Fatal(err)
+	event, err := testMonitor(t, d).Next(ctx)
+	if err != nil || event.MgrMap == nil {
+		t.Fatal(event, err)
 	}
-	return event
+	return *event.MgrMap
 }
 
 func waitDaemon(t *testing.T, d *Daemon, ok func(State) bool) State {
@@ -105,8 +101,12 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		t.Fatal("identity", identity)
 	}
 	f.Mu.Lock()
+	supported := f.Idents[0].Supported
 	hello := append([]uint8(nil), f.Hello...)
 	f.Mu.Unlock()
+	if supported != policy.MgrMonFeatures {
+		t.Fatal("MGR MON features", supported)
+	}
 	if !reflect.DeepEqual(hello, []uint8{0x10}) {
 		t.Fatal("HELLO did not name the MGR entity type", hello)
 	}
@@ -172,6 +172,9 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	}
 	if e := nextEvent(t, d); e.Role != RoleActive || e.Map.Epoch != 3 || e.Map.Available {
 		t.Fatal("selection event", e)
+	}
+	if e := nextEvent(t, d); !e.Stale || e.Map.Epoch != 2 {
+		t.Fatal("stale", e)
 	}
 	if e := nextEvent(t, d); !e.Null || e.Role != RoleAbsent || e.Map.Epoch != maps.NullMgrEpoch {
 		t.Fatal("null map event", e)
@@ -298,32 +301,33 @@ func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
 	}
 }
 
-func TestMgrDaemonMapOverflowFailsClosedAfterDraining(t *testing.T) {
+func TestMgrDaemonInboundOverflowEndsTheDaemonAfterDraining(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
 	options := mgrOptions(f)
-	options.MaxBufferedMaps = 2
-	d, err := Dial(context.Background(), options)
+	options.MaxFrameSize, options.MaxInboundBytes = 8192, 8192
+	d, err := Dial(t.Context(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(d)
 	c := f.Next(t)
-	bound := testMonitor(t, d)
-	for epoch := uint32(2); epoch <= 4; epoch++ {
-		if err := c.Push(daemontest.MgrMap(epoch, 99, false, nil, 4242)); err != nil {
-			break
-		}
+	h := testMonitor(t, d)
+	if err := c.Push(message.Message{Type: 999, Version: 1, CompatVersion: 1, Transaction: 1, Front: make([]byte, 4096)}); err != nil {
+		t.Fatal(err)
 	}
-	waitDaemon(t, d, func(s State) bool { return s.Err != nil })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	for _, epoch := range []uint32{2, 3} {
-		if e, err := bound.NextMgrMap(ctx); err != nil || e.Map.Epoch != epoch {
-			t.Fatal("accepted map lost", epoch, e, err)
-		}
+	if err := c.Push(daemontest.MgrMap(2, 4242, false, nil)); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := bound.NextMgrMap(ctx); !errors.Is(err, ErrMapOverflow) || errors.Is(err, messenger.ErrLimitExceeded) {
-		t.Fatal("overflow", err)
+	waitDaemon(t, d, func(s State) bool { return errors.Is(s.Err, ErrInboundOverflow) })
+	if state := d.State(); state.MgrMapEpoch != 0 {
+		t.Fatal("rejected map changed State", state.MgrMapEpoch)
+	}
+	ctx := daemontest.Bounded(t)
+	if e, err := h.Next(ctx); err != nil || e.Transaction != 1 {
+		t.Fatal(e, err)
+	}
+	if _, err := h.Next(ctx); !errors.Is(err, ErrInboundOverflow) || !errors.Is(err, messenger.ErrLimitExceeded) {
+		t.Fatal(err)
 	}
 }
 
@@ -618,72 +622,6 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 	}
 }
 
-// idleCore is a daemon core that never connects, for the MGR role's
-// waits on state guarded by its lock.
-func idleCore(t *testing.T) *daemoncore.Daemon {
-	t.Helper()
-	d, err := daemoncore.New(context.Background(), daemoncore.Options{}, &cephx.Client{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	return d
-}
-
-// TestMgrDaemonCanceledWaitConsumesNothing calls NextMgrMap and NextDigest
-// with a canceled context while an event and a digest are queued.
-func TestMgrDaemonCanceledWaitConsumesNothing(t *testing.T) {
-	d := &MonitorSession{daemon: &Daemon{core: idleCore(t), subscribeDigest: true}, inbox: &monSession{}}
-	d.inbox.events = []MapEvent{{Null: true}}
-	d.inbox.digest = &control.ClusterDigest{MonStatus: []byte("{}")}
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := d.NextMgrMap(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal("NextMgrMap", err)
-	}
-	if _, err := d.NextDigest(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal("NextDigest", err)
-	}
-	if len(d.inbox.events) != 1 || d.inbox.digest == nil {
-		t.Fatal("a canceled wait consumed a queued value", d.inbox.events, d.inbox.digest)
-	}
-	if event, err := d.NextMgrMap(context.Background()); err != nil || !event.Null {
-		t.Fatal("queued event", event, err)
-	}
-	if digest, err := d.NextDigest(context.Background()); err != nil || string(digest.MonStatus) != "{}" {
-		t.Fatal("queued digest", digest, err)
-	}
-}
-
-// TestMgrDaemonCanceledContendedWaitConsumesNothing cancels NextMgrMap and
-// NextDigest after they sampled a live context but before they acquired
-// daemon.mu, and publishes an event and a digest under that lock. Neither
-// value existed before cancellation, so each call must return the context
-// error and leave the value queued.
-func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
-	d := &MonitorSession{daemon: &Daemon{core: idleCore(t), subscribeDigest: true}, inbox: &monSession{}}
-	err := clienttest.ContendedCancel(t, d.daemon.core, func(ctx context.Context) error {
-		_, err := d.NextMgrMap(ctx)
-		return err
-	}, func() {
-		d.inbox.events = append(d.inbox.events, MapEvent{Null: true})
-		d.daemon.core.SignalLocked()
-	})
-	if !errors.Is(err, context.Canceled) || len(d.inbox.events) != 1 {
-		t.Fatal("NextMgrMap consumed an event published after cancellation", err, d.inbox.events)
-	}
-	err = clienttest.ContendedCancel(t, d.daemon.core, func(ctx context.Context) error {
-		_, err := d.NextDigest(ctx)
-		return err
-	}, func() {
-		d.inbox.digest = &control.ClusterDigest{MonStatus: []byte("{}")}
-		d.daemon.core.SignalLocked()
-	})
-	if !errors.Is(err, context.Canceled) || d.inbox.digest == nil {
-		t.Fatal("NextDigest consumed a digest published after cancellation", err, d.inbox.digest)
-	}
-}
-
 func TestMgrReconnectRestoresUnreadMap(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
 	d, err := Dial(t.Context(), mgrOptions(f))
@@ -705,9 +643,10 @@ func TestMgrReconnectRestoresUnreadMap(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, epoch := range []uint32{2, 3} {
-		e, err := m.NextMgrMap(daemontest.Bounded(t))
-		if err != nil || e.Map.Epoch != epoch || e.MonitorGeneration != 2 || e.Role != RoleActive {
+	for i, epoch := range []uint32{2, 2, 3} {
+		msg, err := m.Next(daemontest.Bounded(t))
+		e := msg.MgrMap
+		if err != nil || e == nil || e.Map.Epoch != epoch || e.Stale != (i == 1) || e.MonitorGeneration != 2 || e.Role != RoleActive {
 			t.Fatal("replacement map", e, err)
 		}
 	}

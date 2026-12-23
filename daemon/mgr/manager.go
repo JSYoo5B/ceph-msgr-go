@@ -21,7 +21,9 @@ import (
 // session. The error also wraps the cause and messenger.ErrNotSent.
 var ErrPeerExpired = errors.New("ceph: MGR peer session ended")
 
-// ErrInboundOverflow ends a manager session whose undelivered messages exceed MaxInboundBytes.
+// ErrInboundOverflow ends an overflowing dialed MGR session. On the MON
+// channel it ends the daemon and also matches messenger.ErrLimitExceeded.
+// Accepted messages still drain through Next.
 var ErrInboundOverflow = errors.New("ceph: MGR inbound queue exceeded")
 
 // ManagerMessage owns the raw segments of one message from the active MGR.

@@ -67,21 +67,19 @@ type MonReport struct {
 // Daemon. Its identity is fixed when Monitor returns it.
 type MonitorSession struct {
 	daemon *Daemon
-	// inbox holds maps and digests shared by handles to this session only.
-	inbox *monSession
 	// monitor binds the handle to the admitted MON session.
-	monitor *daemoncore.MonitorSession[struct{}]
+	monitor *daemoncore.MonitorSession[ControlMessage]
 }
 
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it. ctx bounds only this wait; a daemon that closed or failed
 // returns its terminal cause.
 func (d *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
-	monitor, err := daemoncore.OpenMonitor[struct{}](ctx, d.core, expired)
+	monitor, err := daemoncore.OpenMonitor[ControlMessage](ctx, d.core, expired)
 	if err != nil {
 		return nil, err
 	}
-	return &MonitorSession{daemon: d, monitor: monitor, inbox: monitor.Delivery.(*monSession)}, nil
+	return &MonitorSession{daemon: d, monitor: monitor}, nil
 }
 
 // Generation is the MON session's local admission count, as

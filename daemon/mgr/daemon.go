@@ -2,29 +2,27 @@ package mgr
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"slices"
 	"sync/atomic"
 	"time"
 
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -33,7 +31,7 @@ import (
 //
 // A Daemon is the MON side of a manager implementation above this
 // library: it authenticates a named mgr.<id> principal to stock MON as the
-// MGR entity type, keeps the MON-assigned global ID, subscribes to mgrmap,
+// MGR entity type, keeps the MON-assigned global ID, subscribes to monmap and mgrmap,
 // carries the consumer's beacons and reports, delivers
 // MgrMaps with this daemon's role in them, and holds the principal's
 // rotating MGR service secrets. The
@@ -51,11 +49,6 @@ import (
 // rotating-secret refresh), src/mon/MgrMonitor.cc (beacon handling, the
 // direct null map) and src/mon/MgrMap.h.
 
-// ErrMapOverflow ends the Daemon if any one MON session's inbox
-// exceeds MaxBufferedMaps. Dropping an event could hide an active/standby
-// transition, so the daemon fails instead. Accepted events still drain.
-var ErrMapOverflow = errors.New("ceph: MGR daemon map buffer exceeded")
-
 // Options configures Dial. Fields mean what they mean on
 // control.Options unless stated otherwise.
 type Options struct {
@@ -68,9 +61,6 @@ type Options struct {
 	ExpectedFSID   string
 	// Hostname is sent with subscriptions, as on control.Options.
 	Hostname string
-	// SubscribeDigest adds the mgrdigest subscription an active native MGR
-	// holds; NextDigest then returns the latest MMgrDigest.
-	SubscribeDigest bool
 	// ServiceTicketTTL is the cluster's auth_service_ticket_ttl, which the
 	// native rotating-secret refresh rule reads from its own configuration.
 	// Zero selects the native default of one hour. It must be the value the
@@ -79,10 +69,7 @@ type Options struct {
 	// to 30 s after the held current key expired, so the MON can rotate past
 	// the held set and issue service tickets under a secret ID it lacks.
 	ServiceTicketTTL time.Duration
-	// MaxBufferedMaps bounds undelivered MgrMap events separately for
-	// each MON session (default 64, at most 4096). See ErrMapOverflow.
-	MaxBufferedMaps int
-	// MaxInboundBytes bounds each dialed MGR queue, admitting one frame
+	// MaxInboundBytes bounds each MON or dialed MGR queue, admitting one frame
 	// even if its decoded cost exceeds the bound. Zero selects 64 MiB.
 	// The effective limit must be between MaxFrameSize and 1 GiB.
 	MaxInboundBytes   int
@@ -127,8 +114,8 @@ const (
 
 // MapEvent is one accepted MgrMap with this daemon's role in it.
 //
-// Ordinary epochs increase strictly within a MON session. A replacement
-// session can deliver the current epoch again, but never an older one.
+// Stale marks an ordinary epoch older than State or no newer than the last
+// on this session. State ignores it. A new session may repeat the current epoch.
 // Null is the MON's direct null MgrMap
 // (MgrMap::create_null_mgrmap, epoch 2^32-1) answering a beacon that claimed
 // availability without this global ID being the pending active daemon. It
@@ -139,6 +126,7 @@ type MapEvent struct {
 	Map               presence.ManagerMap
 	Null              bool
 	Role              Role
+	Stale             bool
 	MonitorGeneration uint64
 }
 
@@ -161,12 +149,10 @@ type State struct {
 // Daemon is one MGR daemon identity's MON control channel. Its methods are
 // safe for concurrent use. Close releases its connection and worker.
 type Daemon struct {
-	instance        *messenger.Instance
-	generations     atomic.Uint64
-	inboundLimit    uint64
-	core            *daemoncore.Daemon
-	subscribeDigest bool
-	maxBufferedMaps int
+	instance     *messenger.Instance
+	generations  atomic.Uint64
+	inboundLimit uint64
+	core         *daemoncore.Daemon
 
 	// Guarded by the core's lock.
 	mgrEpoch  uint32
@@ -177,9 +163,7 @@ type Daemon struct {
 	advertised []ceph.Address
 }
 
-// presenceRole is the MGR role's part of its MON control channel: the plain MON
-// handshake, the monmap and mgrmap subscription (and mgrdigest when
-// selected), and the MgrMap and MMgrDigest deliveries.
+// presenceRole binds the MGR control channel to the daemon core.
 type presenceRole struct{ daemon *Daemon }
 
 func (r presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
@@ -187,23 +171,14 @@ func (r presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
 }
 
 func (r presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	items := mon.ControlItems()
-	if r.daemon.subscribeDigest {
-		items = append(items, cephmon.SubscribeItem{What: "mgrdigest"})
-	}
-	return mon.SubscribeItems(items, hostname, limit)
-}
-
-func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {
-	h := &monSession{daemon: r.daemon, admission: admission}
-	return daemoncore.Delivery{Queue: h, Deliver: h.handle, Release: h.release}
+	return mon.SubscribeItems(mon.ControlItems(), hostname, limit)
 }
 
 // Dial authenticates options.Identity to a MON as the MGR entity
 // type, requesting the native MgrStandby tickets (MON, OSD, MDS, MGR and
 // AUTH), and returns once a MonMap with a Tentacle minimum release and the
 // expected FSID has arrived on that session. It subscribes to monmap and
-// mgrmap (and mgrdigest when selected) and requests the rotating MGR
+// mgrmap. Subscribe again on each new handle for other items. Dial requests the rotating MGR
 // secrets without waiting for them (WaitRotatingKeys). ctx bounds setup only.
 //
 // Afterwards a worker renews tickets in session (MAuth with the handshake's
@@ -217,7 +192,7 @@ func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messeng
 // (presence.ErrIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap or MgrMap that does not decode, and
-// ErrMapOverflow. A cause of a session that was already replaced is
+// ErrInboundOverflow. A cause of a session that was already replaced is
 // ignored. No beacon is sent on the caller's behalf, also not after
 // reconnection.
 func Dial(ctx context.Context, options Options) (*Daemon, error) {
@@ -233,12 +208,6 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := daemoncore.CheckOptions(&core); err != nil {
 		return nil, err
 	}
-	if options.MaxBufferedMaps == 0 {
-		options.MaxBufferedMaps = 64
-	}
-	if options.MaxBufferedMaps < 1 || options.MaxBufferedMaps > 4096 {
-		return nil, errors.New("ceph: MaxBufferedMaps must be between 1 and 4096")
-	}
 	auth, err := cephx.NewMgrDaemon(options.Identity, cephx.FromKey(options.Key))
 	if err != nil {
 		return nil, err
@@ -251,7 +220,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Daemon{instance: instance, inboundLimit: limit, subscribeDigest: options.SubscribeDigest, maxBufferedMaps: options.MaxBufferedMaps}
+	d := &Daemon{instance: instance, inboundLimit: limit}
 	if d.core, err = daemoncore.New(ctx, core, auth, presenceRole{d}); err != nil {
 		return nil, err
 	}
@@ -261,97 +230,158 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	return d, nil
 }
 
-// monSession is the MGR role's delivery of one MON session.
-type monSession struct {
-	events    []MapEvent
-	lastEpoch uint32 // Last ordinary map enqueued for this session.
-	digest    *control.ClusterDigest
-	daemon    *Daemon
-	admission *daemoncore.Admission
-	released  bool // The session was published; guarded by the core's lock.
-	buffered  *cephmaps.Mgr
+// ControlMessage is one inbound message of a MON session, in arrival order.
+// The caller owns the raw segments and any decoded values. FSMap, ServiceMap
+// and unknown types have only the raw representation. Match replies by
+// Generation and Transaction. MonMaps and authentication update the core.
+type ControlMessage struct {
+	Generation             uint64
+	Transaction            uint64 // Header TID.
+	Type                   uint16
+	Version, CompatVersion uint16
+	Front, Middle, Data    []byte
+
+	MgrMap       *MapEvent
+	Digest       *control.ClusterDigest
+	OSDMap       *osdclient.MapBatch
+	KV           *cephmon.KVData
+	Log          *cephmon.LogBatch
+	CommandReply *cephmon.MonCommandReply
+	MapVersion   *cephmon.MapVersion
 }
 
-// release delivers a MgrMap that arrived before admission. Core lock held.
-func (h *monSession) release() {
-	h.released = true
-	if h.buffered != nil {
-		m := *h.buffered
-		h.buffered = nil
-		// Overflow already records the terminal cause and fails the core.
-		_ = h.acceptMgrMapLocked(m, h.admission.Generation)
-	}
-}
-
-func (h *monSession) handle(m message.Message) error {
-	d := h.daemon
-	core := d.core
-	switch m.Type {
-	case ceph.MgrMapMessage:
-		if err := connect.ValidateMapMessageHeader(m); err != nil {
+func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, transport *messenger.Transport) daemoncore.Delivery {
+	h := &roleView{daemon: r.daemon, admission: admission, globalID: transport.GlobalID}
+	delivery := daemoncore.QueueDelivery(r.daemon.inboundLimit, h.decode,
+		func() error {
+			return &presence.TerminalError{Err: fmt.Errorf("%w: %w", ErrInboundOverflow, messenger.ErrLimitExceeded)}
+		})
+	// Only accepted maps may change State. Serialize the enqueue and
+	// publication with State and admission. Next may consume the map as
+	// soon as Push returns, so publish from a private copy of the fields.
+	enqueue := delivery.Deliver
+	delivery.Deliver = func(m message.Message) error {
+		if m.Type != ceph.MgrMapMessage {
+			return enqueue(m)
+		}
+		d := h.daemon
+		d.core.Lock()
+		defer d.core.Unlock()
+		if err := enqueue(m); err != nil {
 			return err
 		}
-		mgr, err := maps.DecodeMgr(m.Front, h.admission.MaxFrameSize)
-		if err != nil {
-			return &presence.TerminalError{Err: fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
-		}
-		core.Lock()
-		defer core.Unlock()
-		if !core.OwnsLocked(h.admission.Session) {
-			return nil
-		}
-		if !h.released {
-			if h.buffered == nil || mgr.Epoch == maps.NullMgrEpoch || mgr.Epoch > h.buffered.Epoch {
-				h.buffered = &mgr
+		if d.core.OwnsLocked(admission.Session) {
+			if h.released {
+				h.applyLocked(h.pending)
+			} else {
+				h.early = append(h.early, h.pending)
 			}
-			return nil
 		}
-		return h.acceptMgrMapLocked(mgr, h.admission.Generation)
-	case ceph.MgrDigestMessage:
-		digest, err := mgrproto.DecodeDigest(m, h.admission.MaxFrameSize)
-		if err != nil {
-			return err
-		}
-		core.Lock()
-		if core.OwnsLocked(h.admission.Session) {
-			h.digest = &control.ClusterDigest{MonStatus: digest.MonStatus, Health: digest.Health}
-			core.SignalLocked()
-		}
-		core.Unlock()
-	}
-	return nil
-}
-
-// acceptMgrMapLocked applies the delivery rules of MapEvent. The caller holds the core lock.
-func (h *monSession) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
-	d := h.daemon
-	null := m.Epoch == maps.NullMgrEpoch
-	if !null && (m.Epoch < d.mgrEpoch || m.Epoch <= h.lastEpoch) {
-		d.staleMaps++
+		h.pending = MapEvent{}
 		return nil
 	}
-	if len(h.events) >= d.maxBufferedMaps {
-		d.core.RecordFailureLocked(ErrMapOverflow)
-		go d.core.Fail(ErrMapOverflow)
-		return ErrMapOverflow
+	delivery.Release = h.release
+	return delivery
+}
+
+// roleView follows the MgrMaps of one MON session for State. A map that
+// arrives before admission is queued at once, but State takes it over only in
+// release, so a session that is never admitted changes nothing.
+type roleView struct {
+	daemon    *Daemon
+	admission *daemoncore.Admission
+	globalID  uint64
+	pending   MapEvent   // Current MgrMap on the reader, before queue acceptance.
+	lastEpoch uint32     // Last ordinary epoch of this session; core lock.
+	released  bool       // Core lock.
+	early     []MapEvent // Accepted before admission; core lock.
+}
+
+func (h *roleView) release() {
+	h.released = true
+	for _, e := range h.early {
+		h.applyLocked(e)
 	}
-	event := MapEvent{Map: presence.NewManagerMap(m), Null: null, MonitorGeneration: generation}
-	gid := d.core.IdentityLocked().GlobalID
-	if !null {
-		d.mgrEpoch, h.lastEpoch = m.Epoch, m.Epoch
-		switch {
-		case gid != 0 && m.GlobalID == gid:
-			event.Role = RoleActive
-		case slices.ContainsFunc(m.Standbys, func(s cephmaps.Standby) bool { return s.GlobalID == gid }):
-			event.Role = RoleStandby
-		}
-	} else {
+	h.early = nil
+}
+
+func (h *roleView) applyLocked(e MapEvent) {
+	d := h.daemon
+	switch {
+	case e.Stale:
+		d.staleMaps++
+		return
+	case e.Null:
 		d.nullMaps++
+	default:
+		d.mgrEpoch = e.Map.Epoch
 	}
-	d.role = event.Role
-	h.events = append(h.events, event)
+	d.role = e.Role
 	d.core.SignalLocked()
-	return nil
+}
+
+func (h *roleView) observeLocked(m cephmaps.Mgr) *MapEvent {
+	d := h.daemon
+	e := MapEvent{Map: presence.NewManagerMap(m), Null: m.Epoch == maps.NullMgrEpoch, MonitorGeneration: h.admission.Generation}
+	if !e.Null {
+		switch {
+		case m.GlobalID == h.globalID:
+			e.Role = RoleActive
+		case slices.ContainsFunc(m.Standbys, func(s cephmaps.Standby) bool { return s.GlobalID == h.globalID }):
+			e.Role = RoleStandby
+		}
+		e.Stale = m.Epoch < d.mgrEpoch || m.Epoch <= h.lastEpoch
+		h.lastEpoch = max(h.lastEpoch, m.Epoch)
+	}
+	h.pending = e
+	return &e
+}
+
+func (h *roleView) decode(m message.Message) (ControlMessage, error) {
+	limit := h.admission.MaxFrameSize
+	out := ControlMessage{Generation: h.admission.Generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
+		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+	var err error
+	switch m.Type {
+	case ceph.MgrMapMessage:
+		if err = connect.ValidateMapMessageHeader(m); err == nil {
+			var decoded cephmaps.Mgr
+			if decoded, err = maps.DecodeMgr(m.Front, limit); err != nil {
+				return out, &presence.TerminalError{Err: fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
+			}
+			out.MgrMap = h.observeLocked(decoded)
+		}
+	case ceph.MgrDigestMessage:
+		var digest mgrproto.Digest
+		if digest, err = mgrproto.DecodeDigest(m, limit); err == nil {
+			out.Digest = &control.ClusterDigest{MonStatus: digest.MonStatus, Health: digest.Health}
+		}
+	case ceph.OSDMapMessage:
+		var decoded cephmaps.OSDMessage
+		if decoded, err = maps.DecodeOSDMessage(m, limit); err == nil {
+			batch := osdConversions.MapBatch(m, decoded)
+			out.OSDMap = &batch
+		}
+	case ceph.KVDataMessage:
+		var kv cephmon.KVData
+		if kv, err = mon.DecodeKVData(m, limit); err == nil {
+			out.KV = &kv
+		}
+	case ceph.LogMessage:
+		var log cephmon.LogBatch
+		if log, err = mon.DecodeMonLog(m, limit); err == nil {
+			out.Log = &log
+		}
+	case ceph.MonCommandReplyMessage, ceph.MonGetVersionReplyMessage:
+		var r daemoncore.MonitorReply
+		if r, err = daemoncore.DecodeMonitorReply(m, limit); err == nil {
+			out.CommandReply, out.MapVersion = r.Command, r.MapVersion
+		}
+	}
+	if err != nil {
+		return ControlMessage{}, fmt.Errorf("ceph: MGR role message type %d refused: %w", m.Type, err)
+	}
+	return out, nil
 }
 
 // Identity returns the admitted identity: the principal mgr.<id>, the
@@ -375,98 +405,45 @@ func (d *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 	return d.core.WaitRotatingKeys(ctx, after)
 }
 
-// NextMgrMap returns the oldest undelivered MgrMap event on this session. Accepted events
-// drain before ErrMonitorExpired. ctx bounds only this wait; a canceled
-// wait consumes nothing. Cancellation is decided under the core lock
-// immediately before the dequeue, so an event published after ctx ends,
-// even one published while this call waits for the lock, stays queued.
-func (m *MonitorSession) NextMgrMap(ctx context.Context) (MapEvent, error) {
-	d := m.daemon
-	h := m.inbox
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return MapEvent{}, err
-		}
-		d.core.Lock()
-		if err := ctx.Err(); err != nil {
-			d.core.Unlock()
-			return MapEvent{}, err
-		}
-		if len(h.events) > 0 {
-			event := h.events[0]
-			h.events = h.events[1:]
-			d.core.Unlock()
-			return event, nil
-		}
-		err, changed := d.core.TerminalLocked(), d.core.ChangedLocked()
-		if err != nil {
-			err = expired(err)
-		} else if !d.core.OwnsLocked(m.monitor.Session()) {
-			cause := m.monitor.Session().Err()
-			if cause == nil {
-				cause = messenger.ErrClosed
-			}
-			err = expired(cause)
-		}
-		d.core.Unlock()
-		if err != nil {
-			return MapEvent{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return MapEvent{}, ctx.Err()
-		}
-	}
+// Next returns the session's oldest undelivered inbound message. After the
+// session ended and its queue drained it returns ErrMonitorExpired with
+// the session's cause. ctx bounds only this wait.
+func (m *MonitorSession) Next(ctx context.Context) (ControlMessage, error) {
+	return m.monitor.Next(ctx)
 }
 
-// NextDigest returns the latest unread MMgrDigest on this session of a SubscribeDigest
-// daemon. A newer digest replaces an unread one. Once drained, the ended session returns ErrMonitorExpired. ctx bounds only this wait;
-// a canceled wait consumes nothing. As in NextMgrMap, cancellation is
-// decided under the core lock immediately before the digest is taken.
-func (m *MonitorSession) NextDigest(ctx context.Context) (control.ClusterDigest, error) {
-	d := m.daemon
-	h := m.inbox
+// Features returns this session's negotiated mask.
+func (m *MonitorSession) Features() uint64 { return m.monitor.Features() }
 
-	if !d.subscribeDigest {
-		return control.ClusterDigest{}, errors.New("ceph: MGR daemon has no digest subscription")
-	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return control.ClusterDigest{}, err
-		}
-		d.core.Lock()
-		if err := ctx.Err(); err != nil {
-			d.core.Unlock()
-			return control.ClusterDigest{}, err
-		}
-		if h.digest != nil {
-			digest := *h.digest
-			h.digest = nil
-			d.core.Unlock()
-			return digest, nil
-		}
-		err, changed := d.core.TerminalLocked(), d.core.ChangedLocked()
-		if err != nil {
-			err = expired(err)
-		} else if !d.core.OwnsLocked(m.monitor.Session()) {
-			cause := m.monitor.Session().Err()
-			if cause == nil {
-				cause = messenger.ErrClosed
-			}
-			err = expired(cause)
-		}
-		d.core.Unlock()
-		if err != nil {
-			return control.ClusterDigest{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return control.ClusterDigest{}, ctx.Err()
-		}
-	}
+// Subscribe adds or updates up to 64 distinct named items on this session.
+// Reissue subscriptions after reconnect. A MON can ignore unauthorized items.
+// Invalid content matches ceph.ErrDaemonClientContent before sending.
+func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
+	return m.monitor.Subscribe(ctx, items, nil)
+}
+
+// SendCommand writes a raw MON command of 1 to 1024 strings and optional
+// input under the daemon's FSID. Choose a distinct nonzero transaction for
+// each outstanding request. Next delivers the signed result in CommandReply,
+// output in Data and the header TID in Transaction, even for unknown TIDs.
+// Keep cmd and input unchanged until return. Content refusals match
+// ceph.ErrDaemonClientContent.
+// A nil return confirms only the write. A send error matching messenger.ErrNotSent
+// means nothing was written. A messenger.OutcomeUnknownError or session loss
+// before the reply leaves execution uncertain. No request is replayed.
+// An expiry error from Next says nothing about a previous send.
+func (m *MonitorSession) SendCommand(ctx context.Context, transaction uint64, cmd []string, input []byte) error {
+	return m.monitor.SendCommand(ctx, transaction, cmd, input, nil)
+}
+
+// QueryMapVersion writes a query for osdmap, monmap, mdsmap or fsmap.
+// The caller's transaction is both header TID and payload handle. Next
+// delivers the range in MapVersion with that Transaction. A mismatched
+// handle or inverted range ends the session. SendCommand's write outcomes
+// and caller responsibility for correlation apply here too. Invalid names
+// match ceph.ErrDaemonClientContent.
+func (m *MonitorSession) QueryMapVersion(ctx context.Context, transaction uint64, what string) error {
+	return m.monitor.QueryMapVersion(ctx, transaction, what, nil)
 }
 
 // SendBeacon writes one MMgrBeacon with this daemon's global ID, name and

@@ -147,7 +147,7 @@ The index records neither completeness nor a passing run.
 | Messenger/CephX | `messenger`, `internal/transport`, `internal/proto`, `internal/cephx` and role masks in `internal/policy` | A wire feature does not establish a release family or every security and platform combination |
 | MON/MGR commands | `client/control.Client` and its named commands | No typed management layer, standby command routing or automatic mutation replay |
 | MGR service registration | Opt-in `client/mgrservice.Service` lifecycle | Selected recovery and bootstrap profiles only. Worker admission against client shutdown is synthetic. No repeated Configure broadcasts, empty metadata updates or implicit re-registration |
-| MGR daemon MON channel | `daemon/mgr.Daemon` and session-bound beacons, reports, maps and digests via `daemon/mgr.MonitorSession` | Live rotating-secret invalidation covers one service-key wipe. Stale replies racing invalidation are synthetic. Report progress, ServiceMaps, fields beyond the MON statfs projection and uncertain writes have only vector or synthetic coverage |
+| MGR daemon MON channel | `daemon/mgr.Daemon` and session-bound beacons, reports, subscriptions, ordered messages, commands and version queries via `daemon/mgr.MonitorSession` | Renew consumer subscriptions on each new handle. Live rotating-secret invalidation covers one service-key wipe. Stale replies racing invalidation are synthetic. Report progress, ServiceMaps, fields beyond the MON statfs projection and uncertain writes have only vector or synthetic coverage |
 | MGR acceptor | `daemon/mgr.Daemon.Listen`, `daemon/presence`, `messenger.Accept` and `internal/cephx.ServiceVerifier` | MON, MDS, standby MGR, OSD and CLIENT peers. MON ranks and MDS numeric names are unbound claims. Reconnecting MONs receive independent generations even at the same address. Reset specimens force stateful identification on a lossy session. VIP operation remains unverified. Wrong service or secret ID, replay, tampering, refused features and partial writes have synthetic or vector coverage |
 | MON daemon role | `daemon/mon.Endpoint`, typed MGR sends and proxied commands on `daemon/mon.MgrSession`, lossless sessions in `messenger`, authorizers and AUTH_MODE_MON in `internal/cephx`, messages in `internal/proto/mon` | A starting stock MGR applied full and incremental key-value updates over secure and CRC IPv4. Stock MGR received MON health metrics and answered proxied commands over secure and CRC IPv4. Metadata update has vector and synthetic coverage. Stock MON dialing first, WAIT, race and partial reset with a stock peer, another compat set or MonMap and IPv6 are unverified. Consumers own quorum, Paxos, elections and key serving |
 | MDS daemon MON/MGR control | `daemon/mds.Daemon`, session-bound MON reports, rank identity and MGR session | The standby queried the fsmap version over secure IPv4. One owned filesystem, including standby-replay assignment and takeover through up:replay. Replay completion and feature claims beyond the stock MDS's are unverified. The MDS messenger handles tell and multi-rank sessions |
@@ -543,8 +543,12 @@ Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
-set of CRUSH-generation bits even for command-only clients; those are admission
-exceptions, not CRUSH support. Do not apply the entire exception to OSD sessions.
+set of CRUSH bits, HASHPSPOOL (30) and upmap (21) according to map content,
+even for command-only clients. Client and MDS MON sessions pair bit 21 with
+OSDMAP_ENC (39) to preserve CRUSH choose arguments in full maps. The MGR
+role offers all significant OSDMap bits to receive the stored map encoding.
+These sessions deliver opaque map bytes without computing placement. Client
+OSD sessions negotiate I/O features independently.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
 admission-only exception for both roles. Daemon-role sessions follow the stock
 daemon's messenger policy for the same session type. A bit a stock peer requires
