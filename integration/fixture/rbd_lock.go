@@ -1099,8 +1099,11 @@ func decodeRBDLockNative(action, token string, request int64, plan rbdLockPlan, 
 		s.Order == plan.Order && s.ObjectSize == 1<<plan.Order && s.Prefix == "rbd_data."+result.ImageID && s.ParentPool == ^uint64(0) && s.ParentName == "" &&
 		s.Size == plan.Size && s.Objects == plan.Size>>plan.Order && result.Features == plan.Features && result.StripeUnit == s.ObjectSize && result.StripeCount == 1 &&
 		len(result.Snapshots) == 0 && rbdLockLockersValid(result.Lockers) && rbdWriteWatchersValid(result.Watchers) && rbdLockDiffValid(result.Diff, plan.Size) &&
-		len(result.ClassCalls) == len(rbdLockClassCalls) && rbdLockRawValid(result.MapRaw, result.MapObject) && len(result.Objects) == int(s.Objects) &&
+		rbdLockRawValid(result.MapRaw, result.MapObject) && len(result.Objects) == int(s.Objects) &&
 		len(result.Blobs) == len(rbdLockBlobViews)
+	if len(result.ClassCalls) != len(rbdLockClassCalls) {
+		return rbdLockNative{}, errors.New("native RBD lock class call count differs")
+	}
 	objects := map[string]string{"id": result.IDObject, "header": result.HeaderObject, "map": result.MapObject}
 	for i := range result.ClassCalls {
 		c := rbdLockClassCalls[i]

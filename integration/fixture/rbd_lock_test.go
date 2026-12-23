@@ -602,7 +602,11 @@ func TestRBDLockNativeOutputShapeIsClosed(t *testing.T) {
 		"snapshot": func(v map[string]any) {
 			v["snapshots"] = []map[string]any{{"id": 4, "name": "s", "size": plan.Size, "namespace": 0}}
 		},
-		"resized":              func(v map[string]any) { v["stat"].(map[string]any)["size"] = 384 << 10 },
+		"resized": func(v map[string]any) { v["stat"].(map[string]any)["size"] = 384 << 10 },
+		"extra class call": func(v map[string]any) {
+			calls := v["class_calls"].([]map[string]any)
+			v["class_calls"] = append(calls, calls[0])
+		},
 		"missing class call":   func(v map[string]any) { v["class_calls"] = v["class_calls"].([]map[string]any)[1:] },
 		"map call on header":   func(v map[string]any) { v["class_calls"].([]map[string]any)[7]["object"] = "rbd_header.5678ef01" },
 		"class swapped":        func(v map[string]any) { v["class_calls"].([]map[string]any)[5]["class"] = "rbd" },
