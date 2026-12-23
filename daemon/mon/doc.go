@@ -756,10 +756,19 @@
 // Tentacle fixture): the stock MONs admit a Go MON peer advertising the
 // MON-peer mask with the CRUSH-generation bits above, and a stock MGR, OSD
 // and MDS admit the Go listener's service-session masks of part 3 (an OSD
-// only with the CRUSH-generation admission bits). Not observed: the
-// feature mask a stock quorum computes for a different compat set or MonMap,
-// the WAIT, race and partial-reset continuations on a stock MON-peer session
-// (native frame vectors and synthetic sessions cover them), and a stock MON
-// that dials a Go listener first, since a stock MON dials only the members
-// of its MonMap.
+// only with the CRUSH-generation admission bits).
+// The mask a stock quorum computes with other compat sets or membership
+// remains unverified.
+//
+// TestCephMonPeerSessionIntegration uses a private two-member Tentacle
+// MonMap over IPv4 loopback with secure/aes256k and CRC/aes. The stock
+// MON dials first with a bootstrap probe queued. When both sides dial,
+// the lower msgr2 address wins the outgoing connection and the losing
+// dial receives WAIT. The stock probe reaches the consumer once in each
+// order. Losing SERVER_IDENT before the stock MON receives it forces a
+// partial reset on the Go reconnect. The first unacknowledged ping is
+// written again and the queued ping is written only in the new generation.
+// Both are acknowledged there. The stock MON handles each once in this
+// fault model, which loses the first write before remote delivery. An
+// absent ACK alone cannot establish that a remote handler did not run.
 package mon
