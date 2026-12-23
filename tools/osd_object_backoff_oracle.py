@@ -353,10 +353,14 @@ def native_finish(out, raw):
         raise ValueError("invalid native wait")
     status = Path(native["status"])
     deadline = time.monotonic() + seconds
-    while not status.exists() and time.monotonic() < deadline:
+    # Shell redirection creates the status file before echo writes the exit code.
+    while True:
+        value = status.read_text().strip() if status.exists() else ""
+        if value or time.monotonic() >= deadline:
+            break
         time.sleep(.1)
-    finished = status.exists()
-    code = int(status.read_text().strip() or "-1") if finished else None
+    finished = bool(value)
+    code = int(value) if finished else None
     completed = status.stat().st_mtime if finished else None
     log = Path(native["log"])
     text = log.read_bytes()[-MAX_LOG:].decode(errors="replace") if log.exists() else ""

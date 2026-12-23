@@ -1,8 +1,10 @@
 import base64
+import json
 import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import osd_set_chunk_oracle as oracle
 from test_osd_cache_tier_ops_oracle import NS, STRING, elf
@@ -50,7 +52,7 @@ class ScriptedManifest:
             return {"code": -2, "version": 0, "data": "", "attributes": None, "gets": []}
         data, version, xattrs = self.objects[key]
         state = {"code": 0, "version": version, "seconds": 1700001100, "nanos": 0,
-                 "data": base64.b64encode(data).decode(), "attributes": sorted(xattrs), "gets": []}
+                 "data": base64.b64encode(data).decode(), "attributes": [base64.b64encode(key).decode() for key in sorted(xattrs)], "gets": []}
         if role == "chunk":
             value = xattrs.get(oracle.REFS_ATTR)
             state["gets"] = [{"name": base64.b64encode(oracle.REFS_ATTR).decode(), "code": len(value) if value else -61,
@@ -192,6 +194,44 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(receipt["observations"]["after-chunk-b"]["references_chunk"]["code"], 2)
         self.assertTrue(receipt["release"]["target_removed_by_reference_release"])
         self.assertTrue(receipt["cleanup"]["complete"])
+
+    def test_post_delete_observation_failures_return_a_receipt(self):
+        for phase in ("release", "cleanup"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)
+                (out / oracle.INPUT).write_text(json.dumps(REQUEST))
+                (out / "daemon-version").write_text("ceph version 20.2.4 " + oracle.COMMIT)
+                native = ScriptedManifest()
+                native.cxx = Mock(symbols={}, library="librados.so")
+                native.identity = {}
+                native.bind = Mock(return_value={})
+                native.close = Mock()
+                observe = native.observe
+
+                def fail_after_delete(role, name):
+                    deletes = native.calls.count(("remove", oracle.SOURCE))
+                    if name == oracle.SOURCE and deletes == (1 if phase == "release" else 2):
+                        raise RuntimeError("observation failed")
+                    return observe(role, name)
+
+                native.observe = fail_after_delete
+                with patch.object(oracle, "Native", return_value=native), patch("builtins.print"):
+                    self.assertIsNone(oracle.main(["oracle", directory, directory]))
+                native.close.assert_called_once_with()
+                receipt = json.loads((out / oracle.RECEIPT).read_text())
+                self.assertFalse(receipt["complete"])
+                self.assertNotIn("error", receipt)
+                cleanup = receipt["cleanup"]
+                self.assertTrue(cleanup["attempted"])
+                if phase == "release":
+                    self.assertFalse(receipt["sequence_complete"])
+                    self.assertIn("observation failed", receipt["stopped"])
+                    self.assertTrue(cleanup["complete"])
+                    self.assertFalse(native.objects)
+                else:
+                    self.assertTrue(receipt["sequence_complete"])
+                    self.assertFalse(cleanup["complete"])
+                    self.assertIn("observation failed", cleanup["error"])
 
     def test_unexpected_result_stops_without_reissue(self):
         key = ("set-chunk-source", 0, 8, "set-chunk-target", 0, 0)
