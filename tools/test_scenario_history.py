@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import named_artifacts
 import native_terminal
 import periodic
 import periodic_plan
@@ -52,7 +53,8 @@ class HistoryTests(unittest.TestCase):
             "Running Ceph test suite: api\n--- FAIL: TestNative (1s)\n    private details\n")
         native_terminal.record(env, self.root)
         target = self.root / "scenario-17-1-0-0-suite.a"
-        (self.root / "scenario-result").rename(target)
+        with patch("subprocess.check_output", return_value=target.name):
+            named_artifacts.collect(self.root / "scenario-result", self.root, "scenario", 17)
         observed, = history.incoming(self.root, SOURCE, 17, 1, PLAN)
         self.assertEqual(observed["config"], row(1)["config"])
         self.assertEqual(observed["phases"]["test_evidence"], "partial")
@@ -120,9 +122,19 @@ class HistoryTests(unittest.TestCase):
                                              GITHUB_RUN_ID="17", GITHUB_RUN_ATTEMPT="1",
                                              GO_VERSION="1.27.5", RESULT="failure", TEST_RESULT="failure")):
                 history.platform(kind)
-            dest = self.root / ("platform-history-17-1-" + kind)
-            dest.mkdir()
+            staging = self.root / "platform-history"
+            dest = staging / ("platform-history-17-1-" + kind)
+            dest.mkdir(parents=True)
             (self.root / "platform-history.json").rename(dest / "platform-history.json")
+
+        # A single match is unpacked flat. A pair retains both directory names.
+        single_root = self.root / "single"
+        with patch("subprocess.check_output", return_value=dest.name):
+            named_artifacts.collect(dest, single_root, "platform-history", 17)
+        single, = history.incoming(single_root, SOURCE, 17, 1, PLAN)
+        self.assertEqual(single["tests"], {"api/TestRace": "SKIP"})
+        (single_root / dest.name).rename(dest)
+        named_artifacts.collect(staging, self.root, "platform-history", 17)
         race, windows = history.incoming(self.root, SOURCE, 17, 1, PLAN)
         self.assertEqual(race["tests"], {"api/TestRace": "SKIP"})
         self.assertEqual(windows["tests"], {suite + "/" + names[0]: "FAIL"})
