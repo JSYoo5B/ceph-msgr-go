@@ -75,7 +75,7 @@ def zip_files(archive):
 
 
 def inspect_files(files, expected, unreadable):
-    present, mismatched, reports = set(), set(), {}
+    present, mismatched, reports, invalid = set(), set(), {}, set()
     for name, opener in files:
         present.add(name)
         try:
@@ -86,16 +86,18 @@ def inspect_files(files, expected, unreadable):
                     digest.update(chunk)
                     if name in METADATA:
                         data.extend(chunk)
-            if expected is not None and name in expected and digest.hexdigest() != expected[name]:
-                mismatched.add(name)
-                continue
-            if name in METADATA:
-                report = metadata(data)
-                if expected is None or name in expected:
-                    reports[name] = report
-        except (*READ_ERRORS, ValueError, RecursionError):
+        except (*READ_ERRORS, ValueError):
             unreadable.add(name)
-    return present, mismatched, reports
+            continue
+        if expected is not None and name in expected and digest.hexdigest() != expected[name]:
+            mismatched.add(name)
+            continue
+        if name in METADATA and (expected is None or name in expected):
+            try:
+                reports[name] = metadata(data)
+            except (ValueError, RecursionError):
+                invalid.add(name)
+    return present, mismatched, reports, invalid
 
 
 def audit(path, expected=None, result=None):
@@ -116,8 +118,8 @@ def audit(path, expected=None, result=None):
             raise OSError("expected a directory or regular file")
     except READ_ERRORS:
         unreadable.add(".")
-        contents = set(), set(), {}
-    present, mismatched, reports = contents
+        contents = set(), set(), {}, set()
+    present, mismatched, reports, invalid = contents
     missing = unexpected = None
     integrity = "unknown"
     if expected is not None and "." not in unreadable:
@@ -138,7 +140,8 @@ def audit(path, expected=None, result=None):
     cleanup = reports.get(CLEANUP, {}).get("verdict")
     test = result.get("test_result")
     return dict(integrity=integrity, entries=sorted(present), missing=missing, unexpected=unexpected,
-                unreadable=sorted(unreadable), digest_mismatch=sorted(mismatched),
+                unreadable=sorted(unreadable), invalid_metadata=sorted(invalid),
+                digest_mismatch=sorted(mismatched),
                 producer=producer, cleanup=cleanup if cleanup in ("verified", "leaked", "inconclusive") else "unknown",
                 result_cleanup=result.get("native_cleanup") if result.get("native_cleanup") in (
                     "verified", "leaked", "inconclusive") else "unknown",

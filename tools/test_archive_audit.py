@@ -52,7 +52,7 @@ class ArchiveTest(unittest.TestCase):
         result = audit.audit(self.archive, self.hashes)
         self.assertEqual((result["producer"], result["integrity"]), ("unknown", "different"))
 
-    def test_missing_extra_tampered_and_unreadable(self):
+    def test_missing_extra_tampered_and_invalid_metadata(self):
         (self.root / audit.CLEANUP).unlink()
         (self.root / "extra").touch()
         (self.root / "ceph-tests.log").write_text("changed")
@@ -63,11 +63,28 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(report["missing"], [audit.CLEANUP])
         self.assertEqual(report["unexpected"], ["extra"])
         self.assertEqual(report["digest_mismatch"], ["ceph-tests.log"])
-        self.assertEqual(report["unreadable"], [audit.MANIFEST])
+        self.assertEqual(report["unreadable"], [])
+        self.assertEqual(report["invalid_metadata"], [audit.MANIFEST])
+        self.assertEqual(report["integrity"], "different")
         self.assertEqual(report["cleanup"], "unknown")
         result = audit.audit(self.root)
         self.assertIsNone(result["missing"])
         self.assertEqual(result["test_result"], "unknown")
+
+    def test_invalid_producer_metadata_does_not_change_byte_integrity(self):
+        name = audit.PREFIX + "provider-diagnostics.json"
+        for content in (b'{"complete":', b"null", b"{}", b"\xff"):
+            (self.root / name).write_bytes(content)
+            hashes = diagnostics_probe.hashes(self.root, "write")
+            self.pack()
+            for path in (self.archive, self.root):
+                for expected, integrity in ((hashes, "matched"), (None, "unknown")):
+                    report = audit.audit(path, expected)
+                    self.assertEqual(report["integrity"], integrity)
+                    self.assertEqual(report["invalid_metadata"], [name])
+                    self.assertEqual(report["unreadable"], [])
+                    self.assertEqual(report["producer"], "unknown")
+                    self.assertEqual(report["cleanup"], "verified")
 
     def test_crc_and_truncated_zip(self):
         self.pack()

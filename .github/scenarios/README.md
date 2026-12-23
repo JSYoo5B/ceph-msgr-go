@@ -540,7 +540,11 @@ Run `python3 tools/archive_audit.py ceph-diagnostics.zip` on one saved
 Actions ZIP or substitute the directory containing `ceph-tests.log` and
 `ceph-diagnostics/`. The command reads files in place and never extracts,
 uploads or reruns anything. It refuses unsafe paths, links and duplicate
-ZIP names. An unreadable archive appears as `.` in the unreadable list.
+ZIP names. An unreadable archive appears as `.` in `unreadable`, which
+records read, decompression and CRC failures. A readable metadata file
+that fails JSON decoding or lacks a nonempty object appears separately
+in `invalid_metadata`. It supplies no fields and does not change byte
+integrity. A truncated JSON file can match the producer's original hash.
 
 If available, add `--hashes diagnostics-hashes.json` with the original
 write-time map of relative names to SHA-256 digests. The controlled proof
