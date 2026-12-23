@@ -154,7 +154,7 @@ The index records neither completeness nor a passing run.
 | MDS daemon object traffic | `daemon/mds.Daemon.OpenOSD`, bounded v6 operations in `internal/proto/osd` | Replicated metadata pool on one OSD. No placement, retry, map tracking or journal policy. Data and EC pools, in-flight map changes and a stock MDS's own object traffic are unverified |
 | MDS daemon peer and client sessions | `daemon/mds.Daemon.Serve`, lossless sessions in `messenger`, peer and server codecs in `internal/proto/mds` | Selected stock MDS and ceph-fuse exchanges only. Same-address restart, requests beside a stock rank, stock client capabilities, leases, snap realms and writes, the kernel client, frame vectors and transcripts are unverified. Go peer restart branches are synthetic. The consumer owns CephFS content claims and receives coordination messages raw |
 | MGR daemon messages | `daemon/presence` and `internal/proto/mgr` | MMgrUpdate, MDS metric payloads, query descriptors beyond CLIENT_ID/OPS/BYTES and unsent or uncertain replies have only vector or synthetic coverage |
-| OSD daemon control and heartbeat | `daemon/osd.Daemon`, MGR session, heartbeat channels, public listener and cluster messenger | PG temp, PG created and ready-to-merge are vector-only. Separate cluster networks and IPv6 are unverified |
+| OSD daemon control and heartbeat | `daemon/osd.Daemon`, MGR session, heartbeat channels, public listener and cluster messenger | CRC front heartbeats verified Snappy in both directions with either OSD dialing. PG temp, PG created and ready-to-merge are vector-only. Separate cluster networks and IPv6 are unverified |
 | OSD daemon client operation traffic | `daemon/osd.PeerListener` and accepting codecs in `internal/proto/osd` and `internal/proto/maps` | Live MOSDOp 9. Version 8 and refusals of 7 and 6 are vector-only. EC shards without SERVER_TENTACLE, tiered pools and IPv6 are unverified. OSD_CACHEPOOL is not advertised |
 | OSD daemon recovery and backfill | `daemon/osd.ClusterPeer` and `ceph/osd` | A Tentacle primary restarted partial recovery across a PG interval change and completed backfill after a reservation rejection, digest and removal. Both size-2 PGs reached active+clean with a Go replica holding bytes in memory. Pull, recovery deletion, legacy reservation and EC recovery have no live evidence. Selection, persistence and reconciliation belong to the consumer. |
 | OSD daemon scrub messages | `daemon/osd.ClusterPeer` and `ceph/osd` | A Tentacle stock primary reserved, requested a map and released a Go replica on an empty size-2 PG. The primary reported a newer scrub stamp and active+clean. Deep scrub, preemption, rejection and a Go primary have no live coverage. The consumer owns scheduling, map contents and repair. |
@@ -162,7 +162,7 @@ The index records neither completeness nor a passing run.
 | MON subscriptions | `client/control` streams and map reads, map watches in `client/osd` and `client/mds` | No authorization ACK, complete event history or autonomous map application |
 | OSD operations | `internal/proto/osd` package doc and request and profile contracts in `client/osd` | Explicit target, profile, version and feature requirements. No automatic placement or universal durability claim |
 | MDS/CephFS transport | `internal/proto/mds` and sessions in `client/mds` | Consumer-owned state, selected recovery profiles and incomplete high-level filesystem semantics |
-| Compression | [compression contract](internal/transport/compression.go) | Snappy and zstd codec and frame coverage is synthetic. Selected live CRC MON and OSD connections show a declined offer. Live compressed frames, zlib and secure compression remain unverified or deferred |
+| Compression | [compression contract](internal/transport/compression.go) | Live CRC OSD heartbeats verify Snappy with either initiator. Selected CLIENT offers to MON and OSD are declined. Zstd has synthetic coverage only. Secure compression and zlib remain deferred |
 | Native development tools | `integration/fixture`, `tools`, native-vector provenance | Product interoperability, fixture capability and higher-level consumer behaviour are separate results |
 
 A later passing retry does not explain an earlier failure. Long-duration failures
@@ -575,11 +575,17 @@ session, partial credential state or tickets before AUTH_DONE and transcript che
 CRC connections can negotiate implemented snappy/zstd compression. Secure-mode
 compression and zlib are deferred. Bound decompression and each logical segment;
 small uncompressed frames can coexist with compressed frames. Native codec/frame
-round trips are not live compression interoperability. The live CRC test
-observes no negotiated compression and working MON/OSD commands, and on one
-CRC profile decodes the enabled request and the daemon's disabled response
-from the connections that served them. It retains no frame bytes. The
-codec formats and their source are documented in `internal/transport/compression.go`.
+round trips are not live compression interoperability. On the selected CRC
+CLIENT profile, MON and OSD decline the zstd and Snappy offer and serve commands.
+
+Daemon roles default to no offer. The OSD role can offer and accept methods
+for OSD peers on CRC connections. Each transport negotiates afresh, including
+on lossless resume. With Tentacle's default settings, front heartbeats stayed
+uncompressed. With `ms_osd_compress_mode=force`, both the Go-initiated and
+stock-initiated connections negotiated Snappy and carried compressed pings
+and replies above 1 KiB. This does not establish live zstd or compression on
+cluster and public sessions. See `internal/transport/compression.go` for formats
+and sources.
 
 Preserve feature negotiation, addresses, nonces, request/session identity,
 sequence/ACK, keepalive, reconnect/reset and loss semantics. Apply bounded parser

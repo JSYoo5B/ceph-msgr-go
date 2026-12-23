@@ -57,6 +57,20 @@
 //
 // Paths below are relative to src/ of that tag.
 //
+// # Compression
+//
+// Options.Compression defaults to off. On CRC cluster, heartbeat and public
+// sessions it applies only to OSD peers. The first offered method permitted
+// by the acceptor wins (msg/compressor_registry.cc). HeartbeatIdentity,
+// PeerIdentity and ClusterPeer.State report the selected method. A resumed
+// cluster link negotiates again. Secure connections stay uncompressed.
+//
+// TestCephOSDRoleCompressionIntegration verified CRC front heartbeats
+// against Tentacle with each side dialing. Stock defaults selected no method.
+// With ms_osd_compress_mode=force, the stock messenger reported Snappy for
+// receive and transmit and both ping and reply frames carried the compressed
+// flag. Zstd and compression on cluster and public sessions lack live evidence.
+//
 // # Messengers, directions and session policies
 //
 // Source: main in ceph_osd.cc; policy flags from Messenger::Policy in
