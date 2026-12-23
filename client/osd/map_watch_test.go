@@ -350,9 +350,6 @@ func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 		t.Fatal("full and incremental containers were merged or lost", batch)
 	}
 	batch.RawFront[0], batch.IncrementalMaps[0].Data[0] = 77, 88
-	if first.Front[0] != 1 {
-		t.Fatal("returned data retained source ownership")
-	}
 	batch = monOSDMapsTestBatch(t, ctx, stream, second)
 	if batch.OldestMap != 3 || batch.NewestMap != 99 || !bytes.Equal(batch.IncrementalMaps[0].Data, []byte{9}) {
 		t.Fatal("later map changed through an earlier returned batch", batch)
@@ -361,6 +358,20 @@ func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 		t.Fatal("MON map watch opened an unrelated MGR connection")
 	}
 	monOSDMapsTestBarrier(t, ctx, c)
+	// Pass the actual decoder input directly so a retained slice is observable.
+	source := osdMapsMessage(1, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 10, Data: []byte{3}}}, []cephmaps.OSDBlob{{Epoch: 11, Data: []byte{4}}})
+	ref := refOf(c)
+	ref.core.Mu.Lock()
+	session := stream.source
+	ref.core.Mu.Unlock()
+	if err := ref.handleMonOSDMap(session, source); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := stream.Next(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkMapOwnership(t, source, owned)
 }
 
 func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {

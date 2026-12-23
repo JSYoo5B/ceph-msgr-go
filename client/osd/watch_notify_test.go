@@ -565,3 +565,43 @@ func TestOSDWatchQueuesAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		t.Fatal("stream overflow damaged shared session", err)
 	}
 }
+
+func TestOSDWatchCountLimits(t *testing.T) {
+	c, peers, _ := reconnectTestClient(t)
+	old, p := reconnectOpen(t, c, peers, 0)
+	o, peer := reconnectOpen(t, c, peers, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	watch := confirmedTestWatch(t, ctx, old, p, 0)
+	var w *WatchStream
+	for i := 0; i < 64; i++ {
+		stream, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, false)
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		w = stream
+	}
+	if extra, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, false); extra != nil || !errors.Is(err, ErrWatchLimit) {
+		t.Fatal("stream 65", err)
+	}
+	if extra, _, err := o.ReconnectWatch(ctx, watch, watchTestRoute()); extra != nil || !errors.Is(err, ErrWatchLimit) {
+		t.Fatal("reconnect at capacity", err)
+	}
+	peer.requireNoRequest(t, o)
+	if w.options.MaxBufferedBytes < 1<<16 {
+		t.Fatal("byte limit could mask event count")
+	}
+	for i := uint64(1); i <= 65; i++ {
+		if err := o.handleWatch(o.session, watchSyntheticEvent(cephosd.WatchEventNotify, w.cookie, i, nil, nil)); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	for i := uint64(1); i <= 64; i++ {
+		if got, err := w.Next(ctx); err != nil || got.NotifyID != i {
+			t.Fatal(i, got, err)
+		}
+	}
+	if _, err := w.Next(ctx); !errors.Is(err, ErrWatchOverflow) {
+		t.Fatal("event 65", err)
+	}
+}
