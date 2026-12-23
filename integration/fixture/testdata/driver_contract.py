@@ -129,3 +129,53 @@ assert [env[k] for k in limits] == spec["limits"]
 assert any(isinstance(n, ast.Constant) and n.value == spec["prefix"] for n in ast.walk(clone))
 assert any(isinstance(n, ast.keyword) and n.arg == "debug_rbd" and ast.literal_eval(n.value) == "20"
            for n in ast.walk(clone))
+
+
+def check_journal():
+    # Run the actual action branches with a recording image. A broader
+    # earlier branch must not silently bypass the owner check or boundary.
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import time
+
+    journal = drivers["journal"]
+    dispatch, = [n for n in ast.walk(journal) if isinstance(n, ast.If)
+                 and ast.unparse(n.test) == "action == 'concurrent'"]
+    plan = spec["plans"]["journal"]
+    for action, owners in (("force-break", []), ("force-break", ["a", "b"]),
+                           ("force-break", ["a"]), ("takeover", [])):
+        image = Mock()
+        order = []
+        out = {}
+        env = dict(action=action, ioctx=None, name=plan["image"], plan=plan,
+                   out=out, time=time, TRIM=True, text=str,
+                   rbd=SimpleNamespace(Image=lambda *_: image, RBD_LOCK_MODE_EXCLUSIVE=1),
+                   owners=lambda _: [dict(owner=o) for o in owners],
+                   lockers=lambda _: order.append("lockers"),
+                   watchers=lambda _: order.append("watchers"),
+                   blocklist=lambda: [], trim_wait=lambda *_: order.append("trim"),
+                   apply=lambda _, phase, event: order.append((phase, event)))
+        try:
+            run([dispatch], env)
+        except ValueError as exc:
+            assert action == "force-break" and len(owners) != 1 and "one lock owner" in str(exc)
+            image.lock_break.assert_not_called()
+        else:
+            if action == "force-break":
+                assert len(owners) == 1
+                image.lock_break.assert_called_once_with(1, owners[0])
+            else:
+                assert "boundary" in out
+                assert order == ["lockers", "watchers"] + [
+                    ("takeover", e) for e in plan["takeover_events"]] + ["trim"]
+        image.close.assert_called_once_with()
+    concurrent, = [n for n in journal.body if isinstance(n, ast.FunctionDef) and n.name == "concurrent"]
+    assert calls(concurrent, "aio_write")
+    assert sorted(ast.literal_eval(c.args[0]) for c in calls(concurrent, "wait_proceed")) == [1, 2, 3]
+    assert calls(journal, "rjenkins")
+    env = {}
+    run([n for n in journal.body if "SPLIT_TRIES" in assigned(n)], env)
+    assert env["SPLIT_TRIES"] == 16
+
+
+check_journal()
