@@ -22,26 +22,30 @@ import (
 //spec:vector OSD daemon recovery and backfill
 func TestRecoveryNative(t *testing.T) {
 	var proof struct {
-		Commit     string                   `json:"ceph_commit"`
-		Wrapper    string                   `json:"wrapper_sha256"`
-		Driver     string                   `json:"build_driver_sha256"`
-		Bootstrap  map[string]string        `json:"bootstrap_sources_sha256"`
-		Fixtures   map[string]peeringVector `json:"fixtures"`
-		Large      string                   `json:"large_sha256"`
-		Structures map[string]string        `json:"structures"`
+		Commit       string                   `json:"ceph_commit"`
+		Image        string                   `json:"image"`
+		Architecture string                   `json:"build_architecture"`
+		Wrapper      string                   `json:"wrapper_sha256"`
+		Driver       string                   `json:"build_driver_sha256"`
+		Bootstrap    map[string]string        `json:"bootstrap_sources_sha256"`
+		Fixtures     map[string]peeringVector `json:"fixtures"`
+		Large        string                   `json:"large_sha256"`
+		Structures   map[string]string        `json:"structures"`
 	}
 	raw, err := os.ReadFile("testdata/osd-role-recovery-native-provenance.json")
-	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || len(proof.Fixtures) != 28 {
+	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("recovery provenance", err)
+	}
+	if proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" || proof.Architecture != "x86_64" || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || len(proof.Fixtures) != 28 {
+		t.Fatal("unexpected recovery source, image, architecture or fixture count")
 	}
 	inputs := map[string]string{"osd_role_recovery_native_encoder.cc": proof.Wrapper, "osd_role_recovery_native_encoder.py": proof.Driver}
 	for _, path := range prototest.EncoderInputs {
 		inputs[path] = proof.Bootstrap[path]
 	}
 	for name, want := range inputs {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", name))
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != want {
-			t.Fatal("producer differs", name, err)
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
+			t.Fatal("producer differs", name)
 		}
 	}
 	p := peeringProof{vectors: proof.Fixtures}
