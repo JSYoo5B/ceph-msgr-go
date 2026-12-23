@@ -219,7 +219,7 @@ type Session struct {
 	readOnly  bool
 	events    []SessionEvent
 	closeSent bool
-	// queued records that REQUEST_OPEN entered the ordered writer; from then on
+	// queued records that an opening message entered the ordered writer; from then on
 	// the MDS may hold the session even if the transport ends.
 	queued    bool
 	admitting bool

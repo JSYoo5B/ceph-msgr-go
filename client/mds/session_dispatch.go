@@ -108,7 +108,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 	}
 	if terminal != 0 {
 		// CLOSE and REJECT are confirmed by the MDS; nothing stays unresolved.
-		s.finish(terminal, cause, false)
+		s.finish(terminal, cause)
 		return nil
 	}
 	if renew {
@@ -220,10 +220,7 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 		return err
 	}
 	if closing {
-		select {
-		case s.closeNow <- struct{}{}:
-		default:
-		}
+		s.triggerClose()
 	}
 	return nil
 }

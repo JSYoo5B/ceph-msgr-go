@@ -493,3 +493,22 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 		t.Fatal("unexpected dials", dials.Load())
 	}
 }
+
+func TestMDSOpenLossAfterRequestFencesAddress(t *testing.T) {
+	c, m, peer, ctx, _ := mdsTestOpen(t)
+	peer.sessions.Store(true)
+	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
+	peer.next(t)
+	_ = peer.conn.Close()
+	got := <-pending
+	var unknown *messenger.OutcomeUnknownError
+	if got.session != nil || !errors.As(got.err, &unknown) || !errors.Is(got.err, m.session.Err()) {
+		t.Fatal("queued OPEN lost its transport cause or uncertainty", got.err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(ctx, c, m.target); !errors.Is(err, ErrSessionActive) {
+		t.Fatal("unconfirmed OPEN did not fence the address", err)
+	}
+}
