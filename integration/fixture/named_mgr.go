@@ -78,23 +78,7 @@ func (c *fixtureCluster) namedManagerOracle(ctx context.Context, out string, fie
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(out, "named-mgr-oracle-")
-	if err != nil {
-		return err
-	}
-	defer func(name string) { _ = os.Remove(name) }(file.Name())
-	if _, err = file.Write(append(data, '\n')); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err = file.Chmod(0644); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(file.Name(), filepath.Join(out, "named-mgr-oracle-"+fields[1]+".json")); err != nil {
+	if err = publishAckData(out, "named-mgr-oracle-"+fields[1]+".json", append(data, '\n')); err != nil {
 		return err
 	}
 	return publishAck(out, "named-mgr-observed."+fields[0])

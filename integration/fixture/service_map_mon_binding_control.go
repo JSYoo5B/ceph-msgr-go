@@ -91,11 +91,7 @@ func (c *fixtureCluster) serviceMapMonBindingControl(ctx context.Context, out st
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, serviceMapMonBindingReceipt+".tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, serviceMapMonBindingReceipt))
+	return publishAckData(out, serviceMapMonBindingReceipt, data)
 }
 
 func (c *fixtureCluster) serviceMapMonBindingRun(ctx context.Context, out string, r *serviceMapMonBindingReceiptV1) {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -618,25 +617,4 @@ func (s *daemonLeases) resumeAll(ctx context.Context) error {
 		delete(s.held, daemon)
 	}
 	return errors.Join(errs...)
-}
-
-// publishAckData publishes an acknowledgement that carries data, atomically.
-func publishAckData(out, name string, data []byte) error {
-	f, err := os.CreateTemp(out, "ack-")
-	if err != nil {
-		return err
-	}
-	defer func(name string) { _ = os.Remove(name) }(f.Name())
-	if _, err = f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err = f.Chmod(0o644); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(out, name))
 }

@@ -363,7 +363,7 @@ func TestMDSCephFSReconnectCapLogAttributesLinesToOneClientFragment(t *testing.T
 func TestMDSCephFSCompletionNativeDriverCompilesAndNamesTheLockFile(t *testing.T) {
 	plan := mdsCephFSCompletionPlanFor(strings.Repeat("a1", 16))
 	if plan.splitLockFile() != "split-000-"+strings.Repeat("s", 215) || plan.splitFinalLockFile() != "split-031-"+strings.Repeat("s", 215) {
-		t.Fatal("the native driver no longer fixes its nonblocking lock probes on the four planned files", plan.splitLockFile(), plan.splitFinalLockFile())
+		t.Fatal("unexpected first and final split lock file names", plan.splitLockFile(), plan.splitFinalLockFile())
 	}
 	python, err := exec.LookPath("python3")
 	if err != nil {

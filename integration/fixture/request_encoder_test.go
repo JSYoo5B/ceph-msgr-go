@@ -261,6 +261,10 @@ func TestMDSRequestNativeProofClosedClassesAndCorruptions(t *testing.T) {
 			b[len(b)-1] ^= 0xff
 			f["front_hex"] = hex.EncodeToString(b)
 		},
+		"extra-realm-field": func(p map[string]any) {
+			realms := receipt(fixture(p, "mds-request-native-reply-lookup"))["snap_realms"].([]any)
+			realms[0].(map[string]any)["extra"] = true
+		},
 		"receipt-only-target-ino": func(p map[string]any) {
 			receipt(fixture(p, "mds-request-native-reply-lookup"))["trace"].(map[string]any)["target"].(map[string]any)["ino"] = json.Number("1099511627778")
 		},

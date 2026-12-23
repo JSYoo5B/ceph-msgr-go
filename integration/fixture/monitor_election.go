@@ -350,11 +350,7 @@ func (c *fixtureCluster) settleMonitorElection(ctx context.Context, out, id, inp
 	// Retain each topology phase as well as the current IPC response. The
 	// remove observation must not overwrite the evidence for the add barrier.
 	for _, name := range []string{"monitor-election-settled-" + expected.Label + ".json", "monitor-election-settled.json"} {
-		temporary := filepath.Join(out, name+".tmp")
-		if err := os.WriteFile(temporary, data, 0644); err != nil {
-			return err
-		}
-		if err := os.Rename(temporary, filepath.Join(out, name)); err != nil {
+		if err := publishAckData(out, name, data); err != nil {
 			return err
 		}
 	}

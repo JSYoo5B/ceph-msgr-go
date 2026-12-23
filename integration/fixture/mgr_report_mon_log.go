@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"time"
@@ -87,11 +85,7 @@ func (c *fixtureCluster) mgrReportMONLog(ctx context.Context, out string, fields
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mgr-report-mon-log.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "mgr-report-mon-log.json"))
+	return publishAckData(out, "mgr-report-mon-log.json", data)
 }
 
 var _ = defineRequestControl("mgr-report-mon-log", controlAfterRanked, (*fixtureCluster).mgrReportMONLog)

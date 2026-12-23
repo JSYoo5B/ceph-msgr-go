@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -62,11 +60,7 @@ func (c *fixtureCluster) mgrOSDInject(ctx context.Context, out string, fields []
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mgr-osd-inject.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "mgr-osd-inject.json"))
+	return publishAckData(out, "mgr-osd-inject.json", data)
 }
 
 var _ = defineRequestControl("mgr-osd-inject", controlAfterRanked, (*fixtureCluster).mgrOSDInject)

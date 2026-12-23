@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -134,11 +132,7 @@ func (c *fixtureCluster) mgrAuthLog(ctx context.Context, out string, fields []st
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mgr-auth-log.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "mgr-auth-log.json"))
+	return publishAckData(out, "mgr-auth-log.json", data)
 }
 
 var _ = defineRequestControl("mgr-auth-log", controlAfterRanked, (*fixtureCluster).mgrAuthLog)

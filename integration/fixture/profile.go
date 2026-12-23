@@ -666,8 +666,8 @@ func (p profile) containerEnvironment() map[string]string {
 		"CEPH_MSGR_TEST_OSD_SOAK":                p.osdSoak,
 		"CEPH_MSGR_TEST_MON_FREEZE":              p.monFreeze.value(),
 	}
-	// A declared input reaches the native tests and capability requirement
-	// terms as its own variable.
+	// Declared inputs are available to capability requirements and tests
+	// in the container runtime. The host test environment omits them.
 	for variable, value := range p.declaredInputs() {
 		env[variable] = value
 	}

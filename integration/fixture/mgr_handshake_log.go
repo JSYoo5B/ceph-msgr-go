@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -528,11 +526,7 @@ func (c *fixtureCluster) mgrHandshakeLog(ctx context.Context, out string, fields
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mgr-handshake-log.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "mgr-handshake-log.json"))
+	return publishAckData(out, "mgr-handshake-log.json", data)
 }
 
 var _ = defineRequestControl("mgr-handshake-log", controlAfterRanked, (*fixtureCluster).mgrHandshakeLog)

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 )
 
 // capMgrDaemonControl admits the MGR daemon-role control acceptance on the
@@ -53,11 +51,7 @@ func (c *fixtureCluster) mgrDaemonDump(ctx context.Context, out string, fields [
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mgr-daemon-dump.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, "mgr-daemon-dump.json"))
+	return publishAckData(out, "mgr-daemon-dump.json", data)
 }
 
 var _ = defineRequestControl("mgr-daemon-dump", controlAfterRanked, (*fixtureCluster).mgrDaemonDump)

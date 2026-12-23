@@ -313,9 +313,9 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 	return auth, service
 }
 
-// fixtureOSDBlockSize returns an explicit sparse-file capacity only for the
-// closed soak selections: the four-minute pair and each 60-minute workload
-// (loadProfile refuses any other soak selection). The four-minute workloads
+// fixtureOSDBlockSize returns an explicit sparse-file capacity only for
+// three-OSD BlueStore soaks. Durations through ten minutes use 4 GiB per
+// device and longer runs use 16 GiB. The four-minute workloads
 // share the same devices: bounded object bytes do not bound BlueStore/RocksDB
 // metadata allocation. With the producer's 1 GiB devices an OSD went full; a
 // full OSD discards write-ordered ops submitted before the full transition
@@ -339,7 +339,7 @@ func fixtureOSDBlockSize(p profile) int64 {
 // compaction, and in a 30-minute measurement peaked at 1.83 GiB per OSD
 // while object bytes stayed below 1 MiB: 45% of a 4 GiB device, too
 // close to the soak monitor's 70% limit for a workload of an hour. The
-// four-minute pair keeps 4 GiB; a longer workload gets 16 GiB. The files
+// short runs keep 4 GiB through ten minutes and longer runs get 16 GiB. The files
 // stay sparse, but freed extents are not returned to the host, so the
 // host allocation grows with the blocks BlueStore has touched (about
 // 150 MiB a minute for the steady workload), which the monitor's host

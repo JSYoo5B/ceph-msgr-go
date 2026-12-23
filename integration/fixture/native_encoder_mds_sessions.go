@@ -7,18 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strconv"
 )
-
-// The session family is closed in the same way: its type-22 header rules can
-// never be selected by an OSD or map specification.
-func closedMDSSessionEncoderSpec(spec nativeEncoderSpec) bool {
-	return spec.command == mdsSessionEncoderSpec.command && spec.wrapper == mdsSessionEncoderSpec.wrapper &&
-		spec.driver == mdsSessionEncoderSpec.driver && slices.Equal(spec.names, mdsSessionEncoderSpec.names) &&
-		spec.kind == encodeMdsSessions && spec.requests == 0 && spec.events == 0 && !spec.controls &&
-		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
-}
 
 // nativeSessionVector is the closed expectation for one MClientSession vector.
 // Version 1 carries only the 28-byte ceph_mds_session_head; version 7 adds

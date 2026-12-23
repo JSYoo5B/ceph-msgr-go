@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -311,11 +309,7 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "osd-heartbeat-receipt.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, osdHeartbeatReceiptFile))
+	return publishAckData(out, osdHeartbeatReceiptFile, data)
 }
 
 // finishOSDHeartbeat restores a cut the test left in place and starts an

@@ -45,9 +45,9 @@ func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph
 // interpretManagerRefusals keeps the latest exact MonClient -13 line of the
 // MGR's latest process and unions the global IDs of the MONs' refused
 // reclaims (CephxServiceHandler.cc:111-143 names the refused global_id; an
-// "unexpected key" refusal names none). A window that is not complete is an
-// error, never "nothing refused": the MGR's when it has a -13 line or
-// scanAlways asks for MON attribution, and every MON's then.
+// "unexpected key" refusal names none). Changed or truncated MGR logs always
+// fail. Without a -13 line or scanAlways, a missing start marker is allowed.
+// Otherwise attribution requires complete MGR and MON windows.
 func interpretManagerRefusals(observed *ctdiagnostics.ManagerRefusals, scanAlways bool) (managerRefusal, error) {
 	if observed == nil {
 		return managerRefusal{}, errors.New("no native MGR refusal observation")

@@ -408,16 +408,7 @@ func mgrTellPublish(out, name string, value any) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(out, "mgr-tell-outcome-")
-	if err != nil {
-		return err
-	}
-	defer func(name string) { _ = os.Remove(name) }(file.Name())
-	_, writeErr := file.Write(append(data, '\n'))
-	if err = errors.Join(writeErr, file.Chmod(0644), file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filepath.Join(out, name))
+	return publishAckData(out, name, append(data, '\n'))
 }
 
 // mgrTellJournal appends only closed owned-option views to its metadata file:

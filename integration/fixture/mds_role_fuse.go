@@ -148,11 +148,7 @@ func (c *fixtureCluster) mdsRoleFuseSave(out string, r mdsRoleFuseReceiptData) e
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "mds-role-fuse.tmp")
-	if err := os.WriteFile(temporary, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(out, mdsRoleFuseReceipt))
+	return publishAckData(out, mdsRoleFuseReceipt, data)
 }
 
 // controlMDSRoleFuse serves "mds-role-fuse <label> <action> [<instance>]".

@@ -167,8 +167,8 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 // served MonMap (one member, this listener), an empty configuration, the
 // stock OSDMap the fixture's OSDMap epoch names, version answers, CephX
 // renewals, the CLI's command table and health for a command, and MDS
-// beacon acknowledgements. It
-// records every message it received, decoded, by type.
+// beacon acknowledgements. For a MGR it also answers MgrMap and kv:mgr/,
+// kv:config/ and kv:device/ subscriptions. It records decoded messages by type.
 type fakeMon struct {
 	monmap   []byte
 	osdmap   []byte

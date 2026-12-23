@@ -208,19 +208,7 @@ func writeMDSFreshJSON(out, name string, value any) error {
 	if err != nil || len(data) > 1<<20 {
 		return errors.Join(err, errors.New("MDS fresh public evidence cannot be encoded within its bound"))
 	}
-	f, err := os.CreateTemp(out, name+"-")
-	if err != nil {
-		return err
-	}
-	defer func(name string) { _ = os.Remove(name) }(f.Name())
-	if _, err = f.Write(append(data, '\n')); err == nil {
-		err = f.Chmod(0644)
-	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(out, name))
+	return publishAckData(out, name, append(data, '\n'))
 }
 
 func (c *fixtureCluster) mdsFreshOwnership() map[string]string {
@@ -280,8 +268,9 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 	return zero, errors.New("MDS fresh native snapshot unavailable")
 }
 
-// prepareMDSFresh creates a new filesystem with one active rank and no standby
-// and never adopts an existing one. The MDS service modes stay at native
+// prepareMDSFresh creates a filesystem with one active rank and no standby
+// or two or three active ranks with one standby, as selected by mdsFreshTopology.
+// It never adopts an existing filesystem. The MDS service modes stay at native
 // defaults; the Go test offers one mode and does not claim the server rejects
 // others. The endpoint is the single advertised numeric v2 address of the
 // selected family; no port is guessed. An accepted connection holds a closed
@@ -339,18 +328,9 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	if err != nil {
 		return err
 	}
-	var key string
-	for _, line := range strings.Split(string(keyring), "\n") {
-		k, v, ok := strings.Cut(line, "=")
-		if ok && strings.TrimSpace(k) == "key" {
-			if key != "" {
-				return errors.New("dedicated MDS fresh keyring has multiple keys")
-			}
-			key = strings.TrimSpace(v)
-		}
-	}
-	if key == "" {
-		return errors.New("dedicated MDS fresh key missing")
+	key, err := mdsSessionsKeyringSecret(keyring)
+	if err != nil {
+		return fmt.Errorf("MDS fresh identity: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(out, "mds-fresh.key"), []byte(key+"\n"), 0600); err != nil {
 		return err

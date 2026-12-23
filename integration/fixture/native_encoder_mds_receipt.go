@@ -140,3 +140,35 @@ func (b *nativeReceiptBinder) ids(m map[string]any, key string, n uint32, c *ses
 		}
 	}
 }
+
+// realms binds a SnapRealmInfoNew trace to the natively decoded realms.
+func (b *nativeReceiptBinder) realms(blob []byte, receipt any, want int) {
+	realms, ok := receipt.([]any)
+	if !ok {
+		b.bad = append(b.bad, "snap realms")
+		return
+	}
+	sc := &sessionCursor{b: blob, ok: true}
+	count := 0
+	for len(sc.b) > 0 && sc.ok && count < len(realms) {
+		m, _ := realms[count].(map[string]any)
+		body := sc.envelope(1, 1)
+		for _, key := range []string{"ino", "created", "parent", "parent_since", "seq"} {
+			b.number(m, key, body.u64())
+		}
+		snaps, prior := body.u32(), body.u32()
+		b.number(m, "num_snaps", uint64(snaps))
+		b.number(m, "num_prior_parent_snaps", uint64(prior))
+		b.ids(m, "my_snaps", snaps, body)
+		b.ids(m, "prior_parent_snaps", prior, body)
+		b.time(m, "last_modified", body)
+		b.number(m, "change_attr", body.u64())
+		if !body.done() || len(m) != 11 {
+			b.bad = append(b.bad, "snap realm envelope")
+		}
+		count++
+	}
+	if !sc.done() || count != len(realms) || count != want {
+		b.bad = append(b.bad, "snap realm count or trailing bytes")
+	}
+}
