@@ -83,21 +83,21 @@ func (s SessionState) terminal() bool { return s >= SessionClosed }
 // feature_bitset_t).
 func SessionClientFeatures() []byte { return slices.Clone(mdsproto.ClientFeatures) }
 
-// CephFSClientFeatures is the bitset an EnableCephFS session declares:
+// CephFSClientFeatures is the default EnableCephFS declaration:
 // bits 0-10, 12, 13, 15 and 18-20 (0x1cb7ff in native `session ls`). DELEG_INO
-// (13) is decode only: it selects the openc_response_t create-reply extra and
-// enables no asynchronous directory operation.
+// (13) selects the openc_response_t reply and enables caller-directed ASYNC
+// CREATE and UNLINK through Session.Submit.
 func CephFSClientFeatures() []byte { return slices.Clone(mdsproto.CephFSClientFeatures) }
 
-// CephFSCharmapClientFeatures is the bitset an EnableCephFS session
+// CephFSCharmapClientFeatures is the base bitset an EnableCephFS session
 // declares with EnableCephFSCharmap: CephFSClientFeatures plus CHARMAP
 // (22), 0x5cb7ff in native `session ls`.
 func CephFSCharmapClientFeatures() []byte {
 	return slices.Clone(mdsproto.CephFSCharmapClientFeatures)
 }
 
-// ClientFeatures is the exact bitset this client declares in REQUEST_OPEN.
-// It is fixed by the selected profile and cannot be widened by the caller.
+// ClientFeatures returns the base REQUEST_OPEN bitset. SessionOptions.EnableMetrics
+// adds METRIC_COLLECT and the supported metric specification for that session.
 func ClientFeatures(owner *control.Client) []byte {
 	return slices.Clone(refOf(owner).mdsClientFeatures())
 }
@@ -128,6 +128,10 @@ type SessionOpenInfo struct {
 
 // SessionOptions configures OpenSession and ReconnectSession.
 type SessionOptions struct {
+	// EnableMetrics opts an EnableCephFS rank-zero session into explicit
+	// SendMetrics calls. No collection or periodic send is started.
+	// ReconnectSession inherits the original choice.
+	EnableMetrics bool
 	// OpenSession sends Metadata unchanged. The MDS interprets some
 	// keys: "root" is a claimed mount root checked against MDS caps and "uuid"
 	// is refused when another session already uses it. ReconnectSession ignores Metadata.
@@ -199,6 +203,7 @@ type SessionStatus struct {
 // mds_session_blocklist_on_timeout, its address is blocklisted
 // (Server::find_idle_sessions).
 type Session struct {
+	metrics       bool
 	conn          *Connection
 	generation    uint64
 	renewInterval time.Duration

@@ -155,6 +155,7 @@ func (l *nativeMDSCephFSCompletionLog) find(parts ...string) []string {
 }
 
 type nativeMDSCephFSCompletionReceipt struct {
+	ClientCounters  map[string]uint64                 `json:"client_counters,omitempty"`
 	Source          string                            `json:"source_commit"`
 	Token           string                            `json:"token"`
 	RequestID       int64                             `json:"request_id"`
@@ -529,6 +530,10 @@ type completionSnapEvidence struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated mds fail restarts the owned MDS, evicts a session, force-readonly and runtime overrides; start state not proven
 func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
+	runCephFSCompletion(t, false)
+}
+
+func runCephFSCompletion(t *testing.T, extensions bool) {
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned native CephFS completion acceptance")
 	}
@@ -576,7 +581,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		return map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-" + role, "root": "/"}
 	}
 	sessionOptions := func(role string) mds.SessionOptions {
-		return mds.SessionOptions{Metadata: metadata(role), RenewInterval: 2 * time.Second, MaxEvents: 1024}
+		return mds.SessionOptions{EnableMetrics: extensions, Metadata: metadata(role), RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	}
 
 	var (
@@ -685,7 +690,11 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		a := startCephFSCapAgent(ctx, s)
 		agents[role] = a
 		r, n := observe(t, c.Snapshot().GlobalID)
-		if err := checkNativeCephFSSession(n, identity, metadata(role)); err != nil {
+		if extensions {
+			if n == nil || n.ID != c.Snapshot().GlobalID || n.State != "open" || n.AuthID != strings.TrimPrefix(identity, "client.") || n.ClientFeatures != "0x00000000001cf7ff" || n.MetricFlags != "0x000000000000ffff" || !maps.Equal(n.Metadata, metadata(role)) {
+				t.Fatalf("metric session declaration differs: %+v", n)
+			}
+		} else if err := checkNativeCephFSSession(n, identity, metadata(role)); err != nil {
 			t.Fatal(err)
 		}
 		epoch = r.Map.Epoch
@@ -849,6 +858,84 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		return
 	}
 
+	if extensions {
+		checkSessionMetrics(t, ctx, sessionA, gidA, req)
+		safeSubmit := func(name string, r mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace) {
+			return submit(t, sessionA, agentA, name, r, true)
+		}
+		pending, preset := prepareAsyncRestart(t, ctx, nativeControl, sessionA, agentA, dirIno, epoch, create, safeSubmit, req, facts)
+		fired, _ := fire(t, sessionA)
+		rank := waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:reconnect" })
+		dialsA.allowMDS(rank.Endpoint)
+		if err := connA.Close(); err != nil {
+			t.Fatal(err)
+		}
+		caps, realmState, err := agentA.reconnectState(realms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		connA, err = mds.Open(ctx, clientA, target(*rank))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait, stop := context.WithTimeout(ctx, 30*time.Second)
+		defer stop()
+		next, calls, err := connA.ReconnectSession(wait, sessionA, mds.ReconnectState{Caps: caps, Realms: realmState, Resubmit: []*mds.RequestCall{pending}}, sessionOptions("main"))
+		if err != nil || len(calls) != 1 || calls[0].Transaction() != pending.Transaction() {
+			t.Fatal("async reconnect", err)
+		}
+		sessionA = next
+		agentA = startCephFSCapAgentFrom(ctx, next, agentA)
+		agents["main"] = agentA
+		reply, err := calls[0].Wait(wait)
+		if err != nil {
+			t.Fatal("first async replay reply", err)
+		}
+		if _, _, err := agentA.applyReply("async resend", reply); err != nil {
+			t.Fatal("apply async replay trace", err)
+		}
+		if safe, err := calls[0].WaitSafe(wait); err != nil || safe.Result != 0 {
+			t.Fatal("safe async replay", safe.Result, err)
+		}
+		requests = append(requests, describeCompletionReply("async resend", calls[0], reply, err, fired))
+		extra, decodeErr := reply.DecodeCreateExtra()
+		if err != nil || reply.Result != 0 || decodeErr != nil || extra.Ino != preset+1 {
+			t.Fatal("async resend", reply.Result, extra, err, decodeErr)
+		}
+		waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:active" })
+		req(t, "restart-adopt")
+		if _, _, err := agentA.close(dirIno, cephFileModeRDWR); err != nil {
+			t.Fatal(err)
+		}
+		listing := req(t, "list")
+		count := 0
+		for _, entry := range listing.Native.Entries {
+			if entry.Name == "lost-file" || entry.Stat.Ino == preset+1 {
+				if entry.Name != "lost-file" || entry.Stat.Ino != preset+1 {
+					t.Fatal("wrong name or inode", entry)
+				}
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatal("stock listing count", count)
+		}
+		facts["async"] = map[string]uint64{"created": preset, "resent": preset + 1, "tid": pending.Transaction()}
+		for _, name := range []string{"lost-file", "deleg-grant", "deleg-plain", plan.Directory} {
+			r := mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: dirIno, Path: name}}
+			if name == plan.Directory {
+				r.Op, r.Path.Ino = cephmds.OpRmdir, 1
+			}
+			_, removed, _ := submit(t, sessionA, agentA, "remove "+name, r, true)
+			if removed.Result != 0 {
+				t.Fatal("cleanup", name, removed.Result)
+			}
+		}
+		closeSession(t, sessionA, agentA, gidA)
+		sessionA = nil
+		return
+	}
+
 	leaf("lease_renew_answered", func(t *testing.T) {
 		// A second client creates lease/leased: as the directory's only
 		// client with caps it keeps Fsx, so the main client's lookup gets a
@@ -985,11 +1072,11 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		ev := map[string]any{}
 		facts["delegated_inode_reply_forms"] = ev
 		sessionD, agentD, gidD := delegSession(t, "deleg")
-		// The declaration does not make async requests available.
+		// ASYNC CREATE still requires a delegated inode.
 		async := create(dirIno, "deleg-async")
 		async.Flags |= cephmds.RequestFlagAsync
 		if call, err := sessionD.Submit(ctx, async); err == nil || call != nil {
-			t.Fatal("ASYNC create admitted on a DELEG_INO session")
+			t.Fatal("ASYNC CREATE admitted without a delegated inode")
 		}
 		runtime := func(action, value string) {
 			t.Helper()

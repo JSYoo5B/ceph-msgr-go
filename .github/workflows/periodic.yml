@@ -146,7 +146,7 @@ jobs:
         run: |
           plan="$RUNNER_TEMP/native-plan.json"
           echo "digest=$(sha256sum "$plan" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(cat "$plan")" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/native_matrix.py < "$plan" >> "$GITHUB_OUTPUT"
           python3 tools/scenario_plan.py outputs "$plan" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"

@@ -19,6 +19,8 @@ const (
 	// CephFSFeatureDelegIno is CEPHFS_FEATURE_DELEG_INO: a session that
 	// declares it receives openc_response_t create extras.
 	CephFSFeatureDelegIno = 13
+	// CephFSFeatureMetricCollect is CEPHFS_FEATURE_METRIC_COLLECT.
+	CephFSFeatureMetricCollect = 14
 	// CephFSFeature32BitsRetryFwd is CEPHFS_FEATURE_32BITS_RETRY_FWD.
 	CephFSFeature32BitsRetryFwd = 18
 	// CephFSFeatureNewSnaprealmInfo is CEPHFS_FEATURE_NEW_SNAPREALM_INFO.

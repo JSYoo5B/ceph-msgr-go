@@ -56,7 +56,8 @@ class QueueTests(unittest.TestCase):
                       % workflow_lint.GROUP, serve)
         self.assertIn("    permissions:\n      actions: read\n      contents: read\n      pull-requests: write\n      statuses: write\n", serve)
         for job in ("run", "checks"):
-            self.assertIn("    permissions:\n      actions: read\n      contents: read\n", job_slice(self.pipeline, job))
+            self.assertIn("    permissions:\n      contents: read\n", job_slice(self.pipeline, job))
+            self.assertNotIn("actions: read", job_slice(self.pipeline, job))
         for publisher in ("request", "report"):
             self.assertIn("actions: read", job_slice(self.pipeline, publisher))
         self.assertIn("      selectors: ${{ inputs.selectors || '' }}\n", serve)

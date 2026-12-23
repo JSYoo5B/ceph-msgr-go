@@ -893,6 +893,16 @@ int main(int argc, char** argv) {
     rename->set_stamp(utime_t(1700000002, 999999999));
     emit_request(root, "mds-request-native-request-rename", rename);
 
+    auto create = request(CEPH_MDS_OP_CREATE, request_tid);
+    create->set_oldest_client_tid(40);
+    create->set_mdsmap_epoch(10);
+    create->head.flags = CEPH_MDS_FLAG_ASYNC;
+    create->set_dentry_wanted();
+    create->head.ino = 0x10000000003;
+    create->set_filepath(filepath("async", inodeno_t(0x10000000000)));
+    create->set_stamp(utime_t(1700000003, 7));
+    emit_request(root, "mds-request-native-request-async-create", create);
+
     // MDS forward as Server.cc builds it.
     auto forward = ceph::make_message<MClientRequestForward>(request_tid, 1, 3, true);
     emit_forward(root, "mds-request-native-forward", forward);

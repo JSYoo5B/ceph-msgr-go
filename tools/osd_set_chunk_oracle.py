@@ -466,6 +466,12 @@ class Controller:
         self.require(self.holds(second[SOURCE], SOURCE_DATA) and self.holds(second[TARGET], TARGET_DATA), "second chunk changed object bytes")
         self.require(self.refs(second, 2) and second["references_chunk"]["code"] == 2, "second chunk reference differs")
 
+    def observe_after_delete(self, role, name, phase):
+        try:
+            return self.native.observe(role, name)
+        except Exception as exc:
+            raise Stop("%s observation after %s failed: %s" % (name, phase, str(exc)[:512])) from exc
+
     def release(self):
         """Delete the manifest source once and observe the references drop.
 
@@ -478,10 +484,7 @@ class Controller:
                     lambda: self.native.remove("source", SOURCE), (0,))
         polls = []
         for index in range(RELEASE_POLLS):
-            try:
-                state = self.native.observe("chunk", TARGET)
-            except Exception as exc:
-                raise Stop("target observation after release failed: %s" % str(exc)[:512]) from exc
+            state = self.observe_after_delete("chunk", TARGET, "release")
             entry = {"code": state.get("code"), "version": state.get("version", 0)}
             if state.get("code") == 0:
                 entry["chunk_refs"] = refs_attribute(state)
@@ -491,7 +494,7 @@ class Controller:
             self.sleep(RELEASE_INTERVAL)
         record.update(polls=polls, budget=[RELEASE_POLLS, RELEASE_INTERVAL],
                       target_removed_by_reference_release=bool(polls) and polls[-1]["code"] == ENOENT)
-        source = self.native.observe("source", SOURCE)
+        source = self.observe_after_delete("source", SOURCE, "release")
         record["source_code_after_delete"] = source.get("code")
         self.persist()
         self.require(source.get("code") == ENOENT, "deleted source remains")
@@ -510,7 +513,7 @@ class Controller:
             for name in names:
                 self.mutate("cleanup-" + name, "delete", {"object": name, "pool_role": role},
                             lambda role=role, name=name: self.native.remove(role, name), (0, ENOENT))
-                state = self.native.observe(role, name)
+                state = self.observe_after_delete(role, name, "cleanup")
                 self.require(state.get("code") == ENOENT, "owned object remains after cleanup: " + name)
         record["complete"] = True
         self.persist()

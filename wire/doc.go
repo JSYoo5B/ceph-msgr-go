@@ -9,6 +9,6 @@
 // A Decoder never reads past its input and never allocates by a decoded
 // length alone: every length is checked against the remaining input and
 // against the decoder's limit first, and a length above the limit fails with
-// ErrLimit. The first error is sticky: once a read fails, every later read
-// returns the zero value and Err and Done report that first error.
+// ErrLimit. The first error is sticky: once a read fails, later reads
+// consume no more input and Err and Done report that first error.
 package wire

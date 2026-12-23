@@ -546,7 +546,7 @@ It cannot establish which daemon patches or protocol paths are compatible.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
 set of CRUSH bits, HASHPSPOOL (30) and upmap (21) according to map content,
-even for command-only clients. Client and MDS MON sessions pair bit 21 with
+even for command-only clients. Client, MDS and OSD MON sessions pair bit 21 with
 OSDMAP_ENC (39) to preserve CRUSH choose arguments in full maps. The MGR
 role offers all significant OSDMap bits to receive the stored map encoding.
 These sessions deliver opaque map bytes without computing placement. Client

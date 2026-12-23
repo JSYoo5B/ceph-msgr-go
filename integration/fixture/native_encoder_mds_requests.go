@@ -20,6 +20,7 @@ type nativeRequestVector struct {
 	receipt      string
 	op           uint32
 	// Request expectations.
+	ino                   uint64
 	flags, retry, forward uint32
 	releases, gids        int
 	// Reply expectations; entries and realms are counts, -1 for no blob.
@@ -48,7 +49,8 @@ var nativeRequestReceiptKeys = map[uint16][]string{
 var nativeRequestVectors = map[string]nativeRequestVector{
 	"mds-request-native-request-lookup":        {typ: 24, version: 6, receipt: "decoded_request", op: 0x100, flags: 2, gids: 2},
 	"mds-request-native-request-mkdir-release": {typ: 24, version: 6, receipt: "decoded_request", op: 0x1220, flags: 2, retry: 0x101, forward: 2, releases: 1, gids: 1},
-	"mds-request-native-request-rename":        {typ: 24, version: 6, receipt: "decoded_request", op: 0x1204, flags: 3, retry: 1},
+	"mds-request-native-request-rename":        {typ: 24, version: 6, receipt: "decoded_request", op: 0x1204, ino: 0x10000000002, flags: 3, retry: 1},
+	"mds-request-native-request-async-create":  {typ: 24, version: 6, receipt: "decoded_request", op: 0x1301, flags: 6, ino: 0x10000000003},
 	"mds-request-native-forward":               {typ: 25, version: 1, receipt: "decoded_forward"},
 	"mds-request-native-reply-lookup": {typ: 26, version: 1, receipt: "decoded_reply", op: 0x100, safe: true, dentry: true, target: true,
 		dentryName: "file", readdirEntries: -1, realms: 2},
@@ -151,7 +153,8 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 	expect(receipt, "op", uint64(op))
 	expect(receipt, "caller_uid", uint64(c.u32()))
 	expect(receipt, "caller_gid", uint64(c.u32()))
-	expect(receipt, "ino", c.u64())
+	ino := c.u64()
+	expect(receipt, "ino", ino)
 	expectHex("args_hex", c.take(nativeRequestArgsBytes))
 	retry, forward := c.u32(), c.u32()
 	expect(receipt, "ext_num_retry", uint64(retry))
@@ -207,7 +210,7 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 	}
 	// Closed identity: current head v3 with its struct_len, the legacy u8
 	// counts as truncated copies of the 32-bit counts, and the reviewed op.
-	if !c.done() || headVersion != 3 || structLen != nativeRequestHeadBytes || op != want.op || flags != want.flags ||
+	if !c.done() || headVersion != 3 || structLen != nativeRequestHeadBytes || op != want.op || ino != want.ino || flags != want.flags ||
 		retry != want.retry || forward != want.forward || uint32(legacyRetry) != retry&0xff || uint32(legacyForward) != forward&0xff ||
 		int(releases) != want.releases || receipt["source_mds_features_hex"] != "08000000ffffff0000000000" {
 		bad = append(bad, "request identity or trailing bytes")

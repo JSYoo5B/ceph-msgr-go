@@ -799,7 +799,7 @@ func parseMDSCephFSCompletionRequest(fields []string, token string, plan mdsCeph
 		return value, nil
 	}
 	switch action.name {
-	case "observe", "evict", "ops-in-flight", "historic-ops":
+	case "observe", "client-counters", "evict", "ops-in-flight", "historic-ops":
 		if len(args) != 1 {
 			return 0, mdsCephFSCompletionAction{}, errors.New("MDS CephFS completion session action takes one GlobalID")
 		}
@@ -864,6 +864,7 @@ type mdsCephFSCompletionFlush struct {
 }
 
 type mdsCephFSCompletionResult struct {
+	ClientCounters  map[string]uint64                `json:"client_counters,omitempty"`
 	Source          string                           `json:"source_commit"`
 	Token           string                           `json:"token"`
 	RequestID       int64                            `json:"request_id"`
@@ -1195,6 +1196,9 @@ func (c *fixtureCluster) mdsCephFSCompletionControl(ctx context.Context, out str
 		admitMDSCephFSConsumer(action.name, c.profile), admitMDSCephFSInode(action.name, c.profile)); err != nil {
 		return err
 	}
+	if action.name == "client-counters" && !c.profile.admits(capMDSSessionExtensions) {
+		return errors.New("client counter read requires session extensions")
+	}
 	x.lastRequestID = id
 	started := time.Now()
 	result := mdsCephFSCompletionResult{Source: mdsFreshSource, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
@@ -1319,6 +1323,16 @@ func (c *fixtureCluster) mdsCephFSCompletionAct(ctx context.Context, id int64, a
 			return err
 		}
 		result.Blocklist, err = c.mdsSessionsBlocklist(ctx)
+		return err
+	case "client-counters":
+		if !slices.Contains(slices.Collect(maps.Values(x.owned)), action.gid) {
+			return errors.New("client counters require an observed owned session")
+		}
+		data, err := c.mdsCephFSCompletionAsok(ctx, 15*time.Second, "counter", "dump")
+		if err != nil {
+			return err
+		}
+		result.ClientCounters, err = clientCapCounters(data, c.mdsFresh.name, action.gid)
 		return err
 	case "ops-in-flight", "historic-ops":
 		if !slices.Contains(slices.Collect(maps.Values(x.owned)), action.gid) {

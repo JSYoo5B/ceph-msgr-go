@@ -582,11 +582,29 @@ class TransportTests(unittest.TestCase):
                     self.assertNotRegex(value, r"outputs\.matrix\b")
                     self.assertTrue("inputs.matrix" not in value or value == "fromJSON(inputs.matrix).batch", value)
 
+    def workflow_matrix(self, text):
+        line = subprocess.check_output([sys.executable, ROOT / ".github/scripts/native_matrix.py"],
+                                       input=text, text=True)
+        self.assertTrue(line.startswith("matrix="))
+        self.assertLessEqual(len(line.encode("utf-16-le")), plan.PLAN_OUTPUT_LIMIT)
+        return json.loads(line.removeprefix("matrix="))
+
+    def test_display_names_restart_each_batch_without_changing_jobs(self):
+        self.assertEqual(self.workflow_matrix("{}"), {})
+        document = {"batches": plan.batches([{"scenario": "osd.a.t-write"}, {"scenario": "osd.b.t-write"},
+                                              {"scenario": "osd.c.t-read"}], limit=2)}
+        matrix = self.workflow_matrix(json.dumps(document))
+        self.assertEqual([batch.pop("names") for batch in matrix["batches"]], [["0 write", "1 write"], ["0 read"]])
+        self.assertEqual(matrix, document)
+        for workflow in ("automated-native", "periodic", "ci-command-request"):
+            self.assertIn("python3 .github/scripts/native_matrix.py", (WORKFLOWS / (workflow + ".yml")).read_text())
+
     def test_large_selections_fit_their_transports(self):
         for selectors in LARGE_SELECTIONS:
             with self.subTest(selectors=selectors):
                 text = printed(selectors)
                 document = json.loads(text)
+                self.workflow_matrix(text)
                 # The planning job's output and every per-batch workflow input.
                 self.assertLessEqual(len(text.encode("utf-16-le")), plan.PLAN_OUTPUT_LIMIT)
                 for chunk in document["batches"]:

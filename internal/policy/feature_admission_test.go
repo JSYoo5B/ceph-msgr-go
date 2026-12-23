@@ -224,7 +224,7 @@ var tentacleFeatureBits = [64]featureBit{
 	36: {"CRUSH_V2", 1, "MON and OSD admission once any EC rule exists; computes no placement and establishes no EC I/O"},
 	37: {"EXPORT_PEER", 1, "CephFS keeps cap export/import peer metadata; the consumer owns handoff and per-rank state; the MDS role to a client selects MClientCaps 12 with it"},
 	38: {"CRUSH_MSR", 2, ""}, // Not enabled by the request-v9 profile.
-	39: {"OSDMAP_ENC", 1, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; client and MDS receive current raw maps; MGR role to MON selects raw OSDMap encoding"},
+	39: {"OSDMAP_ENC", 1, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; client, MDS and OSD sessions to MON preserve CRUSH choose arguments in raw full maps; MGR role to MON selects raw OSDMap encoding"},
 	40: {"MDS_INLINE_DATA", 1, "CephFS keeps inline inode data and version; OSD I/O and file/cache policy are separate; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	41: {"CRUSH_TUNABLES3, OSD_PRIMARY_AFFINITY", 1, "MON map admission; no primary selection or placement; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	42: {"MSGR_KEEPALIVE2", 1, "base keepalive and ACK timestamps for liveness; no execution or durability acknowledgement"},

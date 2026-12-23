@@ -22,7 +22,7 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # The MON session, MGR message and recent OSD receipts use the current builder. Earlier receipts
+        # The MDS request, MON session, MGR message and recent OSD receipts use the current builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
         current_shared = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
@@ -44,7 +44,9 @@ class NativeBuilderTests(unittest.TestCase):
             with self.subTest(receipt=path):
                 self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
                 self.assertEqual(proof["image"], native_env.IMAGE)
-                current = {"mgr-osd-native-provenance.json", "mon-session-native-provenance.json",
+                current = {"mds-request-native-provenance.json",
+                           "mgr-osd-native-provenance.json",
+                           "mon-session-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "mgr-messages-native-provenance.json",
                            "osd-role-scrub-native-provenance.json",

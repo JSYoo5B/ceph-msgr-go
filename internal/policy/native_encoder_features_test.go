@@ -32,9 +32,11 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"MonMgrPeerFeatures":            MonMgrPeerFeatures,
 		"MonOSDPeerFeatures":            MonOSDPeerFeatures &^ (1<<21 | 1<<30),
 		"MonPeerFeatures":               MonPeerFeatures &^ (1 << 30),
-		"OSDMonFeatures":                OSDMonFeatures,
-		"OSDPublicFeatures":             OSDPublicFeatures,
-		"offlineMonFeatures":            mon &^ (1<<36 | 1<<30 | 1<<21 | 1<<39),
+		// The retained OSD-to-MON requests predate bit 39. It selects
+		// map encoding on the return path, not these request payloads.
+		"OSDMonFeatures":     OSDMonFeatures &^ (1 << 39),
+		"OSDPublicFeatures":  OSDPublicFeatures,
+		"offlineMonFeatures": mon &^ (1<<36 | 1<<30 | 1<<21 | 1<<39),
 	}
 	if strings.Count(string(data), "constexpr std::uint64_t ") != len(masks) {
 		t.Fatal("native feature set differs from policy table")
