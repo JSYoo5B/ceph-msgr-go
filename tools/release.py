@@ -30,6 +30,7 @@ import main_rules
 REPOSITORY = "JSYoo5B/ceph-msgr-go"
 WORKFLOW = ".github/workflows/release.yml"
 CHECKS = ("unit", "fixture-tools", "race", "fuzz", "windows-ceph")
+REPRESENTATIVE_AREAS = ("control", "osd", "mds")
 REHEARSAL_ROW = "mon-mgr.aes256k.ip4"
 ARM64 = (
     REHEARSAL_ROW,
@@ -165,13 +166,50 @@ def validate_scope(plan, catalog):
             "missing Windows relay control row")
 
 
+def representatives(sha, rows):
+    """Read the candidate's extended PR representatives without executing its planner."""
+    path = "tools/automatic_native.py"
+    result = subprocess.run(["git", "show", sha + ":" + path], capture_output=True)
+    require(result.returncode == 0, f"missing representative declarations in {path} at {sha}")
+    try:
+        tree = ast.parse(result.stdout)
+    except SyntaxError as error:
+        raise ValueError(f"invalid representative source in {path}") from error
+    declarations = [node.value for node in tree.body if isinstance(node, ast.Assign)
+                    for target in node.targets if isinstance(target, ast.Name) and target.id == "EXTENDED"]
+    require(declarations, "missing EXTENDED declaration")
+    require(len(declarations) == 1 and isinstance(declarations[0], ast.Dict),
+            "ambiguous EXTENDED declaration: expected one dictionary literal")
+    selections = {}
+    # Inspect keys before evaluation: a Python dict would discard duplicate areas.
+    for key, value in zip(declarations[0].keys, declarations[0].values):
+        require(isinstance(key, ast.Constant) and isinstance(key.value, str), "ambiguous EXTENDED key")
+        area = key.value
+        if area not in REPRESENTATIVE_AREAS:
+            continue
+        require(area not in selections, f"ambiguous representative for {area}")
+        require(isinstance(value, ast.Constant) and isinstance(value.value, str),
+                f"expected a literal scenario ID for {area}")
+        require(value.value not in selections.values(), f"ambiguous shared representative for {area}")
+        selections[area] = value.value
+    for area in REPRESENTATIVE_AREAS:
+        require(area in selections, f"missing representative for {area}")
+        sid = selections[area]
+        require(any(row["id"] == sid for row in rows), f"missing {area} scenario {sid!r}")
+    return selections
+
+
 def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
     rows = catalog["scenarios"]
     problems = planner.validate_catalog(rows)
     require(not problems, "; ".join(problems))
     require(1 <= repetitions <= MAX_REPETITIONS, "repetitions outside 1..10")
     fixed = []
-    if mode == "replay":
+    if mode in ("replay", "representative"):
+        if mode == "representative":
+            require(not selectors, "representative does not take selectors")
+            selections = representatives(sha, rows)
+            selectors = list(selections.values())
         arch, names = planner.request_architecture(selectors)
         if arch:
             problems = planner.architecture_problems(arch, names, rows)
@@ -190,7 +228,7 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
                 "more than 3000 job-minutes")
         batches = [{"batch": i, "include": jobs, "repetition_id": i + 1} for i in range(repetitions)]
     else:
-        require(not selectors and repetitions == 1, "only replay takes selectors or repetitions")
+        require(not selectors and repetitions == 1, "selectors require replay, repetitions require replay or representative")
         require(mode in ("qualify", "rehearse"), "unknown campaign mode")
         # Run rows individually so each failure, inventory and retry belongs
         # to exactly one row. A shared fixture could stop before later rows.
@@ -208,6 +246,8 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
             planner.matrix(arm), "arm64")["include"]})
     plan = dict(sha=sha, mode=mode, plan_attempt=plan_attempt, batches=batches, fixed=fixed,
                 batch_ids=list(range(len(batches))))
+    if mode == "representative":
+        plan.update(representatives=selections, job_minutes=minutes * repetitions)
     for batch in batches:
         problems = planner.batch_problems(planner.dispatch({"include": batch["include"], "fixed": []}))
         require(len(batch["include"]) <= planner.MATRIX_JOB_LIMIT and not problems, "invalid batch: %s" % problems)
@@ -309,6 +349,8 @@ def route(args):
 
 def bind_execution(execution, sha, mode):
     require(execution["tested"] == sha and execution["mode"] == mode, "wrong event candidate")
+    if mode == "representative":
+        require(execution["event"] == "workflow_dispatch", "representative requires manual dispatch")
     if execution["event"] == "workflow_run":
         parents = subprocess.check_output(["git", "show", "-s", "--format=%P", sha], text=True)
         require(parents.split() == [execution["base"], execution["head"]], "wrong test merge parents")
@@ -333,8 +375,88 @@ def plan_command(args):
         plan["runtime_images"] = candidate_images(args.sha)
         plan["coverage"] = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         plan["coverage_sha256"] = fingerprint(plan["coverage"])
+    if args.mode == "representative":
+        preview = representative_preview(plan)
+        print(preview, file=sys.stderr)
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                print(preview, file=summary)
     args.output.write_bytes(canonical(plan) + b"\n")
     print(outputs, end="")
+
+
+def representative_preview(plan):
+    """Print the matrix as indented JSON, including the runner defaults for image and selector."""
+    jobs = []
+    areas = {sid: area for area, sid in plan["representatives"].items()}
+    for batch in plan["batches"]:
+        for index, job in enumerate(batch["include"]):
+            env = native_env.environment(job)
+            entry = dict(area=areas[job["scenario"]], repetition=batch["repetition_id"],
+                         batch=batch["batch"], index=index, arch=job.get("arch", "amd64"),
+                         image=env["CEPH_MSGR_TEST_IMAGE"], test_run=env["CEPH_MSGR_TEST_RUN"], matrix=job)
+            jobs.append("    " + canonical(entry).decode())
+    return (f"Representative campaign at {plan['sha']}, {len(jobs)} jobs, "
+            f"{plan['job_minutes']} job-minutes\n\n" + "\n".join(jobs))
+
+
+def representative_config(plan, job, record):
+    """The pinned plan fixes one matrix per scenario. Split on observed runtime differences."""
+    image = native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"]
+    image_id, go = record.get("image_id"), record.get("go_version")
+    arch = job.get("arch", "amd64")
+    if (record.get("commit") == plan["sha"] and
+            record.get("controller_sha") == plan["execution"]["controller"] and
+            record.get("image") == image and
+            record.get("runner_arch") == record.get("pulled_image_arch") == arch and
+            record.get("architecture_check") in ("matched", "unobserved") and
+            isinstance(image_id, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) and
+            isinstance(go, str) and re.fullmatch(r"(?:go)?[0-9]+\.[0-9]+\.[0-9]+", go)):
+        return f"{arch} {go} {image_id}"
+    return None
+
+
+def representative_cleanup(source, record):
+    try:
+        evidence = json.loads(Path(source).with_name("cleanup-inventory.json").read_bytes())
+    except (OSError, ValueError):
+        return "missing"
+    cleanup = record.get("native_cleanup")
+    if (isinstance(evidence, dict) and evidence.get("verdict") == cleanup
+            and cleanup in ("verified", "leaked", "inconclusive")):
+        return cleanup
+    return "inconsistent"
+
+
+def representative_summary(plan, found):
+    """Keep every attempt under this plan, even when a later attempt passed."""
+    groups = collections.defaultdict(list)
+    problems = []
+    for batch in plan["batches"]:
+        repetition = batch["repetition_id"]
+        jobs = {job["scenario"]: job for job in batch["include"]}
+        missing = set(jobs)
+        for source, record in found[batch["batch"]]:
+            sid = record["scenario"]
+            missing.discard(sid)
+            label = f"r{repetition}/a{record['run_attempt']}"
+            config = representative_config(plan, jobs[sid], record)
+            cleanup = representative_cleanup(source, record)
+            outcome = record.get("test_result")
+            if outcome not in ("passed", "failed", "skipped", "cancelled"):
+                outcome = "unknown"
+            if outcome == "passed" and (record.get("accepted") is not True or
+                                        record.get("result") != "success" or record.get("failed_preparation")):
+                outcome = "passed, job rejected"
+            if not config or outcome != "passed" or cleanup != "verified":
+                problems.append(f"{sid} {label} incomplete or failed, cleanup {cleanup}")
+            groups[sid, config or f"unmatched {label}"].append(f"{label} {outcome} (cleanup {cleanup})")
+        for sid in missing:
+            groups[sid, "missing"].append(f"r{repetition} no result")
+    print("\n### Representative observations\n")
+    for (sid, config), observations in sorted(groups.items()):
+        print(f"- `{sid}` `{config}` — " + ", ".join(observations))
+    return problems
 
 
 def evaluate(plan, results, sha, mode, run, attempt):
@@ -369,6 +491,8 @@ def evaluate(plan, results, sha, mode, run, attempt):
         errors, summary = native_verdict.verdict(local, found[key], sha, run, attempt)
         print("Batch %d, repetition %s: %s" % (key, batch.get("repetition_id", "-"), summary))
         problems.extend(errors)
+    if mode == "representative":
+        problems.extend(representative_summary(plan, found))
     require(plan["batches"] and not problems, "\n".join(problems) or "no batches")
 
 
@@ -574,7 +698,7 @@ def main():
         command.set_defaults(handler=handler)
         command.add_argument("--sha", required=True)
         if name != "evidence":
-            command.add_argument("--mode", choices=["qualify", "replay", "rehearse"], required=True)
+            command.add_argument("--mode", choices=["qualify", "replay", "representative", "rehearse"], required=True)
         if name == "plan":
             command.add_argument("--selectors", default="")
             command.add_argument("--repetitions", type=int, default=1)
