@@ -30,6 +30,11 @@ func Credential() []byte {
 }
 
 func Ticket(key cephx.Key, encoded []byte, service uint32, validity time.Duration) ([]byte, error) {
+	return TicketWithBlob(key, encoded, service, validity, 7, []byte("opaque"))
+}
+
+// TicketWithBlob wraps a service ticket sealed by the specified rotating secret.
+func TicketWithBlob(key cephx.Key, encoded []byte, service uint32, validity time.Duration, secret uint64, ticket []byte) ([]byte, error) {
 	if validity == 0 {
 		validity = time.Hour
 	}
@@ -44,8 +49,8 @@ func Ticket(key cephx.Key, encoded []byte, service uint32, validity time.Duratio
 	}
 	blob := wire.Encoder{}
 	blob.U8(1)
-	blob.U64(7)
-	blob.Bytes([]byte("opaque"))
+	blob.U64(secret)
+	blob.Bytes(ticket)
 	out := wire.Encoder{}
 	out.U8(1)
 	out.U32(1)

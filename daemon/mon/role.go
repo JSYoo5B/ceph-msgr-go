@@ -72,7 +72,7 @@ import (
 // messenger.ErrLinkOverflow): the lossless session is not resumed, since the peer
 // would write the same frame again.
 //
-// Sends (Peer.Send, MgrSession.Send) are refused before any write
+// Peer.Send and MgrSession writes are refused before any write
 // (messenger.ErrNotSent) when their frame exceeds MaxFrameSize (also
 // messenger.ErrLimitExceeded), and Peer sends name the generation they are for and
 // are refused the same way for another one. A MON peer's send reports
@@ -1109,19 +1109,21 @@ func (l *Listener) Close() error {
 // MgrSession is the lossy mon-mgrc session to a MGR. Its undelivered
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
-// messenger.ErrLinkOverflow.
+// messenger.ErrLinkOverflow. Inputs may be reused after return. SendOpen,
+// SendReport and SendUpdate confirm a local write only. A transport refusal
+// wraps messenger.ErrNotSent and an uncertain write returns a
+// *messenger.OutcomeUnknownError. No operation reconnects or retries.
 type MgrSession struct {
+	reports  daemoncore.ManagerReports
+	mu       sync.Mutex
+	nextTID  uint64
+	pending  map[uint64]chan message.Message
 	endpoint *Endpoint
 	session  *messenger.Session
 	features uint64
 	maxFrame uint32
 	sends    chan struct{} // admitStatelessSend slots
-	mu       sync.Mutex
-	changed  chan struct{}
-	queue    []InboundMessage
-	sizes    []int
-	bytes    int
-	err      error
+	inbound  *daemon.Queue[InboundMessage]
 }
 
 // DialManager connects the mon-mgrc messenger to a MGR (see presence.ManagerDial). ctx
@@ -1189,7 +1191,7 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 	if err != nil {
 		return nil, err
 	}
-	s := &MgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), changed: make(chan struct{})}
+	s := &MgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), inbound: daemon.NewCountedQueue[InboundMessage](uint64(e.options.MaxBufferedBytes), e.options.MaxBufferedMessages)}
 	s.session = messenger.New(t, messenger.Config{OnMessage: s.enqueue, OnClose: s.closed, WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout})
 	e.mu.Lock()
 	closed := e.closed
@@ -1208,30 +1210,19 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 }
 
 func (s *MgrSession) enqueue(m message.Message) error {
-	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	options := s.endpoint.options
-	if len(s.queue) >= options.MaxBufferedMessages || len(s.queue) > 0 && s.bytes+size > options.MaxBufferedBytes {
+	if m.Type == ceph.MgrCommandReplyMessage {
+		s.routeReply(m)
+		return nil
+	}
+	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+	in.Decoded, in.DecodeErr = s.decodeManager(m)
+	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
 		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
-	s.queue = append(s.queue, InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
-		CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)})
-	s.sizes = append(s.sizes, size)
-	s.bytes += size
-	close(s.changed)
-	s.changed = make(chan struct{})
 	return nil
 }
 
-func (s *MgrSession) closed(err error) {
-	s.mu.Lock()
-	if s.err == nil {
-		s.err = err
-	}
-	close(s.changed)
-	s.changed = make(chan struct{})
-	s.mu.Unlock()
+func (s *MgrSession) closed(_ error) {
 	s.endpoint.mu.Lock()
 	delete(s.endpoint.mgrs, s)
 	s.endpoint.mu.Unlock()
@@ -1240,55 +1231,19 @@ func (s *MgrSession) closed(err error) {
 // Features is the negotiated feature set.
 func (s *MgrSession) Features() uint64 { return s.features }
 
-// Next returns the oldest undelivered message from the MGR. A canceled
-// ctx consumes nothing.
+// Next returns the oldest non-command message with owned segments and a
+// decoded mgrservice.Configure or MgrClose. DecodeErr reports malformed
+// content or ErrMessageType. Cancellation consumes nothing. After draining
+// the queue, Next keeps returning the session's terminal cause.
 func (s *MgrSession) Next(ctx context.Context) (InboundMessage, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return InboundMessage{}, err
-		}
-		done := ctx.Done()
-		s.mu.Lock()
-		if daemon.Signaled(done) {
-			s.mu.Unlock()
-			return InboundMessage{}, ctx.Err()
-		}
-		if len(s.queue) > 0 {
-			m := s.queue[0]
-			s.queue = s.queue[1:]
-			s.bytes -= s.sizes[0]
-			s.sizes = s.sizes[1:]
-			s.mu.Unlock()
-			return m, nil
-		}
-		err, changed := s.err, s.changed
-		s.mu.Unlock()
-		if err != nil {
-			return InboundMessage{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return InboundMessage{}, ctx.Err()
-		}
-	}
+	return s.inbound.Next(ctx, s.session, func(err error) error { return err })
 }
 
-// Send writes m: nil once written (the session is lossy, so delivery stays
-// unconfirmed), an error wrapping messenger.ErrNotSent when never started, or an
-// *messenger.OutcomeUnknownError.
-func (s *MgrSession) Send(ctx context.Context, m presence.OutboundMessage) error {
-	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
-		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
+// send takes an owned encoding after the caller has acquired a send slot.
+func (s *MgrSession) send(ctx context.Context, data message.Message) error {
 	if err := frameFits(data, s.maxFrame); err != nil {
 		return err
 	}
-	release, err := admitStatelessSend(ctx, s.sends, s.session)
-	if err != nil {
-		return err
-	}
-	defer release()
-	data.Front, data.Middle, data.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	return s.session.Deliver(ctx, data)
 }
 

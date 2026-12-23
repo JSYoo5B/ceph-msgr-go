@@ -9,7 +9,7 @@ import (
 )
 
 // ManagerDial identifies a MGR by its SERVER_IDENT global ID and ordered
-// msgr2 addresses. OSD and MDS use their own tickets and require a nonzero ID.
+// msgr2 addresses. OSD, MDS and MGR use their own tickets and require a nonzero ID.
 // Only MON uses SecretID, Secret, Caps and TTL to issue a ticket and allows
 // a zero ID to omit the identity check. A zero TTL selects one hour.
 type ManagerDial struct {

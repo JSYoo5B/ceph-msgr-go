@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -14,6 +15,7 @@ import (
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -79,7 +81,11 @@ type Options struct {
 	ServiceTicketTTL time.Duration
 	// MaxBufferedMaps bounds undelivered MgrMap events separately for
 	// each MON session (default 64, at most 4096). See ErrMapOverflow.
-	MaxBufferedMaps   int
+	MaxBufferedMaps int
+	// MaxInboundBytes bounds each dialed MGR queue, admitting one frame
+	// even if its decoded cost exceeds the bound. Zero selects 64 MiB.
+	// The effective limit must be between MaxFrameSize and 1 GiB.
+	MaxInboundBytes   int
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -98,10 +104,12 @@ type Beacon struct {
 	Addresses []ceph.Address // Advertised server addresses, in this order.
 	Modules   []cephmaps.ModuleInfo
 	Commands  []cephmaps.MgrCommand
-	Metadata  map[string]string
-	Services  map[string]string
-	Features  uint64 // mgr_features
-	Clients   []cephmaps.MgrClient
+	// Metadata on the registering beacon must include hostname for the
+	// active MGR to load this standby. Later beacons do not replace it.
+	Metadata map[string]string
+	Services map[string]string
+	Features uint64 // mgr_features
+	Clients  []cephmaps.MgrClient
 }
 
 // Role is this daemon's place in one MgrMap, decided by stock MON.
@@ -153,6 +161,9 @@ type State struct {
 // Daemon is one MGR daemon identity's MON control channel. Its methods are
 // safe for concurrent use. Close releases its connection and worker.
 type Daemon struct {
+	instance        *messenger.Instance
+	generations     atomic.Uint64
+	inboundLimit    uint64
 	core            *daemoncore.Daemon
 	subscribeDigest bool
 	maxBufferedMaps int
@@ -232,7 +243,15 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Daemon{subscribeDigest: options.SubscribeDigest, maxBufferedMaps: options.MaxBufferedMaps}
+	limit, err := daemon.Limit(options.MaxInboundBytes, core.MaxFrameSize)
+	if err != nil {
+		return nil, err
+	}
+	instance, err := messenger.NewInstance()
+	if err != nil {
+		return nil, err
+	}
+	d := &Daemon{instance: instance, inboundLimit: limit, subscribeDigest: options.SubscribeDigest, maxBufferedMaps: options.MaxBufferedMaps}
 	if d.core, err = daemoncore.New(ctx, core, auth, presenceRole{d}); err != nil {
 		return nil, err
 	}
