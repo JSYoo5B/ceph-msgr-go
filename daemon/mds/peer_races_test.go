@@ -376,3 +376,79 @@ func TestMDSDelayedRenameKeepsANewerSession(t *testing.T) {
 		t.Fatalf("session identity %+v", id)
 	}
 }
+
+// The lower nonce wins the crossed dial. Hold its incoming claim while
+// the outgoing dial to a silent socket returns cancellation.
+func TestMDSCanceledDialTakeover(t *testing.T) {
+	for _, end := range []string{"rename", "close"} {
+		t.Run(end, func(t *testing.T) {
+			ctx := daemontest.Bounded(t)
+			silent, target := listenMDS(t, 1)
+			defer silent.Close()
+			bound, addresses := listenMDS(t, 2)
+			gate := &daemontest.PausingListener{Listener: bound, Entered: make(chan struct{}), Resume: make(chan struct{})}
+			a := startMDSNode(t, "a", 50, addresses, gate, func(o *MessengerOptions) { o.MaxPeers = 1 })
+			other, _ := listenMDS(t, 3)
+			b := startMDSNode(t, "b", 51, target, other, nil)
+			resume := sync.OnceFunc(func() { close(gate.Resume) })
+			defer resume()
+			dial, cancel := context.WithCancel(ctx)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { _, err := a.messenger.DialPeer(dial, target); result <- err }()
+			deadline, _ := ctx.Deadline()
+			if err := silent.(*net.TCPListener).SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			conn, err := silent.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if _, err := b.messenger.DialPeer(ctx, addresses); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-gate.Entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			cancel()
+			select {
+			case err := <-result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			resume()
+			n := a.messenger
+			if s := stateAfterHandshakes(t, ctx, n); s.Peers != 1 || s.Continued != 1 || s.PendingPeers != 0 {
+				t.Fatalf("takeover: %+v", s)
+			}
+			if _, err := n.DialPeer(ctx, addresses); !errors.Is(err, ErrSessionLimit) {
+				t.Fatal("second peer", err)
+			}
+			p, err := n.DialPeer(ctx, target)
+			if err != nil || p.Err() != nil {
+				t.Fatal("retained peer", err)
+			}
+			if end == "rename" {
+				if err := a.daemon.SetMessengerName(0); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := n.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-p.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if end == "rename" && !errors.Is(p.Err(), ErrMessengerRenamed) {
+				t.Fatal(p.Err())
+			}
+		})
+	}
+}

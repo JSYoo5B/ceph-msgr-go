@@ -585,7 +585,7 @@ func (n *Messenger) handshake(conn net.Conn) {
 	if clientReserved {
 		n.clientSlots.release(key)
 	}
-	if err == nil && peer.Published && n.closed {
+	if err == nil && n.closed {
 		peer.Link.Close()
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
@@ -595,11 +595,11 @@ func (n *Messenger) handshake(conn net.Conn) {
 		peer.Link.CloseWith(ErrMessengerRenamed)
 		err = &messenger.AcceptError{Stage: "admission", Err: ErrMessengerRenamed}
 	}
-	if err == nil && peer.Published && !peerReserved && !clientReserved {
+	if err == nil && !clientReserved {
 		var full error
 		if peer.PeerType == uint8(ceph.EntityTypeMDS) && n.peers[peer.Link] == nil {
-			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), true, messenger.LinkKey(peer.Addresses))
-		} else if peer.PeerType != uint8(ceph.EntityTypeMDS) {
+			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), peer.Published, messenger.LinkKey(peer.Addresses))
+		} else if peer.Published && peer.PeerType != uint8(ceph.EntityTypeMDS) {
 			full = n.clientSlots.full(len(n.sessions), len(n.pendingClients), true, messenger.LinkKey(peer.Addresses))
 		}
 		if full != nil {
@@ -612,6 +612,11 @@ func (n *Messenger) handshake(conn net.Conn) {
 		return
 	}
 	if !peer.Published {
+		// The incoming claim can finish after the dialer has canceled.
+		// Keep the continued link visible to limits, rename and shutdown.
+		if peer.PeerType == uint8(ceph.EntityTypeMDS) && n.peers[peer.Link] == nil {
+			n.adoptPeerLocked(peer.Link)
+		}
 		n.continued++
 		n.signal()
 		return
@@ -698,7 +703,8 @@ func checkPeerAddresses(addresses []ceph.Address) error {
 
 // DialPeer returns the MDS-peer session with the MDS whose address vector
 // is addresses (its MDSMap addrs), establishing one first when none exists:
-// one connection attempt, whose failure is returned and leaves no peer. A
+// one connection attempt. An incoming connection that takes over a canceled
+// dial retains a peer slot, and a later DialPeer returns that peer. A
 // session this call establishes is admitted by AuthorizePeer (Generation 0,
 // Dialed set) before it is used; a refusal, or no hook, closes it and is
 // returned wrapping ErrPeerDenied. A session that presented a messenger
@@ -754,15 +760,11 @@ func (n *Messenger) DialPeer(ctx context.Context, addresses []ceph.Address) (*Pe
 	if p := n.peers[l]; p != nil {
 		return p, nil
 	}
-	// A dialed session published without a slot is checked now; an
-	// accepted one not yet published holds its handshake's slot.
-	// Reservations of concurrent callers for this same peer are its own
-	// slot.
-	if !reserved && l.Identity().Dialed {
-		if err := n.peerSlots.full(len(n.peers), len(n.pendingPeers), false, key); err != nil {
-			l.Close()
-			return nil, err
-		}
+	// The Live snapshot may refer to an earlier link. Recheck every new
+	// adoption, including an incoming claim that took over a dial.
+	if err := n.peerSlots.full(len(n.peers), len(n.pendingPeers), false, key); err != nil {
+		l.Close()
+		return nil, err
 	}
 	return n.adoptPeerLocked(l), nil
 }
