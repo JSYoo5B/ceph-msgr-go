@@ -444,7 +444,7 @@ func TestLosslessDecisions(t *testing.T) {
 	}
 	newReg := func(self ceph.Address) *Lossless {
 		r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: testPeerFeatures,
-			Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+			Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Dial: noDial, Authenticator: noAuthenticator})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -514,7 +514,7 @@ func TestLosslessDecisions(t *testing.T) {
 		r := newReg(c.self)
 		l := link(r, c.peer, c.state, c.cc, c.sc, 0, c.pgs)
 		l.replacing = c.replacing
-		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs})
+		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs}, 0, 0)
 		if (claim != nil) != c.claimed || answer.tag != c.tag || (c.name == "stale") != (err != nil) || l.resets != c.resets {
 			t.Errorf("%s: claim %v answer %+v err %v resets %d", c.name, claim != nil, answer, err, l.resets)
 		}
@@ -660,7 +660,7 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	self := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
 	peer := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
 	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: testPeerFeatures,
-		Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+		Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Dial: noDial, Authenticator: noAuthenticator})
 	if err != nil {
 		t.Fatal(err)
 	}

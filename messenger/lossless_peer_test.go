@@ -31,7 +31,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 	for _, noReset := range []bool{false, true} {
 		reg := func() *Lossless {
 			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: testPeerFeatures,
-				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: map[bool]LosslessPolicy{true: PeerNoReset}[noReset]})
+				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: map[bool]LosslessPolicy{true: PeerNoReset}[noReset], Dial: noDial, Authenticator: noAuthenticator})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,8 +65,8 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// keeps it.
 		r = reg()
 		l, o := link(r, linkReady, 5)
-		claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6})
-		if err != nil || claim == nil || !claim.restarted || claim.fresh {
+		claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6}, 0, 0)
+		if err != nil || claim == nil || !claim.link.identity.PeerRestarted || claim.fresh {
 			t.Fatalf("noReset %v: restarted peer claim %+v %v", noReset, claim, err)
 		}
 		l.mu.Lock()
@@ -80,8 +80,8 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// connection under either policy, discarding its queue.
 		r = reg()
 		l, o = link(r, linkConnecting, 7)
-		claim, _, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6})
-		if err != nil || claim == nil || !claim.restarted {
+		claim, _, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6}, 0, 0)
+		if err != nil || claim == nil || !claim.link.identity.PeerRestarted {
 			t.Fatalf("noReset %v: clearly restarted peer claim %+v %v", noReset, claim, err)
 		}
 		if !signaledDone(o.done) || l.resets != 1 {
