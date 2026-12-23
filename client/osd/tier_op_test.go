@@ -103,22 +103,21 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 			}
 			for name, edit := range cases {
 				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), name), func(t *testing.T) {
-					o := backoffUnitConnection()
-					o.client.options.OSDProfile = profile
-					// A foreign owner occupies the sole slot; MON and writer are unstarted.
-					o.client.core.Calls = make(chan struct{}, 1)
-					o.client.core.Calls <- struct{}{}
+					o := cachePreflightConnection(profile)
 					r := tierTestRequest(code)
 					if profile.ReplicatedPG() {
 						r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 					}
-					edit(&r)
-					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-					defer cancel()
-					result, err := o.Request(ctx, r)
-					if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
-						t.Fatal("invalid tier operation passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
+					want := osdproto.ErrRequest
+					switch name {
+					case "flags", "with-reference", "compound":
+						want = cephosd.ErrOperation
+					case "erasure":
+						if profile.RequestV9() {
+							want = cephosd.ErrOperation
+						}
 					}
+					requirePreflightRefusal(t, o, r, edit, want)
 				})
 			}
 		}
