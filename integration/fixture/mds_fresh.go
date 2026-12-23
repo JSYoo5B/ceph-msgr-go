@@ -280,8 +280,9 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 	return zero, errors.New("MDS fresh native snapshot unavailable")
 }
 
-// prepareMDSFresh creates a new filesystem with one active rank and no standby
-// and never adopts an existing one. The MDS service modes stay at native
+// prepareMDSFresh creates a filesystem with one active rank and no standby
+// or two or three active ranks with one standby, as selected by mdsFreshTopology.
+// It never adopts an existing filesystem. The MDS service modes stay at native
 // defaults; the Go test offers one mode and does not claim the server rejects
 // others. The endpoint is the single advertised numeric v2 address of the
 // selected family; no port is guessed. An accepted connection holds a closed

@@ -82,7 +82,7 @@ func TestDuplicateAndInvalidInputDeclarationsAreRefused(t *testing.T) {
 }
 
 // A declared input is forwarded by the workflow's helper, read into the
-// profile with its fallback, reported to the native tests and admitted by
+// profile with its fallback, included in the container environment and admitted by
 // loadEnvironmentProfile; the same parameter without the declaration is
 // refused.
 func TestDeclaredInputIsReadForwardedAndAdmitted(t *testing.T) {

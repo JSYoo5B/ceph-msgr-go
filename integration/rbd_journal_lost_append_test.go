@@ -873,10 +873,10 @@ func TestCephRBDJournalPrimaryChangeIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantPrimaryChange)
 }
 
-// runRBDJournalLostAppend runs one variant: rbdJournalVariantLostAppend,
-// PrimaryChange, OwnerLoss, ForcedBreak or
-// ForcedBreakPending (TestCephRBDJournalForcedBreakPendingIntegration); the last two
-// withhold no reply.
+// runRBDJournalLostAppend drives the selected journal scenario, including
+// owner and primary changes, forced breaks with pending or in-flight writes,
+// trim, consumer, held replica, erasure-coded and multi-PG variants.
+// The variant determines which operations or replies are held.
 func runRBDJournalLostAppend(t *testing.T, variant string) {
 	primaryChange, ownerLoss, forced := variant == rbdJournalVariantPrimaryChange, variant == rbdJournalVariantOwnerLoss, variant == rbdJournalVariantForcedBreak
 	forcedPending := variant == rbdJournalVariantForcedBreakPending

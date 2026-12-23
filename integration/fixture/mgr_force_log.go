@@ -13,7 +13,7 @@ import (
 
 // At debug_osd 10 the stock primary logs do_peering_event after fast
 // dispatch and dequeue. Ignore the earlier receive and queue messages.
-// Ceph v20.2.4 src/osd/OSD.cc and src/osd/PeeringState.h.
+// Ceph v20.2.4 PG::do_peering_event in src/osd/PG.cc.
 var forcePGEvent = regexp.MustCompile(`(?m) osd\.0 pg_epoch: [0-9]+ pg\[([0-9]+)\.0\([^\n]*\] do_peering_event: epoch_sent: [0-9]+ epoch_requested: [0-9]+ (SetForceRecovery|UnsetForceRecovery)[ \t\r]*$`)
 
 func forceEvents(log []byte, pool string) []string {
