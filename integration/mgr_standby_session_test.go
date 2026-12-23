@@ -58,7 +58,7 @@ func TestCephMgrStandbySessionIntegration(t *testing.T) {
 	defer cleanuptest.Close(s)
 	for i := 0; i < 3; i++ {
 		refused := dialStandby(t, ctx, bad, active)
-		if err := refused.SendOpen(ctx, nil, nil); err != nil {
+		if err := refused.SendOpen(ctx, presence.ManagerOpen{}); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -212,7 +212,7 @@ func observeStandbyOpen(t *testing.T, ctx context.Context, admin *control.Client
 	}
 	for attempt := 0; attempt < 20; attempt++ {
 		s := dialStandby(t, ctx, d, active)
-		if err := s.SendOpen(ctx, config.Data, nil); err != nil {
+		if err := s.SendOpen(ctx, presence.ManagerOpen{Config: config.Data}); err != nil {
 			t.Fatal(err)
 		}
 		m, err := s.Next(ctx)

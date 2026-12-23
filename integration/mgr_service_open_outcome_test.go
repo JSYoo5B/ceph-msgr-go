@@ -141,7 +141,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *control.Cl
 		default:
 		}
 		status := map[string]string{"state": "after-cancel"}
-		if err := svc.Report(ctx, status, nil); err != nil {
+		if err := svc.Report(ctx, mgrservice.Report{Status: status}); err != nil {
 			t.Fatal("report after the open context ended", err)
 		}
 		r.CanceledOpenReported = serviceWatch(t, ctx, service, daemon, "present", options.Metadata, status, nil).ServiceMatched

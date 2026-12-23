@@ -565,7 +565,7 @@ func verifyMonManager(t *testing.T, ctx context.Context, admin *control.Client, 
 	defer cleanuptest.Close(s)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	if err := s.SendOpen(ctx, "a", "", nil, nil); err != nil {
+	if err := s.SendOpen(ctx, mon.MgrOpen{DaemonName: "a"}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := s.Next(ctx)

@@ -111,9 +111,9 @@ Daemon roles have their own entry points.
 | Receive MDS maps | `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
 | Send a raw MDS command | `mds.Open`, then `Connection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
-| Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
+| Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`), then `Service.Report` with `mgrservice.Report` | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `mgr.Dial`, then `WaitRotatingKeys` and `Monitor`, then `SendBeacon`, `Subscribe`, `Next`, `SendCommand`, `QueryMapVersion` and `SendReport` on `mgr.MonitorSession` | its own `mgr.Options`, renew subscriptions on each new handle |
-| Report to the active MGR as a standby | `mgr.Daemon.DialManager`, then `SendOpen`, `Next` and `SendReport` on `mgr.ManagerSession` | `presence.ManagerDial` with the active MGR global ID and addresses |
+| Report to the active MGR as a standby | `mgr.Daemon.DialManager`, then `SendOpen` with `presence.ManagerOpen`, `Next` and `SendReport` on `mgr.ManagerSession` | `presence.ManagerDial` with the active MGR global ID and addresses |
 | Accept daemon and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.Peer.Scrub`, `presence.Peer.ForceRecovery`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
 | Act as a MON endpoint | `mon.NewEndpoint`, then `Endpoint.DialMon`, `Endpoint.Listen` and `Endpoint.DialManager` | its own `mon.EndpointOptions` |
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers` and `Cluster` | its own `osd.Options` |

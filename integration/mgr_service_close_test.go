@@ -94,7 +94,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 				t.Fatal("open fault service", err)
 			}
 			// Send one explicit beacon so native expiry has an observed baseline.
-			if err := svc.Report(ctx, map[string]string{"state": "beacon"}, nil); err != nil {
+			if err := svc.Report(ctx, mgrservice.Report{Status: map[string]string{"state": "beacon"}}); err != nil {
 				t.Fatal(err)
 			}
 			visible := serviceWatch(t, ctx, service, daemon, "present", map[string]string{"fault": fault}, map[string]string{"state": "beacon"}, nil)

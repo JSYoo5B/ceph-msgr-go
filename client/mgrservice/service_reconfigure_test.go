@@ -39,7 +39,7 @@ func pushServiceConfigure(t *testing.T, ctx context.Context, peerMGR *serviceMGR
 	}
 	peerMGR.reconfigure[string(request.Front)] = pushes
 	peerMGR.mu.Unlock()
-	if err := svc.Report(ctx, status, nil); err != nil {
+	if err := svc.Report(ctx, Report{Status: status}); err != nil {
 		t.Fatal("request synthetic configure push", err)
 	}
 	last, err := mgr.DecodeMgrConfigure(pushes[len(pushes)-1], 1<<20)
@@ -132,7 +132,7 @@ func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
 		if got := serviceAutomaticReports(peerMGR); got != 0 {
 			t.Fatal("configure enabled disabled automatic beacons", got)
 		}
-		if err := svc.Report(ctx, map[string]string{"explicit": "still-usable"}, nil); err != nil {
+		if err := svc.Report(ctx, Report{Status: map[string]string{"explicit": "still-usable"}}); err != nil {
 			t.Fatal("explicit report after reconfiguration", err)
 		}
 		want, _ := mgr.MgrReport("svc", "reconfigure", map[string]string{"explicit": "still-usable"}, nil)

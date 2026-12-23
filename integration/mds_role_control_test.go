@@ -596,7 +596,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("MGR session", err)
 		}
-		if err := s.SendOpen(ctx, nil, nil); err != nil {
+		if err := s.SendOpen(ctx, presence.ManagerOpen{}); err != nil {
 			t.Fatal("MMgrOpen", err)
 		}
 		next, stop := context.WithTimeout(ctx, 10*time.Second)

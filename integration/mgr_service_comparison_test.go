@@ -104,14 +104,14 @@ func testMgrServiceNativeComparison(t *testing.T, ctx context.Context, c *contro
 	}
 	for _, phase := range []string{"initial", "replacement", "empty"} {
 		if phase != "initial" {
-			if err := svc.Report(ctx, statuses[phase], nil); err != nil {
+			if err := svc.Report(ctx, mgrservice.Report{Status: statuses[phase]}); err != nil {
 				t.Fatal("comparison report", phase, err)
 			}
 		}
 		observe(statuses[phase], "")
 		receipt.Go.Statuses[phase] = statuses[phase]
 		if phase == "replacement" {
-			if err := svc.Report(ctx, nil, nil); err != nil {
+			if err := svc.Report(ctx, mgrservice.Report{}); err != nil {
 				t.Fatal("omitted comparison report", err)
 			}
 			// With automatic beacons disabled, a strictly newer native beacon

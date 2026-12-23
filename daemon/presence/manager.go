@@ -21,6 +21,12 @@ type ManagerDial struct {
 	TTL       time.Duration
 }
 
+// ManagerOpen supplies native configuration for a daemon opening its MGR
+// session. SendOpen copies both blobs and retains neither slice.
+type ManagerOpen struct {
+	Config, ConfigDefaults []byte
+}
+
 // Manager is an admitted daemon-to-MGR connection. Methods are safe for
 // concurrent use. The daemon closes it on shutdown or failure.
 type Manager[T any] interface {
@@ -46,7 +52,7 @@ type Manager[T any] interface {
 	// SendOpen sends MMgrOpen 3/1 as the daemon does: daemon name the
 	// configured daemon name, no service, with the consumer's config and
 	// config-defaults blobs.
-	SendOpen(ctx context.Context, config, configDefaults []byte) error
+	SendOpen(ctx context.Context, open ManagerOpen) error
 	// SendReport sends MMgrReport 9/1. Packed must encode exactly the
 	// counters remaining after declarations and withdrawals, in path order.
 	// A stock MGR decodes Packed in its dispatcher without catching decode

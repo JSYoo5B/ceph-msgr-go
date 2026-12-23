@@ -435,8 +435,8 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	mtr := mgrTransport(t, mgrAccepted)
-	refused("mon-mgrc", mgr.SendOpen(ctx, "a", "", big.Front, nil))
-	if err := mgr.SendOpen(ctx, "a", "", fits.Front, nil); err != nil {
+	refused("mon-mgrc", mgr.SendOpen(ctx, MgrOpen{DaemonName: "a", Config: big.Front}))
+	if err := mgr.SendOpen(ctx, MgrOpen{DaemonName: "a", Config: fits.Front}); err != nil {
 		t.Fatal(err)
 	}
 	if m := nextTransportMessage(t, mtr); m.Type != ceph.MgrOpenMessage || m.Front[len(m.Front)-5] != 9 {
@@ -894,7 +894,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	refuse("all send slots taken", func() error {
 		short, stop := context.WithTimeout(ctx, 5*time.Millisecond)
 		defer stop()
-		return mgr.SendOpen(short, "a", "", big.Front, nil)
+		return mgr.SendOpen(short, MgrOpen{DaemonName: "a", Config: big.Front})
 	})
 	<-mgr.sends
 	big.Front[0] = 3
@@ -911,7 +911,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		m, err := readTransportMessage(tr)
 		delivered <- delivery{m, err}
 	}()
-	if err := mgr.SendOpen(ctx, "a", "", big.Front, nil); err != nil {
+	if err := mgr.SendOpen(ctx, MgrOpen{DaemonName: "a", Config: big.Front}); err != nil {
 		t.Fatalf("send with a free slot: %v", err)
 	}
 	if d := <-delivered; d.err != nil {
@@ -924,6 +924,6 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	}
 	_ = mgr.Close()
 	refuse("ended session", func() error {
-		return mgr.SendOpen(ctx, "a", "", big.Front, nil)
+		return mgr.SendOpen(ctx, MgrOpen{DaemonName: "a", Config: big.Front})
 	})
 }

@@ -361,12 +361,20 @@ func (s *Service) UpdateMetadata(ctx context.Context, metadata map[string]string
 	return s.queue(ctx, m)
 }
 
+// Report supplies independent replacements for daemon and task status.
+// For each field, nil preserves the previous value and an empty map clears
+// it. Service.Report encodes the maps during the call and retains neither.
+// The zero value sends a liveness beacon without changing either status.
+type Report struct {
+	Status, TaskStatus map[string]string
+}
+
 // Report queues one service report (MMgrReport) with optional daemon status and
 // task status. A nil map keeps the MGR's previous value; a non-nil map replaces
 // it. It is also a liveness beacon. As with UpdateMetadata, success only means
 // the message was queued.
-func (s *Service) Report(ctx context.Context, status, task map[string]string) error {
-	m, err := mgr.MgrReport(s.options.Service, s.options.Daemon, status, task)
+func (s *Service) Report(ctx context.Context, report Report) error {
+	m, err := mgr.MgrReport(s.options.Service, s.options.Daemon, report.Status, report.TaskStatus)
 	if err != nil {
 		return err
 	}

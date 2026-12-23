@@ -21,6 +21,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+var _ func(*MgrSession, context.Context, MgrOpen) error = (*MgrSession).SendOpen
+
 func monManagerPair(t *testing.T) (context.Context, *MgrSession, *presence.Peer) {
 	t.Helper()
 	ctx := daemontest.Bounded(t)
@@ -69,11 +71,14 @@ func TestMonMgrSessionCarriesTypedMessages(t *testing.T) {
 		}
 		return m
 	}
-	if err := s.SendOpen(ctx, "a", "mon", []byte{1}, []byte{2}); err != nil {
-		t.Fatal(err)
-	}
-	if o := next().Open; o == nil || o.DaemonName != "a" || o.ServiceName != "mon" || string(o.Config) != "\x01" || string(o.ConfigDefaults) != "\x02" {
-		t.Fatal(o)
+	for _, service := range []string{"", "mon"} {
+		open := MgrOpen{DaemonName: "a", ServiceName: service, Config: []byte{1}, ConfigDefaults: []byte{2}}
+		if err := s.SendOpen(ctx, open); err != nil {
+			t.Fatal(err)
+		}
+		if o := next().Open; o == nil || o.DaemonName != "a" || o.ServiceDaemon || o.ServiceName != service || string(o.Config) != "\x01" || string(o.ConfigDefaults) != "\x02" {
+			t.Fatal(o)
+		}
 	}
 	if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 5}); err != nil {
 		t.Fatal(err)

@@ -22,7 +22,7 @@ func TestRegisteredServiceWritesDuringMonitorRecovery(t *testing.T) {
 	if err := svc.UpdateMetadata(ctx, map[string]string{"zone": "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Report(ctx, map[string]string{"state": "busy"}, nil); err != nil {
+	if err := svc.Report(ctx, Report{Status: map[string]string{"state": "busy"}}); err != nil {
 		t.Fatal(err)
 	}
 	// The peer acknowledges close after consuming the two earlier writes.
