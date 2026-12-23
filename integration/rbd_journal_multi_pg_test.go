@@ -299,7 +299,7 @@ func rbdJournalMultiPGFencedMode(mode string) bool {
 	return mode == rbdJournalVariantMultiPGFenced || mode == rbdJournalVariantMultiPGThreeFenced
 }
 
-// The orders and stages of the four multi-PG modes.
+// The multi-pg-lock-paused and multi-pg-hold modes share the same order and stages.
 var (
 	rbdJournalMultiPGHoldOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "observe-placed", "replica_paused",
 		"appends_submitted", "observe-held", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-answered", "unlock", "unwatch", "replay"}
