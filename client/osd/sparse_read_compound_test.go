@@ -264,7 +264,7 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 			case "terminal-data":
 				outputs[2] = sparseReadCompoundPayload(128, nil)
 			case "length":
-				lengths[0] = 64
+				lengths[0] = 63
 			}
 			m := sparseReadCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
 			m.Transaction = sent.Transaction

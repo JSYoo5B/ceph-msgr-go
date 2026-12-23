@@ -177,7 +177,7 @@ func validateChecksumCompoundReply(requested []Operation, reply Reply) error {
 		}
 		switch requested.Code {
 		case ceph.OSDOpRead:
-			if uint64(op.PayloadLength) > requested.Length || success && uint64(op.PayloadLength) != op.Length && op.Length != requested.Length {
+			if uint64(op.PayloadLength) > requested.Length || success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
 				return errors.New("OSD checksum compound read has inconsistent output")
 			}
 		case ceph.OSDOpStat:

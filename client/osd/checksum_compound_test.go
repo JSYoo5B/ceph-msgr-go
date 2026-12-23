@@ -216,7 +216,7 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 			case "suffix-negative":
 				codes[2] = -2
 			case "checksum-count":
-				outputs[0] = checksumCompoundPayload(11)
+				outputs[0] = checksumCompoundPayload(11, 22, 33)
 			}
 			m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
 			if kind == "extra-data" {

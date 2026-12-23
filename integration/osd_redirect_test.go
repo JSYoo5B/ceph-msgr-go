@@ -26,6 +26,11 @@ import (
 // on a plain object -95; a target without OSDSetRedirect or the reverse is
 // refused before submission.
 //
+// Direct reads provide the expected bytes for proxied xattrs, sparse reads,
+// checksums and class calls. Resent mutations must reproduce the first
+// version and output. Failed GETXATTRS keeps an empty map even with FailOK,
+// and an oversized GETXATTR keeps its value length after output is cleared.
+//
 // Not verified: other write opcodes through a redirect, reference-counted
 // redirects, and dedup pools.
 //
@@ -40,8 +45,8 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
-	target := []byte("redirect target bytes\x00\xff")
-	poolSeed(t, ctx, 2, "redirect-target", "", target, nil)
+	target := []byte("redirect target bytes!\x00\xff") // a multiple of the 8-byte checksum chunk
+	poolSeed(t, ctx, 2, "redirect-target", "", target, []nativeXattrEntry{{Name: []byte("probe"), Value: []byte("value")}})
 	targetState := poolObserve(t, ctx, 2, "redirect-target", "", "")
 	poolSeed(t, ctx, 1, "redirected", "", []byte("original bytes"), nil)
 	poolSeed(t, ctx, 1, "plain", "", []byte("plain"), nil)
@@ -80,6 +85,41 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	}
 	if n := poolObserve(t, ctx, 2, "redirect-target", "", ""); !bytes.Equal(n.Data, target) || n.Version != targetState.Version {
 		t.Fatal("the target changed")
+	}
+	// A proxied reply keeps the request's lengths in every operation union;
+	// the same vector sent to the target itself is the control.
+	getxattr := osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "probe", MaxOutputBytes: 64}}
+	sparse := osd.Operation{Code: osd.SparseRead, Length: 4096, SparseRead: osd.SparseReadInput{MaxOutputBytes: 8192}}
+	for name, ops := range map[string][]osd.Operation{
+		"GETXATTR":          {getxattr},
+		"STAT and GETXATTR": {{Code: osd.Stat}, getxattr},
+		"SPARSE_READ":       {sparse},
+		"sparse compound":   {sparse, read},
+		"CHECKSUM":          {{Code: osd.Checksum, Length: 4096, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 8}}},
+		"CALL":              {compoundCallOp(osd.CallRead, "hello", "say_hello", nil)},
+	} {
+		at := func(slot int, object string) osd.Reply {
+			route := poolPlace(t, ctx, slot, object, "")
+			if connections[route.ID] == nil {
+				connections[route.ID] = mutationConnection(t, c, ctx, route)
+			}
+			r := pools.request(route, ops...)
+			reply, err := connections[route.ID].Request(ctx, r)
+			if err != nil {
+				t.Fatalf("%s at %s: %v", name, object, err)
+			}
+			return reply
+		}
+		direct, proxied := at(2, "redirect-target"), at(1, "redirected")
+		for i, op := range ops {
+			got := proxied.Operations[i]
+			if got.Length != op.Length || got.Xattr.ValueLength != 0 || got.Class.OutputLength != 0 {
+				t.Fatalf("%s operation %d did not echo the request lengths: %+v", name, i, got)
+			}
+			if len(direct.Operations[i].Data) == 0 || !bytes.Equal(direct.Operations[i].Data, proxied.Operations[i].Data) {
+				t.Fatalf("%s operation %d: direct %x, proxied %x", name, i, direct.Operations[i].Data, proxied.Operations[i].Data)
+			}
+		}
 	}
 	// IGNORE_REDIRECT serves the manifest object itself (truncated, empty);
 	// RWORDERED changes nothing visible.
@@ -173,6 +213,66 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	self := osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[1], TargetName: "plain"}}
 	if _, err := send("plain", self); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -22 {
 		t.Fatal("a self redirect must be a known -EINVAL", err)
+	}
+	// A duplicate reply returns the recorded codes and output with the
+	// request's unions; the first reply is the control.
+	poolSeed(t, ctx, 1, "resent", "", []byte("resent"), []nativeXattrEntry{{Name: []byte("probe"), Value: []byte("value")}, {Name: []byte("long"), Value: bytes.Repeat([]byte("x"), 100)}})
+	setxattr := osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "written"}, Data: []byte("w")}
+	vector := func(object string, ops ...osd.Operation) (*osd.Connection, osd.Request) {
+		route := poolPlace(t, ctx, 1, object, "")
+		if connections[route.ID] == nil {
+			connections[route.ID] = mutationConnection(t, c, ctx, route)
+		}
+		r := pools.request(route, ops...)
+		r.ModificationTime = osd.Time{Seconds: 1700007002}
+		return connections[route.ID], r
+	}
+	for name, ops := range map[string][]osd.Operation{
+		"GETXATTR": {getxattr, setxattr},
+		"CALL":     {compoundCallOp(osd.CallWrite, "hello", "write_return_data", nil)},
+	} {
+		o, r := vector("resent", ops...)
+		first, err := o.Request(ctx, r)
+		if err != nil || len(first.Operations[0].Data) == 0 {
+			t.Fatal(name, "before the resend", err)
+		}
+		r.Resubmit, r.RetryAttempt = &first.Submission, 1
+		again, err := o.Request(ctx, r)
+		if err != nil || again.UserVersion != first.UserVersion || again.Code != first.Code || again.Operations[0].Class.OutputLength != 0 || again.Operations[0].Xattr.ValueLength != 0 || !bytes.Equal(again.Operations[0].Data, first.Operations[0].Data) {
+			t.Fatal(name, "duplicate reply differs", err, again.Code, again.UserVersion, first.UserVersion)
+		}
+	}
+	// GETXATTRS encodes an empty map even when it fails, and a write reply
+	// above osd_max_write_op_reply_len is refused with the length kept.
+	getxattrs := osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}}
+	optional := getxattrs
+	optional.Flags = osd.FailOK
+	create := osd.Operation{Code: osd.WriteFull, Length: 7, Data: []byte("created")}
+	long := osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "long", MaxOutputBytes: 64}}
+	for name, tc := range map[string]struct {
+		object string
+		ops    []osd.Operation
+		code   int32
+	}{
+		"GETXATTRS of an absent object": {"xattrs-absent", []osd.Operation{getxattrs, create}, -2},
+		"oversized GETXATTR":            {"resent", []osd.Operation{long, setxattr}, -75},
+	} {
+		o, r := vector(tc.object, tc.ops...)
+		reply, err := o.Request(ctx, r)
+		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
+			t.Fatal(name, "expected a known refusal", tc.code, err)
+		}
+		first := reply.Operations[0]
+		if first.Result != tc.code || tc.code == -2 && !bytes.Equal(first.Data, make([]byte, 4)) || tc.code == -75 && (first.Xattr.ValueLength != 100 || len(first.Data) != 0) {
+			t.Fatal(name, "unexpected failure output", first)
+		}
+	}
+	o, r := vector("xattrs-optional", optional, create)
+	if reply, err := o.Request(ctx, r); err != nil || reply.Operations[0].Result != -2 || !bytes.Equal(reply.Operations[0].Data, make([]byte, 4)) {
+		t.Fatal("write after an optional GETXATTRS", err)
+	}
+	if n := poolObserve(t, ctx, 1, "xattrs-optional", "", ""); n.Code != 0 || !bytes.Equal(n.Data, create.Data) {
+		t.Fatal("the write after an optional GETXATTRS is missing", n.Code)
 	}
 	// SKIPRWLOCKS on a writing vector is refused locally.
 	if route := poolPlace(t, ctx, 1, "plain", ""); true {

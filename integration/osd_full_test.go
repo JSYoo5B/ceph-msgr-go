@@ -91,6 +91,28 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 			t.Fatal("the refused write created an object", state.Code)
 		}
 	})
+	t.Run("FULL_TRY refusal keeps earlier output", func(t *testing.T) {
+		seeded := []byte("seed-full-b")
+		// Only a write that grows the object is refused.
+		grown := write(strings.Repeat("grown", 16))
+		for _, first := range []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 64}} {
+			reply, err := send(20*time.Second, "full-b", func(r *osd.Request) { r.FullTry = true }, first, grown)
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -122 {
+				t.Fatalf("opcode %#x before the refused write: %v", first.Code, err)
+			}
+			if data := reply.Operations[0].Data; first.Code == osd.Read && !bytes.Equal(data, seeded) || first.Code == osd.Stat && len(data) != 16 {
+				t.Fatalf("opcode %#x lost its output: %x", first.Code, data)
+			}
+			// The same connection still serves the unchanged object.
+			route := poolPlace(t, ctx, 1, "full-b", "")
+			after, err := connections[route.ID].Request(ctx, pools.request(route, osd.Operation{Code: osd.Read, Length: 64}))
+			if err != nil || !bytes.Equal(after.Operations[0].Data, seeded) {
+				t.Fatal("object or session after the refusal", err)
+			}
+		}
+	})
 	t.Run("FULL_FORCE writes and deletes despite the flag", func(t *testing.T) {
 		reply, err := send(20*time.Second, "full-force", func(r *osd.Request) { r.FullForce = true }, write("forced"))
 		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
@@ -251,6 +273,12 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 	}
 	if state := poolObserve(t, ctx, 1, "ratio-try", "", ""); state.Code != -2 {
 		t.Fatal("the refused write created an object", state.Code)
+	}
+	kept, err := send(20*time.Second, "ratio-seed", func(r *osd.Request) {
+		r.FullTry, r.ModificationTime = true, osd.Time{Seconds: 1700000901}
+	}, osd.Operation{Code: osd.Read, Length: 64}, write(strings.Repeat("grown", 16)))
+	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -28 || !bytes.Equal(kept.Operations[0].Data, []byte("seeded before full")) {
+		t.Fatal("a refused vector lost its known code or its read output", err)
 	}
 	reply, err := send(20*time.Second, "ratio-force", func(r *osd.Request) { r.FullForce = true }, write("forced"))
 	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {

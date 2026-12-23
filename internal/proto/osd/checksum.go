@@ -17,7 +17,8 @@ import (
 // carry LGPL-2.1 notices; no upstream implementation is copied.
 
 // ChecksumResult is the union echoed by the OSD. The result's outer Length
-// may be shortened at EOF. Raw data contains a count and little-endian digests.
+// may be shortened at EOF. A proxy keeps the requested length.
+// Raw data contains a count and little-endian digests.
 type ChecksumResult struct {
 	ChunkSize uint32
 	Type      uint8
@@ -162,7 +163,9 @@ func validateChecksumReply(requested Operation, reply OperationResult, policy ou
 		}
 		count = reply.Length / chunk
 	}
-	if uint64(len(values)) != count {
+	// A proxy keeps the requested extent even when EOF trimmed whole chunks.
+	n := uint64(len(values))
+	if n != count && (reply.Length != requested.Length || n == 0 || n > count) {
 		return errors.New("OSD checksum value count differs from returned extent")
 	}
 	return nil

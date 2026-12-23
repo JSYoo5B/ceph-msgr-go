@@ -434,8 +434,13 @@ type Version struct {
 // Connection.Request populates decoded values only after reply validation.
 // The daemon/mds ObjectSession.Request path can return unvalidated decoded
 // values on an uncertain outcome. In that case use only Data for diagnostics.
-// Read and CompareExtent may report a shorter Length at EOF. CompareExtent
-// compares bytes beyond EOF with zero without returning a payload.
+// Read and CompareExtent may report a shorter Length at EOF. A duplicate reply
+// or an operation the OSD proxied to another object keeps the requested
+// lengths, so PayloadLength is the size of Data in every case. A Read, Call or
+// GetXattrs that failed can carry raw Data. A failed vector may also retain
+// prefetched or partially assembled Read data even with per-operation Result
+// zero. Check the aggregate code before using those bytes.
+// CompareExtent compares bytes beyond EOF with zero without returning a payload.
 // Stat's bytes describe size and mtime; this layer does not convert them into a
 // filesystem-style object API. The caller can interpret the wire data.
 // Xattr keeps attribute lengths/comparison fields separate from extents.

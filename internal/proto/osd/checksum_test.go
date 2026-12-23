@@ -94,6 +94,10 @@ func TestChecksumReplyCountAndEOF(t *testing.T) {
 	if err := validateChecksumReply(op, trimmed, outputPolicy{success: true}); err != nil {
 		t.Fatal("trimmed checksum refused", err)
 	}
+	trimmed.Length = op.Length
+	if err := validateChecksumReply(op, trimmed, outputPolicy{success: true}); err != nil {
+		t.Fatal("proxied checksum refused", err)
+	}
 	eof := valid
 	eof.Data = nil
 	eof.PayloadLength = 0
@@ -109,7 +113,8 @@ func TestChecksumReplyCountAndEOF(t *testing.T) {
 	for _, edit := range []func(*OperationResult){
 		func(r *OperationResult) { r.Checksum.Type = 1 }, func(r *OperationResult) { r.Checksum.ChunkSize = 8 }, func(r *OperationResult) { r.Length = 12 },
 		func(r *OperationResult) { r.Length = 7 },
-		func(r *OperationResult) { r.Length = 0; r.Data = checksumValues(); r.PayloadLength = 4 }, func(r *OperationResult) { r.Data = checksumValues(1); r.PayloadLength = 8 },
+		func(r *OperationResult) { r.Length = 0; r.Data = checksumValues(); r.PayloadLength = 4 }, func(r *OperationResult) { r.Data = checksumValues(1, 2, 3); r.PayloadLength = 16 },
+		func(r *OperationResult) { r.Length = 4 }, func(r *OperationResult) { r.Data = checksumValues(); r.PayloadLength = 4 },
 		func(r *OperationResult) { r.Data = []byte{255, 255, 255, 255}; r.PayloadLength = 4 }, func(r *OperationResult) { r.Offset++ },
 	} {
 		bad := valid

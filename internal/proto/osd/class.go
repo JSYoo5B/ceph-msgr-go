@@ -130,7 +130,7 @@ func validateClassReply(requested Operation, reply OperationResult) error {
 	}
 	// PrimaryLogPG.cc:6257 records the method output length; the RETURNVEC
 	// bound (4287-4306) can later clear that output with -EOVERFLOW.
-	if c.OutputLength != uint64(reply.PayloadLength) && (reply.PayloadLength != 0 || reply.Result != -75) {
+	if !outputLengthMatches(c.OutputLength, reply) {
 		return errors.New("OSD CALL output length differs from returned data")
 	}
 	return nil
