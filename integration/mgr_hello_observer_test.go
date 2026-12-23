@@ -29,9 +29,8 @@ func helloSegment(entity uint8, target ceph.Address) []byte {
 }
 
 // connectHello plays a connector against the observer: banners, then the
-// given frame through the Go frame writer (nil sends no frame and closes),
-// and waits until the observer closes the connection, by which time its
-// observation is queued.
+// given frame through the Go frame writer. A nil frame closes immediately
+// after the banners, before the observer can report EOF.
 func connectHello(t *testing.T, endpoint string, frame *transport.Frame) {
 	t.Helper()
 	conn, err := net.Dial("tcp", endpoint)
@@ -80,12 +79,21 @@ var helloTarget = ceph.Address{Type: 2, Nonce: 1234567, Endpoint: netip.MustPars
 // the wait returns the OSD and passes the other two.
 func TestAwaitOSDHelloPassesOtherConnectorsFirst(t *testing.T) {
 	endpoint, hellos := startHelloObserver(t)
-	connectHello(t, endpoint, helloFrame(1, helloTarget))
-	connectHello(t, endpoint, nil)
-	connectHello(t, endpoint, helloFrame(4, helloTarget))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	osd, passed, err := awaitOSDHello(ctx, hellos, helloTarget)
+	// The observer reads each connection concurrently. Wait for each
+	// observation before admitting the next connector.
+	ordered := make(chan connectorHello, 3)
+	for _, frame := range []*transport.Frame{helloFrame(1, helloTarget), nil, helloFrame(4, helloTarget)} {
+		connectHello(t, endpoint, frame)
+		select {
+		case h := <-hellos:
+			ordered <- h
+		case <-ctx.Done():
+			t.Fatal("missing connector observation", ctx.Err())
+		}
+	}
+	osd, passed, err := awaitOSDHello(ctx, ordered, helloTarget)
 	if err != nil || osd.Entity != 4 || osd.Target != helloTarget {
 		t.Fatal("OSD HELLO", osd, err)
 	}
