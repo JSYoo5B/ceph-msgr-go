@@ -267,6 +267,8 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 	for _, changedID := range []bool{false, true} {
 		t.Run(map[bool]string{false: "renewal", true: "new-global-id"}[changedID], func(t *testing.T) {
 			c, m, peer, ctx, dials := mdsTestOpen(t)
+			// Stop the supervisor before cleanup disconnects the replacement MON.
+			defer cleanuptest.Close(c)
 			original := c.Snapshot().MDSTicket
 			if original.Expires.IsZero() || original.RenewAfter.IsZero() || !c.Snapshot().OSDTicket.Expires.IsZero() {
 				t.Fatal("independent MDS ticket unavailable")
@@ -468,6 +470,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 	for _, kind := range []string{"rank", "nonce", "lossy", "authentication-global-id"} {
 		t.Run(kind, func(t *testing.T) {
 			c, _, ctx, _ := mdsTestClient(t, messenger.SecureMode)
+			defer cleanuptest.Close(c)
 			var attempts int
 			client.Of(c).Config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				if err := ctx.Err(); err != nil {
