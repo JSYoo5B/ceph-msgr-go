@@ -344,16 +344,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("on:\n  delete:", refresh)
         self.assertIn("github.event_name == 'delete' && github.event.ref_type == 'branch'", refresh)
         self.assertIn("DELETED_BRANCH: ${{ github.event.ref }}", refresh)
-        self.assertIn("pull_request_target:\n    types: [edited]", refresh)
-        self.assertIn("github.event_name == 'pull_request_target' && github.event.changes.base.ref.from", refresh)
-        self.assertIn("workflows: [Basic CI, Code quality, PR native]", refresh)
+        self.assertNotIn("pull_request_target", refresh)
+        self.assertIn("workflows: [Basic CI, Code quality, PR native, PR target]", refresh)
         self.assertIn("types: [requested]", refresh)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", refresh)
         for text, job, publisher, sha in (
             (pipeline, "request", "register", "steps.pull.outputs.sha"),
             (pipeline, "report", "evaluate", "needs.request.outputs.sha"),
-            (refresh, "evaluate", "evaluate", "github.event.pull_request.head.sha || github.event.workflow_run.head_sha || inputs.sha"),
+            (refresh, "evaluate", "evaluate", "github.event.workflow_run.head_sha || inputs.sha"),
         ):
             body = job_slice(text, job)
             self.assertEqual(re.findall(r"^          ref: (.*)$", body, re.M), ["${{ github.workflow_sha }}"])

@@ -1,0 +1,17 @@
+name: PR target
+# Routing hint only. The default-branch controllers verify live GitHub data.
+run-name: ${{ github.event.action == 'edited' && !github.event.changes.base.ref.from && 'text' || github.event.action }} ${{ github.base_ref }} ${{ github.event.number }}
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: echo 'PR target signaled'
