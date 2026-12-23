@@ -250,8 +250,12 @@ func TestMDSCephFSDataMutationsAreOneShotAndOrdered(t *testing.T) {
 	var result mdsCephFSDataResult
 	// Ordered mutations are refused before any native work without their
 	// prerequisite.
-	for _, name := range []string{"layout-clear", "write-native", "write-trunc", "truncate", "snapshot-create", "snapshot-remove", "capsnap-create-a", "capsnap-create-b", "capsnap-remove-a", "capsnap-remove-b"} {
-		if err := c.mdsCephFSDataAct(context.Background(), 1, mdsCephFSDataAction{name: name, target: "dir"}, &result); wrongRefusal(t, err, name+" requires an applied "+mdsCephFSDataMutations[name]) {
+	for name, prerequisite := range map[string]string{
+		"layout-clear": "layout-set", "write-native": "layout-set", "write-trunc": "layout-set", "truncate": "write-trunc",
+		"snapshot-create": "layout-set", "snapshot-remove": "snapshot-create", "capsnap-create-a": "layout-set", "capsnap-create-b": "capsnap-create-a",
+		"capsnap-remove-a": "capsnap-create-a", "capsnap-remove-b": "capsnap-create-b",
+	} {
+		if err := c.mdsCephFSDataAct(context.Background(), 1, mdsCephFSDataAction{name: name, target: "dir"}, &result); wrongRefusal(t, err, name+" requires an applied "+prerequisite) {
 			t.Fatal("mutation admitted without its prerequisite", name)
 		}
 	}
