@@ -89,9 +89,9 @@ func run(args []string) error {
 }
 
 func write(path string, res result) error {
-	// The archived report names no host path, as Session.Settle does.
-	if res.Report.Output != "" {
-		res.Report.Output = filepath.Base(res.Report.Output)
+	// The archived report names no host path, as Session.SettleReport does.
+	if res.Output != "" {
+		res.Output = filepath.Base(res.Output)
 	}
 	data, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
