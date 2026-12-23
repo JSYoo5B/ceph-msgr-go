@@ -450,6 +450,7 @@ def main():
     (output/"summary.md").write_text(text, encoding="utf-8")
     (output/"details.md").write_text(details, encoding="utf-8")
     receipt = {"schema": SCHEMA, "base": args.base, "head": args.head, "target_base": args.target_base, "status": status,
+               "target_ref": os.environ.get("GITHUB_BASE_REF", ""),
                "run_id": int(os.environ.get("GITHUB_RUN_ID", "0")), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
                "analysis_sha": git("rev-parse", "HEAD").decode().strip(), "elapsed_seconds": elapsed,
                "maximum_child_rss_kib": peak, "go_version": subprocess.check_output(["go", "version"]).decode().strip(),

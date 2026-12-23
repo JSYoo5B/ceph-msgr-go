@@ -18,7 +18,7 @@ class CollectionTests(unittest.TestCase):
     def test_real_pair_and_test_only_skip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = dict(os.environ, CGO_ENABLED="0", GOWORK="off",
+            env = dict(os.environ, GITHUB_BASE_REF="develop", CGO_ENABLED="0", GOWORK="off",
                        GIT_AUTHOR_NAME="Quality test", GIT_AUTHOR_EMAIL="quality@example.invalid",
                        GIT_COMMITTER_NAME="Quality test", GIT_COMMITTER_EMAIL="quality@example.invalid")
 
@@ -47,6 +47,7 @@ class CollectionTests(unittest.TestCase):
                 "--golangci-lint", str(LINTER))
             receipt = json.loads((output / "receipt.json").read_text())
             self.assertEqual(receipt["status"], "complete")
+            self.assertEqual(receipt["target_ref"], "develop")
             self.assertEqual((receipt["base"], receipt["head"]), (base, head))
             delta = json.loads((output / "structure-delta.json").read_text())
             self.assertEqual(len(delta["changed_owners"]), 1)

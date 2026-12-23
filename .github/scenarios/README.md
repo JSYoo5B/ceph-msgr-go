@@ -539,8 +539,9 @@ A missing hash means the corresponding file was unavailable.
 An expired artifact is no longer verifiable evidence.
 The permanent summary belongs in the GitHub Release notes.
 
-To check failed-test retention, dispatch `diagnostics-proof.yml` on
-`main`. The workflow stages one test from `tools/testdata` only in
+To check failed-test retention, run `gh workflow run diagnostics-proof.yml`
+on the [repository default](../../CONTRIBUTING.md#default-branch-automation).
+The workflow stages one test from `tools/testdata` only in
 its disposable checkout and builds an independent reference binary.
 The test deliberately fails after a real MON command reply.
 The job compares the running binary and embedded test source hashes
@@ -742,7 +743,8 @@ fixtures.
 
 ### Discovering and adopting Tentacle patches
 
-Run `gh workflow run patch-discovery.yml --ref main` for observations only.
+Run `gh workflow run patch-discovery.yml` on the
+[repository default](../../CONTRIBUTING.md#default-branch-automation) for observations only.
 `patches.json` beside this guide lists up to two additional upstream
 Tentacle images by tag and immutable multi-platform index digest.
 `tools/patch_discovery.py` selects the MON ping rows because each

@@ -42,11 +42,11 @@ import publish_structural_review as reporter
 REPO = "owner/repository"
 BASE, HEAD = "a"*40, "b"*40
 LINKED = {"number": 7, "base": {"sha": BASE, "ref": "main", "repo": {"id": 1}},
-          "head": {"sha": HEAD, "repo": {"id": 2}}}
+          "head": {"sha": HEAD, "ref": "main", "repo": {"id": 2}}}
 RUN = {"id": 10, "run_attempt": 2, "workflow_id": 3, "event": "pull_request", "status": "completed", "conclusion": "success",
        "path": ".github/workflows/structural-collect.yml", "repository": {"id": 1, "full_name": REPO},
-       "head_repository": {"id": 2}, "head_sha": HEAD, "pull_requests": [LINKED]}
-PULL = {"state": "open", "head": {"sha": HEAD, "repo": {"id": 2}},
+       "head_repository": {"id": 2}, "head_branch": "main", "head_sha": HEAD, "pull_requests": [LINKED]}
+PULL = {"state": "open", "head": LINKED["head"],
         "base": {"ref": "main", "repo": {"full_name": REPO}}}
 
 
@@ -54,7 +54,7 @@ def archive(receipt_changes=None, extra=None, summary="Safe report", status="una
     files = {"summary.md": summary.encode()}
     if status == "complete":
         files.update({name: b"{}" for name in reporter.FILES-{"receipt.json", "summary.md"}})
-    receipt = {"schema": reporter.SCHEMA, "base": BASE, "target_base": BASE, "head": HEAD, "analysis_sha": HEAD,
+    receipt = {"schema": reporter.SCHEMA, "base": BASE, "target_base": BASE, "target_ref": "main", "head": HEAD, "analysis_sha": HEAD,
                "run_id": 10, "attempt": 2, "status": status,
                "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
     receipt.update(receipt_changes or {})
@@ -75,7 +75,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(text, "Safe report")
 
     def test_mismatched_identity_and_missing_evidence_are_refused(self):
-        for change in ({"base": "invalid"}, {"target_base": "invalid"}, {"target_base": HEAD.upper()},
+        for change in ({"target_ref": ""}, {"target_ref": None}, {"base": "invalid"}, {"target_base": "invalid"}, {"target_base": HEAD.upper()},
                        {"target_base": HEAD, "run_id": 11}, {"head": BASE}, {"run_id": 11}, {"run_id": "10"},
                        {"attempt": 1}, {"attempt": True}, {"schema": "other"},
                        {"status": "pass"}, {"files": {}}, {"status": "complete"}):
@@ -251,7 +251,7 @@ class AssociationTests(unittest.TestCase):
         self.assertEqual(reporter.association(RUN, REPO)["number"], 7)
         for edit in ({"event": "push"}, {"path": ".github/workflows/other.yml"}, {"status": "in_progress"},
                      {"conclusion": "cancelled"}, {"pull_requests": [LINKED, LINKED]},
-                     {"head_sha": BASE}, {"head_repository": {"id": 3}}):
+                     {"head_branch": "other"}, {"head_sha": BASE}, {"head_repository": {"id": 3}}):
             with self.subTest(edit=edit), self.assertRaises(reporter.Refusal):
                 reporter.association({**RUN, **edit}, REPO)
         # GitHub drops the association of a merged or closed PR: nothing to
@@ -261,7 +261,8 @@ class AssociationTests(unittest.TestCase):
     def test_closed_moved_head_and_changed_repo_are_stale(self):
         self.assertTrue(reporter.current(PULL, LINKED, REPO))
         for edit in ({"state": "closed"}, {"head": {"sha": BASE, "repo": {"id": 2}}},
-                     {"head": {"sha": HEAD, "repo": {"id": 3}}},
+                     {"head": {**LINKED["head"], "repo": {"id": 3}}},
+                     {"head": {**LINKED["head"], "ref": "other"}},
                      {"base": {"ref": "other", "repo": {"full_name": REPO}}}):
             self.assertFalse(reporter.current({**PULL, **edit}, LINKED, REPO))
 
@@ -287,6 +288,40 @@ class PublishTests(unittest.TestCase):
             self.assertIn(suffix, reads)
             return copy.deepcopy(reads[suffix])
         return api, calls, reads
+
+    def test_development_promotion_and_linked_fork(self):
+        for source, repo, target in (("topic", 1, "develop"), ("develop", 1, "main"), ("main", 2, "develop")):
+            with self.subTest(source=source, repo=repo, target=target):
+                head = {"sha": HEAD, "ref": source, "repo": {"id": repo}}
+                linked = dict(LINKED, head=head, base=dict(LINKED["base"], ref=target))
+                pull = dict(PULL, head=head, base=dict(PULL["base"], ref=target))
+                api, calls, reads = self.api_fixture(pull=pull, raw=archive({"target_ref": target}, status="complete"))
+                reads["/actions/runs/10"] = dict(RUN, head_repository=head["repo"], head_branch=source,
+                                               pull_requests=[linked])
+                with mock.patch.object(reporter, "api", side_effect=api):
+                    self.assertEqual(reporter.publish(REPO, 10, 2), "structural report published")
+                self.assertEqual([c[:2] for c in calls if c[1] != "GET"], [("/issues/7/comments", "POST")])
+
+    def test_same_head_retarget_never_relabels_the_report(self):
+        old = {"id": 30, "user": {"login": "github-actions[bot]"},
+               "body": reporter.MARKER + "\n<!-- structural-review-run:9:1 -->\nold"}
+        moved = dict(PULL, base=dict(PULL["base"], ref="develop"))
+        for phase in ("before", "refreshed association", "before write"):
+            with self.subTest(phase=phase):
+                api, calls, reads = self.api_fixture([old], pull=PULL if phase == "before write" else moved)
+                if phase == "refreshed association":
+                    linked = dict(LINKED, base=dict(LINKED["base"], ref="develop"))
+                    reads["/actions/runs/10"] = dict(RUN, pull_requests=[linked])
+
+                def read(path, *args, **kwargs):
+                    result = api(path, *args, **kwargs)
+                    if path.endswith("/pulls/7"):
+                        reads["/pulls/7"] = moved
+                    return result
+
+                with mock.patch.object(reporter, "api", side_effect=read):
+                    self.assertIn("nothing published", reporter.publish(REPO, 10, 2))
+                self.assertTrue(all(c[1] == "GET" for c in calls))
 
     def test_a_merged_pr_run_publishes_nothing_and_does_not_fail(self):
         api, calls, reads = self.api_fixture()
@@ -605,7 +640,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("workflow_run:", workflow)
         self.assertIn("workflows: [Structural review evidence]", workflow)
         self.assertIn("    types: [completed]\n", workflow)
-        self.assertIn("    branches-ignore: [main]\n", workflow)
+        self.assertNotRegex(workflow, r"(?m)^ +branches(?:-ignore)?:")
+        self.assertEqual(workflow.count("actions/checkout@"), 1)
+        self.assertIn("ref: ${{ github.sha }}", workflow)
+        self.assertNotIn("github.event.repository.default_branch", workflow)
+        self.assertNotIn("structural", (root/".github/rulesets/main.json").read_text().lower())
         self.assertIn("if: github.event.workflow_run.event == 'pull_request'", workflow)
         self.assertIn("pull-requests: write", workflow)
         self.assertNotIn("pull_request_target", workflow)
