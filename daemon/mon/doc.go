@@ -727,6 +727,7 @@
 // OSD, MDS and MGR session masks in internal/policy, and the public types
 // and Peer.SendMessage in this package. The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (this package),
+// TestMonSessionNative (internal/proto/mon, MKVData),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
 // (internal/proto/mon and internal/proto/osd, over the existing OSD-role and MPing native vectors) and
 // TestCephMonRoleIntegration (integration). The scope below is the
@@ -744,7 +745,9 @@
 // directions per type (in the format of the existing *-native-provenance.json
 // vectors), and stock-peer exchanges in which a native client and stock OSD,
 // MDS and MGR daemons reach a Go MON-role endpoint driven by a test-fixture
-// consumer under integration/fixture.
+// consumer under integration/fixture. For MKVData the consumer supplies
+// the subscription policy, prefix, versions and changes. A starting stock
+// MGR logs the full and incremental changes applied before module startup.
 //
 // # Unverified
 //
