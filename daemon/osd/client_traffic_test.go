@@ -167,8 +167,18 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if in, err = server.Next(daemontest.Bounded(t)); err != nil || in.Type != 2 || in.ClientOp != nil {
 		t.Fatal("ping", in, err)
 	}
-	// After the session ended a reply is not sent.
+	// Leave a distinct operation unanswered until the session ends.
+	last := testRequest(t, id.Features, 0x1123)
+	last.Sequence = 5
+	client.Message(t, last)
+	in, err = server.Next(daemontest.Bounded(t))
+	if err != nil || in.ClientOp == nil || in.ClientOp.Transaction != last.Transaction {
+		t.Fatal("last operation", in, err)
+	}
 	_ = server.Close()
+	if err := in.ClientOp.Reply(daemontest.Bounded(t), reply); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrReplyDone) {
+		t.Fatal("first reply after Close", err)
+	}
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply after a written reply", err)
 	}
