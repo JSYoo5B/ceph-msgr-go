@@ -66,7 +66,7 @@ var ErrPeerFeature = fmt.Errorf("%w: OSD role session lacks the feature selectin
 // ErrReplyDone refuses a second reply through the same received
 // operation or command, or a reply whose first attempt was written or has
 // an uncertain outcome. It wraps messenger.ErrNotSent for the duplicate.
-var ErrReplyDone = daemon.NotSent(errors.New("ceph: OSD role reply already sent"))
+var ErrReplyDone = fmt.Errorf("%w: OSD role reply already sent", messenger.ErrNotSent)
 
 // Features of the public session (include/ceph_features.h; incarnation-2
 // masks carry bit 57).
