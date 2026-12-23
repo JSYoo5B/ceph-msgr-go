@@ -256,19 +256,26 @@ def select_event(event, payload, env, get):
         return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
                     mode="qualify", stage=stage)
 
-    require(event == "pull_request_target", "unsupported event")
-    action = payload["action"]
-    require(action in ("opened", "reopened", "synchronize") or
-            (action == "edited" and payload.get("changes", {}).get("base", {}).get("ref", {}).get("from")),
-            "not a candidate update")
-    pr = payload["pull_request"]
-    identity = pull_identity(pr)
-    number, repo, target, source, branch, head = identity
-    require(repo == REPOSITORY and number == payload["number"], "wrong pull request")
+    require(event == "workflow_run" and payload["action"] == "requested", "unsupported event")
+    run = payload["workflow_run"]
+    require(run["event"] == "pull_request" and run["path"] == ".github/workflows/pr-target.yml"
+            and run["repository"]["full_name"] == REPOSITORY, "unexpected signal")
+    # PR-controlled text can suggest a lookup, never supply the checkout.
+    # A fork can lack run associations. Check its exact source against the
+    # live PR too, and reject contradictory associations when present.
+    match = re.fullmatch(r"(opened|reopened|synchronize|edited) (main|support/0\.[0-9]+) ([1-9][0-9]*)",
+                         run["display_title"])
+    require(match, "not a candidate update")
+    action, target, number = match[1], match[2], int(match[3])
+    source, branch, head = run["head_repository"]["full_name"], run["head_branch"], full_sha(run["head_sha"])
+    identity = (number, REPOSITORY, target, source, branch, head)
+    require(not run["pull_requests"] or any(
+        pr["number"] == number and pr["base"]["ref"] == target and pr["head"]["sha"] == head
+        for pr in run["pull_requests"]), "wrong pull request")
+    execution["signal_run"] = run["id"]
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
-    # GitHub may send the previous test merge in the webhook. Wait only for
-    # computation of the merge for these exact refs, never for another push.
+    # Wait only for computation of the merge for these exact refs.
     for delay in (0, 1, 2, 4, 8):
         if delay:
             time.sleep(delay)
@@ -279,7 +286,7 @@ def select_event(event, payload, env, get):
             break
     require(current["mergeable"] is True, "test merge unavailable")
     sha = full_sha(current["merge_commit_sha"])
-    # Both PR objects can retain an earlier base SHA after the branch moves.
+    # The PR can retain an earlier base SHA after the branch moves.
     # Only the test merge is checked out. Its first parent must be this tip.
     tip = get(f"git/ref/heads/{target}")
     require(tip["ref"] == f"refs/heads/{target}" and tip["object"]["type"] == "commit",
@@ -302,7 +309,7 @@ def route(args):
 
 def bind_execution(execution, sha, mode):
     require(execution["tested"] == sha and execution["mode"] == mode, "wrong event candidate")
-    if execution["event"] == "pull_request_target":
+    if execution["event"] == "workflow_run":
         parents = subprocess.check_output(["git", "show", "-s", "--format=%P", sha], text=True)
         require(parents.split() == [execution["base"], execution["head"]], "wrong test merge parents")
 
@@ -543,7 +550,7 @@ def verdict(args):
     if args.mode == "qualify":
         required = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         verify_coverage(plan, required)
-        if execution["event"] != "pull_request_target":
+        if execution["event"] != "workflow_run":
             report_recoveries(args.results, args.sha, args.run, args.attempt)
     else:
         print("Observations only. This run cannot qualify a candidate.")
