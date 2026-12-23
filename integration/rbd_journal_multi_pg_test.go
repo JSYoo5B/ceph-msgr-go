@@ -478,7 +478,7 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	}
 	s := m.Split
 	distinct := s != nil && len(s.PGs) == len(objects) && len(slices.Compact(slices.Sorted(slices.Values(s.PGs)))) == len(objects)
-	if !distinct || s.Attempts < 1 || !slices.Equal(s.Objects, objects) || !slices.Equal(s.Hashes, m.Hashes) {
+	if !distinct || len(s.Hashes) != len(objects) || s.Attempts < 1 || !slices.Equal(s.Objects, objects) || !slices.Equal(s.Hashes, m.Hashes) {
 		fail("split: the native setup's hashes are not the OSDMap's seeds of journal objects %v in distinct PGs: setup %s, OSDMap %v", objects, text(s), m.Hashes)
 	} else {
 		for i := range objects {

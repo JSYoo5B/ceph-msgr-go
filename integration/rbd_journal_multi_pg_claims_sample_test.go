@@ -283,6 +283,7 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 		"missing pause time":      {false, "observe-answered", func(r *rec) { r.Held.Lease.PausedAt = 0 }},
 		"one PG":                  {false, "observe-held", func(r *rec) { m(r).Split2.After.PGID, r.Held.Placed.Second.PGID = "4.0", "4.0" }},
 		"PG B led by PG A's OSD":  {false, "observe-held", func(r *rec) { m(r).SecondPrimary = 0 }},
+		"both hash lists missing": {false, "observe-held", func(r *rec) { m(r).Split.Hashes, m(r).Hashes = nil, nil }},
 		"setup hash differs":      {false, "observe-held", func(r *rec) { m(r).Split.Hashes[1] = 0x23 }},
 		"setup split into one PG": {false, "observe-held", func(r *rec) { m(r).Split.PGs[1] = 0 }},
 		"PG A apart from the header": {false, "observe-held", func(r *rec) {
