@@ -54,10 +54,8 @@ const (
 	CompAlgBrotli CompressionAlgorithm = 5
 )
 
-// SupportedCompressionMethods are the algorithms this client implements, in the
-// default CLIENT preference order. Only algorithms with a pure-Go
-// codec and an unambiguous Ceph onwire format are listed; zlib is deferred
-// until its window-size format is pinned, so the server never selects it.
+// SupportedCompressionMethods lists the implemented pure-Go wire codecs.
+// The dialing policy chooses which methods to offer and in what order.
 var SupportedCompressionMethods = []CompressionAlgorithm{CompAlgZstd, CompAlgSnappy}
 
 // compressionSupported reports whether the negotiated method has a codec here.
