@@ -435,10 +435,13 @@ def representative_summary(plan, found):
     for batch in plan["batches"]:
         repetition = batch["repetition_id"]
         jobs = {job["scenario"]: job for job in batch["include"]}
+        # Only the planning attempt dispatches every job. Later attempts
+        # can rerun a subset and cannot replace a lost initial observation.
         missing = set(jobs)
         for source, record in found[batch["batch"]]:
             sid = record["scenario"]
-            missing.discard(sid)
+            if record["run_attempt"] == plan["plan_attempt"]:
+                missing.discard(sid)
             label = f"r{repetition}/a{record['run_attempt']}"
             config = representative_config(plan, jobs[sid], record)
             cleanup = representative_cleanup(source, record)
@@ -451,8 +454,10 @@ def representative_summary(plan, found):
             if not config or outcome != "passed" or cleanup != "verified":
                 problems.append(f"{sid} {label} incomplete or failed, cleanup {cleanup}")
             groups[sid, config or f"unmatched {label}"].append(f"{label} {outcome} (cleanup {cleanup})")
-        for sid in missing:
-            groups[sid, "missing"].append(f"r{repetition} no result")
+        for sid in sorted(missing):
+            observation = f"r{repetition}/a{plan['plan_attempt']} no result (cleanup unknown)"
+            groups[sid, "missing"].append(observation)
+            problems.append(f"{sid} {observation}")
     print("\n### Representative observations\n")
     for (sid, config), observations in sorted(groups.items()):
         print(f"- `{sid}` `{config}` — " + ", ".join(observations))

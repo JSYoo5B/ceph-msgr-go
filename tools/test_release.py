@@ -461,6 +461,16 @@ class Representative(unittest.TestCase):
             self.assertIn("r1/a1 failed (cleanup verified), r2/a1 passed", output.getvalue())
             self.assertIn("2" * 64 + "` — r1/a2 passed", output.getvalue())
 
+            # A runner lost before recording leaves no cleanup evidence either.
+            (first / "result.json").unlink()
+            (first / inventory.name).unlink()
+            output = io.StringIO()
+            with self.assertRaisesRegex(ValueError, "r1/a1 no result"):
+                judge()
+            self.assertIn("r1/a1 no result", output.getvalue())
+            self.assertIn("r1/a2 passed (cleanup verified)", output.getvalue())
+            self.assertNotIn("r2/a2 no result", output.getvalue())
+
 
 class Evidence(unittest.TestCase):
     def setUp(self):
