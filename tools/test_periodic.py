@@ -46,7 +46,8 @@ class PeriodicTests(unittest.TestCase):
             def runs(command, timeout):
                 url = command[-1]
                 urls.append(url)
-                return json.dumps({"total_count": int(f"status={active}&" in url)})
+                runs = [{"event": "workflow_dispatch"}] if f"status={active}&" in url else []
+                return json.dumps({"workflow_runs": runs})
 
             api.side_effect = runs
             self.assertEqual(periodic.release_active("example/module"), active is not None)
@@ -55,6 +56,29 @@ class PeriodicTests(unittest.TestCase):
         api.side_effect = subprocess.CalledProcessError(1, "gh")
         with self.assertRaises(subprocess.CalledProcessError):
             periodic.release_active("example/module")
+
+    @patch("periodic.subprocess.check_output")
+    def test_edit_and_plan_only_do_not_defer_a_sample(self, api):
+        runs = [dict(id=1, event="pull_request_target"), dict(id=2, event="push")]
+        jobs = {1: [], 2: [dict(name="Plan 123", conclusion="success"),
+                           dict(name="Platform / unit", conclusion="skipped")]}
+
+        def response(command, timeout):
+            url = command[-1]
+            if "/jobs?" in url:
+                return json.dumps({"jobs": jobs[int(url.split("/runs/")[1].split("/")[0])]})
+            return json.dumps({"workflow_runs": runs if "status=in_progress&" in url else []})
+
+        api.side_effect = response
+        self.assertFalse(periodic.release_active("example/module"))
+        jobs[1].append(dict(name="Plan 123", conclusion="skipped"))
+        self.assertFalse(periodic.release_active("example/module"))
+        for name in ("Native (0) / capacity / allocate", "Platform / unit"):
+            jobs[2] = [dict(name=name, conclusion=None)]
+            self.assertTrue(periodic.release_active("example/module"))
+        runs.append(dict(id=3, event="workflow_dispatch"))
+        jobs[2] = []
+        self.assertTrue(periodic.release_active("example/module"))
 
     def test_only_first_attempt_draws_and_uploads(self):
         workflow = (WORKFLOWS / "periodic.yml").read_text()
