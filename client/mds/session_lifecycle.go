@@ -36,7 +36,7 @@ func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	return m.beginSession(ctx, options, []message.Message{request}, 0, nil)
+	return m.beginSession(ctx, options, []message.Message{request}, options.Metadata["uuid"], 0, nil)
 }
 
 func validateSessionOptions(options *SessionOptions) error {
@@ -54,7 +54,7 @@ func validateSessionOptions(options *SessionOptions) error {
 
 // beginSession admits one session on m, queues its opening messages
 // (REQUEST_OPEN, or the MClientReconnect sequence) and waits for OPEN.
-func (m *Connection) beginSession(ctx context.Context, options SessionOptions, messages []message.Message, reconnectFrom uint64, prepare func(*Session) error) (*Session, error) {
+func (m *Connection) beginSession(ctx context.Context, options SessionOptions, messages []message.Message, uuid string, reconnectFrom uint64, prepare func(*Session) error) (*Session, error) {
 	c := m.client
 	c.core.Mu.Lock()
 	if c.core.Closed || m.closed || m.ctx.Err() != nil {
@@ -85,7 +85,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	c.mdsConns().sessionGeneration++
 	session := &Session{conn: m, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
 		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), state: SessionOpening,
-		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: options.Metadata["uuid"]}
+		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: uuid}
 	m.cephfs = session
 	c.core.Mu.Unlock()
 	if prepare != nil {

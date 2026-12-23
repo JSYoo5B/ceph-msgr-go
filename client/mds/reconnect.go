@@ -86,7 +86,9 @@ type ReconnectState struct {
 // to an MDS that already left its reconnect phase is denied. The state is sent as MClientReconnect v5
 // (split into several messages with the "more" flag when it exceeds a frame);
 // the MDS answers OPEN, which starts a new local session generation with push
-// sequence zero, or CLOSE (ErrSessionReconnectDenied). REJECT returns
+// sequence zero, or CLOSE (ErrSessionReconnectDenied). Reconnect ignores
+// options.Metadata because MClientReconnect carries no client metadata.
+// Reclaim still checks the uuid from the original OPEN. REJECT returns
 // *SessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
 // OpenSession: after the first message is queued its expiry returns the
@@ -179,7 +181,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		}
 		return nil
 	}
-	session, err := m.beginSession(ctx, options, messages, status.Generation, prepare)
+	session, err := m.beginSession(ctx, options, messages, previous.uuid, status.Generation, prepare)
 	if err != nil {
 		if opening == nil {
 			// beginSession can refuse before prepare transfers these slots

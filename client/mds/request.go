@@ -28,8 +28,8 @@ var (
 	// ErrReclaimSelf refuses reclaiming this session's own uuid.
 	ErrReclaimSelf = errors.New("ceph: a session cannot reclaim its own uuid")
 	// ErrReclaimUncertain refuses a reclaim on a session whose earlier reclaim
-	// ended without its reply: the reply has no request identity, so a late one
-	// could not be told apart from the answer to a new request. Open a new
+	// ended without its reply or returned -EPERM. A late or duplicate reply
+	// has no request identity to distinguish it from a new answer. Open a new
 	// session instead.
 	ErrReclaimUncertain = errors.New("ceph: an earlier MDS reclaim on this session has an unknown outcome")
 	// ErrReclaimPending refuses a second concurrent reclaim on a session.
