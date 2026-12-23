@@ -43,7 +43,7 @@ func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || result.PG != pg || result.Namespace != namespace || result.Scope == "" {
+	if !testcluster.FixtureSource(result.Commit) || result.PG != pg || result.Namespace != namespace || result.Scope == "" {
 		t.Fatal("native PG inventory identity differs", result)
 	}
 	return result

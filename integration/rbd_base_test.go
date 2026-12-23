@@ -521,7 +521,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	plan, native := oracle.Plan, oracle.Native
 	token := oracle.Token
 	identity := os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if oracle.Source != mdsFreshSource || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || plan.Pool != "ceph-msgr-rbd-"+token || plan.Image != "ceph-msgr-image-"+token ||
+	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || plan.Pool != "ceph-msgr-rbd-"+token || plan.Image != "ceph-msgr-image-"+token ||
 		oracle.Pool.Name != plan.Pool || oracle.Pool.Flags&1 != 0 || native.PoolID != oracle.Pool.ID || native.Action != "setup" || native.Token != token ||
 		identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+plan.Pool ||
 		len(native.Snapshots) != 1 || len(native.ClassCalls) != 8 || plan.Order != 16 || plan.Features != 1 {
@@ -1136,7 +1136,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		}
 		evidence.WatchResult = &result
 		final := result.Native
-		if result.Source != mdsFreshSource || result.Token != token || result.RequestID != opened.RequestID || result.Action != "watch" || !result.Complete || result.Error != "" ||
+		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.RequestID != opened.RequestID || result.Action != "watch" || !result.Complete || result.Error != "" ||
 			result.Mutation == nil || result.Mutation.Kind != "native-resize" || result.Mutation.State != "applied" || final == nil || final.NativeGlobalID != opened.NativeGlobalID ||
 			final.Stat.Size != plan.ResizeNoAck || len(final.Snapshots) != 1 || final.Snapshots[0] != snapshot || result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut {
 			t.Fatal("native RBD watch receipt differs", result.Error)

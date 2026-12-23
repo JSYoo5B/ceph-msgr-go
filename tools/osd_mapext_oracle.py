@@ -8,6 +8,7 @@ identical independent native and Go operations. Native stat/read observations
 before and after retain bytes, nanosecond mtime and user version. No mutation,
 routing, socket interception or retry is implemented by this helper.
 """
+import native_env
 import argparse
 from pathlib import Path
 import re
@@ -60,8 +61,7 @@ def run(root, out):
     name, offset, length = request(omap.read_json(out / "osd-mapext-input.json"))
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("extent map oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     owned = writes.check_ownership(omap.read_json(out / (writes.OWNED + ".json")), metadata)
     if name not in owned:
         raise ValueError("extent map observation requires a fixture-owned object")

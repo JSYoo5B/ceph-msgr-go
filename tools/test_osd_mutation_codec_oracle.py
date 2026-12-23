@@ -1,6 +1,10 @@
 import pathlib
 import struct
 import unittest
+from unittest import mock
+import tempfile
+
+import native_env
 
 import osd_mutation_codec_oracle as oracle
 
@@ -12,6 +16,13 @@ class NativeMutationInputs(unittest.TestCase):
             with self.subTest(vector=name):
                 self.assertEqual(front, bytes.fromhex((root / (name + ".front.hex")).read_text()))
                 self.assertEqual(data, bytes.fromhex((root / (name + ".data.hex")).read_text()))
+
+    def test_codec_package_needs_matching_version_and_source(self):
+        for short, full in (("other", native_env.REFERENCE_DAEMON),
+                            (native_env.REFERENCE_VERSION, native_env.REFERENCE_DAEMON.replace(oracle.COMMIT, "0" * 40))):
+            with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+                    oracle.subprocess, "check_output", side_effect=[short, full]), self.assertRaises(ValueError):
+                oracle.collect(pathlib.Path(temp))
 
     def test_request_head_and_ordered_data(self):
         front, data = oracle.request(oracle.OPS)

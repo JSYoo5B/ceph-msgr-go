@@ -42,7 +42,7 @@ import (
 // left stopped, and it reads the OSD back up: the same running container, up
 // and in, and a newer incarnation unless the stop was never issued.
 //
-// References at mdsFreshSource (LGPL-2.1, no code copied): osd/OSD.cc
+// References at v20.2.4 (LGPL-2.1, no code copied): osd/OSD.cc
 // shutdown (osd_fast_shutdown and has_null_manager), os/memstore/MemStore.cc
 // mount (_load) and umount (_save), mon/PGMap.cc dump_filtered_pg_stats and
 // osd/osd_types.cc pg_stat_t::dump.

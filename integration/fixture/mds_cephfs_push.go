@@ -38,7 +38,7 @@ import (
 // flush_session), mds/MDCache.cc (broadcast_quota_to_client,
 // do_realm_invalidate_and_update_notify, notify_global_snaprealm_update,
 // upkeep_main), mds/MDSRank.cc (cache drop), mds/MDSAuthCaps.cc and
-// pybind/cephfs/cephfs.pyx at mdsFreshSource (LGPL-2.1 references; no code
+// pybind/cephfs/cephfs.pyx at v20.2.4 (LGPL-2.1 references; no code
 // copied).
 
 const (
@@ -361,7 +361,7 @@ func (c *fixtureCluster) prepareMDSCephFSPush(ctx context.Context, out string) e
 // sets its normalization and reads the three values back with getxattr, which
 // the native client answers through the MDS (GETVXATTR), not from the
 // InodeStat it cached. It always shuts down.
-// Source: pybind/cephfs/cephfs.pyx at mdsFreshSource; independent driver.
+// Source: pybind/cephfs/cephfs.pyx at v20.2.4; independent driver.
 const mdsCephFSPushNativePython = `
 import cephfs, json, os, sys, time
 identity, fsname, directory, action, path = sys.argv[1:6]

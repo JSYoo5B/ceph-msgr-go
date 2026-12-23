@@ -7,6 +7,7 @@ Token-scoped receipts and logs retain each registration scope across reruns.
 A token-scoped stop file and a five-minute observation deadline bound the worker;
 no product dependency or automatic registration recovery is implemented here.
 """
+import native_env
 import argparse
 from contextlib import contextmanager
 from pathlib import Path
@@ -26,8 +27,7 @@ NAME = "osd-watchers"
 def owned(root, out):
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("watcher oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     receipt = omap.read_json(out / (writes.OWNED + ".json"))
     objects = writes.check_ownership(receipt, metadata)
     return metadata, objects[0].decode()

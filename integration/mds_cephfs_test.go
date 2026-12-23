@@ -206,7 +206,7 @@ func (x *mdsCephFSControl) request(ctx context.Context, action, arg string) (nat
 	}
 	*x.receipts = append(*x.receipts, result)
 	f := x.fresh
-	if result.Source != mdsFreshSource || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
+	if !testcluster.FixtureSource(result.Source) || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
 		result.FSID != f.FSID || result.FSCID != f.FSCID || result.FSName != f.FSName || result.MDSGID != f.MDS.GID || result.MDSEndpoint != f.MDS.Endpoint || result.MDSNonce != f.MDS.Nonce ||
 		result.MDSIncarnation != x.incarn || result.Rank != 0 || !result.IdentityChecked || !result.Complete || result.Error != "" || result.Map == nil || result.DaemonEpoch < result.Map.Epoch {
 		return result, fmt.Errorf("native MDS CephFS receipt scope or unchanged daemon identity differs: %s", result.Error)
@@ -395,7 +395,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	token, tokenErr := hex.DecodeString(oracle.Token)
 	xattrValue, xattrErr := hex.DecodeString(plan.XattrValueHex)
 	payload, payloadErr := hex.DecodeString(plan.PayloadHex)
-	if oracle.Source != mdsFreshSource || tokenErr != nil || len(token) != 16 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID || oracle.FSCID != fresh.FSCID ||
+	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID || oracle.FSCID != fresh.FSCID ||
 		oracle.FSName != fresh.FSName || oracle.MDSGID != startupGID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || fresh.MDS.Nonce == 0 ||
 		identity != "client.mds-cephfs-"+oracle.Token || oracle.ClientIdentity != identity || oracle.NativeIdentity != "client.mds-cephfs-native-"+oracle.Token ||
 		oracle.ClientCaps["mds"] != "allow rw fsname="+fresh.FSName || oracle.ClientCaps["osd"] != "" || oracle.NativeCaps["osd"] != "allow rw tag cephfs data="+fresh.FSName ||
@@ -443,7 +443,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			Dials           [2]uint32                   `json:"mds_osd_dials"`
 			CaseMillis      map[string]int64            `json:"case_ms"`
 			ElapsedMilli    int64                       `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, hex.EncodeToString(mdsproto.CephFSClientFeatures), hex.EncodeToString(mds.CephFSClientFeatures()), openEvidence, requests, snapshot, resumes, facts, pushes,
+		}{testcluster.FixtureRelease(t).Commit, oracle, target, gid, hex.EncodeToString(mdsproto.CephFSClientFeatures), hex.EncodeToString(mds.CephFSClientFeatures()), openEvidence, requests, snapshot, resumes, facts, pushes,
 			receipts, [2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS evidence exceeds bound")

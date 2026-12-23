@@ -14,8 +14,10 @@ import subprocess
 import sys
 import tempfile
 
-from native_env import COMMIT
+import native_env
 from native_features import FEATURES as OSD_MASKS
+
+COMMIT = native_env.ORACLE_RELEASE["commit"]
 FEATURES = OSD_MASKS[6]
 OBJECT = "mutation-codec"
 OPS = [
@@ -118,8 +120,11 @@ def vectors():
 def collect(directory):
     directory.mkdir(parents=True, exist_ok=True)
     version = subprocess.check_output(["ceph-dencoder", "version"], text=True).strip()
-    if "20.2.4" not in version and COMMIT not in version:
-        raise ValueError("native oracle is not the pinned Tentacle release: " + version)
+    # ceph-dencoder only prints CEPH_GIT_NICE_VER. Check the full build
+    # identity separately in the same disposable image.
+    daemon = subprocess.check_output(["ceph", "--version"], text=True).strip()
+    if version != native_env.ORACLE_RELEASE["version"] or daemon != native_env.daemon_version(native_env.ORACLE_RELEASE):
+        raise ValueError("native codec package differs from the selected Ceph build")
     output = {"ceph_version": version, "ceph_commit": COMMIT, "features": FEATURES,
               "native_payload_encoder_verified": False,
               "validation": "Independent Python field encoding; native decoder acceptance and envelope re-export only. Message::encode retains nonempty decoded front and does not rerun encode_payload.",

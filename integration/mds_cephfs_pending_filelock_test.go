@@ -6,6 +6,7 @@ import (
 	"fmt"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"testing"
 	"time"
 )
@@ -50,7 +51,7 @@ type pendingFlockEvidence struct {
 func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Connection, s *mds.Session,
 	agent *cephfsCapAgent, control *mdsCephFSControl, ino uint64, epoch uint32, facts map[string]any) {
 	t.Helper()
-	e := &pendingFlockEvidence{Source: mdsFreshSource,
+	e := &pendingFlockEvidence{Source: testcluster.FixtureRelease(t).Commit,
 		Observation: "same-session ordered requests and local wait expiry; no direct native wait-queue observation",
 		Ino:         ino, GlobalID: s.Status().GlobalID, BeforeSession: s.Status(), ResumesBefore: conn.Resumes(), WaitTimeoutMillis: 750,
 		NativeBeforeSource: "filelock_nonblocking_native_conflict", CleanupErrors: []string{}}

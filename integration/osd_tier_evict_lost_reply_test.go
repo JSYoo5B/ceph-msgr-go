@@ -75,7 +75,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	// its object name in the request front marks the transfer, including any
 	// later attempt on another OSD connection opened by this client.
 	gate := testcluster.NewOSDReplyGate(true, 4096)
-	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": osd.TierEvict,
+	record := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "profile": "legacy-v6", "opcode": osd.TierEvict,
 		"pool_ids": pools.ids, "before": before, "chunk_before": chunk}
 	defer func() {
 		record["gate"] = gate.State()

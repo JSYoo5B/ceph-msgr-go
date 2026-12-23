@@ -41,7 +41,7 @@ import (
 // lock_get_owners, list_lockers), librbd/operation/ObjectMapIterate.cc,
 // tools/rbd/action/ObjectMap.cc, cls/rbd/cls_rbd.cc (object_map_load,
 // object_map_update), common/bit_vector.hpp, pybind/rbd/rbd.pyx and
-// pybind/rados/rados.pyx at rbdBaseSource (LGPL-2.1 references; no code
+// pybind/rados/rados.pyx at v20.2.4 (LGPL-2.1 references; no code
 // copied).
 
 // rbdLockActions is the closed, ordered action sequence of the lock control.
@@ -70,7 +70,7 @@ var capRBDLockOwnerLoss = defineExclusiveCapability(fixtureRBD, "rbd-lock-owner-
 // upon in addition to the list above: librados/RadosClient.cc
 // (blocklist_add), osd/Watch.cc (a watch is kept for its timeout after the
 // last ping) and osd/PrimaryLogPG.cc (do_op refuses a blocklisted source
-// address) at rbdBaseSource.
+// address) at v20.2.4.
 var rbdLockOwnerLossActions = []string{"setup", "observe-go-owner", "takeover", "observe-go-broke", "final"}
 
 // capRBDLockPendingRequests extends rbd-lock-owner-loss to the variant in
@@ -83,7 +83,7 @@ var capRBDLockPendingRequests = defineCapability("rbd-lock-pending-requests",
 // rbdLockOwnerLossPendingActions is the lock-owner-loss sequence with two
 // more actions before the final one. The Go owner's pending requests name an
 // OSDMap epoch the cluster has not reached, so the OSD holds them
-// (osd/OSD.cc dispatch_session_waiting at rbdBaseSource). `advance-map` runs
+// (osd/OSD.cc dispatch_session_waiting at v20.2.4). `advance-map` runs
 // no native driver: the fixture raises the OSDMap epoch by toggling one flag
 // of the owned pool until the epoch is rbdLockPendingEpochs higher, which
 // lets the OSD answer those requests. `observe-answered` is the read-only
@@ -437,7 +437,7 @@ func (p rbdLockPlan) owned(token string) bool {
 // register no watch, take no lock and refresh the header, so lockers and
 // flags of each phase come from a fresh read-only open (the read-write
 // instance caches them). Sources: pybind/rbd/rbd.pyx and
-// pybind/rados/rados.pyx at rbdBaseSource; independent driver, no code
+// pybind/rados/rados.pyx at v20.2.4; independent driver, no code
 // copied.
 const rbdLockNativePython = `
 import hashlib, json, os, signal, struct, subprocess, sys, time
@@ -1319,7 +1319,7 @@ func (c *fixtureCluster) rbdLockControl(ctx context.Context, out string, fields 
 	x.lockLastRequestID = id
 	x.lockNext++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": x.lockPlan}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": x.lockPlan}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

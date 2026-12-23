@@ -26,6 +26,7 @@ still refuses any truncated inventory. This is not a pagination claim about
 the product. Header/CMP/writes are not read-vector support.
 There is no native request retry. Unit adaptation tests are not daemon proof.
 """
+import native_env
 import argparse
 import ctypes as C
 import json
@@ -401,8 +402,7 @@ def collect(root, out, mode):
     integer(metadata["pool_id"], (1 << 63) - 1, "fixture pool_id")
     with (out / "daemon-version").open("rb") as source:
         version = source.read(513).decode().strip()
-    if len(version) > 512 or "20.2.4" not in version or SOURCE_COMMIT not in version:
-        raise ValueError("OMAP fixture is not pinned Tentacle")
+    native_env.run_release(out, version)
     if mode == "cleanup":
         check_ownership(read_json(out / "osd-omap-owned.json"), metadata, request["namespace"])
     native = Native()

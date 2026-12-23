@@ -202,7 +202,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	}
 	identity := os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY")
 	token, tokenErr := hex.DecodeString(oracle.Token)
-	if oracle.Source != mdsFreshSource || tokenErr != nil || len(token) != 16 || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
+	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
 		t.Fatal("owned active-rank MDS oracle identity or provenance differs")
 	}
 	endpoint, err := netip.ParseAddrPort(oracle.MDS.Endpoint)

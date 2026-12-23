@@ -149,7 +149,7 @@ func objectBackoffControl(ctx context.Context, action string, input, result any)
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return err
 	}
-	if envelope.Schema != 1 || envelope.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || envelope.Action != action {
+	if envelope.Schema != 1 || !testcluster.FixtureSource(envelope.Source) || envelope.Action != action {
 		return errors.New("native object backoff receipt provenance differs")
 	}
 	if result == nil {

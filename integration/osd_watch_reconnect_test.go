@@ -19,8 +19,6 @@ import (
 	"time"
 )
 
-const watchReconnectSource = "7f793731f1b39eb4f465e960113d2363c311b964"
-
 type nativeReconnectWatchList struct {
 	Source  string `json:"source_commit"`
 	Object  string `json:"object"`
@@ -68,7 +66,7 @@ func watchReconnectControl(ctx context.Context, kind, action, resultName string,
 func watchReconnectList(ctx context.Context, name string) (nativeReconnectWatchList, error) {
 	var result nativeReconnectWatchList
 	err := watchReconnectControl(ctx, "osd-watchers", "observe", "osd-watchers-result.json", &result)
-	if err == nil && (result.Source != watchReconnectSource || result.Object != name || len(result.Entries) > 64) {
+	if err == nil && (!testcluster.FixtureSource(result.Source) || result.Object != name || len(result.Entries) > 64) {
 		err = errors.New("native reconnect watcher list provenance or ownership differs")
 	}
 	return result, err
@@ -77,7 +75,7 @@ func watchReconnectList(ctx context.Context, name string) (nativeReconnectWatchL
 func watchReconnectNotify(ctx context.Context, action, name string, inputs ...testcluster.ControlInput) (nativeReconnectNotify, error) {
 	var result nativeReconnectNotify
 	err := watchReconnectControl(ctx, "osd-watch-notify", action, "osd-watch-notify-result.json", &result, inputs...)
-	if err == nil && (result.Source != watchReconnectSource || result.Object != name || len(result.Token) != 32 || result.GlobalID == 0) {
+	if err == nil && (!testcluster.FixtureSource(result.Source) || result.Object != name || len(result.Token) != 32 || result.GlobalID == 0) {
 		err = errors.New("native reconnect notifier provenance or ownership differs")
 	}
 	return result, err

@@ -5,6 +5,7 @@ One rados_read_op_operate per case. ASSERT_VER exposes no C prval. STAT's
 convenience callback can turn untouched raw rval zero into -EIO; both the
 callback result and sentinel buffers are retained without inventing raw data.
 """
+import native_env
 import base64
 import ctypes as C
 from pathlib import Path
@@ -153,8 +154,7 @@ def collect(root, out):
     if len(names) != 2 or request["object"] != names[1 if request["case"] == "missing" else 0]:
         raise ValueError("compound object is outside exact owned main/absent scope")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("compound oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     native = Native()
     rados = pool.Rados(root, native)
     cluster = rados.connect(timeout=30, mount_timeout=30)

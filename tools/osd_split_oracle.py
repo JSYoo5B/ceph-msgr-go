@@ -17,6 +17,7 @@ No upstream implementation is copied. The worker restores 8/8 actual/target/
 pending counts after timeout or uncertain configuration results. No daemon
 execution has been established merely by adding this recipe or its mock tests.
 """
+import native_env
 import argparse
 from contextlib import contextmanager
 import json
@@ -62,8 +63,7 @@ def owned(root, out):
     metadata = omap.read_json(out / "osd-oracle.json")
     manifest = omap.read_json(out / "fixture-manifest.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("split recipe requires pinned Tentacle")
+    native_env.run_release(out, version)
     fsid = manifest.get("fsid")
     if (metadata.get("profile") not in PROFILES or metadata.get("replicas") != 1
             or metadata.get("pool_pg_num") != 8 or metadata.get("osd_id") != 0

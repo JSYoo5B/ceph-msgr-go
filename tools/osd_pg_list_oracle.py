@@ -7,6 +7,7 @@ This compares the complete PG inventory, not individual wire page boundaries.
 The fixture pool and explicit namespace are read only; no automatic mutation
 or retry occurs. LGPL-2.1 source referenced, no implementation copied.
 """
+import native_env
 import argparse
 import json
 from pathlib import Path
@@ -51,8 +52,7 @@ def run(root, out):
     pg, namespace = request(omap.read_json(out / "osd-pg-list-input.json"))
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("PG list oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     pool_id = omap.integer(metadata["pool_id"], (1 << 63) - 1, "pool ID")
     args = ["rados", "-c", str(root / "ceph.conf"), "-n", "client.test", "--keyring", str(root / "keyring"),
             "-p", metadata["pool"], "--pgid", f"{pool_id}.{pg:x}", "--namespace", namespace, "--format", "json", "ls"]

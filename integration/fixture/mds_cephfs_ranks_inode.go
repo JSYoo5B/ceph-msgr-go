@@ -13,7 +13,7 @@ import (
 // The two-rank acceptance reads one owned inode's cache state on one proven
 // rank: `dump inode` (MDSRank::command_dump_inode,
 // MDCache::dump_inode, CInode::dump, MDSCacheObject::dump and
-// SimpleLock::dump at mdsFreshSource), together with that daemon's runtime
+// SimpleLock::dump at v20.2.4), together with that daemon's runtime
 // mds_forward_all_requests_to_auth, which Server::rdlock_path_pin_ref reads to
 // forward every client request to the inode's authority. It separates inode
 // authority from the exported directory fragment and shows the lock state a

@@ -56,7 +56,7 @@ func mapExtRangeOracle(t *testing.T, ctx context.Context, object string, offset,
 	if err := json.Unmarshal(data, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || r.Object != object || r.Offset != offset || r.Length != length || (r.Snap == nil) != (snap == 0) || r.Snap != nil && *r.Snap != snap || !r.Exact || r.VersionSource != "independent selected-snapshot stat2" || !reflect.DeepEqual(r.Before, r.After) || !reflect.DeepEqual(r.SelectedBefore, r.SelectedAfter) || r.Code >= 0 && int(r.APICode) != len(r.Extents) || r.Code < 0 && r.APICode != r.Code {
+	if !testcluster.FixtureSource(r.Commit) || r.Object != object || r.Offset != offset || r.Length != length || (r.Snap == nil) != (snap == 0) || r.Snap != nil && *r.Snap != snap || !r.Exact || r.VersionSource != "independent selected-snapshot stat2" || !reflect.DeepEqual(r.Before, r.After) || !reflect.DeepEqual(r.SelectedBefore, r.SelectedAfter) || r.Code >= 0 && int(r.APICode) != len(r.Extents) || r.Code < 0 && r.APICode != r.Code {
 		t.Fatal("independent native exact-range identity/state differs", r)
 	}
 	return r

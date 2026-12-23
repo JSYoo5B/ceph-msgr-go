@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Owned PG-state recipe regressions; mocks do not establish daemon acceptance."""
+import native_env
 import copy
 import hashlib
 import json
@@ -96,7 +97,8 @@ class BackoffOracleTests(unittest.TestCase):
         self.owned_patch.stop()
         metadata = copy.deepcopy(METADATA)
         manifest = dict(osd_profile=oracle.PROFILES[0], osd_replicas="1", osd="1", fsid=FSID)
-        (self.out / "daemon-version").write_text("ceph version 20.2.4 " + oracle.xattr.SOURCE_COMMIT)
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         for name, value in (("osd-oracle", metadata), ("fixture-manifest", manifest), (oracle.writes.OWNED, OWNERSHIP)):
             oracle.omap.publish(self.out, name, value)
         self.assertEqual(oracle.owned(self.root, self.out)[3], OBJECT)
@@ -108,7 +110,8 @@ class BackoffOracleTests(unittest.TestCase):
 
     def test_owned_scope_admits_exact_modern_profiles_and_rejects_mismatch(self):
         self.owned_patch.stop()
-        (self.out / "daemon-version").write_text("20.2.4 " + oracle.xattr.SOURCE_COMMIT)
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         oracle.omap.publish(self.out, oracle.writes.OWNED, OWNERSHIP)
         for profile in oracle.PROFILES:
             oracle.omap.publish(self.out, "osd-oracle", dict(METADATA, profile=profile))

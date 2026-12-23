@@ -37,7 +37,7 @@ import (
 // mds/MDCache.cc (file_blockdiff, aggregate_snap_sets), mds/mdstypes.cc
 // (BlockDiff::encode), client/Client.cc (_getxattr, _getvxattr,
 // file_blockdiff), libcephfs.cc (ceph_file_blockdiff_init,
-// ceph_file_blockdiff) and pybind/cephfs/cephfs.pyx at mdsFreshSource
+// ceph_file_blockdiff) and pybind/cephfs/cephfs.pyx at v20.2.4
 // (LGPL-2.1 references; no code copied).
 
 // capMDSConsumerRequests admits one test alone on a fresh completion fixture
@@ -163,7 +163,7 @@ type mdsCephFSConsumerNative struct {
 // on a second mount made through libcephfs itself, because the Python
 // binding has no blockdiff call.
 // Source: pybind/cephfs/cephfs.pyx and include/cephfs/libcephfs.h at
-// mdsFreshSource; independent driver.
+// v20.2.4; independent driver.
 const mdsCephFSConsumerNativePython = `
 import cephfs, ctypes, hashlib, json, os, sys
 identity, fsname, directory, action, spec = sys.argv[1:6]

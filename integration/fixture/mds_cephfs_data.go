@@ -33,7 +33,7 @@ import (
 // writes, truncate, getxattr/setxattr/removexattr of the layout virtual
 // xattrs), mds/Server.cc (handle_client_setvxattr ceph.dir.layout set and
 // removal, handle_client_mksnap/rmsnap), osdc/Striper.cc (object naming and
-// striping) and tools/rados (listsnaps) at mdsFreshSource (LGPL-2.1
+// striping) and tools/rados (listsnaps) at v20.2.4 (LGPL-2.1
 // references; no code copied).
 //
 // The profile is exclusive against every other MDS profile. The Go identity
@@ -157,7 +157,7 @@ func mdsCephFSDataNativeCaps(fsName string) ceph.ClientCaps {
 // Object views use the python rados binding (stat, and for object-bytes one
 // whole-object read and that read's object version) and, for clones, the rados CLI's listsnaps on the same
 // identity. Sources: pybind/cephfs/cephfs.pyx,
-// pybind/rados/rados.pyx and tools/rados/rados.cc at mdsFreshSource;
+// pybind/rados/rados.pyx and tools/rados/rados.cc at v20.2.4;
 // independent driver, no code copied.
 const mdsCephFSDataNativePython = `
 import cephfs, hashlib, json, os, subprocess, sys, time
@@ -727,7 +727,7 @@ func (c *fixtureCluster) mdsCephFSDataJournal() error {
 		native = "client.mds-cephfs-data-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-data-owned.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "mutations": x.mutations,
 		"current_mds": x.current, "owned_session_addresses": x.owned, "restart": x.restart, "runtime": x.runtime, "baseline_config": x.baselineConfig, "flush_journal": x.flushJournal,
 		"osd_drop": x.osdDrop, "osd_drop_history": x.osdDropHistory, "osd_restart": x.osdRestart,
@@ -816,7 +816,7 @@ func (c *fixtureCluster) prepareMDSCephFSData(ctx context.Context, out string) e
 	}
 	goCaps, nativeCaps := mdsCephFSDataGoCaps(s.name), mdsCephFSDataNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-data-oracle.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
 		"client_identity": c.profile.mdsCephFSDataIdentity, "native_identity": "client.mds-cephfs-data-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD}, "native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
 		"plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "baseline_config": x.baselineConfig, "data_pool": x.dataPool, "data_pool_name": x.dataPoolName, "dir_layout": x.plan.layout(x.dataPoolName),
@@ -879,7 +879,7 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSDataResult{Source: mdsFreshSource, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
+	result := mdsCephFSDataResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
 		FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation, Restart: x.restart}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1110,7 +1110,7 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 	}
 	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
 	defer stop()
-	receipt := mdsCephFSDataCleanup{Source: mdsFreshSource, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
+	receipt := mdsCephFSDataCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
 		NewBlocklist: []mdsSessionsBlock{}, RemovedBlocklist: []mdsCephFSRemovedBlock{}, KeptBlocklist: []mdsSessionsBlock{}}
 	if err := writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt); err != nil {
 		return err

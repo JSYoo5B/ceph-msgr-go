@@ -164,7 +164,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	pools := createOwnedPools(t, ctx, base, 1, 2)
 	records := []setChunkGoRecord{}
-	receipt := map[string]any{"source_commit": mdsFreshSource, "pools": pools.ids, "identity": client.Snapshot()}
+	receipt := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "pools": pools.ids, "identity": client.Snapshot()}
 	defer func() {
 		receipt["requests"] = records
 		encoded, err := json.MarshalIndent(receipt, "", "  ")

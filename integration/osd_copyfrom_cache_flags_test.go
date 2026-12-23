@@ -118,18 +118,18 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	initial, _, err := cachePoolReadNative(directory)
-	if err != nil || initial.Source != mdsFreshSource || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" {
+	if err != nil || !testcluster.FixtureSource(initial.Source) || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" {
 		t.Fatal("cache-pool fixture preparation incomplete", initial.Phase, err)
 	}
 	plan := initial.Plan
 	records := []cacheCopyFlagsRecord{}
 	controls := []map[string]any{}
-	receipt := map[string]any{"source_commit": mdsFreshSource, "plan": plan}
+	receipt := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": plan}
 	nativeControl := func(wait context.Context, args ...string) (cacheCopyFlagsNative, error) {
 		err := testcluster.RequestControl(wait, directory, "osd-cache-pools", "osd-cache-pools-completed", append([]string{plan.Token, "copy-flags"}, args...)...)
 		n, raw, readErr := cacheCopyFlagsReadNative(directory)
 		controls = append(controls, map[string]any{"args": args, "native_bytes": len(raw), "native_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "phase": n.Phase, "native_error": n.Error, "error": fmt.Sprint(err)})
-		if readErr == nil && (!reflect.DeepEqual(n.Plan, plan) || n.Source != mdsFreshSource || n.Checkpoint != "cache-copy-flags-observer-v1" || n.Issues) {
+		if readErr == nil && (!reflect.DeepEqual(n.Plan, plan) || !testcluster.FixtureSource(n.Source) || n.Checkpoint != "cache-copy-flags-observer-v1" || n.Issues) {
 			return n, errors.New("foreign native copy cache-flag observer response")
 		}
 		return n, errors.Join(err, readErr)

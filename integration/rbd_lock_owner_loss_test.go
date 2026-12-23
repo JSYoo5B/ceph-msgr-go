@@ -1121,7 +1121,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		t.Fatal(err)
 	}
 	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if oracle.Source != mdsFreshSource || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
+	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
 		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool {
 		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
 	}
@@ -1244,7 +1244,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if result.Source != mdsFreshSource || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
+		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
 			result.Mutation.Kind != "native-lock-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != strings.HasPrefix(action, "observe-") ||
 			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != exit || result.Process.TimedOut || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.PoolID != oracle.Pool.ID || (plan.Image != "" && !reflect.DeepEqual(result.Plan, plan)) {
@@ -2221,7 +2221,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		if err := readMDSFreshJSON(filepath.Join(dir, "rbd-lock-advance-map.json"), &advance); err != nil {
 			t.Fatal(err)
 		}
-		if advance.Source != mdsFreshSource || advance.Token != token || advance.Action != "advance-map" || !advance.Complete || advance.Error != "" || advance.Mutation == nil ||
+		if !testcluster.FixtureSource(advance.Source) || advance.Token != token || advance.Action != "advance-map" || !advance.Complete || advance.Error != "" || advance.Mutation == nil ||
 			advance.Mutation.Kind != "native-lock-advance-map" || advance.Mutation.State != "applied" || advance.Mutation.ReadOnly || advance.Mutation.RequestID != advance.RequestID ||
 			advance.Advance == nil || advance.Advance.Pool != plan.Pool {
 			t.Fatal("fixture advance-map receipt differs", advance.Error)

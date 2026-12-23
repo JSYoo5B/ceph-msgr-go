@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fault-injected native-command model; this is not daemon interoperability."""
+import native_env
 import base64
 import copy
 from contextlib import nullcontext
@@ -127,7 +128,8 @@ class UpmapOracleTests(unittest.TestCase):
         oracle.omap.publish(self.out, "osd-oracle", dict(pool="ceph-msgr-osd-fixture", pool_id=7, object="baseline", profile=oracle.PROFILES[0], replicas=3, pool_pg_num=8))
         oracle.omap.publish(self.out, "fixture-ownership", dict(containers={f"osd.{i}": str(i)*64 for i in range(3)}))
         oracle.omap.publish(self.out, oracle.NAME + "-input", {})
-        (self.out / "daemon-version").write_text("20.2.4 " + oracle.xattr.SOURCE_COMMIT)
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         self.run_patch = patch.object(oracle.subprocess, "run", side_effect=lambda *args, **kwargs: self.model.run(*args, **kwargs))
         self.run_patch.start(); self.addCleanup(self.run_patch.stop)
         self.spawn = patch.object(oracle.subprocess, "Popen", return_value=type("Process", (), {"pid": 12345})()).start(); self.addCleanup(patch.stopall)

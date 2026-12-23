@@ -32,6 +32,7 @@ the up position, the collection and the listed shard_id together. It does
 not say which chunks a primary read or decoded for any logical read, and a
 position empty in the up vector is reported absent, not judged.
 """
+import native_env
 import base64
 import hashlib
 import json
@@ -47,7 +48,7 @@ BEFORE = "osd-shard-bytes-before.json"
 CAPTURE = "osd-shard-bytes-capture.json"
 LIST_FILE = re.compile(r"osd-shard-bytes-s([0-7])-list\.json")
 DATA_FILE = re.compile(r"osd-shard-bytes-s([0-7])-data\.bin")
-SOURCE_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 MAX_RECORD = 64 << 10
 MAX_LIST = 16 << 10
 MAX_SHARD = 64 << 10

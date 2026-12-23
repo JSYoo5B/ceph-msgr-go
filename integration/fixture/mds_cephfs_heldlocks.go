@@ -16,7 +16,7 @@ import (
 // SETFILELOCK waiting on the MDS (Server::handle_client_file_setlock marks it
 // "failed to add lock, waiting" and keeps it in flight). Native behavior
 // relied upon: mds/Server.cc, mds/flock.cc and common/TrackedOp.cc at
-// mdsFreshSource (LGPL-2.1 references; no code copied).
+// v20.2.4 (LGPL-2.1 references; no code copied).
 
 // capMDSHeldFcntlRanges admits one test alone on a fresh metadata fixture with
 // the FCNTL probe of merged and split ranges (fcntl-probe-ranges).
@@ -103,7 +103,7 @@ func parseMDSCephFSGIDTID(arg string) (uint64, uint64, bool) {
 // mdsCephFSFcntlProbePython is the FCNTL probe driver shared by the metadata
 // and completion native workers. It uses their globals identity, fsname,
 // path, NATIVE_KEY and flock_state. Source: include/cephfs/libcephfs.h and
-// client/Client.cc (_do_filelock) at mdsFreshSource; independent driver, no
+// client/Client.cc (_do_filelock) at v20.2.4; independent driver, no
 // code copied.
 const mdsCephFSFcntlProbePython = `
 def fcntl_probe(extra):

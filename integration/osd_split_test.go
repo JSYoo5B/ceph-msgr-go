@@ -123,7 +123,7 @@ func splitControl(ctx context.Context, action, name string, inputs ...testcluste
 	if err = json.Unmarshal(data, &result); err != nil {
 		return result, err
 	}
-	if result.Schema != 1 || result.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || result.Object != name || len(result.Token) != 32 || result.Error != "" {
+	if result.Schema != 1 || !testcluster.FixtureSource(result.Source) || result.Object != name || len(result.Token) != 32 || result.Error != "" {
 		return result, errors.New("native split scope identity or state differs")
 	}
 	return result, nil

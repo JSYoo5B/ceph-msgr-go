@@ -25,8 +25,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-const mdsMapsSource = "7f793731f1b39eb4f465e960113d2363c311b964"
-
 type nativeMDSMaps struct {
 	Source       string          `json:"source_commit"`
 	Token        string          `json:"token"`
@@ -82,7 +80,7 @@ func mdsMapsControl(ctx context.Context, dir, action string) (nativeMDSMaps, err
 	if err := json.Unmarshal(data, &result); err != nil {
 		return result, err
 	}
-	if result.Source != mdsMapsSource || len(result.Token) != 32 || result.FSID != os.Getenv("CEPH_MSGR_FSID") {
+	if !testcluster.FixtureSource(result.Source) || len(result.Token) != 32 || result.FSID != os.Getenv("CEPH_MSGR_FSID") {
 		return result, errors.New("native MDS map evidence provenance differs")
 	}
 	if _, err := hex.DecodeString(result.Token); err != nil {

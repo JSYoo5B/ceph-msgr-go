@@ -6,6 +6,7 @@ WRITESAME. Logical outputs, per-op native results and durability are never
 invented. Self-managed snapshot ids come from the existing owned-snapshot
 fixture. No Go message bytes are input to the native execution.
 """
+import native_env
 import argparse
 import ctypes as C
 import json
@@ -83,8 +84,7 @@ def run(root, out):
     req = request(omap.read_json(out / (NAME+"-input.json")))
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("WRITESAME oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     owned = writes.check_ownership(omap.read_json(out / (writes.OWNED+".json")), metadata)
     if req["object"] not in owned or req["mirror"] not in owned:
         raise ValueError("WRITESAME names are outside fixture ownership")

@@ -526,7 +526,7 @@ func rbdJournalHeldReadOf(t *testing.T, ctx context.Context, s rbdJournalHeldSte
 	if err := readMDSFreshJSON(receipt, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Source != mdsFreshSource || result.Token != s.token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
+	if !testcluster.FixtureSource(result.Source) || result.Token != s.token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
 		result.Mutation.Kind != "native-journal-"+action || result.Mutation.State != "applied" || !result.Mutation.ReadOnly || result.Mutation.RequestID != result.RequestID ||
 		result.Held == nil {
 		t.Fatal("fixture held-request receipt differs", action, result.Error)
@@ -831,7 +831,7 @@ func rbdJournalHeldAdvance(t *testing.T, ctx context.Context, s rbdJournalHeldSt
 	if err := readMDSFreshJSON(receipt, &advance); err != nil {
 		t.Fatal(err)
 	}
-	if advance.Source != mdsFreshSource || advance.Token != s.token || advance.Action != "advance-map" || !advance.Complete || advance.Error != "" || advance.Mutation == nil ||
+	if !testcluster.FixtureSource(advance.Source) || advance.Token != s.token || advance.Action != "advance-map" || !advance.Complete || advance.Error != "" || advance.Mutation == nil ||
 		advance.Mutation.Kind != "native-journal-advance-map" || advance.Mutation.State != "applied" || advance.Mutation.ReadOnly || advance.Mutation.RequestID != advance.RequestID ||
 		advance.Advance == nil {
 		t.Fatal("fixture advance-map receipt differs", advance.Error)

@@ -64,6 +64,7 @@ are not one atomic snapshot. A shard without a position is an observation of
 that copy only; this module never states that an identity is absent from the
 PG, was evicted or trimmed, or would not be replayed.
 """
+import native_env
 import base64
 import hashlib
 import json
@@ -74,7 +75,7 @@ import osd_pg_history_oracle as history
 MAX_SHARD_BYTES = 64 << 10
 MAX_RECORD_BYTES = 64 << 10
 MAX_SHARDS = 8
-SOURCE_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 SHARD_KEYS = {"index", "osd", "spg", "absent", "lost", "reader_isolated", "stopped", "paused", "resumed", "paused_ms", "store_archive_bytes", "whoami",
               "unsupported_layout", "info_exit_code", "info_bytes", "info_stderr", "info_file", "log_exit_code", "log_bytes",
               "log_stderr", "log_file", "reader_removed"}

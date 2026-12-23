@@ -65,7 +65,7 @@ import (
 // uncertain action leaves goes with the owned pools at fixture cleanup.
 // Group-record, notification and snapshot decoding stay in the test-only
 // consumer. Native behavior relied upon, at
-// rbdBaseSource: librbd/api/Group.cc (membership, snapshot creation with its
+// v20.2.4: librbd/api/Group.cc (membership, snapshot creation with its
 // INCOMPLETE record, quiesce, exclusive locks, COMPLETE record, unquiesce and
 // both compensations; rollback, snapshot removal, the
 // ".group.<pool>_<group id>_<snapshot id>" member snapshot name),
@@ -336,7 +336,7 @@ func (c *fixtureCluster) removeRBDGroupPool(ctx context.Context, receipt *rbdBas
 // creations the process sets rbd_quiesce_notification_attempts to the plan's
 // count; around the over-limit creation it sets member a's snapshot limit
 // through librbd and removes it afterwards. Sources: pybind/rbd/rbd.pyx and
-// pybind/rados/rados.pyx at rbdBaseSource; independent driver, no code
+// pybind/rados/rados.pyx at v20.2.4; independent driver, no code
 // copied.
 const rbdGroupNativePython = `
 import hashlib, json, os, struct, sys, threading, time
@@ -1224,7 +1224,7 @@ func (c *fixtureCluster) rbdGroupControl(ctx context.Context, out string, fields
 	x.group.lastRequestID = id
 	x.group.next++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": x.group.plan}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": x.group.plan}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

@@ -204,7 +204,7 @@ func (x *mdsSessionsControl) request(ctx context.Context, action string, gids ..
 	}
 	*x.receipts = append(*x.receipts, result)
 	f := x.fresh
-	if result.Source != mdsFreshSource || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action || !slices.Equal(result.GlobalIDs, gids) ||
+	if !testcluster.FixtureSource(result.Source) || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action || !slices.Equal(result.GlobalIDs, gids) ||
 		result.FSID != f.FSID || result.FSCID != f.FSCID || result.FSName != f.FSName || result.MDSGID != f.MDS.GID || result.MDSEndpoint != f.MDS.Endpoint || result.MDSNonce != f.MDS.Nonce ||
 		result.MDSIncarnation != x.incarn || result.Rank != 0 || !result.IdentityChecked || !result.Complete || result.Error != "" || result.Map == nil || result.DaemonEpoch < result.Map.Epoch {
 		return result, fmt.Errorf("native MDS sessions receipt scope or unchanged daemon identity differs: %s", result.Error)
@@ -328,7 +328,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 	identity, foreign := os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_SESSIONS_FOREIGN_IDENTITY")
 	token, tokenErr := hex.DecodeString(oracle.Token)
-	if oracle.Source != mdsFreshSource || tokenErr != nil || len(token) != 16 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID || oracle.FSCID != fresh.FSCID || oracle.FSName != fresh.FSName ||
+	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID || oracle.FSCID != fresh.FSCID || oracle.FSName != fresh.FSName ||
 		oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || fresh.MDS.Nonce == 0 || identity != fresh.ClientIdentity || oracle.ClientIdentity != identity ||
 		foreign != "client.mds-sessions-foreign-"+oracle.Token || oracle.ForeignIdentity != foreign || oracle.ForeignFSName == "" || oracle.ForeignFSName == oracle.FSName {
 		t.Fatal("owned MDS sessions and active-daemon oracle identities differ")
@@ -368,7 +368,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			Dials        map[string][2]uint32       `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, hex.EncodeToString(mds.SessionClientFeatures()), sessions, receipts, dials, caseTimes, time.Since(started).Milliseconds()})
+		}{testcluster.FixtureRelease(t).Commit, oracle, target, hex.EncodeToString(mds.SessionClientFeatures()), sessions, receipts, dials, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS sessions evidence exceeds bound")
 		}

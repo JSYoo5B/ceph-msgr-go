@@ -33,7 +33,7 @@ import (
 // handle_client_lssnap, handle_client_mksnap, handle_client_rmsnap,
 // handle_client_renamesnap), client/Client.cc (get_snap_info,
 // _vxattrcb_snap_btime, the layout vxattrs) and pybind/cephfs/cephfs.pyx at
-// mdsFreshSource (LGPL-2.1 references; no code copied).
+// v20.2.4 (LGPL-2.1 references; no code copied).
 
 // capMDSInodeRequests admits one test alone on a fresh completion fixture
 // with the inode-request oracle and the Go identity's "p" and "s" flags.
@@ -141,7 +141,7 @@ type mdsCephFSInodeNative struct {
 // The inode-request driver. It admits only the inode child of the owned
 // directory and the plan's names; every value comes from the plan argument,
 // which the Go side checked. It never changes the namespace.
-// Source: pybind/cephfs/cephfs.pyx at mdsFreshSource; independent driver.
+// Source: pybind/cephfs/cephfs.pyx at v20.2.4; independent driver.
 const mdsCephFSInodeNativePython = `
 import cephfs, json, sys
 identity, fsname, directory, action, spec = sys.argv[1:6]

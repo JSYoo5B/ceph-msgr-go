@@ -41,7 +41,7 @@ import (
 // journal/ObjectRecorder.cc, journal/Journaler.cc, librbd/Journal.cc,
 // librbd/journal/CreateRequest.cc, librbd/journal/Types.cc,
 // tools/rbd/action/Journal.cc, pybind/rbd/rbd.pyx and pybind/rados/rados.pyx
-// at rbdBaseSource (LGPL-2.1 references; no code copied).
+// at v20.2.4 (LGPL-2.1 references; no code copied).
 
 // rbdJournalActions is the closed, ordered action sequence of the journal
 // control. Each action runs at most once and only after its predecessors.
@@ -77,7 +77,7 @@ var capRBDJournalPrimaryChange = defineExclusiveCapability(fixtureRBD, "rbd-jour
 // more actions before the replay. `change-primary` first lets the fixture
 // mark the OSD that leads the owned pool's PG out, which removes it from the
 // PG's up set and makes one of the two other members the acting primary
-// (osd/OSDMap.cc _pg_to_raw_osds and _raw_to_up_osds at rbdBaseSource), and
+// (osd/OSDMap.cc _pg_to_raw_osds and _raw_to_up_osds at v20.2.4), and
 // then runs the ordinary observation. The OSD keeps running and stays in the
 // acting set as its last member. `observe-resubmitted` is the observation after the Go test
 // resubmitted its append to the new primary.
@@ -113,7 +113,7 @@ var capRBDJournalOwnerLoss = defineExclusiveCapability(fixtureRBD, "rbd-journal-
 // judge from them.
 // Native behavior relied
 // upon in addition to the list above: osd/Watch.cc (a watch is kept for its
-// timeout after the last ping) at rbdBaseSource.
+// timeout after the last ping) at v20.2.4.
 var rbdJournalOwnerLossActions = []string{"setup", "observe-locked", "checkpoint", "observe-recorded", "takeover"}
 
 // capRBDJournalForcedBreak admits the forced-break sequence: its test runs
@@ -149,7 +149,7 @@ var capRBDJournalForcedBreakPending = defineExclusiveCapability(fixtureRBD, "rbd
 // appends pending at the OSD. After the Go owner's answered append
 // (`observe-appended`) it sends two more appends that name an OSDMap epoch
 // the cluster has not reached, so the OSD holds them (osd/OSD.cc
-// dispatch_session_waiting at rbdBaseSource); `observe-pending` is the
+// dispatch_session_waiting at v20.2.4); `observe-pending` is the
 // read-only observation while both are held. `force-break` breaks the lock
 // as in the forced-break sequence. `advance-map` runs no native driver: the
 // fixture raises the OSDMap epoch as the lock control's pending sequence
@@ -295,7 +295,7 @@ func (p rbdJournalPlacement) settled(pool, object string) bool {
 // members as the up set, and an acting set that is the up set followed by
 // the OSD that was marked out. That OSD is still running and holds the
 // data, so the new primary keeps it in the acting set with a pg_temp
-// mapping (osd/PeeringState.cc choose_acting at rbdBaseSource) instead of
+// mapping (osd/PeeringState.cc choose_acting at v20.2.4) instead of
 // leaving the PG with two copies.
 func (p rbdJournalPlacement) movedFrom(before rbdJournalPlacement, out int) bool {
 	rest := slices.DeleteFunc(slices.Clone(before.Acting), func(member int) bool { return member == out })
@@ -481,7 +481,7 @@ func (c *fixtureCluster) rbdJournalReadPrimaryTemp(ctx context.Context, pgid str
 // rbdJournalPrimaryTempNames says whether the primary_temp array of `osd
 // dump` names pgid. OSDMap::dump writes each override into the array as
 // its bare pgid string followed by its bare osd number, not as an object
-// (osd/OSDMap.cc at rbdBaseSource), so the array alternates the two.
+// (osd/OSDMap.cc at v20.2.4), so the array alternates the two.
 func rbdJournalPrimaryTempNames(values []json.RawMessage, pgid string) (bool, error) {
 	if len(values)%2 != 0 {
 		return false, errors.New("native OSDMap primary_temp is not pgid and osd pairs")
@@ -682,7 +682,7 @@ func rbdJournalPlanFor(token string, trim bool) rbdJournalPlan {
 // rbdJournalTrimOrder is the journal object order of the trim plan: 4 KiB
 // journal data objects, the smallest order librbd accepts
 // (librbd/journal/CreateRequest.cc, rbd_journal_order in
-// common/options/rbd.yaml.in at rbdBaseSource). An append to an object that
+// common/options/rbd.yaml.in at v20.2.4). An append to an object that
 // already holds at least that many bytes is refused with -EOVERFLOW
 // (cls/journal/cls_journal.cc journal_object_append), which is how an
 // appender learns that an object set is full.
@@ -724,7 +724,7 @@ func (p rbdJournalPlan) owned(token string) bool {
 // takes the exclusive lock on the first write (or lock_acquire), which opens
 // the journal, replays it and allocates a new local tag; closing flushes the
 // commit position. Read-only opens take no lock and open no journal.
-// Sources: pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at rbdBaseSource;
+// Sources: pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at v20.2.4;
 // independent driver, no code copied.
 const rbdJournalNativePython = `
 import hashlib, json, os, re, struct, subprocess, sys, time
@@ -1920,7 +1920,7 @@ func (c *fixtureCluster) rbdJournalControl(ctx context.Context, out string, fiel
 	x.journalLastRequestID = id
 	x.journalNext++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": x.journalPlan}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": x.journalPlan}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

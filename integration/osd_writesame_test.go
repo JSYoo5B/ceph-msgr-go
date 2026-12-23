@@ -65,7 +65,7 @@ func nativeWriteSame(t *testing.T, ctx context.Context, input writeSameNativeInp
 	if err := json.Unmarshal(raw, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || result.Phase != input.Phase || result.Object != input.Object || result.Mirror != input.Mirror || !xattrSnapshotEqual(result.Before, result.After, true) {
+	if !testcluster.FixtureSource(result.Commit) || result.Phase != input.Phase || result.Object != input.Object || result.Mirror != input.Mirror || !xattrSnapshotEqual(result.Before, result.After, true) {
 		t.Fatal("native writesame identity or subject preservation", result)
 	}
 	if input.Phase == "execute" && (result.Native == nil || result.Native.RawWriteSame) {
