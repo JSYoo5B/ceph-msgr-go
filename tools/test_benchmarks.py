@@ -21,7 +21,9 @@ class BenchmarkCoverage(unittest.TestCase):
                   dict(Package="a", Action="pass"),
                   dict(Package="b", Action="fail"),
                   dict(Package="c", Action="output",
-                       Output="BenchmarkC/4KiB-2 8 125 ns/op 12 MB/s 42 B/op 1 allocs/op"),
+                       Output="BenchmarkC/4KiB-2\t"),
+                  dict(Package="a", Action="output", Output="PASS\n"),
+                  dict(Package="c", Action="output", Output="8 125 ns/op 12 MB/s 42 B/op 1 allocs/op"),
                   dict(Package="c", Action="pass")]
         rows = benchmarks.results({k: k for k in "abc"}, events)
         self.assertEqual([r["status"] for r in rows.values()], ["skipped", "failed", "measured"])

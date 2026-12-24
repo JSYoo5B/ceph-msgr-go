@@ -54,28 +54,39 @@ def inventory():
 def results(product, events):
     rows = {name: {"status": "missing", "measurements": [], "skipped": []}
             for name in product.values()}
+    # test2json can flush the benchmark name and tab before its metrics.
+    # Join output per package so interleaved events cannot split a result.
+    chunks = {name: [] for name in product.values()}
+    passed = set()
     for event in events:
         if event.get("Package") not in product:
             continue
-        row = rows[product[event["Package"]]]
-        action, line = event["Action"], event.get("Output", "").strip()
+        name = product[event["Package"]]
+        row = rows[name]
+        action = event["Action"]
+        if action == "output":
+            chunks[name].append(event["Output"])
+        if action == "pass" and "Test" not in event:
+            passed.add(name)
         if action == "fail":
             row["status"] = "failed"
         elif action == "skip" and event.get("Test"):
             row["skipped"].append(event["Test"])
-        elif line.startswith("cpu:"):
-            row["cpu"] = line[4:].strip()
-        elif line.startswith("Benchmark") and "ns/op" in line:
-            name, count, *fields = line.split()
-            metrics = dict(zip(fields[1::2], map(float, fields[::2]), strict=True))
-            # Existing framing and ownership cases label the payload size.
-            if name.startswith(("BenchmarkLinkOwnership/", "BenchmarkMessageFrame/")):
-                size = {"empty": 0, "small": 117, "4MiB": 117 + (4 << 20)}.get(name.split("/")[1])
-                if size and metrics.get("ns/op"):
-                    metrics["MB/s"] = size * 1000 / metrics["ns/op"]
-            if {"ns/op", "B/op", "allocs/op"} <= metrics.keys():
-                row["measurements"].append(dict(name=name, iterations=int(count), **metrics))
-        elif action == "pass" and "Test" not in event and row["status"] != "failed":
+    for package, row in rows.items():
+        for line in "".join(chunks[package]).splitlines():
+            if line.startswith("cpu:"):
+                row["cpu"] = line[4:].strip()
+            elif line.startswith("Benchmark") and "ns/op" in line:
+                name, count, *fields = line.split()
+                metrics = dict(zip(fields[1::2], map(float, fields[::2]), strict=True))
+                # Existing framing and ownership cases label the payload size.
+                if name.startswith(("BenchmarkLinkOwnership/", "BenchmarkMessageFrame/")):
+                    size = {"empty": 0, "small": 117, "4MiB": 117 + (4 << 20)}.get(name.split("/")[1])
+                    if size and metrics.get("ns/op"):
+                        metrics["MB/s"] = size * 1000 / metrics["ns/op"]
+                if {"ns/op", "B/op", "allocs/op"} <= metrics.keys():
+                    row["measurements"].append(dict(name=name, iterations=int(count), **metrics))
+        if package in passed and row["status"] != "failed":
             if row["measurements"]:
                 row["status"] = "measured"
             elif row["skipped"]:
