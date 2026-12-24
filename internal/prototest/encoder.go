@@ -27,7 +27,7 @@ func CurrentEncoderDigest(t testing.TB, path string) string {
 func TentacleEncoderDigest(t testing.TB, path string) string {
 	t.Helper()
 	switch filepath.Base(path) {
-	case "native_env.py":
+	case "native_env.py", "osd_role_native_encoder.cc":
 		return EncoderDigest(t, path)
 	case "native_builder.py":
 		return retainedDigest(t, path, true)

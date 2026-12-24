@@ -9,8 +9,8 @@ or operating-system Ceph installation. Snappy and zstd codecs use the pure Go
 `github.com/klauspost/compress` dependency. Native development tools belong to
 the separate `integration/fixture` module.
 
-The protocol reference is Ceph `v20.2.4`, commit
-`7f793731f1b39eb4f465e960113d2363c311b964`. Tentacle (20.2) is the only
+The protocol reference is Ceph `v20.2.6`, commit
+`93037348b1a1afd7601232d52dd4748e7f9c75f5`. Tentacle (20.2) is the only
 family with implemented and natively verified paths today. A successful
 connection does not certify every patch, configuration, platform or
 higher-level storage operation.
@@ -150,10 +150,11 @@ for `daemon/mon`, `daemon/mgr`, `daemon/osd` and `daemon/mds`.
 
 ## Verified platforms and profiles
 
-Native results are against the pinned official image
-(`quay.io/ceph/ceph:v20.2.4`, digest fixed in the native workflow) with the
-daemons in Linux containers. Each result belongs to the source it was run
-on and to its declared profile: key types (`aes`, `aes256k`), connection mode
+The current fixture selects the official image
+(`quay.io/ceph/ceph:v20.2.6`, digest in `tools/ceph_releases.json`) with the
+daemons in Linux containers. Earlier results retain their original image.
+Each result belongs to the tested source and its declared profile of
+key types (`aes`, `aes256k`), connection mode
 (secure, CRC), address family (IPv4, IPv6), product runtime (in a container
 or on the host behind a relay), OSD store and request profile. A profile
 that passed is not a claim about another, and the axes are not supported in

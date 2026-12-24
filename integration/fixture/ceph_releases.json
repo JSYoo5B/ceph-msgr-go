@@ -15,9 +15,9 @@
     },
     "tentacle": {
       "number": 20,
-      "version": "20.2.4",
-      "commit": "7f793731f1b39eb4f465e960113d2363c311b964",
-      "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+      "version": "20.2.6",
+      "commit": "93037348b1a1afd7601232d52dd4748e7f9c75f5",
+      "image": "quay.io/ceph/ceph:v20.2.6@sha256:63c595a2a5f2734e809a4581fe797e0415e1c868888bc78fcd4c80ac2cc1909b"
     },
     "umbrella": {
       "number": 21,

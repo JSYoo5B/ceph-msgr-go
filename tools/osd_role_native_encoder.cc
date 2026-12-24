@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.4 headers
-// and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Development-only wrapper around unchanged Ceph Tentacle v20.2.6 headers
+// and ceph-common, commit 93037348b1a1afd7601232d52dd4748e7f9c75f5.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
@@ -26,8 +26,7 @@
 //   the native final reply in secure and CRC mode; native verifier results
 //   for an authorizer naming service MGR, an unknown secret ID, a ticket
 //   sealed with another rotating secret, an expired ticket, empty caps and
-//   a caps bufferlist that is not one encoded string (the stock OSD's
-//   ms_handle_fast_authentication refuses the last two after the verifier).
+//   a caps bufferlist that is not one encoded string.
 // All keys are synthetic constants; none belongs to a cluster.
 #include "native_features.h"
 #include "auth/Auth.h"
@@ -365,10 +364,10 @@ struct OneServiceKey : public KeyStore {
   }
 };
 
-CryptoKey key(int type, unsigned char fill, unsigned length) {
+CryptoKey key(int type, unsigned char fill, unsigned length, utime_t created = {}) {
   std::string secret(length, char(fill));
   ceph::buffer::ptr p(secret.data(), secret.size());
-  return CryptoKey(type, utime_t(0, 0), p);
+  return CryptoKey(type, created, p);
 }
 std::string encoded(const CryptoKey& k) {
   ceph::buffer::list bl;
@@ -443,7 +442,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
   using ceph::decode;
   OneServiceKey keys;
   keys.service = key(type, 0x31, length);
-  CryptoKey session = key(type, 0x52, length);
+  CryptoKey session = key(type, 0x52, length, utime_t(1700000000, 5));
   const utime_t expires(1700003600, 6);
   const std::string blob = sealed(ticket_info(session, string_caps("allow profile osd"), expires), keys.service);
   CephXTicketHandler handler(context, CEPH_ENTITY_TYPE_OSD);
@@ -499,10 +498,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     comma = true;
   }
   fields += "}";
-  // Tickets the native verifier admits whose caps or expiry a stock OSD
-  // judges after it: the verifier never checks expiry, and
-  // OSD::ms_handle_fast_authentication refuses empty caps and caps that do
-  // not decode as one string.
+  // The verifier now rejects inverted lifetimes and malformed caps.
   ceph::buffer::list junk;
   junk.append(std::string("\x05\x00\x00\x00ab", 6));
   fields += ",\"admitted\":{";
@@ -514,6 +510,14 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     CephXTicketHandler h(context, CEPH_ENTITY_TYPE_OSD);
     auto a = authorizer_for(h, session, sealed(ticket_info(session, caps, when), keys.service));
     CephXServiceTicketInfo info;
+    if (case_name != "empty_caps") {
+      std::unique_ptr<AuthAuthorizerChallenge> challenge;
+      std::string secret;
+      ceph::buffer::list reply;
+      require(!verify(keys, a->bl, 64, &challenge, &secret, &reply, &info) && !challenge,
+              "expected refusal before challenge");
+      continue;
+    }
     bool accepted = complete(keys, h, *a, &info);
     require(accepted, "native verifier refused an admitted case");
     bool caps_decode = false;

@@ -29,7 +29,8 @@ class NativeBuilderTests(unittest.TestCase):
         pins = json.loads((tools / "native_builder_digests.json").read_text())
         current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
                                          "native_env.py": pins["native_env.py"]["original"]})
-        self.assertEqual(set(pins), {"native_builder.py", "native_env.py", "native_features.py",
+        self.assertEqual(set(pins), {"mgr_acceptor_native_encoder.cc", "osd_role_native_encoder.cc",
+                                     "mon_role_native_encoder.cc", "native_builder.py", "native_env.py", "native_features.py",
                                      "mgr_daemon_native_encoder.py",
                                      "mgr_messages_native_encoder.py",
                                      "mgr_report_native_encoder.py",
@@ -52,8 +53,14 @@ class NativeBuilderTests(unittest.TestCase):
                 family = native_env.REFERENCE if reference else path.parent.name
                 pin = native_env.RELEASES[family]
                 self.assertEqual(proof.get("ceph_release", native_env.REFERENCE), family)
-                self.assertEqual(proof["ceph_commit"], pin["commit"])
-                self.assertEqual(proof["image"], pin["image"])
+                # Stored reference receipts predate the current Tentacle pin.
+                # Both tags use identical SDK gitlinks.
+                if reference:
+                    self.assertEqual(proof["ceph_commit"], "7f793731f1b39eb4f465e960113d2363c311b964")
+                    self.assertEqual(proof["image"], "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9")
+                else:
+                    self.assertEqual(proof["ceph_commit"], pin["commit"])
+                    self.assertEqual(proof["image"], pin["image"])
                 current = {"osd-objecter-native-provenance.json",
                            "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
@@ -78,7 +85,8 @@ class NativeBuilderTests(unittest.TestCase):
                 elif (path.parent.parent if reference else path.parent.parent.parent).name == "osd" and not stem.startswith("osd_"):
                     stem = "osd_" + stem
                 wrapper = tools / (stem + "_native_encoder.cc")
-                self.assertEqual(proof["wrapper_sha256"], native_builder.digest(wrapper))
+                expected_wrapper = pins[wrapper.name]["original"] if reference and wrapper.name in pins else native_builder.digest(wrapper)
+                self.assertEqual(proof["wrapper_sha256"], expected_wrapper)
                 self.assertNotIn((family, wrapper), seen)
                 seen.add((family, wrapper))
                 driver = wrapper.with_suffix(".py")

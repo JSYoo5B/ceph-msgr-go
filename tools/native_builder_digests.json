@@ -1,7 +1,7 @@
 {
   "native_builder.py": {
     "original": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
-    "current": "72598cea6767de3f0c1478c3b8105353ff978e76fb7b97b5256f1652b36d48c5",
+    "current": "1d28eb0f2deeb99d04af874a226a5d8040169ebe9129a008d99e7ad8bae175ff",
     "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
     "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f"
   },
@@ -32,5 +32,17 @@
   "native_env.py": {
     "original": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "current": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532"
+  },
+  "mgr_acceptor_native_encoder.cc": {
+    "original": "d6803f8a9bf8c13ef2f6c703b35f1e90e8c9f6d286babc0bf1f188e4c88fc4e4",
+    "current": "6d32e48479fe2555acf4e6bd4bccfe7cc59a6e1581b40132df2aa821c1af53dd"
+  },
+  "osd_role_native_encoder.cc": {
+    "original": "136f90e027619080125eb98b9b8b4d575a44e47bedf1344f87a9c3cae3b528d7",
+    "current": "025b9ec530c01830c584f046f7e34757e8dfea25084b0064bff3dca6641d580a"
+  },
+  "mon_role_native_encoder.cc": {
+    "original": "e3b0f859a52392fb0715e456f3bf29471013decfae0d492d3fcc6819aa1c1ab8",
+    "current": "01e7b99839ed223ef6f4e382fd546480686d43bdfc32b705227346f790797673"
   }
 }

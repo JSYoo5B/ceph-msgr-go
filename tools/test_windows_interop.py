@@ -361,7 +361,7 @@ class OwnedTestProcessTest(unittest.TestCase):
 
 
 class ForegroundProviderReadinessTest(unittest.TestCase):
-    VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
+    VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -427,8 +427,8 @@ class ForegroundProviderReadinessTest(unittest.TestCase):
         self.provider.terminate.assert_not_called()
 
     def test_ready_rejects_another_release_or_another_commit_of_the_same_release(self):
-        versions = (self.VERSION.replace("20.2.4", "20.2.3"),
-                    self.VERSION.replace("7f793731f1b39eb4f465e960113d2363c311b964", "0" * 40), "")
+        versions = (self.VERSION.replace("20.2.6", "20.2.3"),
+                    self.VERSION.replace("93037348b1a1afd7601232d52dd4748e7f9c75f5", "0" * 40), "")
         for version in versions:
             self.ready(version=version)
             with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "fixed Tentacle reference"):
@@ -734,7 +734,7 @@ class OwnedResourcesTest(unittest.TestCase):
 class VerifyFixtureTest(unittest.TestCase):
     """One fixture's steps against mocked WSL processes: what the record
     claims follows what the controller and the engine reported."""
-    VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
+    VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
     PROXY = "127.0.0.1:40001"
     OWNED = "c" * 64
     SUITES = (("api", ("TestCephOSDIOIntegration", "TestCephOSDXattrsIntegration"), 6),)

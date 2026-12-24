@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.4 headers
-// and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Development-only wrapper around unchanged Ceph Tentacle v20.2.6 headers
+// and ceph-common, commit 93037348b1a1afd7601232d52dd4748e7f9c75f5.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs.
 //
@@ -65,10 +65,10 @@ void write(const std::filesystem::path& path, const std::string& value) {
   out.exceptions(std::ios::failbit | std::ios::badbit);
   out.write(value.data(), value.size());
 }
-CryptoKey key(int type, unsigned char fill, unsigned length) {
+CryptoKey key(int type, unsigned char fill, unsigned length, utime_t created = {}) {
   std::string secret(length, char(fill));
   ceph::buffer::ptr p(secret.data(), secret.size());
-  return CryptoKey(type, utime_t(0, 0), p);
+  return CryptoKey(type, created, p);
 }
 std::string encoded(const CryptoKey& k) {
   ceph::buffer::list bl;
@@ -116,7 +116,7 @@ std::string json_string(const std::string& name, const std::string& value) {
 void exchange(const std::filesystem::path& root, const std::string& name, int type, unsigned length) {
   OneServiceKey keys;
   keys.service = key(type, 0x31, length);
-  CryptoKey session = key(type, 0x52, length);
+  CryptoKey session = key(type, 0x52, length, utime_t(1700000000, 5));
   std::string error;
   ceph::buffer::list blob;
   encode_encrypt_enc_bl(context, ticket_info(session, false, "allow profile osd"), keys.service,

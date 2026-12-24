@@ -64,7 +64,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                     "osd": "1", "osd_profile": "legacy-v6", "osd_store": "bluestore", "osd_replicas": "3",
                     "mds_fresh": False, "mds_cephfs_data": False, "rbd_base": False, "image": evidence.IMAGE,
                     "image_id": "sha256:" + "c" * 64, "architecture": "amd64",
-                    "daemon_version": "ceph version 20.2.4 (%s) tentacle (stable)" % evidence.SOURCE,
+                    "daemon_version": "ceph version 20.2.6 (%s) tentacle (stable)" % evidence.SOURCE,
                     "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v1.2.1"}
         self.put(self.receipts / "fixture-manifest.json", manifest)
         digest = hashlib.sha256((self.receipts / "fixture-manifest.json").read_bytes()).hexdigest()
@@ -93,7 +93,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                     "worker": worker, "native_observation_elapsed_ns": 1000 + worker, "object": owned[worker + 1],
                     "expected_data": encoded, "expected_xattr": "12%d" % worker, "expected_length": len(data), "expected_sha256": digest_data,
                     "native_length": len(data), "native_sha256": digest_data, "matched": True, "native_source_commit": receipts.SOURCE,
-                    "native_daemon_version": "20.2.4 " + receipts.SOURCE, "independent_native_c_api": True,
+                    "native_daemon_version": "20.2.6 " + receipts.SOURCE, "independent_native_c_api": True,
                     "native": {"code": 0, "version": 12 + worker, "seconds": 1750000000 + worker, "nanos": 123 + worker, "data": encoded,
                                "attributes": [{"name": base64.b64encode(b"soak").decode(), "value": base64.b64encode(("12%d" % worker).encode()).decode()}]}})
             if label == "failover":

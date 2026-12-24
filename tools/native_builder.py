@@ -24,7 +24,7 @@ SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rad
 RELEASE = native_env.RELEASES[os.environ.get("CEPH_MSGR_NATIVE_CEPH", native_env.REFERENCE)]
 COMMIT, IMAGE = RELEASE["commit"], RELEASE["image"]
 
-# Ceph v20.2.4. Refresh from .gitmodules and git ls-tree -r <commit>
+# Ceph v20.2.6. Refresh from .gitmodules and git ls-tree -r <commit>
 # (mode 160000) together. Cold builds need only public codeload archives.
 TENTACLE_LINKS = {
     "src/BLAKE3": ("BLAKE3-team/BLAKE3", "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210"),
@@ -39,7 +39,7 @@ TENTACLE_LINKS = {
 
 
 GITLINKS_BY_COMMIT = {
-    "7f793731f1b39eb4f465e960113d2363c311b964": TENTACLE_LINKS,
+    "93037348b1a1afd7601232d52dd4748e7f9c75f5": TENTACLE_LINKS,
     "8d786039e2c281d4fabce0ca5097a5873a169fc7": {
         **TENTACLE_LINKS,
         "src/fmt": ("ceph/fmt", "123913715afeb8a437e6388b4473fcc4753e1c9a"),

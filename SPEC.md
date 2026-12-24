@@ -535,7 +535,16 @@ a synthetic round trip, setup success or a skipped required case.
 | Quincy (17.2) and earlier | None planned | None planned | None |
 
 Tentacle is the only natively verified family today. The reference is Ceph
-`v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
+`v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
+
+Earlier captures and native vectors retain the patch that produced them.
+The reference change alone does not qualify those paths on v20.2.6.
+Compared with v20.2.4, the message layouts, feature definitions and map
+encodings used here are unchanged. Messenger v2 rejects a lower peer
+global sequence even when the client cookie changes. The native CephX
+authorizer verifier checks the reserved UID, ticket and key timestamps
+and caps encoding, and rejects the allow_all flag. Use explicit caps text
+for native service tickets. These checks do not change the ticket layout.
 
 To declare support for a family, pin its source tag and commit and its image
 digest. Review wire differences against the reference, implement the declared
@@ -723,4 +732,4 @@ References: [Messenger](https://docs.ceph.com/en/tentacle/dev/msgr2/),
 [librados](https://docs.ceph.com/en/tentacle/rados/api/librados/),
 [CephFS I/O](https://docs.ceph.com/en/tentacle/cephfs/cephfs-io-path/),
 [capabilities](https://docs.ceph.com/en/tentacle/cephfs/capabilities/), and
-[the pinned source](https://github.com/ceph/ceph/tree/7f793731f1b39eb4f465e960113d2363c311b964).
+[the pinned source](https://github.com/ceph/ceph/tree/93037348b1a1afd7601232d52dd4748e7f9c75f5).

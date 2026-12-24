@@ -70,7 +70,9 @@ WORKFLOW_SET = {"CEPH_MSGR_TEST_DIAGNOSTICS": "${{ runner.temp }}/ceph-diagnosti
 
 
 def frozen_bindings():
-    return [(name, param, fallback) for name, param, fallback in FROZEN_LINE.findall(FROZEN_BINDINGS)]
+    # Keep the original workflow verbatim, rebasing only the release pin.
+    return [(name, param, native_env.IMAGE if param == "image" else fallback)
+            for name, param, fallback in FROZEN_LINE.findall(FROZEN_BINDINGS)]
 
 
 def old_environment(matrix):

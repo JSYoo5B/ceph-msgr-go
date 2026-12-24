@@ -15,7 +15,7 @@ import unittest
 PROJECT = Path(__file__).resolve().parent.parent
 FIXTURE = PROJECT / "integration/windows-fixture.sh"
 SHELL = shutil.which("sh")
-VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
+VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
 # A catalog row the Windows driver runs (tools/windows_interop.py PROFILES).
 ROW = "osd.aes256k.ip4.host"
 

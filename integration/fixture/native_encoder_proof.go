@@ -31,7 +31,14 @@ func readNativeEncoderProof(path, wrapperHash string) (map[string]any, error) {
 }
 
 func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec) (map[string]any, error) {
-	return readReleaseProof(path, wrapperHash, spec, cephReleases.reference(), false)
+	// Offline tests replay the original Tentacle receipts. Live encodes
+	// select their release from the fixture definition instead.
+	retained := cephRelease{
+		Family: "tentacle", Number: 20, Version: "20.2.4",
+		Commit: "7f793731f1b39eb4f465e960113d2363c311b964",
+		Image:  "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+	}
+	return readReleaseProof(path, wrapperHash, spec, retained, false)
 }
 
 func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin cephRelease, live bool) (map[string]any, error) {
