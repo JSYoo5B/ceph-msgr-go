@@ -46,15 +46,30 @@ def validate(plan, receipt, rows, run, get):
             and receipt["coverage"] == plan["coverage_sha256"] and fingerprint(rows) == receipt["jobs_digest"],
             "receipt identity or digest mismatch")
     original = dict(plan, execution=event, sha=event["tested"], plan_attempt=receipt["plan_attempt"])
+    require(receipt["plan_digest"] == fingerprint(original), "different planning evidence")
+    release.verify_coverage(plan, release.coverage(plan, release.planner.CHECKS_WORKFLOW.read_text()))
     jobs = candidate_check.matrix_jobs(original, attempt, get)
     expected = promotion.executions(original, attempt, jobs, get)
     require(rows.keys() == expected.keys(), "incomplete evidence")
+    native = {f"Native ({batch['batch']}) / {job['scenario']}": (batch["batch"], i, job)
+              for batch in plan["batches"] for i, job in enumerate(batch["include"])}
     for name, fields in expected.items():
         row = rows[name]
         require(fields.items() <= row.items(), "job or execution mismatch")
-        if name.startswith("Native"):
+        if name in native:
+            batch, index, job = native[name]
             require(row["native_cleanup"] == "verified" and row["image_id"] and row["go_version"]
-                    and ("failed" not in row or row["passed_on_retry"] is True), "incomplete native evidence")
+                    and row["evidence_digest"] and row["planned_arch"] == job.get("arch", "amd64")
+                    and row["image"] == release.native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"],
+                    "incomplete native evidence")
+            if any(key in row for key in ("failed", "passed_on_retry", "first_failure", "first_digests")):
+                artifact = f"first-failure-{run['id']}-{row['attempt']}-{batch}-{index}"
+                require(row["failed"] and row["passed_on_retry"] is True and row["first_failure"] == artifact
+                        and len(row["first_digests"]) == 3, "retry evidence mismatch")
+        else:
+            check, = [c for c in plan["coverage"]["platform"].values() if name.removeprefix("Platform / ") in c["jobs"]]
+            require(row["runner"] == check["runner"] and row["toolchains"] == check["toolchains"]
+                    and row["cleanup"] == "job conclusion", "platform evidence mismatch")
 
 
 def resolve(plan, get=release.api, download=archive):
