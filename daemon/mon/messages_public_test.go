@@ -20,9 +20,12 @@ func loadTargets(m mon.InboundMessage) (paxos, gid uint64, targets []int32, ok b
 }
 
 func TestMonLoadTargetsPublicSwitch(t *testing.T) {
-	m := mon.InboundMessage{Decoded: cephmon.MonLoadTargets{PaxosVersion: 7, GlobalID: 4300, Targets: []int32{1, 2}}}
+	m := mon.NativeLoadTargetsForTest(t)
+	if m.DecodeErr != nil {
+		t.Fatal(m.DecodeErr)
+	}
 	paxos, gid, targets, ok := loadTargets(m)
-	if !ok || paxos != 7 || gid != 4300 || !slices.Equal(targets, []int32{1, 2}) {
+	if !ok || paxos != 0 || gid != 4300 || !slices.Equal(targets, []int32{1, 2}) {
 		t.Fatal(paxos, gid, targets, ok)
 	}
 	// The MDS role's load-targets value (mds.LoadTargets, a ceph/mds

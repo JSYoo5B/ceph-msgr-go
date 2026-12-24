@@ -9,7 +9,7 @@ import (
 
 // outputPolicy states what an operation's output is: a complete result, raw
 // bytes bounded by the request, or, when neither is set, forbidden.
-type outputPolicy struct{ success, raw bool }
+type outputPolicy struct{ success, raw, cleared bool }
 
 func (p outputPolicy) refuses(op OperationResult) bool {
 	return !p.success && !p.raw && (op.PayloadLength != 0 || len(op.Data) != 0)
@@ -49,8 +49,7 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 // object, actual PG, retry attempt and operation vector it echoes, the
 // completion the operations require and each operation's result and output
 // shape. redirect marks a reply that carries a redirect, whose operations
-// are checked without their success output. The OSD client and the MDS
-// daemon role's object traffic validate every reply with it.
+// are checked without their success output. Client and daemon object sessions use it for reply validation.
 func ValidateReply(input Request, reply Reply, redirect bool) error {
 	flags, _, err := ValidateOperations(input.Operations, ^uint32(0))
 	if err != nil {
@@ -139,6 +138,9 @@ func (v executedVector) output(i int, requested Operation, reply Reply) outputPo
 	switch requested.Code {
 	case ceph.OSDOpRead:
 		policy.raw = v.laterReads && i >= v.prefix
+	case OpCopyGet:
+		// A missing source can still return recent request IDs.
+		policy.raw = i == 0 && reply.Result == -2
 	case ceph.OSDOpCall, ceph.OSDOpGetXattrs:
 		// A method can fail with output, and GETXATTRS encodes its map
 		// even when reading the attributes failed.
@@ -174,6 +176,10 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 	if !redirect && SparseReadCompound(input.Operations) {
 		return validateSparseReadCompoundReply(input.Operations, reply)
 	}
+	// Tentacle v20.2.4 src/osd/PrimaryLogPG.cc:4287-4311 and
+	// src/messages/MOSDOpReply.h clear outdata on a committed update
+	// without RETURNVEC. READ and CALL keep their executed lengths.
+	mayClear := !redirect && reply.Result == 0 && flags&FlagWrite != 0 && input.baseFlags()&FlagReturnVec == 0
 	executed := executedOperations(input, reply, redirect, flags)
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
@@ -193,6 +199,7 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 		policy := outputPolicy{}
 		if !redirect {
 			policy = executed.output(i, requested, reply)
+			policy.cleared = mayClear && op.PayloadLength == 0
 		}
 		if err := validateReplyOutput(requested, op, policy); err != nil {
 			return err
@@ -221,7 +228,7 @@ func validateReplyOutput(requested Operation, op OperationResult, policy outputP
 	case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
 		return validateXattrReply(requested, op, policy)
 	case ceph.OSDOpCall:
-		return validateClassReply(requested, op)
+		return validateClassReply(requested, op, policy)
 	case ceph.OSDOpSetAllocHint:
 		return validateAllocHintReply(requested, op)
 	case ceph.OSDOpRollback:
@@ -238,6 +245,20 @@ func validateReplyOutput(requested Operation, op OperationResult, policy outputP
 		return validateListWatchersReply(requested, op, policy)
 	case ceph.OSDOpWriteSame:
 		return validateWriteSameReply(requested, op)
+	case OpCopyGet:
+		if op.Offset != uint64(requested.CopyGet.MaxBytes) || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 {
+			return errors.New("COPY_GET union differs")
+		}
+		if policy.success || len(op.Data) > 0 {
+			data, err := DecodeCopyData(op.Data)
+			if err != nil {
+				return err
+			}
+			if len(data.Data) > int(requested.CopyGet.MaxBytes) {
+				return errors.New("COPY_GET exceeds requested size")
+			}
+		}
+		return nil
 	case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
 		return validateCopyFromReply(requested, op)
 	case ceph.OSDOpListSnaps:
@@ -269,7 +290,7 @@ func validateExtentReply(requested Operation, op OperationResult, policy outputP
 		// A local read sets the extent length to the bytes returned; a read
 		// the OSD proxies to a manifest object's redirect target echoes
 		// the requested length instead (observed live, Tentacle 20.2.4).
-		if uint64(op.PayloadLength) > requested.Length || policy.success && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
+		if uint64(op.PayloadLength) > requested.Length || policy.success && !policy.cleared && !extentLengthMatches(requested, op.Length, uint64(op.PayloadLength)) {
 			return errors.New("OSD read reply exceeds requested length or has inconsistent output")
 		}
 	case ceph.OSDOpStat:

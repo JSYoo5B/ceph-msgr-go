@@ -22,6 +22,7 @@ const (
 	fieldSetChunk
 	fieldVersion
 	fieldSnap
+	fieldCopyGet
 )
 
 type operationRule struct {
@@ -32,12 +33,13 @@ type operationRule struct {
 }
 
 var operationRules = map[uint16]operationRule{
+	OpCopyGet:                     {fieldCopyGet, false, OpFadviseMask, FlagRead},
 	ceph.OSDOpRead:                {0, false, OpFailOK | OpFadviseMask, FlagRead},
 	ceph.OSDOpStat:                {0, false, OpFailOK, FlagRead},
 	ceph.OSDOpWrite:               {0, false, OpFailOK | OpFadviseMask, FlagWrite},
 	ceph.OSDOpWriteFull:           {0, false, OpFailOK | OpFadviseMask, FlagWrite},
 	ceph.OSDOpWriteSame:           {0, false, OpFailOK | OpFadviseMask, FlagWrite},
-	ceph.OSDOpCopyFrom:            {fieldCopyFrom, false, 0, FlagWrite},
+	ceph.OSDOpCopyFrom:            {fieldCopyFrom, false, OpFadviseMask, FlagWrite},
 	ceph.OSDOpCopyFrom2:           {fieldCopyFrom, false, 0, FlagWrite},
 	ceph.OSDOpSetRedirect:         {fieldCopyFrom, true, 0, FlagWrite},
 	ceph.OSDOpUnsetManifest:       {0, true, 0, FlagWrite},
@@ -131,6 +133,9 @@ func (op Operation) fields() variant {
 	}
 	if op.ListSnaps != (ListSnapsInput{}) {
 		used |= fieldListSnaps
+	}
+	if op.CopyGet != (cephosd.CopyGet{}) {
+		used |= fieldCopyGet
 	}
 	if op.CopyFrom != (CopyFromInput{}) {
 		used |= fieldCopyFrom

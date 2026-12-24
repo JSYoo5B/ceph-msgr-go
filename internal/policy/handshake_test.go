@@ -44,8 +44,8 @@ func TestHandshakeInstanceRequiresAnInstance(t *testing.T) {
 		Auth:     nil,
 		Mode:     messenger.SecureMode,
 		Limit:    4096,
-		Timeout:  time.Second}); err == nil || tr != nil {
-		t.Fatal("nil instance admitted", err)
+		Timeout:  time.Second}); err == nil || err.Error() != "ceph messenger: client instance required" || tr != nil {
+		t.Fatal("expected missing instance refusal", err)
 	}
 	if _, err := client.Write([]byte{0}); err == nil {
 		t.Fatal("refused handshake left the connection open")

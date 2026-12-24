@@ -41,17 +41,7 @@ func wireRequest(request Request) (osdproto.Request, error) {
 		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
 			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to OSDSetRedirect alone", osdproto.ErrRequest)
 		}
-		w := wireOperation(op)
-		w.AllocHint = osdproto.AllocHintInput{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: uint32(op.AllocHint.Flags)}
-		w.Watch = op.Watch
-		w.SparseRead = osdproto.SparseReadInput{MaxOutputBytes: op.SparseRead.MaxOutputBytes}
-		w.MapExt = osdproto.MapExtInput{MaxOutputBytes: op.MapExt.MaxOutputBytes}
-		w.Checksum = op.Checksum
-		w.ListWatchers = osdproto.ListWatchersInput{MaxOutputBytes: op.ListWatchers.MaxOutputBytes}
-		w.CopyFrom = copyFromWireInput(op)
-		w.SetChunk = setChunkWireInput(op)
-		w.Snap, w.ListSnaps = op.Snapshot, osdproto.ListSnapsInput{MaxOutputBytes: op.ListSnapshots.MaxOutputBytes}
-		input.Operations[i] = w
+		input.Operations[i] = requestOperation(op)
 	}
 
 	return input, nil
@@ -101,4 +91,18 @@ func (o *Connection) prepare(input osdproto.Request, placement *Placement) (osdp
 // osdOmapEntryBound applies osdproto.OmapEntryBound to the OMAP maps of ops.
 func osdOmapEntryBound(ops []Operation, limit uint32) error {
 	return osdproto.OmapEntryBound(len(ops), func(i int) (int, int) { return len(ops[i].Omap.Entries), len(ops[i].Omap.Assertions) }, limit)
+}
+
+func requestOperation(op Operation) osdproto.Operation {
+	w := wireOperation(op)
+	w.AllocHint = osdproto.AllocHintInput{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: uint32(op.AllocHint.Flags)}
+	w.Watch = op.Watch
+	w.SparseRead = osdproto.SparseReadInput{MaxOutputBytes: op.SparseRead.MaxOutputBytes}
+	w.MapExt = osdproto.MapExtInput{MaxOutputBytes: op.MapExt.MaxOutputBytes}
+	w.Checksum = op.Checksum
+	w.ListWatchers = osdproto.ListWatchersInput{MaxOutputBytes: op.ListWatchers.MaxOutputBytes}
+	w.CopyFrom = copyFromWireInput(op)
+	w.SetChunk = setChunkWireInput(op)
+	w.Snap, w.ListSnaps = op.Snapshot, osdproto.ListSnapsInput{MaxOutputBytes: op.ListSnapshots.MaxOutputBytes}
+	return w
 }

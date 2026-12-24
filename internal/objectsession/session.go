@@ -202,6 +202,12 @@ var conversions = clientconv.OSDOf[osd.Operation, osd.Reply, osd.MapBatch]()
 
 // Request encodes a role-approved operation vector and validates its reply.
 func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, error) {
+	return s.RequestWith(ctx, request, nil)
+}
+
+// RequestWith applies daemon-specific inputs after taking a request slot.
+// The caller has already checked the role's operation subset and length.
+func (s *Session) RequestWith(ctx context.Context, request osd.Request, adjust func(*osdproto.Request)) (osd.Reply, error) {
 	var result osd.Reply
 	if cause := s.session.Err(); cause != nil {
 		return result, s.owner.role.Expire(cause)
@@ -224,7 +230,14 @@ func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, 
 			EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads,
 			LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks}
 		for i, op := range request.Operations {
-			input.Operations[i] = conversions.Operation(op)
+			if adjust != nil {
+				input.Operations[i] = conversions.RequestOperation(op)
+			} else {
+				input.Operations[i] = conversions.Operation(op)
+			}
+		}
+		if adjust != nil {
+			adjust(&input)
 		}
 		m, err := osdproto.EncodeRequest(input, s.features, s.limit)
 		if err != nil {
@@ -253,6 +266,7 @@ func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, 
 		if redirect {
 			return cephosd.ErrRedirect
 		}
+		conversions.Outputs(&result, decoded)
 		if result.Code < 0 {
 			return &osd.Error{Code: result.Code}
 		}

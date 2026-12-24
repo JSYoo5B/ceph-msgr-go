@@ -31,7 +31,7 @@ You supply its state, admission decisions and replies.
 | --- | --- | --- | --- |
 | MON | Authenticates, runs raw commands and Tell, receives maps and subscriptions | `daemon/mon` is a MON endpoint for MON peers, clients and daemons; the MGR, OSD and MDS roles each carry their MON control channel | Join a quorum, elect, run Paxos or serve keys and maps of its own |
 | MGR | Runs raw commands and Tell on the active MGR; optionally registers a service daemon as a CLIENT | `daemon/mgr` accepts MON, MDS, standby MGR, OSD and CLIENT sessions as a MGR; the MON, standby MGR, OSD and MDS roles open sessions to the active MGR | Run modules, aggregate reports or decide configuration |
-| OSD | Sends object requests and raw commands to a target the caller names | `daemon/osd` exchanges heartbeats, accepts client operation traffic and carries cluster sessions with peering, replication and scrub messages; the MDS role sends its object traffic | Store objects, choose placement, or peer, replicate or recover by itself |
+| OSD | Sends object requests and raw commands to a target the caller names | `daemon/osd` exchanges heartbeats, accepts client operations, issues OSD object requests and carries cluster maps, peering, replication and scrub messages; the MDS role sends its object traffic | Store objects, choose placement, or peer, replicate or recover by itself |
 | MDS | Runs raw commands and the opt-in CephFS session, metadata and capability messages | `daemon/mds` carries MDS-peer migration and recovery messages and accepts CLIENT sessions | Hold rank state, journal or migrate metadata by itself |
 
 ## Repository scope
@@ -109,7 +109,8 @@ Daemon roles have their own entry points.
 | Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
 | Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
 | Receive MDS maps | `mds.WatchFSMap`, `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
-| Send a raw MDS command | `mds.Open`, then `Connection.Command` | `EnableMDS` |
+| Send a raw command to a ranked MDS | `mds.Open`, then `Connection.Command` | `EnableMDS` |
+| Send a raw command to an unranked standby | `mds.WatchFSMap`, then `FSMapUpdate.StandbyCommand` with a GID and address | `EnableMDSMaps`, `EnableMDS` |
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`), then `Service.Report` with `mgrservice.Report` | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `mgr.Dial`, then `WaitRotatingKeys` and `Monitor`, then `SendBeacon`, `Subscribe`, `Next`, `SendCommand`, `QueryMapVersion` and `SendReport` on `mgr.MonitorSession` | its own `mgr.Options`, renew subscriptions on each new handle |
@@ -117,7 +118,7 @@ Daemon roles have their own entry points.
 | Send an OSD or PG tell as a MGR | `mgr.Daemon.OpenOSD`, then `mgr.OSDSession.Command` or `PGCommand` | An explicit `osd.Target`, command JSON and matching `osd.CommandPG` for PG commands |
 | Accept daemon and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.Peer.Scrub`, `presence.Peer.ForceRecovery`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
 | Act as a MON endpoint | `mon.NewEndpoint`, then `Endpoint.DialMon`, `Endpoint.Listen` and `Endpoint.DialManager` | its own `mon.EndpointOptions` |
-| Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers` and `Cluster` | its own `osd.Options` |
+| Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers`, `OpenOSD` and `Cluster` | its own `osd.Options` |
 | Act as an MDS daemon | `mds.Dial`, then `Monitor`, `DialManager`, `OpenOSD` and `Serve` | its own `mds.Options` |
 
 ## Limits and contracts

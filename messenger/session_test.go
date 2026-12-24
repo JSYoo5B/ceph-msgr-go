@@ -128,7 +128,10 @@ func TestTransportACKDoesNotCompleteCommand(t *testing.T) {
 	s.Start()
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), message.Message{Type: ceph.MonCommandMessage})
+		got, err := s.Call(context.Background(), message.Message{Type: ceph.MonCommandMessage})
+		if err == nil && (got.Type != ceph.MonCommandReplyMessage || string(got.Front) != "response") {
+			err = errors.New("command completed without the daemon reply")
+		}
 		done <- err
 	}()
 	m := readRequest(t, r)
@@ -137,11 +140,21 @@ func TestTransportACKDoesNotCompleteCommand(t *testing.T) {
 	if err := w.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{e.Data}}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-done:
-		t.Fatal("ACK completed command", err)
-	default:
+	// The read loop handles the ACK before it can echo this keepalive.
+	if err := w.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{e.Data}}); err != nil {
+		t.Fatal(err)
 	}
+	frame, err := r.Read()
+	if err != nil || frame.Tag != transport.KeepaliveAck {
+		t.Fatal("ACK processing barrier failed", frame.Tag, err)
+	}
+	s.mu.Lock()
+	pending := s.pending[m.Transaction] != nil
+	s.mu.Unlock()
+	if !pending {
+		t.Fatal("ACK removed the pending command")
+	}
+	m.Front = []byte("response")
 	reply(t, w, m, 1)
 	if err := <-done; err != nil {
 		t.Fatal(err)

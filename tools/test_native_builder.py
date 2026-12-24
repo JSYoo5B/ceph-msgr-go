@@ -27,6 +27,9 @@ class NativeBuilderTests(unittest.TestCase):
         current_shared = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
         self.assertEqual(set(pins), {"native_builder.py", "native_features.py",
+                                     "mgr_daemon_native_encoder.py",
+                                     "mgr_messages_native_encoder.py",
+                                     "mgr_report_native_encoder.py",
                                      "mon_service_native_encoder.py",
                                      "osd_role_peer_native_encoder.py"})
         for name, pin in pins.items():
@@ -44,7 +47,8 @@ class NativeBuilderTests(unittest.TestCase):
             with self.subTest(receipt=path):
                 self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
                 self.assertEqual(proof["image"], native_env.IMAGE)
-                current = {"mds-request-native-provenance.json",
+                current = {"osd-objecter-native-provenance.json",
+                           "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
                            "mon-session-native-provenance.json",
                            "osd-role-native-provenance.json",

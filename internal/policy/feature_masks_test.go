@@ -107,6 +107,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// Its OSD session adds OBJECTLOCATOR (8) and PGID64 (9) for the v6
 		// codecs and OSDREPLYMUX (12, admission only), all required.
 		// OSDHASHPSPOOL (30) and CRUSH_V2 (36) are advertised only.
+		{"OSD objecter", [2]uint64{OSDObjecterFeatures, OSDObjecterRequiredFeatures}, [2]uint64{0x2a00041850809336, 0x0800000000001300}},
 		{"MDS role to OSD", [2]uint64{MDSOSDFeatures, MDSOSDRequiredFeatures}, [2]uint64{0x2a00041050809336, 0x0800000000001300}},
 		{"MGR role to OSD", [2]uint64{MGROSDFeatures, MGROSDRequiredFeatures}, [2]uint64{0x2a0004001080a237, 0x0800000000000000}},
 		// Its MDS-peer sessions add UID (0, admission only), PGID64 (9) and

@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"slices"
@@ -170,10 +171,10 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 			Mode:    messenger.CRCMode,
 			Limit:   1 << 20,
 			Timeout: time.Second}, self)
-		if err == nil {
-			t.Fatalf("%s: admitted", name)
+		if err == nil || err.Error() != "ceph messenger: invalid daemon identity" {
+			t.Fatalf("%s: expected invalid daemon identity, got %v", name, err)
 		}
-		if _, readErr := server.Read(make([]byte, 1)); !errors.Is(readErr, net.ErrClosed) && readErr == nil {
+		if _, readErr := server.Read(make([]byte, 1)); !errors.Is(readErr, io.EOF) {
 			t.Fatalf("%s: connection left open", name)
 		}
 		_ = server.Close()
