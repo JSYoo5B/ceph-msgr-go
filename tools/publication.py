@@ -29,8 +29,8 @@ def archive(run, name, files, get):
         return [json.loads(data.read(name)) for name in files]
 
 
-def successful(run, event):
-    require(run["repository"]["full_name"] == release.REPOSITORY and run["path"] == release.WORKFLOW
+def successful(run, event, workflow=release.WORKFLOW):
+    require(run["repository"]["full_name"] == release.REPOSITORY and run["path"] == workflow
             and run["event"] == event and run["status"] == "completed" and run["conclusion"] == "success",
             "unsuccessful or foreign run")
 

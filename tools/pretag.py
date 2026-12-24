@@ -3,6 +3,7 @@ import json
 import subprocess
 from urllib.parse import quote
 
+import promotion
 import publication
 import release
 from release import require
@@ -42,7 +43,7 @@ def code_checks(args, get):
         run = max((r for r in runs["workflow_runs"] if r["head_branch"] == args.target
                    and r["head_sha"] == args.sha and r["path"] == path), key=lambda r: r["id"], default=None)
         require(run and names, "missing code checks")
-        publication.successful(run, "push")
+        publication.successful(run, "push", path)
         link = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}"
         require_jobs(release.jobs(get, link), run, names)
         links.append(link)
@@ -86,6 +87,8 @@ def verify(args, plan, get=release.api, download=publication.archive):
         links.append(f"actions/runs/{receipt['source']}/attempts/{receipt['attempt']}")
     else:
         require(receipt["plan_digest"] == release.fingerprint(frozen), "wrong planning attempt")
+        require(promotion.commit(get, args.sha) == dict(tree=receipt["tree"], parents=receipt["parents"]),
+                "wrong publication tree")
         publication.validate(frozen, receipt, rows, run, get)
     latest = get(path)
     publication.successful(latest, "push")

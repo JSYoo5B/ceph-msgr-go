@@ -1,4 +1,6 @@
 import copy
+import json
+from types import SimpleNamespace
 from pathlib import Path
 import subprocess
 import tempfile
@@ -6,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import candidate_check
+import pretag
 import promotion
 import publication
 import release
@@ -87,3 +90,55 @@ class Publication(unittest.TestCase):
             env = dict(GITHUB_EVENT_NAME="push", PLAN="success", MODE="qualify", REUSE=reuse,
                        NATIVE=native, PLATFORM=platform)
             self.assertEqual(subprocess.run(["bash", "-ec", gate], env=env).returncode == 0, ok)
+
+    def test_pretag_rechecks_reuse_and_fresh_evidence(self):
+        args = SimpleNamespace(run=72, attempt=1, target="main", sha=self.push, version="v0.2.0")
+        run = dict(self.run, id=72, event="push", head_sha=self.push, head_branch="main",
+                   display_title="publication " + self.push)
+        rules = json.loads(release.main_rules.DEFINITION.read_text())["rules"]
+        jobs = {72: []}
+        def job(number, name):
+            return dict(run_id=number, run_attempt=1, name=name, status="completed",
+                        head_sha=self.push, conclusion="success")
+        jobs[72] = [job(72, "Plan " + self.push), job(72, f"Qualification {self.push} attempt 1")]
+        for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
+            jobs[number] = [job(number, name) for name in release.main_rules.checks(rules)
+                            if release.main_rules.workflow(name) == ".github/workflows/" + workflow]
+
+        def get(path):
+            if path == "branches/main":
+                return dict(name="main", protected=True, commit=dict(sha=self.push))
+            if path.startswith(("git/matching-refs/", "releases?")):
+                return []
+            for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
+                if path.startswith("actions/workflows/" + workflow + "/"):
+                    return dict(workflow_runs=[dict(run, id=number, path=".github/workflows/" + workflow)])
+            if path == "actions/runs/72":
+                return run
+            if path == "actions/runs/72/attempts/1":
+                return dict(id=72, run_attempt=1, run_started_at="2026-01-01T01:00:00Z")
+            if "/jobs?" in path and path.split("/")[2] != "42":
+                records = jobs[int(path.split("/")[2])]
+                start = (int(path.split("=")[-1])-1)*100
+                return dict(total_count=len(records), jobs=records[start:start+100])
+            return self.get(path)
+
+        source = dict(execution=self.plan["execution"], reuse=release.fingerprint(self.receipt), source="42", attempt=1)
+        evidence = [source, {}]
+        def download(number, name, files, api):
+            if number == 42:
+                return self.receipt, self.rows
+            return [self.plan] if name.startswith("qualification-plan-") else evidence
+
+        links, rows = pretag.verify(args, self.plan, get, download)
+        self.assertEqual(len(links), 4)
+        self.assertEqual(rows, self.rows)
+        with patch.dict(source, reuse="wrong"), self.assertRaisesRegex(ValueError, "different promotion"):
+            pretag.verify(args, self.plan, get, download)
+        jobs[72].extend(dict(row, run_id=72, head_sha=self.push) for row in self.jobs)
+        evidence[:] = [dict(self.receipt, execution=self.plan["execution"], plan_digest=release.fingerprint(self.plan)),
+                       self.rows]
+        self.assertEqual(len(pretag.verify(args, self.plan, get, download)[0]), 3)
+        jobs[73].pop()
+        with self.assertRaisesRegex(ValueError, "missing or unsuccessful"):
+            pretag.verify(args, self.plan, get, download)
