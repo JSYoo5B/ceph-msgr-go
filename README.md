@@ -11,7 +11,9 @@ the separate `integration/fixture` module.
 
 The protocol reference is Ceph `v20.2.4`, commit
 `7f793731f1b39eb4f465e960113d2363c311b964`. Squid v19.2.8 is the minimum
-client-only Squid patch. AES MON/MGR commands were verified on that pin. A successful
+client-only Squid patch. AES MON/MGR commands were verified on that pin.
+Reef clients target v18.2.7 with AES and v6 or v8 OSD requests. Dial
+rejects the v9 profile before object I/O when the MON minimum is Reef. A successful
 connection does not certify every patch, configuration, platform or
 higher-level storage operation.
 
@@ -124,7 +126,7 @@ Daemon roles have their own entry points.
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
-`min_mon_release >= 19`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
+`min_mon_release >= 18`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries

@@ -61,7 +61,7 @@ func TestMonMapReleaseAndAddresses(t *testing.T) {
 		for _, tc := range []struct {
 			min    int
 			decode func([]byte, uint32) (Mon, error)
-		}{{19, DecodeMon}, {20, DecodeDaemonMon}} {
+		}{{18, DecodeMon}, {20, DecodeDaemonMon}} {
 			got, err := tc.decode(front, 0)
 			if release < tc.min {
 				if !errors.Is(err, ceph.ErrRelease) || got.Epoch != 0 {

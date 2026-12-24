@@ -96,7 +96,7 @@ required jobs share its time.
 
 ## Declarations
 
-Omitting `ceph` selects Tentacle. Set `ceph=umbrella` or `ceph=squid`
+Omitting `ceph` selects Tentacle. Set `ceph=umbrella`, `ceph=squid` or `ceph=reef`
 on a row with an explicit test and include the matching `ceph-<family>`
 component in its ID. The `family` parameter still selects IPv4 or IPv6.
 The planner supplies the pinned image. Select these rows by exact ID.

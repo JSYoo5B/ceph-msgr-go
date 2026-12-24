@@ -178,6 +178,10 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
 	}
+	if options.OSDProfile.RequestV9() && c.Snapshot().Monitor.MinimumRelease < 19 {
+		_ = c.Close()
+		return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
+	}
 	return c, nil
 }
 

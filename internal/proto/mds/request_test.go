@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"reflect"
@@ -121,6 +122,22 @@ func encodeTestInode(e *wire.Encoder, ino uint64, symlink string, keys ...string
 	opt.U32(0)
 	b.Struct(1, 1, opt.Data)
 	e.Struct(8, 1, b.Data)
+}
+
+func TestReefInodeEndsAfterFscrypt(t *testing.T) {
+	var e wire.Encoder
+	encodeTestInode(&e, 127, "link")
+	data := e.Data[:len(e.Data)-10]
+	data[0] = 7
+	binary.LittleEndian.PutUint32(data[2:], uint32(len(data)-6))
+	tr, err := DecodeTrace(data, TraceShape{Target: true})
+	if err != nil || tr.Target == nil || tr.Target.Ino != 127 || tr.Target.OptionalMetadata != nil {
+		t.Fatal(tr, err)
+	}
+	data[0] = 8
+	if _, err := DecodeTrace(data, TraceShape{Target: true}); err == nil {
+		t.Fatal("missing v8 metadata accepted")
+	}
 }
 
 func TestDecodeTraceSnapMetadata(t *testing.T) {

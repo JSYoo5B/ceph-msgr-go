@@ -32,7 +32,7 @@ type MonMember struct {
 
 // DecodeMon applies client admission and returns no partial map on failure.
 func DecodeMon(front []byte, limit uint32) (Mon, error) {
-	return decodeMon(front, limit, 19)
+	return decodeMon(front, limit, 18)
 }
 
 // DecodeDaemonMon requires Tentacle or later for all daemon roles.

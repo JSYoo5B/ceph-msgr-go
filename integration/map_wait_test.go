@@ -22,6 +22,7 @@ import (
 // is busy, using fixture membership changes as the trigger.
 //
 //scenario:row mon-mgr.aes.ip4.ceph-squid.t-mapwait key=aes service=aes family=4 ceph=squid
+//scenario:row mon-mgr.aes.ip4.ceph-reef.t-mapwait key=aes service=aes family=4 ceph=reef
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated adds and removes a spare MON with a settled election, then runs mgr fail; the MGR is not restored
 func TestCephMapWaitIntegration(t *testing.T) {

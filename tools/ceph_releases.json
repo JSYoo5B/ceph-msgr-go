@@ -1,6 +1,12 @@
 {
   "reference": "tentacle",
   "releases": {
+    "reef": {
+      "number": 18,
+      "version": "18.2.7",
+      "commit": "6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad",
+      "image": "quay.io/ceph/ceph:v18.2.7@sha256:1b9158ce28975f95def6a0ad459fa19f1336506074267a4b47c1bd914a00fec0"
+    },
     "squid": {
       "number": 19,
       "version": "19.2.8",

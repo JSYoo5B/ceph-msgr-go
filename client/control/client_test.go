@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,29 @@ func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
 		t.Fatal("closed client", err)
 	}
 }
+func TestReefRefusesV9BeforeObjectTraffic(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	options := mockOptions(t, 18, [16]byte{1})
+	options.DialContext = func(_ context.Context, _, endpoint string) (net.Conn, error) {
+		if endpoint != "192.0.2.1:3300" {
+			return nil, fmt.Errorf("unexpected non-MON dial %s", endpoint)
+		}
+		conn, peer := net.Pipe()
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 1, Release: 18, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Action: clienttest.ControlScript})
+		return conn, nil
+	}
+	options.EnableOSD = true
+	options.OSDProfile = OSDProfileReplicatedPGRequestV9ReplyV8
+	c, err := Dial(ctx, options)
+	if c != nil {
+		_ = c.Close()
+	}
+	if c != nil || !errors.Is(err, ceph.ErrRelease) || !strings.Contains(err.Error(), "v9") {
+		t.Fatalf("Reef v9 admission: %v", err)
+	}
+}
+
 func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	fsid := [16]byte{1}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -59,14 +83,14 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	// ceph.ErrRelease, a cluster refusal the FSID mismatch, neither an
 	// authentication rejection, and no client is returned.
 	var rejected *ceph.AuthenticationError
-	c, err := Dial(ctx, mockOptions(t, 18, fsid))
+	c, err := Dial(ctx, mockOptions(t, 17, fsid))
 	if c != nil || !errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
 		if c != nil {
 			_ = c.Close()
 		}
-		t.Fatal("Reef accepted or refused for another reason", err)
+		t.Fatal("Quincy accepted or refused for another reason", err)
 	}
-	options := mockOptions(t, 19, fsid)
+	options := mockOptions(t, 18, fsid)
 	options.ExpectedFSID = ceph.FSID{2}
 	c, err = Dial(ctx, options)
 	if c != nil || errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {

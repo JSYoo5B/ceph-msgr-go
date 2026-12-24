@@ -77,7 +77,13 @@ func DecodeReaddir(raw []byte) (cephmds.Readdir, error) {
 
 func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	var s cephmds.InodeStat
-	b := currentStruct(d, inodeStatVersion, 1)
+	version, compat := d.U8(), d.U8()
+	payload := d.Bytes()
+	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+	b.Fail(d.Err())
+	if (version != 7 && version != inodeStatVersion) || compat != 1 {
+		b.Fail(wire.ErrVersion)
+	}
 	s.Ino, s.SnapID, s.Rdev, s.Version, s.XattrVersion = b.U64(), b.U64(), b.U32(), b.U64(), b.U64()
 	s.Cap = cephmds.ReplyCap{Caps: b.U32(), Wanted: b.U32(), CapID: b.U64(), Seq: b.U32(), MSeq: b.U32(), Realm: b.U64(), Flags: b.U8()}
 	s.Layout = cephmds.FileLayout{StripeUnit: b.U32(), StripeCount: b.U32(), ObjectSize: b.U32(), CASHash: b.U32(), ObjectStripeUnit: b.U32(), Unused: b.U32(), Pool: int32(b.U32())}
@@ -113,12 +119,14 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	}
 	s.Fscrypt = b.Bool()
 	s.FscryptAuth, s.FscryptFile = cloneOrNil(b.Bytes()), cloneOrNil(b.Bytes())
-	// optmetadata_multiton: a v1/compat1 envelope around the option vector.
-	// Its payload is preserved raw; DecodeOptionalMetadata interprets it.
-	if version := b.U8(); version != 1 || b.U8() != 1 {
-		b.Fail(wire.ErrVersion)
+	if version >= 8 {
+		// optmetadata_multiton: a v1/compat1 envelope around the option vector.
+		// Its payload is preserved raw; DecodeOptionalMetadata interprets it.
+		if version := b.U8(); version != 1 || b.U8() != 1 {
+			b.Fail(wire.ErrVersion)
+		}
+		s.OptionalMetadata = cloneOrNil(b.Bytes())
 	}
-	s.OptionalMetadata = cloneOrNil(b.Bytes())
 	d.Fail(b.Done())
 	return s
 }

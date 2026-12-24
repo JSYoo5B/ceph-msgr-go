@@ -530,7 +530,7 @@ a synthetic round trip, setup success or a skipped required case.
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
 | Umbrella (21.2) | Clients and existing daemon roles | Planned | None |
 | Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | AES MON/MGR commands |
-| Reef (18.2) | Clients only | Planned | None |
+| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | None |
 | Quincy (17.2) and earlier | None planned | None planned | None |
 
 The reference is Ceph
@@ -541,10 +541,19 @@ digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,
 configurations and limits with the evidence for each family.
 
-The authenticated MonMap must report `min_mon_release >= 19` for clients
+The authenticated MonMap must report `min_mon_release >= 18` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
+
+The client patch floors are evidence boundaries. MonMap contains no patch
+number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
+force-disabled modules, MDSMap extension 18 without quiesce membership and
+inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
+for those fields and supports both key types. No older Squid key policy is
+inferred. Refuse the v9 request profile at Dial on Reef. The v8 profiles do
+not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
+as a condition for client object I/O.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
 set of CRUSH bits, HASHPSPOOL (30) and upmap (21) according to map content,
