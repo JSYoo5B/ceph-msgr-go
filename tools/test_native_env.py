@@ -2,8 +2,11 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import textwrap
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -237,6 +240,38 @@ class WindowsRunnerTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_preserve_tools_uses_the_trusted_helpers_own_release_definition(self):
+        step = WORKFLOW.read_text(encoding="utf-8").split("id: preserve_tools", 1)[1]
+        script = textwrap.dedent(step.split("run: |\n", 1)[1].split("\n      - ", 1)[0])
+        for version in ("inline", "current", "missing"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                trusted = root / ".trusted-native" / "tools"
+                trusted.mkdir(parents=True)
+                for path in (ROOT / "tools").glob("*.py"):
+                    shutil.copyfile(path, trusted / path.name)
+                # A tested tree's definition must never repair an incomplete gate.
+                (root / "tools").mkdir()
+                pins = ROOT / "tools" / "ceph_releases.json"
+                shutil.copyfile(pins, root / "tools" / pins.name)
+                if version == "inline":
+                    (trusted / "native_env.py").write_text('print("inline-image")\n', encoding="utf-8")
+                elif version == "current":
+                    shutil.copyfile(pins, trusted / pins.name)
+                runner = root / "runner"
+                runner.mkdir()
+                output = root / "output"
+                result = subprocess.run(["bash", "-e", "-c", script], cwd=root, capture_output=True,
+                                        env=dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output)))
+                self.assertEqual((runner / pins.name).exists(), version == "current")
+                if version == "missing":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    image = "inline-image" if version == "inline" else native_env.IMAGE
+                    self.assertEqual(output.read_text().strip(), "image=" + image)
+
     def test_only_the_runner_receives_the_matrix_and_no_input_has_a_line(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         # No step binds a fixture input to a matrix value; the helper does.
