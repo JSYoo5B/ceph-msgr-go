@@ -195,6 +195,16 @@ func TestMonNestedMessageBounds(t *testing.T) {
 	// The nested header starts after the TID (8), the unset entity_inst_t
 	// (1+8+1+6+4+4+4+28) and the presence byte.
 	start := 8 + 56 + 1
+	// The native inner messages can have two empty segments. Exercise
+	// each public footer field with a different checksum.
+	footer := bytes.Clone(m.Front)
+	copy(footer[start+53:], []byte{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0})
+	changed := m
+	changed.Front = footer
+	got, err := DecodeMonRoute(changed, monTestLimit)
+	if err != nil || got.Message == nil || got.Message.FrontCRC != 1 || got.Message.MiddleCRC != 2 || got.Message.DataCRC != 3 {
+		t.Fatalf("nested CRCs: %+v %v", got.Message, err)
+	}
 	for _, offset := range []int{22, 26, 30} {
 		bad := m
 		bad.Front = bytes.Clone(m.Front)

@@ -1,8 +1,10 @@
 package mds
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"testing"
 
@@ -121,6 +123,22 @@ func encodeTestInode(e *wire.Encoder, ino uint64, symlink string, keys ...string
 	opt.U32(0)
 	b.Struct(1, 1, opt.Data)
 	e.Struct(8, 1, b.Data)
+}
+
+func TestReefInodeEndsAfterFscrypt(t *testing.T) {
+	var e wire.Encoder
+	encodeTestInode(&e, 127, "link")
+	data := e.Data[:len(e.Data)-10]
+	data[0] = 7
+	binary.LittleEndian.PutUint32(data[2:], uint32(len(data)-6))
+	tr, err := DecodeTrace(data, TraceShape{Target: true})
+	if err != nil || tr.Target == nil || tr.Target.Ino != 127 || tr.Target.OptionalMetadata != nil {
+		t.Fatal(tr, err)
+	}
+	data[0] = 8
+	if _, err := DecodeTrace(data, TraceShape{Target: true}); err == nil {
+		t.Fatal("missing v8 metadata accepted")
+	}
 }
 
 func TestDecodeTraceSnapMetadata(t *testing.T) {
@@ -253,10 +271,15 @@ func TestDecodeReplyEnvelopeForwardAndSnapTrace(t *testing.T) {
 		b.U32(1700000000)
 		b.U32(0)
 		b.U64(4)
-		snap.Struct(1, 1, b.Data)
+		if ino == 1 {
+			b.U32(0)
+			snap.Struct(2, 1, b.Data)
+		} else {
+			snap.Struct(1, 1, b.Data)
+		}
 	}
 	realms, err := DecodeSnapTrace(snap.Data)
-	if err != nil || len(realms) != 2 || realms[0].Ino != 0x10000000000 || !reflect.DeepEqual(realms[0].Snaps, []uint64{3}) || realms[1].ChangeAttr != 4 {
+	if err != nil || len(realms) != 2 || realms[0].Ino != 0x10000000000 || !reflect.DeepEqual(realms[0].Snaps, []uint64{3}) || realms[1].ChangeAttr != 4 || realms[0].Flags != nil || realms[1].Flags == nil || *realms[1].Flags != 0 {
 		t.Fatal("snap trace", realms, err)
 	}
 	if _, err := DecodeSnapTrace(snap.Data[:len(snap.Data)-1]); err == nil {
@@ -275,4 +298,52 @@ func FuzzDecodeTrace(f *testing.F) {
 		_, _ = DecodeXattrs(raw)
 		_, _ = DecodeOptionalMetadata(raw)
 	})
+}
+
+func TestInodeSubvolumeWireOrder(t *testing.T) {
+	var base wire.Encoder
+	encodeTestInode(&base, 172, "link")
+	for _, v := range []byte{8, 9} {
+		raw := append([]byte(nil), base.Data...)
+		if v == 9 {
+			raw = append(raw, 8, 7, 6, 5, 4, 3, 2, 1)
+			raw[0] = 9
+			binary.LittleEndian.PutUint32(raw[2:], uint32(len(raw)-6))
+		}
+		tr, err := DecodeTrace(raw, TraceShape{Target: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := tr.Target.SubvolumeID
+		if v == 8 && id != nil || v == 9 && (id == nil || *id != 0x0102030405060708) {
+			t.Fatal(v, id)
+		}
+		got, err := EncodeInodeStat(*tr.Target)
+		if err != nil || !reflect.DeepEqual(got, raw) {
+			t.Fatal(v, err)
+		}
+		raw[0] = 17 - v
+		if _, err := DecodeTrace(raw, TraceShape{Target: true}); err == nil {
+			t.Fatal("inconsistent inode version accepted")
+		}
+	}
+}
+
+func TestSnapTraceErrors(t *testing.T) {
+	for _, version := range []byte{1, 2, 3} {
+		header := []byte{version, 1, 0, 0, 0, 0}
+		for n := 1; n < len(header); n++ {
+			want := io.ErrUnexpectedEOF
+			if n == 2 || n == 3 {
+				// The four-byte length exceeds the decoder's whole input limit.
+				want = wire.ErrLimit
+			}
+			if _, err := DecodeSnapTrace(header[:n]); !errors.Is(err, want) {
+				t.Fatalf("version %d cut at %d: %v", version, n, err)
+			}
+		}
+	}
+	if _, err := DecodeSnapTrace([]byte{3, 1, 0, 0, 0, 0}); !errors.Is(err, wire.ErrVersion) {
+		t.Fatal(err)
+	}
 }

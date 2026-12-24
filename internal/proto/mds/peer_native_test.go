@@ -3,15 +3,16 @@ package mds
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -76,7 +77,7 @@ func mdsPeerVectors(t *testing.T) map[string]mdsPeerVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
@@ -201,12 +202,20 @@ func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 	sameNativeFrame(t, "mdsmap-peer", got, header, native.Front)
 }
 
-// Regenerate with the same SDK mounts as mdsPeerVectors and the
-// mds_rank_native_encoder driver and wrapper. Only the last JSON line
-// is retained. Both client-format messages reuse their native vectors.
-func checkRankVectors(t *testing.T, types map[uint16]bool) {
+// Regenerate with the matching image and CEPH_MSGR_NATIVE_CEPH as described
+// in tools/mds_rank_native_encoder.py. Keep the final JSON line only.
+func rankVectors(t *testing.T, family string) map[string]mdsPeerVector {
 	t.Helper()
+	dir := "testdata"
+	commit := "7f793731f1b39eb4f465e960113d2363c311b964"
+	image := "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+	if family == "umbrella" {
+		dir = filepath.Join(dir, family)
+		commit = "8d786039e2c281d4fabce0ca5097a5873a169fc7"
+		image = "quay.io/ceph/ceph:v21.2.2@sha256:f2b9ba5d37f385a605906d879ff33f680efcd7293f32739305e589a5a3cfdefb"
+	}
 	var proof struct {
+		Family    string                   `json:"ceph_release"`
 		Commit    string                   `json:"ceph_commit"`
 		Image     string                   `json:"image"`
 		Canonical bool                     `json:"canonical_message_encode_verified"`
@@ -214,13 +223,57 @@ func checkRankVectors(t *testing.T, types map[uint16]bool) {
 		Loader    bool                     `json:"matching_native_loader_verified"`
 		Fixtures  map[string]mdsPeerVector `json:"fixtures"`
 	}
-	raw, err := os.ReadFile("testdata/mds-rank-native-provenance.json")
-	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 11 {
-		t.Fatal("rank service provenance", err)
+	raw, err := os.ReadFile(filepath.Join(dir, "mds-rank-native-provenance.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, v := range proof.Fixtures {
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		t.Fatal(err)
+	}
+	if proof.Family != family || proof.Commit != commit || proof.Image != image ||
+		!proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 11 ||
+		proof.Fixtures["metrics"].Type != ceph.MDSMetricsMessage || proof.Fixtures["scrub"].Type != ceph.MDSScrubMessage {
+		t.Fatal(family, "rank service provenance")
+	}
+	return proof.Fixtures
+}
+
+// Both SDKs encode the same client. Only the 3/1 body appends subvolume
+// and rank metrics. The Go sender always emits the native 1/1 prefix.
+func checkRankMetrics(t *testing.T, ref, newer message.Message, got *cephmds.RankMetrics) {
+	t.Helper()
+	if ref.Version != 1 || ref.CompatVersion != 1 || len(ref.Front) < 22 || ref.Front[0] != 1 || ref.Front[1] != 1 {
+		t.Fatal("reference metrics envelope")
+	}
+	clients := ref.Front[18:]
+	if !bytes.Equal(clients[:4], []byte{1, 0, 0, 0}) || got == nil || got.Sequence != 53 || got.Rank != 1 || !bytes.Equal(got.Clients, clients) {
+		t.Fatal("rank metrics prefix or client map differs")
+	}
+	var sub, rank, body, front wire.Encoder
+	sub.String("/volumes/test")
+	for _, n := range []uint64{17, 29, 0, 0, 0, 0, 0, 8192, 3072} {
+		sub.U64(n)
+	}
+	rank.U64(41)
+	rank.U64(73)
+	body.Raw(ref.Front[6:])
+	body.U32(1)
+	body.Struct(2, 1, sub.Data)
+	body.Struct(1, 1, rank.Data)
+	front.Struct(3, 1, body.Data)
+	if !bytes.Equal(newer.Front, front.Data) {
+		t.Fatal("native 3/1 metrics differ from the reference prefix and expected tail")
+	}
+}
+
+func checkRankVectors(t *testing.T, types map[uint16]bool) {
+	t.Helper()
+	reference := rankVectors(t, "tentacle")
+	umbrella := rankVectors(t, "umbrella")
+	for name, v := range reference {
 		t.Run(name, func(t *testing.T) {
 			native, header := nativePeerMessage(t, name, v)
+			newer, newHeader := nativePeerMessage(t, name, umbrella[name])
 			p, known, err := DecodePeerMessage(native, 0)
 			if err != nil || !known {
 				t.Fatalf("%s: %v", name, err)
@@ -237,6 +290,29 @@ func checkRankVectors(t *testing.T, types map[uint16]bool) {
 			}
 			sameNativeFrame(t, name, got, header, native.Front)
 			types[v.Type] = true
+			other, known, err := DecodePeerMessage(newer, 0)
+			if name == "scrub" {
+				if newer.Version != 2 || newer.CompatVersion != 2 || !known || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
+					t.Fatal("Umbrella scrub admission", err)
+				}
+				return
+			}
+			if !known || err != nil || !reflect.DeepEqual(other, p) {
+				t.Fatalf("Umbrella %s fields differ: %v", name, err)
+			}
+			wantFront := newer.Front
+			if name == "metrics" {
+				checkRankMetrics(t, native, newer, other.RankMetrics)
+				if !bytes.Equal(newHeader, header) {
+					t.Fatal("MMDSMetrics header changed")
+				}
+				wantFront = native.Front
+			}
+			reencoded, err := EncodePeerMessage(other, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameNativeFrame(t, "umbrella/"+name, reencoded, newHeader, wantFront)
 		})
 	}
 	request, _ := nativeServerMessage(t, mdsServerVectors(t), "request-head-v1")

@@ -382,7 +382,7 @@ func TestLogWatchRestoredMonitorReregistersWhenWorkerMissedCandidate(t *testing.
 	owner := make(chan struct{})
 	c, ctx, peers := logTestFixture(t, func(index int, p *logTestPeer) {
 		if index == 1 {
-			p.release = 19 // Valid encoding, but refused by minimum-release policy.
+			p.release = 17 // Valid encoding, but refused by minimum-release policy.
 		}
 		if index != 0 {
 			p.owner = owner // Keep private admission distinct from the supervisor.

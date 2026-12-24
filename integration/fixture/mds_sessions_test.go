@@ -357,3 +357,44 @@ func TestMDSSessionsCleanupWithoutBaselineMutatesNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestReefSessionFilterOwnership(t *testing.T) {
+	entry := mdsSessionsNativeSample("192.0.2.1:0", 31)
+	delete(entry, "auth_name")
+	data, err := json.Marshal([]any{entry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := parseMDSSessionsList(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		id            uint64
+		address, want string
+	}{
+		{4321, "192.0.2.1:0/31", "data-owned"},
+		{4322, "192.0.2.1:0/31", ""},
+		{4321, "192.0.2.1:0/32", ""},
+	} {
+		got := slices.Clone(rows)
+		got[0].ID, got[0].Address = test.id, test.address
+		err := bindReefSessionNames(got, "data-", "owned", func(filter string) ([]byte, error) {
+			switch filter {
+			case "auth_name=data-owned":
+				return data, nil
+			case "auth_name=data-native-owned":
+				return []byte("[]"), nil
+			default:
+				t.Fatal(filter)
+				return nil, nil
+			}
+		})
+		if err != nil || got[0].AuthID != test.want {
+			t.Fatal(test, got, err)
+		}
+	}
+	if err := bindReefSessionNames(rows, "data-", "owned", func(string) ([]byte, error) { return data, nil }); err == nil {
+		t.Fatal("same session matched two auth names")
+	}
+}

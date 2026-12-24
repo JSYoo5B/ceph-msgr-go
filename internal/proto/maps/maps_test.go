@@ -56,8 +56,21 @@ func TestMonMapReleaseAndAddresses(t *testing.T) {
 	if err != nil || m.Epoch != 7 || len(m.Addresses) != 1 {
 		t.Fatal(m, err)
 	}
-	if _, err := DecodeMon(monFixture(19), 0); !errors.Is(err, ceph.ErrRelease) {
-		t.Fatal("Squid accepted")
+	for release := 0; release <= 21; release++ {
+		front := monFixture(uint8(release))
+		for _, tc := range []struct {
+			min    int
+			decode func([]byte, uint32) (Mon, error)
+		}{{18, DecodeMon}, {20, DecodeDaemonMon}} {
+			got, err := tc.decode(front, 0)
+			if release < tc.min {
+				if !errors.Is(err, ceph.ErrRelease) || got.Epoch != 0 {
+					t.Fatalf("release %d minimum %d: %v %v", release, tc.min, got, err)
+				}
+			} else if err != nil || int(got.MinimumRelease) != release {
+				t.Fatalf("release %d minimum %d: %v %v", release, tc.min, got, err)
+			}
+		}
 	}
 	for n := 0; n < len(monFixture(20)); n++ {
 		if _, err := DecodeMon(monFixture(20)[:n], 0); err == nil {

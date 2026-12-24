@@ -72,6 +72,7 @@ const osdRoleMONLogLimit = 256 << 20
 //     only for the sent FSID the request names.
 //   - Reef: cluster log info "disallowing boot of OSD osd.<osd> <addrs>
 //     because the osd lacks CEPH_FEATURE_SERVER_REEF".
+//   - Squid: the corresponding SERVER_SQUID rejection in v21.2.2.
 //   - UUID: dout(7) "preprocess_boot from osd.<osd> <addrs> clashes with
 //     existing osd: different fsid".
 //
@@ -92,6 +93,7 @@ type osdRoleMONLogCounts struct {
 	Caps           int    `json:"caps"`
 	FSID           int    `json:"fsid"`
 	Reef           int    `json:"reef"`
+	Squid          int    `json:"squid"`
 	UUID           int    `json:"uuid"`
 	Reported       int    `json:"reported"`
 	Canceled       int    `json:"canceled"`
@@ -109,7 +111,7 @@ func scanOSDRoleMONLog(r io.Reader, osd, peer int, fsid string, limit int, count
 	subject, stock := fmt.Sprintf("osd.%d", osd), fmt.Sprintf("osd.%d", peer)
 	from := "preprocess_boot from " + subject + " "
 	sent := "preprocess_boot on fsid " + fsid + " != "
-	reef := "disallowing boot of OSD " + subject + " "
+	boot := "disallowing boot of OSD " + subject + " "
 	reported := stock + " reported failed by " + subject
 	canceled := stock + " failure report canceled by " + subject
 	reportedByPeer := subject + " reported failed by " + stock
@@ -122,8 +124,10 @@ func scanOSDRoleMONLog(r io.Reader, osd, peer int, fsid string, limit int, count
 			counts.Caps++
 		case strings.Contains(line, sent):
 			counts.FSID++
-		case strings.Contains(line, reef) && strings.Contains(line, "lacks CEPH_FEATURE_SERVER_REEF"):
+		case strings.Contains(line, boot) && strings.Contains(line, "lacks CEPH_FEATURE_SERVER_REEF"):
 			counts.Reef++
+		case strings.Contains(line, boot) && strings.Contains(line, "lacks CEPH_FEATURE_SERVER_SQUID"):
+			counts.Squid++
 		case strings.Contains(line, from) && strings.Contains(line, "clashes with existing osd: different fsid"):
 			counts.UUID++
 		case strings.HasSuffix(line, reported):

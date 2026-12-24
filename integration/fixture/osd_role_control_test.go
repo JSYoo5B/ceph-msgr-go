@@ -12,6 +12,7 @@ func TestScanOSDRoleMONLogCountsTheSubjectAndStockOSD(t *testing.T) {
 		"debug 2026-12-06T09:00:01.000+0000 7f 0 mon.a@0(leader).osd e17 preprocess_boot on fsid 11111111-1111-1111-1111-111111111111 != 22222222-2222-2222-2222-222222222222",
 		"debug 2026-12-06T09:00:02.000+0000 7f 0 mon.a@0(leader).osd e17 preprocess_boot on fsid 33333333-3333-3333-3333-333333333333 != 22222222-2222-2222-2222-222222222222",
 		"debug 2026-12-06T09:00:02.500+0000 7f 0 log_channel(cluster) log [INF] : disallowing boot of OSD osd.1 v2:10.0.0.1:6800/1 because the osd lacks CEPH_FEATURE_SERVER_REEF",
+		"debug 2026-12-06T09:00:02.500+0000 7f 0 log_channel(cluster) log [INF] : disallowing boot of OSD osd.1 v2:10.0.0.1:6800/1 because the osd lacks CEPH_FEATURE_SERVER_SQUID",
 		"debug 2026-12-06T09:00:02.600+0000 7f 0 log_channel(cluster) log [INF] : disallowing boot of OSD osd.12 v2:10.0.0.1:6800/1 because the osd lacks CEPH_FEATURE_SERVER_REEF",
 		"debug 2026-12-06T09:00:03.000+0000 7f 7 mon.a@0(leader).osd e17 preprocess_boot from osd.1 v2:10.0.0.1:6800/1 clashes with existing osd: different fsid (ours: a ; theirs: b)",
 		"debug 2026-12-06T09:00:04.000+0000 7f 7 mon.a@0(leader).osd e17 preprocess_boot from osd.12 v2:10.0.0.1:6800/1 clashes with existing osd: different fsid (ours: a ; theirs: b)",
@@ -26,7 +27,7 @@ func TestScanOSDRoleMONLogCountsTheSubjectAndStockOSD(t *testing.T) {
 	}, "\n")
 	var counts osdRoleMONLogCounts
 	err := scanOSDRoleMONLog(strings.NewReader(log), 1, 0, "11111111-1111-1111-1111-111111111111", 1<<20, &counts)
-	want := osdRoleMONLogCounts{Caps: 1, FSID: 1, Reef: 1, UUID: 1, Reported: 1, Canceled: 1, ReportedByPeer: 1, Failed: 1, MarkedDead: 1}
+	want := osdRoleMONLogCounts{Caps: 1, FSID: 1, Reef: 1, Squid: 1, UUID: 1, Reported: 1, Canceled: 1, ReportedByPeer: 1, Failed: 1, MarkedDead: 1}
 	if err != nil || counts != want {
 		t.Fatalf("counts of osd.1 and osd.0: %+v %v", counts, err)
 	}

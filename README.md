@@ -10,14 +10,25 @@ or operating-system Ceph installation. Snappy and zstd codecs use the pure Go
 the separate `integration/fixture` module.
 
 The protocol reference is Ceph `v20.2.4`, commit
-`7f793731f1b39eb4f465e960113d2363c311b964`. Tentacle (20.2) is the only
-family with implemented and natively verified paths today. A successful
+`7f793731f1b39eb4f465e960113d2363c311b964`. Squid v19.2.8 is the minimum
+client-only Squid patch. Squid supports AES and AES256K, with live AES evidence.
+Umbrella v21.2.2 adds subvolume IDs to CephFS capability and inode records.
+On both pins, IPv4 clients verified secure MON/MGR commands, map subscriptions
+and ticket renewal, plus CRC/AES MGR registration, all four replicated OSD
+profiles and CephFS sessions, data, capabilities and multi-frame reconnect.
+Umbrella also verified secure AES256K commands and MON, MGR, OSD and MDS
+daemon control paths. IPv6 and mixed releases were not exercised on these pins.
+
+Reef v18.2.7 clients verified IPv4 secure AES commands, map waits and ticket
+renewal, CRC/AES service registration, v6 and both v8 OSD profiles, CephFS
+inode requests, data, capability flushes and multi-frame reconnect. Dial
+rejects the v9 profile before object I/O when the MON minimum is Reef. A successful
 connection does not certify every patch, configuration, platform or
 higher-level storage operation.
 
 [Release targets](SPEC.md#reference-and-release-admission) include Umbrella
 (21.2) for clients and existing daemon roles, and Squid (19.2) and Reef
-(18.2) for clients only. These targets are planned. Quincy (17.2) and
+(18.2) for clients only. See the per-family evidence limits. Quincy (17.2) and
 earlier releases are outside the plan.
 
 ## Choose a role
@@ -124,7 +135,7 @@ Daemon roles have their own entry points.
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
-`min_mon_release >= 20`. A lower minimum returns `ceph.ErrRelease` even
+`min_mon_release >= 18`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries

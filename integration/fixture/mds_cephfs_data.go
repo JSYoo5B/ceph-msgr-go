@@ -263,7 +263,7 @@ def objects(ino, count, snaps, content=False):
                     if proc.returncode != 0:
                         raise IOError('rados listsnaps failed: ' + proc.stderr.decode('utf-8', 'replace')[-200:])
                     raw = json.loads(proc.stdout)
-                    entry['snaps'] = {'seq': raw['seq'], 'clones': [{'head': c['id'] == 'head', 'id': 0 if c['id'] == 'head' else c['id'],
+                    entry['snaps'] = {'seq': raw.get('seq'), 'clones': [{'head': c['id'] == 'head', 'id': 0 if c['id'] == 'head' else c['id'],
                         'snapshots': [s['id'] for s in c.get('snapshots', [])], 'size': c['size'],
                         'overlaps': [[o['start'], o['length']] for o in c.get('overlaps', [])]} for c in raw['clones']]}
                 result.append(entry)
@@ -379,7 +379,7 @@ type mdsCephFSDataClone struct {
 }
 
 type mdsCephFSDataSnaps struct {
-	Seq    uint64               `json:"seq"`
+	Seq    *uint64              `json:"seq,omitempty"`
 	Clones []mdsCephFSDataClone `json:"clones"`
 }
 

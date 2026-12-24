@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"MonMDSPeerFeatures":            MonMDSPeerFeatures,
 		"MonMgrPeerFeatures":            MonMgrPeerFeatures,
 		"MonOSDPeerFeatures":            MonOSDPeerFeatures &^ (1<<21 | 1<<30),
-		"MonPeerFeatures":               MonPeerFeatures &^ (1 << 30),
+		"MonPeerFeatures":               MonPeerFeatures &^ (1<<30 | 1<<ceph.FeatureServerUmbrella),
 		// The retained OSD-to-MON requests predate bit 39. It selects
 		// map encoding on the return path, not these request payloads.
 		"OSDMonFeatures":     OSDMonFeatures &^ (1 << 39),

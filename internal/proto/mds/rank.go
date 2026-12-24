@@ -6,6 +6,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -79,9 +80,17 @@ func decodeRank(p *cephmds.PeerMessage, msg message.Message, limit uint32) error
 		}
 		p.Heartbeat = v
 	case ceph.MDSMetricsMessage:
-		b := peerNested(d, 1, 1)
-		p.RankMetrics = &cephmds.RankMetrics{TID: tid, Sequence: b.U64(), Rank: int32(b.U32()), Clients: rawCollection(b, src, walkMetrics)}
-		d.Fail(b.Done())
+		// v21.2.2 src/mds/MDSPerfMetricTypes.h appends subvolume and
+		// rank metrics after the client map. Only the v1 prefix is exposed.
+		version, compat := d.U8(), d.U8()
+		payload := d.Bytes()
+		b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+		b.Fail(d.Err())
+		if version < 1 || version > 3 || compat != 1 {
+			b.Fail(errNestedVersion)
+		}
+		p.RankMetrics = &cephmds.RankMetrics{TID: tid, Sequence: b.U64(), Rank: int32(b.U32()), Clients: rawCollection(b, payload, walkMetrics)}
+		codec.End(d, version, 1, b)
 	case ceph.MDSScrubMessage:
 		p.Scrub = &cephmds.Scrub{TID: tid, Op: int32(d.U32()), Ino: d.U64(), Fragments: rawCollection(d, src, walkFragments), Tag: d.String(), Origin: d.U64(), Flags: d.U32()}
 	case ceph.MDSScrubStatsMessage:

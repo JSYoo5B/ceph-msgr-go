@@ -1,6 +1,13 @@
 // Package mon provides the sessions, authentication and messages a MON
 // endpoint uses with other daemons and clients.
 //
+// # Umbrella v21.2.2
+//
+// MON-to-MON sessions offer SERVER_UMBRELLA (52 with 57). The quorum
+// incompatibility set requires it for admission. The peer message headers
+// remain unchanged. Outbound CephX service tickets must carry explicit
+// caps text with AllowAll false (src/auth/cephx/CephxProtocol.cc).
+//
 // Endpoint, Listener and Peer expose the protocol to a consumer that
 // implements a monitor. All three
 // parts of the role's contract are implemented, and the contract of each

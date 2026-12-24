@@ -217,6 +217,7 @@ type inodeReply struct {
 // namespace, a snapshot of a nonempty directory with data, nested or parent
 // snapshots, the LSSNAP offset, the snapshot count limit and multiple ranks.
 //
+//scenario:row mds-cephfs-inode-requests.aes.ip4.ceph-reef.t-mdscephfsinoderequests key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //scenario:row mds-cephfs-inode-requests.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsinoderequests key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //scenario:row mds-cephfs-inode-requests.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsinoderequests key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //scenario:covers CLIENT to MDS/CephFS

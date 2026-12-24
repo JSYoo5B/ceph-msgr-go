@@ -39,7 +39,7 @@ import (
 //     ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc): SERVER_KRAKEN (14),
 //     SERVER_OCTOPUS (16), SERVER_PACIFIC (20), SERVER_REEF (31),
 //     SERVER_QUINCY (33), OSDMAP_ENC (39), SERVER_SQUID (49) and
-//     SERVER_TENTACLE (50); their markers 28 and 57 and SERVER_NAUTILUS and
+//     SERVER_TENTACLE (50), plus SERVER_UMBRELLA (52) on v21.2.2. Their markers 28 and 57 and SERVER_NAUTILUS and
 //     CEPHX_V2 are in the base Features. No MON-to-MON message header or
 //     field the library decodes reads them. SERVER_LUMINOUS is required of
 //     the peer, as the stock policy requires it. And the CRUSH, pool-hash and upmap
@@ -83,8 +83,9 @@ import (
 //     MON-peer sessions: no message of an OSD session reads them.
 
 const (
-	// MonPeerFeatures is what a MON-role endpoint advertises to a MON peer.
-	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerPacific | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerQuincy | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerTentacle
+	// MonPeerFeatures includes SERVER_UMBRELLA for the incompatibility
+	// set checked by v21.2.2 src/mon/Monitor.cc on MON peers only.
+	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerPacific | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerQuincy | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureServerUmbrella
 	// MonPeerRequiredFeatures is SERVER_LUMINOUS (21) and MSG_ADDR2.
 	MonPeerRequiredFeatures uint64 = 1<<ceph.FeatureServerLuminous | messenger.RequiredFeatures
 	// MonClientPeerFeatures is what a MON acceptor advertises to a client.

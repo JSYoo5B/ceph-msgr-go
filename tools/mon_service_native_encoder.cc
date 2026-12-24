@@ -624,15 +624,25 @@ void service_requests() {
     older<MMDSBeacon>("mds-beacon", m.get(), 6);
   }
   {
-    auto m = ceph::make_message<MMgrBeacon>();
+    auto m = ceph::make_message<MMgrBeacon>(
+        fsid(), 4242, "reporter", addrs(6810), true, std::vector<MgrMap::ModuleInfo>{},
+        std::map<std::string,std::string>{{"zone", "a"}},
+        std::multimap<std::string,entity_addrvec_t>{}, 0x35);
+    m->version = 71;
+    m->set_services({{"dashboard", "https://example.org/"}});
     emit("mgr-beacon", m.get(), mgr_features, MSG_MGR_BEACON, 11, 8);
-    redecode<MMgrBeacon>(*m);
+    auto d = redecode<MMgrBeacon>(*m);
+    require(d->get_gid() == 4242 && d->get_mgr_features() == 0x35 && d->version == 71, "mgr beacon redecode");
     older<MMgrBeacon>("mgr-beacon", m.get(), 8);
   }
   {
     auto m = ceph::make_message<MMonMgrReport>();
+    m->gid = 4343;
+    m->progress_events["rebuild"] = ProgressEvent{"copying", 0.25f, true};
+    m->health_checks.add("REPORT_WARN", HEALTH_WARN, "sample", 3);
     emit("mon-mgr-report", m.get(), mgr_features, MSG_MON_MGR_REPORT, 3, 1);
-    redecode<MMonMgrReport>(*m);
+    auto d = redecode<MMonMgrReport>(*m);
+    require(d->gid == 4343 && d->progress_events.size() == 1, "mgr report redecode");
     older<MMonMgrReport>("mon-mgr-report", m.get(), 1);
   }
   {

@@ -80,28 +80,6 @@ func TestFSIDMismatchCounter(t *testing.T) {
 	}
 }
 
-// TestCephReleaseRefusalIntegration checks that MonMap admission refuses a
-// cluster older than the supported release with ceph.ErrRelease.
-//
-//scenario:row mon-mgr.aes.ip4.ceph-squid.t-releaserefusal key=aes service=aes family=4 ceph=squid
-//scenario:covers Messenger/CephX
-//fixture:shareable authenticates and is refused by MonMap admission; changes nothing
-func TestCephReleaseRefusalIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_CEPH") != "squid" {
-		t.Skip("requires a fixture of a release before Tentacle")
-	}
-	options := integrationOptions(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	c, err := control.Dial(ctx, options)
-	if c != nil {
-		_ = c.Close()
-	}
-	if c != nil || !errors.Is(err, ceph.ErrRelease) {
-		t.Fatal("expected the release refusal", err)
-	}
-}
-
 // TestCephWrongFSIDIntegration checks authenticated FSID admission against
 // stock MONs. The fixture's own key authenticates normally, so every MON
 // completes CephX and sends its MonMap; Options.ExpectedFSID names a cluster
@@ -110,8 +88,6 @@ func TestCephReleaseRefusalIntegration(t *testing.T) {
 // rejection or an unknown outcome), retry nothing, and return no client. The
 // same options with the fixture's FSID are then admitted with a Tentacle
 // minimum release, so the refusal is caused by the FSID alone.
-//
-// TestCephReleaseRefusalIntegration checks minimum release admission separately.
 //
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates and is refused by MonMap admission; changes nothing

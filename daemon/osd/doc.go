@@ -1,6 +1,20 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
+// # Umbrella v21.2.2
+//
+// The OSD keeps the Tentacle feature masks and sub-operation headers. It
+// refuses ECSubRead 4 and ECSubReadReply 3 because their OMAP fields and
+// content-dependent compatibility are unsupported. Recovery rejects
+// ObjectRecoveryInfo 4/1 because the OMAP key count is unimplemented.
+// Peering and replication preserve compatible pg_history_t 11/4 and
+// pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
+// On the MGR channel, ManagerSession.SendPGStats sends compatible raw
+// pg_stat_t 31/22 structures unchanged, including last_degraded.
+// The boot payload is a consumer claim separate from session features.
+// v21.2.2 src/mon/OSDMonitor.cc preprocess_boot requires SERVER_SQUID
+// (49 and 57) in place of the reference SERVER_REEF check below.
+//
 // The consumer implements the OSD. Cluster sessions carry peering,
 // replication, recovery, backfill and scrub messages. The client-side OSD codecs live in
 // internal/proto/osd.
@@ -284,7 +298,7 @@
 //
 //   - MOSDBoot.osd_features (a stock OSD sends CEPH_FEATURES_ALL,
 //     OSD::_send_boot). OSDMonitor::preprocess_boot in mon/OSDMonitor.cc
-//     ignores a boot unless HAVE_FEATURE(osd_features, SERVER_REEF) holds,
+//     on Tentacle ignores a boot unless HAVE_FEATURE(osd_features, SERVER_REEF) holds,
 //     that is unless bits 31, 28 and 57 are all set; ignores one with the full
 //     SERVER_SQUID mask while require_osd_release is below quincy and one with
 //     the full SERVER_TENTACLE mask while it is below reef; and in stretch

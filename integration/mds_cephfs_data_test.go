@@ -387,13 +387,23 @@ type nativeMDSCephFSDataObject struct {
 	Exists bool   `json:"exists"`
 	Size   uint64 `json:"size"`
 	Snaps  *struct {
-		Seq    uint64                     `json:"seq"`
+		Seq    *uint64                    `json:"seq"`
 		Clones []nativeMDSCephFSDataClone `json:"clones"`
 	} `json:"snaps"`
 	// Digest is the head content and Version the object's user version,
 	// only in the object-bytes view.
 	Digest  *nativeMDSCephFSDataDigest `json:"digest"`
 	Version uint64                     `json:"version"`
+}
+
+// v18.2.7 src/tools/rados/rados.cc listsnaps omits seq. Both clone
+// checks independently compare the OSD sequence with the MDS snap context.
+func matchesNativeSnapSequence(t testing.TB, seq *uint64, want uint64) bool {
+	t.Helper()
+	if testcluster.FixtureRelease(t).Family == "reef" {
+		return seq == nil
+	}
+	return seq != nil && *seq == want
 }
 
 type nativeMDSCephFSDataOutput struct {
@@ -1066,6 +1076,9 @@ const (
 //
 //scenario:row mds-cephfs-data.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdata key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
 //scenario:row mds-cephfs-data.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdata key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
+//scenario:row mds-cephfs-data.aes.ip4.ceph-squid.t-mdscephfsdata key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
+//scenario:row mds-cephfs-data.aes.ip4.ceph-reef.t-mdscephfsdata key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
+//scenario:row mds-cephfs-data.aes.ip4.ceph-umbrella.t-mdscephfsdata key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated pauses the MDS log, blackholes acks and fails the owned MDS (mds fail); no restored-state proof
 func TestCephMDSCephFSDataIntegration(t *testing.T) {
@@ -2316,7 +2329,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		f.NativeObjects = native
 		for i, n := range native {
 			goList := lists[cephfsObjectName(f.Ino, uint64(i))].(osd.SnapshotList)
-			if n.Snaps == nil || n.Snaps.Seq != goList.Sequence || len(n.Snaps.Clones) != len(goList.Clones) {
+			if n.Snaps == nil || !matchesNativeSnapSequence(t, n.Snaps.Seq, goList.Sequence) || len(n.Snaps.Clones) != len(goList.Clones) {
 				t.Fatalf("native listsnaps of object %d differs: %+v vs %+v", i, n.Snaps, goList)
 			}
 			for j, c := range n.Snaps.Clones {
@@ -4054,7 +4067,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		f.NativeObjects = native
 		for _, obj := range native {
 			list := lists[uint64(obj.ObjNo)]
-			if obj.Snaps == nil || obj.Snaps.Seq != list.Sequence || len(obj.Snaps.Clones) != 3 {
+			if obj.Snaps == nil || !matchesNativeSnapSequence(t, obj.Snaps.Seq, list.Sequence) || len(obj.Snaps.Clones) != 3 {
 				t.Fatal("native two-snapshot clones differ", obj)
 			}
 			for i, clone := range obj.Snaps.Clones {

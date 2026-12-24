@@ -567,7 +567,8 @@ func (m *MonitorSession) limit() uint32 { return m.monitor.Limit() }
 
 // SendBoot sends MOSDBoot 7/7. OSDFeatures is the consumer's claim, carried
 // unchanged; a stock MON ignores a boot whose claim lacks the full
-// SERVER_REEF mask and logs why (OSDMonitor::preprocess_boot).
+// SERVER_REEF (Tentacle) or SERVER_SQUID (Umbrella) mask and logs
+// why (OSDMonitor::preprocess_boot).
 func (m *MonitorSession) SendBoot(ctx context.Context, b cephosd.OSDBoot) error {
 	message, err := osdproto.EncodeOSDBoot(b, m.limit())
 	return m.send(ctx, message, err)

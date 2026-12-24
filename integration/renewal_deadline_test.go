@@ -22,6 +22,9 @@ import (
 //
 //scenario:suite mon-mgr.aes.ip4.short-tickets-1 key=aes service=aes family=4 stress= short_tickets=1
 //scenario:suite mon-mgr.aes256k.ip6.short-tickets-1 key=aes256k service=aes256k family=6 stress= short_tickets=1
+//scenario:row mon-mgr.aes.ip4.ceph-squid.t-fractionalticketrenewal key=aes service=aes family=4 ceph=squid short_tickets=1
+//scenario:row mon-mgr.aes.ip4.ceph-reef.t-fractionalticketrenewal key=aes service=aes family=4 ceph=reef short_tickets=1
+//scenario:row mon-mgr.aes.ip4.ceph-umbrella.t-fractionalticketrenewal key=aes service=aes family=4 ceph=umbrella short_tickets=1
 //scenario:covers Messenger/CephX
 //fixture:shareable ticket renewals and reads only; the MGR keyring gate is a read
 func TestCephFractionalTicketRenewalIntegration(t *testing.T) {

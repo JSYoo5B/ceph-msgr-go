@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -12,6 +13,15 @@ import (
 	"testing"
 )
 
+func decodeMapReceipt(data []byte, p *map[string]any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(p); err != nil {
+		return err
+	}
+	return verifyEncoderInputs("../../tools", *p)
+}
+
 // All success references are freshly generated native segment files. Corrupting
 // their proof receipt tests admission; it does not generate a wire oracle in Go.
 func mdsMapEncoderReceipt(t *testing.T) (map[string]any, string) {
@@ -22,7 +32,7 @@ func mdsMapEncoderReceipt(t *testing.T) (map[string]any, string) {
 		t.Fatal(err)
 	}
 	var p map[string]any
-	if err := decodeEncoderReceipt(raw, &p); err != nil {
+	if err := decodeMapReceipt(raw, &p); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range mdsMapEncoderSpec.names {
@@ -96,7 +106,7 @@ func TestMDSMapNativeProofClosedClassesAndCorruptions(t *testing.T) {
 	}
 	clone := func() map[string]any {
 		var p map[string]any
-		if err := decodeEncoderReceipt(encoded, &p); err != nil {
+		if err := decodeMapReceipt(encoded, &p); err != nil {
 			t.Fatal(err)
 		}
 		return p

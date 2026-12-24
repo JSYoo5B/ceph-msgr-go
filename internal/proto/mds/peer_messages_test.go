@@ -729,3 +729,48 @@ func TestRankFieldBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestRankMetricsCompatibility(t *testing.T) {
+	// Synthetic metrics_message_t from v20.2.4 and v21.2.2 src/mds/MDSPerfMetricTypes.h.
+	for _, version := range []uint8{1, 2, 3} {
+		var b, front wire.Encoder
+		b.U64(53)
+		b.U32(7)
+		b.U32(0) // client metrics
+		if version >= 2 {
+			b.U32(0) // subvolume metrics
+		}
+		if version >= 3 {
+			var rank wire.Encoder
+			rank.U64(12)
+			rank.U64(34)
+			b.Struct(1, 1, rank.Data)
+		}
+		front.Struct(version, 1, b.Data)
+		m := message.Message{Type: ceph.MDSMetricsMessage, Version: 1, CompatVersion: 1, Transaction: 91, Front: front.Data}
+		got, known, err := DecodePeerMessage(m, 0)
+		want := &cephmds.RankMetrics{TID: 91, Sequence: 53, Rank: 7}
+		if err != nil || !known || !reflect.DeepEqual(got.RankMetrics, want) {
+			t.Fatalf("version %d: %+v %v", version, got.RankMetrics, err)
+		}
+		for name, bad := range map[string][]byte{
+			"incompatible":     append([]byte{version, 2}, front.Data[2:]...),
+			"truncated":        front.Data[:len(front.Data)-1],
+			"outside envelope": append(bytes.Clone(front.Data), 0),
+			"short prefix":     peerRaw(func(e *wire.Encoder) { e.Struct(version, 1, b.Data[:15]) }),
+			"v1 trailing":      peerRaw(func(e *wire.Encoder) { e.Struct(1, 1, append(bytes.Clone(b.Data), 0)) }),
+		} {
+			m.Front = bad
+			if _, _, err := DecodePeerMessage(m, 0); err == nil {
+				t.Fatalf("version %d accepted %s", version, name)
+			}
+		}
+	}
+}
+
+func TestScrubHeader(t *testing.T) {
+	m := message.Message{Type: ceph.MDSScrubMessage, Version: 2, CompatVersion: 2}
+	if _, known, err := DecodePeerMessage(m, 0); !known || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
+		t.Fatal(known, err)
+	}
+}

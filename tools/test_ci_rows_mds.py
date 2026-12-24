@@ -14,6 +14,17 @@ APPLIED_MDS_COMMAND_SELECTOR = "^TestCephAppliedMDSCommandIsNotReplayedIntegrati
 
 
 class MDSRowsTest(ci_row_catalog.RowsTestCase):
+    def check_client_families(self, rows, families):
+        self.assertCountEqual([row["ceph"] for row in rows if "ceph" in row], families)
+        for row in rows:
+            if "ceph" not in row:
+                self.assertIn("stress", row)
+            else:
+                self.assertEqual((row["key"], row["service"], row["mode"], row["family"],
+                                  row["runtime"], row["osd_store"], row.get("stress", "")),
+                                 ("aes", "aes", "crc", "4", "host", "bluestore", ""))
+        self.assertEqual(len(rows), 2 + len(families))
+
     def test_applied_mds_command_rows_reuse_the_command_fixture_with_their_own_test(self):
         # The owned MDS command fixture admits this one further exact selector,
         # in the CRC and the secure profile of the public-command rows.
@@ -102,12 +113,12 @@ class MDSRowsTest(ci_row_catalog.RowsTestCase):
 
     def test_mds_session_rows_select_only_the_declared_session_test(self):
         rows = [row for row in self.rows if row.get("mds_sessions") == "1"]
-        self.assertEqual(len(rows), 2)
+        self.check_client_families(rows, ("squid", "umbrella"))
         expected = {"TestCephMDSSessionsIntegration"}
         self.assertTrue(expected <= self.declared)
         observed = set()
         for row in rows:
-            self.assertEqual((row["mds_fresh"], row["osd_profile"], row["osd"], row["osd_replicas"], row["stress"]),
+            self.assertEqual((row["mds_fresh"], row["osd_profile"], row["osd"], row["osd_replicas"], row.get("stress", "")),
                              ("1", "legacy-v6", "1", "1", ""))
             self.assertNotIn("mds_commands", row)
             self.assertNotIn("image", row)
@@ -285,13 +296,13 @@ class MDSRowsTest(ci_row_catalog.RowsTestCase):
     def check_exclusive_completion_rows(self, test, group):
         selector_text = "^" + test + "$"
         rows = [row for row in self.rows if row.get("test_run") == selector_text]
-        self.assertEqual(len(rows), 2)
+        self.check_client_families(rows, ("reef", "squid", "umbrella") if group == "mds-cephfs-multi-reconnect" else ())
         self.assertEqual({entry["group"] for entry in self.entries if entry["params"].get("test_run") == selector_text}, {group})
         expected = {test}
         self.assertTrue(expected <= self.declared)
         observed = set()
         for row in rows:
-            self.assertEqual((row["mds_cephfs_completion"], row["mds_fresh"], row["osd_profile"], row["osd"], row["osd_replicas"], row["stress"]), ("1", "1", "legacy-v6", "1", "1", ""))
+            self.assertEqual((row["mds_cephfs_completion"], row["mds_fresh"], row["osd_profile"], row["osd"], row["osd_replicas"], row.get("stress", "")), ("1", "1", "legacy-v6", "1", "1", ""))
             selector = re.compile(row["test_run"])
             self.assertEqual({name for name in self.declared if selector.search(name)}, expected)
             for name in expected:
@@ -307,12 +318,12 @@ class MDSRowsTest(ci_row_catalog.RowsTestCase):
         # selector declare the capability that admits it and are checked by
         # their own tests.
         rows = [row for row in self.rows if row.get("mds_cephfs_data") == "1" and "capabilities" not in row]
-        self.assertEqual(len(rows), 2)
+        self.check_client_families(rows, ("reef", "squid", "umbrella"))
         expected = {"TestCephMDSCephFSDataIntegration"}
         self.assertTrue(expected <= self.declared)
         observed = set()
         for row in rows:
-            self.assertEqual((row["mds_fresh"], row["osd_profile"], row["osd"], row["osd_replicas"], row["stress"]),
+            self.assertEqual((row["mds_fresh"], row["osd_profile"], row["osd"], row["osd_replicas"], row.get("stress", "")),
                              ("1", "legacy-v6", "1", "1", ""))
             for field in ("mds_commands", "mds_sessions", "mds_cephfs", "mds_cephfs_ranks", "mds_cephfs_completion", "rbd", "image", "race"):
                 self.assertNotIn(field, row)

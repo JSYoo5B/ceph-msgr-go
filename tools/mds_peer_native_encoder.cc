@@ -369,7 +369,7 @@ void cache(const std::filesystem::path& root) {
     m->weak[inodeno_t(0x10000000001ULL)][string_snap_t("a", snapid_t(5))] = R::dn_weak(snapid_t(2), inodeno_t(0x10000000005ULL));
     m->weak[inodeno_t(0x10000000001ULL)][string_snap_t("a", CEPH_NOSNAP)] = R::dn_weak(snapid_t(6), inodeno_t(0x10000000006ULL));
     m->weak_dirfrags = {df_a, df_c, df_e};
-    m->weak_inodes = {vino_a, vino_b};
+    m->weak_inodes = {vino_a, vino_b, vinodeno_t(inodeno_t(0x10000000004ULL), snapid_t(3))};
     m->strong_dentries[df_a][string_snap_t("b", CEPH_NOSNAP)] =
         R::dn_strong(snapid_t(2), "alt-b", inodeno_t(0x10000000007ULL), inodeno_t(0), 0, 11, 1);
     m->strong_dentries[df_a][string_snap_t("c", CEPH_NOSNAP)] =
@@ -399,7 +399,7 @@ void cache(const std::filesystem::path& root) {
     m->set_flag_error_dn("missing");
     m->set_dir_auth_hint(1);
     m->mark_unsolicited();
-    m->starts_with = MDiscoverReply::DENTRY;
+    m->starts_with = MDiscoverReply::INODE;
     m->trace = encoded(std::map<std::string, inodeno_t>{{"leaf", inodeno_t(0x10000000009ULL)}});
     produce<MDiscoverReply>(root, "discover-reply", m, MSG_MDS_DISCOVERREPLY, 2, 2, 77, [](const MDiscoverReply& r) {
       return J().u("BaseIno", r.get_base_ino()).u("BaseFrag", uint32_t(r.get_base_dir_frag()))

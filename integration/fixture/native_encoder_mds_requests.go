@@ -61,6 +61,9 @@ var nativeRequestVectors = map[string]nativeRequestVector{
 }
 
 func validateNativeMDSRequestFixture(name string, fixture map[string]any, segments map[string][]byte) error {
+	return validateRequestVersion(name, fixture, segments, 8)
+}
+func validateRequestVersion(name string, fixture map[string]any, segments map[string][]byte, version uint8) error {
 	want, ok := nativeRequestVectors[name]
 	if !ok {
 		return fmt.Errorf("native proof has unknown MDS request vector %s", name)
@@ -106,7 +109,7 @@ func validateNativeMDSRequestFixture(name string, fixture map[string]any, segmen
 	var err error
 	switch want.typ {
 	case 24:
-		err = validateNativeMDSRequestFront(want, receipt, c)
+		err = validateNativeMDSRequestFront(want, receipt, c, version)
 	case 25:
 		dest, fwd, resend := int32(c.u32()), int32(c.u32()), c.u8()
 		if !c.done() || dest != 1 || fwd != 3 || resend != 1 || !nativeProofSigned(receipt, "dest_mds", int64(dest)) ||
@@ -114,7 +117,7 @@ func validateNativeMDSRequestFixture(name string, fixture map[string]any, segmen
 			err = errors.New("forward")
 		}
 	case 26:
-		err = validateNativeMDSReplyFront(want, receipt, c)
+		err = validateNativeMDSReplyFront(want, receipt, c, version)
 	}
 	if err != nil {
 		return fmt.Errorf("native proof has inconsistent %s decoded %w", name, err)
@@ -125,7 +128,7 @@ func validateNativeMDSRequestFixture(name string, fixture map[string]any, segmen
 // validateNativeMDSRequestFront walks the fresh native MClientRequest front
 // (head v3, filepaths, releases, stamp, gids, alternate name, fscrypt blobs)
 // only to bind the independent native decoder receipt to those bytes.
-func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor) error {
+func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor, inodeVersion uint8) error {
 	var bad []string
 	expect := func(m map[string]any, key string, got uint64) {
 		if !nativeProofNumber(m, key, got) {
@@ -208,11 +211,15 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 	for _, key := range []string{"alternate_name_hex", "fscrypt_auth_hex", "fscrypt_file_hex"} {
 		expectHex(key, c.take(uint64(c.u32())))
 	}
+	features := "08000000ffffff0000000000"
+	if inodeVersion == 7 {
+		features = "08000000ffff3f0000000000" // Reef predates CHARMAP and BLOCKDIFF.
+	}
 	// Closed identity: current head v3 with its struct_len, the legacy u8
 	// counts as truncated copies of the 32-bit counts, and the reviewed op.
 	if !c.done() || headVersion != 3 || structLen != nativeRequestHeadBytes || op != want.op || ino != want.ino || flags != want.flags ||
 		retry != want.retry || forward != want.forward || uint32(legacyRetry) != retry&0xff || uint32(legacyForward) != forward&0xff ||
-		int(releases) != want.releases || receipt["source_mds_features_hex"] != "08000000ffffff0000000000" {
+		int(releases) != want.releases || receipt["source_mds_features_hex"] != features {
 		bad = append(bad, "request identity or trailing bytes")
 	}
 	if len(bad) != 0 {
@@ -225,7 +232,7 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 // natively decoded trace/readdir/snap structure to the fresh native bytes.
 // Inode records are bound by envelope and identity prefix; the product test
 // compares every decoded inode field with the receipt.
-func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor) error {
+func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor, version uint8) error {
 	var bad []string
 	expect := func(m map[string]any, key string, got uint64) {
 		if !nativeProofNumber(m, key, got) {
@@ -254,7 +261,7 @@ func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]an
 	}
 	inode := func(c *sessionCursor, r any) {
 		m, _ := r.(map[string]any)
-		body := c.envelope(8, 1)
+		body := c.envelope(version, 1)
 		expect(m, "ino", body.u64())
 		expect(m, "snapid", body.u64())
 		expect(m, "rdev", uint64(body.u32()))
@@ -354,7 +361,7 @@ func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]an
 		}
 	}
 	var binder nativeReceiptBinder
-	binder.realms(snap, receipt["snap_realms"], max(want.realms, 0))
+	binder.realms(snap, receipt["snap_realms"], max(want.realms, 0), version == 9)
 	bad = append(bad, binder.bad...)
 	if len(bad) != 0 {
 		return fmt.Errorf("reply %v", bad)

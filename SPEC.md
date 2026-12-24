@@ -531,23 +531,129 @@ a synthetic round trip, setup success or a skipped required case.
 | Ceph family | Target scope | Implementation | Native verification |
 | --- | --- | --- | --- |
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | Clients and existing daemon roles | Planned | None |
-| Squid (19.2) | Clients only | Planned | None |
-| Reef (18.2) | Clients only | Planned | None |
+| Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client rows and four daemon control rows |
+| Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | 11 AES client rows |
+| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | 10 AES client rows |
 | Quincy (17.2) and earlier | None planned | None planned | None |
 
-Tentacle is the only natively verified family today. The reference is Ceph
+The reference is Ceph
 `v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
+
+[Release pins](tools/ceph_releases.json) bind each source commit to its
+image digest. The Go implementation was written independently. Wire facts
+for v18.2.7, v19.2.8, v20.2.4 and v21.2.2 were determined from the
+following Ceph sources (default license in `COPYING` is LGPL-2.1 or
+LGPL-3, subject to file-specific notices).
+
+- Message and admission rules follow `src/messages/`,
+  `src/include/{ceph_features.h,rados.h,ceph_fs.h}`,
+  `src/auth/cephx/`, `src/mon/{MonMap.cc,MgrMap.h}` and the out-of-line
+  `src/mon/MgrMap.cc` in Umbrella. Umbrella retains MgrMap v14.
+  MonMap v10 carries auth epoch and cipher metadata absent in v9.
+  CephX on Reef lacks the AES256K handler. No key substitution is attempted.
+- OSD and CephFS feature limits follow
+  `src/osd/{OSDMap.cc,osd_types.cc,ECMsgTypes.cc}` and
+  `src/mds/{MDSMap.cc,cephfs_features.h}`. Squid lacks SERVER_TENTACLE
+  and the NVMe-oF bits 44 and 45. The daemon read/scrub header changes
+  and uninline-data do not extend the client's operation set. Reef lacks SERVER_SQUID
+  and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
+  FILE_BLOCKDIFF on Reef before transmission.
+- SnapRealmInfoNew v2 carries flags absent in v1
+  (`src/messages/{MClientCaps.h,MClientReply.h}`, `src/common/snap_types.cc`).
+  Native vectors for caps, inode replies, rank messages, maps and OSD
+  structures are under `internal/proto/{mds,maps,osd}/testdata` and their
+  release subdirectories.
 
 To declare support for a family, pin its source tag and commit and its image
 digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,
 configurations and limits with the evidence for each family.
 
-The current MonMap check requires `min_mon_release >= 20` in the authenticated
-map. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
+On Linux amd64 with Docker 29.9.1, IPv4 rows verified against the
+pinned v19.2.8 and v21.2.2 images covered the following configurations.
+The scenario IDs include `ceph-squid` or `ceph-umbrella`. Select them
+individually with the [scenario planner](.github/scenarios/README.md).
+
+- Secure MON/MGR commands used AES on Squid and AES256K on Umbrella.
+  Map waits across MON membership and active MGR changes and fractional
+  ticket renewal used secure AES. MGR service registration used CRC/AES.
+- CRC/AES object rows used one BlueStore replica for each request/reply
+  version pair (6/6, 8/6, 8/8 and 9/8). CRC/AES CephFS rows covered
+  session OPEN and renewal, metadata, striped I/O, capability flushes
+  and multi-frame reconnect after an MDS restart.
+- Umbrella secure AES256K container rows covered MON peer and client
+  admission, MGR activation and map delivery, OSD boot and heartbeat,
+  and MDS standby and rank transitions with stock daemons. The OSD-backed
+  control rows used one MemStore replica. These checks do not cover every
+  peer message, a full daemon implementation or persistent storage.
+
+Reef v18.2.7 passed the same IPv4 AES command, map, renewal and service
+paths and the 6/6, 8/6 and 8/8 object rows. Its CRC/AES CephFS rows
+verified session admission and inode requests, data, flushes and multi-frame
+reconnect. The MDS fixture binds session ownership by GID and address
+against server-side auth_name filters because Reef omits the printed name.
+The Reef listsnaps CLI omits the sequence. Tests compare the OSD sequence
+to the MDS snapshot context and compare clone details against the CLI.
+Reef does not expose the later MGR autotune and MDS async directory
+operation switches. The tests make no claims about those settings.
+
+IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
+and the cross product of profiles, modes and key types remain unverified
+by these rows. These pins do not broaden Tentacle-only evidence elsewhere.
+
+The authenticated MonMap must report `min_mon_release >= 18` for clients
+and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
+
+Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
+and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
+Sessions retain the capability layout observed in pushes for subsequent
+updates and pending flushes. The reference layout remains 12/1 and 8/1.
+The client does not advertise SERVER_UMBRELLA (52, incarnation 2) or
+subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
+forced OSD selection and the scrub operation flag are outside the client
+profiles. They do not enable new operations in this library.
+Umbrella also adds CEPH_MDS_OP_SNAP_METADATA (0x1406 in
+src/include/ceph_fs.h, dispatched in src/mds/Server.cc). A raw
+client/mds Submit request can carry that opcode. The library provides
+no named constant, payload codec or interoperability evidence for it.
+
+Umbrella MON peers offer SERVER_UMBRELLA for quorum admission. The MGR
+role also offers it on its MON channel because v21.2.2 src/osd/OSDMap.h
+and src/messages/MOSDMap.h use it when deciding whether to re-encode
+the stored map. The MGR delivers those map bytes unchanged. Other profiles
+omit this bit. For service tickets, use explicit caps text with AllowAll
+false as required by src/auth/cephx/CephxProtocol.cc. The OSD boot check
+in src/mon/OSDMonitor.cc now requires SERVER_SQUID instead of SERVER_REEF.
+The daemon scope excludes ECSubRead 4, ECSubReadReply 3 and
+ObjectRecoveryInfo 4. Compatible opaque peering fields retain their
+original bytes. The MGR accepts pg_stat_t 31/22 in MPGStats and reports
+the version and v30 fields. It skips last_degraded (src/osd/osd_types.cc).
+Raw MPGStats sends preserve the entire compatible structure.
+
+MDS peers exchange MMDSScrub 1/1. A 2/2 header (dirty remote dirfrag
+flag in src/messages/MMDSScrub.h) is rejected and ends the peer session.
+MMDSMetrics keeps header 1/1. Its metrics_message_t grows from 1/1 to
+3/1 (src/mds/MDSPerfMetricTypes.h). The receiver reads the sequence,
+rank and client map for versions 1 through 3 with compat 1 and skips
+appended subvolume and rank metrics. The sender writes 1/1. Native rank
+vectors cover both layouts with a populated client map. Synthetic peer
+tests cover continued delivery after both statistics messages.
+The PG test uses a native Umbrella statistic in a reference envelope.
+These tests do not establish live delivery of the appended fields.
+
+The client patch floors are evidence boundaries. MonMap contains no patch
+number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
+force-disabled modules, MDSMap extension 18 without quiesce membership and
+inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
+for those fields and supports both key types. No older Squid key policy is
+inferred. Refuse the v9 request profile at Dial on Reef. The v8 profiles do
+not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
+as a condition for client object I/O. SetAllocHint sends AllocHintLog
+(1024) unchanged. Tentacle defines CEPH_OSD_ALLOC_HINT_FLAG_LOG in
+src/include/rados.h. Neither Squid nor Reef defines that advisory bit,
+so callers cannot rely on it affecting placement or allocation there.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
 set of CRUSH bits, HASHPSPOOL (30) and upmap (21) according to map content,
@@ -577,7 +683,7 @@ renewal and independent Tell connections. Both modes use CRC framing before
 authentication and verify CephX/AUTH_SIGNATURE. CRC after authentication is
 unencrypted corruption detection, not confidentiality.
 
-Support the selected aes and Tentacle aes256k key paths. In CRC mode, handle the
+Support aes and, on the selected Squid and later pins, aes256k. In CRC mode, handle the
 native encrypted empty connection secret and nonce-only authorizer response while
 still checking structure, encryption and nonce. Secure requires its versioned
 response and at least a 40-byte connection secret. Publish no authenticated

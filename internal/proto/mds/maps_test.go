@@ -227,6 +227,17 @@ func TestMDSMapMessageFSIDEpochAndRawEnvelope(t *testing.T) {
 	}
 }
 
+func TestReefMapEndsAfterMaxXattrSize(t *testing.T) {
+	blob, offsets := testMDSMap()
+	blob[offsets["extension"]] = 18
+	blob = blob[:len(blob)-28]
+	binary.LittleEndian.PutUint32(blob[2:], uint32(len(blob)-6))
+	m, err := DecodeMDSMap(blob, 4096)
+	if err != nil || m.MaxXattrSize != 131072 || m.QuiesceLeader != 0 || m.QuiesceMembers != nil {
+		t.Fatal(m, err)
+	}
+}
+
 func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 	blob, offset := testMDSMap()
 	for cut := 0; cut < len(blob); cut++ {

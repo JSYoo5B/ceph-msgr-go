@@ -53,6 +53,7 @@ SHAPES = {
     "ec-write": (108, 2, 1, 0, DEFAULT, False, True),
     "ec-write-v4": (108, 2, 1, 0, DEFAULT, False, False),
     "ec-write-trace": (108, 2, 1, 0, DEFAULT, False, True),
+    "ec-write-reply-committed": (109, 2, 1, 0, HIGH, False, False),
     "ec-write-reply": (109, 2, 1, 0, HIGH, False, False),
     "ec-write-reply-trace": (109, 2, 1, 0, HIGH, False, False),
     "ec-read": (110, 4, 1, 0, DEFAULT, False, False),

@@ -96,14 +96,14 @@ required jobs share its time.
 
 ## Declarations
 
-Omitting `ceph` selects Tentacle. Set `ceph=umbrella` or `ceph=squid`
+Omitting `ceph` selects Tentacle. Set `ceph=umbrella`, `ceph=squid` or `ceph=reef`
 on a row with an explicit test and include the matching `ceph-<family>`
 component in its ID. The `family` parameter still selects IPv4 or IPv6.
 The planner supplies the pinned image. Select these rows by exact ID.
 Broad selectors, periodic coverage and release qualification stay on
 the reference family. ARM64, Windows, native OSD clients, RGW checkpoints,
 patch discovery and successful-evidence collectors remain reference-only.
-The Squid row expects `ceph.ErrRelease`. These observations do not
+These observations do not
 expand product support.
 
 ```go
@@ -179,7 +179,7 @@ its own reviewed archive digest first.
 
 For a release observation use either
 `mon-mgr.aes256k.ip4.ceph-umbrella.t-ceph` or
-`mon-mgr.aes.ip4.ceph-squid.t-releaserefusal` as `ID` below.
+`mon-mgr.aes.ip4.ceph-squid.t-ceph` as `ID` below.
 The terminal record compares
 `planned_ceph` with `observed_ceph` from the manifest and stores `ceph_check`.
 Another family's result requires a matching daemon version, commit and image.

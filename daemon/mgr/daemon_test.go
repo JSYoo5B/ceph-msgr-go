@@ -105,7 +105,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	supported := f.Idents[0].Supported
 	hello := append([]uint8(nil), f.Hello...)
 	f.Mu.Unlock()
-	if supported != policy.MgrMonFeatures {
+	if supported != policy.MgrMonSupported {
 		t.Fatal("MGR MON features", supported)
 	}
 	if !reflect.DeepEqual(hello, []uint8{0x10}) {

@@ -122,3 +122,29 @@ func FuzzDecodeCaps(f *testing.F) {
 		_, _ = DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
 	})
 }
+
+func TestSubvolumeBoundaries(t *testing.T) {
+	for _, id := range []uint64{0, 0x1122334455667788} {
+		c := cephmds.Caps{Op: cephmds.CapOpUpdate, SubvolumeID: &id}
+		m := EncodeCaps(c, 17)
+		if m.Version != 13 {
+			t.Fatal(m.Version)
+		}
+		got, err := DecodeCaps(m, 0)
+		if err != nil || !reflect.DeepEqual(got, c) {
+			t.Fatal(got, err)
+		}
+		if _, _, err := DecodeClientInbound(m, serverTestFeatures, 0); err != nil {
+			t.Fatal(err)
+		}
+		m.Version = 12
+		if _, err := DecodeCaps(m, 0); err == nil {
+			t.Fatal("v12 accepted v13 trailer")
+		}
+		m.Version = 13
+		m.Front = m.Front[:len(m.Front)-1]
+		if _, err := DecodeCaps(m, 0); err == nil {
+			t.Fatal("truncated subvolume accepted")
+		}
+	}
+}

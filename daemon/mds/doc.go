@@ -1,6 +1,16 @@
 // Package mds provides the sessions, authentication and messages a metadata
 // server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
 //
+// # Umbrella v21.2.2
+//
+// The MDS continues to require Tentacle or newer on its MON channel. The
+// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 1/1
+// is supported. A 2/2 header (dirty remote dirfrag flag) is rejected
+// and ends the peer session. MMDSMetrics keeps header 1/1. For nested
+// metrics_message_t versions 1 through 3 with compat 1, the receiver reads
+// the sequence, rank and client map and skips appended subvolume and rank
+// metrics. The sender writes the 1/1 body.
+//
 // The consumer implements the metadata server. Daemon and ManagerSession
 // provide part 1, ObjectSession provides part 3, and Messenger, Peer and
 // ClientSession provide the sessions of parts 2, 4 and 5 over the codecs in
@@ -305,17 +315,17 @@
 //
 // Decision (versions), as for the OSD role: for each message and session the
 // library admits, and its encoders write, the header versions a pinned
-// Tentacle encoder writes for that session's negotiated features and for the
-// message's content; other versions inside the compat range are refused with a
-// dedicated cause and need no positive vector. Most entries below state one
-// version as "version/compat". The messages of this inventory whose version
-// depends on features or content are:
+// Tentacle encoder writes for that session's negotiated features and content,
+// plus the Umbrella MClientCaps form below. Other versions inside the compat
+// range are refused with a dedicated cause and need no positive vector.
+// Most entries below state one version as "version/compat". The following
+// versions depend on features or content.
 //
-//   - MClientCaps, 12/1: MClientCaps::encode_payload writes 1 to a
-//     session without FLOCK (3), 2 to one without EXPORT_PEER (37) and 12
-//     otherwise (messages/MClientCaps.h lines 286-331). Part 4 negotiates both
-//     bits and admits 12; it admits 1 or 2 only once it implements those
-//     forms.
+//   - MClientCaps, 12/1 or 13/1. With FLOCK (3) and EXPORT_PEER (37),
+//     Tentacle writes 12 and Umbrella writes 13 (src/messages/MClientCaps.h
+//     at v20.2.4 and v21.2.2). The capability codec checks both bits and
+//     refuses legacy forms 1 and 2. It accepts 12 and 13 and writes 13 when
+//     Caps.SubvolumeID is present, including zero, and 12 otherwise.
 //   - MClientSession, 7/1, selected by content: encode_payload writes
 //     1 whenever metadata and supported_features are both empty and 7
 //     otherwise (messages/MClientSession.h lines 96-111). Both are admitted in

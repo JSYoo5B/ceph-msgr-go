@@ -63,8 +63,12 @@ func mgrServiceNativeConfiguration(t *testing.T, ctx context.Context, action str
 		t.Fatal("native owned MGR configuration", action, err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "mgr-service-config-native.json"))
+	count := 3
+	if testcluster.FixtureRelease(t).Family == "reef" {
+		count = 2
+	}
 	var result mgrServiceConfigNative
-	if err != nil || len(data) > 64<<10 || json.Unmarshal(data, &result) != nil || result.Manager == "" || result.GID == 0 || result.Epoch == 0 || len(result.Baseline) != 3 || len(result.Current) != 3 {
+	if err != nil || len(data) > 64<<10 || json.Unmarshal(data, &result) != nil || result.Manager == "" || result.GID == 0 || result.Epoch == 0 || len(result.Baseline) != count || len(result.Current) != count {
 		t.Fatal("native owned MGR configuration receipt is incomplete", action)
 	}
 	return result
@@ -136,7 +140,10 @@ func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *control.C
 	if state := c.Snapshot(); !state.Manager.Available || state.Manager.Name != native.Manager || state.Manager.GlobalID != native.GID {
 		t.Fatal("subscribed active manager does not match the owned native manager")
 	}
-	mgrServiceNativeConfiguration(t, ctx, "autotune-off")
+	hasAutotune := testcluster.FixtureRelease(t).Family != "reef"
+	if hasAutotune {
+		mgrServiceNativeConfiguration(t, ctx, "autotune-off")
+	}
 	native = mgrServiceNativeConfiguration(t, ctx, "one-second")
 	initial := svc.Configure()
 	waitMgrServiceConfigure(t, ctx, svc, 1, initial.StatsThreshold)
@@ -182,7 +189,8 @@ func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *control.C
 		if spec.action != "initial-one-second" {
 			native = mgrServiceNativeConfiguration(t, ctx, spec.action)
 		}
-		if native.Manager != receipt.Manager || native.GID != receipt.ManagerGID || native.Current["mgr_stats_period_autotune"].Effective != "false" {
+		autotune, present := native.Current["mgr_stats_period_autotune"]
+		if native.Manager != receipt.Manager || native.GID != receipt.ManagerGID || present != hasAutotune || present && autotune.Effective != "false" {
 			t.Fatal("native configuration phase lost its manager identity or disabled autotuning")
 		}
 		// Pinned handle_open excludes TYPE_CLIENT service sessions from

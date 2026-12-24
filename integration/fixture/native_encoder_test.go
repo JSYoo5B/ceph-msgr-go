@@ -200,3 +200,26 @@ func currentToolDigest(t *testing.T, file string) string {
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
+
+// retainedToolDigest binds old vectors to their original producer and checks
+// the replacement separately so a source edit cannot rewrite the receipt.
+func retainedToolDigest(t *testing.T, file string) string {
+	t.Helper()
+	current := currentToolDigest(t, file)
+	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins map[string]struct{ Original, Current string }
+	if err = json.Unmarshal(raw, &pins); err != nil {
+		t.Fatal(err)
+	}
+	pin, found := pins[file]
+	if !found {
+		return current
+	}
+	if pin.Current != current || pin.Original == "" || pin.Original == current {
+		t.Fatal("invalid retained producer", file)
+	}
+	return pin.Original
+}

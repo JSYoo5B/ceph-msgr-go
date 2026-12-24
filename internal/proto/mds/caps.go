@@ -52,14 +52,23 @@ func decodePeer(d *wire.Decoder) cephmds.CapPeer {
 	return cephmds.CapPeer{CapID: d.U64(), IssueSeq: d.U32(), MSeq: d.U32(), MDS: int32(d.U32()), Flags: d.U8()}
 }
 
-// EncodeCaps builds the v12 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
-// connection carries. tid is the client flush TID (zero when none).
-func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {
-	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+// capsHeader follows the v21.2.2 MClientCaps.h trailer presence.
+func capsHeader(c cephmds.Caps) uint16 {
+	if c.SubvolumeID != nil {
+		return 13
+	}
+	return capsVersion
 }
 
-// encodeCapsFront writes the v12 MClientCaps front: the head, the export or
-// non-export body, the snap trace and every v2-v12 trailer field.
+// EncodeCaps builds the v12 or v13 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
+// connection carries. tid is the client flush TID (zero when none).
+func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {
+	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: capsHeader(c), CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+}
+
+// encodeCapsFront writes the v12 or v13 MClientCaps front: the head, the export or
+// non-export body, the snap trace, the v2-v12 trailer fields and, for v13,
+// the subvolume ID.
 func encodeCapsFront(c cephmds.Caps) []byte {
 	e := wire.Encoder{}
 	e.U32(c.Op)
@@ -113,10 +122,13 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 	e.U64(uint64(c.Subdirs))
 	e.Bytes(c.FscryptAuth)
 	e.Bytes(c.FscryptFile)
+	if c.SubvolumeID != nil {
+		e.U64(*c.SubvolumeID)
+	}
 	return e.Data
 }
 
-// DecodeCaps decodes a v12 MClientCaps; the xattr blob must exactly fill the
+// DecodeCaps decodes a v12 or v13 MClientCaps; the xattr blob must exactly fill the
 // middle segment. Older versions (connections without FLOCK/EXPORT_PEER) are
 // refused rather than silently missing fields such as the OSD epoch barrier.
 func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeErr error) {
@@ -131,7 +143,7 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	if m.Type != ceph.ClientCapsMessage || len(m.Data) != 0 {
 		return c, message.ErrFrame
 	}
-	if m.Version != capsVersion || m.CompatVersion != 1 {
+	if (m.Version != capsVersion && m.Version != 13) || m.CompatVersion != 1 {
 		return c, wire.ErrVersion
 	}
 	front := bytes.Clone(m.Front)
@@ -169,6 +181,10 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	c.BTime, c.ChangeAttr, c.Flags = decodeTime(d), d.U64(), d.U32()
 	c.Files, c.Subdirs = int64(d.U64()), int64(d.U64())
 	c.FscryptAuth, c.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
+	if m.Version == 13 {
+		id := d.U64()
+		c.SubvolumeID = &id
+	}
 	if err := d.Done(); err != nil {
 		return cephmds.Caps{}, err
 	}

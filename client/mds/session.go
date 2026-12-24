@@ -212,19 +212,20 @@ type Session struct {
 	closeNow      chan struct{}
 	done          chan struct{}
 
-	mu        sync.Mutex
-	state     SessionState
-	err       error
-	changed   chan struct{}
-	open      SessionOpenInfo
-	opened    bool // A close can start before the first OPEN.
-	push      uint64
-	renewSeq  uint64
-	renewSent map[uint64]time.Time
-	renewal   SessionRenewal
-	readOnly  bool
-	events    []SessionEvent
-	closeSent bool
+	mu           sync.Mutex
+	state        SessionState
+	err          error
+	changed      chan struct{}
+	open         SessionOpenInfo
+	opened       bool // A close can start before the first OPEN.
+	push         uint64
+	extendedCaps bool
+	renewSeq     uint64
+	renewSent    map[uint64]time.Time
+	renewal      SessionRenewal
+	readOnly     bool
+	events       []SessionEvent
+	closeSent    bool
 	// queued records that an opening message entered the ordered writer; from then on
 	// the MDS may hold the session even if the transport ends.
 	queued    bool

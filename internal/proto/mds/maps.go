@@ -171,7 +171,8 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 		result.DataPools[i] = int64(body.U64())
 	}
 	result.CASPool = int64(body.U64())
-	if body.U16() != 19 {
+	extension := body.U16()
+	if extension != 18 && extension != 19 {
 		body.Fail(wire.ErrVersion)
 	}
 	result.Compat = decodeCompat(body)
@@ -218,17 +219,19 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	result.RequiredClientFeatures = body.Raw(featureBytes)
 	result.BalanceRankMask = body.String()
 	result.MaxXattrSize = body.U64()
-	result.QuiesceLeader = body.U64()
-	n = body.Count(8, MaxMapEntries)
-	result.QuiesceMembers = make([]uint64, n)
-	seen := make(map[uint64]struct{}, n)
-	for i := range result.QuiesceMembers {
-		gid := body.U64()
-		if _, exists := seen[gid]; exists {
-			body.Fail(ErrMap)
+	if extension == 19 {
+		result.QuiesceLeader = body.U64()
+		n = body.Count(8, MaxMapEntries)
+		result.QuiesceMembers = make([]uint64, n)
+		seen := make(map[uint64]struct{}, n)
+		for i := range result.QuiesceMembers {
+			gid := body.U64()
+			if _, exists := seen[gid]; exists {
+				body.Fail(ErrMap)
+			}
+			seen[gid] = struct{}{}
+			result.QuiesceMembers[i] = gid
 		}
-		seen[gid] = struct{}{}
-		result.QuiesceMembers[i] = gid
 	}
 	d.Fail(body.Done())
 	if err := d.Done(); err != nil {

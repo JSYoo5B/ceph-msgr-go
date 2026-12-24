@@ -47,8 +47,9 @@ import (
 //     MSG_ADDR2 and so always negotiated on msgr2); the embedded request head
 //     is decoded by its own version field, 1, 2 or 3. The legacy head of a
 //     session without FS_BTIME is refused.
-//   - MClientCaps 12/1 on a session with FLOCK (3) and EXPORT_PEER (37); the
-//     1 and 2 forms of sessions without them are refused. Without
+//   - MClientCaps 12/1 or 13/1 requires FLOCK (3) and EXPORT_PEER (37).
+//     Version 13 adds subvolume_id (v21.2.2 src/messages/MClientCaps.h).
+//     The legacy forms 1 and 2 are refused. Without
 //     MDS_INLINE_DATA (40) the pinned encoder writes empty inline data, so a
 //     non-empty one is refused in both directions.
 //   - MClientCapRelease 2/1; MClientLease, MClientReclaim, MClientReply,

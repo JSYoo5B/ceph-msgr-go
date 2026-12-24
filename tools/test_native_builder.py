@@ -23,17 +23,17 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # MDS request, MON session, MGR message and recent OSD receipts use the previous builder. Earlier receipts
+        # MDS request, MON session, and recent OSD receipts use the previous builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
         live = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
         current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
                                          "native_env.py": pins["native_env.py"]["original"]})
-        self.assertEqual(set(pins), {"native_builder.py", "native_env.py", "native_features.py",
+        self.assertEqual(set(pins), {"mds_request_native_encoder.cc",
+                                     "mds_caps_native_encoder.cc", "mds_caps_native_encoder.py",
+                                     "native_builder.py", "native_env.py", "native_features.py",
                                      "mgr_daemon_native_encoder.py",
-                                     "mgr_messages_native_encoder.py",
                                      "mgr_report_native_encoder.py",
-                                     "mon_service_native_encoder.py",
                                      "osd_role_peer_native_encoder.py"})
         for name, pin in pins.items():
             self.assertEqual(native_builder.digest(tools / name), pin["current"], name)
@@ -60,12 +60,12 @@ class NativeBuilderTests(unittest.TestCase):
                            "mon-session-native-provenance.json",
                            "daemon-log-native-provenance.json",
                            "osd-role-native-provenance.json",
-                           "mgr-messages-native-provenance.json",
-                           "osd-role-scrub-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
-                expected_inputs = live if not reference else current_shared if path.name in current else shared
-                if (family == "umbrella" and path.name == "alloc-hint-native-provenance.json"
-                        or reference and path.name == "mds-rank-native-provenance.json"):
+                regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mds-rank", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
+                expected_inputs = current_shared if path.name in current else shared
+                if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
+                    expected_inputs = live
+                if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
                     expected_inputs = dict(live, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
@@ -78,12 +78,14 @@ class NativeBuilderTests(unittest.TestCase):
                 elif (path.parent.parent if reference else path.parent.parent.parent).name == "osd" and not stem.startswith("osd_"):
                     stem = "osd_" + stem
                 wrapper = tools / (stem + "_native_encoder.cc")
-                self.assertEqual(proof["wrapper_sha256"], native_builder.digest(wrapper))
+                wrapper_hash = pins[wrapper.name]["original"] if reference and wrapper.name in pins else native_builder.digest(wrapper)
+                self.assertEqual(proof["wrapper_sha256"], wrapper_hash)
                 self.assertNotIn((family, wrapper), seen)
                 seen.add((family, wrapper))
                 driver = wrapper.with_suffix(".py")
                 if "launcher_sha256" in proof:
-                    self.assertEqual(proof["launcher_sha256"], native_builder.digest(driver))
+                    expected_launcher = pins[driver.name]["original"] if reference and driver.name == "mds_caps_native_encoder.py" else native_builder.digest(driver)
+                    self.assertEqual(proof["launcher_sha256"], expected_launcher)
                 if "from osd_alloc_hint_native_encoder import" in driver.read_text():
                     base = tools / "osd_alloc_hint_native_encoder.py"
                     if driver.name == "osd_copy_from_native_encoder.py":

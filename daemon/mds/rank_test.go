@@ -4,8 +4,11 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	m "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestRankServiceDelivery exchanges every service envelope on the same
@@ -48,5 +51,35 @@ func TestRankServiceDelivery(t *testing.T) {
 	}
 	if len(pair.a.seenClients())+len(pair.b.seenClients()) != 0 {
 		t.Fatal("rank traffic opened a CLIENT session")
+	}
+}
+
+// Exercise the v21.2.2 metrics_message_t prefix on an authenticated test
+// link, then send a scrub on that same generation.
+func TestRankMetricsPreservePeer(t *testing.T) {
+	dialed, accepted := newMDSPair(t, nil).connect(t)
+	ctx := daemontest.Bounded(t)
+	var rank, body, front wire.Encoder
+	rank.U64(40)
+	rank.U64(82)
+	body.U64(37)
+	body.U32(1)
+	body.U32(0)
+	body.U32(0)
+	body.Struct(1, 1, rank.Data)
+	front.Struct(3, 1, body.Data)
+	raw := &presence.OutboundMessage{Type: ceph.MDSMetricsMessage, Version: 1, CompatVersion: 1, Front: front.Data}
+	if _, err := dialed.Send(ctx, 1, PeerOutbound{Raw: raw}); err != nil {
+		t.Fatal(err)
+	}
+	if in := nextPeer(t, accepted); in.Generation != 1 || !reflect.DeepEqual(in.Content, &m.PeerMessage{RankMetrics: &m.RankMetrics{Rank: 1, Sequence: 37}}) {
+		t.Fatalf("metrics %+v", in)
+	}
+	scrub := &m.PeerMessage{Scrub: &m.Scrub{Tag: "after metrics"}}
+	if _, err := dialed.Send(ctx, 1, PeerOutbound{Content: scrub}); err != nil {
+		t.Fatal(err)
+	}
+	if in := nextPeer(t, accepted); in.Generation != 1 || !reflect.DeepEqual(in.Content, scrub) {
+		t.Fatalf("scrub %+v", in)
 	}
 }

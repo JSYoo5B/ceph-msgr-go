@@ -1,8 +1,9 @@
 package ceph
 
 // Feature bits are the bit numbers of Ceph's messenger feature mask
-// (ceph/ceph/blob/v20.2.4/src/include/ceph_features.h): one constant per
-// active DEFINE_CEPH_FEATURE name, so names that share a bit share a value.
+// (ceph/ceph/blob/v20.2.4/src/include/ceph_features.h). SERVER_UMBRELLA comes
+// from ceph/ceph/blob/v21.2.2/src/include/ceph_features.h. Each active
+// DEFINE_CEPH_FEATURE name has a constant. Names sharing a bit share a value.
 // Retired names are not declared.
 //
 // An incarnation states which marker bits a peer must also set for the bit
@@ -128,6 +129,8 @@ const (
 	FeatureServerSquid = 49
 	// FeatureServerTentacle is CEPH_FEATURE_SERVER_TENTACLE: bit 50, incarnation 2.
 	FeatureServerTentacle = 50
+	// FeatureServerUmbrella is CEPH_FEATURE_SERVER_UMBRELLA: bit 52, incarnation 2.
+	FeatureServerUmbrella = 52
 	// FeatureNewOSDOpEncoding is CEPH_FEATURE_NEW_OSDOP_ENCODING: bit 56, incarnation 1.
 	FeatureNewOSDOpEncoding = 56
 	// FeatureMonStatefulSub is CEPH_FEATURE_MON_STATEFUL_SUB: bit 57, incarnation 1.

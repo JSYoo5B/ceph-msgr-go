@@ -29,7 +29,7 @@ func TestOSDScrubMatchesNative(t *testing.T) {
 		Fixtures  map[string]peeringVector `json:"fixtures"`
 	}
 	raw, err := os.ReadFile("testdata/osd-role-scrub-native-provenance.json")
-	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || len(proof.Fixtures) != 7 {
+	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || len(proof.Fixtures) != 8 {
 		t.Fatal("scrub provenance", err)
 	}
 	inputs := map[string]string{"osd_role_scrub_native_encoder.cc": proof.Wrapper, "osd_role_scrub_native_encoder.py": proof.Driver}
@@ -37,7 +37,7 @@ func TestOSDScrubMatchesNative(t *testing.T) {
 		inputs[path] = proof.Bootstrap[path]
 	}
 	for path, want := range inputs {
-		if prototest.TentacleEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("scrub producer differs", path)
 		}
 	}
@@ -55,6 +55,8 @@ func TestOSDScrubMatchesNative(t *testing.T) {
 		Start: cephosd.HObject{Key: "key", Name: "first", Namespace: "space", Snap: ^uint64(1), Hash: 9, Pool: 6},
 		End:   cephosd.HObject{Name: "last", Snap: ^uint64(1), Hash: 11, Pool: 6}}
 	checkScrubVector(t, p.message(t, "chunk"), v, EncodeOSDRepScrub, DecodeOSDRepScrub)
+	v.Deep, v.HighPriority = false, false
+	checkScrubVector(t, p.message(t, "shallow"), v, EncodeOSDRepScrub, DecodeOSDRepScrub)
 	for _, name := range []string{"map", "preempted"} {
 		data := make([]byte, 42)
 		copy(data, []byte{3, 2, 36})
