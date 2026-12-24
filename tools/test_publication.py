@@ -27,8 +27,8 @@ class Publication(unittest.TestCase):
                         conclusion="success", status="completed", head_sha=event["controller"], run_attempt=1,
                         display_title="candidate opened main 8 " + event["head"])
         with tempfile.TemporaryDirectory() as tmp:
-            results(self.plan, Path(tmp))
-            self.receipt, self.rows = promotion.record(self.plan, 1, Path(tmp), self.get)
+            results(self.plan, Path(tmp)/"results")
+            self.receipt, self.rows = promotion.record(self.plan, 1, Path(tmp)/"results", self.get)
         self.check = dict(candidate_check.identity(event, self.receipt["plan_digest"]), app=dict(id=15368),
                           conclusion="success", output=dict(summary=release.fingerprint(self.receipt)))
         self.plan = dict(self.plan, sha=self.push, execution=dict(event, event="push", tested=self.push,

@@ -1,4 +1,5 @@
 """Compact evidence for a tested publication merge. Never archive raw runner output."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,21 +36,36 @@ def executions(plan, attempt, jobs, get):
     return evidence
 
 
-def native(folder, event, job, index):
+def native(folder, evidence, event, job, index):
+    compact = json.loads((evidence/"qualification-record.json").read_text())
+    hashes = compact["sha256"]
+    for key in ("result.json", "tests.json", "cleanup-inventory.json", "release-retry.json"):
+        path = folder/key
+        if key == "release-retry.json" and "retry" not in compact and not path.exists():
+            continue
+        name = key if key == "release-retry.json" else "scenario-result/" + key
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == hashes[name], "different native artifact")
+    tests = json.loads((folder/"tests.json").read_text())
+    require(tests["passed"] is True, "failed parent gate")
     record = json.loads((folder/"result.json").read_text())
     inventory = json.loads((folder/"cleanup-inventory.json").read_text())
-    require(record["run_attempt"] == index and record["controller_sha"] == event["controller"]
+    require(record == compact["result"] and record["run_attempt"] == index and record["controller_sha"] == event["controller"]
             and record["native_cleanup"] == inventory["verdict"] == "verified"
             and record["accepted"] is True and record["test_result"] == "passed"
             and record["image"] == release.native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"]
             and re.fullmatch(r"sha256:[a-f0-9]{64}", record["image_id"])
             and re.fullmatch(r"(?:go)?1\.\d+\.\d+", record["go_version"]), "invalid runtime evidence")
     details = {key: record[key] for key in ("image", "image_id", "go_version", "native_cleanup", "planned_arch")}
+    details["evidence_digest"] = fingerprint(compact)
     retry = folder/"release-retry.json"
     if retry.exists():
         report = json.loads(retry.read_text())
         failed = report["failed"]
-        require(report["passed_on_retry"] is True and failed and len(failed) <= 500 and all(
+        details["first_digests"] = {name: hashes["first-failure/" + name]
+                                    for name in ("native-tests.json", "cleanup-inventory.json", "ceph-tests.log")}
+        require(all(re.fullmatch(r"[a-f0-9]{64}", value) for value in details["first_digests"].values())
+                and report == compact["retry"] and sorted(failed) == sorted(tests["expected"])
+                and report["passed_on_retry"] is True and failed and len(failed) <= 500 and all(
             suite in ("api", "client", "daemon") and re.fullmatch(r"Test[A-Za-z0-9_]{1,200}", test)
             for suite, test in failed), "invalid retry")
         details.update(failed=failed, passed_on_retry=True,
@@ -70,7 +86,8 @@ def record(plan, attempt, root, get):
             row = rows[f"Native ({number}) / {name}"]
             index = row["attempt"]
             folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{name}"
-            row.update(native(folder, event, job, index))
+            evidence = root.parent/"records"/f"native-qualification-{event['run_id']}-{index}-{number}-{i}"
+            row.update(native(folder, evidence, event, job, index))
     for group, check in plan["coverage"]["platform"].items():
         for name in check["jobs"]:
             row = rows["Platform / " + name]

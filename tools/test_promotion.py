@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import promotion
 import release
-from test_candidate_check import fixture, results
+from test_candidate_check import compact, fixture, results
 
 
 class Receipt(unittest.TestCase):
@@ -22,10 +22,11 @@ class Receipt(unittest.TestCase):
         jobs[-1].update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
         with tempfile.TemporaryDirectory() as tmp, patch("candidate_check.matrix_jobs",
                 return_value={job["name"]: job for job in jobs}):
-            root = Path(tmp)
+            root = Path(tmp)/"results"
             folder = results(plan, root)
             retry = folder/"release-retry.json"
             retry.write_text('{"passed_on_retry":true,"failed":[["api","TestExample"]]}')
+            compact(folder)
             receipt, rows = promotion.record(plan, 2, root, get)
             self.assertEqual({row["attempt"] for row in rows.values()}, {1, 2})
             self.assertTrue(any(row.get("failed") for row in rows.values()))

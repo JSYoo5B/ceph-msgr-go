@@ -1,4 +1,5 @@
 """Exercise the full controller scope with synthetic hosted results."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,27 @@ def fixture():
     return plan, jobs
 
 
+def compact(folder):
+    key = "-".join(folder.name.split("-")[1:5])
+    directory = folder.parent.parent/"records"/("native-qualification-" + key)
+    directory.mkdir(parents=True, exist_ok=True)
+    row = json.loads((folder/"result.json").read_text())
+    data = dict(result=row, sha256={})
+    tests = dict(passed=True)
+    if (folder/"release-retry.json").exists():
+        data["retry"] = json.loads((folder/"release-retry.json").read_text())
+        tests["expected"] = data["retry"]["failed"]
+        for name in ("native-tests.json", "cleanup-inventory.json", "ceph-tests.log"):
+            data["sha256"]["first-failure/" + name] = "1"*64
+    (folder/"tests.json").write_text(json.dumps(tests))
+    for path in folder.iterdir():
+        name = path.name if path.name == "release-retry.json" else "scenario-result/" + path.name
+        data["sha256"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (directory/"qualification-record.json").write_text(json.dumps(data))
+
+
 def results(plan, root):
+    root.mkdir(exist_ok=True)
     for batch in plan["batches"]:
         for i, job in enumerate(batch["include"]):
             arch = job.get("arch", "amd64")
@@ -41,6 +62,7 @@ def results(plan, root):
             folder.mkdir()
             (folder / "result.json").write_text(json.dumps(row))
             (folder / "cleanup-inventory.json").write_text('{"verdict":"verified"}')
+            compact(folder)
     return folder
 
 
@@ -77,7 +99,7 @@ class Candidate(unittest.TestCase):
         with self.assertRaises(ValueError):
             candidate.matrix_jobs(plan, 1, get)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, RELEASE_EXECUTION=json.dumps(event)):
-            root = Path(tmp)
+            root = Path(tmp)/"results"
             folder = results(plan, root)
             args = SimpleNamespace(plan=root / "plan.json", mode="qualify", sha=plan["sha"], run=42,
                                    attempt=1, results=root)
