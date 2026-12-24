@@ -61,12 +61,11 @@ class NativeBuilderTests(unittest.TestCase):
                            "daemon-log-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
-                regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
+                regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mds-rank", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
                 expected_inputs = current_shared if path.name in current else shared
                 if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
                     expected_inputs = live
-                if (family == "umbrella" and path.name == "alloc-hint-native-provenance.json"
-                        or reference and path.name == "mds-rank-native-provenance.json"):
+                if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
                     expected_inputs = dict(live, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]

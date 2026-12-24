@@ -541,27 +541,28 @@ The reference is Ceph
 
 [Release pins](tools/ceph_releases.json) bind each source commit to its
 image digest. The Go implementation was written independently. Wire facts
-were determined from the following Ceph sources (default license in
-`COPYING` is LGPL-2.1 or LGPL-3, subject to file-specific notices).
+for v18.2.7, v19.2.8, v20.2.4 and v21.2.2 were determined from the
+following Ceph sources (default license in `COPYING` is LGPL-2.1 or
+LGPL-3, subject to file-specific notices).
 
-- Compared v18.2.7, v19.2.8 and v21.2.2 with v20.2.4 using
-  `src/messages/`, `src/include/{ceph_features.h,rados.h,ceph_fs.h}`,
+- Message and admission rules follow `src/messages/`,
+  `src/include/{ceph_features.h,rados.h,ceph_fs.h}`,
   `src/auth/cephx/`, `src/mon/{MonMap.cc,MgrMap.h}` and the out-of-line
-  `src/mon/MgrMap.cc` in Umbrella. Moving MgrMap encoding kept v14.
+  `src/mon/MgrMap.cc` in Umbrella. Umbrella retains MgrMap v14.
   MonMap v10 carries auth epoch and cipher metadata absent in v9.
   CephX on Reef lacks the AES256K handler. No key substitution is attempted.
-- Checked `src/osd/{OSDMap.cc,osd_types.cc,ECMsgTypes.cc}` and
-  `src/mds/{MDSMap.cc,cephfs_features.h}`, including nested fields inside
-  unchanged message headers. Squid lacks SERVER_TENTACLE and the NVMe-oF
-  bits 44 and 45. Neither the daemon read/scrub header changes nor
-  uninline-data extend the client's operation set. Reef lacks SERVER_SQUID
+- OSD and CephFS feature limits follow
+  `src/osd/{OSDMap.cc,osd_types.cc,ECMsgTypes.cc}` and
+  `src/mds/{MDSMap.cc,cephfs_features.h}`. Squid lacks SERVER_TENTACLE
+  and the NVMe-oF bits 44 and 45. The daemon read/scrub header changes
+  and uninline-data do not extend the client's operation set. Reef lacks SERVER_SQUID
   and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
   FILE_BLOCKDIFF on Reef before transmission.
-- Compared `src/messages/{MClientCaps.h,MClientReply.h}` and
-  `src/common/snap_types.cc`. SnapRealmInfoNew v2 carries flags absent in
-  v1. Native caps, lookup and map vectors are under
-  `internal/proto/{mds,maps}/testdata`. Native OSD structure vectors are
-  under `internal/proto/osd/testdata`.
+- SnapRealmInfoNew v2 carries flags absent in v1
+  (`src/messages/{MClientCaps.h,MClientReply.h}`, `src/common/snap_types.cc`).
+  Native vectors for caps, inode replies, rank messages, maps and OSD
+  structures are under `internal/proto/{mds,maps,osd}/testdata` and their
+  release subdirectories.
 
 To declare support for a family, pin its source tag and commit and its image
 digest. Review wire differences against the reference, implement the declared
@@ -636,8 +637,9 @@ flag in src/messages/MMDSScrub.h) is rejected and ends the peer session.
 MMDSMetrics keeps header 1/1. Its metrics_message_t grows from 1/1 to
 3/1 (src/mds/MDSPerfMetricTypes.h). The receiver reads the sequence,
 rank and client map for versions 1 through 3 with compat 1 and skips
-appended subvolume and rank metrics. The sender writes 1/1. Synthetic
-peer tests cover continued delivery after both statistics messages.
+appended subvolume and rank metrics. The sender writes 1/1. Native rank
+vectors cover both layouts with a populated client map. Synthetic peer
+tests cover continued delivery after both statistics messages.
 The PG test uses a native Umbrella statistic in a reference envelope.
 These tests do not establish live delivery of the appended fields.
 

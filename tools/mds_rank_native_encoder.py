@@ -1,9 +1,10 @@
 """Produce rank service header2 and front vectors with the pinned native SDK.
 
-Run in the disposable reference image with tools mounted at /tools and
-a private empty cache at /work. Run python3 /tools/mds_rank_native_encoder.py
---work /work --wrapper /tools/mds_rank_native_encoder.cc and retain the
-last output line as mds-rank-native-provenance.json.
+Set CEPH_MSGR_NATIVE_CEPH to tentacle or umbrella in the matching pinned
+image. Mount tools at /tools and a fresh cache at /work. Run python3
+/tools/mds_rank_native_encoder.py --work /work --wrapper /tools/mds_rank_native_encoder.cc
+and retain the final JSON line as mds-rank-native-provenance.json in
+internal/proto/mds/testdata or its umbrella subdirectory, respectively.
 """
 import argparse
 import json
@@ -24,7 +25,7 @@ def build(root, wrapper):
                                      compat=fields[9], tid=fields[1], header_hex=raw.hex(),
                                      front_hex=front.hex())
     sources = ["msg/Message.h", "msg/Message.cc", "msg/async/frames_v2.h", "mds/mdstypes.cc",
-               "mds/MDSPerfMetricTypes.h", "mds/QuiesceDbEncoding.h", "common/DecayCounter.cc"]
+               "mds/mdstypes.h", "mds/MDSPerfMetricTypes.h", "mds/QuiesceDbEncoding.h", "common/DecayCounter.cc"]
     sources.extend(line.split('"')[1] for line in wrapper.read_text().splitlines()
                    if line.startswith('#include "messages/'))
     checkout = root / ("ceph-" + COMMIT)
