@@ -1158,3 +1158,35 @@ var _ = collectDiagnosticFiles(
 	"mds-sessions-result.json",
 	"mds-sessions-results.json",
 )
+
+// v18.2.7 src/mds/SessionMap.cc accepts the auth_name filter but does
+// not print that field. Bind the full listing to a second, server-filtered
+// observation by GID and address. Never infer ownership from client metadata.
+func bindReefSessionNames(sessions []mdsSessionsNative, prefix, token string, list func(string) ([]byte, error)) error {
+	if len(sessions) == 0 {
+		return nil
+	}
+	for _, name := range []string{prefix + token, prefix + "native-" + token} {
+		data, err := list("auth_name=" + name)
+		if err != nil {
+			return err
+		}
+		filtered, err := parseMDSSessionsList(data)
+		if err != nil {
+			return err
+		}
+		for _, match := range filtered {
+			for i := range sessions {
+				entry := &sessions[i]
+				if entry.ID != match.ID || entry.Address != match.Address {
+					continue
+				}
+				if entry.AuthID != "" || entry.AuthType != "" {
+					return errors.New("ambiguous Reef MDS session identity")
+				}
+				entry.AuthID, entry.AuthType = name, match.EntityType
+			}
+		}
+	}
+	return nil
+}

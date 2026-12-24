@@ -233,20 +233,6 @@ func (x *mdsCephFSControl) stat(ctx context.Context, target string) (nativeMDSCe
 	return *r.Native.Stat, nil
 }
 
-// Reef v18.2.7 src/mds/SessionMap.cc does not dump auth_name.
-// Keep the observed global ID, client entity, address, declared features
-// and exact metadata checks separate from authenticated name evidence.
-func checkPinnedCephFSSession(t testing.TB, n *nativeMDSSession, identity string, metadata map[string]string) error {
-	t.Helper()
-	if testcluster.FixtureRelease(t).Family != "reef" {
-		return checkNativeCephFSSession(n, identity, metadata)
-	}
-	if n == nil || n.ID == 0 || n.AuthType != "" || n.AuthID != "" || n.Metadata["entity_id"] != strings.TrimPrefix(identity, "client.") {
-		return fmt.Errorf("Reef client identity differs: %+v", n)
-	}
-	return checkNativeCephFSSessionFields(n, metadata, mds.CephFSClientFeatures(), "0x00000000001cb7ff")
-}
-
 func checkNativeCephFSSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
 	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mds.CephFSClientFeatures(), "0x00000000001cb7ff")
 }
@@ -258,15 +244,8 @@ func checkNativeCephFSCharmapSession(n *nativeMDSSession, identity string, metad
 }
 
 func checkNativeCephFSSessionDeclaring(n *nativeMDSSession, identity string, metadata map[string]string, features []byte, printed string) error {
-	if n == nil || n.AuthType != "client" || n.AuthID != strings.TrimPrefix(identity, "client.") {
-		return fmt.Errorf("native CephFS auth name differs: %+v", n)
-	}
-	return checkNativeCephFSSessionFields(n, metadata, features, printed)
-}
-
-func checkNativeCephFSSessionFields(n *nativeMDSSession, metadata map[string]string, features []byte, printed string) error {
 	declared := nativeFeatureBits(features)
-	if n.State != "open" || n.EntityType != "client" || n.Address == "" ||
+	if n == nil || n.State != "open" || n.AuthType != "client" || n.AuthID != strings.TrimPrefix(identity, "client.") || n.EntityType != "client" || n.Address == "" ||
 		n.ClientFeatures != declared || n.ClientFeatures != printed || n.MetricFlags != "0x0" || !maps.Equal(n.Metadata, metadata) {
 		return fmt.Errorf("native CephFS session differs from the declared client: %+v", n)
 	}

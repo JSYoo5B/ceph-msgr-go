@@ -1611,7 +1611,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		_, n := observe(t)
-		if err := checkPinnedCephFSSession(t, n, identity, metadata); err != nil {
+		if err := checkNativeCephFSSession(n, identity, metadata); err != nil {
 			t.Fatal(err)
 		}
 		nonce := client.Snapshot().AddressNonce
@@ -2915,7 +2915,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		_, n = observe(t)
-		if err := checkPinnedCephFSSession(t, n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
+		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
 			t.Fatal("replacement native session differs", n, err)
 		}
 		checkObjects(t, f, expectedA)
@@ -3250,7 +3250,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}()
 		agent2 := startCephFSCapAgent(ctx, session2)
 		n2 := req(t, "observe", strconv.FormatUint(identity2.GlobalID, 10)).session(identity2.GlobalID)
-		if err := checkPinnedCephFSSession(t, n2, identity, metadata); err != nil || !strings.HasSuffix(n2.Address, ":0/"+strconv.FormatUint(uint64(identity2.AddressNonce), 10)) {
+		if err := checkNativeCephFSSession(n2, identity, metadata); err != nil || !strings.HasSuffix(n2.Address, ":0/"+strconv.FormatUint(uint64(identity2.AddressNonce), 10)) {
 			t.Fatal("writer 2's native session differs", n2, err)
 		}
 		ox["writer2_session_address"] = n2.Address
@@ -3585,7 +3585,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		_, n = observe(t)
-		if err := checkPinnedCephFSSession(t, n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
+		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
 			t.Fatal("replacement native session differs", n, err)
 		}
 		content := req(t, "object-bytes", f.Name).Native
@@ -4001,7 +4001,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		facts["capsnap_recovery"] = recoveryFacts
 		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
 		_, nativeSession := observe(t)
-		if err := checkPinnedCephFSSession(t, nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
+		if err := checkNativeCephFSSession(nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
 			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().AddressNonce), 10)) {
 			t.Fatal("native session after cap-snap reconnect differs", nativeSession, err)
 		}
