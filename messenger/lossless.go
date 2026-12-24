@@ -85,6 +85,11 @@ type LosslessConfig struct {
 	// others: one that MessageLimit admitted is always queued when nothing
 	// is undelivered.
 	MaxQueued, MaxInboundMessages, MaxInboundBytes int
+	// MaxQueuedBytes optionally bounds the sum of outbound frame sizes per
+	// link, including copies in progress and writes awaiting ACK. Replay
+	// keeps the original charge. Zero leaves only MaxQueued and MessageLimit.
+	// Transport buffers and caller-owned storage are outside this budget.
+	MaxQueuedBytes uint64
 	// Policy defaults to PeerReuse.
 	Policy LosslessPolicy
 	// Decode, when set, decodes each new inbound message (owned segments)
@@ -383,6 +388,7 @@ type Link struct {
 	// reserved counts Sends admitted against MaxQueued that are still
 	// copying their message outside mu.
 	reserved    int
+	queuedBytes uint64
 	transport   *Transport
 	stop        chan struct{}
 	wake        chan struct{}
@@ -472,7 +478,7 @@ func (l *Link) discardRequeuedUpToLocked(seq uint64) {
 	}
 	count := l.outSeq
 	for len(l.queue) > 0 && l.queue[0].seq != 0 && l.queue[0].seq <= seq {
-		l.queue[0].acknowledgedLocked(l.identity.Generation)
+		l.finishLocked(l.queue[0], SendAcknowledged, nil)
 		l.queue[0] = nil
 		l.queue = l.queue[1:]
 		count++
@@ -482,7 +488,7 @@ func (l *Link) discardRequeuedUpToLocked(seq uint64) {
 
 func (l *Link) ackLocked(seq uint64) {
 	for len(l.sent) > 0 && l.sent[0].seq <= seq {
-		l.sent[0].acknowledgedLocked(l.identity.Generation)
+		l.finishLocked(l.sent[0], SendAcknowledged, nil)
 		l.sent[0] = nil
 		l.sent = l.sent[1:]
 	}
@@ -492,13 +498,13 @@ func (l *Link) ackLocked(seq uint64) {
 // ones as not sent, written ones as uncertain.
 func (l *Link) discardLocked(cause error) {
 	for _, o := range l.sent {
-		o.finish(SendUncertain, cause)
+		l.finishLocked(o, SendUncertain, cause)
 	}
 	for _, o := range l.queue {
 		if o.written {
-			o.finish(SendUncertain, cause)
+			l.finishLocked(o, SendUncertain, cause)
 		} else {
-			o.finish(SendNotSent, cause)
+			l.finishLocked(o, SendNotSent, cause)
 		}
 	}
 	l.sent, l.queue = nil, nil
@@ -1358,10 +1364,12 @@ func (l *Link) nextOutboundLocked() message.Message {
 	l.queue = l.queue[1:]
 	l.outSeq++
 	o.seq, o.written = l.outSeq, true
+	o.mu.Lock()
 	o.noteWrittenLocked(l.identity.Generation)
 	if o.state == SendQueued {
 		o.state = SendWritten
 	}
+	o.mu.Unlock()
 	m := o.message
 	m.Sequence, m.AckSequence = o.seq, l.inSeq
 	l.sent = append(l.sent, o)
@@ -1616,25 +1624,27 @@ func (l *Link) Next(ctx context.Context) (LinkMessage, error) {
 // error wrapping ErrNotSent and nothing queued, when ctx has ended, its
 // frame (the 41-byte header segment and every payload) exceeds
 // MessageLimit (also wire.ErrLimit), the link is closed, generation is not
-// current or the queue is full. ctx bounds only that decision: a queued
+// current or either queue limit would be exceeded. ctx bounds only that decision: a queued
 // message is never withdrawn.
 func (l *Link) Send(ctx context.Context, generation uint64, m message.Message) (*Outbound, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, notSent(err)
 	}
-	if m.FrameSize() > uint64(l.reg.config.MessageLimit) {
+	size := m.FrameSize()
+	if size > uint64(l.reg.config.MessageLimit) {
 		return nil, notSent(fmt.Errorf("%w: message frame larger than the frame limit", wire.ErrLimit))
 	}
 	// Admit before copying: a refused Send copies nothing. The slot stays
 	// reserved while the message is copied outside the lock.
 	l.mu.Lock()
-	if err := l.admitSendLocked(generation); err != nil {
+	if err := l.admitSendLocked(generation, size); err != nil {
 		l.mu.Unlock()
 		return nil, err
 	}
 	l.reserved++
+	l.queuedBytes += size
 	l.mu.Unlock()
-	o := &Outbound{link: l, generation: generation, done: make(chan struct{})}
+	o := &Outbound{charge: size, generation: generation, done: make(chan struct{})}
 	o.message = message.Message{
 		Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion,
 		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
@@ -1642,7 +1652,8 @@ func (l *Link) Send(ctx context.Context, generation uint64, m message.Message) (
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.reserved--
-	if err := l.admitSendLocked(generation); err != nil {
+	if err := l.admitSendLocked(generation, 0); err != nil {
+		l.queuedBytes -= size
 		return nil, err
 	}
 	l.queue = append(l.queue, o)
@@ -1672,13 +1683,15 @@ func (l *Link) controlLocked(f transport.Frame) {
 
 // admitSendLocked decides whether a Send of generation may be queued: the
 // link is open, generation is current and the queued, unacknowledged and
-// reserved messages leave room under MaxQueued (mu held).
-func (l *Link) admitSendLocked(generation uint64) error {
+// reserved messages leave room under both limits (mu held).
+func (l *Link) admitSendLocked(generation, size uint64) error {
 	switch {
 	case l.state == linkClosed:
 		return notSent(l.err)
 	case generation != l.identity.Generation:
 		return notSent(ErrStaleGeneration)
+	case l.reg.config.MaxQueuedBytes != 0 && size > l.reg.config.MaxQueuedBytes-l.queuedBytes:
+		return notSent(fmt.Errorf("%w: lossless send byte bound", wire.ErrLimit))
 	case len(l.queue)+len(l.sent)+l.reserved >= l.reg.config.MaxQueued:
 		return notSent(fmt.Errorf("%w: lossless send queue bound", wire.ErrLimit))
 	}
@@ -1780,7 +1793,10 @@ const maxWrittenGenerations = 32
 // WrittenIn tracks attempts across generations. AcknowledgedIn identifies
 // the acknowledging generation and cannot settle earlier attempts.
 type Outbound struct {
-	link       *Link
+	// Link writers take the link lock first. Observers need only mu,
+	// so retaining a result cannot pin the link or its other messages.
+	mu         sync.Mutex
+	charge     uint64
 	message    message.Message
 	generation uint64
 	seq        uint64
@@ -1799,20 +1815,19 @@ type Outbound struct {
 	ackedIn     uint64
 }
 
-func (o *Outbound) finish(state SendState, cause error) { // link mu held
+func (l *Link) finishLocked(o *Outbound, state SendState, cause error) { // link mu held
 	if o.state >= SendAcknowledged {
 		return
 	}
+	l.queuedBytes -= o.charge
 	o.message = message.Message{}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if state == SendAcknowledged {
+		o.ackedIn = l.identity.Generation
+	}
 	o.state, o.cause = state, cause
 	close(o.done)
-}
-
-func (o *Outbound) acknowledgedLocked(generation uint64) {
-	if o.state < SendAcknowledged {
-		o.ackedIn = generation
-	}
-	o.finish(SendAcknowledged, nil)
 }
 
 func (o *Outbound) noteWrittenLocked(generation uint64) {
@@ -1836,16 +1851,16 @@ func (o *Outbound) Generation() uint64 { return o.generation }
 // write in a generation other than AcknowledgedIn stays uncertain: that
 // session's peer instance may have received the message.
 func (o *Outbound) WrittenIn() (generations []uint64, more uint64) {
-	o.link.mu.Lock()
-	defer o.link.mu.Unlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	return slices.Clone(o.writtenIn), o.writtenMore
 }
 
 // AcknowledgedIn is the generation whose peer acknowledged the message,
 // zero unless the outcome is SendAcknowledged.
 func (o *Outbound) AcknowledgedIn() uint64 {
-	o.link.mu.Lock()
-	defer o.link.mu.Unlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	return o.ackedIn
 }
 
@@ -1855,8 +1870,8 @@ func (o *Outbound) Done() <-chan struct{} { return o.done }
 // State returns the outcome so far and, when final and not acknowledged,
 // its cause.
 func (o *Outbound) State() (SendState, error) {
-	o.link.mu.Lock()
-	defer o.link.mu.Unlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	return o.state, o.cause
 }
 

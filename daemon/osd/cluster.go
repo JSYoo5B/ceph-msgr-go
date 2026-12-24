@@ -55,6 +55,9 @@ type ClusterOptions struct {
 	// MaxFrameSize. It refuses a message only behind undelivered ones,
 	// so one maximum frame is always deliverable.
 	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
+	// MaxQueuedBytes bounds outbound frame bytes per link, including
+	// reservations and unacknowledged sends. Zero disables this extra limit.
+	MaxQueuedBytes uint64
 	// HandshakeTimeout (default 10s) bounds one handshake and one frame
 	// write; keepalive and frame limits default to the daemon's.
 	HandshakeTimeout  time.Duration
@@ -167,8 +170,8 @@ type ClusterState struct {
 // Send and every reply name the
 // generation they are for and are refused before any write, wrapping
 // messenger.ErrNotSent, when it is no longer current, when the frame (the 41-byte
-// header and every segment) exceeds MaxFrameSize, when MaxQueuedMessages
-// are queued or unacknowledged, or once the peer is closed. A queued message
+// header and every segment) exceeds MaxFrameSize, when either outbound
+// queue limit would be exceeded, or once the peer is closed. A queued message
 // is never withdrawn. Its presence.Send is acknowledged when a peer's msgr2
 // ACK covers its sequence: the messenger of the peer instance holding the
 // session received it, not that its PG processed or persisted it. A
@@ -261,7 +264,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		Authenticator: o.clusterAuthenticator, Dial: c.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
+		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
 		Policy: messenger.PeerNoReset, DecodeSession: decodeOSDCluster(options.MaxFrameSize),
 	})
 	if err != nil {
