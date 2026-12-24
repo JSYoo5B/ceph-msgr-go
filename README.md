@@ -131,9 +131,10 @@ partial transfers, decide reservations and persist data. Inter-OSD scrub carries
 reservations, chunk requests and opaque maps. Consumers schedule scrubs,
 compute checksums and decide repairs.
 MDS consumers own lock, table, balancing, scrub and quiesce decisions.
-OSD roles can opt into CRC compression with OSD peers. Live front heartbeats
-verified Snappy in both directions with either side dialing. Live compressed
-CLIENT frames are unverified.
+OSD roles can opt into CRC compression with OSD peers. Live tests verified
+Snappy and Zstd on front and back heartbeats in both directions with either
+side dialing. Stock OSDs acknowledged compressed OSDMaps sent by Go over
+Go-initiated cluster connections. Live compressed CLIENT frames are unverified.
 
 Before retrying an operation, check its outcome rules. Start with the
 package overview, then look up the method and its result type.

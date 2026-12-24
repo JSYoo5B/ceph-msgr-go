@@ -476,9 +476,10 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		if _, err := emptyPGInfo(pgInfo, ceph.PGID{}); err != nil {
 			t.Fatal(err)
 		}
-	} else if probe.want == messenger.CompressionSnappy {
+	} else if probe.want != messenger.CompressionNone {
+		defer osdRoleConfig(t, ctx, admin, "osd.0", "ms_osd_compression_algorithm", probe.algorithm())()
 		defer osdRoleConfig(t, ctx, admin, "osd.0", "ms_osd_compress_mode", "force")()
-		waitOSDCompressionForce(t, ctx)
+		waitOSDCompressionForce(t, ctx, probe.algorithm())
 	}
 	// Names this test owns.
 	var suffix [4]byte
@@ -609,7 +610,9 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 			ServiceTicketTTL: ttl, DialContext: dial,
 		}
 		if probe != nil {
-			options.Compression = []messenger.Compression{messenger.CompressionSnappy}
+			options.Compression = []messenger.Compression{probe.offer()}
+			backListener = heartbeatTapListener{backListener, &probe.accept}
+			clusterListener = heartbeatTapListener{clusterListener, &probe.clusterAccept}
 			options.DialContext = probe.dial.dialer(dial)
 			frontListener = heartbeatTapListener{frontListener, &probe.accept}
 		}
@@ -660,8 +663,8 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 				}
 				return store.newest()
 			}, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}
-			if probe != nil && channel == osd.HeartbeatFront {
-				probe.server = server
+			if probe != nil {
+				probe.servers[channel] = server
 			}
 			go server.serve(ctx, l)
 		}
@@ -684,6 +687,13 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 				authMu.Lock()
 				authorized = append(authorized, peer)
 				authMu.Unlock()
+				// Dialed peers prove the service secret, not an entity ticket.
+				if probe != nil && peer.Dialed && peer.PeerID == 0 {
+					stock, ok := before.osd(0)
+					if ok && sameOSDAddresses(stock.Cluster.Addrvec, peer.Addresses) {
+						return nil
+					}
+				}
 				if peer.Dialed || peer.Entity != "osd.0" || !peer.IdentityBound || peer.PeerID != 0 {
 					return errors.New("only the stock primary is expected")
 				}
@@ -708,6 +718,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		}
 		osdRoleUntil(t, ctx, admin, time.Minute, entity+" up", func(d nativeOSDRoleDump) bool { e, ok := d.osd(id); return ok && e.Up == 1 && e.In == 1 })
 		if probe != nil {
+			probe.verifyCluster(t, ctx, admin, clusterPeers, fsid)
 			probe.verify(t, ctx, admin, daemon, id, fsid, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, 0)})
 		}
 		return replica, clusterPeers, func() { stopDrain(); cleanuptest.Close(clusterPeers); cleanuptest.Close(daemon) }

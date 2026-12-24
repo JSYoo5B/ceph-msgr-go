@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
+	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -260,26 +261,22 @@ func (w *Writer) Write(f Frame) error {
 	var out []byte
 	if w.crypto != nil {
 		out, err = w.secureFrame(p, segs)
-	} else {
-		out = p
-		if len(segs[0]) > 0 {
-			out = append(out, segs[0]...)
-			out = binary.LittleEndian.AppendUint32(out, wire.CRC(^uint32(0), segs[0]))
+	} else if n > 1 && len(segs[n-1]) >= 256<<10 {
+		// Keep small frames in one write. For bulk data the synchronous
+		// writer can borrow the last segment until the epilogue is sent.
+		out = crcPrefix(p, segs[:n-1])
+		epi := crcEpilogue(nil, segs)
+		if err = WriteFull(w.output, out); err == nil {
+			err = WriteFull(w.output, segs[n-1])
 		}
+		out = epi
+	} else {
+		out = crcPrefix(p, segs)
 		if n > 1 {
-			for _, seg := range segs[1:] {
-				out = append(out, seg...)
-			}
-			out = append(out, 0x0e)
-			for i := 1; i < 4; i++ {
-				var crc uint32
-				if i < n {
-					crc = wire.CRC(^uint32(0), segs[i])
-				}
-				out = binary.LittleEndian.AppendUint32(out, crc)
-			}
+			out = crcEpilogue(out, segs)
 		}
 	}
+
 	if err == nil {
 		err = WriteFull(w.output, out)
 	}
@@ -289,9 +286,32 @@ func (w *Writer) Write(f Frame) error {
 	return err
 }
 
+func crcPrefix(out []byte, segs [][]byte) []byte {
+	if len(segs[0]) > 0 {
+		out = append(out, segs[0]...)
+		out = binary.LittleEndian.AppendUint32(out, wire.CRC(^uint32(0), segs[0]))
+	}
+	for _, seg := range segs[1:] {
+		out = append(out, seg...)
+	}
+	return out
+}
+
+func crcEpilogue(out []byte, segs [][]byte) []byte {
+	out = append(out, 0x0e)
+	for i := 1; i < 4; i++ {
+		var crc uint32
+		if i < len(segs) {
+			crc = wire.CRC(^uint32(0), segs[i])
+		}
+		out = binary.LittleEndian.AppendUint32(out, crc)
+	}
+	return out
+}
+
 func (r *Reader) readBytes(n uint64) ([]byte, error) {
 	// The codec allowance also covers secure frame padding and tags.
-	if n > compressedLimit(r.limit) {
+	if n > math.MaxInt || n > compressedLimit(r.limit) {
 		return nil, wire.ErrLimit
 	}
 	p := make([]byte, int(n))

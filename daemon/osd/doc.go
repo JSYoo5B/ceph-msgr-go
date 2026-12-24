@@ -65,11 +65,13 @@
 // PeerIdentity and ClusterPeer.State report the selected method. A resumed
 // cluster link negotiates again. Secure connections stay uncompressed.
 //
-// TestCephOSDRoleCompressionIntegration verified CRC front heartbeats
+// TestCephOSDRoleCompressionIntegration verified CRC front and back heartbeats
 // against Tentacle with each side dialing. Stock defaults selected no method.
-// With ms_osd_compress_mode=force, the stock messenger reported Snappy for
+// With ms_osd_compress_mode=force, the stock messenger reported Snappy or Zstd for
 // receive and transmit and both ping and reply frames carried the compressed
-// flag. Zstd and compression on cluster and public sessions lack live evidence.
+// flag. On the cluster connection the stock OSD acknowledged a
+// compressed OSDMap for each method. Map application and compression on
+// public sessions are outside this evidence.
 //
 // # Messengers, directions and session policies
 //

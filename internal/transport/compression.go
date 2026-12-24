@@ -20,11 +20,12 @@
 // added framing.
 //
 // Limits: zlib (whose format depends on compressor_zlib_winsize) and
-// secure-mode compression are not implemented. Zstd has unit coverage only.
+// secure-mode compression are not implemented.
 // The pinned MON and OSD declined CLIENT offers. The stock OSD with
-// ms_osd_compress_mode=force and a Go OSD exchanged Snappy-compressed CRC
-// front heartbeats in both directions with each side dialing. Stock defaults
-// left those connections uncompressed.
+// ms_osd_compress_mode=force and a Go OSD exchanged Snappy and Zstd compressed CRC
+// front and back heartbeats in both directions with each side dialing.
+// The stock OSD acknowledged a Go cluster map share with each codec.
+// Stock defaults left those connections uncompressed.
 
 package transport
 
