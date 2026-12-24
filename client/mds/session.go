@@ -217,6 +217,7 @@ type Session struct {
 	err          error
 	changed      chan struct{}
 	open         SessionOpenInfo
+	opened       bool // A close can start before the first OPEN.
 	push         uint64
 	extendedCaps bool
 	renewSeq     uint64
@@ -250,17 +251,17 @@ type Session struct {
 	reclaimUncertain bool
 }
 
-// WaitOpen waits until the session leaves Opening. It returns the OPEN reply,
+// WaitOpen waits for admission even if Close starts first. It returns the OPEN reply,
 // or the terminal cause. Its ctx bounds only this local wait.
 func (s *Session) WaitOpen(ctx context.Context) (SessionOpenInfo, error) {
 	for {
 		s.mu.Lock()
-		state, err, changed, open := s.state, s.err, s.changed, cloneOpenInfo(s.open)
+		state, opened, err, changed, open := s.state, s.opened, s.err, s.changed, cloneOpenInfo(s.open)
 		s.mu.Unlock()
 		if state.terminal() {
 			return SessionOpenInfo{}, err
 		}
-		if state != SessionOpening {
+		if opened {
 			return open, nil
 		}
 		select {

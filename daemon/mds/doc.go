@@ -385,7 +385,7 @@
 // MON to MDS: the MMDSBeacon reply; MMDSMap 21, 2/1 (fsid, epoch, the encoded
 // MDSMap, map_fs_name) for the filesystem the daemon belongs to, or a null map
 // carrying only the daemon's own standby entry (MDSMonitor::check_sub);
-// MMonCommandAck, MMonGetVersionReply, MRemoveSnaps (the reply above); MOSDMap, MMonMap, MMgrMap, MConfig and
+// MMonCommandAck, MMonGetVersionReply, MLogAck, MRemoveSnaps (the reply above); MOSDMap, MMonMap, MMgrMap, MConfig and
 // MMonSubscribeAck as for a client. A MSG_MON_COMMAND from a MON is dropped
 // with a cluster-log warning (MDSDaemon::handle_core_message).
 //

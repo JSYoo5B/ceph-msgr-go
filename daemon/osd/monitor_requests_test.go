@@ -43,7 +43,7 @@ func TestOSDMonitorRequestsAndReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, err := range []error{h.QueryMapVersion(ctx, 3, "mgrmap"), h.SendCommand(ctx, 4, nil, nil), h.SendCommand(ctx, 5, make([]string, 1025), nil)} {
+	for _, err := range []error{h.SendLog(ctx, nil), h.SendLog(ctx, make([]cephmon.LogEntry, 65537)), h.QueryMapVersion(ctx, 3, "mgrmap"), h.SendCommand(ctx, 4, nil, nil), h.SendCommand(ctx, 5, make([]string, 1025), nil)} {
 		if !errors.Is(err, cephosd.ErrOSDControlContent) || !errors.Is(err, ceph.ErrDaemonClientContent) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatal(err)
 		}
@@ -82,6 +82,33 @@ func TestOSDMonitorRequestsAndReplies(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	if r, err := h.Next(ctx); err != nil || r.Transaction != 7 || r.MapVersion == nil || *r.MapVersion != (cephmon.MapVersion{Newest: 45, Oldest: 2}) {
+		t.Fatal(r, err)
+	}
+	entry := cephmon.LogEntry{NameType: ceph.EntityTypeOSD, NameID: "3", Sequence: 2, Message: "ready"}
+	if err := h.SendLog(ctx, []cephmon.LogEntry{entry}); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := mon.DecodeMonLog(receivedByMon(t, f, ceph.LogMessage), 0)
+	if err != nil || batch.FSID != f.Fsid || len(batch.Entries) != 1 || batch.Entries[0].Message != entry.Message || batch.Entries[0].Sequence != 2 {
+		t.Fatal(batch, err)
+	}
+	logAck, err := mon.EncodeLogAck(cephmon.LogAck{Last: 2, HasChannel: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := mon.EncodeMonConfig(map[string]string{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []message.Message{logAck, config} {
+		if err := c.Push(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := h.Next(ctx); err != nil || r.LogAck == nil || r.LogAck.Last != 2 {
+		t.Fatal(r, err)
+	}
+	if r, err := h.Next(ctx); err != nil || r.Config == nil || len(r.Config) != 0 {
 		t.Fatal(r, err)
 	}
 	reply.Transaction = 6
@@ -156,5 +183,46 @@ func TestOSDMonitorCommandInterruptedBySessionLoss(t *testing.T) {
 	}
 	if sent != 1 {
 		t.Fatal("commands received", sent)
+	}
+}
+
+// A completed write without an acknowledgement leaves commit unknown.
+// Use a version query as a barrier on the replacement session.
+func TestOSDMonitorLogUnacknowledgedAfterSessionLoss(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	o := dialTestOSDDaemon(t, f, "3")
+	first := f.Next(t)
+	ctx := daemontest.Bounded(t)
+	old, err := o.Monitor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.SendLog(ctx, []cephmon.LogEntry{{Sequence: 1, Message: "uncertain"}}); err != nil {
+		t.Fatal(err)
+	}
+	receivedByMon(t, f, ceph.LogMessage)
+	_ = first.Conn.Close()
+	f.Next(t)
+	if _, err := old.Next(ctx); !errors.Is(err, ErrMonitorExpired) {
+		t.Fatal(err)
+	}
+	current, err := o.Monitor(ctx)
+	if err != nil || current.Generation() != 2 {
+		t.Fatal(current, err)
+	}
+	if err := current.QueryMapVersion(ctx, 1, "monmap"); err != nil {
+		t.Fatal(err)
+	}
+	receivedByMon(t, f, ceph.MonGetVersionMessage)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	count := 0
+	for _, m := range f.Received {
+		if m.Type == ceph.LogMessage {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatal("log sends", count)
 	}
 }

@@ -65,7 +65,7 @@ import (
 // MAuth replies is queued for that session's handle in arrival order, with
 // its owned raw segments and, for MOSDMap 4/3, MMgrMap, MOSDPGCreate2,
 // MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo, MMonCommandAck,
-// MMonGetVersionReply, MOSDScrub2 and
+// MMonGetVersionReply, MLogAck, MConfig, MOSDScrub2 and
 // MOSDForceRecovery 2/2, its decoded form (MMgrConfigure and MMgrClose only
 // from a MGR, MOSDPing 5/4 only from an OSD); other types are delivered raw. A
 // message of a decoded type that does not decode, or that is in a version
@@ -269,13 +269,13 @@ func (o *Daemon) Identity() Identity {
 
 // State returns a local snapshot without I/O.
 func (o *Daemon) State() State {
-	s := o.core.State()
+	s, features := o.core.State()
 	var state State
 	state.Closed, state.Err = s.Closed, s.Err
 	state.Identity = Identity{Entity: s.Identity.Entity, ID: o.id, GlobalID: s.Identity.GlobalID, FSID: s.Identity.FSID}
 	state.Monitor.Ready, state.Monitor.Endpoint, state.Monitor.Generation = s.Monitor.Ready, s.Monitor.Endpoint, s.Monitor.Generation
 	state.Monitor.MapEpoch, state.Monitor.AuthEpoch = s.Monitor.MapEpoch, s.Monitor.AuthEpoch
-	state.Monitor.Features = o.core.MonitorFeatures()
+	state.Monitor.Features = features
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state
 }
@@ -316,8 +316,13 @@ type ControlMessage struct {
 	Version, CompatVersion uint16
 	Front, Middle, Data    []byte
 
-	CommandReply  *cephmon.MonCommandReply
-	MapVersion    *cephmon.MapVersion
+	CommandReply *cephmon.MonCommandReply
+	MapVersion   *cephmon.MapVersion
+	// LogAck acknowledges a batch through its last sequence.
+	LogAck *cephmon.LogAck
+	// Config is the full replacement map for this entity, non-nil even
+	// when all central options were removed. The caller owns the map.
+	Config        map[string]string
 	OSDMap        *osdclient.MapBatch
 	MgrMap        *presence.ManagerMap
 	PGCreate      *cephosd.OSDPGCreate2
@@ -394,11 +399,12 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if r, err = osdproto.DecodeOSDForceRecovery(m, limit); err == nil {
 			out.ForceRecovery = &r
 		}
-	case ceph.MonCommandReplyMessage, ceph.MonGetVersionReplyMessage:
+	case ceph.MonCommandReplyMessage, ceph.MonGetVersionReplyMessage, ceph.LogAckMessage, ceph.ConfigMessage:
 		if peer == uint8(ceph.EntityTypeMon) {
 			var r daemoncore.MonitorReply
 			if r, err = daemoncore.DecodeMonitorReply(m, limit); err == nil {
 				out.CommandReply, out.MapVersion = r.Command, r.MapVersion
+				out.LogAck, out.Config = r.LogAck, r.Config
 			}
 		}
 	case ceph.MgrConfigureMessage:
@@ -500,6 +506,19 @@ func (m *MonitorSession) send(ctx context.Context, message message.Message, err 
 // refused with cephosd.ErrOSDControlContent before anything is sent.
 func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	return m.monitor.Subscribe(ctx, items, osdContent)
+}
+
+// SendLog writes 1 to 65536 entries within the frame limit, supplying
+// only the cluster FSID. Keep entries unchanged until return. The caller
+// owns the queue, identity, timestamps, priorities, channels and retries.
+// Order by increasing sequence. Next delivers LogAck through the last
+// sequence in the batch. Subscribe to config for ordered option snapshots.
+// A local refusal wraps messenger.ErrNotSent. Frame overflow also wraps
+// messenger.ErrLimitExceeded. A successful write does not confirm
+// commit. On session loss unacknowledged entries may already be committed.
+// Nothing is replayed. The MON may silently ignore an all-duplicate batch.
+func (s *MonitorSession) SendLog(ctx context.Context, entries []cephmon.LogEntry) error {
+	return s.monitor.SendLog(ctx, entries, osdContent)
 }
 
 // SendCommand writes a raw MON command of 1 to 1024 strings and optional

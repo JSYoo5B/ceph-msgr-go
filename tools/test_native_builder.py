@@ -58,6 +58,7 @@ class NativeBuilderTests(unittest.TestCase):
                            "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
                            "mon-session-native-provenance.json",
+                           "daemon-log-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
                 regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}

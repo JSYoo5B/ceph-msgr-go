@@ -187,14 +187,23 @@ func (s *ManagerSession[T]) SendReport(ctx context.Context, r cephmgr.MgrDaemonR
 // ManagerReports serializes schema validation and delivery on one session.
 // A completed or uncertain write commits its declarations.
 type ManagerReports struct {
-	mu       sync.Mutex
+	once     sync.Once
+	gate     chan struct{}
 	counters mgr.MgrCounterSchema
 }
 
 // Send validates r against earlier declarations before calling deliver.
 func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, limit uint32, deliver func(context.Context, message.Message) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.once.Do(func() { s.gate = make(chan struct{}, 1) })
+	select {
+	case s.gate <- struct{}{}:
+		defer func() { <-s.gate }()
+	case <-ctx.Done():
+		return daemon.NotSent(ctx.Err())
+	}
+	if err := ctx.Err(); err != nil {
+		return daemon.NotSent(err)
+	}
 	next := s.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
 		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err)
