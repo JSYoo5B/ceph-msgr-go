@@ -38,12 +38,12 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// MSG_AUTH (23), SERVER_MIMIC (28), MSGR_KEEPALIVE2 (42),
 		// SERVER_JEWEL/MON_STATEFUL_SUB (57), MSG_ADDR2 (59), CEPHX_V2 (61).
 		{"base", full(16), [2]uint64{0x2a00040010808036, 0x0800000000000000}},
-		// MON adds map admission, PGID64 and OSDMAP_ENC.
-		{"MON", full(1), [2]uint64{0x2e01069052a48236, 0x0800000000000000}},
+		// MON adds map admission, PGID64, PGPOOL3, OSDENC and OSDMAP_ENC.
+		{"MON", full(1), [2]uint64{0x2e01069052a4aa36, 0x0800000000000000}},
 		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f150e90f2a5aa36, 0x0800000000000000}},
-		// OSD adds OBJECTLOCATOR (8), PGID64 (9) and CRUSH_V2 (36, admission
+		// OSD adds OBJECTLOCATOR (8), PGID64 (9), PGPOOL3 (11), OSDENC (13) and CRUSH_V2 (36, admission
 		// only: required once any erasure-code rule exists).
-		{"OSD", full(4), [2]uint64{0x2a00041010808336, 0x0800000000000000}},
+		{"OSD", full(4), [2]uint64{0x2a0004101080ab36, 0x0800000000000000}},
 		// Opt-in OSD profiles add bits 8, 9, 21 (SERVER_LUMINOUS and its
 		// aliases), 30, 56 and 57; reply-v8 adds 58; request-v9 adds 49
 		// (SERVER_SQUID), never CRUSH_MSR (38).

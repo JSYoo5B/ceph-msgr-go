@@ -729,6 +729,12 @@ accepting MDS's client sessions) resume by cookie as the stock daemon does.
 
 ## Raw maps and subscriptions
 
+Client sessions to MON and OSD advertise PGPOOL3 and OSDENC with PGID64.
+Stock Tentacle 20.2.4 sends MOSDMap 4/3 with pg_pool_t 14/5 in full maps
+and changed pool records in incrementals. These records retain pool flags
+including HASHPSPOOL. MON maps use OSDMAP_ENC and include pg_upmap.
+OSD maps use classic v6 and omit pg_upmap.
+
 OSD-supplied MOSDMap envelopes preserve FSID, trim/latest epochs, ordered full/
 incremental opaque blobs and original front bytes. Consumers apply maps and choose
 targets. OSD FIFO overflow fails that session to avoid silently breaking a chain;
