@@ -494,8 +494,9 @@ A scheduled run defers both matrices for active manual `release.yml`
 dispatches, including rehearsals, replays and representative campaigns.
 Full automatic candidate and publication runs count from queue entry,
 including reruns regardless of creation date. The title is an early
-scheduling hint only. Older runs count once matrix jobs appear. Ignored edits and plan-only trials do not
-defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
+scheduling hint only. For older runs without a marker, a non-skipped matrix job
+in any attempt signals demand, even before the rerun creates jobs.
+Ignored edits and plan-only trials with no such jobs do not defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
 A late conflict fails that job so a partial run cannot pass. Already running
 fixtures finish normally. Manual runs do not yield. Both paths keep the
@@ -829,11 +830,20 @@ per job. To calculate elapsed time with six available runners, divide
 each batch size by six, round up each result and add the results.
 The next batch starts only when the previous one finishes.
 
-Two independent runs with at least six ready jobs each can
+For a single full qualification, add all expanded platform jobs to
+the widest native wave. Include the concurrent check opener for a PR.
+Plan finishes before these jobs and summary follows them. The test
+checks that this peak leaves at least eight of 40 places available to
+other triggers in an otherwise idle pool. Independent runs do not
+coordinate their peaks.
+
+Considering native jobs alone, two runs with six ready jobs each can
 request 12 runners. Seven such runs can request 42, enough to fill
-a 40-runner pool. No minimum spare capacity follows from per-run
-limits. Platform jobs, setup, retries and actual row durations are
-outside this model.
+a 40-runner pool with two requests waiting. If peers already occupy
+eight runners, the same demand can fill the other 32 with ten waiting.
+The eight places in that example are already in use. Concurrent runs
+have no guaranteed reserve. The wave model excludes platform jobs,
+setup, retries and differences in row duration.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.
