@@ -27,6 +27,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -232,6 +233,11 @@ func (p *monOSDMapsTestPeer) subscription(t *testing.T, ctx context.Context, nex
 
 func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*control.Client, context.Context, <-chan *monOSDMapsTestPeer) {
 	t.Helper()
+	return monOSDMapsTestConnections(t, net.Pipe, wrap...)
+}
+
+func monOSDMapsTestConnections(t *testing.T, pair func() (net.Conn, net.Conn), wrap ...func(int, net.Conn) net.Conn) (*control.Client, context.Context, <-chan *monOSDMapsTestPeer) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	options := controltest.Options(t, 20, [16]byte{1})
 	options.Hostname, options.MaxFrameSize, options.MaxInFlight = "map-test-host", 64<<10, 1
@@ -246,7 +252,7 @@ func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		client, server := net.Pipe()
+		client, server := pair()
 		p := &monOSDMapsTestPeer{conn: server, sends: make(chan clienttest.MapSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
@@ -770,9 +776,15 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 }
 
 func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *testing.T) {
-	for _, closer := range []string{"operation", "client"} {
+	for _, closer := range []string{"operation", "client", "EOF"} {
 		t.Run(closer, func(t *testing.T) {
-			c, ctx, peers := monOSDMapsTestFixture(t)
+			pair := net.Pipe
+			if closer == "EOF" {
+				// A TCP half-close leaves the client's ACK writer running until the
+				// reader observes EOF. Closing both ends can race with a pending ACK.
+				pair = func() (net.Conn, net.Conn) { return messengertest.TCPPair(t) }
+			}
+			c, ctx, peers := monOSDMapsTestConnections(t, pair)
 			primary := monOSDMapsTestNextPeer(t, ctx, peers)
 			operation, cancelOperation := context.WithCancel(ctx)
 			defer cancelOperation()
@@ -781,12 +793,14 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
 			private.nextRequest(t, ctx, 5)
 			private.nextRequest(t, ctx, ceph.SubscribeMessage)
-			// A subscription ACK without map data does not establish permission
-			// or complete the request. The caller's context must still govern it.
-			ack := binary.LittleEndian.AppendUint32(nil, 30)
-			fsid := [16]byte{1}
-			ack = append(ack, fsid[:]...)
-			private.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: ack})
+			if closer != "EOF" {
+				// A subscription ACK without map data does not establish permission
+				// or complete the request. The caller's context must still govern it.
+				ack := binary.LittleEndian.AppendUint32(nil, 30)
+				fsid := [16]byte{1}
+				ack = append(ack, fsid[:]...)
+				private.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: ack})
+			}
 			if closer == "operation" {
 				// The pending private request owns this client's sole MaxInFlight
 				// slot. Watch registration and delivery must not require that slot.
@@ -805,15 +819,22 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				default:
 				}
 				cancelOperation()
+			} else if closer == "EOF" {
+				if err := private.conn.(*net.TCPConn).CloseWrite(); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				_ = c.Close()
 			}
 			want := context.Canceled
 			if closer == "client" {
 				want = messenger.ErrClosed
+			} else if closer == "EOF" {
+				want = io.EOF
 			}
-			if err := osdMapsAwaitResult(t, ctx, result); !errors.Is(err, want) {
-				t.Fatal("pending private map request lost its cancellation cause", err, want)
+			var unknown *messenger.OutcomeUnknownError
+			if err := osdMapsAwaitResult(t, ctx, result); !errors.As(err, &unknown) || !errors.Is(unknown, want) {
+				t.Fatal("pending private map request lost its terminal cause", err, want)
 			}
 			select {
 			case <-private.done:
@@ -990,7 +1011,8 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			default:
 			}
 			finish()
-			if err := osdMapsAwaitResult(t, ctx, result); err != cause {
+			var unknown *messenger.OutcomeUnknownError
+			if err := osdMapsAwaitResult(t, ctx, result); !errors.As(err, &unknown) || !errors.Is(unknown, cause) {
 				t.Fatal("cancellation hid an already published fatal source error", err, cause)
 			}
 			if closer == "client" {
@@ -1065,5 +1087,21 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				}
 			})
 		}
+	}
+}
+
+func TestRequestedOSDMapDeliveredBeforeCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	c := &clientRef{core: &client.Core{Ctx: t.Context()}}
+	local, peer := net.Pipe()
+	defer cleanuptest.Close(peer)
+	s := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{})
+	defer s.Fail(messenger.ErrClosed)
+	response := make(chan MapBatch, 1)
+	response <- MapBatch{NewestMap: 17}
+	cancel()
+	got, err := c.awaitRequestedOSDMap(ctx, s, response)
+	if err != nil || got.NewestMap != 17 {
+		t.Fatal(got, err)
 	}
 }
