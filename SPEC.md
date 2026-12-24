@@ -648,7 +648,10 @@ inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
 for those fields and supports both key types. No older Squid key policy is
 inferred. Refuse the v9 request profile at Dial on Reef. The v8 profiles do
 not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
-as a condition for client object I/O.
+as a condition for client object I/O. SetAllocHint sends AllocHintLog
+(1024) unchanged. Tentacle defines CEPH_OSD_ALLOC_HINT_FLAG_LOG in
+src/include/rados.h. Neither Squid nor Reef defines that advisory bit,
+so callers cannot rely on it affecting placement or allocation there.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
 set of CRUSH bits, HASHPSPOOL (30) and upmap (21) according to map content,
