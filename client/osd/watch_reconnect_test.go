@@ -31,7 +31,13 @@ func reconnectTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *a
 
 func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
 	t.Helper()
+	return reconnectBudgetClient(t, profile, 0)
+}
+
+func reconnectBudgetClient(t *testing.T, profile control.OSDProfile, budget uint64) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
+	t.Helper()
 	options := controltest.Options(t, 20, [16]byte{1})
+	options.MaxInFlightBytes = budget
 	options.EnableOSD = true
 	options.OSDProfile = profile
 	options.MaxOSDConnections = 2

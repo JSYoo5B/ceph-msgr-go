@@ -35,6 +35,8 @@ type Config struct {
 	KeepaliveInterval, KeepaliveTimeout time.Duration
 	// MaxFrameSize bounds every frame of every session.
 	MaxFrameSize uint32
+	// MaxInFlightBytes is the shared logical payload limit, or zero for unlimited.
+	MaxInFlightBytes uint64
 	// Mode is the only transport mode offered to every peer.
 	Mode messenger.ConnectionMode
 	// DialContext opens every transport connection.
@@ -58,6 +60,7 @@ type Config struct {
 // observe is followed by Signal under the same critical section.
 type Core struct {
 	Config Config
+	budget byteBudget
 	// Ctx is the client lifetime: Close cancels it, and every child
 	// connection derives its context from it. Immutable after New.
 	Ctx    context.Context

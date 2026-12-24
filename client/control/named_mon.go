@@ -35,6 +35,11 @@ var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 // The daemon requires MON read, write and execute capabilities for Tell.
 func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Command) (ceph.Result, error) {
 	var result ceph.Result
+	lease, err := c.reserveCommand(ctx, request)
+	if err != nil {
+		return result, err
+	}
+	defer lease.Release()
 	if err := c.admitCommand(ctx, request); err != nil {
 		return result, err
 	}
@@ -82,7 +87,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		// This connection serves one command. Its lifetime extends through
 		// cleanup, including a started write or a pending reply on cancellation.
 		defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
-		reply, err := s.Call(operation, command.TellCommand(fsid, []string{jsonCommand}, input))
+		reply, err := s.Call(lease.Context(operation), command.TellCommand(fsid, []string{jsonCommand}, input))
 		if err != nil {
 			return result, c.core.NamedMonitorError(err)
 		}

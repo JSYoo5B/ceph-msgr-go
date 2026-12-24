@@ -9,6 +9,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -165,6 +166,7 @@ type RequestCall struct {
 	// request keeps the submitted request (stamp fixed) so the caller can
 	// explicitly resubmit it with the same TID after an MDS reconnect.
 	request Request
+	charge  *payload.Lease
 	// forwarded marks a forwarded call already resubmitted (session.mu).
 	forwarded bool
 	// guarded by session.mu
@@ -265,15 +267,41 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 		return nil, fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	request.Delegation = nil // Do not retain chains of completed grant calls.
+	charge, err := s.reserveRequest(ctx, request)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.acquireSlot(ctx); err != nil {
+		charge.Release()
 		return nil, err
 	}
 	transaction, err := s.conn.client.nextMDSTransaction()
 	if err != nil {
 		s.conn.client.core.ReleaseCall()
+		charge.Release()
 		return nil, err
 	}
-	return s.submit(ctx, request, features, transaction, nil)
+	return s.submitCharged(ctx, request, features, transaction, charge)
+}
+
+func (s *Session) reserveRequest(ctx context.Context, r Request) (*payload.Lease, error) {
+	return s.conn.client.core.Reserve(ctx, s.done, uint64(len(r.Data)))
+}
+
+// A fast reply or session failure may have resolved the call before
+// submit returns. Transfer the charge only to a still pending call.
+func (s *Session) submitCharged(ctx context.Context, request Request, features []byte, tid uint64, charge *payload.Lease) (*RequestCall, error) {
+	call, err := s.submit(charge.Context(ctx), request, features, tid, nil)
+	if charge != nil {
+		s.mu.Lock()
+		if call != nil && !call.resolved {
+			call.charge = charge
+		} else {
+			charge.Release()
+		}
+		s.mu.Unlock()
+	}
+	return call, err
 }
 
 // Only variable-width fields affect admission.
@@ -518,11 +546,17 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	if forward.Forward >= 0 {
 		request.Forward = uint32(forward.Forward)
 	}
-	if err := s.acquireSlot(ctx); err != nil {
+	charge, err := s.reserveRequest(ctx, request)
+	if err != nil {
 		undo()
 		return nil, err
 	}
-	resent, err := s.submit(ctx, request, features, call.transaction, nil)
+	if err := s.acquireSlot(ctx); err != nil {
+		charge.Release()
+		undo()
+		return nil, err
+	}
+	resent, err := s.submitCharged(ctx, request, features, call.transaction, charge)
 	if err != nil {
 		undo()
 	}
@@ -540,6 +574,8 @@ func (s *Session) resolveLocked(call *RequestCall, err error) {
 		// The writer owns its own reference until transmission or ACK.
 		call.request = Request{}
 	}
+	call.charge.Release()
+	call.charge = nil
 	delete(s.requests, call.transaction)
 	s.conn.client.core.ReleaseCall()
 }
