@@ -209,7 +209,7 @@ func checkUpmapObservation(t *testing.T, o nativeUpmapObservation, pool int64, n
 func checkUpmapScope(t *testing.T, s nativeUpmapScope, prepared *nativeUpmapScope, base osdFixtureOracle, before mutationSnapshot, authenticatedFSID string) {
 	t.Helper()
 	token, err := hex.DecodeString(s.Token)
-	if err != nil || len(token) != 16 || s.Token != strings.ToLower(s.Token) || s.Schema != 1 || s.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || len(s.FSID) != 36 || s.FSID != authenticatedFSID || s.Finished || s.Plan.PoolID == base.Pool || s.Plan.PoolID < 0 || s.Plan.PoolName != "ceph-msgr-upmap-"+s.Token || !reflect.DeepEqual(s.Plan.OSDs, []int32{0, 1, 2}) || len(s.Plan.Objects) != 2 || len(s.Plan.Baseline) != 2 || len(s.Plan.Targets) != 2 || len(s.Observations) != 2 {
+	if err != nil || len(token) != 16 || s.Token != strings.ToLower(s.Token) || s.Schema != 1 || !testcluster.FixtureSource(s.Source) || len(s.FSID) != 36 || s.FSID != authenticatedFSID || s.Finished || s.Plan.PoolID == base.Pool || s.Plan.PoolID < 0 || s.Plan.PoolName != "ceph-msgr-upmap-"+s.Token || !reflect.DeepEqual(s.Plan.OSDs, []int32{0, 1, 2}) || len(s.Plan.Objects) != 2 || len(s.Plan.Baseline) != 2 || len(s.Plan.Targets) != 2 || len(s.Observations) != 2 {
 		t.Fatal("native upmap scope identity or bounded plan differs", s.Schema, s.Token, s.Phase)
 	}
 	if prepared != nil && (s.Token != prepared.Token || s.FSID != prepared.FSID || !reflect.DeepEqual(s.Plan, prepared.Plan)) {

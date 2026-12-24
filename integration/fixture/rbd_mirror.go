@@ -744,7 +744,7 @@ func (c *fixtureCluster) rbdMirrorRestore(ctx context.Context, s *rbdMirrorScope
 // snapshot stay in the disposable source cluster. librbd/api/Group.cc adds
 // a mirrored image to a group and snapshots it without a mirroring check,
 // and the snapshot-based replayer copies user snapshots only
-// (tools/rbd_mirror/image_replayer/snapshot/Replayer.cc at rbdBaseSource).
+// (tools/rbd_mirror/image_replayer/snapshot/Replayer.cc at v20.2.4).
 func (c *fixtureCluster) rbdMirrorGroupSnapshot(ctx context.Context, s *rbdMirrorScope) error {
 	r := &s.receipt
 	g := &r.GroupSnapshot
@@ -787,7 +787,7 @@ func (c *fixtureCluster) rbdMirrorGroupSnapshot(ctx context.Context, s *rbdMirro
 // primary; it then puts the image into a group of its own and snapshots the
 // group, and polls, within rbdMirrorJournalReplayBound, until the
 // destination image lists a snapshot of the source's member snapshot name
-// with no entry behind the primary. At rbdBaseSource,
+// with no entry behind the primary. At v20.2.4,
 // Group<I>::snap_create (librbd/api/Group.cc) creates the member snapshot
 // through Operations::execute_snap_create, whose request appends a
 // SnapCreateEvent carrying the group namespace to the journal

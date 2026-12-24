@@ -44,7 +44,7 @@ func TestRecoveryNative(t *testing.T) {
 		inputs[path] = proof.Bootstrap[path]
 	}
 	for name, want := range inputs {
-		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
+		if prototest.TentacleEncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
 			t.Fatal("producer differs", name)
 		}
 	}

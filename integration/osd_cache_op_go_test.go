@@ -257,17 +257,17 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	initial, _, err := cachePoolReadNative(directory)
-	if err != nil || initial.Source != mdsFreshSource || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" {
+	if err != nil || !testcluster.FixtureSource(initial.Source) || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" {
 		t.Fatal("cache-pool fixture preparation incomplete", initial.Phase, err)
 	}
 	records := []cacheOpGoRecord{}
 	controls := []map[string]any{}
-	receipt := map[string]any{"source_commit": mdsFreshSource, "plan": initial.Plan, "observer_issues_cache_operations": false}
+	receipt := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": initial.Plan, "observer_issues_cache_operations": false}
 	nativeControl := func(wait context.Context, args ...string) (cacheOpGoNative, error) {
 		err := testcluster.RequestControl(wait, directory, "osd-cache-pools", "osd-cache-pools-completed", append([]string{initial.Plan.Token, "go-ops"}, args...)...)
 		n, raw, readErr := cacheOpGoReadNative(directory)
 		controls = append(controls, map[string]any{"args": args, "native_bytes": len(raw), "native_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "phase": n.Phase, "native_error": n.Error})
-		if readErr == nil && (!reflect.DeepEqual(n.Plan, initial.Plan) || n.Source != mdsFreshSource || n.Checkpoint != "cache-op-go-observer-v1" || n.Issues) {
+		if readErr == nil && (!reflect.DeepEqual(n.Plan, initial.Plan) || !testcluster.FixtureSource(n.Source) || n.Checkpoint != "cache-op-go-observer-v1" || n.Issues) {
 			return n, errors.New("foreign native Go cache-op observer response")
 		}
 		return n, errors.Join(err, readErr)

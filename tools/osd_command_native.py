@@ -15,6 +15,7 @@ librados routes PG commands itself and may resend commands (for example on
 EAGAIN or reconnection); those native behaviors are oracle properties, not
 Go product requirements. Unit adaptation tests are not daemon proof.
 """
+import native_env
 import argparse
 import base64
 import ctypes as C
@@ -22,7 +23,7 @@ import json
 import os
 from pathlib import Path
 
-SOURCE_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 MAX_INPUT = 4 << 20
 MAX_OUTPUT = 6 << 20
 MAX_DATA = 4 << 20
@@ -141,8 +142,7 @@ def collect(root, out):
     request = validate_request(json.loads(raw))
     with (out / "daemon-version").open("rb") as source:
         version = source.read(513).decode().strip()
-    if len(version) > 512 or "20.2.4" not in version or SOURCE_COMMIT not in version:
-        raise ValueError("OSD command fixture is not pinned Tentacle")
+    native_env.run_release(out, version)
     native = Native()
     cluster = native.connect(root, request["role"], request["osd_op_timeout"])
     try:

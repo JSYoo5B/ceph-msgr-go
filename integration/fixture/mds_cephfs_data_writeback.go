@@ -49,7 +49,7 @@ import (
 //     Status never blocks; wait returns the reader's terminal result.
 //     Control requests stay one at a time while the reader runs.
 //
-// References at mdsFreshSource (LGPL-2.1, no code copied): msg/Connection.cc
+// References at v20.2.4 (LGPL-2.1, no code copied): msg/Connection.cc
 // is_blackhole, msg/async/ProtocolV2.cc handle_message and _conn_prefix,
 // messages/MOSDOp.h print, osd/PrimaryLogPG.cc do_op (EBLOCKLISTED),
 // mds/MDSRank.cc evict_client and mds/Server.cc kill_session.

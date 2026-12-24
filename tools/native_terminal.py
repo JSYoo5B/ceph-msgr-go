@@ -52,6 +52,7 @@ from pathlib import Path
 import re
 import shutil
 
+import native_env
 import native_inventory
 import native_test_results
 
@@ -98,6 +99,33 @@ def architectures(env, root):
     else:
         check = "matched"
     return dict(planned_arch=planned, **observed, architecture_check=check)
+
+
+def ceph_release(env, root):
+    """{planned_ceph, observed_ceph, ceph_check}: the family the plan chose
+    and the one the fixture's running daemon reported. On a family's pinned
+    image the daemon's version, commit and image must be exactly the pin."""
+    planned = env.get("PLANNED_CEPH") or native_env.REFERENCE
+    if planned not in native_env.RELEASES:
+        raise ValueError("undeclared planned release")
+    pin = native_env.RELEASES[planned]
+    observed, check = UNOBSERVED, UNOBSERVED
+    path = Path(root) / FIXTURE_MANIFEST
+    try:
+        if path.stat().st_size <= MANIFEST_LIMIT:
+            value = json.loads(path.read_text(encoding="utf-8"))
+            match = re.fullmatch(r"ceph version (\S+) \(([a-f0-9]{40})\) ([a-z]+) \([a-z]+\)", value["daemon_version"])
+            if "daemon_version" in value:
+                check = "mismatched"
+            if match:
+                observed = match[3]
+                exact = value["daemon_version"] == native_env.daemon_version(pin) and value["image"] == pin["image"]
+                pinned = planned != native_env.REFERENCE or env["IMAGE"] == pin["image"]
+                check = "matched" if (observed == planned and value["image"] == env["IMAGE"]
+                                      and (exact or not pinned)) else "mismatched"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"planned_ceph": planned, "observed_ceph": observed, "ceph_check": check}
 
 
 def preparation(env, root):
@@ -236,13 +264,16 @@ def record(env, directory):
     arch = architectures(env, root)
     arch_accepted = (arch["architecture_check"] == "matched" if arch["planned_arch"] != DEFAULT_ARCHITECTURE
                      else arch["architecture_check"] != "mismatched")
+    release = ceph_release(env, root)
+    release_accepted = (release["ceph_check"] == "matched" if release["planned_ceph"] != native_env.REFERENCE
+                        else release["ceph_check"] != "mismatched")
     phases = preparation(env, root)
     discovery = {}
     if env.get("DISCOVERY_PATCH"):
         discovery["patch_discovery_not_support"] = discovery_status(env, root, phases)
     accepted = (not phases["failed_preparation"] and (not discovery or discovery["patch_discovery_not_support"] == "matched")
                 and env["RESULT"] == "success" and test_result == "passed"
-                and evidence in ("complete", "not_requested") and cleanup != "leaked" and arch_accepted)
+                and evidence in ("complete", "not_requested") and cleanup != "leaked" and arch_accepted and release_accepted)
     result = {
         "schema_version": 1,
         "execution_source": env.get("EXECUTION_SOURCE", "github-actions"),
@@ -272,6 +303,8 @@ def record(env, directory):
         "native_cleanup": cleanup,
         # The planned, runner and image architectures and their check.
         **arch,
+        # The planned release family and the running daemon's own.
+        **release,
         "result_artifact_upload": "unobserved",
         "accepted": accepted,
     }

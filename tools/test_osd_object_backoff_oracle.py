@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Object-scope backoff recipe regressions; mocks do not establish daemon acceptance."""
+import native_env
 import json
 from pathlib import Path
 import tempfile
@@ -29,7 +30,8 @@ class ObjectBackoffOracleTests(unittest.TestCase):
         self.out = Path(self.tmp.name)
         (self.out / "osd-oracle.json").write_text(json.dumps(METADATA))
         (self.out / "fixture-manifest.json").write_text(json.dumps(MANIFEST))
-        (self.out / "daemon-version").write_text("ceph version 20.2.4 (" + oracle.SOURCE_COMMIT + ") tentacle")
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         (self.out / (oracle.writes.OWNED + ".json")).write_text(json.dumps(OWNERSHIP))
 
     def tearDown(self):

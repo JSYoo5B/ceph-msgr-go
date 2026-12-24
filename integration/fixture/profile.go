@@ -19,7 +19,7 @@ const (
 	authEpochMaxCycles     = 1000
 )
 
-const profileDefaultImage = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+var profileDefaultImage = cephReleases.reference().Image
 
 // profile describes a development fixture, not product connection options.
 type profile struct {
@@ -211,6 +211,9 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 		return profile{}, err
 	}
 	p.capabilities = capabilities
+	if err := releaseProblem(p); err != nil {
+		return profile{}, err
+	}
 	for _, choice := range []struct {
 		name, value string
 		allowed     []string

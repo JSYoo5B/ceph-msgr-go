@@ -221,7 +221,7 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 	out := t.TempDir()
 	engine := newFakeShardHistory()
 	// Index 1 is osd.2, the store the fake answers for; index 0 is osd.1.
-	receipt, err := captureShardHistories(context.Background(), engine, out, before, []int{0, 1, 2, 3}, -1)
+	receipt, err := captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, before, []int{0, 1, 2, 3}, -1)
 	if err == nil || receipt.Complete || len(receipt.Shards) != 1 || receipt.Shards[0].Failure == "" || !strings.Contains(err.Error(), "4.2s0 on osd.1") {
 		t.Fatalf("a wrong first store continued: %+v %v", receipt, err)
 	}
@@ -231,7 +231,7 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 	if receipt.Schema != 1 || receipt.Source != nativeEncoderCommit || receipt.PGID != "4.2" || len(receipt.BeforeSHA256) != 64 {
 		t.Fatalf("receipt provenance: %+v", receipt)
 	}
-	if _, err := captureShardHistories(context.Background(), newFakeShardHistory(), out, []byte(`{"pgid":"4.2","acting":[9,2]}`), []int{0, 1, 2, 3}, -1); err == nil {
+	if _, err := captureShardHistories(context.Background(), nativeEncoderCommit, newFakeShardHistory(), out, []byte(`{"pgid":"4.2","acting":[9,2]}`), []int{0, 1, 2, 3}, -1); err == nil {
 		t.Fatal("an acting member that is not owned was captured")
 	}
 
@@ -239,14 +239,14 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 	// shards are captured in order around it.
 	engine = newFakeShardHistory()
 	before = []byte(`{"pgid":"4.2","acting":[2147483647,2,2147483647,2]}`)
-	if _, err := captureShardHistories(context.Background(), engine, out, before, []int{2}, -1); err == nil {
+	if _, err := captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, before, []int{2}, -1); err == nil {
 		t.Fatal("a repeated member beside empty positions was captured")
 	}
 	engine = newFakeShardHistory()
 	before = []byte(`{"pgid":"4.2","acting":[2147483647,2,3]}`)
 	engine.fail = "pause"
 	engine.noResume = true
-	receipt, err = captureShardHistories(context.Background(), engine, out, before, []int{2, 3}, -1)
+	receipt, err = captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, before, []int{2, 3}, -1)
 	if err == nil || len(receipt.Shards) != 2 || !reflect.DeepEqual(receipt.Shards[0], shardHistoryShard{Index: 0, OSD: crushItemNone, SPG: "4.2s0", Absent: true}) ||
 		receipt.Shards[1].Absent || receipt.Shards[1].SPG != "4.2s1" || !strings.Contains(err.Error(), "4.2s1 on osd.2") || !slices.Equal(receipt.Acting, []int{crushItemNone, 2, 3}) {
 		t.Fatalf("degraded capture: %+v %v", receipt, err)
@@ -257,7 +257,7 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 
 	engine = newFakeShardHistory()
 	engine.whoami = "2"
-	receipt, err = captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[2,2]}`), []int{2}, -1)
+	receipt, err = captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, []byte(`{"pgid":"4.2","acting":[2,2]}`), []int{2}, -1)
 	if err == nil || len(receipt.Shards) != 0 {
 		t.Fatal("a repeated acting member was captured", receipt, err)
 	}
@@ -293,12 +293,12 @@ func TestCaptureShardHistoryReadsTheStoppedLostStore(t *testing.T) {
 
 	// The lost OSD is read at the one empty position, in order.
 	engine = newFakeShardHistory()
-	receipt, err := captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[3,2147483647,4]}`), []int{2, 3, 4}, 2)
+	receipt, err := captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, []byte(`{"pgid":"4.2","acting":[3,2147483647,4]}`), []int{2, 3, 4}, 2)
 	if err == nil || len(receipt.Shards) != 1 || !strings.Contains(err.Error(), "4.2s0 on osd.3") {
 		t.Fatalf("capture before the lost position: %+v %v", receipt, err)
 	}
 	engine = newFakeShardHistory()
-	receipt, err = captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[2147483647,3,4]}`), []int{2, 3, 4}, 2)
+	receipt, err = captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, []byte(`{"pgid":"4.2","acting":[2147483647,3,4]}`), []int{2, 3, 4}, 2)
 	if err == nil || len(receipt.Shards) != 2 || !receipt.Shards[0].Lost || !receipt.Shards[0].Absent || receipt.Shards[0].OSD != 2 || receipt.Shards[0].Failure != "" ||
 		receipt.Shards[1].Lost || !strings.Contains(err.Error(), "4.2s1 on osd.3") {
 		t.Fatalf("lost capture: %+v %v", receipt, err)
@@ -313,7 +313,7 @@ func TestCaptureShardHistoryReadsTheStoppedLostStore(t *testing.T) {
 		"no empty position":   {`[3,4,5]`, 2},
 	} {
 		engine = newFakeShardHistory()
-		if _, err := captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":`+c.acting+`}`), []int{2, 3, 4, 5}, c.lost); err == nil || len(engine.events) != 0 {
+		if _, err := captureShardHistories(context.Background(), nativeEncoderCommit, engine, out, []byte(`{"pgid":"4.2","acting":`+c.acting+`}`), []int{2, 3, 4, 5}, c.lost); err == nil || len(engine.events) != 0 {
 			t.Errorf("%s: captured %q, %v", name, engine.events, err)
 		}
 	}

@@ -27,6 +27,7 @@ MOSDBackoff: the Go connection and native Objecter debug log supply that.
 Native Ceph CLI/rados dependencies are development-only. No upstream code is
 copied; referenced Ceph sources carry LGPL-2.1 notices.
 """
+import native_env
 import argparse
 import base64
 from contextlib import contextmanager
@@ -81,8 +82,7 @@ def owned(root, out):
     metadata = omap.read_json(out / "osd-oracle.json")
     manifest = omap.read_json(out / "fixture-manifest.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or SOURCE_COMMIT not in version:
-        raise ValueError("object backoff oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     if (metadata.get("profile") not in PROFILES or metadata.get("replicas") != 3 or metadata.get("min_size") != 2
             or metadata.get("pool_pg_num") != 8 or metadata.get("pool") != "ceph-msgr-osd-fixture"
             or manifest.get("osd_profile") != metadata.get("profile") or manifest.get("osd_replicas") != "3"

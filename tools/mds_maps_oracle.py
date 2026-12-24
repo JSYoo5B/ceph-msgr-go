@@ -8,6 +8,7 @@ Only a controlled single-OSD fixture with no preexisting filesystem/standby is
 admitted. UUID names and confirmed native IDs are journaled before mutations.
 Uncertain mutations are never replayed or adopted automatically during cleanup.
 """
+import native_env
 import argparse
 import hashlib
 import json
@@ -47,8 +48,7 @@ def fixture_identity(out):
     version = (out / "daemon-version").read_text().strip()
     manifest = omap.read_json(out / "fixture-manifest.json")
     metadata = omap.read_json(out / "osd-oracle.json")
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("MDS map oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     if manifest.get("osd") != "1" or manifest.get("osd_replicas") != "1" or manifest.get("osd_profile") not in PROFILES or metadata.get("profile") != manifest.get("osd_profile") or metadata.get("replicas") != 1:
         raise ValueError("MDS map oracle requires the controlled single-OSD fixture")
     fsid = manifest.get("fsid")

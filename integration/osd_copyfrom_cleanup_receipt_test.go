@@ -50,6 +50,7 @@ func TestCopyChunkCleanupPublication(t *testing.T) {
 		for _, outcome := range []string{"verified", "body-fatal", "lower-fatal", "restore-refused", "readback-mismatch", "invalid-json"} {
 			t.Run(shape+"/"+outcome, func(t *testing.T) {
 				dir := t.TempDir()
+				stageCopyFixtureRelease(t, dir)
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCopyChunkCleanupPublication$", "-test.count=1", "-test.timeout=25s")
@@ -205,5 +206,13 @@ func fakeCopyChunkReceiptControl(t *testing.T, ctx context.Context, dir, outcome
 			return
 		case <-time.After(time.Millisecond):
 		}
+	}
+}
+
+// Both synthetic copy controls replay receipts from this Tentacle build.
+func stageCopyFixtureRelease(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "ceph-release.json"), []byte(`{"family":"tentacle","number":20,"version":"20.2.4","commit":"7f793731f1b39eb4f465e960113d2363c311b964","image":"synthetic"}`), 0644); err != nil {
+		t.Fatal(err)
 	}
 }

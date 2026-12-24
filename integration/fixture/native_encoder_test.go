@@ -54,6 +54,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 		name   string
 		change func(map[string]any)
 	}{
+		{"release", func(p map[string]any) { p["ceph_release"] = "squid" }},
 		{"source", func(p map[string]any) { p["ceph_commit"] = "other-source" }},
 		{"image", func(p map[string]any) { p["image"] = "other-image" }},
 		{"wrapper", func(p map[string]any) { p["wrapper_sha256"] = "other-wrapper" }},
@@ -160,17 +161,29 @@ func decodeEncoderReceipt(data []byte, proof *map[string]any) error {
 // Check the original producer before testing the live verifier against the
 // pinned checkout. Keep the receipt intact even when tests re-encode it.
 func verifyRetainedInputs(inputs map[string]any) error {
+	return verifyProducerGeneration(inputs, false)
+}
+
+func verifyProducerGeneration(inputs map[string]any, previous bool) error {
 	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
 	if err != nil {
 		return err
 	}
-	var pins map[string]struct{ Original, Current string }
+	var pins map[string]struct{ Original, Current, Previous string }
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		return err
 	}
 	current := maps.Clone(inputs)
-	for _, name := range []string{"native_builder.py", "native_features.py"} {
+	for _, name := range []string{"native_builder.py", "native_env.py", "native_features.py"} {
 		pin := pins[name]
+		if previous {
+			if name == "native_features.py" {
+				continue
+			}
+			if name == "native_builder.py" {
+				pin.Original = pin.Previous
+			}
+		}
 		if pin.Original == "" || pin.Original == pin.Current || inputs[name] != pin.Original {
 			return fmt.Errorf("unexpected retained digest for %s", name)
 		}

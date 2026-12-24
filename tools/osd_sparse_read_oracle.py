@@ -6,6 +6,7 @@ executes IoCtx::sparse_read, at the head or at an optional read snap id
 (IoCtx::snap_set_read); C librados snapshots of the head independently preserve
 object bytes, mtime, xattrs and version. No mutations, retries or placement logic.
 """
+import native_env
 import argparse
 from pathlib import Path
 import subprocess
@@ -89,8 +90,7 @@ def run(root, out):
     name, offset, length, snap = request(omap.read_json(out / "osd-sparse-read-input.json"))
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("sparse read oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     owned = writes.check_ownership(omap.read_json(out / (writes.OWNED + ".json")), metadata)
     if name not in owned:
         raise ValueError("sparse read requires fixture-owned object")

@@ -175,9 +175,9 @@ func ignoreCacheNativeBytes(t *testing.T, encoded, hash string) []byte {
 // enforce-snap-context and inventory) are regenerated the same way: copy the driver
 // tools/osd_<suite>_native_encoder.py (suite name with underscores, such as
 // osd_cache_op_native_encoder.py), its .cc wrapper,
-// tools/native_builder.py, native_env.py and native_features.{h,py}
-// into one directory and run, on a Linux amd64 Docker host with an empty work
-// directory (an existing encoded output is refused),
+// tools/native_builder.py, native_env.py, ceph_releases.json and
+// native_features.{h,py} into one directory and run, on a Linux amd64 Docker
+// host with an empty work directory (an existing encoded output is refused),
 //
 //	docker run --rm --entrypoint python3 -v <work>:/native-cache -v <tools>:/tools \
 //	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \

@@ -29,6 +29,7 @@ starts at least FAULT_CYCLE_NS after the previous one (15 s wait, 12 s down),
 so a workload has at most duration // FAULT_CYCLE_NS + 1 cycles, and the
 receipt entries are bounded by the stage receipts plus three per cycle.
 """
+import native_env
 import argparse
 import base64
 import hashlib
@@ -36,7 +37,7 @@ import json
 import re
 from pathlib import Path
 
-SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE = native_env.COMMIT
 TESTS = {"steady": "TestCephOSDSoakIntegration",
          "failover": "TestCephOSDSoakFailoverIntegration"}
 NAME = re.compile(r"osd-soak-v1-(fixture-termination|(steady|failover)-(started|setup|workload|monitor|cleanup|recovery-clean|worker-[0-3]|fault-[0-9]{3}-(kill|restart|clean)))\.json")

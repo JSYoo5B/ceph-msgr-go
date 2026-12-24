@@ -152,8 +152,8 @@ func nativeOmapWrite(t *testing.T, ctx context.Context, base osdFixtureOracle, m
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	const source = "7f793731f1b39eb4f465e960113d2363c311b964"
-	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, "20.2.4") {
+	source := testcluster.FixtureRelease(t).Commit
+	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) {
 		t.Fatal("native OMAP write receipt provenance differs")
 	}
 	if !result.Scope.Independent || !result.Scope.HeaderCLI || result.Scope.RawWire || result.Scope.PerOp || !result.Scope.CmpPrval {

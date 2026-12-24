@@ -37,6 +37,7 @@ Actions:
   observe          local state of one slot-1 object, optionally a proxied extent
   native           one tier operation on one closed native twin object
 """
+import native_env
 import base64
 import ctypes as C
 import json
@@ -310,8 +311,7 @@ def main(args):
         raise ValueError("tier-op input exceeds bound")
     request = validate_input(json.loads(raw))
     version = (out / "daemon-version").read_text().strip()
-    if COMMIT not in version or "20.2.4" not in version:
-        raise ValueError("tier-op oracle requires the pinned daemon")
+    native_env.run_release(out, version)
     path = out / RECEIPT
     if path.exists():
         receipt = json.loads(path.read_bytes())

@@ -33,7 +33,7 @@ import (
 // Native behavior relied upon: mds/MDBalancer.cc (handle_export_pins),
 // mds/Migrator.cc, mds/MDSRank.cc (command_get_subtrees, perf counters,
 // forward_message_mds), mds/Server.cc (handle_set_vxattr ceph.dir.pin) and
-// mon/MDSMonitor.cc (fail_mds_gid) at mdsFreshSource (LGPL-2.1 references; no
+// mon/MDSMonitor.cc (fail_mds_gid) at v20.2.4 (LGPL-2.1 references; no
 // code copied).
 //
 // A stored pin is policy, not placement: placement requires the pinned rank's
@@ -656,7 +656,7 @@ type mdsCephFSRanksNative struct {
 // its statx), read the local export pin, set it. The fixture passes only plan
 // paths and admitted values; the driver re-checks that the path is inside the
 // owned directory. It always shuts down, which closes its CephFS sessions.
-// Source: pybind/cephfs/cephfs.pyx at mdsFreshSource; independent driver, no
+// Source: pybind/cephfs/cephfs.pyx at v20.2.4; independent driver, no
 // code copied.
 const mdsCephFSRanksNativePython = `
 import cephfs, fcntl, json, os, sys, time
@@ -990,7 +990,7 @@ func (c *fixtureCluster) mdsCephFSRanksJournal() error {
 		native = "client.mds-cephfs-ranks-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-ranks-owned.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist,
 		"startup_topology": x.startup, "current_topology": x.current, "pins": x.pins, "pin_baseline": x.pinBaseline, "takeover": x.takeover,
 		"owned_session_addresses": x.owned, "shape": x.shape, "replay_enable": x.replayEnable, "runtime": x.runtime, "lock_probes": x.lockProbes,
@@ -1199,7 +1199,7 @@ func (c *fixtureCluster) prepareMDSCephFSRanks(ctx context.Context, out string) 
 	}
 	goCaps, nativeCaps := mdsCephFSRanksGoCaps(s.name), mdsCephFSRanksNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-ranks-oracle.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"client_identity": c.profile.mdsCephFSRanksIdentity, "native_identity": "client.mds-cephfs-ranks-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD},
 		"native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
@@ -1243,7 +1243,7 @@ func (c *fixtureCluster) mdsCephFSRanksControl(ctx context.Context, out string, 
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSRanksResult{Source: mdsFreshSource, Token: s.token, RequestID: id, Action: action.name, Target: action.target, Value: action.value, GlobalID: action.gid,
+	result := mdsCephFSRanksResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, Value: action.value, GlobalID: action.gid,
 		FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1904,7 +1904,7 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 	}
 	ctx, stop := context.WithTimeout(ctx, 100*time.Second)
 	defer stop()
-	receipt := mdsCephFSRanksCleanup{Source: mdsFreshSource, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
+	receipt := mdsCephFSRanksCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
 		Shape: x.shape, ReplayEnable: x.replayEnable, Runtime: x.runtime, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
 	if receipt.Runtime == nil {

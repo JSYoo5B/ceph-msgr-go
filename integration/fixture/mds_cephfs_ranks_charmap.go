@@ -31,7 +31,7 @@ import (
 // (handle_set_vxattr charmap, handle_client_getvxattr, can_handle_charmap,
 // handle_client_mkdir charmap inheritance), mds/CInode.cc (encode_inodestat
 // optional metadata), client/Client.cc (_wrap_name, _unwrap_name, readdir)
-// and pybind/cephfs/cephfs.pyx at mdsFreshSource (LGPL-2.1 references; no
+// and pybind/cephfs/cephfs.pyx at v20.2.4 (LGPL-2.1 references; no
 // code copied).
 
 // mdsCephFSRanksCharmapPlan is the fixed charmap namespace of one run: the
@@ -62,7 +62,7 @@ func (p mdsCephFSRanksCharmapPlan) valid() bool {
 
 // The ranks charmap driver. It admits only the charmap child of the owned
 // directory; every stat is an lstat.
-// Source: pybind/cephfs/cephfs.pyx at mdsFreshSource; independent driver.
+// Source: pybind/cephfs/cephfs.pyx at v20.2.4; independent driver.
 const mdsCephFSRanksCharmapNativePython = `
 import cephfs, json, sys
 identity, fsname, directory, child, action = sys.argv[1:6]

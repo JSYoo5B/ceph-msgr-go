@@ -5,6 +5,7 @@ Uses Python's standard library. Sources stay in memory; reports go to stdout.
 Changed files require review and interoperability tests, not automatic porting.
 """
 
+import native_env
 import argparse
 import concurrent.futures
 import datetime
@@ -18,7 +19,7 @@ import urllib.parse
 import urllib.request
 
 
-REFERENCE = "7f793731f1b39eb4f465e960113d2363c311b964"
+REFERENCE = native_env.COMMIT
 LIMIT = 4 * 1024 * 1024
 GROUPS = {
     "messenger": (
@@ -184,7 +185,7 @@ def compare(area, path, base, head):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("head", help="upstream tag, branch or commit to inspect")
-    parser.add_argument("--base", default=REFERENCE, help="comparison base (default: pinned v20.2.4 commit)")
+    parser.add_argument("--base", default=REFERENCE, help="comparison base (default: pinned reference commit)")
     parser.add_argument("--json", action="store_true", help="include hashes for every watched path")
     args = parser.parse_args()
     started = time.monotonic()

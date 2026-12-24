@@ -59,6 +59,7 @@ tests are tools/test_native_*evidence*.py.
         --tests native-tests.json --output BUNDLE --status STATUS
     native_evidence.py verify --request REQUEST --bundle BUNDLE
 """
+import native_env
 import argparse
 import hashlib
 import importlib
@@ -79,12 +80,12 @@ from native_env import IMAGE
 SCHEMA_VERSION = 2
 # The fields of the result gate's record (native_test_results.py verify).
 GATE_FIELDS = frozenset({"selector", "expected", "selected", "observed", "problems", "passed"})
-SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE = native_env.COMMIT
 INPUT_LIMIT = 16 << 20
 FILE_LIMIT = 256 << 10
 TOTAL_LIMIT = 1 << 20
 DEFAULTS = {
-    "release": "20.2.4", "key": "aes256k", "service": "aes256k", "family": "4", "mode": "secure",
+    "release": native_env.REFERENCE_VERSION, "key": "aes256k", "service": "aes256k", "family": "4", "mode": "secure",
     "stress": "", "runtime": "container", "managers": "2", "race": "0", "expiry": "0", "idle": "0",
     "auth_epoch": "0", "short_tickets": "0", "mode_rejection": "", "mapped": "0", "osd": "0",
     "osd_profile": "legacy-v6", "osd_store": "memstore", "osd_replicas": "1", "osd_soak": "",
@@ -268,6 +269,8 @@ def families():
 
 def claimed_family(matrix):
     """The family a job's matrix asks for, or None; two claims are refused."""
+    if native_env.RELEASE_PARAM in matrix:
+        return None
     names = [name for name, module in families().items() if module.claims(matrix)]
     need(len(names) <= 1, "ambiguous-evidence-family")
     return names[0] if names else None
@@ -364,7 +367,7 @@ def validate_runtime(value, ctx):
     digest(value["image_id"][7:])
     need(value["architecture"] in {"amd64", "arm64"}, "observed-architecture")
     need(value["architecture"] == ctx.get(ARCHITECTURE_KEY, value["architecture"]), "architecture-mismatch")
-    need(value["daemon_version"] == "ceph version 20.2.4 (%s) tentacle (stable)" % SOURCE, "observed-version")
+    need(value["daemon_version"] == native_env.REFERENCE_DAEMON, "observed-version")
     names = {"key", "service", "mode", "family", "runtime", "osd", "osd_profile", "osd_store", "osd_replicas"}
     keys(value["fixture_reported_profile"], names)
     need(value["fixture_reported_profile"] == {key: ctx["profile"][key] for key in names}, "fixture-profile-mismatch")

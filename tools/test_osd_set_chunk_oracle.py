@@ -1,3 +1,4 @@
+import native_env
 import base64
 import json
 import struct
@@ -173,7 +174,8 @@ class InputTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
             (out / oracle.INPUT).write_text('{"source_pool_id": 7, "chunk_pool_id": 8}')
-            (out / "daemon-version").write_text("ceph version 20.2.4 (%s) tentacle (stable)" % oracle.COMMIT)
+            (out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+            (out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
             (out / oracle.RECEIPT).write_text("{}")
             with self.assertRaisesRegex(ValueError, "never rerun"):
                 oracle.main(["oracle", directory, directory])
@@ -200,7 +202,8 @@ class ControllerTest(unittest.TestCase):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
                 out = Path(directory)
                 (out / oracle.INPUT).write_text(json.dumps(REQUEST))
-                (out / "daemon-version").write_text("ceph version 20.2.4 " + oracle.COMMIT)
+                (out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+                (out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
                 native = ScriptedManifest()
                 native.cxx = Mock(symbols={}, library="librados.so")
                 native.identity = {}

@@ -5,6 +5,7 @@ Native mapext returns an extent count and does not update IoCtx last_version.
 Version evidence therefore comes from independent selected-snapshot stat2,
 never from a claimed mapext reply version. No native product dependency.
 """
+import native_env
 import argparse
 import json
 import os
@@ -92,8 +93,7 @@ def run(root, out):
     name, offset, length, snap = request(omap.read_json(out / "osd-mapext-range-input.json"))
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("mapext oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     owned = writes.check_ownership(omap.read_json(out / (writes.OWNED + ".json")), metadata)
     if name not in owned:
         raise ValueError("mapext requires a fixture-owned object")

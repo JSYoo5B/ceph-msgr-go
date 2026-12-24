@@ -188,7 +188,7 @@ func TestMDSCephFSJournalBoundaryIsOrderedAndOneShot(t *testing.T) {
 }
 
 // mdsCephFSFakeRank models how the native CLI resolves an MDS target
-// (Client::resolve_mds at mdsFreshSource): a role names whichever daemon
+// (Client::resolve_mds at v20.2.4): a role names whichever daemon
 // holds the rank when the command is resolved, a GID names one incarnation and
 // is refused once that incarnation left the map. Each daemon keeps its own
 // runtime mds_log_pause.

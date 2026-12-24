@@ -64,13 +64,14 @@ another primary. It says nothing about
 what any shard holds; that is read from the shards' own stores by the
 shard-history capture.
 """
+import native_env
 import re
 
 import osd_pg_history_oracle as history
 import osd_shard_history_oracle as shard_history
 
 MAX_QUERY_BYTES = 256 << 10
-SOURCE_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 CLEAN = "active+clean"
 # CRUSH_ITEM_NONE, the map's value for an acting position without an OSD
 # (src/osd/osd_types.h:1267).

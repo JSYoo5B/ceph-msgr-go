@@ -517,6 +517,10 @@ func prepareEvidence(ctx context.Context, c *fixtureCluster, out string, p profi
 	if err := os.WriteFile(filepath.Join(out, "fixture-manifest.json"), append(data, '\n'), 0o600); err != nil {
 		return "", err
 	}
+	// Patch discovery and historical rows deliberately select another image.
+	if pin := p.release(); p.image == pin.Image && version != pin.daemonVersion()+" "+pin.Family+" (stable)" {
+		return "", fmt.Errorf("daemon version differs from the %s pin", pin.Family)
+	}
 	if p.runtime != "host" {
 		return "", nil
 	}
@@ -584,6 +588,7 @@ func addManagerOwnership(owned map[string]string, managers ...*ceph.ManagerConta
 // fixture run when they exist.
 var _ = collectDiagnosticFiles(
 	"daemon-version",
+	"ceph-release.json",
 )
 
 var _ = collectDiagnosticFiles(

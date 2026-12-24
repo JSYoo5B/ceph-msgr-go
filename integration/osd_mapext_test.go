@@ -51,7 +51,7 @@ func mapExtOracle(t *testing.T, ctx context.Context, name string, offset, length
 	if err = json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Object != name || result.Offset != offset || result.Length != length || result.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || !reflect.DeepEqual(result.Before, result.After) {
+	if result.Object != name || result.Offset != offset || result.Length != length || !testcluster.FixtureSource(result.Commit) || !reflect.DeepEqual(result.Before, result.After) {
 		t.Fatal("native MAPEXT identity/state differs", result)
 	}
 	return result

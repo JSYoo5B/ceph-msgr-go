@@ -1,0 +1,23 @@
+{
+  "reference": "tentacle",
+  "releases": {
+    "squid": {
+      "number": 19,
+      "version": "19.2.8",
+      "commit": "ebce2c3675aed40eb2fbcef1552c953a3c6430c0",
+      "image": "quay.io/ceph/ceph:v19.2.8@sha256:7ee84bfe74b0c3b13645338c71c21e08d4e1dd487e60200ddc9bfe230d2d765b"
+    },
+    "tentacle": {
+      "number": 20,
+      "version": "20.2.4",
+      "commit": "7f793731f1b39eb4f465e960113d2363c311b964",
+      "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+    },
+    "umbrella": {
+      "number": 21,
+      "version": "21.2.2",
+      "commit": "8d786039e2c281d4fabce0ca5097a5873a169fc7",
+      "image": "quay.io/ceph/ceph:v21.2.2@sha256:f2b9ba5d37f385a605906d879ff33f680efcd7293f32739305e589a5a3cfdefb"
+    }
+  }
+}

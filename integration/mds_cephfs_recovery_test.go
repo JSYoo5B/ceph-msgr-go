@@ -84,7 +84,7 @@ func readMDSCephFSTarget(dir string, fresh nativeMDSFresh) (nativeMDSCephFSTarge
 		return target, err
 	}
 	m := target.MDS
-	if target.Source != mdsFreshSource || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
+	if !testcluster.FixtureSource(target.Source) || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
 		m.Name != fresh.MDS.Name || m.Rank != 0 || m.State != "up:active" || m.GID == 0 || m.Nonce == 0 || m.Endpoint == "" || target.Adopted < 0 || target.Adopted > 1 ||
 		target.Adopted == 0 && (m.GID != fresh.MDS.GID || m.Nonce != fresh.MDS.Nonce || m.Endpoint != fresh.MDS.Endpoint) ||
 		target.Adopted == 1 && (m.GID == fresh.MDS.GID || m.Nonce == fresh.MDS.Nonce) {
@@ -196,7 +196,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if result.Source != mdsFreshSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if !testcluster.FixtureSource(result.Source) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS recovery receipt scope differs: %s", result.Error)
 	}
@@ -669,7 +669,7 @@ func (o recoveryReplayObservation) failure() string {
 		seen = fmt.Sprintf("it returned the request without the REPLAY flag: %q", o.Op.Description)
 	}
 	return "no REPLAY execution of the replayed create was observed on the adopted incarnation: one dump_historic_ops read right after adoption was made and " + seen +
-		". The read is bounded by the daemon's op history (mds_op_history_size and mds_op_history_duration; 20 completed operations and 600 s by default at " + mdsFreshSource +
+		". The read is bounded by the daemon's op history (mds_op_history_size and mds_op_history_duration; 20 completed operations and 600 s by default at v20.2.4" +
 		") and by the fixture's reduction to at most 64 client requests of this session. It does not show how the request was answered, nor whether any incarnation had journaled it before the restart"
 }
 
@@ -814,7 +814,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	payload, payloadErr := hex.DecodeString(plan.FencedPayloadHex)
 	_, tokenErr := hex.DecodeString(oracle.Token)
 	fsName := fresh.FSName
-	if oracle.Source != mdsFreshSource || tokenErr != nil || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
+	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" ||
 		identity != "client.mds-cephfs-recovery-"+oracle.Token || oracle.RecoveryIdentity != identity ||
 		oracle.RecoveryCaps["mon"] != "allow r" || oracle.RecoveryCaps["mds"] != "allow rw fsname="+fsName || oracle.RecoveryCaps["osd"] != "allow r tag cephfs data="+fsName ||
@@ -888,7 +888,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			Native       []nativeMDSCephFSReceipt   `json:"native"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, current, requests, flushes, fencing, restart, openR, snapshot(agentR), snapshot(agentR2), snapshot(agentF), dialLog, facts, nativeControl.receipts, caseTimes,
+		}{testcluster.FixtureRelease(t).Commit, oracle, current, requests, flushes, fencing, restart, openR, snapshot(agentR), snapshot(agentR2), snapshot(agentF), dialLog, facts, nativeControl.receipts, caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS recovery evidence exceeds bound")

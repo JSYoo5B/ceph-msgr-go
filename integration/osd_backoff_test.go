@@ -89,7 +89,7 @@ func backoffControl(ctx context.Context, action, name string, inputs ...testclus
 	if err := json.Unmarshal(data, &result); err != nil {
 		return result, err
 	}
-	if result.Schema != 1 || result.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || result.Object != name || len(result.Token) != 32 || result.Error != "" {
+	if result.Schema != 1 || !testcluster.FixtureSource(result.Source) || result.Object != name || len(result.Token) != 32 || result.Error != "" {
 		return result, errors.New("native backoff scope provenance or state differs")
 	}
 	return result, nil
@@ -257,7 +257,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 		t.Fatal("native inactive scope lost while ACKing", observed, err)
 	}
 	nativeAck = observed.AckReceipt
-	if nativeAck.Token != start.Token || nativeAck.GlobalID != block.GlobalID || nativeAck.SourceNumber != block.GlobalID || nativeAck.SourceType != 8 || nativeAck.ID != block.ID || nativeAck.MapEpoch != block.MapEpoch || nativeAck.PG != route.PGID || nativeAck.Op != 2 || nativeAck.OSD != route.ID || !nativeAck.ReachedPG || nativeAck.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || nativeAck.Evidence != "native completed op history; reception only" {
+	if nativeAck.Token != start.Token || nativeAck.GlobalID != block.GlobalID || nativeAck.SourceNumber != block.GlobalID || nativeAck.SourceType != 8 || nativeAck.ID != block.ID || nativeAck.MapEpoch != block.MapEpoch || nativeAck.PG != route.PGID || nativeAck.Op != 2 || nativeAck.OSD != route.ID || !nativeAck.ReachedPG || !testcluster.FixtureSource(nativeAck.Source) || nativeAck.Evidence != "native completed op history; reception only" {
 		t.Fatal("native original-epoch ACK source/PG/id reception receipt differs", nativeAck, block)
 	}
 	tail := []byte{0, 255, 'e', 'x', 'p', 'l', 'i', 'c', 'i', 't'}

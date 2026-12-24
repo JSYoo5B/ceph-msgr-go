@@ -34,6 +34,7 @@ joins it (tools/test_native_env.py).
 """
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -41,8 +42,52 @@ import sys
 PREFIX = "CEPH_MSGR_TEST_"
 PARAMETER = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
-COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
-IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+# The declared Ceph releases: one pinned patch per release family. This file is
+# the only definition; it is read from this module's own directory, so every
+# copy of this module travels with its copy of the file.
+RELEASES_FILE = "ceph_releases.json"
+RELEASE_FIELDS = {"number", "version", "commit", "image"}
+
+
+def load_releases(path):
+    """(reference family, {family: release}) of a definition file."""
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    problems = release_problems(document)
+    if problems:
+        raise ValueError("; ".join(problems))
+    return document["reference"], {name: dict(entry, family=name) for name, entry in document["releases"].items()}
+
+
+def release_problems(document):
+    """Why a definition is not one consistent pin per family."""
+    if not isinstance(document, dict) or set(document) != {"reference", "releases"} or not isinstance(document["releases"], dict):
+        return ["the release definition has reference and releases"]
+    problems = []
+    if not isinstance(document["reference"], str) or document["reference"] not in document["releases"]:
+        problems.append("the reference family %r is not declared" % document["reference"])
+    for name, entry in document["releases"].items():
+        if not re.fullmatch(r"[a-z]{1,32}", name) or not isinstance(entry, dict) or set(entry) != RELEASE_FIELDS:
+            problems.append("release %r has not exactly the fields %s" % (name, ", ".join(sorted(RELEASE_FIELDS))))
+            continue
+        if type(entry["number"]) is not int or not 1 <= entry["number"] <= 255 or not re.fullmatch(r"%s\.2\.(0|[1-9][0-9]*)" % entry["number"], str(entry["version"])):
+            problems.append("%s: version %r is not a stable patch of release %r" % (name, entry["version"], entry["number"]))
+        if not isinstance(entry["commit"], str) or not re.fullmatch(r"[0-9a-f]{40}", entry["commit"]):
+            problems.append("%s: commit %r is not a full SHA" % (name, entry["commit"]))
+        if not re.fullmatch(r"quay\.io/ceph/ceph:v%s@sha256:[0-9a-f]{64}" % re.escape(str(entry["version"])), str(entry["image"])):
+            problems.append("%s: image %r is not version %s by digest" % (name, entry["image"], entry["version"]))
+    for field in ("number", "commit", "image"):
+        values = [str(entry[field]).split("@")[-1] for entry in document["releases"].values() if isinstance(entry, dict) and field in entry]
+        if len(values) != len(set(values)):
+            problems.append("two families share one %s" % field)
+    return problems
+
+
+REFERENCE, RELEASES = load_releases(Path(__file__).with_name(RELEASES_FILE))
+COMMIT = RELEASES[REFERENCE]["commit"]
+IMAGE = RELEASES[REFERENCE]["image"]
+# The row parameter that selects another family than the reference. It is not
+# "family", which is the IP family (LEGACY).
+RELEASE_PARAM = "ceph"
 
 # Frozen: the matrix parameters the workflow bound one line each before
 # forwarding became a rule, in that order, with their variable and fallback.
@@ -138,6 +183,59 @@ def parameter_problem(param):
     return None
 
 
+def selected_release(out):
+    """Read the fixture selection and verify it against the staged definitions."""
+    pin = json.loads((Path(out) / "ceph-release.json").read_text())
+    if not isinstance(pin, dict) or RELEASES.get(pin.get("family")) != pin:
+        raise ValueError("fixture release differs from its definition")
+    return pin
+
+
+# The fixture stages this module beside its selection before running any
+# oracle. Offline consumers use the repository reference.
+ORACLE_RELEASE = (selected_release(Path(__file__).parent) if Path(__file__).with_name("ceph-release.json").exists()
+                  else RELEASES[REFERENCE])
+REFERENCE_VERSION = RELEASES[REFERENCE]["version"]
+
+
+def daemon_version(pin):
+    return "ceph version {version} ({commit}) {family} (stable)".format(**pin)
+
+
+REFERENCE_DAEMON = daemon_version(RELEASES[REFERENCE])
+
+
+def run_release(out, version=None):
+    """Validate both daemon version and source before emitting a receipt."""
+    pin = selected_release(out)
+    if version is None:
+        version = (Path(out) / "daemon-version").read_text()
+    if len(version) > 512 or version.strip() != daemon_version(pin):
+        raise ValueError("daemon version differs from the selected Ceph release")
+    return pin
+
+
+def names_release(pin, version, name):
+    """Check VersionHook metadata, including historical patches on the same line."""
+    return (name == pin["family"] and isinstance(version, str)
+            and bool(re.fullmatch(r"%d\.2\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?" % pin["number"], version)))
+
+
+def release(params):
+    """The declared release a row or job runs on: the reference family's, or
+    the one its ceph parameter names. A row never names the reference."""
+    name = params.get(RELEASE_PARAM)
+    if RELEASE_PARAM not in params:
+        if any(params.get("image") == pin["image"] for family, pin in RELEASES.items() if family != REFERENCE):
+            raise ForwardingError("a non-reference image requires its declared Ceph family")
+        return RELEASES[REFERENCE]
+    if not isinstance(name, str) or name == REFERENCE or name not in RELEASES:
+        raise ForwardingError("%s=%s is not one of %s" % (RELEASE_PARAM, name, ", ".join(sorted(set(RELEASES) - {REFERENCE}))))
+    if params.get("image", RELEASES[name]["image"]) != RELEASES[name]["image"]:
+        raise ForwardingError("%s=%s runs on its declared image only" % (RELEASE_PARAM, name))
+    return RELEASES[name]
+
+
 def environment(matrix):
     """{variable: value} that the runner receives for one job's matrix: the
     frozen LEGACY variables first, in their order, then every other
@@ -153,6 +251,9 @@ def environment(matrix):
         if not isinstance(value, str):
             raise ForwardingError("matrix parameter %s is not a string" % param)
     result = {name: matrix.get(param) or fallback for param, (name, fallback) in LEGACY.items()}
+    pin = release(matrix)
+    if RELEASE_PARAM in matrix:
+        result[LEGACY["image"][0]] = pin["image"]
     for param in sorted(matrix.keys() - LEGACY.keys() - UNFORWARDED):
         result[variable(param)] = matrix[param]
     return result

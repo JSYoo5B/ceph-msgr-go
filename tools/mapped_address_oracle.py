@@ -5,6 +5,7 @@ This development-only gate reads fixed JSON files, never credentials. Ceph
 configuration uses hex mapped literals; dotted mapped JSON is metadata only.
 """
 
+import native_env
 import ipaddress
 import json
 from pathlib import Path
@@ -61,8 +62,8 @@ def validate(status, mon, mgr, pg, peers=None, fsid=None):
     pg = object_value(pg, "pg stat")
     if status.get("fsid") != fsid or mon.get("fsid") != fsid:
         raise ValueError("status and mon dump must identify the fixture FSID")
-    if unsigned(mon.get("min_mon_release"), 255, "min_mon_release") != 20:
-        raise ValueError("mon dump must require Tentacle release 20")
+    if unsigned(mon.get("min_mon_release"), 255, "min_mon_release") != native_env.ORACLE_RELEASE["number"]:
+        raise ValueError("mon dump differs from selected release")
     mons = mon.get("mons")
     if not isinstance(mons, list) or len(mons) != 3:
         raise ValueError("mon dump must contain the three fixture monitors")

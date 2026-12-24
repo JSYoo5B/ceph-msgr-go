@@ -25,6 +25,7 @@ Independent observations, all native and separate from the operation:
 Every operation publishes its intent first, is issued once and is never
 reissued; an uncertain outcome stops the controller and skips cleanup.
 """
+import native_env
 import base64
 import ctypes as C
 import json
@@ -555,8 +556,7 @@ def main(args):
         raise ValueError("SET_CHUNK input exceeds bound")
     request = validate_input(json.loads(raw))
     version = (out / "daemon-version").read_text().strip()
-    if COMMIT not in version or "20.2.4" not in version:
-        raise ValueError("SET_CHUNK oracle requires the pinned daemon")
+    native_env.run_release(out, version)
     path = out / RECEIPT
     if path.exists():
         raise ValueError("SET_CHUNK receipt exists; the checkpoint is never rerun")

@@ -18,7 +18,7 @@ import (
 )
 
 // Only daemon-local runtime changes are used. Native references at
-// mdsFreshSource: MDLog.cc _submit_thread (pause), Locker.cc
+// v20.2.4: MDLog.cc _submit_thread (pause), Locker.cc
 // handle_client_caps/_do_snap_update/file_update_finish (journaled FLUSHSNAP
 // ACK), DispatchQueue.cc pre_dispatch and MClientCaps.h print (log identity).
 // LGPL-2.1 source references; no native code copied. Pausing the journal does

@@ -64,7 +64,7 @@ func sparseReadOracleAt(t *testing.T, ctx context.Context, name string, offset, 
 		t.Fatal(err)
 	}
 	if result.Object != name || result.Offset != offset || result.Length != length || (result.Snap == nil) != (snap == 0) || result.Snap != nil && *result.Snap != snap ||
-		result.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || !reflect.DeepEqual(result.Before, result.After) {
+		!testcluster.FixtureSource(result.Commit) || !reflect.DeepEqual(result.Before, result.After) {
 		t.Fatal("native SPARSE_READ identity/state differs", result)
 	}
 	return result

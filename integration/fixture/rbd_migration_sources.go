@@ -60,7 +60,7 @@ import (
 // snapshot and p and disables the pools' mirror mode, each followed by a
 // native absence read.
 //
-// Native behavior relied upon, at rbdBaseSource: librbd/api/Migration.cc
+// Native behavior relied upon, at v20.2.4: librbd/api/Migration.cc
 // (prepare, execute, commit and abort; revert_data; disable_mirroring of the source and
 // enable_mirroring of the destination; the parent of a clone destination,
 // the parentless destination of a flattening migration and the
@@ -178,7 +178,7 @@ type rbdMigrationSourcesState struct {
 // closed action and the image IDs earlier actions reported; the driver
 // re-checks every name. Every native class call is a librados exec of a read
 // method. Sources: pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at
-// rbdBaseSource; independent driver, no code copied.
+// v20.2.4; independent driver, no code copied.
 const rbdMigrationSourcesNativePython = `
 import hashlib, json, os, struct, subprocess, sys
 import rados, rbd
@@ -713,7 +713,7 @@ func (c *fixtureCluster) rbdMigrationSourcesControl(ctx context.Context, out str
 	s.lastRequestID = id
 	s.next++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": s.plan, "known_ids": maps.Clone(s.ids)}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": s.plan, "known_ids": maps.Clone(s.ids)}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

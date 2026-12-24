@@ -573,7 +573,7 @@ func (x *mdsCephFSDataControl) request(ctx context.Context, action string, argum
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if result.Source != mdsFreshSource || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
+	if !testcluster.FixtureSource(result.Source) || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
 		result.FSID != f.FSID || result.FSCID != f.FSCID || result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS data receipt scope differs: %s", result.Error)
 	}
@@ -1206,7 +1206,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	plan, fsName := oracle.Plan, fresh.FSName
 	layout := cephfsStriping{plan.StripeUnit, plan.StripeCount, plan.ObjectSize}
 	wantLayout := fmt.Sprintf("stripe_unit=%d stripe_count=%d object_size=%d pool=%s", plan.StripeUnit, plan.StripeCount, plan.ObjectSize, oracle.DataPoolName)
-	if oracle.Source != mdsFreshSource || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
+	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || fresh.MDS.Nonce == 0 ||
 		identity != "client.mds-cephfs-data-"+oracle.Token || oracle.ClientIdentity != identity || oracle.NativeIdentity != "client.mds-cephfs-data-native-"+oracle.Token ||
 		oracle.ClientCaps["mon"] != "allow r" || oracle.ClientCaps["mds"] != "allow rw fsname="+fsName || oracle.ClientCaps["osd"] != "allow rw tag cephfs data="+fsName ||
@@ -1294,7 +1294,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, nativeControl.receipts,
+		}{testcluster.FixtureRelease(t).Commit, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, nativeControl.receipts,
 			[2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")
