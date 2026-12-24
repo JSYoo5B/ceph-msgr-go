@@ -58,6 +58,7 @@ class NativeBuilderTests(unittest.TestCase):
                            "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
                            "mon-session-native-provenance.json",
+                           "daemon-log-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "mgr-messages-native-provenance.json",
                            "osd-role-scrub-native-provenance.json",

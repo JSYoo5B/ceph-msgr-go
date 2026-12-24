@@ -74,8 +74,9 @@ import (
 // Every message of a MON session other than MonMap and
 // MAuth replies is queued for that session's handle in arrival order, with
 // owned copies of its three segments and, for MMDSMap, the MMDSBeacon
-// reply, MRemoveSnaps, MMgrMap, MMonCommandAck and MMonGetVersionReply, its decoded form;
-// other types (MOSDMap, MConfig, MMonSubscribeAck) are delivered raw. An
+// reply, MRemoveSnaps, MMgrMap, MMonCommandAck, MMonGetVersionReply, MLogAck
+// and MConfig, its decoded form;
+// other types (MOSDMap, MMonSubscribeAck) are delivered raw. An
 // MMDSMap is delivered with this daemon's own entry, looked up by global
 // ID, and the map as decoded, so that a consumer sees its GID, rank, state
 // and incarnation and every active/standby transition the MON publishes;
@@ -277,13 +278,13 @@ func (m *Daemon) Identity() Identity {
 
 // State returns a local snapshot without I/O.
 func (m *Daemon) State() State {
-	s := m.core.State()
+	s, features := m.core.State()
 	var state State
 	state.Closed, state.Err = s.Closed, s.Err
 	state.Identity = Identity{Entity: s.Identity.Entity, Name: s.Identity.Name, GlobalID: s.Identity.GlobalID, FSID: s.Identity.FSID}
 	state.Monitor.Ready, state.Monitor.Endpoint, state.Monitor.Generation = s.Monitor.Ready, s.Monitor.Endpoint, s.Monitor.Generation
 	state.Monitor.MapEpoch, state.Monitor.AuthEpoch = s.Monitor.MapEpoch, s.Monitor.AuthEpoch
-	state.Monitor.Features = m.core.MonitorFeatures()
+	state.Monitor.Features = features
 	state.MessengerName = m.role.naming.Load().name
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state
@@ -383,6 +384,11 @@ type ControlMessage struct {
 	MgrMap       *presence.ManagerMap
 	CommandReply *cephmon.MonCommandReply
 	MapVersion   *cephmon.MapVersion
+	// LogAck acknowledges a batch through its last sequence.
+	LogAck *cephmon.LogAck
+	// Config is the full replacement map for this entity, non-nil even
+	// when all central options were removed. The caller owns the map.
+	Config       map[string]string
 	MgrConfigure *mgrservice.Configure
 	MgrClose     bool
 }
@@ -417,10 +423,11 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		if r, _, err = mdsproto.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
 		}
-	case peer == uint8(ceph.EntityTypeMon) && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MonGetVersionReplyMessage):
+	case peer == uint8(ceph.EntityTypeMon) && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MonGetVersionReplyMessage || m.Type == ceph.LogAckMessage || m.Type == ceph.ConfigMessage):
 		var r daemoncore.MonitorReply
 		if r, err = daemoncore.DecodeMonitorReply(m, limit); err == nil {
 			out.CommandReply, out.MapVersion = r.Command, r.MapVersion
+			out.LogAck, out.Config = r.LogAck, r.Config
 		}
 	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
@@ -550,6 +557,19 @@ func (s *MonitorSession) SendLoadTargets(ctx context.Context, t cephmds.LoadTarg
 func (s *MonitorSession) SendRemoveSnaps(ctx context.Context, r cephmds.RemoveSnaps) error {
 	message, err := mdsproto.EncodeRemoveSnaps(r, s.limit())
 	return s.send(ctx, message, err)
+}
+
+// SendLog writes 1 to 65536 entries within the frame limit, supplying
+// only the cluster FSID. Keep entries unchanged until return. The caller
+// owns the queue, identity, timestamps, priorities, channels and retries.
+// Order by increasing sequence. Next delivers LogAck through the last
+// sequence in the batch. Subscribe to config for ordered option snapshots.
+// A local refusal wraps messenger.ErrNotSent. Frame overflow also wraps
+// messenger.ErrLimitExceeded. A successful write does not confirm
+// commit. On session loss unacknowledged entries may already be committed.
+// Nothing is replayed. The MON may silently ignore an all-duplicate batch.
+func (s *MonitorSession) SendLog(ctx context.Context, entries []cephmon.LogEntry) error {
+	return s.monitor.SendLog(ctx, entries, mdsContent)
 }
 
 // SendCommand writes a raw MON command of 1 to 1024 strings and optional

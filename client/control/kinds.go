@@ -61,6 +61,18 @@ func (c *Client) monWatches() *monWatchState {
 				c.stopLogForFailedSession(source, err)
 				c.stopMonSnapshotsForFailedSession(source, err)
 			},
+			SettleSources: func() {
+				// Only the current MON can still own a registration. Failure
+				// handlers recheck each observed source after inspecting the error.
+				c.core.Mu.Lock()
+				source := c.core.Mon
+				c.core.Mu.Unlock()
+				if source != nil {
+					err := source.Err()
+					c.stopLogForFailedSession(source, err)
+					c.stopMonSnapshotsForFailedSession(source, err)
+				}
+			},
 			ResetSourcesLocked: func() {
 				if w.log != nil {
 					w.log.source = nil

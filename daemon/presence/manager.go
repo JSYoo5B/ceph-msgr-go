@@ -62,6 +62,7 @@ type Manager[T any] interface {
 	// SendReport does not detect redeclaring a known path with another
 	// type, including paths first declared by another daemon.
 	// The schema advances on a completed write or messenger.OutcomeUnknownError.
-	// Other failures leave it unchanged.
+	// Other failures leave it unchanged. If ctx ends while waiting for a
+	// prior report, the error wraps messenger.ErrNotSent and ctx.Err().
 	SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error
 }
