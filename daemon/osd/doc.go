@@ -917,10 +917,11 @@
 // as ceph osd dump shows them; a separate cluster network and IPv6 are
 // unverified profiles.
 //
-// The PG-dependent control messages (MOSDPGTemp without forced,
-// MOSDPGCreated, MOSDPGReadyToMerge) need the Go OSD as a PG's acting
-// primary and are exercised with the part-2 PG fixture; until then native
-// vectors are their evidence. Nothing of this part runs on a shared cluster,
+// TestCephOSDRolePrimaryIntegration checks three changes in the stock
+// MON's OSDMap. The creating flag clears after MOSDPGCreated for both
+// PGs. MOSDPGReadyToMerge commits a pending reduction to one PG.
+// MOSDPGTemp without forced adds a replica to the acting set while
+// preserving the Go primary. Nothing here runs on a shared cluster,
 // because a boot with partial feature claims changes the cluster's up-OSD
 // features for every stock reader (feature section).
 //
@@ -974,6 +975,17 @@
 // It also acknowledges EC writes on shard 2 while the two stock data
 // shards serve a read. The consumer filters stale requests by epoch. Delivery
 // of queued messages from a previous instance remains unverified.
+//
+// TestCephOSDRolePrimaryIntegration uses Cluster.Dial to reach stock
+// replicas on secure IPv4. Each replica acknowledges activation and a
+// lease on a fresh PG. A stock librados WRITEFULL completes after the
+// fixture matches the replicated ONDISK reply or both EC commit replies.
+// The fixture compares a private BlueStore copy for the size-2 PG and
+// reconstructs one k=2, m=1 stripe from ECSubReadReply data on shards
+// 1 and 2. Removing a paused replica after writing another read leaves
+// that send uncertain on link close. The consumer owns reply matching,
+// interval checks, transactions and storage. This exercise covers neither
+// durable primary state nor re-peering a populated primary.
 //
 // Decision (session). Part 2 implements the OSD cluster policy
 // (not lossy, standby, no reset check, the connection race of
