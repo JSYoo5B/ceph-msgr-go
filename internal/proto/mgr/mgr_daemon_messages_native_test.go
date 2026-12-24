@@ -37,8 +37,9 @@ type mgrMessageVector struct {
 // dumped by its native formatter, and two truncated fronts the native
 // decoder refused. Regenerate on a Linux amd64 Docker host with copies of
 // tools/mgr_messages_native_encoder.{py,cc} and
-// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at
-// /tools and an empty /work:
+// tools/native_builder.py, native_env.py, ceph_releases.json and
+// native_features.{h,py} in a writable directory mounted at /tools and an empty
+// /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
 //	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
