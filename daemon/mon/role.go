@@ -185,6 +185,9 @@ func (k keyServer) Rotating(n ceph.EntityName) (cephx.RotatingSecrets, bool) {
 	return out, ok
 }
 
+// Umbrella verifies service tickets with explicit encoded caps. Supply the
+// entity’s configured caps text and leave AllowAll false on outbound dials.
+//
 // PeerCaps are a ticket's caps: allow_all apart from the caps text,
 // neither interpreted here.
 type PeerCaps struct {

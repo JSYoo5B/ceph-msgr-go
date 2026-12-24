@@ -66,6 +66,7 @@ type osdRoleMONLogCounts struct {
 	Caps           int    `json:"caps"`
 	FSID           int    `json:"fsid"`
 	Reef           int    `json:"reef"`
+	Squid          int    `json:"squid"`
 	UUID           int    `json:"uuid"`
 	Reported       int    `json:"reported"`
 	Canceled       int    `json:"canceled"`
@@ -753,8 +754,8 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // the OSD stays down in the native map: a daemon whose key has only mon
 // "allow r" (insufficient caps; the key then gets "allow profile osd" and a
 // new daemon is dialed), a superblock with another cluster FSID, osd.0's
-// feature bits without bit 31 and then without bit 57 (each misses the
-// SERVER_REEF mask), and a superblock with another OSD UUID (with
+// feature bits without the required server bit (31 for Tentacle, 49 for
+// Umbrella) and then without the shared incarnation bit 57, and a superblock with another OSD UUID (with
 // debug_mon 7 while it is sent).
 //
 // Boot. The daemon authenticates as osd.<id>, presents the public address
@@ -916,11 +917,16 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal("osd.0 features are not in the native map")
 	}
 	osdFeatures := stockX.Features
-	// SERVER_REEF is feature bit 31 of incarnation 3 (bits 57 and 28),
-	// include/ceph_features.h.
-	const reefMask = 1<<31 | 1<<57 | 1<<28
-	if osdFeatures&reefMask != reefMask {
-		t.Fatalf("osd.0 features %#x lack SERVER_REEF", osdFeatures)
+	// mon/OSDMonitor.cc preprocess_boot requires SERVER_REEF (incarnation
+	// 3) on Tentacle and SERVER_SQUID (incarnation 2) on Umbrella.
+	bootBit, requiredMask := uint(31), uint64(1<<31|1<<57|1<<28)
+	rejectedFeature := func(c osdRoleMONLogCounts) int { return c.Reef }
+	if admin.Snapshot().Monitor.MinimumRelease == 21 {
+		bootBit, requiredMask = 49, 1<<49|1<<57
+		rejectedFeature = func(c osdRoleMONLogCounts) int { return c.Squid }
+	}
+	if osdFeatures&requiredMask != requiredMask {
+		t.Fatalf("osd.0 features %#x lack boot mask %#x", osdFeatures, requiredMask)
 	}
 	wrongFSID := randomUUID(t)
 
@@ -1118,13 +1124,14 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	log.mu.Unlock()
 	t.Logf("MON session generation %d features %#x; full OSDMap epoch %d; message types %v", monitor.Generation(), monitor.Features(), fullEpoch, types)
 
-	// Refusals: cluster FSID, SERVER_REEF mask, OSD UUID.
+	// Refusals: cluster FSID, boot feature mask, OSD UUID.
 	held := log.epoch()
 	superblock := encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held)
 	refused("cluster FSID "+wrongFSID, daemon, bootWith(held, encodeTestSuperblock(parseUUID(t, wrongFSID), parseUUID(t, uuid), int32(id), held), osdFeatures),
 		func(c osdRoleMONLogCounts) int { return c.FSID })
-	refused("features without bit 31", daemon, bootWith(held, superblock, osdFeatures&^(1<<31)), func(c osdRoleMONLogCounts) int { return c.Reef })
-	refused("features without bit 57", daemon, bootWith(held, superblock, osdFeatures&^(1<<57)), func(c osdRoleMONLogCounts) int { return c.Reef })
+	for _, bit := range []uint{bootBit, 57} {
+		refused(fmt.Sprintf("features without bit %d", bit), daemon, bootWith(held, superblock, osdFeatures&^(1<<bit)), rejectedFeature)
+	}
 	restoreDebug := owned("mon", "debug_mon", "7")
 	refused("another OSD UUID", daemon, bootWith(held, encodeTestSuperblock(fsid, parseUUID(t, randomUUID(t)), int32(id), held), osdFeatures),
 		func(c osdRoleMONLogCounts) int { return c.UUID })

@@ -387,7 +387,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// it twice (about 32 MiB).
 	options := mon.EndpointOptions{
 		Rank: 7, Addresses: []ceph.Address{advertised}, ConnectionMode: base.ConnectionMode,
-		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{AllowAll: true},
+		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{Text: "allow *"},
 		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
 		Authorize: func(_ context.Context, id mon.PeerIdentity) error {
 			authorizedMu.Lock()
@@ -520,7 +520,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		t.Fatal("native MgrMap", err)
 	}
 	mgrc, err := endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{msgr2Address(t, mgrMap.ActiveAddrs.Addrvec)}, GlobalID: mgrMap.ActiveGID,
-		SecretID: rotating.ID, Secret: mgrSecret, Caps: presence.PeerCaps{AllowAll: true}, TTL: time.Hour})
+		SecretID: rotating.ID, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}, TTL: time.Hour})
 	if err != nil {
 		t.Fatalf("mon-mgrc session to mgr.%s: %v", mgrMap.ActiveName, err)
 	}

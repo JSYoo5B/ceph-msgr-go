@@ -10,6 +10,9 @@
 // Peering and replication preserve compatible pg_history_t 11/4 and
 // pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
 // The MGR channel refuses typed v31 statistics.
+// The boot payload is a consumer claim separate from session features.
+// v21.2.2 src/mon/OSDMonitor.cc preprocess_boot requires SERVER_SQUID
+// (49 and 57) in place of the reference SERVER_REEF check below.
 //
 // The consumer implements the OSD. Cluster sessions carry peering,
 // replication, recovery, backfill and scrub messages. The client-side OSD codecs live in
@@ -292,7 +295,7 @@
 //
 //   - MOSDBoot.osd_features (a stock OSD sends CEPH_FEATURES_ALL,
 //     OSD::_send_boot). OSDMonitor::preprocess_boot in mon/OSDMonitor.cc
-//     ignores a boot unless HAVE_FEATURE(osd_features, SERVER_REEF) holds,
+//     on Tentacle ignores a boot unless HAVE_FEATURE(osd_features, SERVER_REEF) holds,
 //     that is unless bits 31, 28 and 57 are all set; ignores one with the full
 //     SERVER_SQUID mask while require_osd_release is below quincy and one with
 //     the full SERVER_TENTACLE mask while it is below reef; and in stretch
