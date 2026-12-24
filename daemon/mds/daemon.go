@@ -31,64 +31,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The MDS daemon role covers MON/MGR control and rank identity.
-// The library handles the protocol. The consumer that implements a
-// metadata server above it decides rank ownership, state, every transition
-// and what each beacon says. Native reference
-// (ceph/ceph/blob/v20.2.4/src/): ceph_mds.cc main, mds/MDSDaemon.cc,
-// mds/Beacon.cc, mon/MDSMonitor.cc, mon/OSDMonitor.cc, mgr/MgrClient.cc and
-// mgr/DaemonServer.cc.
-//
-// A Daemon authenticates mds.<name> to a MON with the native
-// MDS want_keys (MON, OSD, MDS, MGR and AUTH) and presents, on every MON
-// and MGR session it dials, HELLO entity type MDS, the consumer's address
-// vector and CLIENT_IDENT numeric name the daemon's messenger name:
-// RankNone until the consumer sets a rank it holds, or the daemon's
-// global ID in standby-replay (SetMessengerName). The library does not
-// decide the rank. A stock MON records the MON session's address vector as
-// the daemon's MDSMap address, maps the daemon's mdsmap subscription to its
-// MDSMap entry by it, and ignores a beacon from a source address without a
-// port (MDSMonitor::preprocess_beacon, prepare_beacon and check_sub); the
-// addresses are therefore those of the consumer's MDS messenger (Serve).
-// The MON-assigned global ID is fixed for the daemon's lifetime:
-// a MON that assigns another one on reconnection or renewal ends the daemon
-// with presence.ErrIdentityChanged.
-//
-// Authentication, in-session ticket renewal,
-// rotating-secret refresh (the MDS service's rotating secrets, which verify
-// the authorizers of peers dialing this MDS) and MON reconnection are those
-// of the daemon core (internal/daemoncore), including which causes end the
-// daemon. The daemon itself subscribes only to the MonMap; the consumer
-// subscribes to mdsmap, mgrmap and osdmap (MonitorSession.Subscribe), as
-// a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
-// schedule, no beacon-seq bookkeeping, no resend after reconnection.
-//
-// SendBeacon carries the consumer's MMDSBeacon 8/6 (state, seq,
-// health, CompatSet, mds_features, sys_info in the boot state, fs) as given.
-// mds_features and the CompatSet are claims about the consumer's daemon and
-// are never defaulted. A beacon whose global_id is not the global ID this
-// daemon authenticated with is refused before anything is sent
-// (ErrBeaconIdentity): the MON identifies a beacon's daemon by that
-// payload field, not by the session.
-//
-// Every message of a MON session other than MonMap and
-// MAuth replies is queued for that session's handle in arrival order, with
-// owned copies of its three segments and, for MMDSMap, the MMDSBeacon
-// reply, MRemoveSnaps, MMgrMap, MMonCommandAck, MMonGetVersionReply, MLogAck
-// and MConfig, its decoded form;
-// other types (MOSDMap, MMonSubscribeAck) are delivered raw. An
-// MMDSMap is delivered with this daemon's own entry, looked up by global
-// ID, and the map as decoded, so that a consumer sees its GID, rank, state
-// and incarnation and every active/standby transition the MON publishes;
-// the library decides none of them. A message of a decoded type that does
-// not decode ends the session with that cause. Undelivered bytes are
-// bounded per session by MaxInboundBytes; overflow ends the daemon with
-// ErrInboundOverflow, so no MDSMap transition is ever dropped. A
-// session's queue drains through its handle after the session ended.
-//
-// Daemon.DialManager opens the MGR session. Daemon.Serve accepts
-// MDS, CLIENT and MGR connections.
-
 // ErrInboundOverflow ends an MDS daemon whose MON session's undelivered
 // messages exceeded MaxInboundBytes, or ends an MDS-role MGR or OSD session
 // whose own queue did.
@@ -131,7 +73,7 @@ type Options struct {
 	// ErrInboundOverflow.
 	MaxInboundBytes int
 	// MaxInFlight bounds the object requests outstanding at once across
-	// all of the daemon's OSD sessions (osd.Open), as
+	// all of the daemon's OSD sessions (Daemon.OpenOSD), as
 	// control.Options.MaxInFlight does for a control.Client: default 64, at
 	// least 1, at most 1024. A request beyond it waits for a slot before
 	// anything is encoded or sent.
@@ -198,6 +140,64 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 
 // Daemon is one MDS identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connections and workers.
+//
+// The MDS daemon role covers MON/MGR control and rank identity.
+// The library handles the protocol. The consumer that implements a
+// metadata server above it decides rank ownership, state, every transition
+// and what each beacon says. Native reference
+// (ceph/ceph/blob/v20.2.4/src/): ceph_mds.cc main, mds/MDSDaemon.cc,
+// mds/Beacon.cc, mon/MDSMonitor.cc, mon/OSDMonitor.cc, mgr/MgrClient.cc and
+// mgr/DaemonServer.cc.
+//
+// A Daemon authenticates mds.<name> to a MON with the native
+// MDS want_keys (MON, OSD, MDS, MGR and AUTH) and presents, on every MON
+// and MGR session it dials, HELLO entity type MDS, the consumer's address
+// vector and CLIENT_IDENT numeric name the daemon's messenger name:
+// RankNone until the consumer sets a rank it holds, or the daemon's
+// global ID in standby-replay (SetMessengerName). The library does not
+// decide the rank. A stock MON records the MON session's address vector as
+// the daemon's MDSMap address, maps the daemon's mdsmap subscription to its
+// MDSMap entry by it, and ignores a beacon from a source address without a
+// port (MDSMonitor::preprocess_beacon, prepare_beacon and check_sub); the
+// addresses are therefore those of the consumer's MDS messenger (Serve).
+// The MON-assigned global ID is fixed for the daemon's lifetime:
+// a MON that assigns another one on reconnection or renewal ends the daemon
+// with presence.ErrIdentityChanged.
+//
+// Authentication, in-session ticket renewal,
+// rotating-secret refresh (the MDS service's rotating secrets, which verify
+// the authorizers of peers dialing this MDS) and MON reconnection are those
+// of the daemon core (internal/daemoncore), including which causes end the
+// daemon. The daemon itself subscribes only to the MonMap; the consumer
+// subscribes to mdsmap, mgrmap and osdmap (MonitorSession.Subscribe), as
+// a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
+// schedule, no beacon-seq bookkeeping, no resend after reconnection.
+//
+// SendBeacon carries the consumer's MMDSBeacon 8/6 (state, seq,
+// health, CompatSet, mds_features, sys_info in the boot state, fs) as given.
+// mds_features and the CompatSet are claims about the consumer's daemon and
+// are never defaulted. A beacon whose global_id is not the global ID this
+// daemon authenticated with is refused before anything is sent
+// (ErrBeaconIdentity): the MON identifies a beacon's daemon by that
+// payload field, not by the session.
+//
+// Every message of a MON session other than MonMap and
+// MAuth replies is queued for that session's handle in arrival order, with
+// owned copies of its three segments and, for MMDSMap, the MMDSBeacon
+// reply, MRemoveSnaps, MMgrMap, MMonCommandAck, MMonGetVersionReply, MLogAck
+// and MConfig, its decoded form;
+// other types (MOSDMap, MMonSubscribeAck) are delivered raw. An
+// MMDSMap is delivered with this daemon's own entry, looked up by global
+// ID, and the map as decoded, so that a consumer sees its GID, rank, state
+// and incarnation and every active/standby transition the MON publishes;
+// the library decides none of them. A message of a decoded type that does
+// not decode ends the session with that cause. Undelivered bytes are
+// bounded per session by MaxInboundBytes; overflow ends the daemon with
+// ErrInboundOverflow, so no MDSMap transition is ever dropped. A
+// session's queue drains through its handle after the session ended.
+//
+// Daemon.DialManager opens the MGR session. Daemon.Serve accepts
+// MDS, CLIENT and MGR connections.
 type Daemon struct {
 	core        *daemoncore.Daemon
 	role        *presenceRole
@@ -222,8 +222,7 @@ func checkMDSAddresses(addresses []ceph.Address) error {
 // Dial authenticates options.Identity to a MON as the MDS entity
 // type, with messenger name RankNone, and returns once a MonMap with a
 // Tentacle minimum release and the expected FSID has arrived on that
-// session; ctx bounds setup only. See the package section above for what
-// the daemon does afterwards.
+// session; ctx bounds setup only. See Daemon for the control channel lifecycle.
 func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -301,7 +300,7 @@ func (m *Daemon) State() State {
 // is the consumer's decision.
 func (m *Daemon) SetMessengerName(name uint64) error {
 	if name != RankNone && name > math.MaxInt32 && name != m.Identity().GlobalID {
-		return fmt.Errorf("ceph: MDS messenger name %d is neither MDSRankNone, a rank nor the daemon's global ID", name)
+		return fmt.Errorf("ceph: MDS messenger name %d is neither RankNone, a rank nor the daemon's global ID", name)
 	}
 	for {
 		old := m.role.naming.Load()
@@ -338,9 +337,9 @@ func (m *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 	return m.core.WaitRotatingKeys(ctx, after)
 }
 
-// Close ends the MON session, the worker, every MGR session and the MDS
-// messenger of this daemon and every send in progress, and joins their
-// workers; a failure of the daemon ends them the same way. It sends nothing
+// Close ends the MON, MGR and OSD sessions, the MDS messenger and its
+// sessions, and all pending sends. It joins the workers. Daemon failure
+// also ends these sessions and sends. Close sends nothing
 // (no final beacon); that is the consumer's decision.
 func (m *Daemon) Close() error { return m.core.Close() }
 
@@ -489,7 +488,7 @@ func (m *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
 	return &MonitorSession{daemon: m, monitor: monitor}, nil
 }
 
-// Generation is the MON session's local admission count.
+// Generation is the local MON session number, counting failed admissions.
 func (s *MonitorSession) Generation() uint64 { return s.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.

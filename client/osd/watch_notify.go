@@ -36,8 +36,10 @@ var (
 	ErrNotifyComplete = errors.New("ceph: OSD notify completion received")
 )
 
-// WatchOptions bounds the retained queue, at most 64 events. The default
-// byte budget is MaxFrameSize; this conservative estimate is not a heap cap.
+// WatchOptions bounds the retained queue to at most 64 events.
+// MaxBufferedBytes defaults to MaxFrameSize when zero. For a nonzero
+// budget below 64 bytes or above MaxFrameSize, WatchObject and NotifyObject
+// return ceph/osd.ErrRequest directly. The budget is an estimate, not a heap cap.
 // An event is always queued when no other event is undelivered, so the budget
 // never refuses a single event the frame limit admitted.
 // TimeoutSeconds is sent unchanged. The caller owns explicit Ping scheduling;

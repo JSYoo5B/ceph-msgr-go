@@ -6,7 +6,7 @@ import (
 
 // MonAuth is a received MAuth 1/1: the CephX protocol and the auth payload
 // (answered with daemon/mon Peer.CephX in this repository's API), and the MonMap
-// epoch the client holds.
+// epoch the client holds. Payload aliases the received message.
 type MonAuth struct {
 	PaxosVersion uint64
 	Protocol     uint32
@@ -154,6 +154,7 @@ type MonMDSMap struct {
 // header version (1 or 2, chosen by the gateway's constructor argument, not
 // by session features) selects; the library decodes only the Paxos prefix
 // and the gateway identity strings and keeps the rest as Body.
+// Body aliases the received message.
 type NVMeofGwBeacon struct {
 	Version                uint16
 	PaxosVersion           uint64

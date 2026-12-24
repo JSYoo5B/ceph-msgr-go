@@ -23,72 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// An Endpoint is the messenger side of one monitor
-// that the consumer implements; it decides nothing a monitor decides.
-//
-// Peers and policies (ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
-// ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc; wire contract in
-// messenger.Lossless, messenger.Accept and Endpoint):
-//
-//   - MON peers, either side connecting (Listen, DialMon): lossless
-//     sessions that resume across transport breaks and reset as native
-//     ProtocolV2 does, authenticated both ways by a MON-peer authorizer: a
-//     ticket for mon. with global ID 0 sealed with the consumer's mon.
-//     secret under the all-ones secret ID. An accepting endpoint verifies
-//     that ID only against MonSecret and only for service MON.
-//   - Clients (Listen): stateless sessions authenticated by the
-//     AUTH_MODE_MON CephX exchange, whose KeyServer state (entity secrets,
-//     caps, rotating secrets, global IDs) is the consumer's KeyServer.
-//     Refusals carry the native codes (-EACCES, -EOPNOTSUPP, -EBUSY).
-//   - MGR (DialManager): the mon-mgrc session, authenticated by a ticket for
-//     mon. sealed with the MGR rotating secret the consumer supplies.
-//   - OSD, MDS and MGR messengers (Listen): stateless service sessions
-//     authenticated by AUTH_MODE_MON like clients, each advertised the
-//     mask of its type (internal/policy): the bits a stock
-//     daemon requires of a MON and those that select the current form of
-//     the maps the MON pushes to it.
-//
-// Every inbound message is delivered with its
-// envelope and, for the MON-to-MON and service types this role decodes,
-// the decoded value (InboundMessage.Decoded) or the reason it was
-// refused (DecodeErr); a refused message does not end the session.
-// Peer.SendMessage encodes a typed message for the session's negotiated
-// features; nothing is sent automatically.
-//
-// A peer is published (Listener.Accept, DialMon) only after
-// the session is identified and the consumer's Authorize admitted it. Its
-// identity holds the authenticated entity, global ID and caps (AllowAll
-// apart from the text), the presented numeric name (a MON's rank, a
-// client's CLIENT_IDENT gid), which authentication does not cover,
-// addresses, negotiated features, mode and a Generation. A MON peer's
-// generation changes with every session established by
-// CLIENT_IDENT/SERVER_IDENT, including after a full or partial reset, and
-// stays across a resumption; a client's is its SERVER_IDENT global
-// sequence. Inbound messages are delivered in order with owned segments and
-// their generation; a resumption delivers none twice; undelivered messages
-// are bounded and overflow ends the peer with messenger.ErrLinkOverflow. A frame
-// larger than MaxFrameSize is refused before it is read and ends the peer
-// with an error wrapping messenger.ErrLimitExceeded (a MON peer's also wraps
-// messenger.ErrLinkOverflow): the lossless session is not resumed, since the peer
-// would write the same frame again.
-//
-// Peer.Send and MgrSession writes are refused before any write
-// (messenger.ErrNotSent) when their frame exceeds MaxFrameSize (also
-// messenger.ErrLimitExceeded), and Peer sends name the generation they are for and
-// are refused the same way for another one. A MON peer's send reports
-// acknowledged once the peer's msgr2 ACK covers it (its messenger received
-// it, not that its handler ran), not sent when a reset or Close discarded
-// it before any write, and uncertain when it was written and then
-// discarded. A client session has no acknowledgement tracking: a send is
-// either refused before writing or uncertain once the write starts.
-//
-// Refusals and failures of accepted connections before publication are
-// kept as listener records without key, ticket or proof material; a dial
-// returns its own. Cancelling a local wait never cancels a remote action.
-// Close is idempotent: it ends every handshake and session, cancels the
-// context of every Authorize call in progress, and returns once they have
-// returned.
-
 var errPeersFull = fmt.Errorf("%w: MON open peers", presence.ErrPeerLimit)
 var errPendingFull = fmt.Errorf("%w: pending MON peers", presence.ErrPeerLimit)
 
@@ -275,7 +209,10 @@ type PeerIdentity struct {
 	// Lossless reports a MON-peer session; Dialed that this side
 	// identified the session.
 	Lossless, Dialed bool
-	Remote           netip.AddrPort
+	// Remote is the accepted connection's remote address when available.
+	// A MON peer's lossless link can span connections, so Peer.Identity
+	// and the link's authorization callback report a zero address.
+	Remote netip.AddrPort
 }
 
 // InboundMessage is one received message with owned segments and the
@@ -326,6 +263,71 @@ func (s clientSend) AcknowledgedIn() uint64 { return 0 }
 
 // Endpoint is one MON-role messenger. Its methods are safe for
 // concurrent use.
+//
+// An Endpoint is the messenger side of one monitor
+// that the consumer implements; it decides nothing a monitor decides.
+//
+// Endpoint uses messenger.Lossless and messenger.Accept to implement the
+// following peer policies (Ceph v20.2.4 src/ceph_mon.cc and src/mon/Monitor.cc):
+//
+//   - MON peers, either side connecting (Listen, DialMon): lossless
+//     sessions that resume across transport breaks and reset as native
+//     ProtocolV2 does, authenticated both ways by a MON-peer authorizer: a
+//     ticket for mon. with global ID 0 sealed with the consumer's mon.
+//     secret under the all-ones secret ID. An accepting endpoint verifies
+//     that ID only against MonSecret and only for service MON.
+//   - Clients (Listen): stateless sessions authenticated by the
+//     AUTH_MODE_MON CephX exchange, whose KeyServer state (entity secrets,
+//     caps, rotating secrets, global IDs) is the consumer's KeyServer.
+//     Refusals carry the native codes (-EACCES, -EOPNOTSUPP, -EBUSY).
+//   - MGR (DialManager): the mon-mgrc session, authenticated by a ticket for
+//     mon. sealed with the MGR rotating secret the consumer supplies.
+//   - OSD, MDS and MGR messengers (Listen): stateless service sessions
+//     authenticated by AUTH_MODE_MON like clients, each advertised the
+//     mask of its type (internal/policy): the bits a stock
+//     daemon requires of a MON and those that select the current form of
+//     the maps the MON pushes to it.
+//
+// Every inbound message is delivered with its
+// envelope and, for the MON-to-MON and service types this role decodes,
+// the decoded value (InboundMessage.Decoded) or the reason it was
+// refused (DecodeErr); a refused message does not end the session.
+// Peer.SendMessage encodes a typed message for the session's negotiated
+// features; nothing is sent automatically.
+//
+// A peer is published (Listener.Accept, DialMon) only after
+// the session is identified and the consumer's Authorize admitted it. Its
+// identity holds the authenticated entity, global ID and caps (AllowAll
+// apart from the text), the presented numeric name (a MON's rank, a
+// client's CLIENT_IDENT gid), which authentication does not cover,
+// addresses, negotiated features, mode and a Generation. A MON peer's
+// generation changes with every session established by
+// CLIENT_IDENT/SERVER_IDENT, including after a full or partial reset, and
+// stays across a resumption; a client's is its SERVER_IDENT global
+// sequence. Inbound messages are delivered in order with owned segments and
+// their generation; a resumption delivers none twice; undelivered messages
+// are bounded and overflow ends the peer with messenger.ErrLinkOverflow. A frame
+// larger than MaxFrameSize is refused before it is read and ends the peer
+// with an error wrapping messenger.ErrLimitExceeded (a MON peer's also wraps
+// messenger.ErrLinkOverflow): the lossless session is not resumed, since the peer
+// would write the same frame again.
+//
+// Peer.Send and MgrSession writes are refused before any write
+// (messenger.ErrNotSent) when their frame exceeds MaxFrameSize (also
+// messenger.ErrLimitExceeded), and Peer sends name the generation they are for and
+// are refused the same way for another one. A MON peer's send reports
+// acknowledged once the peer's msgr2 ACK covers it (its messenger received
+// it, not that its handler ran), not sent when a reset or Close discarded
+// it before any write, and uncertain when it was written and then
+// discarded. A client session has no acknowledgement tracking: a send is
+// either refused before writing or uncertain once the write starts.
+//
+// Refusals and failures of accepted connections before publication are
+// kept as listener records without key, ticket or proof material; a dial
+// returns its own. Cancelling a local wait never cancels a remote action.
+// Close is idempotent: it ends every handshake and session, cancels the
+// context of every Authorize call in progress, and returns once they have
+// returned.
 type Endpoint struct {
 	options  EndpointOptions
 	mode     messenger.ConnectionMode

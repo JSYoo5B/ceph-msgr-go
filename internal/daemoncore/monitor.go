@@ -46,7 +46,7 @@ func OpenMonitor[T any](ctx context.Context, d *Daemon, expire func(error) error
 	return s, nil
 }
 
-// Generation is the MON session's local admission count.
+// Generation is the local MON session number, counting failed admissions.
 func (s *MonitorSession[T]) Generation() uint64 { return s.generation }
 
 // Endpoint is the MON session's peer address.

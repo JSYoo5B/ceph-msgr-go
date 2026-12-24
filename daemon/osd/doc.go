@@ -512,8 +512,7 @@
 //   - MMonGetPurgedSnaps, 76, 1/1 (Paxos): start, last. Answered by
 //     MMonGetPurgedSnapsReply.
 //   - MMonGetOSDMap, 6, 1/1 (Paxos): full and incremental ranges. Answered by
-//     MOSDMap; the repository's client already sends it, with the header
-//     1/0 (internal/proto/mon GetOSDMaps).
+//     MOSDMap. The client also sends 1/1.
 //   - MMonSubscribe, 15, 3/1: keys osdmap, osd_pg_creates, mgrmap (OSD::init,
 //     OSD::osdmap_subscribe). Monitor::handle_subscribe in mon/Monitor.cc:
 //     osdmap needs caps osd R, osd_pg_creates caps osd W.
@@ -781,8 +780,8 @@
 // MOSDOpReply selectors advertised by this part). No automatic replies and no
 // operation execution in the library. Evidence: native encoder vectors in both
 // directions per type, and stock librados and stock OSD objecter peers
-// reaching a Go OSD-role endpoint driven by a test-fixture consumer under
-// integration/fixture.
+// reaching a Go OSD-role endpoint driven by a test-fixture consumer beside the
+// integration test.
 //
 // # Inter-OSD scrub (part 5)
 //
@@ -1079,7 +1078,7 @@
 //     compared with native frame assembly as
 //     TestAcceptFramesMatchNativeAssembly does.
 //   - Stock exchanges need the Go OSD in a PG's up and acting sets, so they
-//     need a fake-OSD consumer under integration/fixture that answers peering
+//     need a fake OSD beside the integration test that answers peering
 //     as PeeringState expects for an empty or known PG. Bounded subset: a
 //     size-2 replicated pool whose CRUSH rule places one stock OSD and the Go
 //     OSD (the stock OSD primary); the stock primary's MOSDPGQuery2, the Go
@@ -1133,4 +1132,17 @@
 // itself holds a nonempty log; the MON's handling of a Go boot with
 // partial feature claims; the partial-reset and peer-restart continuations on
 // a stock cluster session.
+//
+// # Listener authentication
+//
+// The heartbeat and public listeners share an accept loop. The cluster
+// messenger runs its own admission loop. Each listener verifies a
+// peer's CephX OSD service authorizer against the daemon's rotating OSD
+// service secrets by exact secret ID, as a stock OSD's MonClient does for
+// ms_public, ms_cluster and both hb servers
+// (ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc handle_auth_request), and
+// publishes a session only after CLIENT_IDENT and SERVER_IDENT were
+// exchanged and the consumer's Authorize admitted the identified peer.
+// Every connection that is not published leaves a refusal or failure
+// record without key or ticket material.
 package osd

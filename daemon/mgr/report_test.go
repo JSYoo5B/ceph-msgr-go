@@ -367,7 +367,7 @@ func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
 }
 
 // TestCallerContentIsBoundedBeforeCopying walks the field list of the two
-// MON send paths (SendBeacon and SendReport; see mgrBeaconLowerBound and
+// MON send paths (SendBeacon and SendReport; see beaconLowerBound and
 // mgr.MonMgrReportFrameSize) under a 64 KiB frame limit. Each collection
 // gets 65,536 minimal elements and each byte field 8 MiB; every row must be
 // refused as messenger.ErrLimitExceeded within its allocation bound, measured as heap

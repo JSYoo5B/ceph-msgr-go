@@ -21,99 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The MDS messenger (daemon/mds parts 2, 4 and 5, and the command peers
-// of part 1). A stock MDS serves one messenger on its address vector with a
-// policy per peer type (ceph/ceph/blob/v20.2.4/src/ceph_mds.cc main):
-// lossless_peer(UID) for MDS peers (not lossy, not server, standby, no reset
-// check), stateful_server(0) for CLIENTs (not lossy, server, standby, reset
-// check) and the default lossy_client(OSDREPLYMUX), which also governs the
-// MGRs that connect to it. Daemon.Serve is that messenger for this
-// daemon, on a listener the consumer bound at one of the daemon's
-// Addresses (Options.Addresses, which SERVER_IDENT carries and a
-// peer's CLIENT_IDENT target must belong to). After authentication it
-// dispatches each accepted connection by the peer's entity type:
-//
-//   - MDS: a lossless MDS-peer session (Peer), which this side may also
-//     dial (DialPeer); either side may connect, and a connection race is
-//     decided by the msgr2 addresses (WAIT to the loser).
-//   - CLIENT: a server-side lossless CLIENT session (ClientSession),
-//     which this side never dials.
-//   - MGR: a lossy command session (AcceptCommand, a presence.Peer decoding only
-//     MCommand, presence.PeerCommand.Reply answering with MCommandReply), the
-//     `ceph tell mds.<name>` path of a MGR.
-//
-// Other entity types are refused at HELLO. The rotating MDS secrets verify
-// every authorizer by exact secret ID, so a peer is admitted only once
-// WaitRotatingKeys has returned a set holding its ticket's secret ID.
-//
-// A peer's HELLO type must be its ticket's entity type. A CLIENT's
-// and a MGR's CLIENT_IDENT numeric name must be the ticket's global ID; an
-// MDS peer's numeric name (its messenger name: RankNone, its rank, or its
-// GID in standby-replay) is published as presented and is not covered by
-// authentication. SERVER_IDENT
-// names this daemon by its messenger name at the handshake. A dialed MDS
-// session authenticates with an MDS service authorizer from the daemon's
-// ticket, presents HELLO type MDS, CLIENT_IDENT numeric name the messenger
-// name at that identification and the daemon's address vector; its peer
-// proves only the MDS service secret, so a dialed peer's identity has no
-// entity. A stock MDS, like this one, takes a fresh random nonce for every
-// endpoint instance: the address vector, with its nonce, is the consumer's
-// (Options.Addresses), and a restarted instance of this daemon
-// should present a new one.
-//
-// SetMessengerName with a different name closes every
-// MDS-peer session this messenger holds, with ErrMessengerRenamed
-// (a rank change starts a new generation of every MDS-peer
-// session; here the peer handle ends and the next DialPeer, or the peer's
-// next connection, begins a new one presenting the new name). A session
-// being established when the name changes, whose identification presented
-// the earlier name, is closed the same way when it would be published:
-// DialPeer returns ErrMessengerRenamed and AcceptPeer never returns it.
-// Every change counts, so a name changed away and back still ends them.
-// CLIENT and command sessions are kept: no client keys anything on the
-// name.
-//
-// MDS-peer sessions follow the policy of daemon/osd.Cluster,
-// including resumption without duplicates, a
-// full SESSION_RESET from a peer without the session, a partial reset on a
-// changed client cookie and a restarted peer continuing the session (both
-// keep the queued and written messages), generations from 1 that every
-// CLIENT_IDENT or SERVER_IDENT begins and a resumption keeps,
-// PeerRestarted, and the send outcomes with WrittenIn and AcknowledgedIn.
-// CLIENT sessions are native stateful_server: a transport fault leaves the
-// session in standby, whatever is queued, until the client resumes it
-// (SESSION_RECONNECT, which is never answered with WAIT); a reconnect for a
-// session this side does not hold, or a client that identifies with a new
-// client cookie (it restarted), gets a full reset: the previous session's
-// queued and written messages finish as not sent or uncertain and the new
-// one begins a new generation with PeerRestarted. A connection racing an
-// existing session wins (policy.server). Stricter than native: a client
-// whose CLIENT_IDENT has the lossy flag or no cookie is refused (native
-// would serve it as lossless anyway), and a connection that would continue
-// a client session at the same address vector must authenticate the same
-// entity and global ID as that session (a stock MDS looks sessions up by
-// the address vector alone). A client's address vector is a TYPE_ANY
-// address with its own random nonce, so two clients never share a session.
-//
-// AuthorizePeer, AuthorizeClient and AuthorizeCommand admit or
-// refuse each connection that would begin a session (deny by default), and
-// each CLIENT_IDENT that continues one; a resumption is not authorized
-// again. MarkDown ends the sessions of an address vector, as a stock MDS
-// marks a failed rank's or an evicted client's address down; the library
-// reads no MDSMap and calls it never on its own.
-//
-// Every frame is bounded by MaxFrameSize (the 41-byte header and
-// every segment) before allocation, and the undelivered messages of each
-// session by MaxBufferedMessages and MaxBufferedBytes; overflow ends that
-// session with an error wrapping messenger.ErrLimitExceeded. MDS-peer and CLIENT
-// messages are decoded on receipt, before they are acknowledged.
-// A refusal ends the session with an
-// error wrapping message.ErrFrame and the message is neither
-// acknowledged nor delivered.
-//
-// Nothing is sent on the consumer's behalf: no MDSMap share, no session
-// open, no cap grant, no reply.
-
 var (
 	// ErrPeerDenied is the cause recorded for a peer an Authorize hook
 	// refused, or every peer of a type whose hook is not set.
@@ -215,6 +122,100 @@ type mdsSlots struct {
 
 // Messenger is this daemon's MDS messenger. Its methods are safe for
 // concurrent use; the daemon's Close or failure closes it.
+//
+// Messenger handles MGR commands (part 1), MDS peer traffic (parts 2
+// and 5, including rank services) and client sessions (part 4).
+// A stock MDS serves one messenger on its address vector with a
+// policy per peer type (ceph/ceph/blob/v20.2.4/src/ceph_mds.cc main):
+// lossless_peer(UID) for MDS peers (not lossy, not server, standby, no reset
+// check), stateful_server(0) for CLIENTs (not lossy, server, standby, reset
+// check) and the default lossy_client(OSDREPLYMUX), which also governs the
+// MGRs that connect to it. Daemon.Serve is that messenger for this
+// daemon, on a listener the consumer bound at one of the daemon's
+// Addresses (Options.Addresses, which SERVER_IDENT carries and a
+// peer's CLIENT_IDENT target must belong to). After authentication it
+// dispatches each accepted connection by the peer's entity type:
+//
+//   - MDS: a lossless MDS-peer session (Peer), which this side may also
+//     dial (DialPeer); either side may connect, and a connection race is
+//     decided by the msgr2 addresses (WAIT to the loser).
+//   - CLIENT: a server-side lossless CLIENT session (ClientSession),
+//     which this side never dials.
+//   - MGR: a lossy command session (AcceptCommand, a presence.Peer decoding only
+//     MCommand, presence.PeerCommand.Reply answering with MCommandReply), the
+//     `ceph tell mds.<name>` path of a MGR.
+//
+// Other entity types are refused at HELLO. The rotating MDS secrets verify
+// every authorizer by exact secret ID, so a peer is admitted only once
+// WaitRotatingKeys has returned a set holding its ticket's secret ID.
+//
+// A peer's HELLO type must be its ticket's entity type. A CLIENT's
+// and a MGR's CLIENT_IDENT numeric name must be the ticket's global ID; an
+// MDS peer's numeric name (its messenger name: RankNone, its rank, or its
+// GID in standby-replay) is published as presented and is not covered by
+// authentication. SERVER_IDENT
+// names this daemon by its messenger name at the handshake. A dialed MDS
+// session authenticates with an MDS service authorizer from the daemon's
+// ticket, presents HELLO type MDS, CLIENT_IDENT numeric name the messenger
+// name at that identification and the daemon's address vector; its peer
+// proves only the MDS service secret, so a dialed peer's identity has no
+// entity. A stock MDS, like this one, takes a fresh random nonce for every
+// endpoint instance: the address vector, with its nonce, is the consumer's
+// (Options.Addresses), and a restarted instance of this daemon
+// should present a new one.
+//
+// SetMessengerName with a different name closes every
+// MDS-peer session this messenger holds, with ErrMessengerRenamed
+// (a rank change starts a new generation of every MDS-peer
+// session; here the peer handle ends and the next DialPeer, or the peer's
+// next connection, begins a new one presenting the new name). A session
+// being established when the name changes, whose identification presented
+// the earlier name, is closed the same way when it would be published:
+// DialPeer returns ErrMessengerRenamed and AcceptPeer never returns it.
+// Every change counts, so a name changed away and back still ends them.
+// CLIENT and command sessions are kept: no client keys anything on the
+// name.
+//
+// MDS-peer sessions follow the policy of daemon/osd.Cluster,
+// including resumption without duplicates, a
+// full SESSION_RESET from a peer without the session, a partial reset on a
+// changed client cookie and a restarted peer continuing the session (both
+// keep the queued and written messages), generations from 1 that every
+// CLIENT_IDENT or SERVER_IDENT begins and a resumption keeps,
+// PeerRestarted, and the send outcomes with WrittenIn and AcknowledgedIn.
+// CLIENT sessions are native stateful_server: a transport fault leaves the
+// session in standby, whatever is queued, until the client resumes it
+// (SESSION_RECONNECT, which is never answered with WAIT); a reconnect for a
+// session this side does not hold, or a client that identifies with a new
+// client cookie (it restarted), gets a full reset: the previous session's
+// queued and written messages finish as not sent or uncertain and the new
+// one begins a new generation with PeerRestarted. A connection racing an
+// existing session wins (policy.server). Stricter than native: a client
+// whose CLIENT_IDENT has the lossy flag or no cookie is refused (native
+// would serve it as lossless anyway), and a connection that would continue
+// a client session at the same address vector must authenticate the same
+// entity and global ID as that session (a stock MDS looks sessions up by
+// the address vector alone). A client's address vector is a TYPE_ANY
+// address with its own random nonce, so two clients never share a session.
+//
+// AuthorizePeer, AuthorizeClient and AuthorizeCommand admit or
+// refuse each connection that would begin a session (deny by default), and
+// each CLIENT_IDENT that continues one; a resumption is not authorized
+// again. MarkDown ends the sessions of an address vector, as a stock MDS
+// marks a failed rank's or an evicted client's address down; the library
+// reads no MDSMap and calls it never on its own.
+//
+// Every frame is bounded by MaxFrameSize (the 41-byte header and
+// every segment) before allocation, and the undelivered messages of each
+// session by MaxBufferedMessages and MaxBufferedBytes; overflow ends that
+// session with an error wrapping messenger.ErrLimitExceeded. MDS-peer and CLIENT
+// messages are decoded on receipt, before they are acknowledged.
+// A refusal ends the session with an
+// error wrapping message.ErrFrame and the message is neither
+// acknowledged nor delivered.
+//
+// Nothing is sent on the consumer's behalf: no MDSMap share, no session
+// open, no cap grant, no reply.
 type Messenger struct {
 	daemon    *Daemon
 	options   MessengerOptions
@@ -251,8 +252,8 @@ type Messenger struct {
 	acceptor daemoncore.Acceptor
 }
 
-// Serve starts the daemon's MDS messenger on options.Listener (see the
-// package section above). A daemon serves at most one messenger at a time;
+// Serve starts the daemon's MDS messenger on options.Listener (see
+// Messenger). A daemon serves at most one messenger at a time;
 // a second Serve while one is open is refused. Closing the daemon closes
 // the messenger and joins its workers.
 func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {

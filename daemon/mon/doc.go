@@ -106,9 +106,10 @@
 // an OSD requires UID (bit 0), PGID64 (bit 9) and OSDENC (bit 13)
 // (osd_required in ceph_osd.cc); an MDS requires UID and PGID64 (ceph_mds.cc);
 // a MGR's DaemonServer requires UID and PGID64 of the MON's MgrClient
-// (DaemonServer::init in mgr/DaemonServer.cc). The repository's masks
-// (TestFeatureMasksByRole in messenger) contain PGID64 only in the MON
-// and OSD connector rows and contain neither UID nor OSDENC.
+// (DaemonServer::init in mgr/DaemonServer.cc). The MON role advertises
+// PGID64, PGPOOL3 and OSDENC to clients and to OSD, MDS and MGR peers on
+// service connections. It also advertises UID to OSD and MDS peers, and
+// UID and PGID64 when dialing a MGR (internal/policy.TestFeatureMasksByRole).
 //
 // Accepting side (Monitor::handle_auth_request):
 //
@@ -307,8 +308,8 @@
 //     0x0401020002040000 (bits 18, 25, 41, 48 and 58) of the Go MON-peer
 //     connector (observed, TestCephMonRoleIntegration); CRUSH_V2 follows once
 //     a rule needs it. They select CRUSH encodings inside OSDMap, which are
-//     consumer bytes here. Admission-only on MON-peer sessions
-//     (policy.MonPeerFeatures).
+//     consumer bytes here. These bits serve admission on both MON-peer
+//     and OSD sessions (policy.MonPeerFeatures and policy.MonOSDPeerFeatures).
 //
 // Until a bit is advertised, a stock peer's OP_MISSING_FEATURES, NAK, ignored
 // sync request or IDENT_MISSING_FEATURES is a reported refusal outcome, never
@@ -377,16 +378,17 @@
 //     timestamp, skews, latencies. Guard: handle_timecheck.
 //   - MMonScrub, 64, 2/2. Ops scrub 1, result 2; op, version, result,
 //     num_keys, key. Guard: handle_scrub.
-//   - MMonGlobalID, 60, 1/0 (PaxosServiceMessage). old_max_id; peon to leader
+//   - MMonGlobalID, 60, 1/1 (PaxosServiceMessage). old_max_id; peon to leader
 //     (AuthMonitor). Guard: the auth service.
-//   - MMonUsedPendingKeys, 141, 1/0 (PaxosServiceMessage). used_pending_keys
+//   - MMonUsedPendingKeys, 141, 1/1 (PaxosServiceMessage). used_pending_keys
 //     map; peon to leader (AuthMonitor). Guard: the auth service.
-//   - MMonHealthChecks, 0x608, 1/0. health_check_map; peon to leader
+//   - MMonHealthChecks, 0x608, 1/1. health_check_map; peon to leader
 //     (HealthMonitor). Its constructor passes HEAD_VERSION as the
-//     PaxosServiceMessage version argument, so the header stays at the
-//     defaults 1/0 and the Paxos version field is 1. Guard: the health
+//     PaxosServiceMessage version argument, so the Paxos version field is 1.
+//     Message::encode replaces zero compat with the header version
+//     (Ceph v20.2.4 src/msg/Message.cc), yielding 1/1. Guard: the health
 //     service.
-//   - MLogAck, 53, 1/0. fsid, last; accepted only from MON peers
+//   - MLogAck, 53, 1/1. fsid, last; accepted only from MON peers
 //     (log_client.handle_log_ack). Guard: the log client.
 //
 // Excluded with a source reason: MTimeCheck (0x600) is ignored and MMonHealth
@@ -630,7 +632,7 @@
 // conditional header version in the pinned message headers tests session
 // features, except MClientSession and MClientReconnect, which are CephFS
 // messages outside this role (package daemon/mds). The MMonHealthChecks
-// header is 1/0. Nested messages in MForward and MRoute are bounded separately
+// header is 1/1. Nested messages in MForward and MRoute are bounded separately
 // (header, old footer, each segment) and delivered as raw envelopes. MMonPing
 // padding is bounded by the session's message limit.
 //
@@ -848,4 +850,48 @@
 // Both are acknowledged there. The stock MON handles each once in this
 // fault model, which loses the first write before remote delivery. An
 // absent ACK alone cannot establish that a remote handler did not run.
+//
+// # Message encoding and delivery
+//
+// The MON role handles quorum and synchronization messages between monitors
+// and service messages exchanged with clients and daemons. Each
+// type's fields, header version and refusals are stated beside its codec in
+// internal/proto/mon, internal/proto/osd, internal/proto/mgr,
+// internal/proto/maps or internal/proto/mds.
+//
+// Every decoder admits exactly the header version and compat a
+// pinned Tentacle encoder of that message writes for the session's
+// negotiated features (MForward 4/4, MMonSubscribe 3/1, ...). An older
+// version inside the compat range is refused with ceph.ErrMonMessageVersion even
+// where the native decoder would admit it; a compat above the head, a
+// truncated or trailing payload, or a segment the type does not carry is
+// refused as malformed. Every encoder writes that version, and refuses with
+// ceph.ErrMonMessageFeature a session whose features would make a pinned MON
+// write another form (MOSDMap without PGID64, PGPOOL3 and OSDENC; MMDSMap
+// without PGID64, MDSENC, MSG_ADDR2 and SERVER_NAUTILUS; MMonMap without
+// MONENC and MSG_ADDR2, as is an MMonProbe carrying a MonMap; MMonJoin and
+// MForward without SERVER_NAUTILUS).
+//
+// A message is bounded by MaxFrameSize, header included, before it
+// is received; decoders bound every collection by the bytes left and a
+// fixed entry cap, and nested messages (MForward, MRoute) are checked
+// header, footer and segment by segment against the same limit. Encoders
+// refuse, before anything is queued, a message whose frame would exceed
+// MaxFrameSize.
+//
+// Content the library does not decode (monmap_bl, Paxos values,
+// MMonSync chunks, election scoring and connection-tracker blobs, the
+// nested message of MForward and MRoute, health_check_map_t, OSDMap,
+// MDSMap, FSMap, MgrMap, ServiceMap and NVMeoF gateway maps, digests and
+// the MGR report's PGMapDigest) is carried as the sender wrote it, and the
+// consumer encodes what it supplies for the session's negotiated features
+// (PeerIdentity.Features); the library never re-encodes it.
+//
+// The library never answers: probe replies, election acks, Paxos
+// accepts, lease acks, sync chunks, MRoute replies, MAuthReply, map pushes,
+// subscription acknowledgements and every command result are consumer
+// calls of Peer.SendMessage. No dispatch guard (caps, epoch sanitizing,
+// synchronizing state, stray-message dropping) runs in the library; the
+// consumer applies the guard from the message, its session's identity and
+// generation.
 package mon

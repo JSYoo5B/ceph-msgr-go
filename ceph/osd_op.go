@@ -3,9 +3,8 @@ package ceph
 // OSD operation codes are Ceph's CEPH_OSD_OP_* values
 // (ceph/ceph/blob/v20.2.4/src/include/rados.h). This package declares the
 // codes this library encodes; a comment on a code states the bounded subset
-// the library builds. Which codes the OSD client admits, and why each other
-// pinned code is not sent, is classified in internal/proto/osd beside
-// SupportedOperation, which no code outside that catalog may pass.
+// the library builds. See client/osd.Operation and client/osd.Request for
+// the restrictions on individual operations and their combinations.
 const (
 	// OSDOpSetAllocHint is the wire opcode for set alloc hint.
 	OSDOpSetAllocHint uint16 = 0x2223

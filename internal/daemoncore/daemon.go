@@ -129,7 +129,7 @@ type MonitorIdentity struct {
 }
 
 // Admission is one MON session as the daemon admits it: the
-// session, its local admission count and the daemon's frame limit.
+// session, its local session number (including failed admissions) and the daemon's frame limit.
 type Admission struct {
 	Session      *messenger.Session
 	Generation   uint64
@@ -1053,7 +1053,7 @@ func (d *Daemon) Close() error {
 
 // Monitor is one admitted MON session as Monitor found it: the
 // session, the queue its delivery fills (Delivery.Queue), its local
-// admission count, its negotiated features and its peer address.
+// session number (including failed admissions), its negotiated features and its peer address.
 type Monitor struct {
 	Session    *messenger.Session
 	Inbound    any

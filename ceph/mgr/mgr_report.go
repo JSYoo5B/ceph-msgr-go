@@ -44,8 +44,9 @@ type MonMgrReport struct {
 	Digest       []byte
 }
 
-// ErrMgrReportContent refuses report content the receiving MON could not
-// decode or that a native map could not hold: a duplicate health check code
-// or progress event ID, an unknown severity, an empty or malformed digest
-// or a malformed ServiceMap.
+// ErrMgrReportContent marks an encoding refusal for either report type.
+// For MonMgrReport sent to a MON it covers duplicate health check codes or
+// progress event IDs, unknown severities, an empty or malformed digest and
+// a malformed ServiceMap. For MgrDaemonReport sent to a MGR, encoding
+// errors also wrap ceph.ErrDaemonClientContent.
 var ErrMgrReportContent = errors.New("ceph messenger: invalid MGR report content")

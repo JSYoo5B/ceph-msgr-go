@@ -16,17 +16,30 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MDS daemon role, part 3: role-authenticated journal and metadata object
-// traffic (daemon/mds). A stock MDS's Objecter shares the MDS
+// mdsObjectOperations is the part-3 operation subset.
+var mdsObjectOperations = map[osd.Opcode]bool{
+	osd.Opcode(ceph.OSDOpRead): true, osd.Opcode(ceph.OSDOpWrite): true, osd.Opcode(ceph.OSDOpWriteFull): true, osd.Opcode(ceph.OSDOpZero): true,
+	osd.Opcode(ceph.OSDOpTruncate): true, osd.Opcode(ceph.OSDOpStat): true, osd.Opcode(ceph.OSDOpCreate): true, osd.Opcode(ceph.OSDOpDelete): true,
+	osd.Opcode(ceph.OSDOpOmapGetValues): true, osd.Opcode(ceph.OSDOpOmapGetValuesByKeys): true, osd.Opcode(ceph.OSDOpOmapGetHeader): true,
+	osd.Opcode(ceph.OSDOpOmapSetValues): true, osd.Opcode(ceph.OSDOpOmapSetHeader): true, osd.Opcode(ceph.OSDOpOmapRemoveKeys): true,
+	osd.Opcode(ceph.OSDOpOmapClear): true, osd.Opcode(ceph.OSDOpGetXattr): true, osd.Opcode(ceph.OSDOpSetXattr): true, osd.Opcode(ceph.OSDOpCall): true,
+}
+
+// ObjectSession is one OSD session of an MDS daemon. Its methods are safe
+// for concurrent use; Close ends it, and the daemon's Close or failure also
+// ends it.
+//
+// The session carries journal and metadata object traffic authenticated
+// as the MDS. A stock MDS's Objecter shares the MDS
 // messenger (MDSRank::MDSRank), so its OSD sessions are MDS sessions: they
 // present HELLO entity type MDS, the daemon's messenger name as CLIENT_IDENT
 // numeric name (the rank it holds or its GID in standby-replay) and its
 // address vector, with a CephX OSD
 // service authorizer built from the mds.<name> ticket, under the stock MDS's
-// default policy lossy_client(OSDREPLYMUX). Native reference
-// (ceph/ceph/blob/v20.2.4/src/): ceph_mds.cc main, mds/MDSRank.cc,
-// osdc/Objecter.cc, osdc/Journaler.cc, osdc/Filer.cc, messages/MOSDOp.h and
-// osd/PrimaryLogPG.cc.
+// default policy lossy_client(OSDREPLYMUX). See Ceph v20.2.4
+// src/ceph_mds.cc main, src/mds/MDSRank.cc,
+// src/osdc/Objecter.cc, src/osdc/Journaler.cc, src/osdc/Filer.cc,
+// src/messages/MOSDOp.h and src/osd/PrimaryLogPG.cc.
 //
 // The OSD names an operation by the message source and the
 // client incarnation when the request carries no explicit reqid
@@ -81,19 +94,6 @@ import (
 // the OSD shares, MOSDBackoff) are delivered raw in arrival order through
 // Next, bounded by MaxInboundBytes; overflow ends the session with
 // ErrInboundOverflow.
-
-// mdsObjectOperations is the part-3 operation subset.
-var mdsObjectOperations = map[osd.Opcode]bool{
-	osd.Opcode(ceph.OSDOpRead): true, osd.Opcode(ceph.OSDOpWrite): true, osd.Opcode(ceph.OSDOpWriteFull): true, osd.Opcode(ceph.OSDOpZero): true,
-	osd.Opcode(ceph.OSDOpTruncate): true, osd.Opcode(ceph.OSDOpStat): true, osd.Opcode(ceph.OSDOpCreate): true, osd.Opcode(ceph.OSDOpDelete): true,
-	osd.Opcode(ceph.OSDOpOmapGetValues): true, osd.Opcode(ceph.OSDOpOmapGetValuesByKeys): true, osd.Opcode(ceph.OSDOpOmapGetHeader): true,
-	osd.Opcode(ceph.OSDOpOmapSetValues): true, osd.Opcode(ceph.OSDOpOmapSetHeader): true, osd.Opcode(ceph.OSDOpOmapRemoveKeys): true,
-	osd.Opcode(ceph.OSDOpOmapClear): true, osd.Opcode(ceph.OSDOpGetXattr): true, osd.Opcode(ceph.OSDOpSetXattr): true, osd.Opcode(ceph.OSDOpCall): true,
-}
-
-// ObjectSession is one OSD session of an MDS daemon. Its methods are safe
-// for concurrent use; Close ends it, and the daemon's Close or failure also
-// ends it.
 type ObjectSession struct{ session *objectsession.Session }
 
 func (r *presenceRole) objectDelivery(gen uint64, limit uint32) daemoncore.Delivery {
@@ -161,8 +161,8 @@ func (s *ObjectSession) Close() error {
 	return s.session.Close()
 }
 
-// Request sends one object operation vector of the part-3 subset (see the
-// section above) and returns the OSD's reply. ctx governs the local wait;
+// Request sends one object operation vector of the part-3 subset (see
+// ObjectSession) and returns the OSD's reply. ctx governs the local wait;
 // failures before writing wrap messenger.ErrNotSent. Cancellation after
 // the write started yields a messenger.OutcomeUnknownError,
 // never a remote cancellation.

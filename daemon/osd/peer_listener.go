@@ -17,34 +17,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD role public acceptor (daemon/osd, "Part 1", required scope 1,
-// and "Messengers, directions and session policies"). A stock OSD serves
-// ms_public at its public address and ms_cluster at its cluster address
-// (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc). ListenPeers serves ms_public
-// for this daemon: it verifies each peer's CephX OSD service authorizer
-// against the daemon's rotating OSD service secrets by exact secret ID,
-// exchanges CLIENT_IDENT and SERVER_IDENT, runs the consumer's Authorize on
-// the identified peer and only then publishes the session, with the
-// ticket's identity and caps and the negotiated features beside it.
-// ms_cluster is the lossless OSD cluster messenger, Daemon.Cluster.
-//
-// Admitted peers and masks: clients and OSD objecter peers (a stock OSD's
-// default stateless_registered_server(0) policy). Both are offered
-// OSDPublicFeatures and required to have only MSG_ADDR2. A client's numeric
-// name must be its ticket's global ID; an OSD's is reported beside its
-// ticket's osd.<id> as on heartbeat sessions. Other entity types (an MDS or
-// MGR objecter) have no identity binding in the library and are refused.
-//
-// Session policy: a stateless server, the stock public policy for clients
-// and OSD objecter peers. SERVER_IDENT carries flag LOSSY, a
-// SESSION_RECONNECT is answered with SESSION_RESET, and a session's loss
-// ends it without resumption.
-//
-// Every inbound message is delivered in order with its header
-// and owned copies of its segments, bounded by MaxInboundBytes as on the
-// MON session, and the library sends nothing on its own: no reply, no map
-// share, no ack. Part 4 also decodes the client operation traffic.
-
 // PeerIdentity is what one accepted public session established. Cluster sessions
 // use ClusterIdentity.
 type PeerIdentity struct {
@@ -87,6 +59,42 @@ func (id PeerIdentity) clone() PeerIdentity {
 
 // PeerSession is one accepted public session. Its methods are safe for
 // concurrent use.
+//
+// A stock OSD's ms_public admits clients and OSD objecter peers under
+// stateless_registered_server(0) (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc),
+// and OSD::ms_fast_dispatch (osd/OSD.cc) queues CEPH_MSG_OSD_OP 42 and
+// CEPH_MSG_OSD_BACKOFF 61 per PG, answers nothing to CEPH_MSG_PING 2 and
+// sends MSG_COMMAND 97 to OSD::handle_command. The public session of
+// PeerListener carries that traffic:
+//
+//   - Inbound, every message is delivered in arrival order with its raw
+//     segments (ControlMessage) and, by type, decoded: MOSDOp as
+//     ClientOp, MOSDBackoff as Backoff, MCommand as Command. Everything
+//     else, CEPH_MSG_PING included, is delivered raw. The session's
+//     authenticated identity, caps and negotiated features are its
+//     Identity, the same for every message it delivers; each decoded
+//     message also carries the session generation.
+//   - Outbound, each message is an explicit consumer call: Reply on a
+//     received ClientOp (MOSDOpReply) or Command (MCommandReply), and
+//     SendBackoff, SendWatchNotify and SendOSDMap on the session. Their
+//     content, result codes, versions and map selection are the
+//     consumer's. The library executes no operation, keeps no watch or
+//     backoff state, routes nothing by PG and checks no caps; it never
+//     replies, acknowledges or shares a map on its own.
+//
+// The acceptor advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
+// Tentacle peer writes MOSDOp 9/3; a session without the full SERVER_SQUID
+// mask is admitted MOSDOp 8/3 only, and any other version ends the
+// session with ceph/osd ErrRequestVersion. Replies are written 8/2 and MOSDMap
+// 4/3; a session that lacks a bit selecting them refuses the send with
+// ErrPeerFeature before any write.
+//
+// Send outcomes are those of the other OSD-role sessions: nil once
+// written, an error wrapping messenger.ErrNotSent when nothing was written (the
+// session had ended, the context ended first, the message exceeded the
+// session's frame limit, a selecting feature was missing or the content
+// was malformed), and a messenger.OutcomeUnknownError when the write started and
+// failed. A written reply does not mean the peer processed it.
 type PeerSession struct {
 	peer     *osdPeer
 	identity PeerIdentity
@@ -158,6 +166,32 @@ type PeerListenerState struct {
 
 // PeerListener accepts public sessions. Its methods are safe
 // for concurrent use; the daemon's Close or failure closes it.
+//
+// A stock OSD serves ms_public at its public address and ms_cluster at
+// its cluster address (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc).
+// ListenPeers serves ms_public
+// for this daemon: it verifies each peer's CephX OSD service authorizer
+// against the daemon's rotating OSD service secrets by exact secret ID,
+// exchanges CLIENT_IDENT and SERVER_IDENT, runs the consumer's Authorize on
+// the identified peer and only then publishes the session, with the
+// ticket's identity and caps and the negotiated features beside it.
+// ms_cluster is the lossless OSD cluster messenger, Daemon.Cluster.
+//
+// The listener admits clients and OSD objecter peers under a stock OSD's
+// default stateless_registered_server(0) policy. Both are offered
+// OSDPublicFeatures and required to have only MSG_ADDR2. A client's numeric
+// name must be its ticket's global ID; an OSD's is reported beside its
+// ticket's osd.<id> as on heartbeat sessions. The listener refuses other
+// entity types at HELLO, before checking the peer's identity.
+//
+// The server is stateless. SERVER_IDENT carries flag LOSSY, a
+// SESSION_RECONNECT is answered with SESSION_RESET, and a session's loss
+// ends it without resumption.
+//
+// Every inbound message is delivered in order with its type, version,
+// compat version, transaction ID and owned copies of its segments, bounded by MaxInboundBytes as on the
+// MON session, and the library sends nothing on its own: no reply, no map
+// share, no ack. Part 4 also decodes the client operation traffic.
 type PeerListener struct {
 	*osdAcceptor[*PeerSession, PeerIdentity]
 	options PeerListenerOptions

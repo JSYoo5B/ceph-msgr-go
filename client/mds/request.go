@@ -63,6 +63,12 @@ func (e *RequestForwardedError) Error() string {
 // ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
 // submitting the corresponding operation. Reef refuses FILE_BLOCKDIFF
 // before transmission. The caller decodes Extra.
+//
+// Set OwnerUID and OwnerGID explicitly when creating an inode. The MDS
+// uses these fields independently of CallerUID and CallerGID, except that
+// a setgid parent supplies the group. Leaving OwnerUID zero selects root.
+// Do not use 2^32-1 for either owner ID. The MDS asserts when it uses that
+// value (Ceph v20.2.4 src/mds/Server.cc).
 type Request struct {
 	Op                   uint32
 	Flags                uint32
@@ -528,7 +534,6 @@ func (s *Session) failRequestsLocked(cause error) {
 	}
 }
 
-// dispatchReply routes MClientReply and MClientRequestForward. s.mu is held.
 // convertedCompletedReply reports the one reply whose operation legitimately
 // differs from its request. A retried non-REPLAY MKNOD, MKDIR or SYMLINK whose
 // journaled completed-request record holds the inode it created is rewritten
@@ -549,6 +554,7 @@ func convertedCompletedReply(request Request, op uint32) bool {
 	return op == cephmds.OpGetattr
 }
 
+// dispatchReplyLocked routes MClientReply and MClientRequestForward with s.mu held.
 func (s *Session) dispatchReplyLocked(msg message.Message, received time.Time) error {
 	call := s.requests[msg.Transaction]
 	if call == nil {

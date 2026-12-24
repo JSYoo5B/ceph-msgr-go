@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// The epoch-state controls use separate admission.
+// osdEpochStateSelectors lists the exact test selectors admitted one at
+// a time with osd-erasure-width on the four-OSD erasure-capacity topology.
 var osdEpochStateSelectors = []string{
 	"^TestCephOSDErasureOptimizedK2M2WatchFailoverIntegration$",
 	"^TestCephOSDErasureOptimizedK2M2SnapshotFailoverIntegration$",

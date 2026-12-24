@@ -73,12 +73,12 @@ type Ticket struct {
 // no secrets.
 type State struct {
 	Closed   bool
-	Err      error // Terminal cause, once the daemon has failed or closed.
+	Err      error // Terminal failure, nil on normal Close.
 	Identity Identity
 	Monitor  struct {
 		Ready      bool
 		Endpoint   string // Peer of the held MON connection.
-		Generation uint64 // Local count of admitted MON sessions.
+		Generation uint64 // Counts MON sessions, including failed admissions.
 		MapEpoch   uint32
 		AuthEpoch  uint32
 	}

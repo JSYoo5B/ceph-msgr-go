@@ -16,9 +16,9 @@ func TransportFeatures(tag transport.Tag, p []byte, mask uint64) []byte {
 	if tag != transport.ServerIdent {
 		return p
 	}
-	// Synthetic ServerIdent ends with id,global_seq,supported,required,
-	// reconnect_seq,flags. Both client admission and server requirements are
-	// explicit in this synthetic profile; live acceptance is tested separately.
+	// peertest.Script.WriteIdent ends ServerIdent with six uint64 fields
+	// in order (Name, GlobalSeq, Supported, Required, Flags, Cookie).
+	// The two feature masks therefore start 32 and 24 bytes from the end.
 	copy := bytes.Clone(p)
 	at := len(copy) - 32
 	binary.LittleEndian.PutUint64(copy[at:at+8], binary.LittleEndian.Uint64(copy[at:at+8])|mask)

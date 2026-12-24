@@ -12,8 +12,7 @@ type Hooks struct {
 	// session made Done observable and before the daemon settles its cause.
 	BeforeSessionClosed func(generation uint64)
 	// AfterListenerPublished runs in mgr.Daemon.Listen once the daemon
-	// published the listener (its *presence.Listener), before Listen
-	// returns.
+	// published the listener, before Listen returns.
 	AfterListenerPublished func(listener any)
 	// CloseRecorded runs in Close once the closed state is recorded, before
 	// any session is failed.

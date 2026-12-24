@@ -20,7 +20,8 @@ def route(env, payload, get):
     event = env["GITHUB_EVENT_NAME"]
     if event == "push":
         require(env["GITHUB_REF_PROTECTED"] == "true" and payload["ref"] == "refs/heads/" + TARGET
-                and not payload["deleted"] and payload["after"] == env["GITHUB_SHA"], "wrong rehearsal push")
+                and not payload["deleted"] and payload["after"] == env["GITHUB_SHA"] == env["GITHUB_WORKFLOW_SHA"]
+                and env["GITHUB_REF"] == payload["ref"], "wrong rehearsal push")
         sha = payload["after"]
         fields = dict(base=payload["before"])
     else:
@@ -29,12 +30,14 @@ def route(env, payload, get):
                              signal["display_title"])
         require(event == "workflow_run" and payload["action"] == "requested" and match
                 and signal["path"] == ".github/workflows/pr-target.yml" and signal["event"] == "pull_request"
+                and signal["repository"]["full_name"] == release.REPOSITORY
                 and signal["head_repository"]["full_name"] == release.REPOSITORY, "wrong rehearsal event")
         identity = (int(match[2]), release.REPOSITORY, TARGET, release.REPOSITORY,
                     signal["head_branch"], signal["head_sha"])
         pr = release.current_merge(identity, get)
         sha = pr["merge_commit_sha"]
-        fields = dict(pull=pr["number"], head=signal["head_sha"], base=get("git/ref/heads/" + TARGET)["object"]["sha"])
+        fields = dict(signal_run=signal["id"], pull=pr["number"],
+                      head=signal["head_sha"], base=get("git/ref/heads/" + TARGET)["object"]["sha"])
     revision = promotion.commit(get, sha)
     if event == "workflow_run":
         require(revision["parents"] == [fields["base"], fields["head"]], "stale trial merge")
@@ -42,9 +45,7 @@ def route(env, payload, get):
                 controller=env["GITHUB_WORKFLOW_SHA"], **revision, **fields)
 
 
-def reuse(trial, scope, get, download):
-    if trial["event"] != "push":
-        return ""
+def observation(trial, get, download):
     pulls = get(f"commits/{trial['tested']}/pulls?per_page=100")
     require(len(pulls) == 1, "ambiguous trial")
     pr, = pulls
@@ -55,16 +56,34 @@ def reuse(trial, scope, get, download):
     pattern = rf"Trial (opened|reopened|synchronize|edited) {TARGET} {pr['number']} {head}"
     run = max((r for r in runs if re.fullmatch(pattern, r["display_title"])), key=lambda r: r["id"])
     number, attempt = run["id"], run["run_attempt"]
-    require(run["path"] == WORKFLOW and run["event"] == "workflow_run" and run["conclusion"] == "success"
-            and run["status"] == "completed", "failed trial")
+    publication.successful(run, "workflow_run", WORKFLOW)
+    jobs = release.jobs(get, f"actions/runs/{number}/attempts/{attempt}")
+    check, = [job for job in jobs if job["name"] == CHECK]
+    require(check["run_id"] == number and check["run_attempt"] == attempt and check["head_sha"] == run["head_sha"]
+            and check["status"] == "completed" and check["conclusion"] == "success", "missing observation")
     data, = download(number, f"trial-{number}-{attempt}", ["trial.json"], get)
     require(data["run"] == number and data["attempt"] == attempt and data["check"] == CHECK
-            and data["pull"] == pr["number"] and data["event"] == "workflow_run" and data["target"] == TARGET
-            and data["controller"] == run["head_sha"] and data["scope"] == scope and data["cleanup"] == "verified"
+            and data["head"] == head and data["base"] == trial["base"] and not data["reuse"]
+            and data["signal_run"] > 0 and data["pull"] == pr["number"]
+            and data["event"] == "workflow_run" and data["target"] == TARGET
+            and data["controller"] == run["head_sha"] and data["cleanup"] == "verified"
             and data["tree"] == trial["tree"] and data["parents"] == trial["parents"]
             and promotion.commit(get, data["tested"]) == dict(tree=trial["tree"], parents=trial["parents"]),
             "trial comparison failed")
-    return f"{number}/{attempt}/{fingerprint(data)}"
+    return data
+
+
+def reuse(trial, scope, get, download, *, mismatch=False):
+    if trial["event"] != "push":
+        return "", ""
+    data = observation(trial, get, download)
+    reference = f"{data['run']}/{data['attempt']}/{fingerprint(data)}"
+    control = ""
+    if mismatch:
+        require(data["scope"] == scope, "expected equivalent control")
+        control = reference
+        scope = fingerprint([scope, "controlled mismatch"])
+    return (reference if data["scope"] == scope else ""), control
 
 
 def main(command):
@@ -76,28 +95,34 @@ def main(command):
     else:
         require(trial == json.loads(env["TRIAL"]), "trial changed")
         plan = json.loads(env["MATRIX"])
+        require(plan == release.build(trial["tested"], release.planner.load_catalog_document(), "rehearse",
+                                      plan_attempt=plan["plan_attempt"]), "different rehearsal matrix")
     scope = fingerprint([plan["batches"], release.native_env.IMAGE])
-    if trial["event"] == "push" and env.get("FORCE_MISMATCH") == "true":
-        scope = fingerprint([scope, "controlled mismatch"])
+    mismatch = trial["event"] == "push" and env.get("FORCE_MISMATCH") == "true"
     try:
-        source = reuse(trial, scope, release.api, publication.archive)
+        source, control = reuse(trial, scope, release.api, publication.archive, mismatch=mismatch)
     except Exception as error:
+        # Missing evidence cannot demonstrate the controlled mismatch.
+        if mismatch:
+            raise
         print("Rehearsal fallback", type(error).__name__, file=sys.stderr)
-        source = ""
+        source, control = "", ""
     if command == "plan":
         print("trial=" + release.canonical(trial).decode())
         print("matrix=" + release.canonical(plan).decode())
         print("sha=" + trial["tested"])
         print("reuse=" + source)
+        print("control=" + control)
         return
     root = Path(env["RUNNER_TEMP"])
+    require(control == env["CONTROL"], "mismatch control changed")
     if env["REUSE"]:
         require(env["NATIVE"] == "skipped" and source == env["REUSE"], "missing trial evidence")
     else:
         require(env["NATIVE"] == "success", "incomplete trial")
         plan["execution"] = dict(event="workflow_run")
         release.evaluate(plan, root/"results", trial["tested"], "rehearse", trial["run"], attempt)
-    data = dict(trial, scope=scope, attempt=attempt, reuse=env["REUSE"], cleanup="verified")
+    data = dict(trial, scope=scope, attempt=attempt, control=control, reuse=env["REUSE"], cleanup="verified")
     (root/"trial.json").write_bytes(release.canonical(data))
     print("Observation only", release.canonical(data).decode())
 
