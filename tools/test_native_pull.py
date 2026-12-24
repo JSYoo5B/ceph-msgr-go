@@ -12,7 +12,7 @@ import native_pull
 
 
 class PullTests(unittest.TestCase):
-    def simulate(self, messages, limit=3):
+    def simulate(self, messages, limit=3, diagnostic=None):
         results = [subprocess.CompletedProcess([], int(bool(s)), "", s) for s in messages]
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(native_pull.subprocess, "run", side_effect=results) as run, \
@@ -21,6 +21,9 @@ class PullTests(unittest.TestCase):
             text = (Path(directory) / "pull-fixture.json").read_text()
             self.assertNotIn("private", text + log.getvalue())
             records = json.loads(text)
+            if diagnostic is not None:
+                self.assertEqual(records[-1]["diagnostic"], diagnostic)
+                self.assertIn("Docker diagnostic: " + diagnostic + "\n", log.getvalue())
             for record in records:
                 self.assertEqual("diagnostic" in record, record["outcome"] == "other")
             self.assertEqual(log.getvalue().count("Docker diagnostic:"),
@@ -82,3 +85,18 @@ class PullTests(unittest.TestCase):
             self.assertEqual(log.getvalue(), "reaper image pull 1/5: success\n")
             self.assertEqual(json.loads((Path(directory) / "pull-reaper.json").read_text()),
                              [{"attempt": 1, "outcome": "success", "exit_code": 0}])
+
+    def test_unclassified_docker_errors_preserve_only_the_cause(self):
+        cases = (
+            ('Get "https://private@registry.invalid/v2/?token=private": net/http: request canceled '
+             '(Client.Timeout exceeded while awaiting headers)', "client.timeout exceeded while awaiting headers"),
+            ("dial tcp 192.0.2.1:443: connect: no route to host", "no route to host"),
+            ("read tcp [2001:db8::1]:443: use of closed network connection", "use of closed network connection"),
+            ("http2: server sent GOAWAY and closed the connection; debug=private", "server sent goaway"),
+            ("stream error: stream ID 7; INTERNAL_ERROR; received from peer", "internal_error"),
+            ("remote error: tls: handshake failure", "tls: handshake failure"),
+            ("filesystem layer verification failed for digest sha256:private", "filesystem layer verification failed"),
+        )
+        for message, cause in cases:
+            with self.subTest(cause=cause):
+                self.assertEqual(self.simulate([message], limit=5, diagnostic="stderr: " + cause), ["other"])

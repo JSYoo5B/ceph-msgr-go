@@ -44,8 +44,12 @@ def classify(message):
 CAUSES = (
     "no space left on device", "disk full", "read-only file system",
     "permission denied", "input/output error", "failed to register layer",
+    "filesystem layer verification failed",
     "certificate signed by unknown authority", "certificate has expired",
     "certificate is not yet valid", "tls handshake failure", "x509",
+    "tls: handshake failure", "client.timeout exceeded while awaiting headers",
+    "no route to host", "use of closed network connection",
+    "server sent goaway", "internal_error",
     "connection aborted", "broken pipe", "server misbehaving", "proxyconnect",
     "unauthorized", "authentication required", "insufficient scope",
     "pull access denied", "no basic auth credentials", "error getting credentials",
