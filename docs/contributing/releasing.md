@@ -69,6 +69,29 @@ for any changed commit, including a different publication merge.
    attachment, including archive contents, filenames and embedded paths.
    Obtain explicit publication approval for the version and commit.
 
+## Dry run before tagging
+
+For the automatic publication path use a clean checkout of the protected
+push SHA, authenticated read access to Actions, checks and release drafts,
+and the push run ID and latest attempt. Use the appropriate command.
+
+```sh
+python3 tools/release.py evidence --target main --version v0.2.0 --sha "$candidate" --run "$run" --attempt "$attempt"
+python3 tools/release.py evidence --target support/0.1 --registered support/0.1 --version v0.1.1 --sha "$candidate" --run "$run" --attempt "$attempt"
+```
+
+The verifier reads the current tip, tag refs and matching drafts.
+Pin any existing draft to the exact commit. It checks the push's
+qualification and both push code workflows, reconstructs coverage and
+checks fresh job evidence or verifies promotion reuse again. The push plan
+and receipt request 90 days of retention. Rechecking a reused promotion
+looks up the recorded run directly, even after it leaves the discovery
+window. A changed attempt or missing evidence fails verification. Copy the
+summary and investigation links into the notes. Review all recovered
+failures, verify the tag rules separately and repeat after any change.
+Neither this command nor the workflow writes a tag or publishes notes.
+Manual qualification evidence alone cannot certify a publication push.
+
 ## Publish the checked commit
 
 From a clean checkout with the verified candidate and an unused version,
@@ -117,3 +140,65 @@ test "$(go list -m -f '{{.Version}}' "$module")" = "$version"
 printf '%s\n' 'package consumer' "import \"$module/client/control\"" 'var Dial = control.Dial' > consumer.go
 go build .
 ```
+
+## Review branch protection before cutover
+
+The read-only policy commands derive branch rules from the current
+`main.json` template and `publication-policy.json`. Supply every approved
+support line consistently. Omit the example line if unregistered.
+
+```sh
+python3 .github/scripts/main_rules.py policy snapshot --registered support/0.1 > "$before"
+python3 .github/scripts/main_rules.py policy plan --registered support/0.1
+python3 .github/scripts/main_rules.py policy ready --registered support/0.1
+python3 .github/scripts/main_rules.py policy verify --registered support/0.1
+python3 .github/scripts/main_rules.py policy rollback --registered support/0.1 --before "$before"
+```
+
+Keep the private snapshot outside the checkout. Confirm default branch,
+branch tips, staged variables, open PR destinations and workflow revisions
+separately. Review the plan and require representative open PRs before
+activation. The candidate producer admits only same-repository develop
+promotions to main. Main can contain merge commits absent from develop,
+so strict freshness there would force a backmerge. Maintenance branches
+require strict freshness. Development requires no release check.
+Readiness checks delivery, not approval. After an independently authorized
+cutover verify both the named rulesets and effective branch rules.
+If delivery fails, stop merges, compare the rollback diff with the saved
+snapshot and restore the affected rules, default and PR bases under
+maintainer control. Recheck delivery before resuming. Never remove
+history or version protections or rewrite branch tips to roll back.
+
+## Rehearse on a disposable target
+
+1. Before changing anything, record the default, tips, open PRs, ruleset
+   snapshot, repository variables, tag refs and release IDs privately.
+   Install the reviewed controllers on the default branch first. Keep
+   publication enforcement off. For the separate automatic rollout,
+   follow the [plan and full trials](../../.github/scenarios/README.md#automatic-qualification)
+   for a protected push and a PR, checking ordered parents, retargets
+   and superseded signals. Do not substitute the bounded trial for them.
+2. Under separate maintainer authorization create `rehearsal/qualification`
+   from the reviewed revision, protect it temporarily for merge commits
+   and enable `PUBLICATION_TRIAL=enabled`. Use only reviewed same-repository
+   changes. Never register the ref as a publication target.
+3. Retarget a temporary PR to it. Record signal ID, controller run and
+   attempt, `Rehearsal observation`, test merge, tree and parents from
+   `trial-<run>-<attempt>/trial.json`. Edit the title. Confirm the text
+   signal leaves the observation untouched. Push two corrections in
+   succession and confirm the older merge cannot pass the final live
+   comparison and the newer one has fresh evidence.
+4. Merge the reviewed trial PR. Compare the protected push SHA and tree
+   with the trial. Expect the source run, attempt and digest in `reuse`
+   and skipped native suites. Repeat with `PUBLICATION_TRIAL_MISMATCH=true`
+   before the second merge. Expect empty reuse and both native jobs.
+   The bounded campaign uses only the existing MON/MGR rehearsal row
+   on amd64 and arm64. It creates no publication check. Run
+   `python3 -m unittest discover -s tools -p test_publication_trial.py`
+   to inject missing evidence and stale outcomes without deleting proof.
+5. On a mismatch or missing proof, stop cutover, retain run links, fix
+   routing or evidence and rerun the entire affected trial. Restore both
+   trial variables, remove only the temporary rule and trial refs, and
+   compare rules, refs, tag list and releases with the snapshot. Record
+   cleanup, no publication and the two-row limit in the rehearsal report.
+   Resolve any drift before continuing to the branch protection review.

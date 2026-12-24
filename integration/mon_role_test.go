@@ -130,9 +130,11 @@ func msgr2Address(t *testing.T, addrs []nativeMgrAddress) ceph.Address {
 // an encoded JSON string) this test compares.
 type monPong struct {
 	Status *struct {
-		Name string `json:"name"`
-		Rank *int   `json:"rank"`
-		Map  *struct {
+		Name  string `json:"name"`
+		State string `json:"state"`
+		Epoch uint64 `json:"election_epoch"`
+		Rank  *int   `json:"rank"`
+		Map   *struct {
 			FSID string `json:"fsid"`
 		} `json:"monmap"`
 	} `json:"mon_status"`
@@ -418,6 +420,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// MON peers.
 	var monA ceph.Address
 	var quorumPeer *mon.Peer
+	var leaderChecked, peonChecked bool
 	for _, entry := range monMap.Mons {
 		target := msgr2Address(t, entry.Addrs.Addrvec)
 		if entry.Name == "a" {
@@ -436,6 +439,16 @@ func TestCephMonRoleIntegration(t *testing.T) {
 			t.Fatalf("mon.%s: pong %+v in generation %d", entry.Name, *pong.Status, reply.Generation)
 		}
 		t.Logf("mon.%s: MON-peer session generation %d, features %#x, mode %d; MPing answered by %s rank %d", entry.Name, id.Generation, id.Features, id.ConnectionMode, pong.Status.Name, *pong.Status.Rank)
+		switch pong.Status.State {
+		case "leader":
+			verifyLeaderReports(t, ctx, peer, fsid, peerID, advertised)
+			leaderChecked = true
+		case "peon":
+			if !peonChecked {
+				verifyPeonReplies(t, ctx, peer, admin, fsid, peerID, pong.Status.Epoch)
+				peonChecked = true
+			}
+		}
 		if entry.Name != "a" {
 			_ = peer.Close()
 			continue
@@ -453,6 +466,9 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		quorumPeer = peer
 	}
 	defer cleanuptest.Close(quorumPeer)
+	if !leaderChecked || !peonChecked {
+		t.Fatal("missing stock leader or peon")
+	}
 	// Every dialed session was admitted by Authorize before publication.
 	authorizedMu.Lock()
 	for _, entry := range monMap.Mons {

@@ -293,6 +293,21 @@ def pull_identity(pr):
             pr["head"]["ref"], full_sha(pr["head"]["sha"]))
 
 
+def current_merge(identity, get):
+    number = identity[0]
+    # Wait only for computation of the merge for these exact refs.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        current = get(f"pulls/{number}")
+        require(current["state"] == "open" and pull_identity(current) == identity,
+                "superseded pull request")
+        if current["mergeable"] is not None:
+            break
+    require(current["mergeable"] is True, "test merge unavailable")
+    return current
+
+
 def select_event(event, payload, env, get):
     """Select only immutable revisions. A live lookup may veto an obsolete PR."""
     require(env["GITHUB_REPOSITORY"] == REPOSITORY, "unexpected repository")
@@ -339,16 +354,7 @@ def select_event(event, payload, env, get):
     execution["signal_run"] = run["id"]
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
-    # Wait only for computation of the merge for these exact refs.
-    for delay in (0, 1, 2, 4, 8):
-        if delay:
-            time.sleep(delay)
-        current = get(f"pulls/{number}")
-        require(current["state"] == "open" and pull_identity(current) == identity,
-                "superseded pull request")
-        if current["mergeable"] is not None:
-            break
-    require(current["mergeable"] is True, "test merge unavailable")
+    current = current_merge(identity, get)
     sha = full_sha(current["merge_commit_sha"])
     # The PR can retain an earlier base SHA after the branch moves.
     # Only the test merge is checked out. Its first parent must be this tip.
@@ -407,6 +413,8 @@ def plan_command(args):
                 print(preview, file=summary)
     args.output.write_bytes(canonical(plan) + b"\n")
     print(outputs, end="")
+    if os.getenv("RELEASE_EXECUTION"):
+        print("digest=" + fingerprint(plan))
 
 
 def representative_preview(plan):
@@ -508,6 +516,10 @@ def evaluate(plan, results, sha, mode, run, attempt):
         job = plan["batches"][batch]["include"][index]
         require(match[5] == job["scenario"] == record["scenario"] and
                 job.get("arch", "amd64") == record["planned_arch"], "wrong scenario or architecture")
+        if (plan.get("execution", {}).get("event") == "workflow_run" and record.get("accepted") is True):
+            inventory = Path(source).with_name("cleanup-inventory.json")
+            require(record["native_cleanup"] == "verified" and json.loads(inventory.read_text())["verdict"] == "verified",
+                    "unverified candidate cleanup")
         retry_path = Path(source).with_name("release-retry.json")
         if retry_path.exists() and record.get("accepted") is True:
             retry = json.loads(retry_path.read_text())
@@ -628,6 +640,8 @@ def verify(get, run, attempt, sha, names):
         name = job["name"]
         require(job["run_id"] == run and job["run_attempt"] == attempt and
                 job["head_sha"] == info["head_sha"] and name not in seen, "ambiguous job " + name)
+        if name == "Open publication check" and job["status"] == "completed" and job["conclusion"] == "skipped":
+            continue
         require(job["status"] == "completed" and job["conclusion"] == "success", "unaccepted job " + name)
         seen.add(name)
     require(seen == names, "missing jobs %s, extra jobs %s" % (names - seen, seen - names))
@@ -639,6 +653,9 @@ def verify(get, run, attempt, sha, names):
 
 
 def evidence(args):
+    if args.target or args.version or args.registered:
+        import pretag
+        return pretag.evidence(args)
     revision(args.sha)
     plan = build(args.sha, planner.load_catalog_document(args.sha), "qualify")
     controller = api("actions/runs/%d" % args.run)["head_sha"]
@@ -726,6 +743,10 @@ def main():
         command = commands.add_parser(name)
         command.set_defaults(handler=handler)
         command.add_argument("--sha", required=True)
+        if name == "evidence":
+            command.add_argument("--target")
+            command.add_argument("--version")
+            command.add_argument("--registered", action="append", default=[])
         if name != "evidence":
             command.add_argument("--mode", choices=["qualify", "replay", "representative", "rehearse"], required=True)
         if name == "plan":
