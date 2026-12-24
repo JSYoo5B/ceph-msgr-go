@@ -161,7 +161,10 @@ image's source label and daemon version against the tag. Copy the file to
 `integration/fixture/ceph_releases.json` and run planner validation,
 the release definition tests and the fixture tests. Add the selected
 source's submodule commits to `tools/native_builder.py` before encoding.
-Keep previous receipts and their digests intact.
+Keep previous receipts and their digests intact. When the definitions change,
+review the complete file and set `approved` in `automated-native.yml` to its
+SHA-256 (`shasum -a 256 tools/ceph_releases.json`). Automatic PR checks use
+the base tools with that verified data for planning, execution and verdict.
 
 From the repository root run:
 
