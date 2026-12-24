@@ -13,7 +13,7 @@
 // traffic at an accepting MON. Statements that are choices rather than source
 // facts are marked Decision. Every other statement is derived from the pinned
 // sources below; the part-1 native observations are listed under "Part 1" and
-// "Unverified", which also names what was not observed.
+// "Native profiles and limits".
 //
 // # Sources
 //
@@ -750,10 +750,11 @@
 // the subscription policy, prefix, versions and changes. A starting stock
 // MGR logs the full and incremental changes applied before module startup.
 //
-// # Unverified
+// # Native profiles and limits
 //
 // Observed natively for part 1 (TestCephMonRoleIntegration, a three-MON
-// Tentacle fixture): the stock MONs admit a Go MON peer advertising the
+// Tentacle fixture over secure/aes256k IPv4 and IPv6 and CRC/aes IPv4):
+// the stock MONs admit a Go MON peer advertising the
 // MON-peer mask with the CRUSH-generation bits above, and a stock MGR, OSD
 // and MDS admit the Go listener's service-session masks of part 3 (an OSD
 // only with the CRUSH-generation admission bits).
