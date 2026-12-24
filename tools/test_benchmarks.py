@@ -11,11 +11,13 @@ class BenchmarkCoverage(unittest.TestCase):
              patch("benchmarks.Path.rglob", return_value=[]):
             product, excluded = benchmarks.inventory()
         self.assertEqual(excluded, {"internal/alloctest": "allocation refusal assertions"})
-        rows = benchmarks.results(product, [dict(Package="new", Action="pass")])
+        rows = benchmarks.results(product, [dict(Package="new", Action="skip")])
+        self.assertEqual(rows["new"]["skipped"], [])
         self.assertEqual(rows["new"]["status"], "missing")
 
     def test_outcomes(self):
-        events = [dict(Package="a", Action="skip", Test="BenchmarkA"),
+        events = [dict(Package="a", Action="output", Test="BenchmarkA", Output="--- SKIP: BenchmarkA"),
+                  dict(Package="a", Action="skip", Test="BenchmarkA"),
                   dict(Package="a", Action="pass"),
                   dict(Package="b", Action="fail"),
                   dict(Package="c", Action="output",
@@ -23,4 +25,5 @@ class BenchmarkCoverage(unittest.TestCase):
                   dict(Package="c", Action="pass")]
         rows = benchmarks.results({k: k for k in "abc"}, events)
         self.assertEqual([r["status"] for r in rows.values()], ["skipped", "failed", "measured"])
+        self.assertEqual(rows["a"]["skipped"], ["BenchmarkA"])
         self.assertEqual(rows["c"]["measurements"][0]["B/op"], 42)

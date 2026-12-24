@@ -59,8 +59,8 @@ def results(product, events):
         action, line = event["Action"], event.get("Output", "").strip()
         if action == "fail":
             row["status"] = "failed"
-        elif action == "skip" or line.startswith("--- SKIP:"):
-            row["skipped"].append(event.get("Test", line))
+        elif action == "skip" and event.get("Test"):
+            row["skipped"].append(event["Test"])
         elif line.startswith("cpu:"):
             row["cpu"] = line[4:].strip()
         elif line.startswith("Benchmark") and "ns/op" in line:
