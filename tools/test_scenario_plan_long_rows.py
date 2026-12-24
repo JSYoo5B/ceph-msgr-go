@@ -37,7 +37,7 @@ class LongRowTests(unittest.TestCase):
                 for entry in self.long:
                     self.assertIn("long row %s is planned only by its identifier" % entry["id"], explanation[0])
         chosen, _ = plan.select(self.scenarios, ["all"] + [entry["id"] for entry in self.long])
-        self.assertEqual(len(chosen), len(self.scenarios))
+        self.assertEqual(len(chosen), sum(plan.on_reference(entry["params"]) for entry in self.scenarios))
 
     def test_a_named_long_row_runs_alone_with_its_budget(self):
         planned = plan.matrix(self.long, plan.plan_sources())["include"]

@@ -80,7 +80,7 @@ func TestMDSSessionsPoolAndCapabilityContracts(t *testing.T) {
 }
 
 // mdsSessionsFeatureNames is the pinned feature_names list
-// (mds/cephfs_features.cc at mdsFreshSource), indexed by bit; the MDSMap dump
+// (mds/cephfs_features.cc at v20.2.4), indexed by bit; the MDSMap dump
 // keys a required feature as feature_<bit>.
 var mdsSessionsFeatureNames = []string{"reserved", "reserved", "reserved", "reserved", "reserved", "jewel", "kraken", "luminous", "mimic", "reply_encoding",
 	"reclaim_client", "lazy_caps_wanted", "multi_reconnect", "deleg_ino", "metric_collect", "alternate_name", "notify_session_state", "op_getvxattr",

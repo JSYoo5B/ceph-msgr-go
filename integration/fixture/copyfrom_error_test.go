@@ -12,7 +12,7 @@ import (
 func TestCopyFromErrorScopeObservesRuntimeApplicationAndRestoresOnce(t *testing.T) {
 	value := "false"
 	var mutations []string
-	scope, err := beginCopyFromError(context.Background(), 7, 0, func(ctx context.Context, daemon string, args ...string) ([]byte, error) {
+	scope, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 7, 0, func(ctx context.Context, daemon string, args ...string) ([]byte, error) {
 		if _, ok := ctx.Deadline(); !ok || daemon != "osd.7" {
 			t.Fatal("native option call is not bounded/owned")
 		}
@@ -40,7 +40,7 @@ func TestCopyFromErrorScopeObservesRuntimeApplicationAndRestoresOnce(t *testing.
 func TestCopyFromErrorScopeRetainsUncertainApplyAndDoesNotReplayRestore(t *testing.T) {
 	lost := errors.New("lost apply acknowledgement")
 	value, sets := "false", 0
-	scope, err := beginCopyFromError(context.Background(), 0, 0, func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	scope, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 0, 0, func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		if args[2] == "osd_copyfrom_max_chunk" {
 			return []byte(`{"osd_copyfrom_max_chunk":8388608}`), nil
 		}
@@ -69,7 +69,7 @@ func TestCopyFromErrorScopeRejectsInvalidEffectiveValuesBeforeMutation(t *testin
 	for _, raw := range []string{`{}`, `{"osd_debug_inject_copyfrom_error":"unknown"}`, `{"osd_debug_inject_copyfrom_error":0}`, `{"osd_debug_inject_copyfrom_error":true}`, `{"osd_debug_inject_copyfrom_error":false,"secret":"x"}`} {
 		t.Run(raw, func(t *testing.T) {
 			sets := 0
-			scope, err := beginCopyFromError(context.Background(), 0, 0, func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			scope, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 0, 0, func(_ context.Context, _ string, args ...string) ([]byte, error) {
 				if len(args) == 4 {
 					sets++
 				}
@@ -83,7 +83,7 @@ func TestCopyFromErrorScopeRejectsInvalidEffectiveValuesBeforeMutation(t *testin
 }
 
 func TestCopyFromErrorScopeRequiresAnEffectiveRuntimeChange(t *testing.T) {
-	scope, err := beginCopyFromError(context.Background(), 0, 0, func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	scope, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 0, 0, func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		if args[2] == "osd_copyfrom_max_chunk" {
 			return []byte(`{"osd_copyfrom_max_chunk":8388608}`), nil
 		}
@@ -159,7 +159,7 @@ func TestCopyFromErrorMarkerOnlyReachesExclusiveTestEnvironment(t *testing.T) {
 func TestCopyFromErrorScopeLowersChunkBeforeInjectorAndRestoresBoth(t *testing.T) {
 	values := map[string]string{copyFromErrorOption: "false", copyFromChunkOption: "8388608"}
 	var mutations []string
-	scope, err := beginCopyFromError(context.Background(), 0, copyFromMultiChunkLimit, func(ctx context.Context, daemon string, args ...string) ([]byte, error) {
+	scope, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 0, copyFromMultiChunkLimit, func(ctx context.Context, daemon string, args ...string) ([]byte, error) {
 		if _, ok := ctx.Deadline(); !ok || daemon != "osd.0" {
 			t.Fatal("native option call is not bounded/owned")
 		}
@@ -190,7 +190,7 @@ func TestCopyFromErrorScopeLowersChunkBeforeInjectorAndRestoresBoth(t *testing.T
 
 func TestCopyFromErrorScopeKeepsUncertainChunkRestorationWithoutReplay(t *testing.T) {
 	chunk, sets := "8388608", 0
-	scope, err := beginCopyFromError(context.Background(), 0, copyFromMultiChunkLimit, func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	scope, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 0, copyFromMultiChunkLimit, func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		if len(args) == 4 {
 			sets++
 			if args[2] == copyFromChunkOption {
@@ -218,7 +218,7 @@ func TestCopyFromErrorScopeKeepsUncertainChunkRestorationWithoutReplay(t *testin
 
 func TestCopyFromErrorScopeRejectsNonLoweringChunk(t *testing.T) {
 	sets := 0
-	_, err := beginCopyFromError(context.Background(), 0, 8388608, func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	_, err := beginCopyFromError(context.Background(), nativeEncoderCommit, 0, 8388608, func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		if len(args) == 4 {
 			sets++
 		}
@@ -273,32 +273,32 @@ func TestCopyFromMultiChunkBootstrapRetainsShortOpHistory(t *testing.T) {
 
 func TestCopyStagingListSeparatesTemporaryEntries(t *testing.T) {
 	raw := "#2:0e1c3ad4:::src:head#\n#-4:0e1c3ad4:::temp_2.0_0_4201_1:head#\n\n"
-	receipt, err := decodeCopyStaging([]byte(raw))
+	receipt, err := decodeCopyStaging(nativeEncoderCommit, []byte(raw))
 	if err != nil || receipt.Objects != 2 || !receipt.Complete || !reflect.DeepEqual(receipt.Temp, []string{"#-4:0e1c3ad4:::temp_2.0_0_4201_1:head#"}) {
 		t.Fatal("staging enumeration differs", err, receipt)
 	}
 	full := strings.Repeat("#2:00000000:::x:head#\n", copyStagingMax)
-	if receipt, err = decodeCopyStaging([]byte(full)); err != nil || receipt.Complete {
+	if receipt, err = decodeCopyStaging(nativeEncoderCommit, []byte(full)); err != nil || receipt.Complete {
 		t.Fatal("bounded enumeration claimed completeness", err)
 	}
 	for _, bad := range []string{"2:0:::x:head#", "#x:0:::y:head#", "#2:0:::y:head", "No such collection"} {
-		if _, err := decodeCopyStaging([]byte(bad)); err == nil {
+		if _, err := decodeCopyStaging(nativeEncoderCommit, []byte(bad)); err == nil {
 			t.Fatal("invalid native entry admitted", bad)
 		}
 	}
-	if _, err := decodeCopyStaging([]byte(strings.Repeat("#-4:0:::t:head#\n", copyStagingMaxTemp+1))); err == nil {
+	if _, err := decodeCopyStaging(nativeEncoderCommit, []byte(strings.Repeat("#-4:0:::t:head#\n", copyStagingMaxTemp+1))); err == nil {
 		t.Fatal("unbounded temporary list admitted")
 	}
 }
 
 func TestCopyGetHistoryRetainsOnlyCopyGets(t *testing.T) {
 	raw := `{"size":20,"duration":600,"ops":[{"description":"osd_op(osd.0.0:3 2.0 2:0e1c3ad4:::src:head [assert-version v3,copy-get max 32768] snapc 0=[] ondisk+read e13)","initiated_at":"t1"},{"description":"osd_op(client.4:3 2.0 2:1:::dst:head [copy-from2 ver 3] e13)","initiated_at":"t2"}]}`
-	receipt, err := decodeCopyGetHistory([]byte(raw))
+	receipt, err := decodeCopyGetHistory(nativeEncoderCommit, []byte(raw))
 	if err != nil || receipt.Ops != 2 || len(receipt.CopyGets) != 1 || receipt.CopyGets[0].InitiatedAt != "t1" || string(receipt.Size) != "20" {
 		t.Fatal("copy-get history differs", err, receipt)
 	}
 	for _, bad := range []string{`{}`, `{"ops":null}`, `[]`} {
-		if _, err := decodeCopyGetHistory([]byte(bad)); err == nil {
+		if _, err := decodeCopyGetHistory(nativeEncoderCommit, []byte(bad)); err == nil {
 			t.Fatal("invalid history shape admitted", bad)
 		}
 	}

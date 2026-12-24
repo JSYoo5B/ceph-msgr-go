@@ -1183,7 +1183,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if oracle.Source != mdsFreshSource || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
+	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
 		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool {
 		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
 	}
@@ -1261,7 +1261,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	checkNative := func(t *testing.T, action string, result nativeRBDLockResult) *nativeRBDLock {
 		t.Helper()
 		n := result.Native
-		if result.Source != mdsFreshSource || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
+		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
 			result.Mutation.Kind != "native-lock-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != (action == "observe-released") ||
 			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != oracle.Pool.ID ||

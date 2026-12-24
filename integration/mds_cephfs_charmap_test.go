@@ -211,11 +211,11 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	for i, e := range plan.Entries {
 		planned = planned && charmapWireNames[e.Name] != "" && e.Probe != "" && e.Probe != e.Name && i < len(charmapPlanOrder)
 	}
-	if oracle.Source != mdsFreshSource || oracle.Token != fresh.Token || len(oracle.Token) != 32 || oracle.FSID != fresh.FSID || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
+	if !testcluster.FixtureSource(oracle.Source) || oracle.Token != fresh.Token || len(oracle.Token) != 32 || oracle.FSID != fresh.FSID || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fresh.FSName || identity != "client.mds-cephfs-completion-"+oracle.Token || oracle.ClientIdentity != identity ||
 		oracle.ClientCaps["mds"] != "allow rw fsname="+fresh.FSName || oracle.NativeCaps["mds"] != "allow rwps fsname="+fresh.FSName || oracle.Plan.Directory != "ceph-msgr-completion-"+oracle.Token ||
 		plan.Dir != "charmap" || plan.Normalization != "nfkc" || len(plan.Entries) != len(charmapPlanOrder) || !planned || charmapWireNames[plan.Native.Name] == "" || plan.Native.Probe == "" ||
-		current.Source != mdsFreshSource || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
+		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("charmap oracle, native caps or closed plan differs")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
@@ -248,7 +248,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": nativeControl.receipts, "case_ms": caseTimes})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": plan, "facts": facts, "replies": replies, "native": nativeControl.receipts, "case_ms": caseTimes})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("charmap evidence exceeds bound")
 		}

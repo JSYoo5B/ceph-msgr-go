@@ -920,7 +920,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	} else if secondOracle.SecondPool != nil {
 		t.Fatal("native RBD oracle names a second pool for a journal variant without one", secondOracle.SecondPool)
 	}
-	if oracle.Source != mdsFreshSource || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
+	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
 		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != wantCaps {
 		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
 	}
@@ -1088,7 +1088,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if result.Source != mdsFreshSource || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
+		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
 			result.Mutation.Kind != "native-journal-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != strings.HasPrefix(action, "observe-") ||
 			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != oracle.Pool.ID ||

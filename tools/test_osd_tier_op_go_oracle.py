@@ -1,3 +1,4 @@
+import native_env
 import json
 from pathlib import Path
 import tempfile
@@ -87,7 +88,8 @@ class TierOpGoOracleTests(unittest.TestCase):
     def test_calls_are_bound_once_and_native_labels_are_never_reissued(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            (out / "daemon-version").write_text("ceph version 20.2.4 (%s) tentacle (stable)" % oracle.COMMIT)
+            (out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+            (out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
             FakeNative.calls = []
             with self.assertRaises(ValueError):
                 self.run_call(out, {"action": "observe", "object": "tier-absent"})

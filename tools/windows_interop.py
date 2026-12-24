@@ -1,5 +1,6 @@
 """Development-only Windows executables talking to an isolated WSL Ceph fixture."""
 
+import native_env
 import argparse
 import json
 import os
@@ -26,7 +27,7 @@ GO_LISTING = (None, (".", "integration/fixture"))
 
 PROJECT = Path(__file__).resolve().parent.parent
 MODULE = "github.com/JSYoo5B/ceph-msgr-go"
-DAEMON_VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
+DAEMON_VERSION = native_env.REFERENCE_DAEMON
 # The package of each native suite the Windows profiles run, in the order a
 # fixture runs them: the fixture's own runSuites runs api before client, whose
 # final recovery test leaves MON a down. No profile runs the daemon suite
@@ -403,7 +404,7 @@ def run(distro, diagnostics):
     build = Path(tempfile.mkdtemp(prefix="ceph-msgr-windows-build-", dir=os.getenv("RUNNER_TEMP")))
     # --exec preserves argv: a default shell consumes Windows backslashes.
     wsl = ["wsl.exe", "--distribution", distro, "--user", "root", "--exec"]
-    report = {"revision": revision, "go": version, "host": host, "ceph": "20.2.4",
+    report = {"revision": revision, "go": version, "host": host, "ceph": native_env.REFERENCE_VERSION,
               "fixture_image": IMAGE, "transport": "WSL loopback relay",
               "product_dependencies": dependencies, "fixtures": []}
     records = []

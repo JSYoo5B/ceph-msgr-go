@@ -102,12 +102,31 @@ def pinned(image):
 
 def candidate_images(sha):
     """Read candidate-owned runtime pins without importing or building the candidate."""
+    definitions = []
+    # Candidates predating release selection have two literal runtime
+    # constants. Read those only when neither definition exists.
+    for path in ("tools/ceph_releases.json", "integration/fixture/ceph_releases.json"):
+        try:
+            source = subprocess.check_output(["git", "show", sha + ":" + path], text=True,
+                                             stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError:
+            continue
+        definitions.append(source)
     images = {}
+    if definitions:
+        require(len(definitions) == 2 and definitions[0] == definitions[1], "candidate fixture definition differs")
+        definition = json.loads(definitions[0])
+        errors = native_env.release_problems(definition)
+        require(not errors, "; ".join(errors))
+        images = dict.fromkeys(("windows", "race"), pinned(definition["releases"][definition["reference"]]["image"]))
     for role, (path, name) in IMAGE_SOURCES.items():
+        if role in images:
+            continue
         source = subprocess.check_output(["git", "show", sha + ":" + path], text=True)
         values = re.findall(r'(?m)^[ \t]*(?:const )?' + name + r'[ \t]*=[ \t]*"([^"]+)"[ \t]*$', source)
         require(len(values) == 1, f"expected one runtime pin for {name}")
         images[role] = pinned(values[0])
+    require(images["windows"] == images["race"], "candidate fixture pin differs")
     return images
 
 
@@ -125,7 +144,7 @@ def coverage(plan, platform):
     native = []
     for job in planner.dispatched_jobs(plan):
         env = native_env.environment(job)
-        native.append(dict(job, arch=job.get("arch", "amd64"),
+        native.append(dict(job, planned_ceph=native_env.REFERENCE, arch=job.get("arch", "amd64"),
                            image=pinned(env["CEPH_MSGR_TEST_IMAGE"]),
                            test_run=env["CEPH_MSGR_TEST_RUN"]))
     native.sort(key=lambda row: (row["arch"], row["scenario"]))
@@ -146,9 +165,14 @@ def verify_coverage(plan, required):
     require(plan.get("coverage_sha256") == fingerprint(required), "release coverage digest mismatch")
 
 
+def qualified_rows(catalog):
+    """Return the reference rows, including historical patches and long rows."""
+    return [row for row in catalog["scenarios"] if planner.on_reference(row["params"])]
+
+
 def validate_scope(plan, catalog):
     """Prove one occurrence per required (architecture, row), including long rows."""
-    rows = catalog["scenarios"]
+    rows = qualified_rows(catalog)
     declared = {row["id"]: planner.job_parameters([row]) for row in rows}
     require(len(declared) == len(rows), "duplicate declared release row")
     expected = collections.Counter(("amd64", sid) for sid in declared)
@@ -237,7 +261,7 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
         arm, _ = planner.select(rows, ARM64)
         if mode == "qualify":
             fixed = [entry["id"] for entry in catalog["fixed_jobs"]]
-            batches = planner.batches(planner.matrix(rows)["include"])
+            batches = planner.batches(planner.matrix(qualified_rows(catalog))["include"])
         else:
             # select returns catalog order, independent of the selector order.
             arm, _ = planner.select(arm, [REHEARSAL_ROW])

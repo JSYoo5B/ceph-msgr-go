@@ -74,8 +74,8 @@ type copyFromErrorScope struct {
 // require a separate effective config get. No mutation is automatically retried.
 // A nonzero chunk lowers osd_copyfrom_max_chunk first, with its own readback,
 // before the injector is enabled; zero leaves the chunk limit untouched.
-func beginCopyFromError(ctx context.Context, id int, chunk uint64, admin func(context.Context, string, ...string) ([]byte, error)) (*copyFromErrorScope, error) {
-	s := &copyFromErrorScope{admin: admin, receipt: copyFromErrorReceipt{Schema: 1, Source: nativeEncoderCommit, OSD: id, ChunkOverride: chunk}}
+func beginCopyFromError(ctx context.Context, sourceCommit string, id int, chunk uint64, admin func(context.Context, string, ...string) ([]byte, error)) (*copyFromErrorScope, error) {
+	s := &copyFromErrorScope{admin: admin, receipt: copyFromErrorReceipt{Schema: 1, Source: sourceCommit, OSD: id, ChunkOverride: chunk}}
 	if id < 0 {
 		return s, errors.New("invalid owned copy-error OSD")
 	}
@@ -275,7 +275,7 @@ func (c *fixtureCluster) copyFromErrorControl(ctx context.Context, out string, f
 		if multi {
 			chunk = copyFromMultiChunkLimit
 		}
-		c.copyFromError, err = beginCopyFromError(ctx, osds[0].ID, chunk, c.adminSocket)
+		c.copyFromError, err = beginCopyFromError(ctx, c.profile.release().Commit, osds[0].ID, chunk, c.adminSocket)
 		c.copyFromErrorOut = out
 	case "restore":
 		if c.copyFromError == nil {
@@ -283,9 +283,9 @@ func (c *fixtureCluster) copyFromErrorControl(ctx context.Context, out string, f
 		}
 		err = c.copyFromError.Restore(ctx)
 	case "history":
-		err = observeCopyGetHistory(ctx, out, osds[0].ID, c.adminSocket)
+		err = observeCopyGetHistory(ctx, c.profile.release().Commit, out, osds[0].ID, c.adminSocket)
 	case "staging":
-		err = observeCopyStaging(ctx, out, osds[0].ID, fields[2], c.adminSocket)
+		err = observeCopyStaging(ctx, c.profile.release().Commit, out, osds[0].ID, fields[2], c.adminSocket)
 	default:
 		return errors.New("invalid copy-error scope action")
 	}

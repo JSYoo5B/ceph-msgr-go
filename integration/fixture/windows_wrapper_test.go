@@ -179,7 +179,7 @@ func TestWindowsWrapperEnvironmentIsAdmittedByTheFixture(t *testing.T) {
 				t.Fatalf("the fixture refuses the Windows wrapper's environment: %v", err)
 			}
 			if p.runtime != "host" || p.ipFamily != "4" || p.modeRejection != "" ||
-				!strings.HasPrefix(p.image, "quay.io/ceph/ceph:v20.2.4@sha256:") {
+				p.image != profileDefaultImage {
 				t.Fatalf("the Windows wrapper's profile is %+v", p)
 			}
 		})

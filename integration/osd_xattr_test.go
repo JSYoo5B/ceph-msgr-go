@@ -134,7 +134,7 @@ func nativeXattrCompare(t *testing.T, ctx context.Context, oracle osdFixtureOrac
 	if object == "" {
 		object = oracle.Name
 	}
-	if result.Schema != 1 || result.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || result.Fixture.ID != oracle.Pool || result.Fixture.Object != oracle.Name || result.Object != object || result.Namespace != input.Namespace || !strings.Contains(result.DaemonVersion, result.Commit) || !strings.Contains(result.DaemonVersion, "20.2.4") {
+	if result.Schema != 1 || !testcluster.FixtureSource(result.Commit) || result.Fixture.ID != oracle.Pool || result.Fixture.Object != oracle.Name || result.Object != object || result.Namespace != input.Namespace || !strings.Contains(result.DaemonVersion, result.Commit) || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) {
 		t.Fatal("native xattr receipt differs from selected fixture/source", result)
 	}
 	if input.ClientRole == "readonly" && result.ClientIdentity != "client.readonly" {

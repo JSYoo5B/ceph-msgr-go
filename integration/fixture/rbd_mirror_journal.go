@@ -44,7 +44,7 @@ import (
 //
 // Each phase records the source's `rbd status` migration section and `rbd
 // info` mirroring section of both images, and the destination's listing.
-// At rbdBaseSource: librbd/api/Migration.cc (prepare disables the source's
+// At v20.2.4: librbd/api/Migration.cc (prepare disables the source's
 // mirroring, the commit enables the destination's with a new global ID),
 // tools/rbd_mirror/image_replayer/BootstrapRequest.cc (a linked
 // non-primary image whose primary is gone finishes with -ENOLINK) and

@@ -174,6 +174,8 @@ func (o *Connection) WatchObject(ctx context.Context, request Request, options W
 // including partial replies and missed identities when ReturnCode is negative.
 // An early completion retained after a lost ordinary reply cannot be checked
 // against that reply's notify ID; the operation's unknown outcome remains.
+// If an early completion disagrees with the reply ID, NotifyObject returns
+// the reply and a messenger.OutcomeUnknownError wrapping message.ErrFrame.
 // ctx cancellation never proves remote cancellation or permits automatic retry.
 // The completion carries the message-data map (watcher GlobalID, cookie) to
 // reply followed by the missed watchers; on -ETIMEDOUT it keeps the partial
@@ -216,6 +218,7 @@ func (o *Connection) NotifyObject(ctx context.Context, request Request, payload 
 	c.core.Mu.Unlock()
 	if mismatch {
 		o.session.Fail(err)
+		err = &messenger.OutcomeUnknownError{Cause: err}
 	}
 	return &Notify{w}, reply, err
 }

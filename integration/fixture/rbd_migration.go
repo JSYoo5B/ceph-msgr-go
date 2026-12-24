@@ -48,7 +48,7 @@ import (
 // issued and is never reissued; whatever an uncertain action leaves goes
 // with the owned pools at fixture cleanup. Migration-record, trash and group
 // decoding stay in the test-only consumer.
-// Native behavior relied upon, at rbdBaseSource: librbd/api/Migration.cc
+// Native behavior relied upon, at v20.2.4: librbd/api/Migration.cc
 // (prepare, execute, commit and abort; the watcher refusals; the refusal of
 // non-user snapshots; the source moved to the trash with source MIGRATION;
 // the group membership moved to the destination and back; set_state and
@@ -164,7 +164,7 @@ type rbdMigrationState struct {
 // error-level stderr only. Every native class call is a librados exec of a
 // read method. An image's ID is its directory entry's, else its trash
 // entry's, else the one passed in. Sources: pybind/rbd/rbd.pyx and
-// pybind/rados/rados.pyx at rbdBaseSource; independent driver, no code
+// pybind/rados/rados.pyx at v20.2.4; independent driver, no code
 // copied.
 const rbdMigrationNativePython = `
 import hashlib, json, os, struct, sys, time
@@ -524,7 +524,7 @@ type rbdMigrationTrash struct {
 
 // rbdMigrationStatus is librbd's migration status as the Python binding
 // returns it. The binding fills dest_pool_id from the source pool ID
-// (pybind/rbd/rbd.pyx migration_status at rbdBaseSource); the test reads
+// (pybind/rbd/rbd.pyx migration_status at v20.2.4); the test reads
 // the destination pool from the migration records instead.
 type rbdMigrationStatus struct {
 	SourcePoolID        int64  `json:"source_pool_id"`
@@ -847,7 +847,7 @@ func (c *fixtureCluster) rbdMigrationControl(ctx context.Context, out string, fi
 	x.migration.lastRequestID = id
 	x.migration.next++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": x.migration.plan, "known_ids": maps.Clone(x.migration.ids)}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": x.migration.plan, "known_ids": maps.Clone(x.migration.ids)}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

@@ -13,7 +13,7 @@ import (
 // DATA keeps its own one-restart journal and target: it does not activate the
 // recovery profile or share that profile's mutable scope. The closed flow uses
 // the same native semantics and source provenance as the recovery fixture
-// (mdsFreshSource, LGPL-2.1 references; no native code
+// (v20.2.4, LGPL-2.1 references; no native code
 // copied): exact-GID fail, respawn, rank-0 adoption and old-incarnation fencing.
 
 func (c *fixtureCluster) mdsCephFSDataRankStatus(ctx context.Context) (mdsCephFSRankStatus, error) {
@@ -60,7 +60,7 @@ func (c *fixtureCluster) mdsCephFSDataWriteTarget() error {
 		restarts = 1
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-data-target.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds": x.current, "adopted_restarts": restarts,
 	})
 }

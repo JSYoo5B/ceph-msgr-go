@@ -183,7 +183,7 @@ func tierGoOracle(t *testing.T, ctx context.Context, input map[string]any) json.
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Schema != 1 || result.Commit != mdsFreshSource || result.Checkpoint != "tier-op-go-observer-v1" || result.Input["action"] != input["action"] {
+	if result.Schema != 1 || !testcluster.FixtureSource(result.Commit) || result.Checkpoint != "tier-op-go-observer-v1" || result.Input["action"] != input["action"] {
 		t.Fatal("tier observer result provenance differs", result.Schema, result.Commit, result.Checkpoint)
 	}
 	return result.Result
@@ -255,7 +255,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 	pools := createOwnedPools(t, ctx, base, 1, 2)
 	records := []tierGoRecord{}
 	observations := map[string]tierGoLocal{}
-	receipt := map[string]any{"source_commit": mdsFreshSource, "pools": pools.ids, "identity": client.Snapshot()}
+	receipt := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "pools": pools.ids, "identity": client.Snapshot()}
 	defer func() {
 		receipt["requests"] = records
 		receipt["observations"] = observations

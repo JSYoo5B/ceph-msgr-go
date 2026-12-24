@@ -65,10 +65,10 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	for i := range names {
 		names[i] = fmt.Sprintf("split-%03d-%s", i, strings.Repeat("s", 215))
 	}
-	if oracle.Source != mdsFreshSource || oracle.Token != fresh.Token || len(oracle.Token) != 32 || oracle.FSID != fresh.FSID || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
+	if !testcluster.FixtureSource(oracle.Source) || oracle.Token != fresh.Token || len(oracle.Token) != 32 || oracle.FSID != fresh.FSID || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fresh.FSName || identity != "client.mds-cephfs-completion-"+oracle.Token || oracle.ClientIdentity != identity ||
 		oracle.ClientCaps["mds"] != "allow rw fsname="+fresh.FSName || oracle.Plan.Directory != "ceph-msgr-completion-"+oracle.Token || !slices.Equal(oracle.Plan.SplitFiles, names) ||
-		current.Source != mdsFreshSource || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
+		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("split reconnect oracle or closed file plan differs")
 	}
 	frameLimit, minFragments := uint32(8<<10), 2
@@ -120,7 +120,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "facts": facts, "requests": requests, "submitted": submitted, "native": nativeControl.receipts, "native_reconnect_lines": nativeLines, "case_ms": caseTimes})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "facts": facts, "requests": requests, "submitted": submitted, "native": nativeControl.receipts, "native_reconnect_lines": nativeLines, "case_ms": caseTimes})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("split reconnect evidence exceeds bound")
 		}

@@ -63,7 +63,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 	cluster, gateway := rgwNativeStartFixture(t, ctx, managers)
 	control := cluster.Container.Container
 	version := string(rgwNativeExec(t, ctx, control, "ceph", "version"))
-	if !strings.Contains(version, "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964)") {
+	if !strings.Contains(version, cephReleases.reference().daemonVersion()) {
 		t.Fatal("unexpected native release/source identity")
 	}
 	user, err := gateway.CreateUser(ctx, rgw.UserConfig{ID: "rgw-native-multistripe", DisplayName: "Messenger fixture"})
@@ -312,7 +312,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 		sentinel = &manifest.Sentinel.OID
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": "7f793731f1b39eb4f465e960113d2363c311b964", "mode": "secure", "key": "aes256k",
+		"image": rgwNativeImage, "source": cephReleases.reference().Commit, "mode": "secure", "key": "aes256k",
 		"bytes": len(payload), "sha256": payloadHash, "stripes": layout, "head_sentinel": sentinel,
 		"native_index_shard": shard, "gc_chains": tagCount,
 		"put_reception": putReceipt, "delete_head_remove": removeReceipt, "delete_gc_enqueue": enqueueReceipt,

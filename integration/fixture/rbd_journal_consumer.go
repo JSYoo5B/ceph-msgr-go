@@ -19,7 +19,7 @@ import (
 //   - `produced`: its first batch of writes is journaled and applied, and its
 //     image client's commit position has left object set 0, while the Go
 //     client's position still names set 0. Its JournalTrimmer keeps the set
-//     (journal/JournalTrimmer.cc handle_metadata_updated at rbdBaseSource).
+//     (journal/JournalTrimmer.cc handle_metadata_updated at v20.2.4).
 //   - `trimmed`: after the Go test committed a position past set 0 and
 //     notified the journal header, the trimmer removed the set and raised
 //     the journal's minimum set.

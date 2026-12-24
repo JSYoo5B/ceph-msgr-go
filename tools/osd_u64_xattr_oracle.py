@@ -6,6 +6,7 @@ ABI selects STRING only. Seeding/independent state observations use librados C.
 No Go protocol bytes, stored-value conversion or native per-op cmp result are
 invented. The helper's aggregate result and observed effects are the oracle.
 """
+import native_env
 import argparse
 import ctypes as C
 import json
@@ -90,8 +91,7 @@ def run(root, out):
     req = request(omap.read_json(out / (NAME+"-input.json")))
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("U64 oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     owned = writes.check_ownership(omap.read_json(out / (writes.OWNED+".json")), metadata)
     if req["object"] not in owned or req["mirror"] not in owned:
         raise ValueError("U64 comparison names are outside fixture ownership")

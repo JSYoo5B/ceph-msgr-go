@@ -160,7 +160,7 @@ func validateIgnoreCacheNative(data []byte, plan ignoreCacheProbePlan) error {
 			Shard     int8   `json:"pg_shard"`
 		} `json:"placements"`
 	}
-	if len(data) > 256<<10 || json.Unmarshal(data, &result) != nil || !result.Complete || result.Source != nativeEncoderCommit || !reflect.DeepEqual(result.Plan, plan) || len(result.Steps) != 66 || len(result.Placements) != 10 {
+	if len(data) > 256<<10 || json.Unmarshal(data, &result) != nil || !result.Complete || result.Source != plan.SourceCommit || !reflect.DeepEqual(result.Plan, plan) || len(result.Steps) != 66 || len(result.Placements) != 10 {
 		return errors.New("native cache proof incomplete or foreign")
 	}
 	for _, step := range result.Steps {
@@ -231,7 +231,7 @@ func ignoreCacheProbeCommand(ctx context.Context, args []string) (result error) 
 		return err
 	}
 	id := hex.EncodeToString(token[:])
-	plan := ignoreCacheProbePlan{SourceCommit: nativeEncoderCommit, Token: id, Base: "ceph-msgr-cache-base-" + id, Tier: "ceph-msgr-cache-tier-" + id, Namespace: "cache-probe", Clients: map[string]string{}}
+	plan := ignoreCacheProbePlan{SourceCommit: p.release().Commit, Token: id, Base: "ceph-msgr-cache-base-" + id, Tier: "ceph-msgr-cache-tier-" + id, Namespace: "cache-probe", Clients: map[string]string{}}
 	for _, role := range []string{"rw", "ro", "base"} {
 		plan.Clients[role] = "client.cache-" + role + "-" + id
 	}
@@ -282,7 +282,7 @@ func ignoreCacheProbeCommand(ctx context.Context, args []string) (result error) 
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(receipt.Version, nativeEncoderCommit) {
+	if !strings.Contains(receipt.Version, c.profile.release().Commit) {
 		return errors.New("cache probe requires exact pinned daemon")
 	}
 	if err = writeIgnoreCacheJSON(out, "osd-ignore-cache-plan.json", plan); err != nil {

@@ -778,8 +778,10 @@ func copyStallGateChild(t *testing.T, name string) {
 	case "unavailable-control":
 		dir = filepath.Join(dir, "absent")
 	case "invalid-json", "missing-result", "verified":
+		stageCopyFixtureRelease(t, dir)
 		go fakeCommitStallControl(t, ctx, dir, name)
 	case "stop-not-run":
+		stageCopyFixtureRelease(t, dir)
 		go fakeCommitStallControl(t, ctx, dir, "verified")
 	}
 	t.Setenv("CEPH_MSGR_CONTROL_DIR", dir)

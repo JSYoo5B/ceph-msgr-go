@@ -46,14 +46,14 @@ type copyGetHistoryReceipt struct {
 // owned daemon's op history. The OSD issues one copy-get per chunk to the
 // source (PrimaryLogPG::_copy_some), so the count and "max" field are native
 // cursor evidence. Absence from a bounded history is not proof of absence.
-func observeCopyGetHistory(ctx context.Context, out string, id int, admin func(context.Context, string, ...string) ([]byte, error)) error {
+func observeCopyGetHistory(ctx context.Context, sourceCommit string, out string, id int, admin func(context.Context, string, ...string) ([]byte, error)) error {
 	call, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	raw, err := admin(call, "osd."+strconv.Itoa(id), "dump_historic_ops")
 	if err != nil {
 		return err
 	}
-	receipt, err := decodeCopyGetHistory(raw)
+	receipt, err := decodeCopyGetHistory(sourceCommit, raw)
 	if err != nil {
 		return err
 	}
@@ -61,8 +61,8 @@ func observeCopyGetHistory(ctx context.Context, out string, id int, admin func(c
 	return writeCopyReceipt(out, "osd-copyfrom-staging-history.json", receipt)
 }
 
-func decodeCopyGetHistory(raw []byte) (copyGetHistoryReceipt, error) {
-	receipt := copyGetHistoryReceipt{Schema: 1, Source: nativeEncoderCommit, CopyGets: []copyGetOp{}}
+func decodeCopyGetHistory(sourceCommit string, raw []byte) (copyGetHistoryReceipt, error) {
+	receipt := copyGetHistoryReceipt{Schema: 1, Source: sourceCommit, CopyGets: []copyGetOp{}}
 	if len(raw) > copyHistoryLimit {
 		return receipt, errors.New("native op history exceeds bound")
 	}
@@ -112,7 +112,7 @@ type copyStagingReceipt struct {
 // "bluestore list" admin command (BlueAdmin.cc). Starting at GHMIN includes
 // the temporary range, where generate_temp_object places partial copies
 // (pool -2-pool). Fewer than max entries establishes a complete enumeration.
-func observeCopyStaging(ctx context.Context, out string, id int, pg string, admin func(context.Context, string, ...string) ([]byte, error)) error {
+func observeCopyStaging(ctx context.Context, sourceCommit string, out string, id int, pg string, admin func(context.Context, string, ...string) ([]byte, error)) error {
 	if !copyStagingPG.MatchString(pg) {
 		return errors.New("invalid owned staging PG")
 	}
@@ -140,7 +140,7 @@ func observeCopyStaging(ctx context.Context, out string, id int, pg string, admi
 	if err != nil {
 		return err
 	}
-	receipt, err := decodeCopyStaging(raw)
+	receipt, err := decodeCopyStaging(sourceCommit, raw)
 	if err != nil {
 		return err
 	}
@@ -148,8 +148,8 @@ func observeCopyStaging(ctx context.Context, out string, id int, pg string, admi
 	return writeCopyReceipt(out, "osd-copyfrom-staging-list.json", receipt)
 }
 
-func decodeCopyStaging(raw []byte) (copyStagingReceipt, error) {
-	receipt := copyStagingReceipt{Schema: 1, Source: nativeEncoderCommit, Max: copyStagingMax, Temp: []string{}}
+func decodeCopyStaging(sourceCommit string, raw []byte) (copyStagingReceipt, error) {
+	receipt := copyStagingReceipt{Schema: 1, Source: sourceCommit, Max: copyStagingMax, Temp: []string{}}
 	if len(raw) > copyStagingLimit {
 		return receipt, errors.New("native object list exceeds bound")
 	}

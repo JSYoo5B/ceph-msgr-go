@@ -80,6 +80,28 @@ func TestFSIDMismatchCounter(t *testing.T) {
 	}
 }
 
+// TestCephReleaseRefusalIntegration checks that MonMap admission refuses a
+// cluster older than the supported release with ceph.ErrRelease.
+//
+//scenario:row mon-mgr.aes.ip4.ceph-squid.t-releaserefusal key=aes service=aes family=4 ceph=squid
+//scenario:covers Messenger/CephX
+//fixture:shareable authenticates and is refused by MonMap admission; changes nothing
+func TestCephReleaseRefusalIntegration(t *testing.T) {
+	if os.Getenv("CEPH_MSGR_TEST_CEPH") != "squid" {
+		t.Skip("requires a fixture of a release before Tentacle")
+	}
+	options := integrationOptions(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := control.Dial(ctx, options)
+	if c != nil {
+		_ = c.Close()
+	}
+	if c != nil || !errors.Is(err, ceph.ErrRelease) {
+		t.Fatal("expected the release refusal", err)
+	}
+}
+
 // TestCephWrongFSIDIntegration checks authenticated FSID admission against
 // stock MONs. The fixture's own key authenticates normally, so every MON
 // completes CephX and sends its MonMap; Options.ExpectedFSID names a cluster
@@ -89,14 +111,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 // same options with the fixture's FSID are then admitted with a Tentacle
 // minimum release, so the refusal is caused by the FSID alone.
 //
-// The other MonMap admission check, min_mon_release >= 20, has no native
-// negative here: a pinned v20.2.4 MON writes its own release into the first
-// MonMap unless the debug option mon_debug_no_initial_persistent_features is
-// set, and raises min_mon_release to the quorum's release whenever every
-// MonMap member is in quorum (MonmapMonitor::create_initial and
-// apply_mon_features, ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc). A
-// cluster of Tentacle MONs therefore serves 20 to clients; the refusal is
-// covered by TestMinimumReleaseAndPinnedFSID in client/control.
+// TestCephReleaseRefusalIntegration checks minimum release admission separately.
 //
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates and is refused by MonMap admission; changes nothing

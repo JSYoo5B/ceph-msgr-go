@@ -20,6 +20,7 @@ Explicit --compare ROOT OUT instead reads bounded osd-xattr-input.json and
 observes the caller object without modifying it, executes one independently
 constructed native vector on a separate mirror, and writes osd-xattr-result.json.
 """
+import native_env
 import argparse
 import base64
 import ctypes as C
@@ -38,7 +39,7 @@ MAX_OPERATIONS = 64
 MAX_INPUT = 1 << 20
 MAX_COMPARE_OUTPUT = 512 << 10
 COMPARE = {"eq": 1, "ne": 2, "gt": 3, "gte": 4, "lt": 5, "lte": 6}
-SOURCE_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 CLIENT_ROLES = {"test": b"client.test", "readonly": b"client.readonly"}
 
 
@@ -514,8 +515,7 @@ def collect(root, out):
         if not isinstance(metadata[field], str) or not metadata[field] or "\0" in metadata[field]:
             raise ValueError("invalid fixture identity")
     daemon_version = (out / "daemon-version").read_text().strip()
-    if len(daemon_version) > 512 or "20.2.4" not in daemon_version or SOURCE_COMMIT not in daemon_version:
-        raise ValueError("native xattr fixture does not identify the pinned Tentacle source")
+    native_env.run_release(out, daemon_version)
     native, cluster, io = Native(), C.c_void_p(), C.c_void_p()
     lib = native.lib
     native.check(lib.rados_create2(C.byref(cluster), b"ceph", b"client.test", 0))
@@ -620,8 +620,7 @@ def collect_comparison(root, out):
         raise ValueError("invalid fixture pool identity")
     with (out / "daemon-version").open("rb") as version_file:
         daemon_version = version_file.read(513).decode("utf-8").strip()
-    if len(daemon_version) > 512 or "20.2.4" not in daemon_version or SOURCE_COMMIT not in daemon_version:
-        raise ValueError("native xattr fixture does not identify the pinned Tentacle source")
+    native_env.run_release(out, daemon_version)
     native = Native()
     with client_connection(native, root, metadata, "test") as io:
         if request.get("client_role", "test") == "readonly":

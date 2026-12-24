@@ -371,8 +371,9 @@ type monRoleProvenance struct {
 // on a Linux amd64 Docker host: build this package's test binary for
 // linux/amd64 (CGO_ENABLED=0 go test -c -o <dir>/cephx.test ./internal/cephx),
 // put copies of tools/mon_role_native_encoder.{py,cc} and
-// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at
-// /tools, the binary at /oracle and a cache or empty directory at /work:
+// tools/native_builder.py, native_env.py, ceph_releases.json and
+// native_features.{h,py} in a writable directory mounted at /tools, the binary
+// at /oracle and a cache or empty directory at /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work -v <dir>:/oracle \
 //	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \

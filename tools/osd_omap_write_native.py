@@ -58,6 +58,7 @@ listing exists) and/or decodes caller-supplied raw obj_list_snap_response_t
 bytes with ceph-dencoder. --cleanup removes owned heads first, then every
 owned snap id with selfmanaged_snap_remove.
 """
+import native_env
 import argparse
 import ctypes as C
 import json
@@ -957,8 +958,7 @@ def collect(root, out, mode):
     omap.integer(metadata["pool_id"], (1 << 63) - 1, "fixture pool_id")
     with (out / "daemon-version").open("rb") as source:
         version = source.read(513).decode().strip()
-    if len(version) > 512 or "20.2.4" not in version or SOURCE_COMMIT not in version:
-        raise ValueError("OMAP write fixture is not pinned Tentacle")
+    native_env.run_release(out, version)
     if mode != "prepare":
         check_ownership(omap.read_json(out / (OWNED + ".json")), metadata)
     native = Native()

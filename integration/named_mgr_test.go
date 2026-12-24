@@ -55,7 +55,7 @@ func namedMgrNativeObserve(t *testing.T, ctx context.Context, controlDir, phase 
 	}
 	data, err := os.ReadFile(filepath.Join(controlDir, "named-mgr-oracle-"+phase+".json"))
 	var receipt namedMgrNativeReceipt
-	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, &receipt) != nil || receipt.Phase != phase || !receipt.Before.Available || !receipt.After.Available || receipt.Before.GID == 0 || receipt.Before.GID != receipt.After.GID || receipt.Before.Name != receipt.After.Name || receipt.Before.Epoch == 0 || receipt.After.Epoch < receipt.Before.Epoch || receipt.Version.Release != "tentacle" || !strings.HasPrefix(receipt.Version.Version, "20.2.") {
+	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, &receipt) != nil || receipt.Phase != phase || !receipt.Before.Available || !receipt.After.Available || receipt.Before.GID == 0 || receipt.Before.GID != receipt.After.GID || receipt.Before.Name != receipt.After.Name || receipt.Before.Epoch == 0 || receipt.After.Epoch < receipt.Before.Epoch || !testcluster.FixtureRelease(t).Names(receipt.Version.Version, receipt.Version.Release) {
 		t.Fatal("invalid independent native named MGR receipt", err, receipt)
 	}
 	return receipt

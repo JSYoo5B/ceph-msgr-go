@@ -321,7 +321,7 @@ func (x *osdCachePoolScope) save() error {
 		cleanup = x.Resources.Cleanup
 	}
 	return writeIgnoreCacheJSON(x.Out, "osd-cache-pools-fixture.json", map[string]any{
-		"source_commit": nativeEncoderCommit, "plan": x.Plan, "live_go_fixture": true,
+		"source_commit": x.Plan.SourceCommit, "plan": x.Plan, "live_go_fixture": true,
 		"steps": x.Steps, "finished": x.Finished, "finish_attempted": x.FinishAttempted, "tier_ops_selected": x.TierOps,
 		"cleanup_error": errorText,
 		"cleanup":       cleanup,
@@ -351,7 +351,7 @@ func (c *fixtureCluster) prepareOSDCachePools(ctx context.Context, out string) e
 		return err
 	}
 	id := hex.EncodeToString(token[:])
-	x := &osdCachePoolScope{Out: out, Plan: ignoreCacheProbePlan{SourceCommit: nativeEncoderCommit, FSID: c.profile.fsid, Token: id, Base: "ceph-msgr-cache-base-" + id, Tier: "ceph-msgr-cache-tier-" + id, Namespace: "cache-probe", Clients: map[string]string{}}}
+	x := &osdCachePoolScope{Out: out, Plan: ignoreCacheProbePlan{SourceCommit: c.profile.release().Commit, FSID: c.profile.fsid, Token: id, Base: "ceph-msgr-cache-base-" + id, Tier: "ceph-msgr-cache-tier-" + id, Namespace: "cache-probe", Clients: map[string]string{}}}
 	c.cachePools = x
 	for _, role := range []string{"rw", "ro", "base"} {
 		x.Plan.Clients[role] = "client.cache-" + role + "-" + id

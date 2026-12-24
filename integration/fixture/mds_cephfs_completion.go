@@ -49,7 +49,7 @@ import (
 // (set_reply_extra_bl, handle_conf_change, the constructor's read of
 // mds_client_delegate_inos_pct), mds/MDSRank.cc (MDSRankDispatcher::get_tracked_keys),
 // mon/MDSMonitor.cc (fail_mds_gid) and mds/MDSDaemon.cc (respawn) at
-// mdsFreshSource (LGPL-2.1 references; no code copied).
+// v20.2.4 (LGPL-2.1 references; no code copied).
 //
 // It excludes the other MDS profiles because its restarts and daemon settings
 // would change their receipts. A lost reply cannot be made with the blackhole
@@ -318,7 +318,7 @@ func mdsCephFSCompletionNativeCaps(fsName string) ceph.ClientCaps {
 // children and grandchildren, and the one planned snapshot of `snap`. The
 // nonblocking FLOCK probes name their four split files and the FCNTL probe
 // its one split file itself.
-// Source: pybind/cephfs/cephfs.pyx at mdsFreshSource; independent driver.
+// Source: pybind/cephfs/cephfs.pyx at v20.2.4; independent driver.
 const mdsCephFSCompletionNativePython = `
 import cephfs, fcntl, json, os, sys, time
 identity, fsname, directory, snapshot, action, path = sys.argv[1:7]
@@ -916,7 +916,7 @@ func (c *fixtureCluster) mdsCephFSCompletionJournal() error {
 		native = "client.mds-cephfs-completion-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-completion-owned.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "baseline_config": x.baselineConfig,
 		"mutations": x.mutations, "runtime": x.runtime, "central": x.central, "restarts": x.restarts, "current_mds": x.current, "owned_session_addresses": x.owned,
 	})
@@ -931,7 +931,7 @@ func (c *fixtureCluster) mdsCephFSCompletionWriteTarget() error {
 		}
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-completion-target.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds": x.current, "adopted_restarts": adopted,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds": x.current, "adopted_restarts": adopted,
 	})
 }
 
@@ -1151,7 +1151,7 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 	}
 	goCaps, nativeCaps := mdsCephFSCompletionGoCapsFor(c.profile, s.name), mdsCephFSCompletionNativeCapsFor(c.profile, s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-completion-oracle.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
 		"client_identity": c.profile.mdsCephFSCompletionIdentity, "native_identity": "client.mds-cephfs-completion-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD}, "native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
 		"plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "baseline_config": x.baselineConfig, "data_pool": s.oracle.DataPools[0], "data_pool_name": s.name + "-data",
@@ -1202,7 +1202,7 @@ func (c *fixtureCluster) mdsCephFSCompletionControl(ctx context.Context, out str
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSCompletionResult{Source: mdsFreshSource, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
+	result := mdsCephFSCompletionResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
 		FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1975,7 +1975,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 	}
 	ctx, stop := context.WithTimeout(ctx, 100*time.Second)
 	defer stop()
-	receipt := mdsCephFSCompletionCleanup{Source: mdsFreshSource, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Runtime: x.runtime, Central: x.central,
+	receipt := mdsCephFSCompletionCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Runtime: x.runtime, Central: x.central,
 		Restarts: x.restarts, ResidualSessions: []mdsSessionsNative{}, mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
 	if err := writeMDSFreshJSON(x.out, "mds-cephfs-completion-cleanup.json", receipt); err != nil {
 		return err

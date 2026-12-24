@@ -1,3 +1,5 @@
+import native_env
+import json
 import base64
 import ctypes as C
 import struct
@@ -130,7 +132,8 @@ class CompoundOracleTests(unittest.TestCase):
         rados.connect.side_effect = Stop
         with tempfile.TemporaryDirectory() as tmp:
             out = pathlib.Path(tmp)
-            (out / 'daemon-version').write_text('ceph version 20.2.4 (%s) tentacle' % oracle.xattr.SOURCE_COMMIT)
+            (out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+            (out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
             inputs = {oracle.NAME + '-input.json': {'case': 'mixed', 'object': 'main'}, 'osd-oracle.json': {}}
             with patch.object(oracle.omap, 'read_json', side_effect=lambda path: inputs.get(path.name, {})), \
                  patch.object(oracle.writes, 'check_ownership', return_value=[b'main', b'absent']), \

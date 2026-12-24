@@ -259,7 +259,7 @@ func (x *mdsCephFSCompletionControl) request(ctx context.Context, action string,
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if result.Source != mdsFreshSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if !testcluster.FixtureSource(result.Source) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS completion receipt scope differs: %s", result.Error)
 	}
@@ -560,7 +560,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	plan := oracle.Plan
 	payload, payloadErr := hex.DecodeString(plan.FencedPayloadHex)
 	fsName := fresh.FSName
-	if oracle.Source != mdsFreshSource || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
+	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" ||
 		identity != "client.mds-cephfs-completion-"+oracle.Token || oracle.ClientIdentity != identity || oracle.NativeIdentity != "client.mds-cephfs-completion-native-"+oracle.Token ||
 		oracle.ClientCaps["mon"] != "allow r" || oracle.ClientCaps["mds"] != "allow rw fsname="+fsName || oracle.ClientCaps["osd"] != "allow r tag cephfs data="+fsName ||
@@ -568,7 +568,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		!slices.Equal(plan.Children, []string{"lease", "replayed", "lost-file", "lost-dir", "fenced", "ro-file", "ro-dir", "snap", "deleg-plain", "deleg-grant", "deleg-held", "deleg-prime", "deleg-zero"}) ||
 		!slices.Equal(plan.Grandchildren, []string{"lease/leased", "snap/snap-file"}) || plan.Snapshot != "completion-"+oracle.Token[:8] || plan.ReconnectTimeout != "5" ||
 		payloadErr != nil || len(payload) != 5000 || oracle.DataPoolName != fsName+"-data" || oracle.DataPool < 0 ||
-		current.Source != mdsFreshSource || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce ||
+		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce ||
 		oracle.BaselineConfig["ms_blackhole_client"] != "false" || oracle.BaselineConfig["mds_early_reply"] != "true" || oracle.BaselineConfig["mds_log_pause"] != "false" ||
 		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
@@ -624,7 +624,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 			Native       []nativeMDSCephFSCompletionReceipt `json:"native"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, current, requests, leaseEv, lostEv, denyEv, windowEv, roEv, snapEv, snapshots, facts, findings, nativeControl.receipts, caseTimes,
+		}{testcluster.FixtureRelease(t).Commit, oracle, current, requests, leaseEv, lostEv, denyEv, windowEv, roEv, snapEv, snapshots, facts, findings, nativeControl.receipts, caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS completion evidence exceeds bound")

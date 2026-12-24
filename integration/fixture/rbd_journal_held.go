@@ -21,7 +21,7 @@ import (
 //     The primary executes it, sends one MOSDRepOp to each replica and
 //     answers the client only once every acting replica committed
 //     (osd/ReplicatedBackend.cc submit_transaction, do_repop_reply;
-//     osd/PrimaryLogPG.cc issue_repop and eval_repop at rbdBaseSource). The
+//     osd/PrimaryLogPG.cc issue_repop and eval_repop at v20.2.4). The
 //     test then resumes the replica and takes the answer.
 //   - held primary change: the append names an OSDMap epoch the cluster has
 //     not reached, so the primary holds it (osd/OSD.cc
@@ -222,7 +222,7 @@ func decodeRBDJournalPGQuery(pgid string, data []byte) (rbdJournalPGQuery, error
 	}
 	// An erasure-coded PG's primary names itself with its shard
 	// (<pgid>s<shard>) and each peer as <osd>(<shard>) (osd/osd_types.cc
-	// spg_t and pg_shard_t at rbdBaseSource). A shard is the member's index
+	// spg_t and pg_shard_t at v20.2.4). A shard is the member's index
 	// in the acting set, which is how the projection binds it.
 	shard := func(name, prefix string) (int, bool) {
 		rest, ok := strings.CutPrefix(name, prefix)

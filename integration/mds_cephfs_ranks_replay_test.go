@@ -183,7 +183,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	shape := nativeMDSCephFSRanksShape{Ranks: 3}
 	_, tokenErr := hex.DecodeString(oracle.Token)
 	fsName := fresh.FSName
-	if oracle.Source != mdsFreshSource || tokenErr != nil || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
+	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || identity != "client.mds-cephfs-ranks-"+oracle.Token || oracle.ClientIdentity != identity ||
 		oracle.ClientCaps["mon"] != "allow r" || oracle.ClientCaps["mds"] != "allow rw fsname="+fsName || oracle.ClientCaps["osd"] != "" || oracle.NativeCaps["mds"] != "allow rwp fsname="+fsName ||
 		!oracle.Extension || oracle.Shape != shape || plan.Directory != "ceph-msgr-ranks-"+oracle.Token || plan.Chain != "chain/hop" ||
@@ -251,7 +251,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			OSDDials      uint32                         `json:"osd_dials"`
 			CaseMillis    map[string]int64               `json:"case_ms"`
 			ElapsedMillis int64                          `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, opens, requests, migrations, chainFacts, inflight, takeover, snapshots(), facts, nativeControl.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
+		}{testcluster.FixtureRelease(t).Commit, oracle, opens, requests, migrations, chainFacts, inflight, takeover, snapshots(), facts, nativeControl.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS standby-replay evidence exceeds bound")

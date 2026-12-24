@@ -8,6 +8,7 @@ OSDMap.cc:1776-1778 requires the existing incarnation-2 bit21 mask.
 No upstream implementation is copied. Native CLI/librados are test-only.
 The ordinary three-replica fixture pool and all global settings stay unchanged.
 """
+import native_env
 import argparse
 import base64
 import ctypes as C
@@ -53,8 +54,7 @@ def fixture_identity(out):
     manifest = omap.read_json(out / "fixture-manifest.json")
     metadata = omap.read_json(out / "osd-oracle.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("upmap oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     if (manifest.get("osd") != "1" or manifest.get("osd_replicas") != "3"
             or manifest.get("osd_profile") not in PROFILES
             or metadata.get("profile") != manifest["osd_profile"]

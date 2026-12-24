@@ -44,7 +44,9 @@ type MapRequest struct {
 //
 // MOSDMap replies have no request correlation ID. A fresh connection isolates
 // this request from watches and prior replies. No automatic replay occurs after
-// transmission; cancellation ends only the local wait.
+// transmission. After send admission, a failed wait returns a
+// messenger.OutcomeUnknownError wrapping the cause. An already delivered
+// map takes precedence over cancellation or connection failure.
 func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest) (MapBatch, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
@@ -127,27 +129,32 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 			if err := s.Send(operation, message); err != nil {
 				return MapBatch{}, c.requestedOSDMapError(s, err)
 			}
-			select {
-			case batch := <-response:
-				return batch, nil
-			case <-s.Done():
-				// Preserve a fully accepted reply if connection cleanup wins
-				// the select after delivery. No remote work is inferred here.
-				select {
-				case batch := <-response:
-					return batch, nil
-				default:
-				}
-				return MapBatch{}, c.core.NamedMonitorError(s.Err())
-			case <-operation.Done():
-				return MapBatch{}, c.requestedOSDMapError(s, operation.Err())
-			}
+			return c.awaitRequestedOSDMap(operation, s, response)
 		}
 	}
 	if len(failures) != 0 {
 		return MapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
 	}
 	return MapBatch{}, errors.New("ceph: MON map has no Messenger v2 address")
+}
+
+func (c *clientRef) awaitRequestedOSDMap(ctx context.Context, s *messenger.Session, response <-chan MapBatch) (MapBatch, error) {
+	var err error
+	select {
+	case batch := <-response:
+		return batch, nil
+	case <-s.Done():
+		err = s.Err()
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	// Either signal may win the select after the reader delivered a map.
+	select {
+	case batch := <-response:
+		return batch, nil
+	default:
+		return MapBatch{}, &messenger.OutcomeUnknownError{Cause: c.requestedOSDMapError(s, err)}
+	}
 }
 
 // Operation cancellation and source failure can become visible together while

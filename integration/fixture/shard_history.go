@@ -416,9 +416,9 @@ func captureShardHistory(ctx context.Context, engine shardHistoryEngine, out, pg
 // stops at the first shard that failed. lost, unless negative, is the
 // stopped owned OSD that held the one empty position: its store is read at
 // that position (captureShardHistory with lost).
-func captureShardHistories(ctx context.Context, engine shardHistoryEngine, out string, before []byte, owned []int, lost int) (shardHistoryReceipt, error) {
+func captureShardHistories(ctx context.Context, sourceCommit string, engine shardHistoryEngine, out string, before []byte, owned []int, lost int) (shardHistoryReceipt, error) {
 	digest := sha256.Sum256(before)
-	receipt := shardHistoryReceipt{Schema: 1, Source: nativeEncoderCommit, BeforeSHA256: hex.EncodeToString(digest[:]), Shards: []shardHistoryShard{}}
+	receipt := shardHistoryReceipt{Schema: 1, Source: sourceCommit, BeforeSHA256: hex.EncodeToString(digest[:]), Shards: []shardHistoryShard{}}
 	pgid, acting, err := shardHistoryPlan(before, owned)
 	if err != nil {
 		return receipt, err
@@ -501,7 +501,7 @@ func (c *fixtureCluster) controlOSDShardHistoryRequest(ctx context.Context, out 
 	if engine.docker, err = testcontainers.NewDockerClientWithOpts(ctx); err != nil {
 		return fmt.Errorf("create shard-history Docker client: %w", err)
 	}
-	receipt, captureErr := captureShardHistories(ctx, engine, out, before, owned, lost)
+	receipt, captureErr := captureShardHistories(ctx, c.profile.release().Commit, engine, out, before, owned, lost)
 	closeErr := engine.docker.Close()
 	raw, err := json.Marshal(receipt)
 	if err == nil {
