@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +30,33 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
+
+// A restart drops only the Go peer registry entry. The listener, nonce,
+// MON identity and map stay fixed. Hold new transports until the stock
+// rank has queued the export and the replacement link exists.
+type rankRestart struct {
+	endpoint         string
+	dialing, release chan struct{}
+	once             sync.Once
+}
+type rankListener struct {
+	net.Listener
+	restart atomic.Pointer[rankRestart]
+	ctx     context.Context
+}
+
+func (l *rankListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if g := l.restart.Load(); err == nil && g != nil {
+		select {
+		case <-g.release:
+		case <-l.ctx.Done():
+			_ = c.Close()
+			return nil, l.ctx.Err()
+		}
+	}
+	return c, err
+}
 
 // mdsRolePeerReceipt is the public receipt of the fixture control
 // mds-role-peer.
@@ -679,6 +708,11 @@ func (r *mdsRoleRank) close() {
 // against the native inode, and rank 0's own subtree map (`get subtrees`)
 // shows the directory with authority mds.1.
 //
+// Restart the Go peer session at the same nonce and endpoint while
+// leaving its monitor session intact. A pending dial lets the stock
+// reconnect find a replacement link. Check the partial reset at rank 0
+// and delivery of the queued discovery to that replacement.
+//
 // Partial transfer: the second directory is exported through the stock
 // admin socket (`export dir`, MDSRank::_command_export_dir); the consumer
 // breaks the transport right after MExportDirPrep and again after
@@ -821,6 +855,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 
 	// start boots one Go MDS instance: a fresh nonce on a new port, the
 	// daemon, its MDS messenger and both consumers.
+	var listener *rankListener
 	start := func(label string, claims []cephmds.SubtreeBounds) *mdsRoleRank {
 		localMu.Lock()
 		host := local
@@ -834,8 +869,23 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		addresses := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+		// Put the first instance above the stock nonce in Messenger address
+		// order so that the inbound connection wins a simultaneous dial.
+		if label == "go-1" {
+			addresses[0].Nonce = 0x7fffffff
+		}
+		l := &rankListener{Listener: bound, ctx: ctx}
+		listener = l
+		dial := func(call context.Context, network, endpoint string) (net.Conn, error) {
+			if g := l.restart.Load(); g != nil && g.endpoint == endpoint {
+				g.once.Do(func() { close(g.dialing) })
+				<-call.Done()
+				return nil, call.Err()
+			}
+			return base.DialContext(call, network, endpoint)
+		}
 		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key,
-			ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
+			ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, Addresses: addresses, DialContext: dial})
 		if err != nil {
 			_ = bound.Close()
 			t.Fatal(label, err)
@@ -843,7 +893,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 			t.Fatal(label, "rotating MDS secrets", err)
 		}
-		messenger, err := daemon.Serve(mds.MessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
+		messenger, err := daemon.Serve(mds.MessengerOptions{Listener: l, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
 			AuthorizePeer: func(_ context.Context, id mds.PeerIdentity) error {
 				if !id.Dialed && !strings.HasPrefix(id.Entity, "mds.") {
 					return errors.New("only MDS peers are expected")
@@ -961,8 +1011,68 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.mu.Lock()
 	peers.breakIno = inoB
 	peers.mu.Unlock()
+	// Recreate the rank's peer session at exactly the advertised address.
+	// An empty local link answers the old SESSION_RECONNECT with a partial
+	// reset. The retained MExportDirDiscover must reach the new link.
+	var endpoint string
+	for _, a := range stock0 {
+		if a.Type == 2 {
+			endpoint = a.Endpoint.String()
+			break
+		}
+	}
+	g := &rankRestart{endpoint: endpoint, dialing: make(chan struct{}), release: make(chan struct{})}
+	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-trace-reset", "trace-reset"); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	listener.restart.Store(g)
+	restartCtx, endRestart := context.WithTimeout(ctx, 45*time.Second)
+	defer endRestart()
+	unblock := sync.OnceFunc(func() { close(g.release) })
+	defer unblock()
+	if endpoint == "" || !first.messenger.MarkDown(stock0) {
+		t.Fatal("no live rank 0 session to restart")
+	}
+	type dialResult struct {
+		p   *mds.Peer
+		err error
+	}
+	connected := make(chan dialResult, 1)
+	go func() { p, e := first.messenger.DialPeer(restartCtx, stock0); connected <- dialResult{p, e} }()
+	select {
+	case <-g.dialing:
+	case <-restartCtx.Done():
+		t.Fatal("replacement peer did not dial")
+	}
 	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-export-b", "export", dirB); r.Error != "" || !exportDirSucceeded(r.Output) {
 		t.Fatalf("export dir /%s: %+v", dirB, r)
+	}
+	unblock()
+	select {
+	case result := <-connected:
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		listener.restart.Store(nil)
+		id := result.p.Identity()
+		if id.Dialed || id.Generation != 1 || id.PeerName != 0 || !slices.Equal(id.Addresses, stock0) {
+			t.Fatalf("replacement peer %+v", id)
+		}
+		index, _ := peers.adopt(ctx, result.p)
+		peers.until(t, restartCtx, "retained discover on replacement session", func() bool {
+			return peers.count(func(e mdsPeerEvent) bool {
+				return e.Session == index && e.Generation == 1 && e.Verdict == mdsPeerFresh && e.Content != nil && e.Content.ExportDirDiscover != nil && e.Content.ExportDirDiscover.DirFrag.Ino == inoB
+			}) == 1
+		})
+		r := mdsRolePeer(t, ctx, controlDir, "mds-peer-reset-log", "log")
+		if r.Error != "" || !slices.ContainsFunc(r.Log, func(line string) bool {
+			return strings.Contains(line, first.addresses[0].Endpoint.String()) && (strings.Contains(line, "received session reset full=0") || strings.Contains(line, "received session reset full=false"))
+		}) {
+			t.Fatalf("stock peer did not report partial reset: %s %v", r.Error, r.Log)
+		}
+		t.Logf("same-address peer restart: stock rank 0 delivered discover on session %d generation 1", index)
+	case <-restartCtx.Done():
+		t.Fatal("rank 0 did not continue the replacement session")
 	}
 	t.Logf("rank 0's admin socket exports /%s to rank 1", dirB)
 	peers.until(t, ctx, "the export of /"+dirB+" or its cancel", func() bool {
@@ -986,7 +1096,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	})
 	peers.mu.Unlock()
 	t.Logf("stock export sequence of /%s with breaks %v: %v; resumes per session (before, after) %v", dirB, breaks, sequenceB, resumed)
-	if len(breaks) != 2 || preps != 1 || exports != 1 || len(dups) != 0 {
+	if !slices.ContainsFunc(slices.Collect(maps.Values(resumed)), func(pair [2]uint64) bool { return pair[1] >= pair[0]+2 }) || len(breaks) != 2 || preps != 1 || exports != 1 || len(dups) != 0 {
 		t.Fatalf("partial transfer of /%s: breaks %v, preps %d, exports %d, duplicates %v", dirB, breaks, preps, exports, dups)
 	}
 	peers.mu.Lock()
