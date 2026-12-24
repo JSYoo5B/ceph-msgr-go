@@ -67,7 +67,8 @@ func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {
 }
 
 // encodeCapsFront writes the v12 or v13 MClientCaps front: the head, the export or
-// non-export body, the snap trace and every v2-v12 trailer field.
+// non-export body, the snap trace, the v2-v12 trailer fields and, for v13,
+// the subvolume ID.
 func encodeCapsFront(c cephmds.Caps) []byte {
 	e := wire.Encoder{}
 	e.U32(c.Op)

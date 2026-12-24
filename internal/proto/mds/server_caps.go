@@ -20,7 +20,7 @@ func checkCapsForm(features uint64) error {
 	return nil
 }
 
-// checkCaps refuses MClientCaps content the pinned v12 encoder does not
+// checkCaps refuses MClientCaps content the v12 and v13 encoders do not
 // write: file_layout_t::to_legacy writes a zero CAS hash, object stripe unit
 // and unused field and a non-negative pool; an EXPORT carries only the cap
 // peer in its body (zero padding follows), a peer exists only for EXPORT and

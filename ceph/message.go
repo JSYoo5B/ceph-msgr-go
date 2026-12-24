@@ -70,7 +70,7 @@ const (
 
 // CephFS client and MDS daemon messages.
 const (
-	// ClientCapsMessage is sent and received with header 12/1.
+	// ClientCapsMessage is sent and received with header 12/1 or 13/1.
 	ClientCapsMessage uint16 = 0x310
 	// ClientLeaseMessage is sent and received with header 1/1.
 	ClientLeaseMessage uint16 = 0x311
