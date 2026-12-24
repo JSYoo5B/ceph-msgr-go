@@ -49,3 +49,76 @@ func TestPayloadMetadataResolution(t *testing.T) {
 	}
 	l.Release()
 }
+
+func TestMetadataAdmissionCause(t *testing.T) {
+	for _, path := range []string{"submit", "forward"} {
+		for _, wait := range []string{"bytes", "slot"} {
+			for _, end := range []string{"lost", "cancel"} {
+				t.Run(path+"/"+wait+"/"+end, func(t *testing.T) {
+					checkMetadataAdmissionCause(t, path, wait, end)
+				})
+			}
+		}
+	}
+}
+
+func checkMetadataAdmissionCause(t *testing.T, path, wait, end string) {
+	t.Helper()
+	c, s := mdsAdmissionSession(t)
+	c.core.Config.MaxInFlightBytes = 4096
+	base, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	var release func()
+	if wait == "bytes" {
+		held, err := c.core.Reserve(base, nil, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = held.Release
+	} else {
+		c.core.Calls <- struct{}{}
+		release = c.core.ReleaseCall
+	}
+	request := Request{Op: cephmds.OpSetxattr, Data: make([]byte, 4096)}
+	previous := &Session{conn: &Connection{client: c}}
+	forward := &RequestCall{session: previous, transaction: 7, request: request, resolved: true, err: &RequestForwardedError{}}
+	op, cancel := context.WithCancel(base)
+	defer cancel()
+	ctx := mdsAdmissionObserve(op)
+	done := make(chan error, 1)
+	go func() {
+		if path == "forward" {
+			_, err := s.ResubmitForwarded(ctx, forward)
+			done <- err
+			return
+		}
+		_, err := s.Submit(ctx, request)
+		done <- err
+	}()
+	mdsAdmissionAwait(t, ctx.entered)
+	want := errors.New("metadata session lost")
+	if end == "lost" {
+		s.lost(want)
+	} else {
+		want = context.Canceled
+		cancel()
+	}
+	if err := <-done; !errors.Is(err, want) {
+		t.Fatalf("admission returned %v, want %v", err, want)
+	}
+	if forward.forwarded || len(s.requests) != 0 {
+		t.Fatal("failed admission consumed a forward or registered a request")
+	}
+	if wait == "slot" && len(c.core.Calls) != 1 {
+		t.Fatal("lost another request's slot")
+	}
+	release()
+	l, err := c.core.Reserve(base, nil, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Release()
+	if len(c.core.Calls) != 0 {
+		t.Fatal("failed admission leaked a slot")
+	}
+}

@@ -285,7 +285,8 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 }
 
 func (s *Session) reserveRequest(ctx context.Context, r Request) (*payload.Lease, error) {
-	return s.conn.client.core.Reserve(ctx, s.done, uint64(len(r.Data)))
+	charge, err := s.conn.client.core.Reserve(ctx, s.done, uint64(len(r.Data)))
+	return charge, s.requestAdmissionError(err)
 }
 
 // A fast reply or session failure may have resolved the call before
@@ -372,7 +373,10 @@ func requestFeatures(features []byte) error {
 }
 
 func (s *Session) acquireSlot(ctx context.Context) error {
-	err := s.conn.client.core.AcquireCall(ctx, s.done)
+	return s.requestAdmissionError(s.conn.client.core.AcquireCall(ctx, s.done))
+}
+
+func (s *Session) requestAdmissionError(err error) error {
 	if errors.Is(err, messenger.ErrClosed) {
 		if cause := s.Err(); cause != nil {
 			return cause
