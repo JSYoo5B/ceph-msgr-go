@@ -466,7 +466,8 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-done
-	if !errors.Is(got.err, message.ErrFrame) {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(got.err, &unknown) || !errors.Is(unknown, message.ErrFrame) {
 		t.Fatal("mismatched early completion accepted", got.err)
 	}
 	if _, err := got.n.Next(ctx); !errors.Is(err, message.ErrFrame) {
