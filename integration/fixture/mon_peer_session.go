@@ -23,9 +23,9 @@ with open(path, 'rb') as f:
     raw = f.read(4097)
 os.unlink(path)
 r = json.loads(raw) if len(raw) <= 4096 else {}
-if not isinstance(r, dict) or not valid_request(r) or r['id'] not in ('first','smaller','larger','partial') or r.get('mode') not in ('secure','crc'):
+if not isinstance(r, dict) or not valid_request(r) or r['id'] not in ('first','smaller','larger','partial','quorum') or r.get('mode') not in ('secure','crc'):
     raise SystemExit('bad MON session input')
-port = {'first':21000, 'smaller':21001, 'larger':21002, 'partial':21003}[r['id']]
+port = {'first':21000, 'smaller':21001, 'larger':21002, 'partial':21003, 'quorum':21004}[r['id']]
 if r['address'] != 'v2:127.0.0.1:%d/0' % (port + (-100 if r['id']=='smaller' else 100)):
     raise SystemExit('bad MON session address')
 with tempfile.TemporaryDirectory() as w:
@@ -37,6 +37,11 @@ with tempfile.TemporaryDirectory() as w:
         subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20, check=True)
     setup(['monmaptool','--create','--enable-all-features','--set-min-mon-release','tentacle',
            '--fsid',r['fsid'],'--addv','a','[v2:127.0.0.1:%d/0]' % port,'--addv','b','['+r['address']+']',monmap])
+    if r['id'] == 'quorum':
+        # One vote for stock rank zero and an empty voter store. Stop
+        # before accepting a value. Never join the provider's real map.
+        with open('/out/mon-vote.json', 'w') as plan:
+            json.dump({'fsid':r['fsid'], 'voter':'b', 'vote_for':0, 'last_committed':0}, plan)
     args = ['ceph-mon','-c','/dev/null','-i','a','--mon-data',data,'--keyring',keyring,
             '--log-file',log,'--run-dir',w,'--admin-socket',w+'/asok','--pid-file',w+'/pid']
     setup(args + ['--mkfs','--monmap',monmap])
@@ -90,4 +95,4 @@ func (c *fixtureCluster) controlMonSession(ctx context.Context, out string, fiel
 }
 
 var _ = defineRequestControl("mon-session", controlAfterRanked, (*fixtureCluster).controlMonSession)
-var _ = collectDiagnosticFiles("mon-session.json", "mon-session-stop.json")
+var _ = collectDiagnosticFiles("mon-vote.json", "mon-session.json", "mon-session-stop.json")

@@ -74,7 +74,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 	monSend(t, ctx, peer, gen, 0, cephmon.MonProbe{FSID: fsid, Op: monproto.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
 	reply := monNext(t, ctx, peer, "MMonProbe answer", func(v any) bool { _, ok := v.(cephmon.MonProbe); return ok })
 	probe := reply.Decoded.(cephmon.MonProbe)
-	if probe.FSID != fsid || (probe.Op != monproto.MonProbeOpReply && probe.Op != monproto.MonProbeOpMissingFeatures) || reply.Generation != gen {
+	if probe.FSID != fsid || probe.Op != monproto.MonProbeOpReply || len(probe.MonMap) == 0 || probe.PaxosFirst > probe.PaxosLast || reply.Generation != gen {
 		t.Fatalf("stock MMonProbe answer %+v in generation %d", probe, reply.Generation)
 	}
 	t.Logf("MMonProbe: stock mon.%s answered op %d, quorum %v, leader %d, paxos %d..%d, monmap %d bytes, required features %#x, release %d",
@@ -149,6 +149,14 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 				t.Logf("MMonSync: forced break after the cookie: resumes %d -> %d, resets %d -> %d, generation %d -> %d", resumesBefore, resumes, resetsBefore, resets, gen, after)
 			}
 			if chunk.Op == monproto.MonSyncOpLastChunk {
+				// A fresh application request after LAST cannot replay it.
+				generation := peer.Identity().Generation
+				monSend(t, ctx, peer, generation, 0, cephmon.MonSync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie})
+				expired := monNext(t, ctx, peer, "spent sync cookie", func(v any) bool { _, ok := v.(cephmon.MonSync); return ok })
+				refusal := expired.Decoded.(cephmon.MonSync)
+				if expired.Generation != generation || refusal.Op != monproto.MonSyncOpNoCookie || refusal.Cookie != cookie.Cookie || len(refusal.Chunk) != 0 {
+					t.Fatalf("spent cursor: op %d generation %d bytes %d", refusal.Op, expired.Generation, len(refusal.Chunk))
+				}
 				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes (largest %d), last committed %d, last key %q", op, chunks, bytes, largest, chunk.LastCommitted, chunk.LastKey)
 				return
 			}

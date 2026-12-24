@@ -31,6 +31,8 @@ import (
 // nonces make the network-order port decide the race. The stock log
 // distinguishes WAIT, replacement and partial reset. Its single queued
 // probe and the replies to Go sends must reach one consumer in sequence.
+// A separate bootstrap elects the stock member and stops at the first
+// proposed transaction, without committing anything on the Go side.
 //
 //spec:live MON daemon role
 //scenario:row mon-role.aes256k.ip4.container.t-monpeersession key=aes256k service=aes256k family=4 stress= runtime=container
@@ -44,7 +46,7 @@ func TestCephMonPeerSessionIntegration(t *testing.T) {
 		t.Skip("requires container fixture")
 	}
 	requireUsableFixture(t, dir)
-	for i, name := range []string{"first", "smaller", "larger", "partial"} {
+	for i, name := range []string{"first", "smaller", "larger", "partial", "quorum"} {
 		if !t.Run(name, func(t *testing.T) { runMonSession(t, dir, name, uint16(21000+i)) }) {
 			return
 		}
@@ -193,6 +195,10 @@ func runMonSession(t *testing.T, dir, name string, port uint16) {
 	if peer.Identity().Dialed != (name == "smaller") {
 		t.Fatal("wrong winning direction")
 	}
+	if name == "quorum" {
+		verifyMonQuorum(t, ctx, peer, dir)
+		return
+	}
 	var dropped <-chan struct{}
 	if name == "partial" {
 		dropped = lost.discarded
@@ -308,6 +314,9 @@ func startStockMon(t *testing.T, ctx context.Context, dir, name string, self cep
 			t.Fatal("stock MON log counts", err)
 		}
 		t.Logf("stock MON %v", counts)
+		if name == "quorum" {
+			return
+		}
 		want := map[string]int{"identified": 0, "wait": 0, "lost": 0, "won": 0, "partial": 0, "first": 1, "second": 1, "ping": 2}
 		switch name {
 		case "first":

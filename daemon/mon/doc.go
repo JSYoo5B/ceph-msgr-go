@@ -721,6 +721,21 @@
 // sender rank is the elected leader, so a Paxos message from a non-leader can
 // abort a stock peon and the fixture never sends one from a non-member).
 //
+// TestCephMonPeerSessionIntegration exercises a private two-member
+// bootstrap. Rank one votes for the stock rank zero, checks the victory
+// epoch and membership, exchanges a timestamped heartbeat and answers
+// COLLECT with LAST. The test stops at the first nonempty BEGIN after
+// the lease. The voter never accepts or commits that transaction.
+//
+// TestCephMonRoleIntegration checks a matching scrub result on a stock
+// peon and a timecheck PONG bound to epoch and round. The stock leader
+// acknowledges transport of a global ID request and empty pending-key
+// and health reports. These ACKs establish no service state. A separate
+// MLog receives MLogAck at the submitted sequence. Both full and recent
+// sync end with LAST_CHUNK followed by NO_COOKIE on a fresh request.
+// TestMonSyncLostReply uses two Go peers to isolate local uncertainty
+// when a request reached the provider but its ACK and reply are lost.
+//
 // # Part 3: client and daemon service traffic
 //
 // The implementation covers the codecs in internal/proto/mon, internal/proto/osd,
