@@ -106,7 +106,7 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				if !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("profile silently downgraded", err)
 				}
-				if got := <-advertised; got != full|crushV2AdmissionFeature {
+				if got := <-advertised; got != full|1<<11|1<<13|crushV2AdmissionFeature {
 					t.Fatal("peer did not receive fixed profile", got)
 				}
 				if err := <-done; err != nil {
@@ -134,7 +134,7 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 						Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: 1,
 						ServerSupported: Features | profile | 1<<58 | 1<<49 | 1<<18, ServerRequired: peerRequired,
 						IdentFeatures: func(bits uint64) error {
-							if bits != Features|profile|crushV2AdmissionFeature {
+							if bits != Features|profile|1<<11|1<<13|crushV2AdmissionFeature {
 								return errors.New("OSD profile advertised uncontrolled features")
 							}
 							return nil

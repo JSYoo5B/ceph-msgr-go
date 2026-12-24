@@ -16,7 +16,9 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 	supported, _ := handshakeFeatures(4, Profile{})
 	// Offline vectors predate the CRUSH_V2 admission bit. MDS v6 and early request-only
 	// v8 vectors also predate HASHPSPOOL admission.
-	base := supported &^ (1 << 36)
+	// Retained payload vectors also omit the two client map bits.
+	const mapEncoding = 1<<11 | 1<<13
+	base := supported &^ (1<<36 | mapEncoding)
 	mon, _ := handshakeFeatures(1, Profile{})
 	masks := map[string]uint64{
 		"OSDFeatures":                   base,
@@ -37,7 +39,7 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		// map encoding on the return path, not these request payloads.
 		"OSDMonFeatures":     OSDMonFeatures &^ (1 << 39),
 		"OSDPublicFeatures":  OSDPublicFeatures,
-		"offlineMonFeatures": mon &^ (1<<36 | 1<<30 | 1<<21 | 1<<39),
+		"offlineMonFeatures": mon &^ (mapEncoding | 1<<36 | 1<<30 | 1<<21 | 1<<39),
 	}
 	if strings.Count(string(data), "constexpr std::uint64_t ") != len(masks) {
 		t.Fatal("native feature set differs from policy table")

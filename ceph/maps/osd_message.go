@@ -19,7 +19,7 @@ type OSDMessage struct {
 	FSID ceph.FSID
 	// OldestMap is Tentacle's cluster_osdmap_trim_lower_bound, not a promise
 	// that the message contains the sender's entire retained history.
-	// Both bounds are absent (zero) in the negotiated version-1 envelope.
+	// Both bounds are absent (zero) in a version-1 envelope.
 	OldestMap, NewestMap uint32
 	FullMaps             []OSDBlob
 	IncrementalMaps      []OSDBlob

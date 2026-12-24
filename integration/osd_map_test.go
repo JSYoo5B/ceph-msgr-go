@@ -23,6 +23,7 @@ import (
 // TestCephOSDMapDeliveryIntegration advances the map and checks the observed
 // epoch against the native OSD for the selected change.
 //
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mapdelivery key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 test_run=^TestCeph(MonOSDMaps|OSDMapDelivery)Integration$
 //scenario:covers Daemon-to-daemon
 //fixture:shareable sets noout to advance the map and unsets it with a checked cleanup command; otherwise reads only
 func TestCephOSDMapDeliveryIntegration(t *testing.T) {
@@ -103,16 +104,13 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 			cancel()
 			t.Fatalf("native OSD map delivery: phase=%s target=%d request-epoch=%d newest=%d trim=%d read=%v error=%v", phaseName, oracle.ID, epoch, newest, applied.Trim, readError, err)
 		}
-		if batch.FSID.String() != current.FSID || batch.Version != 1 || batch.CompatVersion != 1 || batch.OldestMap != 0 || batch.NewestMap != 0 {
+		if batch.FSID.String() != current.FSID || batch.Version != 4 || batch.CompatVersion != 3 || batch.OldestMap < applied.Trim || batch.NewestMap < current.Epoch {
 			cancel()
-			t.Fatal("negotiated native map envelope metadata", batch.Version, batch.CompatVersion)
+			t.Fatal("negotiated native map envelope metadata", batch.Version, batch.CompatVersion, batch.OldestMap, batch.NewestMap)
 		}
-		// OSDService::send_incremental_map sends the latest full map only when
-		// the requested epoch is below the OSD's own oldest retained map;
-		// otherwise it sends at most osd_map_share_max_epochs (40) of the most
-		// recent incrementals. Earlier tests in a long suite can create more
-		// than 40 epochs while the OSD still retains epoch 1, so an ancient
-		// request may legitimately receive only the newest 40 incrementals.
+		// OSDService::send_incremental_map limits the requested history to
+		// osd_map_share_max_epochs (40) before checking the trim boundary.
+		// Only a gap after that adjustment requires a full map at the boundary.
 		// The window is the OSD's own newest 40 epochs, which may trail the MON's
 		// current epoch by a map or two: require 40 contiguous ascending epochs
 		// that start well after the requested one.

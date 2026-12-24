@@ -46,7 +46,10 @@ func TestCephMonPoolStatsIntegration(t *testing.T) {
 			t.Fatal("unknown pool returned")
 		}
 		stat, ok := got.Pools[name]
-		if ok && native.NumObjects == 3 && stat.Objects == 3 && stat.Bytes == int64(3*len(payload)) && got.Version != 0 && len(stat.Raw) > 0 {
+		if ok && (len(stat.Raw) < 2 || stat.Raw[0] != 7 || stat.Raw[1] != 5) {
+			t.Fatal("expected OSDENC pool_stat_t 7/5")
+		}
+		if ok && native.NumObjects == 3 && stat.Objects == 3 && stat.Bytes == int64(3*len(payload)) && got.Version != 0 {
 			t.Logf("version=%d per_pool=%t pool_stat_t=%d objects=%d librados=%d bytes=%d", got.Version, got.PerPool, stat.Raw[0], stat.Objects, native.NumObjects, stat.Bytes)
 			break
 		}
