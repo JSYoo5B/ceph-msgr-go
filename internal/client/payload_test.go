@@ -42,8 +42,8 @@ func TestPayloadBudget(t *testing.T) {
 		}()
 		select {
 		case <-wait.waiting:
-		case <-done:
-			t.Fatal("admitted over budget")
+		case err := <-done:
+			t.Fatal("admitted over budget", err)
 		}
 		var want error
 		switch end {
