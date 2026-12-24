@@ -817,10 +817,15 @@ Campaigns keep their exact scenario IDs.
 
 Reproduce the equal-duration native cost model with
 `python3 -m unittest discover -s tools -p test_release_scheduling.py`.
-For batches of 256, 219 and 3 jobs, serial and six-wide execution both
-cost 478 job intervals without retries. The latter needs 43 + 37 + 1
-elapsed intervals with available runners. Two full first batches can
-request 12 runners independently. Seven can request 42, enough to fill
+The command prints the current batch sizes, total job intervals and
+elapsed waves. With equal job durations and no retries, serial and
+six-wide execution consume the same total runner time, one interval
+per job. To calculate elapsed time with six available runners, divide
+each batch size by six, round up each result and add the results.
+The next batch starts only when the previous one finishes.
+
+Two independent runs with at least six ready jobs each can
+request 12 runners. Seven such runs can request 42, enough to fill
 a 40-runner pool. No minimum spare capacity follows from per-run
 limits. Platform jobs, setup, retries and actual row durations are
 outside this model.
