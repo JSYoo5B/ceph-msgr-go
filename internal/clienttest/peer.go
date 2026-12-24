@@ -130,12 +130,12 @@ type Peer struct {
 	// AuthProof observes a MON request's previous GlobalID and the AUTH
 	// ticket (secret ID and blob) it presents as the reclaim proof.
 	AuthProof func(previousGlobalID, oldSecretID uint64, oldTicket []byte)
-	// Entity and name are the expected initial identity (default CLIENT,
-	// "test"); helloEntity observes the HELLO Entity type.
+	// Entity and Name specify the expected initial identity (default CLIENT,
+	// "test"). HelloEntity observes the HELLO entity type.
 	Entity      uint32
 	Name        string
 	HelloEntity func(uint8)
-	// ExtraTickets replaces mockServiceTickets for the initial reply.
+	// ExtraTickets replaces ServiceTickets for the initial reply.
 	ExtraTickets func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
 	// Mode is the only connection Mode the peer accepts and selects: 2
 	// (secure, the default when zero) or 1 (CRC, keeping CRC framing).

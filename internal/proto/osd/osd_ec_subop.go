@@ -10,9 +10,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Erasure-coded sub-operations, shared by the
-// legacy and optimized EC backends. Sources are named in the OSD peering contract; the
-// nested ECSubWrite, ECSubWriteReply, ECSubRead and ECSubReadReply are
+// The legacy and optimized EC backends share these sub-operations.
+// The nested ECSubWrite, ECSubWriteReply, ECSubRead and ECSubReadReply
+// layouts are determined from
 // ceph/ceph/blob/v20.2.4/src/osd/ECMsgTypes.cc.
 //
 // Two nested structures select their version by the session's features,

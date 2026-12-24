@@ -24,8 +24,8 @@ import (
 // writes, which for every message of this file is its head version whatever
 // the session's features; each decoder admits exactly that version and
 // compat and refuses any other, even inside the compat range, with an error
-// wrapping ErrOSDPeerVersion. MOSDRepOp is the case the contract names: head
-// 3, compat 1, and the pinned MOSDRepOp::finish_decode asserts version 3, so
+// wrapping ErrOSDPeerVersion. MOSDRepOp uses version 3 and compat 1.
+// The pinned MOSDRepOp::finish_decode asserts version 3, so
 // versions 1 and 2 are refused.
 //
 // The library decodes the identity fields: PG and shard, epochs, request,
