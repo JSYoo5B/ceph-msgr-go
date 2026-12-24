@@ -208,7 +208,10 @@ type PeerIdentity struct {
 	// Lossless reports a MON-peer session; Dialed that this side
 	// identified the session.
 	Lossless, Dialed bool
-	Remote           netip.AddrPort
+	// Remote is the accepted connection's remote address when available.
+	// A MON peer's lossless link can span connections, so Peer.Identity
+	// and the link's authorization callback report a zero address.
+	Remote netip.AddrPort
 }
 
 // InboundMessage is one received message with owned segments and the

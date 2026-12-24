@@ -172,7 +172,7 @@ func canonicalOmapEntries(entries []cephosd.OmapEntry) ([]cephosd.OmapEntry, err
 }
 
 // The native decoder keeps only the first duplicate map key, so duplicates are
-// refused. Only identifiers the pinned handler evaluates are admitted.
+// refused.
 func canonicalOmapAssertions(assertions []cephosd.OmapAssertion) ([]cephosd.OmapAssertion, error) {
 	ordered := append([]cephosd.OmapAssertion(nil), assertions...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
@@ -206,6 +206,8 @@ func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
 			return 0, 0, ErrRequest
 		}
 	case ceph.OSDOpOmapCompare:
+		// Admit only comparisons evaluated by OMAP_CMP in Ceph v20.2.4
+		// src/osd/PrimaryLogPG.cc.
 		for _, assertion := range op.Omap.Assertions {
 			switch assertion.Comparison {
 			case cephosd.OmapEqual, cephosd.OmapGreater, cephosd.OmapLess:

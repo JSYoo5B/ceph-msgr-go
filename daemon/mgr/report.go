@@ -82,7 +82,7 @@ func (d *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
 	return &MonitorSession{daemon: d, monitor: monitor}, nil
 }
 
-// Generation is the MON session's local admission count, as
+// Generation is the local MON session number, counting failed admissions, as
 // State.Monitor.Generation and MapEvent.MonitorGeneration.
 func (m *MonitorSession) Generation() uint64 { return m.monitor.Generation() }
 

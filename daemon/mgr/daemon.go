@@ -542,7 +542,7 @@ func managerAddressesSize(addresses []ceph.Address) uint64 {
 	return n
 }
 
-// mgrBeaconLowerBound is at most the front size of the MMgrBeacon b encodes
+// beaconLowerBound is at most the front size of the MMgrBeacon b encodes
 // to (maps.EncodeMgrBeacon) for a daemon name of nameBytes. It walks the
 // encoder's whole field list and reads only lengths and counts, so
 // SendBeacon refuses an oversized beacon before it converts, copies or

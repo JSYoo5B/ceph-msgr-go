@@ -34,6 +34,8 @@ type OSDReqID struct {
 
 // HObject is an hobject_t (structure 4/3, common/hobject.cc): locator key,
 // object name, snapshot, hash, the max marker, namespace and pool.
+// For the minimum object, set Pool to math.MinInt64 and leave all other
+// fields zero. A zero HObject has pool 0 (Ceph v20.2.4 src/common/hobject.h).
 type HObject struct {
 	Key, Name string
 	Snap      uint64
@@ -120,7 +122,8 @@ type OSDPGInfo2 struct {
 // its pg_missing_item entries select their form by SERVER_OCTOPUS
 // (osd/osd_types.h pg_missing_item::encode), and the pinned encoder asserts
 // SERVER_NAUTILUS of the session. The PG is the pg_t inside Info with the
-// shard To (MOSDPGLog::get_spg); SPG reads it. Lease is nil when absent.
+// shard To (MOSDPGLog::get_spg); daemon/osd.PGLogSPG reads it.
+// Lease is nil when absent.
 type OSDPGLog struct {
 	Epoch, QueryEpoch  uint32
 	Info, Log, Missing []byte

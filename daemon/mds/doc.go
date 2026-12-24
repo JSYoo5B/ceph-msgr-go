@@ -327,8 +327,8 @@
 //   - MClientReconnect, 5/4: a stock client sends 5 when the MDS
 //     session's CephFS features include MULTI_RECONNECT (12,
 //     mds/cephfs_features.h); otherwise it calls set_encoding_version(0)
-//     (client/Client.cc lines 3317 and 3378) and the encoder writes 3 to a
-//     session with MDSENC, 2 with FLOCK and 1 otherwise, each with compat 0
+//     (client/Client.cc lines 3317 and 3378) and the wire header is 3/3
+//     with MDSENC, 2/2 with FLOCK and 1/1 otherwise
 //     (messages/MClientReconnect.h lines 68-72 and 100-107). The selector is
 //     the CephFS feature set the accepting MDS sends in MClientSession, so
 //     part 4 admits 5 when it advertises MULTI_RECONNECT and 3 when it does
@@ -349,7 +349,9 @@
 //
 // Every other conditional header version in the pinned message headers belongs
 // to a message outside this inventory. Messages built on MMDSOp or Message
-// without explicit versions use the Message defaults 1/0.
+// without explicit versions carry 1/1 on the wire. Message::encode replaces
+// zero compat with the header version, including for the reconnect fallbacks
+// (Ceph v20.2.4 src/msg/Message.cc).
 //
 // # Part 1: MON/MGR control and rank identity
 //
@@ -368,11 +370,11 @@
 //     with the same seq and the effective epoch or proposes a map change.
 //     Beacon::handle_mds_beacon matches the reply's seq to compute laggy
 //     state.
-//   - MMDSLoadTargets, 0x20a, 1/0 (Paxos): global_id, targets. Caps mds X
+//   - MMDSLoadTargets, 0x20a, 1/1 (Paxos): global_id, targets. Caps mds X
 //     (MDSMonitor::preprocess_offload_targets).
 //   - MMonSubscribe, 15, 3/1: mdsmap (MDSDaemon::init), mgrmap
 //     (MDSDaemon::handle_mds_map) and osdmap (the Objecter).
-//   - MRemoveSnaps, 90, 1/0 (Paxos): snaps, from the rank that holds the snap
+//   - MRemoveSnaps, 90, 1/1 (Paxos): snaps, from the rank that holds the snap
 //     table server (SnapServer::check_osd_map).
 //   - MMonGetVersion with its TID as handle, and MMonCommand: the MDS blocklists
 //     clients with osd blocklist (MDSRank::evict_client).
@@ -389,7 +391,7 @@
 // MgrClient, which sends MMgrClose 0x708 only for a service daemon
 // (MgrClient::shutdown), so an MDS sends none; MMgrConfigure 0x701 (4/1, with
 // the MDS metric query payload) and MMgrClose from the MGR. A client or MGR
-// MCommand 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/0) with
+// MCommand 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/1) with
 // -EACCES unless the session caps are allow * (MDSDaemon::handle_command).
 //
 // Part 1 reuses the MMDSMap decoder in internal/proto/maps, the MON
@@ -457,17 +459,17 @@
 //     unsolicited, starts_with; raw trace.
 //   - MDirUpdate, 0x206, 1/1: from_mds, dirfrag, dir_rep, discover,
 //     dir_rep_by, path.
-//   - MCacheExpire, 0x207, 1/0: from and per-realm expiry maps.
+//   - MCacheExpire, 0x207, 1/1: from and per-realm expiry maps.
 //   - MDentryUnlink, 0x208, 1/1: dirfrag, dentry name; raw stray bytes.
 //   - MDentryLink, 0x20c, 1/1: subtree, dirfrag, dentry name, is_primary; raw
 //     replica bytes.
-//   - MMDSFragmentNotify, 0x209, 2/1, and MMDSFragmentNotifyAck, 0x212, 1/0:
+//   - MMDSFragmentNotify, 0x209, 2/1, and MMDSFragmentNotifyAck, 0x212, 1/1:
 //     base_dirfrag, bits, raw base bytes, ack_wanted.
 //   - MMDSFindIno, 0x20d, 1/1, and MMDSFindInoReply, 0x20e, 1/1: tid, ino,
 //     path.
 //   - MMDSOpenIno, 0x20f, 1/1, and MMDSOpenInoReply, 0x210, 1/1: ino,
 //     ancestors, hint, error.
-//   - MMDSSnapUpdate, 0x211, 1/0: ino, snap_op, raw snap blob.
+//   - MMDSSnapUpdate, 0x211, 1/1: ino, snap_op, raw snap blob.
 //
 // Excluded with a source reason: MSG_MDS_INODEUPDATE (0x205) has no message
 // class at the pinned tag.
@@ -479,7 +481,7 @@
 //   - MExportDirCancel, 0x451, 1/1: dirfrag.
 //   - MExportDirPrep, 0x452, 1/1, and MExportDirPrepAck, 0x453, 1/1: dirfrag,
 //     raw base dir, bounds, raw traces, bystanders, success.
-//   - MExportDir, 0x456, 1/0, and MExportDirAck, 0x457, 1/0: dirfrag, bounds,
+//   - MExportDir, 0x456, 1/1, and MExportDirAck, 0x457, 1/1: dirfrag, bounds,
 //     raw export data and client map, raw imported caps.
 //   - MExportDirNotify, 0x458, 1/1, and MExportDirNotifyAck, 0x459, 1/1: base,
 //     ack, old and new authority, bounds.
@@ -706,9 +708,9 @@
 //     Locker.cc).
 //   - MLock, 0x300, 1/1: asker, action, reqid, lock type, object info, raw
 //     lock data; MInodeFileCaps, 0x301, 1/1: ino, caps (Locker.cc).
-//   - MMDSTableRequest, 102, 1/0: table, op, reqid, raw body; clients of the
+//   - MMDSTableRequest, 102, 1/1: table, op, reqid, raw body; clients of the
 //     snap table send it to the table server rank (MDSTableClient.cc).
-//   - MHeartbeat, 0x500, 1/0: load, beat, import map; rank 0 sends it every
+//   - MHeartbeat, 0x500, 1/1: load, beat, import map; rank 0 sends it every
 //     mds_bal_interval to the up ranks and they answer (MDBalancer::tick,
 //     send_heartbeat).
 //   - MMDSPing, 0x502, 1/1: seq; rank 0's MetricAggregator pings every active
@@ -716,7 +718,7 @@
 //     raw metrics from each rank to rank 0 (MetricsHandler.cc).
 //   - MMDSScrub, 135, 1/1, and MMDSScrubStats, 0x503, 2/1: scrub operations
 //     across ranks.
-//   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/0: quiesce
+//   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/1: quiesce
 //     database replication between ranks (MDSRankQuiesce.cc).
 //   - MClientRequest and MClientReply between ranks: a rank sends a client
 //     request as itself to the authority of a dentry (StrayManager.cc

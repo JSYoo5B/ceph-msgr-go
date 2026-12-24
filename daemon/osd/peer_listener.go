@@ -184,16 +184,16 @@ type PeerListenerState struct {
 // default stateless_registered_server(0) policy). Both are offered
 // OSDPublicFeatures and required to have only MSG_ADDR2. A client's numeric
 // name must be its ticket's global ID; an OSD's is reported beside its
-// ticket's osd.<id> as on heartbeat sessions. Other entity types (an MDS or
-// MGR objecter) have no identity binding in the library and are refused.
+// ticket's osd.<id> as on heartbeat sessions. The listener refuses other
+// entity types at HELLO, before checking the peer's identity.
 //
 // Session policy: a stateless server, the stock public policy for clients
 // and OSD objecter peers. SERVER_IDENT carries flag LOSSY, a
 // SESSION_RECONNECT is answered with SESSION_RESET, and a session's loss
 // ends it without resumption.
 //
-// Every inbound message is delivered in order with its header
-// and owned copies of its segments, bounded by MaxInboundBytes as on the
+// Every inbound message is delivered in order with its type, version,
+// compat version, transaction ID and owned copies of its segments, bounded by MaxInboundBytes as on the
 // MON session, and the library sends nothing on its own: no reply, no map
 // share, no ack. Part 4 also decodes the client operation traffic.
 type PeerListener struct {

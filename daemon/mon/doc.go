@@ -301,8 +301,8 @@
 //     0x0401020002040000 (bits 18, 25, 41, 48 and 58) of the Go MON-peer
 //     connector (observed, TestCephMonRoleIntegration); CRUSH_V2 follows once
 //     a rule needs it. They select CRUSH encodings inside OSDMap, which are
-//     consumer bytes here. Admission-only on MON-peer sessions
-//     (policy.MonPeerFeatures).
+//     consumer bytes here. These bits serve admission on both MON-peer
+//     and OSD sessions (policy.MonPeerFeatures and policy.MonOSDPeerFeatures).
 //
 // Until a bit is advertised, a stock peer's OP_MISSING_FEATURES, NAK, ignored
 // sync request or IDENT_MISSING_FEATURES is a reported refusal outcome, never
@@ -371,16 +371,17 @@
 //     timestamp, skews, latencies. Guard: handle_timecheck.
 //   - MMonScrub, 64, 2/2. Ops scrub 1, result 2; op, version, result,
 //     num_keys, key. Guard: handle_scrub.
-//   - MMonGlobalID, 60, 1/0 (PaxosServiceMessage). old_max_id; peon to leader
+//   - MMonGlobalID, 60, 1/1 (PaxosServiceMessage). old_max_id; peon to leader
 //     (AuthMonitor). Guard: the auth service.
-//   - MMonUsedPendingKeys, 141, 1/0 (PaxosServiceMessage). used_pending_keys
+//   - MMonUsedPendingKeys, 141, 1/1 (PaxosServiceMessage). used_pending_keys
 //     map; peon to leader (AuthMonitor). Guard: the auth service.
-//   - MMonHealthChecks, 0x608, 1/0. health_check_map; peon to leader
+//   - MMonHealthChecks, 0x608, 1/1. health_check_map; peon to leader
 //     (HealthMonitor). Its constructor passes HEAD_VERSION as the
-//     PaxosServiceMessage version argument, so the header stays at the
-//     defaults 1/0 and the Paxos version field is 1. Guard: the health
+//     PaxosServiceMessage version argument, so the Paxos version field is 1.
+//     Message::encode replaces zero compat with the header version
+//     (Ceph v20.2.4 src/msg/Message.cc), yielding 1/1. Guard: the health
 //     service.
-//   - MLogAck, 53, 1/0. fsid, last; accepted only from MON peers
+//   - MLogAck, 53, 1/1. fsid, last; accepted only from MON peers
 //     (log_client.handle_log_ack). Guard: the log client.
 //
 // Excluded with a source reason: MTimeCheck (0x600) is ignored and MMonHealth
@@ -624,7 +625,7 @@
 // conditional header version in the pinned message headers tests session
 // features, except MClientSession and MClientReconnect, which are CephFS
 // messages outside this role (package daemon/mds). The MMonHealthChecks
-// header is 1/0. Nested messages in MForward and MRoute are bounded separately
+// header is 1/1. Nested messages in MForward and MRoute are bounded separately
 // (header, old footer, each segment) and delivered as raw envelopes. MMonPing
 // padding is bounded by the session's message limit.
 //

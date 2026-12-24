@@ -305,8 +305,10 @@ func (o *Daemon) ticket() *cephx.Client {
 }
 
 // ControlMessage is one inbound message of an OSD-role session, in arrival
-// order. Transaction is the header TID. Peer is the sender's entity type (1 MON, 0x10 MGR, 4 OSD); Front,
-// Middle and Data are owned copies of the three raw segments as received,
+// order. Type, Version, CompatVersion and Transaction (TID) come from the
+// header. Priority and sequence are omitted. Peer is the sender's entity
+// type (1 MON, 4 OSD, 8 CLIENT or 0x10 MGR). Front, Middle and Data are
+// owned copies of the three raw segments as received,
 // for every message, decoded or not. At most one decoded field is set, by
 // Type; none for a type delivered raw.
 type ControlMessage struct {
@@ -340,7 +342,8 @@ type ControlMessage struct {
 	Command  *ClientCommand
 }
 
-// rawOSDControl is m as delivered without decoding: its header and owned
+// rawOSDControl is m as delivered without decoding: selected header fields
+// and owned
 // copies of all three segments.
 func rawOSDControl(m message.Message, peer uint8, generation uint64) ControlMessage {
 	return ControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
@@ -477,7 +480,7 @@ func (o *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
 	return &MonitorSession{monitor: monitor}, nil
 }
 
-// Generation is the MON session's local admission count.
+// Generation is the local MON session number, counting failed admissions.
 func (m *MonitorSession) Generation() uint64 { return m.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.
@@ -572,7 +575,7 @@ func (m *MonitorSession) SendBoot(ctx context.Context, b cephosd.OSDBoot) error 
 	return m.send(ctx, message, err)
 }
 
-// SendAlive sends MOSDAlive 1/0.
+// SendAlive sends MOSDAlive 1/1.
 func (m *MonitorSession) SendAlive(ctx context.Context, a cephosd.OSDAlive) error {
 	message, err := osdproto.EncodeOSDAlive(a, m.limit())
 	return m.send(ctx, message, err)
@@ -598,7 +601,7 @@ func (m *MonitorSession) SendMarkMeDead(ctx context.Context, r cephosd.OSDMarkMe
 	return m.send(ctx, message, err)
 }
 
-// SendFull sends MOSDFull 1/0.
+// SendFull sends MOSDFull 1/1.
 func (m *MonitorSession) SendFull(ctx context.Context, f cephosd.OSDFull) error {
 	message, err := osdproto.EncodeOSDFull(f, m.limit())
 	return m.send(ctx, message, err)
@@ -616,19 +619,19 @@ func (m *MonitorSession) SendPGTemp(ctx context.Context, t cephosd.OSDPGTemp) er
 	return m.send(ctx, message, err)
 }
 
-// SendPGCreated sends MOSDPGCreated 1/0.
+// SendPGCreated sends MOSDPGCreated 1/1.
 func (m *MonitorSession) SendPGCreated(ctx context.Context, c cephosd.OSDPGCreated) error {
 	message, err := osdproto.EncodeOSDPGCreated(c, m.limit())
 	return m.send(ctx, message, err)
 }
 
-// SendPGReadyToMerge sends MOSDPGReadyToMerge 1/0.
+// SendPGReadyToMerge sends MOSDPGReadyToMerge 1/1.
 func (m *MonitorSession) SendPGReadyToMerge(ctx context.Context, r cephosd.OSDPGReadyToMerge) error {
 	message, err := osdproto.EncodeOSDPGReadyToMerge(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
-// GetPurgedSnaps sends MMonGetPurgedSnaps 1/0; the reply arrives through
+// GetPurgedSnaps sends MMonGetPurgedSnaps 1/1; the reply arrives through
 // Next.
 func (m *MonitorSession) GetPurgedSnaps(ctx context.Context, g cephosd.MonGetPurgedSnaps) error {
 	message, err := osdproto.EncodeMonGetPurgedSnaps(g, m.limit())

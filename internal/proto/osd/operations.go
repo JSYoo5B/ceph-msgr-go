@@ -112,6 +112,9 @@ func validateStaging(ops []Operation) error {
 		// cover its digest. WRITEFULL and APPEND keep the supplied boundary.
 		switch op.Code {
 		case ceph.OSDOpDelete:
+			// Treat DELETE as a staged write of both metadata kinds. A later
+			// read can still consult committed xattrs or OMAP after the reset
+			// in this transaction (Ceph v20.2.4 src/osd/PrimaryLogPG.cc).
 			stagedXattr, stagedOmap = true, true
 		case ceph.OSDOpRead, ceph.OSDOpCompareExtent:
 			if stagedDigestSize > 0 && op.Offset == 0 && op.Length >= stagedDigestSize {
@@ -239,9 +242,6 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 			return 0, ErrRequest
 		}
 	}
-	// DELETE resets object state in the transaction, but a later metadata
-	// read can still consult committed xattrs/OMAP (new_object keeps the
-	// OMAP flag). Treat it as a staged write of both metadata kinds.
 
 	return uint64(len(op.Data)), nil
 }

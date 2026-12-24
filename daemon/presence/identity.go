@@ -78,7 +78,7 @@ type State struct {
 	Monitor  struct {
 		Ready      bool
 		Endpoint   string // Peer of the held MON connection.
-		Generation uint64 // Local count of admitted MON sessions.
+		Generation uint64 // Counts MON sessions, including failed admissions.
 		MapEpoch   uint32
 		AuthEpoch  uint32
 	}

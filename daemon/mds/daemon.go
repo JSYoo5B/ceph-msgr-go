@@ -300,7 +300,7 @@ func (m *Daemon) State() State {
 // is the consumer's decision.
 func (m *Daemon) SetMessengerName(name uint64) error {
 	if name != RankNone && name > math.MaxInt32 && name != m.Identity().GlobalID {
-		return fmt.Errorf("ceph: MDS messenger name %d is neither MDSRankNone, a rank nor the daemon's global ID", name)
+		return fmt.Errorf("ceph: MDS messenger name %d is neither RankNone, a rank nor the daemon's global ID", name)
 	}
 	for {
 		old := m.role.naming.Load()
@@ -488,7 +488,7 @@ func (m *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
 	return &MonitorSession{daemon: m, monitor: monitor}, nil
 }
 
-// Generation is the MON session's local admission count.
+// Generation is the local MON session number, counting failed admissions.
 func (s *MonitorSession) Generation() uint64 { return s.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.

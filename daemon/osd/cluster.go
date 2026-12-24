@@ -142,7 +142,7 @@ type ClusterState struct {
 // their msgr2 addresses (WAIT to the loser).
 //
 // A dialed session presents HELLO type OSD, CLIENT_IDENT numeric
-// name <id> and Options.Addresses, with an OSD service authorizer built
+// name <id> and ClusterOptions.Addresses, with an OSD service authorizer built
 // from the daemon's ticket; the peer proves the OSD service secret by its
 // reply, which does not authenticate which OSD it is, so a dialed peer's
 // identity has no entity and its presented ID is not bound. An accepted

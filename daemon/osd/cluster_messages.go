@@ -565,10 +565,11 @@ func (m *ClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryShar
 	})
 }
 
-// ReplyECWrite answers a MOSDECSubOpWrite as ECBackend::sub_write_committed
-// does: the PG with the primary's shard (Op.From.Shard), the request's
-// minimum epoch and the sub-operation TID; from, mapEpoch and the rest of
-// reply are the consumer's.
+// ReplyECWrite answers a MOSDECSubOpWrite with the primary's shard
+// (Op.From.Shard), the request's MinEpoch and the sub-operation TID.
+// The consumer supplies from, mapEpoch and the rest of reply. The request's
+// MinEpoch agrees with the stock replica's get_interval_start_epoch() when
+// both peers are in the same PG interval (Ceph v20.2.4 src/osd/ECBackend.cc).
 func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubWriteReply) (presence.Send, error) {
 	return m.answer(ctx, ceph.OSDECSubOpWriteMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		w := r.ecWrite
@@ -578,10 +579,12 @@ func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, ma
 	})
 }
 
-// ReplyECRead answers a MOSDECSubOpRead as ECBackend::handle_sub_read_n_reply
-// does: the PG with the primary's shard, the request's minimum epoch and
-// the TID; from, mapEpoch, the reply's version and rest, and data (the
-// buffers of a version-2 reply) are the consumer's.
+// ReplyECRead answers a MOSDECSubOpRead with the primary's shard,
+// the request's MinEpoch and the sub-operation TID. The consumer supplies
+// from, mapEpoch, reply (including its version) and data (the buffers of a
+// version-2 reply). The stock replica uses get_interval_start_epoch(), which
+// agrees with MinEpoch within the same PG interval (Ceph v20.2.4
+// src/osd/ECBackend.cc).
 func (m *ClusterMessage) ReplyECRead(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubReadReply, data []byte) (presence.Send, error) {
 	return m.answer(ctx, ceph.OSDECSubOpReadMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		e := r.ecRead

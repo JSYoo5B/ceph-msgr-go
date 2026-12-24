@@ -62,6 +62,12 @@ func (e *RequestForwardedError) Error() string {
 // follow the native client, check ceph.CephFSFeatureOpGetVxattr or
 // ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
 // submitting the corresponding operation. The caller decodes Extra.
+//
+// Set OwnerUID and OwnerGID explicitly when creating an inode. The MDS
+// uses these fields independently of CallerUID and CallerGID, except that
+// a setgid parent supplies the group. Leaving OwnerUID zero selects root.
+// Do not use 2^32-1 for either owner ID. The MDS asserts when it uses that
+// value (Ceph v20.2.4 src/mds/Server.cc).
 type Request struct {
 	Op                   uint32
 	Flags                uint32
