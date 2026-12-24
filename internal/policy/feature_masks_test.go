@@ -81,7 +81,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// SERVER_QUINCY (33), OSDMAP_ENC (39), SERVER_SQUID (49) and
 		// SERVER_TENTACLE (50); required is native
 		// lossless_peer_reuse(SERVER_LUMINOUS) (bit 21 alone) and MSG_ADDR2.
-		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e070692d2b5c036, 0x0800000000200000}},
+		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e170692d2b5c036, 0x0800000000200000}},
 		// A MON acceptor to a client adds OSDREPLYMUX (12), the MOSDMap 4/3
 		// bits PGID64 (9), PGPOOL3 (11) and OSDENC (13), and MDSENC (29) for
 		// the current MMDSMap form, and requires MSG_ADDR2 alone

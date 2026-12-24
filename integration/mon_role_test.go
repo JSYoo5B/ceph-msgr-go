@@ -292,6 +292,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //
 //spec:live MON daemon role
 //scenario:row mon-role.aes256k.ip4.container.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container
+//scenario:row mon-role.aes256k.ip4.container.ceph-umbrella.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container ceph=umbrella
 //scenario:row mon-role.aes256k.ip6.container.t-monrole key=aes256k service=aes256k family=6 stress= runtime=container
 //scenario:row mon-role.aes.ip4.crc.container.t-monrole key=aes service=aes mode=crc family=4 stress= runtime=container
 //scenario:covers Daemon-to-daemon

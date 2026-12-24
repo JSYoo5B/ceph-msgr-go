@@ -555,6 +555,12 @@ subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
 forced OSD selection and the scrub operation flag are outside the client
 profiles. They do not enable new operations in this library.
 
+Umbrella daemon sessions retain Tentacle admission except that MON peers
+also offer SERVER_UMBRELLA for quorum admission. This bit is absent from
+all client, MGR, MDS and OSD profiles. The daemon scope excludes MMDSScrub
+2/2, the new EC read and read-reply envelopes and pg_stat_t 31. No new
+scrub, OMAP or recovery policy follows from MON admission.
+
 The client patch floors are evidence boundaries. MonMap contains no patch
 number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
 force-disabled modules, MDSMap extension 18 without quiesce membership and

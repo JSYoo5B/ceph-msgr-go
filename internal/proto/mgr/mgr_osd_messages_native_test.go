@@ -104,6 +104,7 @@ func TestPGStatsRawMatchesNative(t *testing.T) {
 	for name, mutate := range map[string]func(*cephmgr.PGStatsData){
 		"truncated osd_stat": func(s *cephmgr.PGStatsData) { s.OSDStat = s.OSDStat[:len(s.OSDStat)-1] },
 		"osd_stat compat":    func(s *cephmgr.PGStatsData) { s.OSDStat = append([]byte{15, 15}, s.OSDStat[2:]...) },
+		"pg_stat v31":        func(s *cephmgr.PGStatsData) { s.PGs[0].Stat = append([]byte{31}, s.PGs[0].Stat[1:]...) },
 		"pg_stat trailing":   func(s *cephmgr.PGStatsData) { s.PGs[0].Stat = append(append([]byte(nil), s.PGs[0].Stat...), 0) },
 		"duplicate PG":       func(s *cephmgr.PGStatsData) { s.PGs = append(s.PGs, s.PGs[len(s.PGs)-1]) },
 		"pool order": func(s *cephmgr.PGStatsData) {
@@ -119,5 +120,15 @@ func TestPGStatsRawMatchesNative(t *testing.T) {
 	}
 	if _, err := EncodePGStatsRaw(s, uint32(len(native.Front)-1)); err == nil {
 		t.Fatal("MPGStats over the frame limit encoded")
+	}
+}
+
+func TestRefuseExtendedPGStat(t *testing.T) {
+	var e wire.Encoder
+	e.Struct(31, 22, make([]byte, 8))
+	d := wire.NewDecoder(e.Data)
+	_ = decodePGStat(d)
+	if d.Err() == nil {
+		t.Fatal("pg_stat_t 31 accepted")
 	}
 }

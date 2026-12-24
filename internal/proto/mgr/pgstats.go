@@ -29,8 +29,8 @@ import (
 // nothing to MPGStats.
 //
 // Structure versions: a Tentacle OSD sends osd_stat_t 14, pg_stat_t 30 and
-// object_stat_sum_t 20. Those and newer versions whose compat allows them
-// are read (a newer structure's appended tail is skipped); older ones,
+// object_stat_sum_t 20. Only osd_stat_t permits a compatible appended
+// tail. The v31 PG last_degraded field is unsupported. Older structures,
 // which only releases before Tentacle produce, are refused, except
 // objectstore_perf_stat_t version 1, which a Tentacle OSD always sends:
 // version 2 needs OS_PERF_STAT_NS, which Tentacle's CEPH_FEATURES_ALL does
@@ -127,7 +127,10 @@ func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
 
 func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 	v, p := d.Struct(30)
-	atLeast(d, "pg_stat_t", v, 30)
+	if v != 30 {
+		d.Fail(fmt.Errorf("%w: pg_stat_t %d requires an unimplemented statistics layout", wire.ErrVersion, v))
+		return cephmgr.PGStat{}
+	}
 	s := cephmgr.PGStat{StructVersion: v}
 	s.Version = osd.DecodeEVersion(p)
 	s.ReportedSeq, s.ReportedEpoch = p.U64(), p.U32()
@@ -312,7 +315,7 @@ func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, err
 	e.Raw(s.OSDStat)
 	e.U32(uint32(len(s.PGs)))
 	for _, pg := range s.PGs {
-		if !codec.CheckRawStructure(pg.Stat, osd.PGStatVersion) {
+		if !codec.CheckRawStructure(pg.Stat, osd.PGStatVersion) || pg.Stat[0] != osd.PGStatVersion {
 			return message.Message{}, fmt.Errorf("%w: a pg_stat is not one pg_stat_t structure", cephosd.ErrOSDControlContent)
 		}
 		osd.EncodePGID(&e, pg.PG)

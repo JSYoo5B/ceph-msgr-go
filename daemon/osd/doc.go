@@ -1,6 +1,12 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
+// # Umbrella v21.2.2
+//
+// The OSD keeps the Tentacle feature masks and sub-operation headers. It
+// refuses ECSubRead 4 and ECSubReadReply 3 because their OMAP fields and
+// content-dependent compatibility are unsupported.
+//
 // The consumer implements the OSD. Cluster sessions carry peering,
 // replication, recovery, backfill and scrub messages. The client-side OSD codecs live in
 // internal/proto/osd.

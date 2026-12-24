@@ -1,6 +1,12 @@
 // Package mds provides the sessions, authentication and messages a metadata
 // server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
 //
+// # Umbrella v21.2.2
+//
+// The MDS continues to require Tentacle or newer on its MON channel. The
+// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 2/2
+// remains outside the implemented peer set, as does 1/1.
+//
 // The consumer implements the metadata server. Daemon and ManagerSession
 // provide part 1, ObjectSession provides part 3, and Messenger, Peer and
 // ClientSession provide the sessions of parts 2 and 4 over the codecs in

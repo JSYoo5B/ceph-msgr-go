@@ -1,6 +1,12 @@
 // Package mgr provides the MON control channel, active MGR connector and acceptor for stock
 // MON, MDS, standby MGR, OSD and CLIENT sessions of a manager daemon.
 //
+// # Umbrella v21.2.2
+//
+// The MON channel retains the Tentacle feature mask and report headers. The
+// MPGStats decoder refuses pg_stat_t 31 because its extra last_degraded field
+// has no representation in the v30 contract.
+//
 // Dial opens the MON control channel of a Daemon. MonitorSession binds
 // beacons, reports, commands, version queries and subscriptions to one MON
 // session. Drain Next in arrival order. Dial maintains monmap and mgrmap.

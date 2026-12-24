@@ -171,7 +171,7 @@ type featureBit struct {
 	obligation  string
 }
 
-// tentacleFeatureBits is the closed 64-bit feature set of Ceph v20.2.4
+// releaseFeatureBits is the closed 64-bit feature set of Ceph v20.2.4
 // (commit 7f793731f1b39eb4f465e960113d2363c311b964) include/ceph_features.h,
 // one line per bit with its active names and incarnation; retired meanings
 // are excluded. Advertising a bit changes its own line. Incarnation 1 has no
@@ -184,7 +184,7 @@ type featureBit struct {
 // of these names, are what ClientIdent advertises. Admission, codec parity and
 // operation results are separate evidence; the checks below cannot prove an
 // obligation's statement correct.
-var tentacleFeatureBits = [64]featureBit{
+var releaseFeatureBits = [64]featureBit{
 	0:  {"UID", 1, "MGR acceptor to OSD and MON peers, MDS role to its MON and MDS peers, MON acceptor to OSD and MDS peers and MON-role mon-mgrc: admission only, required as the stock OSD, MDS and MGR (of a MON) require it; it carries no field of its own"},
 	1:  {"NOSRCADDR", 1, "base header2 has no legacy source-entity field; the authenticated connection identifies the peer"},
 	2:  {"SERVER_NAUTILUS", 3, "base current-encoding marker with 28+57; no support for older families or daemon roles"},
@@ -237,7 +237,7 @@ var tentacleFeatureBits = [64]featureBit{
 	49: {"SERVER_SQUID", 2, "only the untraced request-v9/reply-v8 OSD profile requires 49+57; no OTEL, trace acceptance or CRUSH_MSR; the OSD role's public acceptor decodes MOSDOp 9/3 with it; MON-role MON-peer admission only"},
 	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; on OSD role cluster sessions it selects ECSubWrite 5/1, ECSubReadReply 2/2 and the aligned MOSDRepOp transaction, all decoded; on its public sessions a stock OSD keeps an MOSDOp's shard as sent; never on client sessions (a Tentacle-only client need not promise every Tentacle daemon feature); MGR role to MON selects raw OSDMap encoding"},
 	51: {"-", 0, ""},
-	52: {"-", 0, ""},
+	52: {"SERVER_UMBRELLA", 2, "v21.2.2 MON quorum admission only, no client or OSD EC selection"},
 	53: {"-", 0, ""},
 	54: {"-", 0, ""},
 	55: {"-", 0, ""},
@@ -251,7 +251,7 @@ var tentacleFeatureBits = [64]featureBit{
 	63: {"-", 0, ""},
 }
 
-// TestFeatureBitTableMatchesTheAdvertisedProfiles binds tentacleFeatureBits
+// TestFeatureBitTableMatchesTheAdvertisedProfiles binds releaseFeatureBits
 // to the Feature* constants of package ceph (each bit's active names and
 // incarnation) and to handshakeFeatures through the admission profiles: the
 // bits with an obligation are exactly the union the profiles advertise, a
@@ -262,7 +262,7 @@ var tentacleFeatureBits = [64]featureBit{
 func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	markers := map[int]uint64{1: 0, 2: 1 << 57, 3: 1<<57 | 1<<28}
 	declared := cephFeatureConstants(t)
-	for bit, feature := range tentacleFeatureBits {
+	for bit, feature := range releaseFeatureBits {
 		var names []string
 		for _, constant := range declared[bit] {
 			names = append(names, constant.name)
@@ -281,7 +281,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 		}
 	}
 	var advertised, stated uint64
-	for bit, feature := range tentacleFeatureBits {
+	for bit, feature := range releaseFeatureBits {
 		if feature.names == "" || (feature.names == "-") != (feature.incarnation == 0) {
 			t.Errorf("bit %d: names %q and incarnation %d disagree", bit, feature.names, feature.incarnation)
 		}
@@ -329,7 +329,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	for _, profile := range append(featureAdmissionProfiles(), advertisedOnly...) {
 		advertised |= profile.supported
 		for _, mask := range []uint64{profile.supported, profile.required} {
-			for bit, feature := range tentacleFeatureBits {
+			for bit, feature := range releaseFeatureBits {
 				marker := markers[feature.incarnation]
 				if mask&(uint64(1)<<bit) != 0 && mask&marker != marker {
 					t.Errorf("%s mask %#x lacks the incarnation %d markers of bit %d", profile.name, mask, feature.incarnation, bit)
