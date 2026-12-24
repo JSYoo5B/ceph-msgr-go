@@ -293,6 +293,21 @@ def pull_identity(pr):
             pr["head"]["ref"], full_sha(pr["head"]["sha"]))
 
 
+def current_merge(identity, get):
+    number = identity[0]
+    # Wait only for computation of the merge for these exact refs.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        current = get(f"pulls/{number}")
+        require(current["state"] == "open" and pull_identity(current) == identity,
+                "superseded pull request")
+        if current["mergeable"] is not None:
+            break
+    require(current["mergeable"] is True, "test merge unavailable")
+    return current
+
+
 def select_event(event, payload, env, get):
     """Select only immutable revisions. A live lookup may veto an obsolete PR."""
     require(env["GITHUB_REPOSITORY"] == REPOSITORY, "unexpected repository")
@@ -339,16 +354,7 @@ def select_event(event, payload, env, get):
     execution["signal_run"] = run["id"]
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
-    # Wait only for computation of the merge for these exact refs.
-    for delay in (0, 1, 2, 4, 8):
-        if delay:
-            time.sleep(delay)
-        current = get(f"pulls/{number}")
-        require(current["state"] == "open" and pull_identity(current) == identity,
-                "superseded pull request")
-        if current["mergeable"] is not None:
-            break
-    require(current["mergeable"] is True, "test merge unavailable")
+    current = current_merge(identity, get)
     sha = full_sha(current["merge_commit_sha"])
     # The PR can retain an earlier base SHA after the branch moves.
     # Only the test merge is checked out. Its first parent must be this tip.

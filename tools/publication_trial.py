@@ -30,10 +30,9 @@ def route(env, payload, get):
         require(event == "workflow_run" and payload["action"] == "requested" and match
                 and signal["path"] == ".github/workflows/pr-target.yml" and signal["event"] == "pull_request"
                 and signal["head_repository"]["full_name"] == release.REPOSITORY, "wrong rehearsal event")
-        pr = get("pulls/" + match[2])
-        require(pr["state"] == "open" and pr["mergeable"] is True and release.pull_identity(pr) ==
-                (int(match[2]), release.REPOSITORY, TARGET, release.REPOSITORY, signal["head_branch"],
-                 signal["head_sha"]), "obsolete trial")
+        identity = (int(match[2]), release.REPOSITORY, TARGET, release.REPOSITORY,
+                    signal["head_branch"], signal["head_sha"])
+        pr = release.current_merge(identity, get)
         sha = pr["merge_commit_sha"]
         fields = dict(pull=pr["number"], head=signal["head_sha"], base=get("git/ref/heads/" + TARGET)["object"]["sha"])
     revision = promotion.commit(get, sha)

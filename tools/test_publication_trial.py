@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import publication_trial as trial
 import test_release_events as events
@@ -25,7 +25,19 @@ class Trial(unittest.TestCase):
                         head_sha=events.CONTROLLER, path=trial.WORKFLOW)])
         with patch("promotion.commit", return_value=commit):
             event = source.signal("edited", {"base": {"ref": {"from": "develop"}}})
-            before = trial.route(source.env, event, get)
+            pending = dict(source.pr, mergeable=None, merge_commit_sha=None)
+            with patch("release.time.sleep") as sleep:
+                before = trial.route(source.env, event, Mock(side_effect=[pending, source.pr, source.tip()]))
+                sleep.assert_called_once_with(1)
+                sleep.reset_mock()
+                with self.assertRaisesRegex(ValueError, "unavailable"):
+                    trial.route(source.env, event, Mock(return_value=pending))
+                self.assertEqual(sleep.call_args_list, [call(n) for n in (1, 2, 4, 8)])
+                changed = dict(source.pr, head=dict(source.pr["head"], sha="1"*40))
+                with self.assertRaisesRegex(ValueError, "superseded"):
+                    trial.route(source.env, event, Mock(side_effect=[pending, changed]))
+                with self.assertRaisesRegex(ValueError, "unavailable"):
+                    trial.route(source.env, event, Mock(side_effect=[dict(source.pr, mergeable=False)]))
             self.assertEqual(before["tested"], events.MERGE)
             with self.assertRaises(ValueError):
                 trial.route(source.env, source.signal("edited", {"title": {}}), get)
