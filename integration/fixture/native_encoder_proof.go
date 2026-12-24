@@ -31,7 +31,14 @@ func readNativeEncoderProof(path, wrapperHash string) (map[string]any, error) {
 }
 
 func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec) (map[string]any, error) {
-	return readReleaseProof(path, wrapperHash, spec, cephReleases.reference(), false)
+	// Offline tests replay the original Tentacle receipts. Live encodes
+	// select their release from the fixture definition instead.
+	retained := cephRelease{
+		Family: "tentacle", Number: 20, Version: "20.2.4",
+		Commit: "7f793731f1b39eb4f465e960113d2363c311b964",
+		Image:  "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+	}
+	return readReleaseProof(path, wrapperHash, spec, retained, false)
 }
 
 func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin cephRelease, live bool) (map[string]any, error) {
@@ -162,11 +169,12 @@ func validateNativeMDSMapSourceProof(proof map[string]any, pin cephRelease) erro
 		return errors.New("native MDS proof lacks fresh canonical Message::encode verification")
 	}
 	archives := map[string]string{
-		"tentacle": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
-		"umbrella": "c368a3d408167f3112b22046956efd610154d9127c035ed45e67b3039f6f9bc9",
-		"reef":     "c647018a87505f73d439892bb2e1e0e4929c4380d8d75412198d2fdeeaa03ed6",
+		"93037348b1a1afd7601232d52dd4748e7f9c75f5": "5f36ed7acb165a0bbc73d13df9c1a2e16aeffb574a1bfe6b8bd0e6a12ec6d297",
+		"7f793731f1b39eb4f465e960113d2363c311b964": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
+		"8d786039e2c281d4fabce0ca5097a5873a169fc7": "c368a3d408167f3112b22046956efd610154d9127c035ed45e67b3039f6f9bc9",
+		"6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad": "c647018a87505f73d439892bb2e1e0e4929c4380d8d75412198d2fdeeaa03ed6",
 	}
-	if archives[pin.Family] == "" || proof["source_archive_url"] != "https://codeload.github.com/ceph/ceph/tar.gz/"+pin.Commit || proof["source_archive_sha256"] != archives[pin.Family] {
+	if archives[pin.Commit] == "" || proof["source_archive_url"] != "https://codeload.github.com/ceph/ceph/tar.gz/"+pin.Commit || proof["source_archive_sha256"] != archives[pin.Commit] {
 		return errors.New("native MDS proof differs from the pinned source archive")
 	}
 	for _, field := range []string{"wrapper_sha256", "generated_config_sha256", "native_library_sha256", "binary_sha256", "build_driver_sha256"} {

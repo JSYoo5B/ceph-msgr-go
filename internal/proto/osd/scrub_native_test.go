@@ -37,7 +37,7 @@ func TestOSDScrubMatchesNative(t *testing.T) {
 		inputs[path] = proof.Bootstrap[path]
 	}
 	for path, want := range inputs {
-		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.MultiReleaseEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("scrub producer differs", path)
 		}
 	}

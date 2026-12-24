@@ -1245,15 +1245,11 @@ func (r *Lossless) clientIdent(peer AcceptedPeer, name, epoch uint64) (*linkClai
 		}
 		live := l.state == linkReady || l.state == linkStandby
 		// Competing dials can have different cookies even after a reset.
-		// Report a restart only in the two restart branches below.
+		// A changed cookie cannot override a stale global sequence.
 		cookieChanged := l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
 		switch {
 		case l.replacing:
 			return nil, answerFrame{transport.Wait, nil}, nil
-		case l.peerGlobalSeq > peer.PeerGlobalSeq && cookieChanged && !live:
-			l.restartPending = true
-			// Native stops the existing connection under either policy.
-			l.resetSessionLocked(ErrPeerReset)
 		case l.peerGlobalSeq > peer.PeerGlobalSeq:
 			return nil, answerFrame{}, fmt.Errorf("%w: stale global sequence %d", ErrLosslessRace, peer.PeerGlobalSeq)
 		case l.serverCookie != 0 && cookieChanged:

@@ -27,10 +27,10 @@ func CurrentEncoderDigest(t testing.TB, path string) string {
 func TentacleEncoderDigest(t testing.TB, path string) string {
 	t.Helper()
 	switch filepath.Base(path) {
-	case "native_env.py":
+	case "native_env.py", "osd_role_native_encoder.cc":
 		return EncoderDigest(t, path)
 	case "native_builder.py":
-		return retainedDigest(t, path, true)
+		return retainedDigest(t, path, "previous")
 	}
 	return CurrentEncoderDigest(t, path)
 }
@@ -40,17 +40,26 @@ func TentacleEncoderDigest(t testing.TB, path string) string {
 // generation. Other inputs must match the checkout directly.
 func EncoderDigest(t testing.TB, path string) string {
 	t.Helper()
-	return retainedDigest(t, path, false)
+	return retainedDigest(t, path, "original")
 }
 
-func retainedDigest(t testing.TB, path string, previous bool) string {
+// MultiReleaseEncoderDigest checks receipts from the first multi-release builder.
+func MultiReleaseEncoderDigest(t testing.TB, path string) string {
+	t.Helper()
+	if filepath.Base(path) == "native_builder.py" {
+		return retainedDigest(t, path, "multirelease")
+	}
+	return CurrentEncoderDigest(t, path)
+}
+
+func retainedDigest(t testing.TB, path string, generation string) string {
 	t.Helper()
 	current := CurrentEncoderDigest(t, path)
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "native_builder_digests.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pins map[string]struct{ Original, Current, Previous string }
+	var pins map[string]map[string]string
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		t.Fatal(err)
 	}
@@ -58,14 +67,8 @@ func retainedDigest(t testing.TB, path string, previous bool) string {
 	if !ok {
 		return current
 	}
-	if pin.Current != current || pin.Original == "" || pin.Original == current {
-		t.Fatalf("unexpected native encoder digests for %s", filepath.Base(path))
+	if pin["current"] != current || pin[generation] == "" || pin[generation] == current {
+		t.Fatalf("unexpected %s encoder digest for %s", generation, filepath.Base(path))
 	}
-	if previous {
-		if pin.Previous == "" {
-			t.Fatal("missing previous builder digest")
-		}
-		return pin.Previous
-	}
-	return pin.Original
+	return pin[generation]
 }

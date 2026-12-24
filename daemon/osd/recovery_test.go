@@ -69,7 +69,7 @@ func TestRecoveryPartialResume(t *testing.T) {
 // sender has restarted and verify that the old request cannot be answered
 // in its replacement generation.
 func TestRecoveryDelayedReplyAfterRestart(t *testing.T) {
-	pair := newClusterPair(t)
+	pair, replacement := newClusterRestartPair(t)
 	a, b := pair.connect(t)
 	ctx := daemontest.Bounded(t)
 	batch := c.RecoveryBatch{PG: testClusterPG, MapEpoch: 42, MinEpoch: 40, From: ceph.PGShard{OSD: 7, Shard: -1}}
@@ -95,8 +95,7 @@ func TestRecoveryDelayedReplyAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair.startClient(t)
-	if _, err := pair.clientCluster.Dial(ctx, pair.serverAddress); err != nil {
+	if _, err := replacement.Dial(ctx, pair.serverAddress); err != nil {
 		t.Fatal(err)
 	}
 	select {

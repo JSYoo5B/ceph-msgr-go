@@ -1,12 +1,15 @@
 // Package mon provides the sessions, authentication and messages a MON
 // endpoint uses with other daemons and clients.
 //
+// For Tentacle v20.2.6 and Umbrella v21.2.2, outbound CephX service
+// tickets must carry the entity's configured caps text with AllowAll false
+// (src/auth/cephx/CephxProtocol.cc).
+//
 // # Umbrella v21.2.2
 //
 // MON-to-MON sessions offer SERVER_UMBRELLA (52 with 57). The quorum
 // incompatibility set requires it for admission. The peer message headers
-// remain unchanged. Outbound CephX service tickets must carry explicit
-// caps text with AllowAll false (src/auth/cephx/CephxProtocol.cc).
+// remain unchanged.
 //
 // Endpoint, Listener and Peer expose the protocol to a consumer that
 // implements a monitor. All three

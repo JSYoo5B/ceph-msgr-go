@@ -110,7 +110,7 @@ class SharedFlockCollectionTests(unittest.TestCase):
                    "ip_family": profile["family"], "runtime": profile["runtime"], "osd": "1", "osd_profile": "legacy-v6",
                    "osd_store": profile["osd_store"], "osd_replicas": "1", "mds_fresh": True, "mds_cephfs": True,
                    "mds_cephfs_data": False, "image": evidence.IMAGE, "image_id": "sha256:" + "c" * 64,
-                   "architecture": "amd64", "daemon_version": "ceph version 20.2.4 (%s) tentacle (stable)" % evidence.SOURCE,
+                   "architecture": "amd64", "daemon_version": "ceph version 20.2.6 (%s) tentacle (stable)" % evidence.SOURCE,
                    "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v1.2.1"}
         self.write(receipts / "fixture-manifest.json", runtime)
         self.write(receipts / "mds-cephfs-sharedflock-recovery-results.json", raw_receipt())

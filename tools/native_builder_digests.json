@@ -1,9 +1,10 @@
 {
   "native_builder.py": {
     "original": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
-    "current": "57fe67084e52200aa9930e2b8accf0df742afd457daf7fe7ca7dd5b5aa2bc682",
+    "current": "cabd4125163d386dcffb8b5121c988c9ac54a3d2357e5d6dc1eacd6d03fcd915",
     "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
-    "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f"
+    "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f",
+    "multirelease": "57fe67084e52200aa9930e2b8accf0df742afd457daf7fe7ca7dd5b5aa2bc682"
   },
   "native_features.py": {
     "original": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1",
@@ -36,5 +37,17 @@
   "mds_caps_native_encoder.py": {
     "original": "02fb058e37b7599928140099836bce6b205a980e159523648dfba196cecb87f9",
     "current": "481a35ca4c35d2abfe534b298a0af6b13fa04e0a43f88e3d2333aa7286841699"
+  },
+  "mgr_acceptor_native_encoder.cc": {
+    "original": "d6803f8a9bf8c13ef2f6c703b35f1e90e8c9f6d286babc0bf1f188e4c88fc4e4",
+    "current": "6d32e48479fe2555acf4e6bd4bccfe7cc59a6e1581b40132df2aa821c1af53dd"
+  },
+  "osd_role_native_encoder.cc": {
+    "original": "136f90e027619080125eb98b9b8b4d575a44e47bedf1344f87a9c3cae3b528d7",
+    "current": "025b9ec530c01830c584f046f7e34757e8dfea25084b0064bff3dca6641d580a"
+  },
+  "mon_role_native_encoder.cc": {
+    "original": "e3b0f859a52392fb0715e456f3bf29471013decfae0d492d3fcc6819aa1c1ab8",
+    "current": "01e7b99839ed223ef6f4e382fd546480686d43bdfc32b705227346f790797673"
   }
 }

@@ -25,11 +25,12 @@ class NativeBuilderTests(unittest.TestCase):
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
         # MDS request, MON session, and recent OSD receipts use the previous builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
-        live = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
+        retained = dict(shared, **{"native_builder.py": pins["native_builder.py"]["multirelease"]})
         current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
                                          "native_env.py": pins["native_env.py"]["original"]})
-        self.assertEqual(set(pins), {"mds_request_native_encoder.cc",
+        self.assertEqual(set(pins), {"mgr_acceptor_native_encoder.cc", "osd_role_native_encoder.cc",
+                                     "mon_role_native_encoder.cc", "mds_request_native_encoder.cc",
                                      "mds_caps_native_encoder.cc", "mds_caps_native_encoder.py",
                                      "native_builder.py", "native_env.py", "native_features.py",
                                      "mgr_daemon_native_encoder.py",
@@ -52,8 +53,14 @@ class NativeBuilderTests(unittest.TestCase):
                 family = native_env.REFERENCE if reference else path.parent.name
                 pin = native_env.RELEASES[family]
                 self.assertEqual(proof.get("ceph_release", native_env.REFERENCE), family)
-                self.assertEqual(proof["ceph_commit"], pin["commit"])
-                self.assertEqual(proof["image"], pin["image"])
+                # Stored reference receipts predate the current Tentacle pin.
+                # Both tags use identical SDK gitlinks.
+                if reference:
+                    self.assertEqual(proof["ceph_commit"], "7f793731f1b39eb4f465e960113d2363c311b964")
+                    self.assertEqual(proof["image"], "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9")
+                else:
+                    self.assertEqual(proof["ceph_commit"], pin["commit"])
+                    self.assertEqual(proof["image"], pin["image"])
                 current = {"osd-objecter-native-provenance.json",
                            "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
@@ -64,9 +71,9 @@ class NativeBuilderTests(unittest.TestCase):
                 regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mds-rank", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
                 expected_inputs = current_shared if path.name in current else shared
                 if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
-                    expected_inputs = live
+                    expected_inputs = retained
                 if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
-                    expected_inputs = dict(live, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
+                    expected_inputs = dict(retained, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
                 self.assertEqual(native_builder.GITLINKS_BY_COMMIT[pin["commit"]], {

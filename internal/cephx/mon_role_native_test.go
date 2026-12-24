@@ -232,13 +232,17 @@ func (o *monRoleOracle) dispatch(line string) string {
 			monRoleHex([]byte(t.Caps)), monRoleHex(o.verifier.ConnectionSecret()))
 	}
 	switch {
-	case f[0] == "peer_build" && len(f) == 3, f[0] == "mgr_build" && len(f) == 3:
+	case (f[0] == "peer_build" || f[0] == "mgr_build") && (len(f) == 3 || len(f) == 4 && f[3] == "explicit_caps"):
 		kind, err := monRoleKind(f[2])
 		if err != nil {
 			return "err request"
 		}
 		random := newMonRoleStream(f[1])
+		// Three-field requests replay v20.2.4 receipts verbatim.
 		ticket := AuthorizerTicket{AllowAll: true, TTL: monRoleTicketTTL}
+		if len(f) == 4 {
+			ticket = AuthorizerTicket{Caps: "allow *", TTL: monRoleTicketTTL}
+		}
 		if f[0] == "peer_build" {
 			o.authorizer, err = newSelfAuthorizer(random, monRoleNow, ceph.EntityTypeMon, monRoleKey(kind, monRoleMonSecretFill), allOnesSecretID, ticket)
 		} else {

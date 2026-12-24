@@ -11,7 +11,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATA = ROOT / "internal/proto/osd/testdata"
-from native_env import COMMIT
+OMAP_SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
 
 
 def fixture(name, segment):
@@ -85,7 +85,7 @@ class NativeOmapCodecFixtures(unittest.TestCase):
         cls.proof = json.loads((DATA / "omap-native-provenance.json").read_text())
 
     def test_native_source_and_segment_receipts_are_fresh(self):
-        self.assertEqual(self.proof["ceph_commit"], COMMIT)
+        self.assertEqual(self.proof["ceph_commit"], OMAP_SOURCE)
         for field in ("native_payload_encoder_verified", "native_payload_decoder_verified",
                       "native_message_header_verified"):
             self.assertIs(self.proof[field], True)

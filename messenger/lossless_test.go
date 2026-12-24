@@ -513,13 +513,13 @@ func TestLosslessDecisions(t *testing.T) {
 		{"continue", low, high, linkConnecting, false, 1, 0, 5, 1, 6, 0, true, 0},
 		{"race lost", low, high, linkConnecting, false, 4, 0, 5, 3, 6, transport.Wait, false, 0},
 		{"race won", high, low, linkConnecting, false, 4, 0, 5, 3, 6, 0, true, 0},
-		{"restart while connecting", low, high, linkConnecting, false, 4, 2, 7, 3, 6, 0, true, 1},
+		{"stale while connecting", low, high, linkConnecting, false, 4, 2, 7, 3, 6, 0, false, 0},
 	} {
 		r := newReg(c.self)
 		l := link(r, c.peer, c.state, c.cc, c.sc, 0, c.pgs)
 		l.replacing = c.replacing
 		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs}, 0, 0)
-		if (claim != nil) != c.claimed || answer.tag != c.tag || (c.name == "stale") != (err != nil) || l.resets != c.resets {
+		if (claim != nil) != c.claimed || answer.tag != c.tag || (c.pgs > c.gs) != (err != nil) || l.resets != c.resets {
 			t.Errorf("%s: claim %v answer %+v err %v resets %d", c.name, claim != nil, answer, err, l.resets)
 		}
 		if claim != nil && (claim.fresh || claim.serverCookie == 0 || l.clientCookie != c.cookie || l.inSeq != 0) {

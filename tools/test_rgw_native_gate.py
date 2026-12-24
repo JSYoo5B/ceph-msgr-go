@@ -13,7 +13,7 @@ from pathlib import Path
 
 import rgw_native_gate as gate
 
-IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:" + gate.IMAGE_DIGEST
+IMAGE = "quay.io/ceph/ceph:v20.2.6@sha256:" + gate.IMAGE_DIGEST
 CLEANUP = "RGW_NATIVE_CLEANUP independent inspection confirms containers=4 volumes=1 network=removed"
 
 

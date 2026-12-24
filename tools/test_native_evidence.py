@@ -79,7 +79,7 @@ class NativeEvidenceTests(unittest.TestCase):
         runtime = {"key_type": "aes", "service_cipher": "aes", "connection_mode": "crc", "ip_family": "4", "runtime": "host",
                    "osd": "1", "osd_profile": "legacy-v6", "osd_store": "bluestore", "osd_replicas": "1",
                    "mds_fresh": True, "mds_cephfs_data": True, "image": evidence.IMAGE, "image_id": "sha256:" + "c" * 64,
-                   "architecture": "amd64", "daemon_version": "ceph version 20.2.4 (%s) tentacle (stable)" % evidence.SOURCE,
+                   "architecture": "amd64", "daemon_version": "ceph version 20.2.6 (%s) tentacle (stable)" % evidence.SOURCE,
                    "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v1.2.1"}
         return {"fixture-manifest.json": runtime,
                 "mds-cephfs-data-results.json": {"source_commit": evidence.SOURCE, "global_id": 10, "cephfs_nonce": 17,

@@ -23,6 +23,7 @@ jobs:
     cache-mode: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      releases: ${{ steps.planner.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,10 +32,27 @@ jobs:
       # Keep HEAD and the scenario declarations at the merge commit. Replace
       # the entire planner package, including imports and PR-only additions.
       - name: Load planner from the event base
+        id: planner
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git restore --source="$BASE_SHA" --worktree -- tools
+        run: |
+          git restore --source="$BASE_SHA" --worktree -- tools
+          # Only the reviewed data file may differ from the base planner.
+          git show HEAD:tools/ceph_releases.json > "$RUNNER_TEMP/candidate.json"
+          python3 -I - "$RUNNER_TEMP/candidate.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          approved = "e1f16e3e5a59e1497fb59025746eb24d16c79e113be0b4efba633f586a0f5d6b"
+          pins = Path("tools/ceph_releases.json")
+          candidate = Path(sys.argv[1]).read_bytes()
+          if candidate != pins.read_bytes():
+              if hashlib.sha256(candidate).hexdigest() != approved:
+                  sys.exit("Review the changed Ceph pins and update the approved SHA-256")
+              pins.write_bytes(candidate)
+              print("releases=" + json.dumps(json.loads(candidate), separators=(",", ":")))
+          PY
       - name: Freeze one batch on the event commit
         id: plan
         env:
@@ -61,6 +79,7 @@ jobs:
     with:
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[0]) }}
       ref: ${{ github.sha }}
+      pr_releases: ${{ needs.plan.outputs.releases }}
       retention_days: '30'
 
   verdict:
@@ -82,6 +101,11 @@ jobs:
         with:
           pattern: scenario-${{ github.run_id }}-*
           path: ${{ runner.temp }}/native-results
+      - name: Use the release definitions verified during planning
+        if: needs.plan.outputs.releases != ''
+        env:
+          PR_RELEASES: ${{ needs.plan.outputs.releases }}
+        run: printf '%s\n' "$PR_RELEASES" > tools/ceph_releases.json
       - name: Check every planned result on this commit
         run: |
           python3 tools/native_verdict.py --plan "$RUNNER_TEMP/native-plan/native-plan.json" \

@@ -169,8 +169,8 @@
 //     handle_session_reset clears only server_cookie, connect_seq and in_seq
 //     and sends CLIENT_IDENT, keeping its client cookie, out_seq and every
 //     queued and sent message, which are written in the new session.
-//   - Peer restart without a reset. When a CLIENT_IDENT arrives with a client
-//     cookie different from an established session's (the peer restarted),
+//   - Peer restart without a reset. When an admitted CLIENT_IDENT has
+//     a different client cookie from an established session's,
 //     handle_existing_connection calls reset_session on the existing
 //     connection only if policy.resetcheck is set. On the cluster session it
 //     is not, so reuse_connection keeps the existing connection's queues and

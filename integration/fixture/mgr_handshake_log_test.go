@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// The lines are shaped like pinned ProtocolV2.cc and AsyncConnection.cc
+// The lines are shaped like v20.2.4 ProtocolV2.cc and AsyncConnection.cc
 // output at debug_ms 5 (connection prefix cookies in decimal, frame cookies
 // in hex); addresses, pointers and values are synthetic. The
 // connection 0x1 goes to the MGR endpoint 192.0.2.1:41000/77 and resets;
@@ -178,5 +178,13 @@ func TestMgrHandshakesAttributeAcceptedReconnectBeforePeerAddress(t *testing.T) 
 	}
 	if _, _, _, err := scanMgrHandshakes(strings.NewReader(log), []string{"v2:192.0.2.20:6802/9"}, 1<<20, 3); !errors.Is(err, errHandshakeEventsExceedBound) {
 		t.Fatal("held lines escape the event bound", err)
+	}
+}
+
+func TestMgrHandshakeShortPrefixUsesReadyCookies(t *testing.T) {
+	const line = "2026-11-20T00:00:00.500+0000 7f0  1 --2- v2:192.0.2.20:6802/9 >> v2:192.0.2.1:41000/78 conn(0x2 0x21 crc :-1 s=READY pgs=1 cs=0 l=0 rev1=1 crypto rx=0 tx=0 comp rx=0 tx=0).ready entity=mgr.1 client_cookie=0 server_cookie=beef in_seq=0 out_seq=0"
+	_, events, _, err := scanMgrHandshakes(strings.NewReader(line), []string{"v2:192.0.2.1:41000/78"}, 1<<20, 16)
+	if err != nil || len(events) != 1 || events[0].ClientCookie != "0" || events[0].ServerCookie != "k1" || events[0].ServerCookie != events[0].PeerCookie {
+		t.Fatalf("short prefix ready cookies: %+v, %v", events, err)
 	}
 }

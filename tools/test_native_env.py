@@ -70,7 +70,9 @@ WORKFLOW_SET = {"CEPH_MSGR_TEST_DIAGNOSTICS": "${{ runner.temp }}/ceph-diagnosti
 
 
 def frozen_bindings():
-    return [(name, param, fallback) for name, param, fallback in FROZEN_LINE.findall(FROZEN_BINDINGS)]
+    # Keep the original workflow verbatim, rebasing only the release pin.
+    return [(name, param, native_env.IMAGE if param == "image" else fallback)
+            for name, param, fallback in FROZEN_LINE.findall(FROZEN_BINDINGS)]
 
 
 def old_environment(matrix):
@@ -240,6 +242,57 @@ class WindowsRunnerTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_pr_release_transition_uses_only_approved_data_with_base_tools(self):
+        automatic = (WORKFLOW.parent / "automated-native.yml").read_text()
+        self.assertIn("git show HEAD:tools/ceph_releases.json", automatic)
+        self.assertIn("releases: ${{ steps.planner.outputs.releases }}", automatic)
+        self.assertIn("pr_releases: ${{ needs.plan.outputs.releases }}", automatic)
+        self.assertIn("PR_RELEASES: ${{ needs.plan.outputs.releases }}", automatic)
+        planner = textwrap.dedent(automatic.split("<<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+        workflow = WORKFLOW.read_text()
+        self.assertIn("github.event_name == 'pull_request' && inputs.pr_releases || ''", workflow)
+        step = workflow.split("id: preserve_tools", 1)[1]
+        preserve = textwrap.dedent(step.split("run: |\n", 1)[1].split("\n      - ", 1)[0])
+        pins = ROOT / "tools/ceph_releases.json"
+        current = pins.read_text(encoding="utf-8").encode()
+        previous = json.loads(current)
+        ref = previous["releases"][previous["reference"]]
+        ref.update(version="20.2.4", commit="7f793731f1b39eb4f465e960113d2363c311b964",
+                   image=re.search(r"quay.io/[^']+", FROZEN_BINDINGS)[0])
+        old = json.dumps(previous).encode()
+        changed = current.replace(native_env.IMAGE.encode(), (native_env.IMAGE[:-64] + "0" * 64).encode())
+        for case, base, candidate in (("unchanged", current, current), ("adoption", old, current),
+                                      ("unapproved", old, changed)):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "tools").mkdir()
+                definition = root / "tools" / pins.name
+                definition.write_bytes(base)
+                (root / "candidate.json").write_bytes(candidate)
+                result = subprocess.run([sys.executable, "-I", "-", "candidate.json"], cwd=root,
+                                        input=planner, capture_output=True, text=True)
+                if case == "unapproved":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(definition.read_bytes(), base)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(definition.read_bytes(), current)
+                self.assertEqual(bool(result.stdout), case == "adoption")
+                trusted = root / ".trusted-native" / "tools"
+                trusted.mkdir(parents=True)
+                for path in pins.parent.glob("*.py"):
+                    shutil.copyfile(path, trusted / path.name)
+                (trusted / pins.name).write_bytes(base)
+                runner = root / "runner"
+                runner.mkdir()
+                output = root / "output"
+                env = dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output),
+                           PR_RELEASES=result.stdout.strip().removeprefix("releases="))
+                subprocess.run(["bash", "-e", "-c", preserve], cwd=root, env=env, check=True)
+                self.assertEqual(output.read_text().strip(), "image=" + native_env.IMAGE)
+                self.assertEqual(json.loads((runner / pins.name).read_bytes()), json.loads(current))
+
     def test_preserve_tools_uses_the_trusted_helpers_own_release_definition(self):
         step = WORKFLOW.read_text(encoding="utf-8").split("id: preserve_tools", 1)[1]
         script = textwrap.dedent(step.split("run: |\n", 1)[1].split("\n      - ", 1)[0])

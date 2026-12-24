@@ -537,11 +537,15 @@ a synthetic round trip, setup success or a skipped required case.
 | Quincy (17.2) and earlier | None planned | None planned | None |
 
 The reference is Ceph
-`v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
+`v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
+
+Stored vectors and captures apply to the patch that produced them.
+Tentacle v20.2.6 requires explicit service ticket caps instead of the
+`allow_all` flag and checks the reserved UID and ticket and key timestamps.
 
 [Release pins](tools/ceph_releases.json) bind each source commit to its
 image digest. The Go implementation was written independently. Wire facts
-for v18.2.7, v19.2.8, v20.2.4 and v21.2.2 were determined from the
+for v18.2.7, v19.2.8, v20.2.4, v20.2.6 and v21.2.2 were determined from the
 following Ceph sources (default license in `COPYING` is LGPL-2.1 or
 LGPL-3, subject to file-specific notices).
 
@@ -866,4 +870,4 @@ References: [Messenger](https://docs.ceph.com/en/tentacle/dev/msgr2/),
 [librados](https://docs.ceph.com/en/tentacle/rados/api/librados/),
 [CephFS I/O](https://docs.ceph.com/en/tentacle/cephfs/cephfs-io-path/),
 [capabilities](https://docs.ceph.com/en/tentacle/cephfs/capabilities/), and
-[the pinned source](https://github.com/ceph/ceph/tree/7f793731f1b39eb4f465e960113d2363c311b964).
+[the pinned source](https://github.com/ceph/ceph/tree/93037348b1a1afd7601232d52dd4748e7f9c75f5).

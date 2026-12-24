@@ -1,6 +1,9 @@
 # Development fixtures execute inside Linux even when checked out on Windows.
 *.sh text eol=lf
 *.py text eol=lf
+# Automatic native checks verify the release definitions by SHA-256.
+tools/ceph_releases.json text eol=lf
+integration/fixture/ceph_releases.json text eol=lf
 # Native proof provenance hashes the exact checked-out encoder source bytes.
 # Include future encoders so Windows checkouts preserve the Linux build inputs.
 tools/*_native_encoder.cc text eol=lf

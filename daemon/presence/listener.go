@@ -81,7 +81,9 @@ type ListenerOptions struct {
 
 // PeerCaps are the MGR caps of the peer's authenticated service ticket.
 // AllowAll is the ticket's allow_all flag, kept apart from Text, the caps
-// string; neither is interpreted here.
+// string. Neither is interpreted here. For a dial to a Tentacle v20.2.6
+// or Umbrella v21.2.2 MGR, set Text to the entity's configured MGR caps
+// and leave AllowAll false.
 type PeerCaps struct {
 	AllowAll bool
 	Text     string
