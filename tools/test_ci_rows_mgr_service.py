@@ -22,7 +22,13 @@ class MgrServiceRowsTest(ci_row_catalog.RowsTestCase):
             "osd_profile": "legacy-v6", "mgr_service": "1",
             "test_run": "^TestCephMgrServiceRegistrationIntegration$",
         }
-        self.assertEqual(rows, [
+        self.assertCountEqual([row for row in rows if "ceph" in row], [
+            dict(key="aes", service="aes", family="4", ceph=family, mode="crc", runtime="host",
+                 osd="1", osd_store="bluestore", osd_replicas="1", osd_profile="legacy-v6",
+                 mgr_service="1", test_run=common["test_run"])
+            for family in ("reef", "squid", "umbrella")
+        ])
+        self.assertEqual([row for row in rows if "ceph" not in row], [
             dict(common, key="aes", service="aes", mode="crc", family="4", runtime="host"),
             dict(common, key="aes256k", service="aes256k", family="6", runtime="container"),
             dict(key="aes256k", service="aes256k", family="4", runtime="container", managers="0",

@@ -52,18 +52,28 @@ func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
 		t.Fatal("closed client", err)
 	}
 }
-func TestReefRefusesV9BeforeObjectTraffic(t *testing.T) {
+func TestReefRefusesUnsupportedProfiles(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	options := mockOptions(t, 18, [16]byte{1})
+	service := uint32(ceph.EntityTypeMDS)
 	options.DialContext = func(_ context.Context, _, endpoint string) (net.Conn, error) {
 		if endpoint != "192.0.2.1:3300" {
 			return nil, fmt.Errorf("unexpected non-MON dial %s", endpoint)
 		}
 		conn, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 1, Release: 18, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Action: clienttest.ControlScript})
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 1, Release: 18, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | service, Action: clienttest.ControlScript})
 		return conn, nil
 	}
+	options.EnableMDS, options.EnableCephFS, options.EnableCephFSCharmap = true, true, true
+	if c, err := Dial(ctx, options); c != nil || !errors.Is(err, ceph.ErrRelease) || !strings.Contains(err.Error(), "CHARMAP") {
+		if c != nil {
+			_ = c.Close()
+		}
+		t.Fatalf("Reef CHARMAP admission: %v", err)
+	}
+	options.EnableMDS, options.EnableCephFS, options.EnableCephFSCharmap = false, false, false
+	service = ceph.EntityTypeOSD
 	options.EnableOSD = true
 	options.OSDProfile = OSDProfileReplicatedPGRequestV9ReplyV8
 	c, err := Dial(ctx, options)

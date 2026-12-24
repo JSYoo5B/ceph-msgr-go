@@ -61,7 +61,8 @@ func (e *RequestForwardedError) Error() string {
 // cephmds.OpFileBlockdiff requires the client to declare the feature. To
 // follow the native client, check ceph.CephFSFeatureOpGetVxattr or
 // ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
-// submitting the corresponding operation. The caller decodes Extra.
+// submitting the corresponding operation. Reef refuses FILE_BLOCKDIFF
+// before transmission. The caller decodes Extra.
 type Request struct {
 	Op                   uint32
 	Flags                uint32
@@ -344,6 +345,10 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	m := s.conn
 	c := m.client
 	release := func() { c.core.ReleaseCall() }
+	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease == 18 {
+		release()
+		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
+	}
 	if uint32(len(request.Releases)) > mdsproto.MaxRequestReleases || uint32(len(request.GIDs)) > mdsproto.MaxRequestGIDs {
 		release()
 		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", messenger.ErrLimitExceeded)
