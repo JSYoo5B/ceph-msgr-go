@@ -7,7 +7,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
@@ -31,7 +30,7 @@ func TestMgrMonitorNativePublications(t *testing.T) {
 	if err := json.Unmarshal(data, &proof); err != nil {
 		t.Fatal(err)
 	}
-	if proof.Features["mgr_mon"] != fmt.Sprintf("0x%016x", policy.MgrMonFeatures&^(1<<ceph.FeatureServerUmbrella)) {
+	if proof.Features["mgr_mon"] != fmt.Sprintf("0x%016x", policy.MgrMonFeatures) {
 		t.Fatal("wrong MGR mask")
 	}
 	h := roleView{admission: &daemoncore.Admission{Generation: 1, MaxFrameSize: 1 << 20}}

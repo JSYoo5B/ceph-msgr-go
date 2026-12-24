@@ -10,8 +10,8 @@ import "testing"
 //spec:unit Messenger/CephX
 func TestMgrMonFeaturesLeaveOSDMapsUnencoded(t *testing.T) {
 	const significant = uint64(1<<2 | 1<<9 | 1<<11 | 1<<13 | 1<<16 | 1<<21 | 1<<28 | 1<<31 | 1<<39 | 1<<43 | 1<<50 | 1<<52 | 1<<56 | 1<<57 | 1<<58 | 1<<59)
-	if osdMapFeatures != significant {
-		t.Fatalf("OSDMap bits %#x, native %#x", osdMapFeatures, significant)
+	if osdMapFeatures != significant&^(1<<52) {
+		t.Fatalf("Tentacle OSDMap bits %#x, native %#x", osdMapFeatures, significant&^(1<<52))
 	}
 	supported, _ := handshakeFeatures(1, Profile{MonMgr: true})
 	if missing := significant &^ supported; missing != 0 {

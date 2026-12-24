@@ -68,7 +68,7 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 			required |= 1 << ceph.FeatureMDSEnc
 		}
 		if profile.MonMgr {
-			supported |= MgrMonFeatures
+			supported |= MgrMonSupported
 		}
 	}
 	if role == uint8(ceph.EntityTypeOSD) {

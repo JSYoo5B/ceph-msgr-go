@@ -61,7 +61,7 @@ func sessionMessageVectors(t *testing.T) map[string]sessionMessageVector {
 		"mgr":     policy.MonMgrPeerFeatures,
 		"osd":     policy.OSDMonFeatures &^ (1 << ceph.FeatureOSDMapEnc),
 		"mds":     policy.MDSMonFeatures,
-		"mgr_mon": policy.MgrMonFeatures &^ (1 << ceph.FeatureServerUmbrella),
+		"mgr_mon": policy.MgrMonFeatures,
 	} {
 		if proof.Features[role] != fmt.Sprintf("0x%016x", mask) {
 			t.Fatal("wrong mask", role)
