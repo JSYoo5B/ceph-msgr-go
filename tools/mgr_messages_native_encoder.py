@@ -69,7 +69,8 @@ def collect(output):
             fixtures[name][part + "_sha256"] = hashlib.sha256(raw).hexdigest()
     for name, typ in REFUSED.items():
         decoded = json.loads((output / (name + ".decoded.json")).read_bytes())
-        if decoded != {"native_refused": True}:
+        if (not isinstance(decoded, dict) or decoded.keys() != {"native_refused"} or
+                decoded["native_refused"] is not True):
             raise RuntimeError("native refusal receipt differs: " + name)
         raw = (output / (name + ".front.bin")).read_bytes()
         fixtures[name] = dict(type=typ, decoded=decoded, front_hex=raw.hex(), front_sha256=hashlib.sha256(raw).hexdigest())

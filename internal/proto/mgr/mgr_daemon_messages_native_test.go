@@ -70,7 +70,12 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 30 {
 		t.Fatal("pinned native provenance missing")
 	}
-	producers := map[string]string{"mgr_messages_native_encoder.cc": proof.Wrapper, "mgr_messages_native_encoder.py": proof.Driver}
+	// Only the collector changed since these messages were generated.
+	driver := filepath.Join("..", "..", "..", "tools", "mgr_messages_native_encoder.py")
+	if prototest.EncoderDigest(t, driver) != proof.Driver {
+		t.Fatal("producer differs from retained proof", driver)
+	}
+	producers := map[string]string{"mgr_messages_native_encoder.cc": proof.Wrapper}
 	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
