@@ -27,7 +27,7 @@ const (
 // receipt retains. A truncated event list is never returned as complete.
 var errHandshakeEventsExceedBound = errors.New("handshake log has more events than its bound")
 
-// Pinned ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc prefixes every
+// Ceph v20.2.4/src/msg/async/ProtocolV2.cc prefixes every
 // line with _conn_prefix: "--2- <own addrs> >> <peer addrs> conn(<connection>
 // <protocol> <mode> :<port> s=<state> pgs=.. gs=.. cs=.. l=<lossy>
 // c_cookie=<decimal> s_cookie=<decimal> reconnecting=.. rev1=.. crypto rx=.. tx=..
@@ -37,8 +37,10 @@ var errHandshakeEventsExceedBound = errors.New("handshake log has more events th
 // address vector prints empty until its CLIENT_IDENT is handled. A Ceph log
 // line starts with its
 // timestamp, after an optional stderr prefix word (log_stderr_prefix).
+// In v20.2.6 src/msg/async/ProtocolV2.cc omits gs, both cookies and
+// reconnecting from the prefix. The ready event still logs both cookies.
 var (
-	handshakeV2Prefix   = regexp.MustCompile(`--2- (\S+) >> (\S*) conn\((0x[0-9a-f]+) 0x[0-9a-f]+ \S+ :-?\d+ s=(\S+) pgs=\d+ gs=\d+ cs=\d+ l=([01]) c_cookie=(\d+) s_cookie=(\d+) reconnecting=[01] rev1=[01] crypto rx=\S+ tx=\S+ comp rx=\S+ tx=\S+\)\.(\w+)(.*)$`)
+	handshakeV2Prefix   = regexp.MustCompile(`--2- (\S+) >> (\S*) conn\((0x[0-9a-f]+) 0x[0-9a-f]+ \S+ :-?\d+ s=(\S+) pgs=\d+ (?:gs=\d+ )?cs=\d+ l=([01]) (?:c_cookie=(\d+) s_cookie=(\d+) reconnecting=[01] )?rev1=[01] crypto rx=\S+ tx=\S+ comp rx=\S+ tx=\S+\)\.(\w+)(.*)$`)
 	handshakeConnPrefix = regexp.MustCompile(`-- (\S+) >> (\S*) conn\((0x[0-9a-f]+) msgr2=0x[0-9a-f]+ \S+ :-?\d+ s=(\S+) l=([01])\)\.(\w+) injecting socket failure`)
 	handshakeStamp      = regexp.MustCompile(`^(?:\S+ )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+[+-]\d{4}) `)
 	handshakeBanner     = regexp.MustCompile(`, process (\S+), pid (\d+)`)
@@ -90,7 +92,7 @@ var (
 // and reconnect_ok decisions are likewise decisions to write.
 //
 // Cookies are never published: ClientCookie, ServerCookie (the connection
-// prefix's c_cookie and s_cookie) and Cookie (an identification or
+// prefix's cookies or the ready event's pair when absent) and Cookie (an identification or
 // reconnect frame's own cookie, PeerCookie its second cookie) are "0" or a
 // label "k<N>" that is equal exactly when the raw values are equal within
 // one receipt.
@@ -380,7 +382,11 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 			}
 			// The prefix prints its cookies in decimal, the frames in
 			// hex; labels compare the values.
-			e.ClientCookie, e.ServerCookie = decimalCookie(m[6]), decimalCookie(m[7])
+			if m[6] != "" {
+				e.ClientCookie, e.ServerCookie = decimalCookie(m[6]), decimalCookie(m[7])
+			} else if e.Kind == "ready" {
+				e.ClientCookie, e.ServerCookie = e.Cookie, e.PeerCookie
+			}
 		} else if m := handshakeConnPrefix.FindStringSubmatch(line); m != nil {
 			e.Peer, e.Conn, e.State, e.Lossy, e.Kind = m[2], m[3], m[4], m[5], "socket_failure_injected"
 		} else {

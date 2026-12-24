@@ -142,7 +142,7 @@ func runMonSession(t *testing.T, dir, name string, port uint16) {
 		return c, nil
 	}
 	endpoint, err := mon.NewEndpoint(mon.EndpointOptions{Rank: 1, KeyServer: &monRoleKeys{}, Addresses: []ceph.Address{self}, ConnectionMode: mode,
-		MonSecret: func() (ceph.Key, bool) { return key, true }, MonPeerCaps: mon.PeerCaps{AllowAll: true}, Dial: dial,
+		MonSecret: func() (ceph.Key, bool) { return key, true }, MonPeerCaps: mon.PeerCaps{Text: "allow *"}, Dial: dial,
 		Authorize: func(_ context.Context, id mon.PeerIdentity) error {
 			if id.Entity != "mon." || messenger.LinkKey(id.Addresses) != target {
 				return errors.New("unexpected MON identity")

@@ -121,7 +121,7 @@ func TestCephMonDefaultPoolAdmissionIntegration(t *testing.T) {
 			cleanuptest.Close(daemon)
 		}
 		endpoint, err := mon.NewEndpoint(mon.EndpointOptions{Rank: 7, Addresses: []ceph.Address{advertised}, ConnectionMode: base.ConnectionMode,
-			MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{AllowAll: true}, Dial: base.DialContext,
+			MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{Text: "allow *"}, Dial: base.DialContext,
 			Authorize: func(context.Context, mon.PeerIdentity) error { return nil }})
 		if err != nil {
 			t.Fatal(err)
