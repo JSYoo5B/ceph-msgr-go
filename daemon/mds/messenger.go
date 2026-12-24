@@ -75,6 +75,9 @@ type MessengerOptions struct {
 	// its session. MaxQueuedMessages (default 1024, at most 65536) bounds an
 	// MDS-peer's or CLIENT's queued and unacknowledged ones.
 	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
+	// MaxQueuedBytes bounds outbound frame bytes per link, including
+	// reservations and unacknowledged sends. Zero disables this extra limit.
+	MaxQueuedBytes uint64
 	// Keepalive and frame limits default to the daemon's; MaxFrameSize is
 	// 1 KiB to 1 GiB, and frames before a session is established are
 	// bounded to 64 KiB.
@@ -326,7 +329,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		Authenticator: m.peerAuthenticator, Dial: n.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
+		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
 		Policy: messenger.PeerNoReset, Decode: decodeMDSPeer(options.MaxFrameSize),
 	})
 	if err != nil {
@@ -338,7 +341,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
+		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
 		Policy: messenger.BoundServer, DecodeSession: n.decodeClient,
 	})
 	if err != nil {

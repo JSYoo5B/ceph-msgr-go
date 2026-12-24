@@ -214,7 +214,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	r.mu.Lock()
 	l := r.newLinkLocked([]ceph.Address{high})
 	r.mu.Unlock()
-	o := &Outbound{link: l, done: make(chan struct{}), generation: 1}
+	o := &Outbound{done: make(chan struct{}), generation: 1}
 	l.mu.Lock()
 	l.state, l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = linkStandby, 1, 2, 1, 5
 	l.identity.Generation, l.identity.Auth, l.established, l.queue = 1, ticketAuth(ticket), true, []*Outbound{o}

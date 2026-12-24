@@ -423,9 +423,9 @@ func TestLosslessClosedLinkFinishesQueuedAsNotSent(t *testing.T) {
 	// next wake.
 	la.dropTransportLocked()
 	la.state = linkStandby
-	o := &Outbound{link: la, done: make(chan struct{})}
+	o := &Outbound{done: make(chan struct{})}
 	la.queue = append(la.queue, o) // queued, never written
-	w := &Outbound{link: la, done: make(chan struct{}), written: true, seq: 99}
+	w := &Outbound{done: make(chan struct{}), written: true, seq: 99}
 	la.sent = append(la.sent, w)
 	la.mu.Unlock()
 	la.Close()
@@ -673,7 +673,7 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	l := r.newLinkLocked([]ceph.Address{peer})
 	r.mu.Unlock()
 	// Written up to 3: 2 acknowledged, 3 requeued at the front of the queue.
-	requeued := &Outbound{link: l, done: make(chan struct{}), seq: 3, written: true}
+	requeued := &Outbound{done: make(chan struct{}), seq: 3, written: true}
 	l.mu.Lock()
 	l.state, l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = linkStandby, 1, 2, 1, 5
 	l.identity.Generation, l.established = 1, true

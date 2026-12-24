@@ -42,7 +42,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 			r.mu.Lock()
 			l := r.newLinkLocked([]ceph.Address{high})
 			r.mu.Unlock()
-			o := &Outbound{link: l, done: make(chan struct{}), generation: 1}
+			o := &Outbound{done: make(chan struct{}), generation: 1}
 			l.mu.Lock()
 			l.state, l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = state, 1, 2, 1, pgs
 			l.identity.Generation, l.established, l.queue = 1, true, []*Outbound{o}

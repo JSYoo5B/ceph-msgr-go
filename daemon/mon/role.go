@@ -172,13 +172,16 @@ type EndpointOptions struct {
 	// MON links alive, even those still waiting for Accept. Peer.Close
 	// ends one link and Endpoint.Close ends all of them.
 	MaxPeers            int
-	MaxPendingPeers     int           // 1..MaxPeers, default min(16, MaxPeers).
-	MaxBufferedMessages int           // 64
-	MaxBufferedBytes    int           // 1 KiB to 1 GiB, default MaxFrameSize.
-	MaxQueuedMessages   int           // 1024, per MON peer; also the sends in progress per client or MGR session
-	MaxFrameSize        uint32        // 16 MiB
-	KeepaliveInterval   time.Duration // 15 s
-	KeepaliveTimeout    time.Duration // 45 s
+	MaxPendingPeers     int // 1..MaxPeers, default min(16, MaxPeers).
+	MaxBufferedMessages int // 64
+	MaxBufferedBytes    int // 1 KiB to 1 GiB, default MaxFrameSize.
+	MaxQueuedMessages   int // 1024, per MON peer; also the sends in progress per client or MGR session
+	// MaxQueuedBytes bounds outbound frame bytes per MON peer, including
+	// reservations and unacknowledged sends. Zero disables this extra limit.
+	MaxQueuedBytes    uint64
+	MaxFrameSize      uint32        // 16 MiB
+	KeepaliveInterval time.Duration // 15 s
+	KeepaliveTimeout  time.Duration // 45 s
 }
 
 // PeerIdentity is what a published peer's current session established.
@@ -392,7 +395,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 		Mode: mode, HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: e.monPeerAuth, Dial: e.dialAddress, HandshakeTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
+		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
 	})
 	if err != nil {
 		return nil, err
