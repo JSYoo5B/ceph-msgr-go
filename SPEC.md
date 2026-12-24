@@ -613,6 +613,10 @@ The client does not advertise SERVER_UMBRELLA (52, incarnation 2) or
 subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
 forced OSD selection and the scrub operation flag are outside the client
 profiles. They do not enable new operations in this library.
+Umbrella also adds CEPH_MDS_OP_SNAP_METADATA (0x1406 in
+src/include/ceph_fs.h, dispatched in src/mds/Server.cc). A raw
+client/mds Submit request can carry that opcode. The library provides
+no named constant, payload codec or interoperability evidence for it.
 
 Umbrella MON peers offer SERVER_UMBRELLA for quorum admission. The MGR
 role also offers it on its MON channel because v21.2.2 src/osd/OSDMap.h

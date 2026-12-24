@@ -29,7 +29,7 @@ type FragSplit struct {
 // client/mds.DecodeOptionalMetadata reads.
 type InodeStat struct {
 	// SubvolumeID is present in Umbrella, including when its value is zero.
-	// A nil pointer selects the earlier layout on encode.
+	// Nil means the received InodeStat predates version 9.
 	SubvolumeID                              *uint64
 	Ino, SnapID                              uint64
 	Rdev                                     uint32
