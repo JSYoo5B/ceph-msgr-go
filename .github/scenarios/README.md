@@ -251,7 +251,10 @@ The default branch listens for a `workflow_run` request from
 [PR target](../workflows/pr-target.yml). This separate `pull_request`
 workflow needs no permissions or checkout. Its run name suggests the
 activity, target and PR number. A title or body edit signals `text` and
-starts no controller job. The controllers share no cancellation group.
+starts no controller job. The controllers share no cancellation group. After validating the live
+PR, the check publisher requests cancellation of older active release
+controllers for that PR with a different head. The verdict still
+rechecks the live refs if cancellation races with completion.
 
 Treat the signal as untrusted. The release controller checks the source
 workflow path and event, then matches the run's head repository, branch
@@ -266,6 +269,40 @@ read-only test jobs. Test jobs inherit no secrets, persist no credentials
 and cannot save shared caches. The separate summary checks out only the
 controller. It treats result artifacts as data and withholds the issue
 token from PR verdicts.
+
+The full PR controller opens `Release candidate validated (main)` or
+`Release candidate validated (support/0.1)` (substitute the registered
+target) on the exact test merge. Inspect the merge commit's check runs
+for that literal name, GitHub Actions app ID 15368 and the controller
+run link. Pin the context and integration ID in the target ruleset.
+The app ID identifies Actions, so also review the trusted workflow and
+its token grants. Keep all basic and requested checks independent.
+The controller completes its own check ID only after matching the plan
+digest, current PR, native verdict and every expanded platform and native
+job. An interrupted run can leave an unfinished check. Run a fresh
+qualification before merging. A manual run cannot refresh this check.
+
+The PR summary retains `promotion-<run>-<attempt>` for 90 days.
+`receipt.json` binds the execution, merge tree, ordered parents, plan
+and coverage to the SHA-256 of canonical `jobs.json`. The check summary
+contains the receipt digest. Job IDs are from the latest listing.
+Start times identify carried jobs across attempts of the same plan.
+The receipt also keeps the first failed workflow attempt per job, even
+when it ended before recording a native result. The pre-tag summary
+reports that investigation separately from a retry inside a job.
+Missing early cleanup evidence is marked unobserved.
+Native entries include observed image and Go versions, cleanup and
+recovered parent names. Platform entries use the declared toolchains
+and job conclusions. Raw failure logs stay in separate artifacts.
+
+A full protected push computes fresh coverage before comparing the
+unique merged PR, ordered parents, both trees and its latest matching
+candidate among the most recent 100 signal controllers. The decision
+checks the GitHub artifact digest, check summary, execution windows and
+complete job listing. Missing data or a failed comparison dispatches
+the full matrix. The push summary verifies reuse again before accepting
+two skipped suites. If evidence changes after dispatch, rerun all jobs.
+The push artifact records either the source receipt digest or fresh jobs.
 
 ### Manual qualification and observations
 
@@ -455,8 +492,9 @@ its SHA-256 digest with the dispatched selection.
 
 A scheduled run defers both matrices for active manual `release.yml`
 dispatches, including rehearsals, replays and representative campaigns.
-Automatic runs count once
-native or platform jobs appear. Ignored edits and plan-only trials do not
+Full automatic candidate and publication runs count from queue entry,
+including reruns regardless of creation date. The title is an early
+scheduling hint only. Older runs count once matrix jobs appear. Ignored edits and plan-only trials do not
 defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
 A late conflict fails that job so a partial run cannot pass. Already running
@@ -781,6 +819,21 @@ orders commands per PR and the status queue serializes status writes.
 Neither assigns runners. The planning step attaches indexed display
 names to the matrix output and leaves the frozen plan unchanged.
 Campaigns keep their exact scenario IDs.
+
+Reproduce the equal-duration native cost model with
+`python3 -m unittest discover -s tools -p test_release_scheduling.py`.
+The command prints the current batch sizes, total job intervals and
+elapsed waves. With equal job durations and no retries, serial and
+six-wide execution consume the same total runner time, one interval
+per job. To calculate elapsed time with six available runners, divide
+each batch size by six, round up each result and add the results.
+The next batch starts only when the previous one finishes.
+
+Two independent runs with at least six ready jobs each can
+request 12 runners. Seven such runs can request 42, enough to fill
+a 40-runner pool. No minimum spare capacity follows from per-run
+limits. Platform jobs, setup, retries and actual row durations are
+outside this model.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.
