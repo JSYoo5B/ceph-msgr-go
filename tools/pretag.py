@@ -97,6 +97,16 @@ def verify(args, plan, get=release.api, download=publication.archive):
     return links, rows
 
 
+def investigations(rows):
+    for name, row in rows.items():
+        if failure := row.get("workflow_failure"):
+            cleanup = row.get("failure_evidence", {}).get("native_cleanup", "not recorded")
+            print("Investigate", name, "attempt", failure["attempt"], "job", failure["id"],
+                  failure["verdict"], "cleanup", cleanup)
+        if row.get("failed"):
+            print("Investigate", row["first_failure"], row["failed"])
+
+
 def evidence(args):
     release.revision(args.sha, checkout=True)
     require(not subprocess.check_output(["git", "status", "--porcelain"]), "use a clean publication checkout")
@@ -109,7 +119,5 @@ def evidence(args):
     print(f"{args.version} on {args.target} at {args.sha}, {len(rows)} jobs, coverage {plan['coverage_sha256']}")
     for link in links:
         print(f"https://github.com/{release.REPOSITORY}/{link}")
-    for row in rows.values():
-        if row.get("failed"):
-            print("Investigate", row["first_failure"], row["failed"])
+    investigations(rows)
     print("Limited to the recorded profiles. Review retry investigations and tag protection before publication.")

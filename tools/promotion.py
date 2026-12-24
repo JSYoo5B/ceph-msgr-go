@@ -33,7 +33,44 @@ def executions(plan, attempt, jobs, get):
         require(index and job["started_at"] <= job["completed_at"]
                 and (index == attempt or job["completed_at"] < starts[index+1]), "job outside plan")
         evidence[name] = dict(id=job["id"], attempt=index, verdict=job["conclusion"])
+    # A new planning attempt starts a separate history. Within this
+    # plan the API also covers failures before a recorder could start.
+    for index in range(plan["plan_attempt"], attempt):
+        for job in release.jobs(get, f"actions/runs/{run}/attempts/{index}"):
+            row = evidence.get(job["name"])
+            if not row or index >= row["attempt"] or job["conclusion"] in ("success", "skipped"):
+                continue
+            require(job["run_id"] == int(run) and job["run_attempt"] == index
+                    and job["head_sha"] == plan["execution"]["controller"]
+                    and job["status"] == "completed" and job["conclusion"], "foreign failed attempt")
+            row.setdefault("workflow_failure", dict(id=job["id"], attempt=index, verdict=job["conclusion"]))
     return evidence
+
+
+def failed_native(root, event, batch, position, name, attempt):
+    """Keep only identifiers, hashes and cleanup from the first failed attempt."""
+    key = f"{event['run_id']}-{attempt}-{batch}-{position}"
+    scenario = root/f"scenario-{key}-{name}"/"result.json"
+    evidence = root.parent/"records"/f"native-qualification-{key}"/"qualification-record.json"
+    details = dict(native_cleanup="unobserved")
+    result = None
+    if scenario.is_file():
+        result = json.loads(scenario.read_text())
+        details.update(scenario=scenario.parent.name, result_digest=hashlib.sha256(scenario.read_bytes()).hexdigest())
+    if evidence.is_file():
+        compact = json.loads(evidence.read_text())
+        if result is not None:
+            require(result == compact["result"] and details["result_digest"] ==
+                    compact["sha256"]["scenario-result/result.json"], "different failure evidence")
+        result = compact["result"]
+        details.update(qualification=evidence.parent.name, evidence_digest=fingerprint(compact))
+    if result is not None:
+        require(result["run_id"] == int(event["run_id"]) and result["run_attempt"] == attempt
+                and result["scenario"] == name and result["commit"] == event["tested"]
+                and result["controller_sha"] == event["controller"]
+                and result["native_cleanup"] in ("verified", "leaked", "inconclusive"), "wrong failed result")
+        details["native_cleanup"] = result["native_cleanup"]
+    return details
 
 
 def native(folder, evidence, event, job, index):
@@ -88,6 +125,8 @@ def record(plan, attempt, root, get):
             folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{name}"
             evidence = root.parent/"records"/f"native-qualification-{event['run_id']}-{index}-{number}-{i}"
             row.update(native(folder, evidence, event, job, index))
+            if "workflow_failure" in row:
+                row["failure_evidence"] = failed_native(root, event, number, i, name, row["workflow_failure"]["attempt"])
     for group, check in plan["coverage"]["platform"].items():
         for name in check["jobs"]:
             row = rows["Platform / " + name]

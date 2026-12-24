@@ -287,6 +287,10 @@ The PR summary retains `promotion-<run>-<attempt>` for 90 days.
 and coverage to the SHA-256 of canonical `jobs.json`. The check summary
 contains the receipt digest. Job IDs are from the latest listing.
 Start times identify carried jobs across attempts of the same plan.
+The receipt also keeps the first failed workflow attempt per job, even
+when it ended before recording a native result. The pre-tag summary
+reports that investigation separately from a retry inside a job.
+Missing early cleanup evidence is marked unobserved.
 Native entries include observed image and Go versions, cleanup and
 recovered parent names. Platform entries use the declared toolchains
 and job conclusions. Raw failure logs stay in separate artifacts.

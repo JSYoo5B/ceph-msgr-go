@@ -55,9 +55,13 @@ def validate(plan, receipt, rows, run, get):
               for batch in plan["batches"] for i, job in enumerate(batch["include"])}
     for name, fields in expected.items():
         row = rows[name]
-        require(fields.items() <= row.items(), "job or execution mismatch")
+        require(all(row.get(key) == value for key, value in fields.items())
+                and fields.get("workflow_failure") == row.get("workflow_failure"), "job or execution mismatch")
         if name in native:
             batch, index, job = native[name]
+            if "workflow_failure" in fields:
+                require(row["failure_evidence"]["native_cleanup"] in
+                        ("verified", "leaked", "inconclusive", "unobserved"), "missing failure cleanup")
             require(row["native_cleanup"] == "verified" and row["image_id"] and row["go_version"]
                     and row["evidence_digest"] and row["planned_arch"] == job.get("arch", "amd64")
                     and row["image"] == release.native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"],
