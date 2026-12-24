@@ -85,13 +85,16 @@ def main(command):
     require(all(check[k] == v for k, v in fields.items()) and check["app"]["id"] == 15368,
             "wrong candidate check")
     success = command == "success"
+    output = []
     if success:
         plan = json.loads((Path(os.environ["RUNNER_TEMP"]) / "plan/plan.json").read_text())
         require(release.fingerprint(plan) == digest and plan["execution"] == event, "wrong planning attempt")
-        matrix_jobs(plan, int(os.environ["GITHUB_RUN_ATTEMPT"]), release.api)
+        receipt = json.loads((Path(os.environ["RUNNER_TEMP"]) / "promotion/receipt.json").read_text())
+        require(receipt["plan_digest"] == digest, "wrong receipt")
+        output = ["-f", "output[title]=Promotion evidence", "-f", "output[summary]=" + release.fingerprint(receipt)]
         require(event == release.event_execution(), "superseded candidate")
     subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{release.REPOSITORY}/{path}",
-                    "-f", "status=completed", "-f", "conclusion=" + ("success" if success else "failure")],
+                    *output, "-f", "status=completed", "-f", "conclusion=" + ("success" if success else "failure")],
                    check=True, stdout=subprocess.DEVNULL, timeout=90)
 
 

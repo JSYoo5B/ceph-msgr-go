@@ -36,7 +36,7 @@ def results(plan, root):
             arch = job.get("arch", "amd64")
             _, row = record(job, run_id=42, commit=plan["sha"], planned_arch=arch, runner_arch=arch,
                             controller_sha=plan["execution"]["controller"], architecture_check="matched",
-                            image=release.native_env.IMAGE, image_id="sha256:" + "1" * 64, go_version="1.27.5")
+                            image=release.native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"], image_id="sha256:" + "1" * 64, go_version="1.27.5")
             folder = root / f"scenario-42-1-{batch['batch']}-{i}-{job['scenario']}"
             folder.mkdir()
             (folder / "result.json").write_text(json.dumps(row))

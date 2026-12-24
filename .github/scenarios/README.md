@@ -243,6 +243,15 @@ digest, current PR, native verdict and every expanded platform and native
 job. An interrupted run can leave an unfinished check. Run a fresh
 qualification before merging. A manual run cannot refresh this check.
 
+The PR summary retains `promotion-<run>-<attempt>` for 90 days.
+`receipt.json` binds the execution, merge tree, ordered parents, plan
+and coverage to the SHA-256 of canonical `jobs.json`. The check summary
+contains the receipt digest. Job IDs are from the latest listing.
+Start times identify carried jobs across attempts of the same plan.
+Native entries include observed image and Go versions, cleanup and
+recovered parent names. Platform entries use the declared toolchains
+and job conclusions. Raw failure logs stay in separate artifacts.
+
 ### Manual qualification and observations
 
 Dispatch `release.yml` on `main`. Pass a full lowercase Git commit SHA.
