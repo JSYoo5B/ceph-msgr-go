@@ -147,3 +147,27 @@ including success on a Dependabot head with no requests. Verify a grouped
 update moves every pin of each action together. If no such update has
 arrived, record that grouped delivery remains unverified.
 After applying the reviewed definition to the existing rule, run `verify` again.
+
+## Allocation coverage
+
+Add a checked Go benchmark beside each new product package and update
+coverage when changing an allocation-sensitive path. Name the operation
+and workload size, include small and bulk inputs where applicable, use
+SetBytes for byte throughput and keep setup and unbounded retention out
+of the loop. Keep allocation refusal tests. A declarations-only package
+or test helper needs a specific exclusion in tools/benchmarks.py. Remove
+that exclusion when it gains product behavior.
+
+Run `python3 tools/benchmarks.py --iterations 32 > before.json` in a
+clean checkout with the tooling Go version. Repeat into after.json under
+the same load and build settings. The command uses active Go build
+constraints (including GOFLAGS), two logical processors and serial packages.
+It inventories nested development modules and integration separately.
+The Basic CI tools step prints a one-iteration report in its job log and
+fails for a missing, wholly skipped or failed product package. Times are
+observations only. The existing frame and link cases count payload bytes
+(117 front bytes for small and 4 MiB cases) for throughput.
+
+For example, compare each message case with
+`jq '.packages.message.measurements[] | [.name, ."ns/op", ."B/op", ."allocs/op"]' before.json after.json`.
+Compare identical cases and repeat samples before interpreting timing.
