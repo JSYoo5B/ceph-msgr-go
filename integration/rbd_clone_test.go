@@ -938,7 +938,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		RequireMinCompatClient string `json:"require_min_compat_client"`
 		MinCompatClient        string `json:"min_compat_client"`
 	}
-	if err := json.Unmarshal(dump.Data, &releases); err != nil || releases.RequireOSDRelease != "tentacle" {
+	if err := json.Unmarshal(dump.Data, &releases); err != nil || releases.RequireOSDRelease != testcluster.FixtureRelease(t).Family {
 		t.Fatal("osd dump release gates", releases, err)
 	}
 	evidence.RequireOSDRelease, evidence.RequireMinCompat, evidence.MinCompatClient = releases.RequireOSDRelease, releases.RequireMinCompatClient, releases.MinCompatClient
