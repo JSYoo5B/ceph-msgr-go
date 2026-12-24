@@ -285,19 +285,25 @@ func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 	}
 }
 
-// A restarted peer (a new instance at the same address, new client cookie)
-// continues the session as lossless_peer does: the accepted generation
-// increases with PeerRestarted and nothing is published. What happens to a
-// message queued for the old instance depends, as natively, on the new
-// instance's global sequence (messenger covers each branch with a
-// fixed one): above the session's, it is carried under the same handle and
-// acknowledged in generation 2; below it, the reconnecting session is
-// dropped and the message finishes as not sent (or uncertain when it was
-// written to the old instance's closing transport).
+// Start two independent clients at the same advertised address. Dial
+// with the lower global sequence first so the replacement is not stale.
+func newClusterRestartPair(t *testing.T) (*clusterPair, *Cluster) {
+	t.Helper()
+	p := newClusterPair(t)
+	client, replacement := p.client, p.clientCluster
+	p.startClient(t)
+	if replacement.lossless.NextGlobalSeq() < p.clientCluster.lossless.NextGlobalSeq() {
+		p.client, p.clientCluster, replacement = client, replacement, p.clientCluster
+	}
+	return p, replacement
+}
+
+// A new client cookie with a non-stale sequence continues the session.
+// The same send handle is acknowledged in generation 2.
 //
 //spec:unit OSD daemon peering and replication messages
 func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
-	p := newClusterPair(t)
+	p, replacement := newClusterRestartPair(t)
 	client, server := p.connect(t)
 	if _, err := client.Send(daemontest.Bounded(t), 1, testLease(1)); err != nil {
 		t.Fatal(err)
@@ -313,8 +319,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p.startClient(t)
-	restarted, err := p.clientCluster.Dial(daemontest.Bounded(t), p.serverAddress)
+	restarted, err := replacement.Dial(daemontest.Bounded(t), p.serverAddress)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,30 +333,21 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatalf("identity after the restart %+v", id)
 	}
 	written, _ := carried.WrittenIn()
-	switch state, cause := carried.State(); state {
-	case messenger.SendAcknowledged:
-		in := nextCluster(t, restarted)
-		if in.Lease == nil || in.Lease.Epoch != 5 || in.Generation != 1 {
-			t.Fatalf("carried message %+v", in)
-		}
-		// It may have been written to the old instance's closing transport
-		// (generation 1) before the fault was seen; that write stays
-		// recorded.
-		if carried.Generation() != 1 || carried.AcknowledgedIn() != 2 || !slices.Equal(written, []uint64{2}) && !slices.Equal(written, []uint64{1, 2}) {
-			t.Fatal("carried outcome", written, carried.AcknowledgedIn())
-		}
-		if s := server.State(); s.Resets != 0 {
-			t.Fatalf("carried across a reset %+v", s)
-		}
-	case messenger.SendNotSent, messenger.SendUncertain:
-		if !errors.Is(cause, messenger.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == messenger.SendNotSent) != (len(written) == 0) {
-			t.Fatal("dropped outcome", state, cause, written)
-		}
-		if s := server.State(); s.Resets != 1 {
-			t.Fatalf("dropped without a reset %+v", s)
-		}
-	default:
-		t.Fatal("outcome", state, cause)
+	if state, cause := carried.State(); state != messenger.SendAcknowledged {
+		t.Fatal("carried outcome", state, cause)
+	}
+	in := nextCluster(t, restarted)
+	if in.Lease == nil || in.Lease.Epoch != 5 || in.Generation != 1 {
+		t.Fatalf("carried message %+v", in)
+	}
+	// It may have been written to the old instance's closing transport
+	// (generation 1) before the fault was seen; that write stays
+	// recorded.
+	if carried.Generation() != 1 || carried.AcknowledgedIn() != 2 || !slices.Equal(written, []uint64{2}) && !slices.Equal(written, []uint64{1, 2}) {
+		t.Fatal("carried outcome", written, carried.AcknowledgedIn())
+	}
+	if s := server.State(); s.Resets != 0 {
+		t.Fatalf("carried across a reset %+v", s)
 	}
 	if _, err := server.Send(daemontest.Bounded(t), 1, testLease(6)); !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatal("send for the replaced generation", err)
@@ -601,14 +597,12 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 }
 
 // A request's reply handle stays in the generation the request arrived in:
-// after the peer restarted (generation 2, reached as in the test above
-// whichever branch the new instance's global sequence takes), setting the
-// old message's Generation to 2 does not let its reply reach the new
-// instance.
+// after the peer restarts, setting the old message's Generation to 2
+// does not let its reply reach the new instance.
 //
 //spec:unit OSD daemon peering and replication messages
 func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
-	p := newClusterPair(t)
+	p, replacement := newClusterRestartPair(t)
 	client, server := p.connect(t)
 	if _, err := client.Send(daemontest.Bounded(t), 1, testLease(1)); err != nil {
 		t.Fatal(err)
@@ -619,8 +613,7 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.startClient(t)
-	if _, err := p.clientCluster.Dial(daemontest.Bounded(t), p.serverAddress); err != nil {
+	if _, err := replacement.Dial(daemontest.Bounded(t), p.serverAddress); err != nil {
 		t.Fatal(err)
 	}
 	select {

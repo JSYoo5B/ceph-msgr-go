@@ -435,16 +435,24 @@ func stateAfterHandshakes(t *testing.T, ctx context.Context, m *Messenger) Messe
 	}
 }
 
-// A restarted peer (a new instance at the same address vector, new client
-// cookie) continues the session as lossless_peer does: the accepted
-// generation increases with PeerRestarted and nothing is published. A
-// message queued for the old instance is carried when the new instance's
-// global sequence is above the session's and dropped otherwise
-// (messenger covers each branch with a fixed one).
+// Order the two mds.b instances by global sequence so the new client
+// cookie reaches the restart path instead of the stale connection check.
+func newMDSRestartPair(t *testing.T) (*mdsPair, *mdsNode) {
+	t.Helper()
+	p := newMDSPair(t, nil)
+	replacement := p.b
+	p.startB(t)
+	if replacement.messenger.peerLinks.NextGlobalSeq() < p.b.messenger.peerLinks.NextGlobalSeq() {
+		p.b, replacement = replacement, p.b
+	}
+	return p, replacement
+}
+
+// A non-stale restart continues the existing session and carries its queue.
 //
 //spec:unit MDS daemon peer and client sessions
 func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
-	p := newMDSPair(t, nil)
+	p, replacement := newMDSRestartPair(t)
 	client, server := p.connect(t)
 	if _, err := client.Send(daemontest.Bounded(t), 1, findIno(1, 1)); err != nil {
 		t.Fatal(err)
@@ -463,8 +471,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p.startB(t)
-	restarted, err := p.b.messenger.DialPeer(daemontest.Bounded(t), p.aAddresses)
+	restarted, err := replacement.messenger.DialPeer(daemontest.Bounded(t), p.aAddresses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,27 +489,18 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatalf("identity after the restart %+v", id)
 	}
 	written, _ := carried.WrittenIn()
-	switch state, cause := carried.State(); state {
-	case messenger.SendAcknowledged:
-		in := nextPeer(t, restarted)
-		if in.Content == nil || in.Content.FindIno.Ino != 5 || in.Generation != 1 {
-			t.Fatalf("carried message %+v", in)
-		}
-		if carried.Generation() != 1 || carried.AcknowledgedIn() != 2 || !slices.Equal(written, []uint64{2}) && !slices.Equal(written, []uint64{1, 2}) {
-			t.Fatal("carried outcome", written, carried.AcknowledgedIn())
-		}
-		if s := server.State(); s.Resets != 0 {
-			t.Fatalf("carried across a reset %+v", s)
-		}
-	case messenger.SendNotSent, messenger.SendUncertain:
-		if !errors.Is(cause, messenger.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == messenger.SendNotSent) != (len(written) == 0) {
-			t.Fatal("dropped outcome", state, cause, written)
-		}
-		if s := server.State(); s.Resets != 1 {
-			t.Fatalf("dropped without a reset %+v", s)
-		}
-	default:
-		t.Fatal("outcome", state, cause)
+	if state, cause := carried.State(); state != messenger.SendAcknowledged {
+		t.Fatal("carried outcome", state, cause)
+	}
+	in := nextPeer(t, restarted)
+	if in.Content == nil || in.Content.FindIno.Ino != 5 || in.Generation != 1 {
+		t.Fatalf("carried message %+v", in)
+	}
+	if carried.Generation() != 1 || carried.AcknowledgedIn() != 2 || !slices.Equal(written, []uint64{2}) && !slices.Equal(written, []uint64{1, 2}) {
+		t.Fatal("carried outcome", written, carried.AcknowledgedIn())
+	}
+	if s := server.State(); s.Resets != 0 {
+		t.Fatalf("carried across a reset %+v", s)
 	}
 	if _, err := server.Send(daemontest.Bounded(t), 1, findIno(6, 6)); !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatal("send for the replaced generation", err)
@@ -532,7 +530,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 //
 //spec:unit MDS daemon peer and client sessions
 func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
-	p := newMDSPair(t, nil)
+	p, replacement := newMDSRestartPair(t)
 	client, server := p.connect(t)
 	sent, err := client.Send(daemontest.Bounded(t), 1, findIno(1, 1))
 	if err != nil {
@@ -563,11 +561,10 @@ func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
 			t.Fatal("mds.a kept the closed instance's transport")
 		}
 	}
-	p.startB(t)
-	if err := p.b.daemon.SetMessengerName(2); err != nil {
+	if err := replacement.daemon.SetMessengerName(2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.b.messenger.DialPeer(daemontest.Bounded(t), p.aAddresses); err != nil {
+	if _, err := replacement.messenger.DialPeer(daemontest.Bounded(t), p.aAddresses); err != nil {
 		t.Fatal(err)
 	}
 	for {
