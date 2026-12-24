@@ -28,8 +28,9 @@ const (
 	// AuthReplyMessage is sent by the MON role with header 1/1. The MGR, MDS
 	// and OSD roles receive it and refuse header compat above 1.
 	AuthReplyMessage uint16 = 18
-	// OSDMapMessage is sent by the MON role with header 4/3 and received with
-	// header 1/1 or 4/3.
+	// OSDMapMessage is sent by the MON and OSD roles with header 4/3.
+	// The OSD role shares maps on both public and cluster sessions.
+	// Receivers accept header 1/1 or 4/3 depending on the session.
 	OSDMapMessage uint16 = 41
 	// OSDOpMessage is sent with header 6/3 (base), 8/3 or 9/3 according to
 	// the selected OSD profile. The OSD role accepts 8/3 and 9/3.
@@ -272,7 +273,8 @@ const (
 	ConfigMessage uint16 = 62
 	// GetConfigMessage is sent and received on MON sessions with header 1/1.
 	GetConfigMessage uint16 = 63
-	// LogMessage is sent by OSD, MDS and MGR and received; header compat above 1 is refused.
+	// LogMessage carries log entries from OSD, MDS and MGR to MON and
+	// from MON to subscribers. Receivers refuse header compat above 1.
 	LogMessage uint16 = 52
 	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
 	// is admitted.
@@ -404,8 +406,8 @@ const (
 	// OSDPGCreate2Message is sent by MON and received by OSD as MOSDPGCreate2 with
 	// header 2/1 exactly (messages/MOSDPGCreate2.h).
 	OSDPGCreate2Message uint16 = 120
-	// OSDScrub2Message is received: MOSDScrub2 with header 1/1 exactly
-	// (messages/MOSDScrub2.h).
+	// OSDScrub2Message is sent by MGR and received by OSD as MOSDScrub2
+	// with header 1/1 exactly (messages/MOSDScrub2.h).
 	OSDScrub2Message uint16 = 121
 	// OSDPGReadyToMergeMessage is sent by OSD and received by MON as
 	// MOSDPGReadyToMerge with header 1/1, the class default 1/0 as Message::encode
@@ -414,9 +416,10 @@ const (
 	// OSDMarkMeDeadMessage is sent by OSD and received by MON as MOSDMarkMeDead
 	// with header 1/1 (messages/MOSDMarkMeDead.h).
 	OSDMarkMeDeadMessage uint16 = 123
-	// OSDForceRecoveryMessage is received: MOSDForceRecovery with header 2/2
-	// exactly; the 1/1 form a pinned MON writes only to a session without
-	// SERVER_MIMIC is refused (messages/MOSDForceRecovery.h).
+	// OSDForceRecoveryMessage is sent by MGR and received by OSD as
+	// MOSDForceRecovery with header 2/2 exactly. The 1/1 form a pinned
+	// MON writes only to a session without SERVER_MIMIC is refused
+	// (messages/MOSDForceRecovery.h).
 	OSDForceRecoveryMessage uint16 = 151
 	// OSDECSubOpWriteMessage is sent and received with header MOSDECSubOpWrite 2/1
 	// (messages/MOSDECSubOpWrite.h).
@@ -509,7 +512,7 @@ const (
 	// OSDPGPCTMessage is sent and received with header MOSDPGPCT 1/1
 	// (messages/MOSDPGPCT.h).
 	OSDPGPCTMessage uint16 = 136
-	// WatchNotifyMessage is received with header exactly 3/1 and inner event
-	// version 1.
+	// WatchNotifyMessage is sent by the OSD role and received by clients
+	// with header exactly 3/1 and inner event version 1.
 	WatchNotifyMessage uint16 = 44
 )
