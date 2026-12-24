@@ -305,7 +305,7 @@ func monMDSMapsTestBarrier(t *testing.T, ctx context.Context, c *control.Client)
 }
 
 // Native fixture data is copied before epoch/cluster edits for synthetic tests.
-func mdsMapsTestMessage(t *testing.T, isMDS bool, epoch uint32) message.Message {
+func mdsMapsTestMessage(t testing.TB, isMDS bool, epoch uint32) message.Message {
 	t.Helper()
 	name := "fsmap-multi"
 	typ, version, compat := uint16(ceph.FSMapUserMessage), uint16(1), uint16(1)

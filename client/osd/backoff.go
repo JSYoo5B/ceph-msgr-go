@@ -93,6 +93,10 @@ func (b *osdBackoffState) stop(err error) {
 	defer b.mu.Unlock()
 	if b.terminal == nil {
 		b.terminal = err
+		// No new ACK or gated write can pass the terminal check. Queued
+		// events still drain and outstanding ACKs keep their own entry.
+		b.active = nil
+		b.activeBytes = 0
 		b.signalLocked()
 	}
 }

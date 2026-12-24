@@ -51,8 +51,8 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			return State{}, authErr
 		}
 		if epoch > afterEpoch {
-			state := c.Snapshot()
-			// Snapshot owns the returned collections. Recheck termination after
+			state := c.snapshot(!mgr, mgr)
+			// The snapshot owns the returned collections. Recheck termination after
 			// copying, as admission or Close can change during that operation.
 			c.core.Mu.Lock()
 			closed, authErr = c.core.Closed, c.core.AuthErr
