@@ -40,7 +40,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"base", full(16), [2]uint64{0x2a00040010808036, 0x0800000000000000}},
 		// MON adds map admission, PGID64 and OSDMAP_ENC.
 		{"MON", full(1), [2]uint64{0x2e01069052a48236, 0x0800000000000000}},
-		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f050e90f2a5aa36, 0x0800000000000000}},
+		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f150e90f2a5aa36, 0x0800000000000000}},
 		// OSD adds OBJECTLOCATOR (8), PGID64 (9) and CRUSH_V2 (36, admission
 		// only: required once any erasure-code rule exists).
 		{"OSD", full(4), [2]uint64{0x2a00041010808336, 0x0800000000000000}},

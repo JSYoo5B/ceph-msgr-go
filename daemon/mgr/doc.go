@@ -3,7 +3,8 @@
 //
 // # Umbrella v21.2.2
 //
-// The MON channel retains the Tentacle feature mask and report headers. The
+// The MON channel adds SERVER_UMBRELLA (52 with 57) for opaque OSDMaps
+// per src/osd/OSDMap.h. Report headers retain the Tentacle layout. The
 // MPGStats decoder refuses pg_stat_t 31 because its extra last_degraded field
 // has no representation in the v30 contract.
 //

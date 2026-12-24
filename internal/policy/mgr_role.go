@@ -62,7 +62,7 @@ const MgrMgrPeerRequiredFeatures uint64 = messenger.RequiredFeatures
 
 // osdMapFeatures are the bits of OSDMap::SIGNIFICANT_FEATURES (osd/OSDMap.h),
 // the only ones that select an OSDMap encoding.
-const osdMapFeatures uint64 = 1<<ceph.FeatureServerNautilus | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerOctopus | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureOSDPoolResend | 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureNewOSDOpEncoding | 1<<ceph.FeatureServerJewel | 1<<ceph.FeatureCrushTunables5 | 1<<ceph.FeatureMsgAddr2
+const osdMapFeatures uint64 = 1<<ceph.FeatureServerNautilus | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerOctopus | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureOSDPoolResend | 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureServerUmbrella | 1<<ceph.FeatureNewOSDOpEncoding | 1<<ceph.FeatureServerJewel | 1<<ceph.FeatureCrushTunables5 | 1<<ceph.FeatureMsgAddr2
 
 // MgrMonFeatures is what the MGR role advertises on its MON session. A stock
 // MON checks no OSDMap content bit of a MGR (OSDMonitor::update_msgr_features
