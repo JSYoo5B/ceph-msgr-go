@@ -150,56 +150,34 @@ After applying the reviewed definition to the existing rule, run `verify` again.
 
 ## Allocation coverage
 
-Add a checked Go benchmark beside each new product package and update
-coverage when changing an allocation-sensitive path. Name the operation
-and workload size, include small and bulk inputs where applicable, use
-SetBytes for byte throughput and keep setup and unbounded retention out
-of the loop. Keep allocation refusal tests. A declarations-only package
-or test helper needs a specific exclusion in tools/benchmarks.py. Remove
-that exclusion when it gains product behavior.
+Add a checked Go benchmark for each new product package and update it
+when changing allocation-sensitive paths. Name the operation and size,
+cover small and bulk inputs where applicable, use SetBytes for throughput
+and exclude setup from timing. Bound retained results and keep allocation
+refusal tests. Document declarations-only and test helper exclusions in
+`tools/benchmarks.py` and remove them when product behavior appears.
 
-Run `python3 tools/benchmarks.py --iterations 32 > before.json` in a
-clean checkout with the tooling Go version. Repeat into after.json under
-the same load and build settings. The command uses active Go build
-constraints (including GOFLAGS), two logical processors and serial packages.
-It inventories nested development modules and integration separately.
-The Basic CI tools step prints a one-iteration report in its job log and
-fails for a missing, wholly skipped or failed product package. Times are
-observations only. The existing frame and link cases count payload bytes
-(117 front bytes for small and 4 MiB cases) for throughput.
+Run `python3 tools/benchmarks.py --iterations 32 > ../before.json` with
+the tooling Go version. Repeat into `../after.json` under the same load
+and build constraints. The report separates integration and development
+modules. The Basic CI tools step logs a one-iteration report and fails
+for missing, wholly skipped or failed product packages. Compare like cases
+across repeated runs without timing gates.
 
-For example, compare each message case with
-`jq '.packages.message.measurements[] | [.name, ."ns/op", ."B/op", ."allocs/op"]' before.json after.json`.
-Compare identical cases and repeat samples before interpreting timing.
+```sh
+jq '.packages.message.measurements[] | [.name, ."ns/op", ."B/op", ."allocs/op"]' ../before.json ../after.json
+```
 
 ### Integrated client measurements
 
-On Linux or macOS run `python3 tools/client_profile.py ../client-results`
-with a new private output directory and ps available. Repeat with
-`--profiles` in another directory for CPU, block and mutex attribution.
-Each mode and GC setting runs in its own process with two logical
-processors. Read environment.json and trace.json in each subdirectory.
-Use `go tool pprof -top -alloc_space ../client-results/secure-default/allocs.pprof`
-for cumulative sampled allocations through idle and `go tool pprof -top -inuse_space ../client-results/secure-default/heap.pprof`
-for retention after disconnect. Keep profiles private as they can include paths.
+On Linux or macOS with `ps`, run `python3 tools/client_profile.py ../client-results`
+in a clean checkout. Compare `environment.json` and `trace.json` by mode
+and GC setting. The synthetic TCP peer runs separately. Client profiles
+include the harness and runtime. Check repeated changes in CPU per request,
+p99 and post-GC heap before attributing a regression. Use a fresh directory
+with `--profiles` for CPU, block and mutex attribution. Keep profiles private.
 
-Two workers share a MON session and each holds a targeted OSD connection.
-The synthetic TCP peer runs in a separate process with default GC settings.
-It checks deterministic writes and generates reads without storing data.
-These are client costs including loopback, scheduling and result checks.
-Stock Ceph, storage, server memory and native fixtures are outside this run.
-The V8 reply profile uses a 4 MiB logical object with seeded aligned random
-4 KiB offsets and sequential 1 MiB offsets wrapping at the object boundary.
-A final write burst precedes 500 ms idle, forced GC and explicit close.
-
-Phase counters exclude dialing and setup. Latencies include verification.
-The two workers use preallocated sample arrays, requests and a shared 1 MiB
-input. Process profiles include the harness, setup and runtime. RSS samples
-use ps in KiB converted to bytes. Runtime bytes exclude released heap.
-Use heap_alloc after forced GC for live bytes. Runtime GC CPU and assist
-seconds are estimates that can lag short phases. p99 uses nearest rank,
-and p99.9 requires 10,000 samples. Check several runs on an idle host,
-comparing like modes and sample counts. Look for persistent shifts in
-CPU per request, tail latency or post-GC retention before attributing
-a regression. Use unprofiled runs for timing and inspect sample counts
-before interpreting sparse profiles.
+```sh
+go tool pprof -top -alloc_space ../client-results/secure-default/allocs.pprof
+go tool pprof -top -inuse_space ../client-results/secure-default/heap.pprof
+```
