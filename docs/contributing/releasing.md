@@ -54,7 +54,8 @@ for any changed commit, including a different publication merge.
 2. Read the diff of guides and snippets since that baseline. Check local
    links and anchors, build the snippets, and run changed Go examples.
    Reconcile README limits with package docs, SPEC, verified profiles,
-   dependency notices and the intended version.
+   dependency notices and the intended version. Run the
+   [client API review](#review-the-client-api) against the checkout.
 3. Qualify that exact commit. Follow the [native CI guide](../../.github/scenarios/README.md)
    and require the candidate run, attempt and all required jobs to match.
    Keep the run link, counts, first failures, investigations and cleanup
@@ -68,6 +69,63 @@ for any changed commit, including a different publication merge.
    [privacy review](../../AGENTS.md#privacy-review) to the notes and each
    attachment, including archive contents, filenames and embedded paths.
    Obtain explicit publication approval for the version and commit.
+
+## Review the client API
+
+Compare the exported client types and examples with the previous tag.
+Record incompatible calls and their replacements in the draft. Check the
+following cases against the candidate's Go doc and tests before describing
+what callers can rely on.
+
+| Path | What to check |
+| --- | --- |
+| `osd.Connection.Request` | Keep the operation vector, Data and Omap inputs unchanged until return, including during admission. Preserve Reply.Submission on error. A canceled wait after transmission starts can leave the mutation outcome unknown. Submission alone cannot establish whether the OSD executed the request. |
+| `osd.WatchMaps` and `Connection.WatchObject` | Canceling the map watch context stops the stream. Canceling a Next wait leaves the stream available. Canceling registration after a successful object watch leaves the watch active. Confirm removal with Unwatch. |
+| `mds.Session.Submit` | After successful submission, a bare wait deadline allows another Wait or WaitSafe on the same call. Check for a wrapped messenger.OutcomeUnknownError before interpreting a deadline as local. |
+| `mgrservice.Service.Report` | Check that nil preserves each status map and an empty map clears it. The call retains neither input map. Success means queued. |
+
+Keep placement, reconciliation and retry decisions with the consumer.
+Distinguish frame sizes, call counts and stream limits from a total memory
+bound. Record only buffer reuse guarantees supported by the checked API.
+
+In a new directory outside the checkout, set `source` to the absolute path
+of the clean candidate checkout and `version` to the intended tag. Build
+this consumer with the minimum product toolchain. For a maintenance line,
+use the API of that line. For example, v0.1 uses
+`service.Report(ctx, status, task)`. The local replacement
+checks source compatibility only. Repeat the build from the public proxy
+[after publication](#verify-consumption).
+
+```sh
+set -eu
+export GOWORK=off CGO_ENABLED=0
+module=github.com/JSYoo5B/ceph-msgr-go
+go mod init example.org/consumer
+go mod edit -require="$module@$version" -replace="$module=$source"
+cat > consumer.go <<'GO'
+package consumer
+
+import (
+    "context"
+
+    "github.com/JSYoo5B/ceph-msgr-go/client/control"
+    "github.com/JSYoo5B/ceph-msgr-go/client/mds"
+    "github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+    "github.com/JSYoo5B/ceph-msgr-go/client/osd"
+)
+
+var Dial = control.Dial
+var Open = osd.Open
+var Request func(*osd.Connection, context.Context, osd.Request) (osd.Reply, error) = (*osd.Connection).Request
+var WaitSafe func(*mds.RequestCall, context.Context) (mds.Reply, error) = (*mds.RequestCall).WaitSafe
+
+func Report(ctx context.Context, service *mgrservice.Service, status, task map[string]string) error {
+    return service.Report(ctx, mgrservice.Report{Status: status, TaskStatus: task})
+}
+GO
+go mod tidy
+go build .
+```
 
 ## Dry run before tagging
 
@@ -123,21 +181,23 @@ that release, with the net changes since the baseline.
 
 ## Verify consumption
 
-From an empty directory outside the repository, with a fresh module cache,
-check the public proxy and compile a consumer. Keep publication and
+Start with an empty directory outside the repository and a fresh module cache.
+Copy only `consumer.go` from the [client API review](#review-the-client-api)
+into it. Check the public proxy and compile that consumer. Keep publication and
 successful consumption separate in the report. If the proxy has not
 indexed the tag yet, record that and retry the check later.
 
 ```sh
 set -eu
 export GOWORK=off GOPROXY=https://proxy.golang.org GONOPROXY=none
-export GOMODCACHE="$PWD/modcache" CGO_ENABLED=0
+GOMODCACHE=$(mktemp -d)
+export GOMODCACHE CGO_ENABLED=0
 module=github.com/JSYoo5B/ceph-msgr-go
 go mod init example.org/consumer
 go mod download "$module@$version"
-go get "$module/client/control@$version"
+go mod edit -require="$module@$version"
+go mod tidy
 test "$(go list -m -f '{{.Version}}' "$module")" = "$version"
-printf '%s\n' 'package consumer' "import \"$module/client/control\"" 'var Dial = control.Dial' > consumer.go
 go build .
 ```
 
