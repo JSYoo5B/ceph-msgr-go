@@ -283,6 +283,15 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	vr.Transaction = 10
+	logAck, err := mon.EncodeLogAck(cephmon.LogAck{Last: 2, HasChannel: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := mon.EncodeMonConfig(map[string]string{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// Inbound: every type in arrival order, decoded where the role decodes.
 	reply := testMDSBeacon(50, cephmds.StateStandby)
 	reply.Compat = cephmds.CompatSet{Compatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}, ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}, Incompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}}
@@ -293,7 +302,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	snapReply, _ := mdsproto.EncodeRemoveSnaps(cephmds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
-	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), vr, daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
+	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), vr, daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, logAck, config, null} {
 		if err := c.Push(m); err != nil {
 			t.Fatal(err, h.monitor.Session().Err())
 		}
@@ -327,6 +336,12 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if m.Type != ceph.OSDMapMessage || m.Version != 4 || string(m.Front) != "\x01\x02\x03" || string(m.Middle) != "\x04" || string(m.Data) != "\x05" ||
 		m.MDSMap != nil || m.BeaconReply != nil || m.MgrMap != nil {
 		t.Fatalf("raw OSDMap %+v", m)
+	}
+	if m = nextMDS(t, h.Next); m.LogAck == nil || m.LogAck.Last != 2 {
+		t.Fatal(m)
+	}
+	if m = nextMDS(t, h.Next); m.Config == nil || len(m.Config) != 0 {
+		t.Fatal(m)
 	}
 	if m = nextMDS(t, h.Next); m.MDSMap == nil || !m.MDSMap.NullEpoch {
 		t.Fatalf("null map %+v", m)
