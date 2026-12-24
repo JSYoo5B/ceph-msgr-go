@@ -16,7 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
@@ -311,18 +313,57 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 // TestMgrMonitorWaitsForAdmissionAndHonorsContext: Monitor returns a ctx
 // error without consuming anything when no session is admitted in time.
 func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	d, err := Dial(context.Background(), mgrOptions(f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	f.Next(t)
-	canceled, stop := context.WithCancel(context.Background())
-	stop()
-	if _, err := d.Monitor(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal("canceled Monitor", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := daemontest.NewFakeMon(t)
+		opts := mgrOptions(f)
+		dial := opts.DialContext
+		var connected atomic.Bool
+		opts.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if connected.Swap(true) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return dial(ctx, network, addr)
+		}
+		d, err := Dial(context.Background(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanuptest.Close(d)
+		c := f.Next(t)
+		first, err := d.Monitor(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		canceled, stop := context.WithCancel(context.Background())
+		stop()
+		if _, err := d.Monitor(canceled); !errors.Is(err, context.Canceled) {
+			t.Fatal("canceled Monitor", err)
+		}
+		_ = c.Conn.Close()
+		<-first.Done()
+		// With redial blocked, Monitor must wait until its caller cancels.
+		waiting, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { _, err := d.Monitor(waiting); result <- err }()
+		synctest.Wait()
+		select {
+		case err := <-result:
+			t.Fatal("Monitor returned before admission or cancellation", err)
+		default:
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal("waiting Monitor", err)
+			}
+		default:
+			t.Fatal("cancellation did not release Monitor")
+		}
+	})
 }
 
 // TestCallerContentIsBoundedBeforeCopying walks the field list of the two

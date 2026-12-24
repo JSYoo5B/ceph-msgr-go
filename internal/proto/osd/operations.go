@@ -148,6 +148,11 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 			return 0, cephosd.ErrOperation
 		}
 		return 0, validateSparseReadOperation(op, limit)
+	case op.Code == OpCopyGet:
+		if op.CopyGet.MaxBytes == 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || len(ops) > 2 || len(ops) == 2 && ops[0].Code != ceph.OSDOpAssertVersion {
+			return 0, cephosd.ErrOperation
+		}
+		return copyGetBytes(op.CopyGet), nil
 	case op.Code == ceph.OSDOpMapExt:
 		return 0, validateMapExtOperation(op, limit)
 	case op.Code == ceph.OSDOpChecksum:

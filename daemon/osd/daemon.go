@@ -21,6 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -112,7 +113,10 @@ type Options struct {
 	// The bound refuses a message only behind others: one MaxFrameSize
 	// admitted is always queued when nothing is undelivered. See
 	// ErrInboundOverflow.
-	MaxInboundBytes   int
+	MaxInboundBytes int
+	// MaxInFlight limits outstanding object requests across all targets.
+	// Zero selects 64. Valid explicit values are 1 through 1024.
+	MaxInFlight       int
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -169,9 +173,10 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 // Daemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
 type Daemon struct {
-	core *daemoncore.Daemon
-	role *presenceRole
-	id   int32
+	objects *objectsession.Sessions
+	core    *daemoncore.Daemon
+	role    *presenceRole
+	id      int32
 	// generations counts the MGR and heartbeat sessions this daemon dialed.
 	generations atomic.Uint64
 }
@@ -235,6 +240,16 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 			return nil, fmt.Errorf("ceph: compression method %d is not implemented", method)
 		}
 	}
+	if options.MaxInFlight == 0 {
+		options.MaxInFlight = 64
+	}
+	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
+		return nil, errors.New("ceph: MaxInFlight must be between 1 and 1024")
+	}
+	instance, err := messenger.NewInstance()
+	if err != nil {
+		return nil, err
+	}
 	role := &presenceRole{id: id, compression: slices.Clone(options.Compression), public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
@@ -243,7 +258,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := d.Start(ctx); err != nil {
 		return nil, err
 	}
-	return &Daemon{core: d, role: role, id: id}, nil
+	return &Daemon{core: d, role: role, id: id, objects: objectsession.New(d, role.objectRole(instance), options.MaxInFlight)}, nil
 }
 
 // Identity returns the admitted identity.
@@ -326,6 +341,15 @@ func rawOSDControl(m message.Message, peer uint8, generation uint64) ControlMess
 		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
 }
 
+func decodeOSDMapBatch(m message.Message, limit uint32) (*osdclient.MapBatch, error) {
+	decoded, err := maps.DecodeOSDMessage(m, limit)
+	if err != nil {
+		return nil, err
+	}
+	batch := osdConversions.MapBatch(m, decoded)
+	return &batch, nil
+}
+
 // decodeOSDControl builds the delivered form of m from peer. limit is the
 // session's frame limit.
 func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit uint32) (ControlMessage, error) {
@@ -336,11 +360,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if m.Version != 4 || m.CompatVersion != 3 {
 			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", message.ErrFrame, m.Version, m.CompatVersion)
 		}
-		var decoded cephmaps.OSDMessage
-		if decoded, err = maps.DecodeOSDMessage(m, limit); err == nil {
-			batch := osdConversions.MapBatch(m, decoded)
-			out.OSDMap = &batch
-		}
+		out.OSDMap, err = decodeOSDMapBatch(m, limit)
 	case ceph.MgrMapMessage:
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr cephmaps.Mgr

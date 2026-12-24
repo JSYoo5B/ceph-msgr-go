@@ -3,10 +3,13 @@ package mon
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -200,6 +203,22 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	}
 }
 
+func checkRefusalKeys(t *testing.T, r presence.ListenerRefusal) {
+	t.Helper()
+	// Check the complete record, including the rendered error and reason.
+	record := fmt.Sprintf("%+v", r)
+	for _, fill := range []byte{0x12, 0x13, 0x21, 0x31} {
+		encoded := peertest.EncodedKey(cephx.AES, fill)
+		for _, key := range [][]byte{encoded, encoded[len(encoded)-16:]} {
+			for _, value := range []string{string(key), hex.EncodeToString(key), base64.StdEncoding.EncodeToString(key), fmt.Sprintf("%d", key)} {
+				if strings.Contains(record, value) {
+					t.Fatal("refusal exposed key material")
+				}
+			}
+		}
+	}
+}
+
 func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	adminKey := monTestKey(t, cephx.AES, 0x12)
 	keys := &fixedKeyServer{admin: adminKey, auth: ServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES, 0x21), TTL: time.Hour}}
@@ -223,6 +242,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	if err != nil || !r.Refused || r.Stage != "authentication" {
 		t.Fatalf("record %+v %v", r, err)
 	}
+	checkRefusalKeys(t, r)
 	// No Authorize hook: an authenticated client is refused.
 	right, _ := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	conn, _ = net.Dial("tcp", f.addr.Endpoint.String())
@@ -238,6 +258,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	if err != nil || !r.Refused || !errors.Is(r.Err, ErrPeerDenied) || r.Entity != "client.admin" {
 		t.Fatalf("record %+v %v", r, err)
 	}
+	checkRefusalKeys(t, r)
 }
 
 // Delivery can precede the accept handler's accounting. It updates the

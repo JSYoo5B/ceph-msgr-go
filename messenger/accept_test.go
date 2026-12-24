@@ -439,8 +439,17 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 		change(&policy)
 		client, server := messengertest.TCPPair(t)
 		policy.Timeout = time.Second
-		if _, _, err := Accept(context.Background(), server, policy); err == nil {
-			t.Fatal(name, "accepted an incomplete policy")
+		want := "ceph messenger: incomplete accept policy"
+		switch name {
+		case "mode":
+			want = "ceph messenger: invalid connection mode"
+		case "required", "supported":
+			want = "ceph messenger: invalid accept policy feature mask"
+		}
+		_, _, err := Accept(context.Background(), server, policy)
+		var failure *AcceptError
+		if !errors.As(err, &failure) || failure.Stage != AcceptBanner || failure.Err.Error() != want {
+			t.Fatalf("%s: want %q before handshake, got %v", name, want, err)
 		}
 		if _, err := server.Write([]byte{0}); err == nil {
 			t.Fatal(name, "left the connection open")

@@ -93,7 +93,8 @@ import (
 // error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
-// message.ErrFrame. Other types, including map shares, are delivered raw.
+// message.ErrFrame. Next delivers decoded MOSDMap 4/3 batches in the same FIFO.
+// Older map envelopes and unknown messages remain raw.
 //
 // The library applies no stock dispatch guard (epoch, PG reset, caps,
 // up-set or fsid checks) and sends nothing on its own: no reply, map share,

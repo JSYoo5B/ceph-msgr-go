@@ -16,6 +16,18 @@
     "original": "4ce5ae6980754257b21f497ae6d042031c753822a2a75c7f2d5c2c988348fb74",
     "current": "527a3c5429cb242e48aca99439d5413111718d9d4ee6cbf3115e428c346221b9"
   },
+  "mgr_report_native_encoder.py": {
+    "original": "dcff4918e3657b08c32bf3b830660ce1be8f23b2e9e8ef9792242eb0eb98b265",
+    "current": "535b4278967573e3f1c0df63618c1016c95758a92e866e6aec1ce6f2513edd69"
+  },
+  "mgr_messages_native_encoder.py": {
+    "original": "942971e28b04c945f8558326646737507f13fa8fe87fc54df9eab18bf05b600a",
+    "current": "b29ed906787424a169446bd7f90ae9ee97ce0718b0964ed1e6da456dfe26b6a3"
+  },
+  "mgr_daemon_native_encoder.py": {
+    "original": "e50430cabdb979b43b48699efec1f51348ae6bfb1b73aec86d5fdced984194a4",
+    "current": "091fd820af08209549fbbb078c63e00463281fedc6c91bc7aed5eca2927f469f"
+  },
   "native_env.py": {
     "original": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "current": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532"

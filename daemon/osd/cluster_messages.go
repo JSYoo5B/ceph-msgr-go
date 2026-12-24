@@ -8,6 +8,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -34,6 +35,10 @@ func legacyBackfill(features uint64) bool {
 func decodeOSDCluster(limit uint32) func(*messenger.Link, messenger.LinkIdentity, message.Message) (any, error) {
 	return func(_ *messenger.Link, id messenger.LinkIdentity, m message.Message) (v any, err error) {
 		switch m.Type {
+		case ceph.OSDMapMessage:
+			if m.Version == 4 && m.CompatVersion == 3 {
+				v, err = decodeOSDMapBatch(m, limit)
+			}
 		case ceph.OSDPGNotify2Message:
 			v, err = decoded(osdproto.DecodeOSDPGNotify2(m, limit))
 		case ceph.OSDPGQuery2Message:
@@ -122,6 +127,7 @@ func decoded[T any](v T, err error) (any, error) {
 // reply helpers answer the request as Next received it: editing these
 // fields, or a copy of the message, does not change the reply.
 type ClusterMessage struct {
+	OSDMap                                 *osdclient.MapBatch
 	Generation                             uint64
 	Sequence, Transaction                  uint64
 	Type, Priority, Version, CompatVersion uint16
@@ -235,6 +241,8 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 		Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data,
 	}
 	switch v := m.Decoded.(type) {
+	case *osdclient.MapBatch:
+		out.OSDMap = v
 	case *cephosd.OSDPGNotify2:
 		out.Notify = v
 	case *cephosd.OSDPGQuery2:
@@ -304,6 +312,9 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 // is any other message, sent as given (the library assigns its sequence);
 // the typed ones are encoded as the pinned encoder writes them.
 type ClusterOutbound struct {
+	// MapShare carries maps encoded by the caller for ClusterIdentity.Features.
+	// Send it before traffic requiring the new epoch on this generation.
+	MapShare              *MapShare
 	Notify                *cephosd.OSDPGNotify2
 	Query                 *cephosd.OSDPGQuery2
 	Info                  *cephosd.OSDPGInfo2
@@ -338,7 +349,7 @@ type ClusterOutbound struct {
 }
 
 // encode builds the message, refusing anything but exactly one field.
-func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
+func (o ClusterOutbound) encode(features uint64, limit uint32) (message.Message, error) {
 	var (
 		m   message.Message
 		err error
@@ -352,6 +363,7 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 			}
 		}
 	}
+	pick(o.MapShare != nil, func() (message.Message, error) { return o.MapShare.encode(features, limit) })
 	pick(o.Notify != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGNotify2(*o.Notify, limit) })
 	pick(o.Query != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGQuery2(*o.Query, limit) })
 	pick(o.Info != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGInfo2(*o.Info, limit) })
@@ -405,12 +417,13 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 // a full queue or a closed peer refuse it before any write, wrapping
 // messenger.ErrNotSent. ctx bounds only that decision.
 func (p *ClusterPeer) Send(ctx context.Context, generation uint64, m ClusterOutbound) (presence.Send, error) {
+	features := p.Identity().Features
 	if m.BackfillReserve != nil {
 		slot := *m.BackfillReserve
-		slot.Legacy = legacyBackfill(p.Identity().Features)
+		slot.Legacy = legacyBackfill(features)
 		m.BackfillReserve = &slot
 	}
-	data, err := m.encode(p.cluster.options.MaxFrameSize)
+	data, err := m.encode(features, p.cluster.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)
 	}

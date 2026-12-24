@@ -30,6 +30,9 @@ class NativeBuilderTests(unittest.TestCase):
         current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
                                          "native_env.py": pins["native_env.py"]["original"]})
         self.assertEqual(set(pins), {"native_builder.py", "native_env.py", "native_features.py",
+                                     "mgr_daemon_native_encoder.py",
+                                     "mgr_messages_native_encoder.py",
+                                     "mgr_report_native_encoder.py",
                                      "mon_service_native_encoder.py",
                                      "osd_role_peer_native_encoder.py"})
         for name, pin in pins.items():
@@ -51,7 +54,8 @@ class NativeBuilderTests(unittest.TestCase):
                 self.assertEqual(proof.get("ceph_release", native_env.REFERENCE), family)
                 self.assertEqual(proof["ceph_commit"], pin["commit"])
                 self.assertEqual(proof["image"], pin["image"])
-                current = {"mds-request-native-provenance.json",
+                current = {"osd-objecter-native-provenance.json",
+                           "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
                            "mon-session-native-provenance.json",
                            "osd-role-native-provenance.json",
