@@ -167,9 +167,11 @@ func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, o DialOptions, st
 // a MON records the address vector as the daemon's address. Required must
 // contain MSG_ADDR2 and lie within Supported.
 type DaemonIdentity struct {
-	// Unbound selects the default connector policy and an instance nonce
+	// Unbound selects an instance nonce
 	// on a port-zero address. It requires Instance and no bound addresses.
-	Unbound             bool
+	Unbound bool
+	// UnboundLossy selects the OSD objecter handshake instead of the default MGR policy.
+	UnboundLossy        bool
 	EntityType          uint8
 	ID                  uint64
 	Addresses           []ceph.Address
@@ -186,7 +188,7 @@ type DaemonIdentity struct {
 // HandshakeDaemon is Handshake presenting self instead of a client
 // identity. A bound connector presents self.Addresses unchanged, sends
 // LOSSY with a zero cookie and requires LOSSY in SERVER_IDENT. An unbound
-// connector uses the default policy and presents the address reported by
+// connector uses DefaultClient unless UnboundLossy is set and presents the address reported by
 // the peer in HELLO with port zero, type msgr2 and the instance nonce.
 // CLIENT_IDENT uses the instance's next global sequence or a sampled one
 // for a bound identity without an instance.
@@ -204,7 +206,9 @@ func HandshakeDaemon(ctx context.Context, conn net.Conn, o DialOptions, self Dae
 	config.Compression = self.Compression
 	config.Addresses, config.Supported, config.Required, config.Instance = slices.Clone(self.Addresses), self.Supported, self.Required, self.Instance
 	if self.Unbound {
-		config.Policy = messenger.DefaultClient
+		if !self.UnboundLossy {
+			config.Policy = messenger.DefaultClient
+		}
 		config.Addresses = nil
 	}
 	return messenger.Dial(ctx, conn, config)

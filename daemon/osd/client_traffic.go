@@ -183,7 +183,7 @@ type ClientCommand struct {
 	handle      *osdReply
 }
 
-// MapShare is an MOSDMap 4/3 to a public peer: the FSID, the oldest and
+// MapShare is an MOSDMap 4/3 to a public or cluster peer: the FSID, the oldest and
 // newest epochs the consumer holds (cluster_osdmap_trim_lower_bound and
 // newest_map) and the incremental and full maps, each in ascending epoch
 // order and each the consumer's encoding for the session's negotiated
@@ -343,19 +343,23 @@ func (s *PeerSession) SendWatchNotify(ctx context.Context, n cephosd.WatchNotify
 // PGPOOL3 and OSDENC on the session: a pinned Tentacle OSD writes older
 // envelopes without them, which this role does not encode.
 func (s *PeerSession) SendOSDMap(ctx context.Context, share MapShare) error {
-	if !s.peer.hasFeatures(osdMapEnvelopeFeatures) {
-		return ErrPeerFeature
-	}
-	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
-		return daemon.NotSent(fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs))
-	}
-	message := cephmaps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap,
-		IncrementalMaps: share.IncrementalMaps, FullMaps: share.FullMaps}
-	m, err := maps.EncodeOSDMessage(message, s.peer.limit)
+	m, err := share.encode(s.peer.features, s.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}
 	return s.peer.send(ctx, m, nil)
+}
+
+func (share MapShare) encode(features uint64, limit uint32) (message.Message, error) {
+	if features&osdMapEnvelopeFeatures != osdMapEnvelopeFeatures {
+		return message.Message{}, ErrPeerFeature
+	}
+	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
+		return message.Message{}, fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs)
+	}
+	message := cephmaps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap,
+		IncrementalMaps: share.IncrementalMaps, FullMaps: share.FullMaps}
+	return maps.EncodeOSDMessage(message, limit)
 }
 
 // decodeOSDPublic builds the delivered form of m on a public session.
@@ -383,12 +387,9 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (ControlMessage, error) {
 		}
 		out.ClientOp = op
 	case ceph.OSDBackoffMessage:
-		b, err := osdproto.DecodeBackoff(m, p.limit)
-		if err != nil {
-			return out, err
-		}
-		out.Backoff = &ClientBackoff{Generation: p.generation, PG: osdclient.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard,
-			MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: ownedCursor(b.Begin), End: ownedCursor(b.End)}
+		var err error
+		out.Backoff, err = decodeClientBackoff(m, p.generation, p.limit)
+		return out, err
 	case tellCommandMessage:
 		c, err := command.DecodeMgrCommandRequest(m, p.limit)
 		if err != nil {
@@ -398,4 +399,13 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (ControlMessage, error) {
 			Input: bytes.Clone(m.Data), handle: &osdReply{peer: p, family: m.Type, transaction: m.Transaction}}
 	}
 	return out, nil
+}
+
+func decodeClientBackoff(m message.Message, generation uint64, limit uint32) (*ClientBackoff, error) {
+	b, err := osdproto.DecodeBackoff(m, limit)
+	if err != nil {
+		return nil, err
+	}
+	return &ClientBackoff{Generation: generation, PG: osdclient.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard,
+		MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: ownedCursor(b.Begin), End: ownedCursor(b.End)}, nil
 }

@@ -49,8 +49,7 @@ const (
 	CopyFromIgnoreCache   uint8 = 4
 	CopyFromMapSnapClone  uint8 = 8
 
-	// copyFromFlush and copyFromRWOrdered are the two defined flags that stay
-	// refused. FLUSH makes the source read skip maybe_await_blocked_head and
+	// Both flags are refused on client requests. Only the daemon can set FLUSH. FLUSH makes the source read skip maybe_await_blocked_head and
 	// the object's read/write lock when the source PG has a cache flush of
 	// that object in progress, and answers -EINVAL otherwise (do_op); it is
 	// the cache tier's own flush path, never a client copy. RWORDERED orders
@@ -73,13 +72,13 @@ const (
 // check. The admitted flags are COPY_FROM2's TRUNCATE_SEQ and, on both
 // opcodes, the source-read flags IGNORE_OVERLAY, IGNORE_CACHE and
 // MAP_SNAP_CLONE (see their constants); SourceFadvise admits the source-read
-// FADVISE hints. MAP_SNAP_CLONE needs a snap id other than the head, where it
-// changes nothing. Flagless COPY_FROM2 omits the unused 12-byte
+// FADVISE hints. Only a daemon flush may include MAP_SNAP_CLONE on the head,
+// where the bit has no effect. Flagless COPY_FROM2 omits the unused 12-byte
 // truncate tail emitted by the native Objecter builder, which PrimaryLogPG
 // decodes only with TRUNCATE_SEQ set, so it is not byte-identical to the
 // native request.
 //
-// The copy flags FLUSH and RWORDERED stay refused (see copyFromFlush), as do
+// On client requests FLUSH and RWORDERED stay refused (see copyFromFlush), as do
 // the undefined bits 64 and 128; the pinned handler's check of unknown bits
 // applies to COPY_FROM2 only, and COPY_FROM passes every bit to the source
 // read (ceph/ceph/blob/v20.2.4/src/include/rados.h,
@@ -145,6 +144,7 @@ const (
 // with UPPER_BOUND at the empty cursor); the client neither inspects nor
 // restores source OMAP.
 type CopyFromInput struct {
+	Flush            bool
 	Object           string
 	Locator          cephosd.Locator
 	Snap             uint64
@@ -234,7 +234,7 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	}
 	// FAILOK has no meaning for a standalone vector and EXCL is refused for
 	// every opcode but CREATE.
-	if op.Flags != 0 {
+	if op.Flags != 0 && !op.CopyFrom.Flush {
 		return 0, 0, cephosd.ErrOperation
 	}
 	input := op.CopyFrom
@@ -253,7 +253,7 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 		return 0, 0, ErrRequest
 	// find_object_context returns the head for CEPH_NOSNAP before it looks
 	// at the flag, so MAP_SNAP_CLONE names no clone there.
-	case input.Flags&CopyFromMapSnapClone != 0 && (input.Snap == 0 || input.Snap == cephosd.NoSnap):
+	case !input.Flush && input.Flags&CopyFromMapSnapClone != 0 && (input.Snap == 0 || input.Snap == cephosd.NoSnap):
 		return 0, 0, ErrRequest
 	}
 	// A size without a sequence has no effect on the OSD, and (1, all-ones)
@@ -288,10 +288,17 @@ func copyFromSnap(input CopyFromInput) uint64 {
 	return input.Snap
 }
 
+func (input CopyFromInput) wireFlags() uint8 {
+	if input.Flush {
+		return input.Flags | copyFromFlush
+	}
+	return input.Flags
+}
+
 func encodeCopyFromUnion(e *wire.Encoder, op Operation) {
 	e.U64(copyFromSnap(op.CopyFrom))
 	e.U64(op.CopyFrom.Version)
-	e.U8(op.CopyFrom.Flags)
+	e.U8(op.CopyFrom.wireFlags())
 	e.U32(op.CopyFrom.SourceFadvise)
 	e.Raw(make([]byte, 7))
 }
@@ -323,7 +330,7 @@ func validateCopyFromReply(requested Operation, reply OperationResult) error {
 	if !usesCopyFromUnion(requested.Code) {
 		return cephosd.ErrOperation
 	}
-	want := CopyFromResult{Snap: copyFromSnap(requested.CopyFrom), Version: requested.CopyFrom.Version, Flags: requested.CopyFrom.Flags, Fadvise: requested.CopyFrom.SourceFadvise}
+	want := CopyFromResult{Snap: copyFromSnap(requested.CopyFrom), Version: requested.CopyFrom.Version, Flags: requested.CopyFrom.wireFlags(), Fadvise: requested.CopyFrom.SourceFadvise}
 	if reply.Code != requested.Code || reply.CopyFrom != want || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength != 0 || len(reply.Data) != 0 || reply.Xattr != (cephosd.XattrResult{}) || reply.Class != (cephosd.ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Checksum != (ChecksumResult{}) || reply.Snap != 0 || reply.WriteSamePatternLength != 0 {
 		return errors.New("OSD copy-from reply differs from submitted operation")
 	}

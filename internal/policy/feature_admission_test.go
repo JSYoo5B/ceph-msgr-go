@@ -322,6 +322,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 		{name: "osd-role-mon", supported: OSDMonFeatures, required: OSDPeerRequiredFeatures},
 		{name: "osd-role-mgr", supported: OSDMgrFeatures, required: OSDPeerRequiredFeatures},
 		{name: "osd-role-heartbeat", supported: OSDHeartbeatFeatures, required: messenger.RequiredFeatures},
+		{name: "osd-role-objecter", supported: OSDObjecterFeatures, required: OSDObjecterRequiredFeatures},
 		{name: "osd-role-public", supported: OSDPublicFeatures, required: messenger.RequiredFeatures},
 		{name: "osd-role-cluster", supported: OSDClusterFeatures, required: OSDClusterRequiredFeatures},
 	}

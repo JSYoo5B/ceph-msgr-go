@@ -113,3 +113,47 @@ func TestReplyStates(t *testing.T) {
 		})
 	}
 }
+
+// Tentacle v20.2.4 PrimaryLogPG.cc:4287-4311 and MOSDOpReply.h clear the
+// output of a committed update without resetting its operation unions.
+func TestObjecterClearedWriteOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		ops     []Operation
+		results []OperationResult
+	}{
+		{"call", []Operation{callOp(ClassWrite, "")}, []OperationResult{
+			{Code: ceph.OSDOpCall, Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, OutputLength: 5}},
+		}},
+		{"short read before delete", []Operation{{Code: ceph.OSDOpRead, Length: 8}, {Code: ceph.OSDOpDelete}}, []OperationResult{
+			{Code: ceph.OSDOpRead, Length: 5}, {Code: ceph.OSDOpDelete},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := Request{Objecter: true, Operations: tc.ops}
+			reply := Reply{Flags: cephosd.FlagOnDisk, Operations: tc.results}
+			if err := ValidateReply(req, reply, false); err != nil {
+				t.Fatal(err)
+			}
+			req.Objecter = false
+			if ValidateReply(req, reply, false) == nil {
+				t.Fatal("accepted missing RETURNVEC output")
+			}
+			req.Objecter = true
+			reply.Operations[0].Data = []byte{1}
+			reply.Operations[0].PayloadLength = 1
+			if ValidateReply(req, reply, false) == nil {
+				t.Fatal("accepted mismatched nonempty output")
+			}
+			reply.Operations[0].Data = nil
+			reply.Operations[0].PayloadLength = 0
+			req.Operations, reply.Operations = req.Operations[:1], reply.Operations[:1]
+			if req.Operations[0].Code == ceph.OSDOpCall {
+				req.Operations[0].Class.Mode = ClassRead
+			}
+			if ValidateReply(req, reply, false) == nil {
+				t.Fatal("accepted missing read-only output")
+			}
+		})
+	}
+}

@@ -6,6 +6,6 @@ import "github.com/JSYoo5B/ceph-msgr-go/internal/clientconv"
 // any of them can run.
 func init() {
 	clientconv.SetOSD(clientconv.OSD[Operation, Reply, MapBatch]{
-		Operation: wireOperation, Reply: publicOSDReply, MapBatch: publicOSDMapBatch,
+		Operation: wireOperation, RequestOperation: requestOperation, Outputs: (*Reply).fillOutputs, Reply: publicOSDReply, MapBatch: publicOSDMapBatch,
 	})
 }
