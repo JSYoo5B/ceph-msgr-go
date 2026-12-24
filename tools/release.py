@@ -383,6 +383,8 @@ def plan_command(args):
                 print(preview, file=summary)
     args.output.write_bytes(canonical(plan) + b"\n")
     print(outputs, end="")
+    if os.getenv("RELEASE_EXECUTION"):
+        print("digest=" + fingerprint(plan))
 
 
 def representative_preview(plan):
@@ -484,6 +486,10 @@ def evaluate(plan, results, sha, mode, run, attempt):
         job = plan["batches"][batch]["include"][index]
         require(match[5] == job["scenario"] == record["scenario"] and
                 job.get("arch", "amd64") == record["planned_arch"], "wrong scenario or architecture")
+        if (plan.get("execution", {}).get("event") == "workflow_run" and record.get("accepted") is True):
+            inventory = Path(source).with_name("cleanup-inventory.json")
+            require(record["native_cleanup"] == "verified" and json.loads(inventory.read_text())["verdict"] == "verified",
+                    "unverified candidate cleanup")
         retry_path = Path(source).with_name("release-retry.json")
         if retry_path.exists() and record.get("accepted") is True:
             retry = json.loads(retry_path.read_text())
@@ -604,6 +610,8 @@ def verify(get, run, attempt, sha, names):
         name = job["name"]
         require(job["run_id"] == run and job["run_attempt"] == attempt and
                 job["head_sha"] == info["head_sha"] and name not in seen, "ambiguous job " + name)
+        if name == "Open publication check" and job["status"] == "completed" and job["conclusion"] == "skipped":
+            continue
         require(job["status"] == "completed" and job["conclusion"] == "success", "unaccepted job " + name)
         seen.add(name)
     require(seen == names, "missing jobs %s, extra jobs %s" % (names - seen, seen - names))

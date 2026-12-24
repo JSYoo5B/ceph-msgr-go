@@ -57,6 +57,8 @@ jobs:
     cache-mode: read
     timeout-minutes: 15
     outputs:
+      execution: ${{ steps.route.outputs.execution }}
+      digest: ${{ steps.plan.outputs.digest }}
       sha: ${{ steps.route.outputs.sha }}
       mode: ${{ inputs.mode || 'qualify' }}
       stage: ${{ inputs.mode && 'full' || vars.QUALIFICATION_STAGE }}
@@ -134,7 +136,7 @@ jobs:
 
   summary:
     name: ${{ needs.plan.outputs.mode == 'qualify' && 'Qualification' || 'Observation' }} ${{ needs.plan.outputs.sha }} attempt ${{ github.run_attempt }}
-    needs: [plan, native, platform]
+    needs: [plan, native, platform, candidate]
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.stage == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -143,6 +145,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: write
+      checks: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,3 +189,37 @@ jobs:
         run: |
           test "$PLAN:$NATIVE" = success:success
           if test "$MODE" = qualify; then test "$PLATFORM" = success; else test "$PLATFORM" = skipped; fi
+
+      - name: Complete the publication check
+        if: always() && needs.candidate.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_ID: ${{ needs.candidate.outputs.check_id }}
+          PLANNED_EVENT: ${{ needs.plan.outputs.execution }}
+          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
+          OUTCOME: ${{ job.status }}
+        run: python3 tools/candidate_check.py "$OUTCOME"
+
+  candidate:
+    name: Open publication check
+    needs: plan
+    if: github.event_name == 'workflow_run' && needs.plan.outputs.stage == 'full'
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      check_id: ${{ steps.open.outputs.check_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLANNED_EVENT: ${{ needs.plan.outputs.execution }}
+          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
+        run: python3 tools/candidate_check.py open >> "$GITHUB_OUTPUT"

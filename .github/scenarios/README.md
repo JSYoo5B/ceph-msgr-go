@@ -228,6 +228,18 @@ and cannot save shared caches. The separate summary checks out only the
 controller. It treats result artifacts as data and withholds the issue
 token from PR verdicts.
 
+The full PR controller opens `Release candidate validated (main)` or
+`Release candidate validated (support/0.1)` (substitute the registered
+target) on the exact test merge. Inspect the merge commit's check runs
+for that literal name, GitHub Actions app ID 15368 and the controller
+run link. Pin the context and integration ID in the target ruleset.
+The app ID identifies Actions, so also review the trusted workflow and
+its token grants. Keep all basic and requested checks independent.
+The controller completes its own check ID only after matching the plan
+digest, current PR, native verdict and every expanded platform and native
+job. An interrupted run can leave an unfinished check. Run a fresh
+qualification before merging. A manual run cannot refresh this check.
+
 ### Manual qualification and observations
 
 Dispatch `release.yml` on `main`. Pass a full lowercase Git commit SHA.
