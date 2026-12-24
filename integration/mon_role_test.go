@@ -281,10 +281,8 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // keeps it open until the end and does not require it, because whether the
 // stock MON still has a queued message decides whether it reconnects.
 //
-// Not covered: a stock MON that dials the Go listener first (a stock MON
-// dials only the members of its MonMap), the WAIT and race
-// frames and a partial reset on a stock peer (frame vectors and synthetic
-// tests cover them), and IPv6.
+// Secure rows use IPv4 and IPv6. TestCephMonPeerSessionIntegration
+// covers stock-first dialing, WAIT and partial reset separately on IPv4.
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
@@ -294,6 +292,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //
 //spec:live MON daemon role
 //scenario:row mon-role.aes256k.ip4.container.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container
+//scenario:row mon-role.aes256k.ip6.container.t-monrole key=aes256k service=aes256k family=6 stress= runtime=container
 //scenario:row mon-role.aes.ip4.crc.container.t-monrole key=aes service=aes mode=crc family=4 stress= runtime=container
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX

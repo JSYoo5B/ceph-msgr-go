@@ -914,8 +914,15 @@
 // client operations and peering), so the Go-built OSD connector is the
 // peer there. The profiles are secure/aes256k and CRC/aes on one IPv4
 // network: back and front, public and cluster are told apart by endpoint,
-// as ceph osd dump shows them; a separate cluster network and IPv6 are
-// unverified profiles.
+// as ceph osd dump shows them.
+//
+// TestCephOSDRoleNetworkIntegration exercises two non-overlapping IPv6
+// networks with secure/aes256k. The consumer binds and advertises four
+// endpoints. Stock librados sends an OSD command on the public network.
+// A stock primary exchanges PG query and notify messages on the cluster
+// network. Its front and back pings reach the public and cluster listeners
+// respectively. These observations cover the command and peering exchange
+// only, without object operations or replication on IPv6.
 //
 // The PG-dependent control messages (MOSDPGTemp without forced,
 // MOSDPGCreated, MOSDPGReadyToMerge) need the Go OSD as a PG's acting

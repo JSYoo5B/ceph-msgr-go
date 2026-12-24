@@ -412,7 +412,8 @@
 // MGR messages and MCommand reuse encoders already checked against the native MGR vectors (internal/proto/mgr
 // testdata), and MMonSubscribe and MMonCommand reuse the client's encoders.
 // TestCephMDSRoleControlIntegration observes stock MON, MGR and libcephfs
-// on a disposable filesystem, with a daemon name no stock MDS has, because a
+// over secure IPv4 and IPv6 with aes256k on a disposable filesystem.
+// It uses a daemon name no stock MDS has, because a
 // boot under an existing name fails that daemon (mds_enforce_unique_name). The
 // stock MDS observations of the existing multi-rank and standby-replay fixture
 // rows (mds-cephfs-ranks-replay) are the reference for stock behaviour, not
