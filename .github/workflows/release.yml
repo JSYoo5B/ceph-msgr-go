@@ -1,5 +1,14 @@
 name: Qualification and replay
-run-name: ${{ inputs.mode || github.event_name }} ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+run-name: >-
+  ${{ inputs.mode ||
+      (vars.QUALIFICATION_STAGE == 'full' && github.event_name == 'push' && github.ref_protected && !github.event.deleted && 'publication') ||
+      (vars.QUALIFICATION_STAGE == 'full' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
+       (contains(github.event.workflow_run.display_title, ' support/0.') ||
+        (github.event.workflow_run.head_branch == 'develop' &&
+         github.event.workflow_run.head_repository.full_name == github.repository)) &&
+       format('candidate {0}', github.event.workflow_run.display_title)) || github.event_name }}
+  ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
 
 on:
   workflow_run:
@@ -205,6 +214,7 @@ jobs:
     needs: plan
     if: github.event_name == 'workflow_run' && needs.plan.outputs.stage == 'full'
     permissions:
+      actions: write
       checks: write
       contents: read
       pull-requests: read

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import periodic
 import release
 from release import require
 
@@ -43,6 +44,26 @@ def matrix_jobs(plan, attempt, get):
     return seen
 
 
+def obsolete(run, event):
+    match = periodic.candidate_run(run)
+    return bool(match and run["path"] == release.WORKFLOW and run["id"] < int(event["run_id"])
+                and int(match[2]) == event["pull"] and match[3] != event["head"]
+                and run["status"] in ("queued", "in_progress", "waiting", "pending", "requested"))
+
+
+def cancel_previous(event):
+    # Only the trusted live route can retire an earlier controller. In
+    # particular a delayed signal or a rerun cannot evict a newer run.
+    path = f"repos/{release.REPOSITORY}/actions"
+    for status in ("requested", "waiting", "pending", "queued", "in_progress"):
+        url = f"{path}/workflows/release.yml/runs?event=workflow_run&status={status}"
+        for run in periodic.pages(url, "workflow_runs"):
+            if obsolete(run, event):
+                require(event == release.event_execution(), "superseded candidate")
+                subprocess.run(["gh", "api", "-X", "POST", f"{path}/runs/{int(run['id'])}/cancel"],
+                               check=True, stdout=subprocess.DEVNULL, timeout=30)
+
+
 def main(command):
     event = release.event_execution()
     digest = os.environ["PLAN_DIGEST"]
@@ -53,6 +74,10 @@ def main(command):
         check = release.api("check-runs", dict(fields, status="in_progress",
                             details_url=f"https://github.com/{release.REPOSITORY}/actions/runs/{run}"))
         print("check_id=%d" % check["id"])
+        try:
+            cancel_previous(event)
+        except (subprocess.SubprocessError, release.ServerError, ValueError) as error:
+            print(f"::warning::Could not retire previous runs: {type(error).__name__}", file=sys.stderr)
         return
     check_id = int(os.environ["CHECK_ID"])
     path = f"check-runs/{check_id}"

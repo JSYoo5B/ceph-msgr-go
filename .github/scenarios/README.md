@@ -212,7 +212,10 @@ The default branch listens for a `workflow_run` request from
 [PR target](../workflows/pr-target.yml). This separate `pull_request`
 workflow needs no permissions or checkout. Its run name suggests the
 activity, target and PR number. A title or body edit signals `text` and
-starts no controller job. The controllers share no cancellation group.
+starts no controller job. The controllers share no cancellation group. After validating the live
+PR, the check publisher requests cancellation of older active release
+controllers for that PR with a different head. The verdict still
+rechecks the live refs if cancellation races with completion.
 
 Treat the signal as untrusted. The release controller checks the source
 workflow path and event, then matches the run's head repository, branch
@@ -428,8 +431,9 @@ its SHA-256 digest with the dispatched selection.
 
 A scheduled run defers both matrices for active manual `release.yml`
 dispatches, including rehearsals, replays and representative campaigns.
-Automatic runs count once
-native or platform jobs appear. Ignored edits and plan-only trials do not
+Full automatic candidate and publication runs count from queue entry,
+including reruns regardless of creation date. The title is an early
+scheduling hint only. Older runs count once matrix jobs appear. Ignored edits and plan-only trials do not
 defer a sample. A deferred run supplies no verdict or history. Rerun all jobs to
 resume the same plan. Each scheduled fixture job checks again before launch.
 A late conflict fails that job so a partial run cannot pass. Already running
@@ -749,6 +753,16 @@ orders commands per PR and the status queue serializes status writes.
 Neither assigns runners. The planning step attaches indexed display
 names to the matrix output and leaves the frozen plan unchanged.
 Campaigns keep their exact scenario IDs.
+
+Reproduce the equal-duration native cost model with
+`python3 -m unittest discover -s tools -p test_release_scheduling.py`.
+For batches of 256, 219 and 3 jobs, serial and six-wide execution both
+cost 478 job intervals without retries. The latter needs 43 + 37 + 1
+elapsed intervals with available runners. Two full first batches can
+request 12 runners independently. Seven can request 42, enough to fill
+a 40-runner pool. No minimum spare capacity follows from per-run
+limits. Platform jobs, setup, retries and actual row durations are
+outside this model.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.

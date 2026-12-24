@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,12 @@ def pages(url, key):
         page += 1
 
 
+def candidate_run(run):
+    if run["event"] == "workflow_run":
+        return re.fullmatch(r"candidate (?:opened|reopened|synchronize|edited) (main|support/0\.[0-9]+) "
+                            r"([1-9][0-9]*) ([a-f0-9]{40})", run.get("display_title", ""))
+
+
 def release_active(repo):
     # Query by status, including retries of old dispatches. Check queued first
     # so a transition to in_progress cannot slip between the two queries.
@@ -72,10 +79,12 @@ def release_active(repo):
     for status in ("requested", "waiting", "pending", "queued", "in_progress"):
         url = f"{actions}/workflows/release.yml/runs?status={status}"
         for run in pages(url, "workflow_runs"):
-            if run["event"] == "workflow_dispatch":
+            if run.get("status") == "completed":
+                continue
+            if (run["event"] == "workflow_dispatch" or candidate_run(run) or
+                    (run["event"] == "push" and re.fullmatch(r"publication [a-f0-9]{40}", run.get("display_title", "")))):
                 return True
-            # Merely receiving a PR edit or building a plan consumes no
-            # matrix capacity. Count only automatic runs dispatching suites.
+            # Older controllers have no queue marker. Inspect their jobs.
             jobs = f"{actions}/runs/{run['id']}/jobs?filter=latest"
             if any(job["conclusion"] != "skipped" and job["name"].startswith(("Native (", "Platform / "))
                    for job in pages(jobs, "jobs")):
@@ -92,6 +101,9 @@ def main():
             if command == "guard":
                 sys.exit("Release workflow became active. Retry this frozen plan after it completes.")
             print("::notice::Deferring scheduled coverage to the release workflow")
+            if os.getenv("GITHUB_STEP_SUMMARY"):
+                with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                    print("Deferred frozen sample. No coverage verdict or history. Rerun all jobs.", file=summary)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
                 print("deferred=true", file=out)
         return
