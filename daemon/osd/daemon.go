@@ -34,47 +34,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD daemon role, part 1 (daemon/osd states the source facts it rests
-// on; these doc comments are its contract): an OSD identity's MON control
-// channel, its MGR session (ManagerSession) and its heartbeat sessions
-// (HeartbeatSession). The library is the protocol layer
-// only: it decides nothing about failure, placement or map application.
-//
-// A Daemon authenticates osd.<id> to a MON with the native
-// OSD want_keys (MON, OSD, MGR and AUTH) and presents, on every MON session,
-// HELLO entity type OSD, CLIENT_IDENT numeric name <id> and the consumer's
-// public address vector, as a stock OSD's ms_public does. A stock MON takes
-// the OSD's ID from that name and records and checks that address vector as
-// the OSD's public address (OSDMonitor::preprocess_boot and the checks of
-// every later control message), so it must be the address the consumer's
-// public endpoint serves. The authenticated entity is osd.<id> by
-// construction: the identity and the presented name come from the same
-// Identity option.
-//
-// The authentication, in-session ticket renewal,
-// rotating-secret refresh (the OSD service's rotating secrets, which verify
-// heartbeat authorizers) and MON reconnection are those of the daemon core
-// (internal/daemoncore), including which causes end the daemon. The daemon
-// itself subscribes only to the MonMap; the consumer subscribes to osdmap,
-// osd_pg_creates and mgrmap (MonitorSession.Subscribe). No message is
-// sent on the consumer's behalf: no boot, beacon, alive or failure report,
-// also not after reconnection (a stock OSD resends its state on a new MON
-// session, OSD::ms_handle_connect; that is the consumer's schedule).
-//
-// Every message of a MON session other than MonMap and
-// MAuth replies is queued for that session's handle in arrival order, with
-// its owned raw segments and, for MOSDMap 4/3, MMgrMap, MOSDPGCreate2,
-// MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo, MMonCommandAck,
-// MMonGetVersionReply, MLogAck, MConfig, MOSDScrub2 and
-// MOSDForceRecovery 2/2, its decoded form (MMgrConfigure and MMgrClose only
-// from a MGR, MOSDPing 5/4 only from an OSD); other types are delivered raw. A
-// message of a decoded type that does not decode, or that is in a version
-// the pinned MON does not write to this session (MOSDMap 1/1 or 2/2,
-// MOSDForceRecovery 1/1), ends the session with that cause. Undelivered
-// bytes are bounded per session by MaxInboundBytes; overflow ends the
-// session with ErrInboundOverflow, never by dropping a message. A
-// session's queue is drained through its handle after the session ended.
-
 // ErrInboundOverflow ends an OSD-role session whose undelivered inbound
 // messages exceeded the session's byte bound.
 var ErrInboundOverflow = fmt.Errorf("ceph: OSD role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
@@ -172,6 +131,47 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 
 // Daemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
+//
+// OSD daemon role, part 1 (daemon/osd states the source facts it rests
+// on; these doc comments are its contract): an OSD identity's MON control
+// channel, its MGR session (ManagerSession) and its heartbeat sessions
+// (HeartbeatSession). The library is the protocol layer
+// only: it decides nothing about failure, placement or map application.
+//
+// A Daemon authenticates osd.<id> to a MON with the native
+// OSD want_keys (MON, OSD, MGR and AUTH) and presents, on every MON session,
+// HELLO entity type OSD, CLIENT_IDENT numeric name <id> and the consumer's
+// public address vector, as a stock OSD's ms_public does. A stock MON takes
+// the OSD's ID from that name and records and checks that address vector as
+// the OSD's public address (OSDMonitor::preprocess_boot and the checks of
+// every later control message), so it must be the address the consumer's
+// public endpoint serves. The authenticated entity is osd.<id> by
+// construction: the identity and the presented name come from the same
+// Identity option.
+//
+// The authentication, in-session ticket renewal,
+// rotating-secret refresh (the OSD service's rotating secrets, which verify
+// heartbeat authorizers) and MON reconnection are those of the daemon core
+// (internal/daemoncore), including which causes end the daemon. The daemon
+// itself subscribes only to the MonMap; the consumer subscribes to osdmap,
+// osd_pg_creates and mgrmap (MonitorSession.Subscribe). No message is
+// sent on the consumer's behalf: no boot, beacon, alive or failure report,
+// also not after reconnection (a stock OSD resends its state on a new MON
+// session, OSD::ms_handle_connect; that is the consumer's schedule).
+//
+// Every message of a MON session other than MonMap and
+// MAuth replies is queued for that session's handle in arrival order, with
+// its owned raw segments and, for MOSDMap 4/3, MMgrMap, MOSDPGCreate2,
+// MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo, MMonCommandAck,
+// MMonGetVersionReply, MLogAck, MConfig, MOSDScrub2 and
+// MOSDForceRecovery 2/2, its decoded form (MMgrConfigure and MMgrClose only
+// from a MGR, MOSDPing 5/4 only from an OSD); other types are delivered raw. A
+// message of a decoded type that does not decode, or that is in a version
+// the pinned MON does not write to this session (MOSDMap 1/1 or 2/2,
+// MOSDForceRecovery 1/1), ends the session with that cause. Undelivered
+// bytes are bounded per session by MaxInboundBytes; overflow ends the
+// session with ErrInboundOverflow, never by dropping a message. A
+// session's queue is drained through its handle after the session ended.
 type Daemon struct {
 	objects *objectsession.Sessions
 	core    *daemoncore.Daemon
@@ -204,8 +204,8 @@ func osdID(identity string) (int32, error) {
 
 // Dial authenticates options.Identity to a MON as the OSD entity
 // type and returns once a MonMap with a Tentacle minimum release and the
-// expected FSID has arrived on that session; ctx bounds setup only. See the
-// package section above for what the daemon does afterwards.
+// expected FSID has arrived on that session; ctx bounds setup only. See Daemon
+// for the control channel lifecycle.
 func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

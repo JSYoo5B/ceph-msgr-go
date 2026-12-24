@@ -29,28 +29,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MGR daemon-role MON control channel.
-//
-// A Daemon is the MON side of a manager implementation above this
-// library: it authenticates a named mgr.<id> principal to stock MON as the
-// MGR entity type, keeps the MON-assigned global ID, subscribes to monmap and mgrmap,
-// carries the consumer's beacons and reports, delivers
-// MgrMaps with this daemon's role in them, and holds the principal's
-// rotating MGR service secrets. The
-// consumer decides availability, what the beacon advertises and what work
-// an active or standby daemon does; stock MON stays the authority that
-// selects the active daemon, publishes the map and issues keys. Listen
-// (presence.Listener) accepts daemon and client sessions with those secrets; the
-// addresses a beacon advertises are caller input either way, and the
-// bound listener address is reported by the listener, not here.
-//
-// Native reference (ceph/ceph/blob/v20.2.4/): src/mgr/MgrStandby.cc (want
-// keys MON|OSD|MDS|MGR, mgrmap subscription, messenger name MGR(global ID),
-// beacon content and activation by comparing MgrMap.active_gid with the
-// MON-issued global ID), src/mon/MonClient.cc (in-session ticket renewal and
-// rotating-secret refresh), src/mon/MgrMonitor.cc (beacon handling, the
-// direct null map) and src/mon/MgrMap.h.
-
 // Options configures Dial. Fields mean what they mean on
 // control.Options unless stated otherwise.
 type Options struct {
@@ -152,6 +130,28 @@ type State struct {
 
 // Daemon is one MGR daemon identity's MON control channel. Its methods are
 // safe for concurrent use. Close releases its connection and worker.
+//
+// MGR daemon-role MON control channel.
+//
+// A Daemon is the MON side of a manager implementation above this
+// library: it authenticates a named mgr.<id> principal to stock MON as the
+// MGR entity type, keeps the MON-assigned global ID, subscribes to monmap and mgrmap,
+// carries the consumer's beacons and reports, delivers
+// MgrMaps with this daemon's role in them, and holds the principal's
+// rotating MGR service secrets. The
+// consumer decides availability, what the beacon advertises and what work
+// an active or standby daemon does; stock MON stays the authority that
+// selects the active daemon, publishes the map and issues keys. Listen
+// (presence.Listener) accepts daemon and client sessions with those secrets; the
+// addresses a beacon advertises are caller input either way, and the
+// bound listener address is reported by the listener, not here.
+//
+// Native reference (ceph/ceph/blob/v20.2.4/): src/mgr/MgrStandby.cc (want
+// keys MON|OSD|MDS|MGR, mgrmap subscription, messenger name MGR(global ID),
+// beacon content and activation by comparing MgrMap.active_gid with the
+// MON-issued global ID), src/mon/MonClient.cc (in-session ticket renewal and
+// rotating-secret refresh), src/mon/MgrMonitor.cc (beacon handling, the
+// direct null map) and src/mon/MgrMap.h.
 type Daemon struct {
 	instance     *messenger.Instance
 	generations  atomic.Uint64

@@ -14,45 +14,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MGR daemon messages on a Peer (protocol stage 3).
-//
-// Inbound, a peer's MMgrOpen, MMgrUpdate, MMgrReport, MPGStats, MMgrClose,
-// MMgrCommand and MCommand are decoded in arrival order by internal/proto/mgr
-// and internal/proto/command and delivered beside their raw
-// segments; a malformed one ends the session. A report's packed counters
-// are read against the declarations of the same connection
-// (mgr.MgrCounterSchema): a new session, also of the same stock daemon
-// after it reconnects, starts with no declarations, as the stock sender
-// does. Those declarations are retained for the connection's life within
-// mgr.MaxMgrCounterSchemaTypes paths and mgr.MaxMgrCounterSchemaPathBytes
-// path bytes; a report that would pass either ends the session with an
-// error wrapping messenger.ErrLimitExceeded, its declarations uncommitted (native
-// keeps them without a bound). Nothing is interpreted beyond the wire: a
-// non-service OSD's open, the metric payloads, the PG statistics, a close
-// and a command mean what the consumer decides.
-//
-// The consumer can send Configure and, on an OSD session, Scrub and
-// ForceRecovery. Replies include the acknowledgement of a received close
-// (PeerClose.Acknowledge, native handle_close's echo) and the reply to a
-// received command (PeerCommand.Reply, in the family it came in, with its
-// TID). A close or command carries a reply handle bound to the connection
-// that received it and to the message family and TID it carried, captured
-// at receipt. Editing the exported fields does not change the handle.
-//
-// A handle answers at most once. Under the peer lock, an answer through a
-// spent or busy handle fails with ErrReplyDuplicate. An open handle whose
-// connection has ended fails with ErrReplyExpired. Both refusals wrap
-// messenger.ErrNotSent for this attempt. Neither reopens the handle.
-// If ctx ends before the original attempt starts writing, the caller can
-// retry on the same live connection after that attempt returns the context
-// error wrapped with messenger.ErrNotSent.
-//
-// A nil error means the frame was written to the socket. It does not
-// confirm processing by the peer. A messenger.OutcomeUnknownError means
-// the write started and its outcome is uncertain. Both spend the handle.
-// A stock client can resend its pending commands with the same TID on a
-// new connection. Each arrives as a new command with its own handle.
-
 // ErrReplyExpired identifies an answer refused because its connection
 // ended. The returned error also wraps messenger.ErrNotSent.
 var ErrReplyExpired = errors.New("ceph: reply handle expired with its connection")

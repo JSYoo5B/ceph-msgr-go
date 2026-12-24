@@ -19,19 +19,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD role's MGR session (ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc as an
-// OSD runs it). DialManager connects to the active MGR the consumer names,
-// with a CephX MGR service authorizer from the daemon's tickets, presenting
-// HELLO entity type OSD, CLIENT_IDENT numeric name <id> and the public
-// address vector, under the lossy_client policy a stock OSD's MgrClient
-// uses; it requires SERVER_IDENT to name the MGR global ID the consumer
-// gave. A stock MGR closes an OSD session whose OSD is not up in its OSDMap
-// (DaemonServer::handle_open), so a consumer opens it after its boot was
-// accepted. Nothing is sent on the consumer's behalf: no MMgrOpen, no
-// periodic report and no reconnection. Inbound MMgrConfigure and MMgrClose
-// are decoded; every other message is delivered raw, in order, bounded by
-// MaxInboundBytes as on the MON session.
-
 // ErrPeerExpired refuses a send through an OSD-role MGR or heartbeat
 // session that has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrPeerExpired = errors.New("ceph: OSD role peer session ended")
@@ -159,6 +146,19 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int3
 // SendOpen and SendReport use ceph.ErrDaemonClientContent for encoder
 // and report schema refusals, including frames that do not fit.
 // Generation shares the daemon's counter with dialed heartbeat sessions.
+//
+// OSD role's MGR session (ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc as an
+// OSD runs it). DialManager connects to the active MGR the consumer names,
+// with a CephX MGR service authorizer from the daemon's tickets, presenting
+// HELLO entity type OSD, CLIENT_IDENT numeric name <id> and the public
+// address vector, under the lossy_client policy a stock OSD's MgrClient
+// uses; it requires SERVER_IDENT to name the MGR global ID the consumer
+// gave. A stock MGR closes an OSD session whose OSD is not up in its OSDMap
+// (DaemonServer::handle_open), so a consumer opens it after its boot was
+// accepted. Nothing is sent on the consumer's behalf: no MMgrOpen, no
+// periodic report and no reconnection. Inbound MMgrConfigure and MMgrClose
+// are decoded; every other message is delivered raw, in order, bounded by
+// MaxInboundBytes as on the MON session.
 type ManagerSession interface {
 	presence.Manager[ControlMessage]
 	// SendPGStats sends MPGStats 2/1 on this session only, preserving

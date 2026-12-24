@@ -11,6 +11,15 @@ import (
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 )
 
+// ErrMonitorExpired refuses a send through a MonitorSession whose MON
+// session has ended. It wraps messenger.ErrNotSent and the session's cause.
+var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired")
+
+// MonReport is the consumer's content of one report. ServiceMap is an
+// encoded ServiceMap or empty: the MON keeps its current ServiceMap for an
+// empty one, and a nonempty one replaces it whatever its epoch. Digest is
+// one encoded PGMapDigest and is required.
+//
 // MGR daemon reports to MON.
 //
 // An active native MGR sends its MON an MMonMgrReport every report period
@@ -47,15 +56,6 @@ import (
 // the frame was written to the socket; an error wrapping messenger.ErrNotSent when it
 // never started; a messenger.OutcomeUnknownError when the write started and then
 // failed or was abandoned.
-
-// ErrMonitorExpired refuses a send through a MonitorSession whose MON
-// session has ended. It wraps messenger.ErrNotSent and the session's cause.
-var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired")
-
-// MonReport is the consumer's content of one report. ServiceMap is an
-// encoded ServiceMap or empty: the MON keeps its current ServiceMap for an
-// empty one, and a nonempty one replaces it whatever its epoch. Digest is
-// one encoded PGMapDigest and is required.
 type MonReport struct {
 	HealthChecks   []cephmgr.HealthCheck
 	ServiceMap     []byte

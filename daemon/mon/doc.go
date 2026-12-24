@@ -772,4 +772,48 @@
 // Both are acknowledged there. The stock MON handles each once in this
 // fault model, which loses the first write before remote delivery. An
 // absent ACK alone cannot establish that a remote handler did not run.
+//
+// # Message encoding and delivery
+//
+// MON-role messages: the MON-to-MON quorum and synchronization messages
+// and the client and daemon service messages of an accepting MON. Each
+// type's fields, header version and refusals are stated beside its codec in
+// internal/proto/mon, internal/proto/osd, internal/proto/mgr,
+// internal/proto/maps or internal/proto/mds.
+//
+// Every decoder admits exactly the header version and compat a
+// pinned Tentacle encoder of that message writes for the session's
+// negotiated features (MForward 4/4, MMonSubscribe 3/1, ...). An older
+// version inside the compat range is refused with ceph.ErrMonMessageVersion even
+// where the native decoder would admit it; a compat above the head, a
+// truncated or trailing payload, or a segment the type does not carry is
+// refused as malformed. Every encoder writes that version, and refuses with
+// ceph.ErrMonMessageFeature a session whose features would make a pinned MON
+// write another form (MOSDMap without PGID64, PGPOOL3 and OSDENC; MMDSMap
+// without PGID64, MDSENC, MSG_ADDR2 and SERVER_NAUTILUS; MMonMap without
+// MONENC and MSG_ADDR2, as is an MMonProbe carrying a MonMap; MMonJoin and
+// MForward without SERVER_NAUTILUS).
+//
+// A message is bounded by MaxFrameSize, header included, before it
+// is received; decoders bound every collection by the bytes left and a
+// fixed entry cap, and nested messages (MForward, MRoute) are checked
+// header, footer and segment by segment against the same limit. Encoders
+// refuse, before anything is queued, a message whose frame would exceed
+// MaxFrameSize.
+//
+// Content the library does not decode (monmap_bl, Paxos values,
+// MMonSync chunks, election scoring and connection-tracker blobs, the
+// nested message of MForward and MRoute, health_check_map_t, OSDMap,
+// MDSMap, FSMap, MgrMap, ServiceMap and NVMeoF gateway maps, digests and
+// the MGR report's PGMapDigest) is carried as the sender wrote it, and the
+// consumer encodes what it supplies for the session's negotiated features
+// (PeerIdentity.Features); the library never re-encodes it.
+//
+// The library never answers: probe replies, election acks, Paxos
+// accepts, lease acks, sync chunks, MRoute replies, MAuthReply, map pushes,
+// subscription acknowledgements and every command result are consumer
+// calls of Peer.SendMessage. No dispatch guard (caps, epoch sanitizing,
+// synchronizing state, stray-message dropping) runs in the library; the
+// consumer applies the guard from the message, its session's identity and
+// generation.
 package mon

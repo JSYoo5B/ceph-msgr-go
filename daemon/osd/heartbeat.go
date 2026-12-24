@@ -20,39 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD role heartbeat channels (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc
-// heartbeat, handle_osd_ping, _add_heartbeat_peer; ceph_osd.cc messenger
-// policies). A stock OSD runs four heartbeat messengers: back and front
-// servers bound to the addresses it boots with as hb_back_addrs and
-// hb_front_addrs (stateless_server(0) for OSD peers), and back and front
-// clients (lossy_client(0)) that connect to each peer's hb_back_addrs and
-// hb_front_addrs from its OSDMap entry. The back channel runs on the
-// cluster network, the front channel on the public network.
-//
-// DialHeartbeat is a client channel and ListenHeartbeat a server channel.
-// Both authenticate with CephX OSD service authorizers: the dialer presents
-// one from the daemon's tickets, and the listener verifies each peer's
-// against the daemon's rotating OSD service secrets by exact secret ID, as
-// a stock OSD verifies a heartbeat peer. Every session records its channel
-// (back or front), the endpoint it runs on, the peer's presented identity
-// and whether that identity is bound to its ticket.
-//
-// A stock OSD takes a heartbeat peer's ID from the CLIENT_IDENT
-// numeric name, not from the ticket (OSD::handle_osd_ping uses
-// m->get_source().num()); its ticket proves only that the peer holds an OSD
-// identity. An accepted session therefore reports that name as PeerID and,
-// separately, the ticket's entity and IdentityBound, true only when the two
-// agree; a dialed session requires SERVER_IDENT to name the expected OSD ID.
-// What a mismatch means is the consumer's decision.
-//
-// The library sends MOSDPing only when the consumer asks
-// (SendPing), answers nothing (a stock OSD answers PING with PING_REPLY or
-// YOU_DIED; that is the consumer's), keeps no grace timers and never
-// decides that a peer failed: it reports session ends and delivers every
-// received MOSDPing decoded, with the stamps as received. A session is
-// lossy: its loss ends it and nothing is resumed; a stock peer reconnects
-// as a new session with a new Generation.
-
 // HeartbeatChannel names a heartbeat network.
 type HeartbeatChannel uint8
 
@@ -123,6 +90,39 @@ func (id HeartbeatIdentity) clone() HeartbeatIdentity {
 
 // HeartbeatSession is one heartbeat session. Its methods are safe for
 // concurrent use.
+//
+// OSD role heartbeat channels (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc
+// heartbeat, handle_osd_ping, _add_heartbeat_peer; ceph_osd.cc messenger
+// policies). A stock OSD runs four heartbeat messengers: back and front
+// servers bound to the addresses it boots with as hb_back_addrs and
+// hb_front_addrs (stateless_server(0) for OSD peers), and back and front
+// clients (lossy_client(0)) that connect to each peer's hb_back_addrs and
+// hb_front_addrs from its OSDMap entry. The back channel runs on the
+// cluster network, the front channel on the public network.
+//
+// DialHeartbeat is a client channel and ListenHeartbeat a server channel.
+// Both authenticate with CephX OSD service authorizers: the dialer presents
+// one from the daemon's tickets, and the listener verifies each peer's
+// against the daemon's rotating OSD service secrets by exact secret ID, as
+// a stock OSD verifies a heartbeat peer. Every session records its channel
+// (back or front), the endpoint it runs on, the peer's presented identity
+// and whether that identity is bound to its ticket.
+//
+// A stock OSD takes a heartbeat peer's ID from the CLIENT_IDENT
+// numeric name, not from the ticket (OSD::handle_osd_ping uses
+// m->get_source().num()); its ticket proves only that the peer holds an OSD
+// identity. An accepted session therefore reports that name as PeerID and,
+// separately, the ticket's entity and IdentityBound, true only when the two
+// agree; a dialed session requires SERVER_IDENT to name the expected OSD ID.
+// What a mismatch means is the consumer's decision.
+//
+// The library sends MOSDPing only when the consumer asks
+// (SendPing), answers nothing (a stock OSD answers PING with PING_REPLY or
+// YOU_DIED; that is the consumer's), keeps no grace timers and never
+// decides that a peer failed: it reports session ends and delivers every
+// received MOSDPing decoded, with the stamps as received. A session is
+// lossy: its loss ends it and nothing is resumed; a stock peer reconnects
+// as a new session with a new Generation.
 type HeartbeatSession struct {
 	peer     *osdPeer
 	identity HeartbeatIdentity
