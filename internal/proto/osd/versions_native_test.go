@@ -13,8 +13,8 @@ import (
 )
 
 // TestOSDStructureVersions compares the opaque replication and peering
-// contracts to osd_versions_native_encoder.cc. These fields remain raw,
-// even when MGR's typed statistics decoder cannot read a new layout.
+// contracts to osd_versions_native_encoder.cc. The raw bytes include
+// fields beyond the prefix exposed by the MGR statistics decoder.
 func TestOSDStructureVersions(t *testing.T) {
 	for _, tc := range []struct {
 		family, path            string

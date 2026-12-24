@@ -25,7 +25,9 @@ type PGLocationCount struct {
 	Count  int32
 }
 
-// PGStat is pg_stat_t version 30. State is the 64-bit state (the two
+// PGStat exposes the version 30 fields of pg_stat_t. StructVersion reports
+// the received version. Compatible tails, including last_degraded in version
+// 31, are skipped. State is the 64-bit state (the two
 // encoded halves joined). The scrub schedule fields are pg_scrubbing_status_t's.
 type PGStat struct {
 	StructVersion                  uint8

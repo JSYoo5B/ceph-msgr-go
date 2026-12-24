@@ -621,9 +621,21 @@ the stored map. The MGR delivers those map bytes unchanged. Other profiles
 omit this bit. For service tickets, use explicit caps text with AllowAll
 false as required by src/auth/cephx/CephxProtocol.cc. The OSD boot check
 in src/mon/OSDMonitor.cc now requires SERVER_SQUID instead of SERVER_REEF.
-The daemon scope excludes MMDSScrub 2/2, ECSubRead 4, ECSubReadReply 3,
-ObjectRecoveryInfo 4 and typed pg_stat_t 31. Compatible opaque peering
-fields retain their original bytes.
+The daemon scope excludes ECSubRead 4, ECSubReadReply 3 and
+ObjectRecoveryInfo 4. Compatible opaque peering fields retain their
+original bytes. The MGR accepts pg_stat_t 31/22 in MPGStats and reports
+the version and v30 fields. It skips last_degraded (src/osd/osd_types.cc).
+Raw MPGStats sends preserve the entire compatible structure.
+
+MDS peers exchange MMDSScrub 1/1. A 2/2 header (dirty remote dirfrag
+flag in src/messages/MMDSScrub.h) is rejected and ends the peer session.
+MMDSMetrics keeps header 1/1. Its metrics_message_t grows from 1/1 to
+3/1 (src/mds/MDSPerfMetricTypes.h). The receiver reads the sequence,
+rank and client map for versions 1 through 3 with compat 1 and skips
+appended subvolume and rank metrics. The sender writes 1/1. Synthetic
+peer tests cover continued delivery after both statistics messages.
+The PG test uses a native Umbrella statistic in a reference envelope.
+These tests do not establish live delivery of the appended fields.
 
 The client patch floors are evidence boundaries. MonMap contains no patch
 number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without

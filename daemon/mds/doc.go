@@ -4,8 +4,12 @@
 // # Umbrella v21.2.2
 //
 // The MDS continues to require Tentacle or newer on its MON channel. The
-// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 2/2
-// remains outside the implemented peer set, as does 1/1.
+// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 1/1
+// is supported. A 2/2 header (dirty remote dirfrag flag) is rejected
+// and ends the peer session. MMDSMetrics keeps header 1/1. For nested
+// metrics_message_t versions 1 through 3 with compat 1, the receiver reads
+// the sequence, rank and client map and skips appended subvolume and rank
+// metrics. The sender writes the 1/1 body.
 //
 // The consumer implements the metadata server. Daemon and ManagerSession
 // provide part 1, ObjectSession provides part 3, and Messenger, Peer and

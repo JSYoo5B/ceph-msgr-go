@@ -20,10 +20,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic checks of the MGR daemon messages on a presence.Peer: typed delivery,
@@ -372,5 +374,42 @@ func TestMgrPeerMalformedDaemonMessageEndsTheSession(t *testing.T) {
 	defer cancel()
 	if _, err := p.Next(ctx); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("cause", err)
+	}
+}
+
+// Mix the stock Umbrella pg_stat_t with the reference MPGStats envelope.
+// A later report must still reach the consumer on this connection.
+func TestUmbrellaPGStatsPreservePeer(t *testing.T) {
+	var proof struct{ Fixtures map[string]string }
+	raw, err := os.ReadFile("../../internal/proto/osd/testdata/umbrella/osd-versions-native-provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		t.Fatal(err)
+	}
+	stat, err := hex.DecodeString(proof.Fixtures["stats"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := wire.NewDecoder(nativeFront(t, "pgstats-acceptor"))
+	s := cephmgr.PGStatsData{PaxosVersion: codec.DecodePaxos(d), Epoch: 77}
+	copy(s.FSID[:], d.Raw(16))
+	s.OSDStat = codec.RawStructure(d, 14)
+	s.PGs = []cephmgr.RawPGStat{{Stat: stat}}
+	msg, err := mgrproto.EncodePGStatsRaw(s, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Osd: 2})
+	msg.Sequence = 1
+	o.Message(t, msg)
+	if stats := nextMessage(t, p).PGStats; stats == nil || len(stats.PGs) != 1 || stats.PGs[0].Stat.StructVersion != 31 || stats.PGs[0].Stat.ReportedEpoch != 31 {
+		t.Fatalf("PG statistics %+v", stats)
+	}
+	o.Message(t, message.Message{Sequence: 2, Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-declare")})
+	if report := nextMessage(t, p).Report; report == nil || len(report.Counters) != 2 {
+		t.Fatalf("report %+v", report)
 	}
 }

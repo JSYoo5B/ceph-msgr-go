@@ -5,8 +5,8 @@
 //
 // The MON channel adds SERVER_UMBRELLA (52 with 57) for opaque OSDMaps
 // per src/osd/OSDMap.h. Report headers retain the Tentacle layout. The
-// MPGStats decoder refuses pg_stat_t 31 because its extra last_degraded field
-// has no representation in the v30 contract.
+// MPGStats decoder accepts pg_stat_t 31/22 and reports the version and
+// the v30 fields. It skips the appended last_degraded field.
 //
 // Dial opens the MON control channel of a Daemon. MonitorSession binds
 // beacons, reports, commands, version queries and subscriptions to one MON

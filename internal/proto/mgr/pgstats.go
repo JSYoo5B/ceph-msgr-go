@@ -29,8 +29,9 @@ import (
 // nothing to MPGStats.
 //
 // Structure versions: a Tentacle OSD sends osd_stat_t 14, pg_stat_t 30 and
-// object_stat_sum_t 20. Only osd_stat_t permits a compatible appended
-// tail. The v31 PG last_degraded field is unsupported. Older structures,
+// object_stat_sum_t 20. Both osd_stat_t and pg_stat_t allow compatible
+// tails. Ceph v21.2.2 src/osd/osd_types.cc appends last_degraded to
+// pg_stat_t 31/22. Decode the v30 prefix and skip that field. Older structures,
 // which only releases before Tentacle produce, are refused, except
 // objectstore_perf_stat_t version 1, which a Tentacle OSD always sends:
 // version 2 needs OS_PERF_STAT_NS, which Tentacle's CEPH_FEATURES_ALL does
@@ -126,11 +127,8 @@ func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
 }
 
 func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
-	v, p := d.Struct(30)
-	if v != 30 {
-		d.Fail(fmt.Errorf("%w: pg_stat_t %d requires an unimplemented statistics layout", wire.ErrVersion, v))
-		return cephmgr.PGStat{}
-	}
+	v, p := d.Struct(osd.PGStatVersion)
+	atLeast(d, "pg_stat_t", v, osd.PGStatVersion)
 	s := cephmgr.PGStat{StructVersion: v}
 	s.Version = osd.DecodeEVersion(p)
 	s.ReportedSeq, s.ReportedEpoch = p.U64(), p.U32()
@@ -189,7 +187,7 @@ func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 	s.LogDupsSize = int64(p.U64())
 	s.ScrubOSDToRespond = p.U16()
 	s.ScrubOrdinalOfRequestedReplica, s.ScrubNumToReserve = p.U8(), p.U8()
-	codec.End(d, v, 30, p)
+	codec.End(d, v, osd.PGStatVersion, p)
 	return s
 }
 
@@ -315,7 +313,7 @@ func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, err
 	e.Raw(s.OSDStat)
 	e.U32(uint32(len(s.PGs)))
 	for _, pg := range s.PGs {
-		if !codec.CheckRawStructure(pg.Stat, osd.PGStatVersion) || pg.Stat[0] != osd.PGStatVersion {
+		if !codec.CheckRawStructure(pg.Stat, osd.PGStatVersion) || pg.Stat[0] < osd.PGStatVersion {
 			return message.Message{}, fmt.Errorf("%w: a pg_stat is not one pg_stat_t structure", cephosd.ErrOSDControlContent)
 		}
 		osd.EncodePGID(&e, pg.PG)
