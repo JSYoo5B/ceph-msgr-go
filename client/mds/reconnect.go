@@ -174,6 +174,10 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	var opening *Session
 	prepare := func(session *Session) error {
 		opening = session
+		// The new incarnation may not push a grant before the first update.
+		session.mu.Lock()
+		session.extendedCaps = extended
+		session.mu.Unlock()
 		for i, r := range resends {
 			call, err := session.submit(ctx, r.request, features, r.transaction, &oldest)
 			if err != nil {
