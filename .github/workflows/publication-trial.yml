@@ -31,6 +31,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       sha: ${{ steps.plan.outputs.sha }}
       reuse: ${{ steps.plan.outputs.reuse }}
+      control: ${{ steps.plan.outputs.control }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +80,7 @@ jobs:
           TRIAL: ${{ needs.plan.outputs.trial }}
           MATRIX: ${{ needs.plan.outputs.matrix }}
           REUSE: ${{ needs.plan.outputs.reuse }}
+          CONTROL: ${{ needs.plan.outputs.control }}
           NATIVE: ${{ needs.native.result }}
           FORCE_MISMATCH: ${{ vars.PUBLICATION_TRIAL_MISMATCH }}
         run: python3 tools/publication_trial.py verify >> "$GITHUB_STEP_SUMMARY"
