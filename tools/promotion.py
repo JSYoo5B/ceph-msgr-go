@@ -60,7 +60,8 @@ def native(folder, event, job, index):
 def record(plan, attempt, root, get):
     event = plan["execution"]
     revision = commit(get, event["tested"])
-    require(revision["parents"] == [event["base"], event["head"]], "wrong merge parents")
+    if event["event"] == "workflow_run":
+        require(revision["parents"] == [event["base"], event["head"]], "wrong merge parents")
     jobs = candidate_check.matrix_jobs(plan, attempt, get)
     rows = executions(plan, attempt, jobs, get)
     for batch in plan["batches"]:

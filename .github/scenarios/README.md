@@ -252,6 +252,15 @@ Native entries include observed image and Go versions, cleanup and
 recovered parent names. Platform entries use the declared toolchains
 and job conclusions. Raw failure logs stay in separate artifacts.
 
+A full protected push computes fresh coverage before comparing the
+unique merged PR, ordered parents, both trees and its latest matching
+candidate among the most recent 100 signal controllers. The decision
+checks the GitHub artifact digest, check summary, execution windows and
+complete job listing. Missing data or a failed comparison dispatches
+the full matrix. The push summary verifies reuse again before accepting
+two skipped suites. If evidence changes after dispatch, rerun all jobs.
+The push artifact records either the source receipt digest or fresh jobs.
+
 ### Manual qualification and observations
 
 Dispatch `release.yml` on `main`. Pass a full lowercase Git commit SHA.

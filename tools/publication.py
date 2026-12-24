@@ -1,0 +1,135 @@
+"""Evaluate an exact publication push with read-only GitHub access."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import zipfile
+
+import candidate_check
+import periodic
+import promotion
+import release
+from release import fingerprint, require
+
+
+def archive(run, name, files, get):
+    listing = get(f"actions/runs/{run}/artifacts?name={name}&per_page=100")
+    require(listing["total_count"] == 1, "missing or duplicate evidence")
+    artifact, = listing["artifacts"]
+    require(not artifact["expired"] and artifact["name"] == name, "expired evidence")
+    blob = subprocess.check_output(["gh", "api", f"repos/{release.REPOSITORY}/actions/artifacts/{int(artifact['id'])}/zip"],
+                                   timeout=90)
+    require("sha256:" + hashlib.sha256(blob).hexdigest() == artifact["digest"], "artifact digest mismatch")
+    with zipfile.ZipFile(io.BytesIO(blob)) as data:
+        require(sorted(data.namelist()) == sorted(files) and sum(f.file_size for f in data.infolist()) < 16_000_000,
+                "unexpected evidence layout")
+        return [json.loads(data.read(name)) for name in files]
+
+
+def successful(run, event):
+    require(run["repository"]["full_name"] == release.REPOSITORY and run["path"] == release.WORKFLOW
+            and run["event"] == event and run["status"] == "completed" and run["conclusion"] == "success",
+            "unsuccessful or foreign run")
+
+
+def validate(plan, receipt, rows, run, get):
+    event = receipt["execution"]
+    attempt = run["run_attempt"]
+    require(receipt["version"] == 1 and receipt["repository"] == release.REPOSITORY
+            and receipt["workflow"] == run["path"] and event["run_id"] == str(run["id"])
+            and event["controller"] == run["head_sha"] and receipt["attempt"] == attempt
+            and 1 <= receipt["plan_attempt"] <= attempt and event["mode"] == "qualify"
+            and event["stage"] == "full" and event["event"] == run["event"]
+            and receipt["coverage"] == plan["coverage_sha256"] and fingerprint(rows) == receipt["jobs_digest"],
+            "receipt identity or digest mismatch")
+    original = dict(plan, execution=event, sha=event["tested"], plan_attempt=receipt["plan_attempt"])
+    jobs = candidate_check.matrix_jobs(original, attempt, get)
+    expected = promotion.executions(original, attempt, jobs, get)
+    require(rows.keys() == expected.keys(), "incomplete evidence")
+    for name, fields in expected.items():
+        row = rows[name]
+        require(fields.items() <= row.items(), "job or execution mismatch")
+        if name.startswith("Native"):
+            require(row["native_cleanup"] == "verified" and row["image_id"] and row["go_version"]
+                    and ("failed" not in row or row["passed_on_retry"] is True), "incomplete native evidence")
+
+
+def resolve(plan, get=release.api, download=archive):
+    event = plan["execution"]
+    require(event["event"] == "push" and event["stage"] == "full" and event["mode"] == "qualify",
+            "not a publication push")
+    sha, target = event["tested"], event["target"]
+    actual = promotion.commit(get, sha)
+    pulls = get(f"commits/{sha}/pulls?per_page=100")
+    matches = [p for p in pulls if p["merged_at"] and p["merge_commit_sha"] == sha
+               and p["base"]["ref"] == target and p["base"]["repo"]["full_name"] == release.REPOSITORY]
+    require(len(pulls) < 100 and len(matches) == 1, "no unique merged PR")
+    pr, = matches
+    head = pr["head"]["sha"]
+    require(actual["parents"] == [event["base"], head], "push parent mismatch")
+    release.main_rules.classify_pr(target, pr["head"]["ref"], pr["head"]["repo"]["full_name"], [target])
+    # Bound the search. A missing candidate always costs a fresh matrix.
+    runs = get("actions/workflows/release.yml/runs?event=workflow_run&per_page=100")["workflow_runs"]
+    candidates = [r for r in runs if (m := periodic.candidate_run(r))
+                  and m.groups() == (target, str(pr["number"]), head)]
+    require(candidates, "no recent matching candidate")
+    run = max(candidates, key=lambda r: r["id"])
+    successful(run, "workflow_run")
+    number, attempt = run["id"], run["run_attempt"]
+    receipt, rows = download(number, f"promotion-{number}-{attempt}", ["receipt.json", "jobs.json"], get)
+    source = receipt["execution"]
+    require((source["pull"], source["target"], source["head"], source["base"]) ==
+            (pr["number"], target, head, event["base"]), "different candidate")
+    require(actual == promotion.commit(get, source["tested"]) ==
+            dict(tree=receipt["tree"], parents=receipt["parents"]), "different tested merge")
+    fields = candidate_check.identity(source, receipt["plan_digest"])
+    checks = get(f"commits/{source['tested']}/check-runs?per_page=100")["check_runs"]
+    matching = [c for c in checks if c["name"] == fields["name"]]
+    require(len(matching) == 1, "missing or ambiguous check")
+    check, = matching
+    require(check["app"]["id"] == 15368 and check["conclusion"] == "success"
+            and all(check[k] == v for k, v in fields.items())
+            and check["output"]["summary"] == fingerprint(receipt), "unverified receipt")
+    validate(plan, receipt, rows, run, get)
+    latest = get(f"actions/runs/{number}")
+    successful(latest, "workflow_run")
+    require(latest["run_attempt"] == attempt and latest["id"] == number, "candidate changed")
+    return receipt, rows
+
+
+def decision(plan, lookup=resolve):
+    try:
+        receipt, _ = lookup(plan)
+        return fingerprint(receipt), f"Equivalent promotion run {receipt['execution']['run_id']} attempt {receipt['attempt']}"
+    except Exception as error:
+        # API, transport and schema failures are all cache misses. Do not
+        # copy exception text from untrusted JSON into the step summary.
+        reason = str(error) if type(error) is ValueError and str(error) in (
+            "different tested merge", "push parent mismatch", "no unique merged PR", "no recent matching candidate",
+            "expired evidence", "receipt identity or digest mismatch", "unverified receipt") else type(error).__name__
+        return "", "Full qualification required. " + reason
+
+
+def main():
+    root = Path(os.environ["RUNNER_TEMP"])
+    if sys.argv[1:] == ["verify"]:
+        plan = json.loads((root/"plan/plan.json").read_text())
+        require(fingerprint(plan) == os.environ["PLAN_DIGEST"] and
+                plan["execution"] == json.loads(os.environ["RELEASE_EXECUTION"]), "push changed")
+        receipt, _ = resolve(plan)
+        require(fingerprint(receipt) == os.environ["REUSE"], "reuse changed")
+        promotion.save(root/"promotion", dict(execution=plan["execution"], reuse=fingerprint(receipt),
+                       source=receipt["execution"]["run_id"], attempt=receipt["attempt"]), {})
+        return
+    plan = json.loads((root/"plan.json").read_text())
+    digest, message = decision(plan)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+        print(message, file=out)
+    print("reuse=" + digest)
+
+
+if __name__ == "__main__":
+    main()

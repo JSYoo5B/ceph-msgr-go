@@ -59,6 +59,8 @@ jobs:
            github.event.workflow_run.head_branch == 'develop' &&
            github.event.workflow_run.head_repository.full_name == github.repository)))))
     permissions:
+      actions: read
+      checks: read
       contents: read
       pull-requests: read
     name: Plan ${{ inputs.sha || github.event.workflow_run.id || github.sha }}
@@ -68,6 +70,7 @@ jobs:
     outputs:
       execution: ${{ steps.route.outputs.execution }}
       digest: ${{ steps.plan.outputs.digest }}
+      reuse: ${{ steps.decision.outputs.reuse }}
       sha: ${{ steps.route.outputs.sha }}
       mode: ${{ inputs.mode || 'qualify' }}
       stage: ${{ inputs.mode && 'full' || vars.QUALIFICATION_STAGE }}
@@ -107,6 +110,12 @@ jobs:
           fi
           python3 ../tools/release.py plan --sha "$REVISION" --mode "$MODE" \
             --selectors="$SELECTORS" --repetitions "$COUNT" --output "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+      - name: Compare the protected push with its promotion
+        id: decision
+        if: github.event_name == 'push' && vars.QUALIFICATION_STAGE == 'full'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/publication.py >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qualification-plan-${{ github.run_id }}
@@ -118,7 +127,7 @@ jobs:
   native:
     name: Native
     needs: plan
-    if: needs.plan.outputs.stage == 'full'
+    if: needs.plan.outputs.stage == 'full' && !needs.plan.outputs.reuse
     cache-mode: read
     strategy:
       fail-fast: false
@@ -136,7 +145,7 @@ jobs:
   platform:
     name: Platform
     needs: plan
-    if: needs.plan.outputs.stage == 'full' && needs.plan.outputs.mode == 'qualify'
+    if: needs.plan.outputs.stage == 'full' && !needs.plan.outputs.reuse && needs.plan.outputs.mode == 'qualify'
     cache-mode: read
     uses: ./.github/workflows/platform-checks.yml
     with:
@@ -165,6 +174,7 @@ jobs:
           name: qualification-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/plan
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.reuse == ''
         with:
           pattern: scenario-${{ github.run_id }}-*
           path: ${{ runner.temp }}/scenario
@@ -177,7 +187,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/release.py route >> "$GITHUB_OUTPUT"
+      - name: Verify the exact reuse decision
+        if: needs.plan.outputs.reuse != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ needs.plan.outputs.reuse }}
+          RELEASE_EXECUTION: ${{ steps.current.outputs.execution }}
+          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
+        run: python3 tools/publication.py verify
       - name: Check every native result and report recovered failures
+        if: needs.plan.outputs.reuse == ''
         env:
           RELEASE_EXECUTION: ${{ steps.current.outputs.execution }}
           REVISION: ${{ needs.plan.outputs.sha }}
@@ -191,22 +210,27 @@ jobs:
       - name: Require successful dispatch and every requested suite
         if: always()
         env:
+          REUSE: ${{ needs.plan.outputs.reuse }}
           PLAN: ${{ needs.plan.result }}
           NATIVE: ${{ needs.native.result }}
           PLATFORM: ${{ needs.platform.result }}
           MODE: ${{ needs.plan.outputs.mode }}
         run: |
+          if test -n "$REUSE"; then
+            test "$GITHUB_EVENT_NAME:$PLAN:$MODE:$NATIVE:$PLATFORM" = push:success:qualify:skipped:skipped
+            exit 0
+          fi
           test "$PLAN:$NATIVE" = success:success
           if test "$MODE" = qualify; then test "$PLATFORM" = success; else test "$PLATFORM" = skipped; fi
 
       - name: Bind the promotion evidence to the executing attempts
-        if: success() && github.event_name == 'workflow_run'
+        if: success() && github.event_name != 'workflow_dispatch' && !needs.plan.outputs.reuse
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
         run: python3 tools/promotion.py
       - name: Retain compact promotion evidence
-        if: success() && github.event_name == 'workflow_run'
+        if: success() && github.event_name != 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: promotion-${{ github.run_id }}-${{ github.run_attempt }}
