@@ -129,7 +129,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	if err != nil {
 		return result, osdproto.Reply{}, o.operationError(err)
 	}
-	decoded, err := o.decodeReply(reply)
+	decoded, err := o.decodeObjectReply(reply, true)
 	result = rawOSDReply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
