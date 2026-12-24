@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -39,6 +41,16 @@ type TargetOptions[T any] struct {
 
 // Only setup waiters see this marker. The owner receives its original error.
 var errSetupOwnerCanceled = errors.New("ceph: target setup owner canceled")
+
+// The handshake uses the earlier of the caller and endpoint deadlines.
+// The socket can time out before the caller's context timer has fired.
+func setupOwnerEnded(ctx context.Context, err error) bool {
+	if cause := ctx.Err(); cause != nil && errors.Is(err, cause) {
+		return true
+	}
+	deadline, ok := ctx.Deadline()
+	return ok && !time.Now().Before(deadline) && errors.Is(err, os.ErrDeadlineExceeded)
+}
 
 // OpenTarget reserves one slot through setup and any resulting teardown.
 // Validation runs under the core lock before looking up a shared handle.
@@ -124,6 +136,7 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 	}
 	s := *state.Session
 	c.Mu.Unlock()
+	ownerEnded := setupOwnerEnded(ctx, err)
 	cancel()
 	if s != nil {
 		s.Fail(err)
@@ -131,13 +144,13 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 	}
 	// Keep the slot reserved until cleanup completes; concurrent callers must
 	// not bypass the configured setup/connection bound during a failed close.
-	ownerErr := ctx.Err()
-	canceled := ownerErr != nil && errors.Is(err, ownerErr)
 	err = c.NamedMonitorError(err)
 	c.Mu.Lock()
 	r.Release(key, m)
 	*state.Err = err
-	if canceled && !c.Closed && !*state.Closed {
+	// Always let waiters recheck Closed under Mu. Close can publish it
+	// before canceling the core context used by NamedMonitorError.
+	if ownerEnded {
 		*state.Err = errSetupOwnerCanceled
 	}
 	close(state.Done)
