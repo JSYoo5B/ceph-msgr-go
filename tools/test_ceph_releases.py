@@ -25,7 +25,7 @@ class ReleaseTests(unittest.TestCase):
             document["releases"]["umbrella"][field] = value
             with self.subTest(field=field, value=value):
                 self.assertTrue(native_env.release_problems(document))
-        self.assertTrue(native_env.release_problems(dict(DOCUMENT, reference="reef")))
+        self.assertTrue(native_env.release_problems(dict(DOCUMENT, reference="quincy")))
 
     def test_a_row_names_one_declared_family(self):
         def problems(sid="mon-mgr.aes.ip4.ceph-umbrella.t-x", **changes):
