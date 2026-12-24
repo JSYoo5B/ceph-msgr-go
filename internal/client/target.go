@@ -37,21 +37,31 @@ type TargetOptions[T any] struct {
 	Setup          func(context.Context, *T) error
 }
 
+// Only setup waiters see this marker. The owner receives its original error.
+var errSetupOwnerCanceled = errors.New("ceph: target setup owner canceled")
+
 // OpenTarget reserves one slot through setup and any resulting teardown.
 // Validation runs under the core lock before looking up a shared handle.
 func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K, *T], key K, opt TargetOptions[T]) (*T, error) {
-	c.Mu.Lock()
-	if c.Closed {
-		c.Mu.Unlock()
-		return nil, messenger.ErrClosed
-	}
-	if opt.Validate != nil {
-		if err := opt.Validate(); err != nil {
-			c.Mu.Unlock()
+	for {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-	}
-	if held := r.Get(key); held != nil {
+		c.Mu.Lock()
+		if c.Closed {
+			c.Mu.Unlock()
+			return nil, messenger.ErrClosed
+		}
+		if opt.Validate != nil {
+			if err := opt.Validate(); err != nil {
+				c.Mu.Unlock()
+				return nil, err
+			}
+		}
+		held := r.Get(key)
+		if held == nil {
+			break
+		}
 		state := opt.State(held)
 		if state.Address != opt.Address {
 			c.Mu.Unlock()
@@ -66,6 +76,11 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 			return nil, messenger.ErrClosed
 		}
 		c.Mu.Lock()
+		if *state.Err == errSetupOwnerCanceled {
+			// Failed setup released its slot. Revalidate and compete for it again.
+			c.Mu.Unlock()
+			continue
+		}
 		defer c.Mu.Unlock()
 		if *state.Err != nil {
 			return nil, *state.Err
@@ -102,7 +117,6 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 	if err == nil && (c.Closed || *state.Closed) {
 		err = messenger.ErrClosed
 	}
-	*state.Err = err
 	if err == nil {
 		close(state.Done)
 		c.Mu.Unlock()
@@ -117,11 +131,18 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 	}
 	// Keep the slot reserved until cleanup completes; concurrent callers must
 	// not bypass the configured setup/connection bound during a failed close.
+	ownerErr := ctx.Err()
+	canceled := ownerErr != nil && errors.Is(err, ownerErr)
+	err = c.NamedMonitorError(err)
 	c.Mu.Lock()
 	r.Release(key, m)
+	*state.Err = err
+	if canceled && !c.Closed && !*state.Closed {
+		*state.Err = errSetupOwnerCanceled
+	}
 	close(state.Done)
 	c.Mu.Unlock()
-	return nil, c.NamedMonitorError(err)
+	return nil, err
 }
 
 // CloseTarget cancels setup, waits for teardown and releases the slot once.
@@ -216,18 +237,27 @@ func (c *Core) ConnectTarget(ctx context.Context, state TargetState, role uint32
 			return err
 		}
 		c.Mu.Lock()
-		stale := c.Closed || *state.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID
-		if !stale {
-			publish(s)
-			published = true
-			stale = !c.Attach(s)
-		}
-		c.Mu.Unlock()
-		if stale {
+		switch {
+		case c.Closed || *state.Closed:
+			err = messenger.ErrClosed
+		case c.AuthErr != nil:
+			err = c.AuthErr
+		case c.Auth.GlobalID != auth.GlobalID:
+			// The unpublished transport belongs to the previous identity.
+			c.Mu.Unlock()
 			s.Fail(messenger.ErrClosed)
 			s.Wait()
-			return messenger.ErrClosed
+			continue
+		default:
+			publish(s)
+			published = true
+			c.Attach(s)
 		}
-		return nil
+		c.Mu.Unlock()
+		if err != nil {
+			s.Fail(err)
+			s.Wait()
+		}
+		return err
 	}
 }

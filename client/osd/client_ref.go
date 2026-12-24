@@ -1,7 +1,6 @@
 package osd
 
 import (
-	"errors"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -98,7 +97,7 @@ func (c *clientRef) osdConns() *osdConnectionState {
 				}
 				return func() {
 					for _, s := range retired {
-						s.Fail(errors.New("ceph: authenticated client identity changed"))
+						s.Fail(ErrIdentityChanged)
 					}
 				}
 			},
