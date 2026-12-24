@@ -166,7 +166,8 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	c.core, err = client.New(client.Config{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, Hostname: options.Hostname,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxFrameSize: options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
+		MaxInFlightBytes: options.MaxInFlightBytes,
+		MaxFrameSize:     options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
 		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
 		EnableMgrService: options.EnableMgrService,
@@ -177,6 +178,13 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	c.core.FSID = options.ExpectedFSID
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
+	}
+	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < 19 {
+		_ = c.Close()
+		if options.OSDProfile.RequestV9() {
+			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
+		}
+		return nil, fmt.Errorf("%w: CephFS CHARMAP requires Squid or later", ceph.ErrRelease)
 	}
 	return c, nil
 }

@@ -68,7 +68,7 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 			required |= 1 << ceph.FeatureMDSEnc
 		}
 		if profile.MonMgr {
-			supported |= MgrMonFeatures
+			supported |= MgrMonSupported
 		}
 	}
 	if role == uint8(ceph.EntityTypeOSD) {
@@ -93,8 +93,8 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 }
 
 // CephFSFeatures adds the Messenger features whose CephFS client encodings
-// and MDS behaviors are implemented: FLOCK (3) and EXPORT_PEER (37) select
-// MClientCaps v12 with flock/peer/barrier fields, DIRLAYOUTHASH (7) dir
+// and MDS behaviors are implemented: FLOCK (3) and EXPORT_PEER (37) allow
+// MClientCaps v12 and v13 with flock/peer/barrier fields, DIRLAYOUTHASH (7) dir
 // layouts, REPLY_CREATE_INODE (27) the created inode in create replies,
 // CREATEPOOLID (26) caller pool IDs in open args, MDS_INLINE_DATA (40) inline
 // data in caps and inodes, MDS_QUOTA (47) quota fields and MClientQuota, and

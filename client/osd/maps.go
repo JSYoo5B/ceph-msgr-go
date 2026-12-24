@@ -23,7 +23,9 @@ var ErrMapOverflow = errors.New("ceph: OSD map queue exceeded")
 // OldestMap and NewestMap are the server's advertised trim/latest epochs,
 // which can extend beyond the included blobs; both are absent (zero) in v1.
 // They do not describe a map applied by this library. Each slice belongs to the
-// caller; blob Data slices are views into RawFront's complete envelope.
+// caller. Blob Data slices are views into RawFront. Retaining even a small
+// blob keeps the complete envelope alive. Clone a blob before keeping it
+// independently if the rest of the batch can be dropped.
 // Stock Tentacle MONs send the current map encoding including pg_upmap.
 // Client connections still receive version 2 pool entries. Use osd dump
 // for flags, min_size and erasure-code profiles. No map is applied here.

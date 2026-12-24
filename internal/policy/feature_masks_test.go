@@ -40,7 +40,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"base", full(16), [2]uint64{0x2a00040010808036, 0x0800000000000000}},
 		// MON adds map admission, PGID64 and OSDMAP_ENC.
 		{"MON", full(1), [2]uint64{0x2e01069052a48236, 0x0800000000000000}},
-		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f050e90f2a5aa36, 0x0800000000000000}},
+		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f150e90f2a5aa36, 0x0800000000000000}},
 		// OSD adds OBJECTLOCATOR (8), PGID64 (9) and CRUSH_V2 (36, admission
 		// only: required once any erasure-code rule exists).
 		{"OSD", full(4), [2]uint64{0x2a00041010808336, 0x0800000000000000}},
@@ -81,7 +81,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// SERVER_QUINCY (33), OSDMAP_ENC (39), SERVER_SQUID (49) and
 		// SERVER_TENTACLE (50); required is native
 		// lossless_peer_reuse(SERVER_LUMINOUS) (bit 21 alone) and MSG_ADDR2.
-		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e070692d2b5c036, 0x0800000000200000}},
+		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e170692d2b5c036, 0x0800000000200000}},
 		// A MON acceptor to a client adds OSDREPLYMUX (12), the MOSDMap 4/3
 		// bits PGID64 (9), PGPOOL3 (11) and OSDENC (13), and MDSENC (29) for
 		// the current MMDSMap form, and requires MSG_ADDR2 alone

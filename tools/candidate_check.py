@@ -55,13 +55,17 @@ def cancel_previous(event):
     # Only the trusted live route can retire an earlier controller. In
     # particular a delayed signal or a rerun cannot evict a newer run.
     path = f"repos/{release.REPOSITORY}/actions"
+    cancelled = set()
     for status in ("requested", "waiting", "pending", "queued", "in_progress"):
         url = f"{path}/workflows/release.yml/runs?event=workflow_run&status={status}"
         for run in periodic.pages(url, "workflow_runs"):
-            if obsolete(run, event):
+            # One attempt may move between status listings during this scan.
+            key = (run["id"], run.get("run_attempt"))
+            if key not in cancelled and obsolete(run, event):
                 require(event == release.event_execution(), "superseded candidate")
                 subprocess.run(["gh", "api", "-X", "POST", f"{path}/runs/{int(run['id'])}/cancel"],
                                check=True, stdout=subprocess.DEVNULL, timeout=30)
+                cancelled.add(key)
 
 
 def main(command):

@@ -9,7 +9,7 @@ pinned commit; it does not copy the implementation. Generated Ceph configuration
 must come from the official CMake build rather than invented ABI definitions.
 This script performs no socket capture, interception, or product-module edits.
 """
-from native_builder import COMMIT, IMAGE, command, build_sdk
+from native_builder import COMMIT, RELEASE, IMAGE, command, build_sdk
 import argparse
 import hashlib
 import json
@@ -49,6 +49,8 @@ def build(root, wrapper, build_target="mds_caps_native_encoder", output_name="en
         if name not in VECTORS:
             raise RuntimeError("native encoder emitted an unreviewed vector " + name)
         typ, version, tid, key = VECTORS[name]
+        if typ == 0x310 and RELEASE["family"] == "umbrella":
+            version = 13
         # Only MClientCaps has a middle segment; data is always empty.
         if len(header) != 41 or metadata["type"] != typ or metadata["version"] != version or metadata["compat"] != 1 or metadata["tid"] != tid or metadata["front_len"] != front.stat().st_size or metadata["middle_len"] != len(middle) or (middle and typ != 0x310) or metadata["data_len"] != len(data) or data:
             raise RuntimeError("native header/envelope proof is incomplete for " + name)

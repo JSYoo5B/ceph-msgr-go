@@ -61,7 +61,7 @@ func (a ServiceAuth) entityType() uint8 {
 // supply an arbitrary mask or change authentication or transport security.
 // Each selection affects only the named peer type.
 type Profile struct {
-	// MonMgr selects MgrMonFeatures for the MGR role dialing a MON.
+	// MonMgr selects MgrMonSupported for the MGR role dialing a MON.
 	MonMgr bool
 	// MonMaps requires MDSENC on MON sessions for current MDS maps.
 	MonMaps bool

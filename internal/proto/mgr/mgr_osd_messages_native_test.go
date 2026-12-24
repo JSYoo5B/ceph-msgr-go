@@ -1,12 +1,16 @@
 package mgr
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"testing"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -104,6 +108,8 @@ func TestPGStatsRawMatchesNative(t *testing.T) {
 	for name, mutate := range map[string]func(*cephmgr.PGStatsData){
 		"truncated osd_stat": func(s *cephmgr.PGStatsData) { s.OSDStat = s.OSDStat[:len(s.OSDStat)-1] },
 		"osd_stat compat":    func(s *cephmgr.PGStatsData) { s.OSDStat = append([]byte{15, 15}, s.OSDStat[2:]...) },
+		"pg_stat old":        func(s *cephmgr.PGStatsData) { s.PGs[0].Stat = append([]byte{29}, s.PGs[0].Stat[1:]...) },
+		"pg_stat compat":     func(s *cephmgr.PGStatsData) { s.PGs[0].Stat = append([]byte{31, 31}, s.PGs[0].Stat[2:]...) },
 		"pg_stat trailing":   func(s *cephmgr.PGStatsData) { s.PGs[0].Stat = append(append([]byte(nil), s.PGs[0].Stat...), 0) },
 		"duplicate PG":       func(s *cephmgr.PGStatsData) { s.PGs = append(s.PGs, s.PGs[len(s.PGs)-1]) },
 		"pool order": func(s *cephmgr.PGStatsData) {
@@ -119,5 +125,37 @@ func TestPGStatsRawMatchesNative(t *testing.T) {
 	}
 	if _, err := EncodePGStatsRaw(s, uint32(len(native.Front)-1)); err == nil {
 		t.Fatal("MPGStats over the frame limit encoded")
+	}
+}
+
+func TestPGStatVersionAdmission(t *testing.T) {
+	for dir, version := range map[string]uint8{"": 30, "umbrella/": 31} {
+		data, err := os.ReadFile("../osd/testdata/" + dir + "osd-versions-native-provenance.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p struct{ Fixtures map[string]string }
+		if err := json.Unmarshal(data, &p); err != nil {
+			t.Fatal(err)
+		}
+		raw := prototest.Hex(t, p.Fixtures["stats"])
+		d := wire.NewDecoder(raw)
+		stat := decodePGStat(d)
+		if d.Done() != nil || stat.StructVersion != version || stat.ReportedEpoch != 31 {
+			t.Fatalf("native PG version %d: %+v %v", version, stat, d.Done())
+		}
+		report := splitPGStats(t, nativeMgrMessage(t, mgrMessageVectors(t), "pgstats").Front)
+		report.PGs[0].Stat = raw
+		front, err := EncodePGStatsRaw(report, 1<<20)
+		if err != nil {
+			t.Fatal(version, err)
+		}
+		if !bytes.Equal(splitPGStats(t, front.Front).PGs[0].Stat, raw) {
+			t.Fatal("changed raw statistics", version)
+		}
+		got, err := DecodePGStats(front, 1<<20)
+		if err != nil || len(got.PGs) != len(report.PGs) || got.PGs[0].Stat.StructVersion != version || got.PGs[0].Stat.ReportedEpoch != 31 || got.Epoch != report.Epoch {
+			t.Fatalf("PG version %d: %+v %v", version, got, err)
+		}
 	}
 }

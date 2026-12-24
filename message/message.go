@@ -30,7 +30,7 @@ func (m Message) FrameSize() uint64 {
 // has zero padding and reserved fields, an unused data offset and the
 // CEPH_MSG_FOOTER_COMPLETE flag.
 func (m Message) Segments() [][]byte {
-	e := wire.Encoder{}
+	e := wire.Encoder{Data: make([]byte, 0, HeaderSize)}
 	e.U64(m.Sequence)
 	e.U64(m.Transaction)
 	e.U16(m.Type)

@@ -67,7 +67,7 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	owner := make(chan struct{})
 	c, ctx, peers := configTestFixture(t, func(index int, p *configTestPeer) {
 		if index == 1 {
-			p.release = 19
+			p.release = 17
 		}
 		if index != 0 {
 			p.owner = owner

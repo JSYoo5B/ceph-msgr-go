@@ -39,7 +39,7 @@ func TestMDSContinuationTranscript(t *testing.T) {
 	l.clientCookie, l.serverCookie = 0x1111222233334444, 0x5555666677778888
 	l.globalSeq, l.connectSeq, l.inSeq = 12, 3, 41
 	l.outSeq = 19
-	pending := &Outbound{link: l, generation: 1, done: make(chan struct{})}
+	pending := &Outbound{generation: 1, done: make(chan struct{})}
 	l.queue = []*Outbound{pending}
 	request := l.reconnectFrameLocked()
 	check("reconnect", request)

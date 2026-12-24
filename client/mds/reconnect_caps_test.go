@@ -29,7 +29,7 @@ func reconnectTestCapFlushes() []ReconnectCapFlush {
 func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	chosen := reconnectTestCapFlushes()
 	size := mdsCapsFrameBytes(chosen[0].Caps) + mdsCapsFrameBytes(chosen[1].Caps)
-	frames, err := reconnectCapFlushMessages(chosen, uint32(size))
+	frames, err := reconnectCapFlushMessages(chosen, uint32(size), false)
 	if err != nil || len(frames) != 2 {
 		t.Fatal(frames, err)
 	}
@@ -46,13 +46,25 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	if actual != size {
 		t.Fatal("variable cap fields were omitted from the frame budget", actual, size)
 	}
-	if result, err := reconnectCapFlushMessages(chosen, uint32(size-1)); !errors.Is(err, messenger.ErrLimitExceeded) || result != nil {
+	if result, err := reconnectCapFlushMessages(chosen, uint32(size-1), false); !errors.Is(err, messenger.ErrLimitExceeded) || result != nil {
 		t.Fatal("aggregate frame budget ignored", result, err)
+	}
+	extended, err := reconnectCapFlushMessages(chosen, uint32(size+8*uint64(len(chosen))), true)
+	if err != nil || len(extended) != len(chosen) {
+		t.Fatal(extended, err)
+	}
+	for i, m := range extended {
+		if m.Version != 13 || chosen[i].Caps.SubvolumeID != nil {
+			t.Fatal("v13 replay changed caller data or lost layout", i)
+		}
+	}
+	if _, err := reconnectCapFlushMessages(chosen, uint32(size), true); !errors.Is(err, messenger.ErrLimitExceeded) {
+		t.Fatal("missing v13 trailer budget", err)
 	}
 	// The first frame itself fits, but an overlong later entry must prevent
 	// the entire list from being emitted.
 	chosen[1].Caps.InlineData = make([]byte, size)
-	if result, err := reconnectCapFlushMessages(chosen, uint32(size)); !errors.Is(err, messenger.ErrLimitExceeded) || result != nil {
+	if result, err := reconnectCapFlushMessages(chosen, uint32(size), false); !errors.Is(err, messenger.ErrLimitExceeded) || result != nil {
 		t.Fatal("late oversized cap flush admitted", result, err)
 	}
 	chosen[1].Caps.InlineData = nil

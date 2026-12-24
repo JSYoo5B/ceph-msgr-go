@@ -60,11 +60,11 @@ const MgrMDSPeerRequiredFeatures uint64 = 1<<ceph.FeatureServerLuminous | messen
 const MgrMgrPeerFeatures uint64 = Features
 const MgrMgrPeerRequiredFeatures uint64 = messenger.RequiredFeatures
 
-// osdMapFeatures are the bits of OSDMap::SIGNIFICANT_FEATURES (osd/OSDMap.h),
+// osdMapFeatures are the v20.2.4 bits of OSDMap::SIGNIFICANT_FEATURES (osd/OSDMap.h),
 // the only ones that select an OSDMap encoding.
 const osdMapFeatures uint64 = 1<<ceph.FeatureServerNautilus | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerOctopus | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureOSDPoolResend | 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureNewOSDOpEncoding | 1<<ceph.FeatureServerJewel | 1<<ceph.FeatureCrushTunables5 | 1<<ceph.FeatureMsgAddr2
 
-// MgrMonFeatures is what the MGR role advertises on its MON session. A stock
+// MgrMonFeatures is the Tentacle MGR-to-MON mask. A stock
 // MON checks no OSDMap content bit of a MGR (OSDMonitor::update_msgr_features
 // lists OSD, CLIENT, MDS and MON) and re-encodes maps for a session whose
 // osdMapFeatures differ from the quorum's. That encoder asserts on content the
@@ -75,3 +75,7 @@ const osdMapFeatures uint64 = 1<<ceph.FeatureServerNautilus | 1<<ceph.FeaturePGI
 // MDSENC (29) selects the current FSMap form, also raw. SERVER_OCTOPUS (16)
 // also ends the MON's rerouting of old "tell"-style commands.
 const MgrMonFeatures uint64 = Features | monAdmissionFeatures | osdMapFeatures | 1<<ceph.FeatureMDSEnc
+
+// MgrMonSupported includes the additional significant OSDMap bit from
+// v21.2.2 src/osd/OSDMap.h. A Tentacle peer negotiates the reference mask.
+const MgrMonSupported uint64 = MgrMonFeatures | 1<<ceph.FeatureServerUmbrella

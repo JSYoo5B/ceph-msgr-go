@@ -52,18 +52,20 @@ type FakeMon struct {
 	AuthTTL    time.Duration
 	AuthEpoch  uint32
 	OnRotating func(conn *FakeMonConn, n int) bool // false withholds the reply
-	// MonMap overrides the minimum release and FSID of the MonMap sent on
-	// the index-th connection (from 0); nil sends release 20 and fsid.
+	// MonMap overrides the minimum release and FSID for each connection
+	// indexed from zero. A nil callback selects release 20 and Fsid.
 	MonMap func(index int) (release uint8, fsid [16]byte)
-	// reports are the MMonMgrReports received; wrap, when set, wraps the
-	// MON side of each connection.
+	// Reports records incoming MMonMgrReport messages.
+	// Wrap optionally wraps the MON side of each connection.
 	Reports []message.Message
 	Wrap    func(net.Conn) net.Conn
-	// The OSD and MDS roles' tests set entity, name and services (default
-	// MGR, "x", MgrDaemonServices) and ExtraTickets (default
-	// mockServiceTickets); ServerFeatures, when nonzero, replaces the
-	// SERVER_IDENT features. Idents are the CLIENT_IDENTs received,
-	// received the messages of no case below.
+	// A zero Entity selects MGR, "x" and cephx.MgrDaemonServices for
+	// Entity, Name and Services respectively.
+	// ExtraTickets overrides clienttest.ServiceTickets for initial and
+	// renewed service tickets.
+	// ServerFeatures overrides the SERVER_IDENT features when nonzero.
+	// Idents records the CLIENT_IDENTs of authenticated sessions.
+	// Received records messages other than MMgrBeacon, MMonMgrReport and MAuth.
 	Entity         uint32
 	Name           string
 	Services       uint32

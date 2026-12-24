@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -146,6 +147,21 @@ type Options struct {
 	// Defaults to 64, with a maximum of 1024. Waiting for a slot respects the
 	// operation's context.
 	MaxInFlight int
+	// MaxInFlightBytes optionally limits aggregate admitted input bytes across
+	// this client and its connections. Zero disables byte admission. Charges
+	// cover command JSON and Input, the encoded OSD object operation data
+	// segment and MDS Submit and ResubmitForwarded Data. Each counts once,
+	// including while queued, writing or retained for transport resumption.
+	// The operation holds its share until return or metadata resolution.
+	// A canceled Wait does not resolve a metadata request.
+	//
+	// An input larger than the budget fails with messenger.ErrLimitExceeded.
+	// Other inputs wait under their context before taking a MaxInFlight slot.
+	// MaxFrameSize independently limits individual frames. Headers, other
+	// metadata, recovery and control traffic, watch queues, transport scratch,
+	// replies and caller-held results or replay handles are excluded. This
+	// limit does not bound total heap usage or RSS.
+	MaxInFlightBytes uint64
 	// DialContext defaults to net.Dialer.DialContext. Custom implementations
 	// must honor context cancellation; useful for proxies and in-process tests.
 	// For hostname monitor seeds, RemoteAddr must identify the resolved Ceph
@@ -209,6 +225,11 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	mgr := operation == managerCommand || operation == managerTell
 	tell := operation == monitorTell || operation == managerTell
 	var result ceph.Result
+	lease, err := c.reserveCommand(ctx, raw)
+	if err != nil {
+		return result, err
+	}
+	defer lease.Release()
 	if err := c.admitCommand(ctx, raw); err != nil {
 		return result, err
 	}
@@ -216,7 +237,6 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	jsonCommand := string(raw.JSON)
 	input := append([]byte(nil), raw.Input...)
 	var s *messenger.Session
-	var err error
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
@@ -244,14 +264,14 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		}
 	}
 	if !mgr {
-		s, reply, err = c.core.CallMonitor(ctx, request)
+		s, reply, err = c.core.CallMonitor(lease.Context(ctx), request)
 	} else {
 		for {
 			s, err = c.core.ManagerFor(ctx, binding)
 			if err != nil {
 				return result, err
 			}
-			reply, err = s.Call(ctx, request)
+			reply, err = s.Call(lease.Context(ctx), request)
 			var unknown *messenger.OutcomeUnknownError
 			if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 				// Retirement rejected this call before admission. Resolve the
@@ -285,16 +305,20 @@ func (c *Client) commandResult(s *messenger.Session, reply message.Message) (cep
 	return result, nil
 }
 
-func (c *Client) admitCommand(ctx context.Context, raw ceph.Command) error {
+func (c *Client) reserveCommand(ctx context.Context, raw ceph.Command) (*payload.Lease, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return messenger.ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
+	return c.core.Reserve(ctx, nil, uint64(len(raw.JSON))+uint64(len(raw.Input)))
+}
+
+func (c *Client) admitCommand(ctx context.Context, raw ceph.Command) error {
 	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return err
 	}

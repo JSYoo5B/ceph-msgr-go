@@ -1,5 +1,5 @@
-// Development-only oracle invoking the unchanged LGPL-2.1 Ceph v20.2.4
-// encoders, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Development-only oracle invoking the unchanged LGPL-2.1 Ceph encoders
+// pinned in ceph_releases.json for Tentacle v20.2.4 and Umbrella v21.2.2.
 #include "native_features.h"
 #include "include/ceph_fs.h"
 #include "include/filepath.h"
@@ -106,6 +106,16 @@ int main(int argc, char** argv) {
   auto& client = metrics.client_metrics_map[entity_inst_t(entity_name_t::CLIENT(92), addr)];
   client.cap_hit_metric.hits = 35;
   client.read_latency_metric.updated = true;
+#if MSGR_CEPH_RELEASE == 21
+  auto& sub = metrics.subvolume_metrics.emplace_back();
+  sub.subvolume_path = "/volumes/test";
+  sub.read_ops = 17;
+  sub.write_ops = 29;
+  sub.quota_bytes = 8192;
+  sub.used_bytes = 3072;
+  metrics.rank_metrics.cpu_usage_percent = 41;
+  metrics.rank_metrics.open_requests = 73;
+#endif
   emit(root, "metrics", ceph::make_message<MMDSMetrics>(metrics));
   emit(root, "scrub", ceph::make_message<MMDSScrub>(
       1, inodeno_t(22), fragset_t{}, "tag", inodeno_t(19), true));

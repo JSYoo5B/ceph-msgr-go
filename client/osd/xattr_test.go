@@ -160,7 +160,7 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 // Construct fault-injection replies within an independently checked native
 // envelope. These synthetic unions/results are not native encoder proof or
 // observed server behavior. Native fixture/interoperability tests are separate.
-func osdXattrSyntheticReply(t *testing.T, ops []Operation, outputs [][]byte, results []int32, aggregate int32, flags uint64) message.Message {
+func osdXattrSyntheticReply(t testing.TB, ops []Operation, outputs [][]byte, results []int32, aggregate int32, flags uint64) message.Message {
 	t.Helper()
 	base := osdValidationFixture(t, "reply-v6-success")
 	e := wire.Encoder{Data: bytes.Clone(base.Front[:62])}

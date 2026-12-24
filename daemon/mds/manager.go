@@ -13,6 +13,18 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
+// ErrPeerExpired refuses a send through an MDS-role MGR or OSD session
+// that has ended, wrapping messenger.ErrNotSent and the session's cause; Next of an
+// ended MDS peer or CLIENT session returns it wrapping
+// the cause.
+var ErrPeerExpired = errors.New("ceph: MDS role peer session ended")
+
+func mdsPeerExpired(cause error) error {
+	return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(cause))
+}
+
+// ManagerSession is one connection to a MGR. The daemon closes it on failure or shutdown.
+//
 // DialManager connects to the active MGR the consumer names,
 // with a CephX MGR service authorizer from the daemon's tickets,
 // presenting HELLO entity type MDS, the daemon's messenger name and address
@@ -30,18 +42,6 @@ import (
 //
 // The MDS messenger, which accepts MGR command peers, CLIENT sessions and
 // MDS-peer sessions, is Daemon.Serve.
-
-// ErrPeerExpired refuses a send through an MDS-role MGR or OSD session
-// that has ended, wrapping messenger.ErrNotSent and the session's cause; Next of an
-// ended MDS peer or CLIENT session returns it wrapping
-// the cause.
-var ErrPeerExpired = errors.New("ceph: MDS role peer session ended")
-
-func mdsPeerExpired(cause error) error {
-	return fmt.Errorf("%w: %w", ErrPeerExpired, daemon.NotSent(cause))
-}
-
-// ManagerSession is one connection to a MGR. The daemon closes it on failure or shutdown.
 type ManagerSession interface {
 	presence.Manager[ControlMessage]
 }

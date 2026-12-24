@@ -24,28 +24,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// Daemon.Serve accepts CLIENT sessions. The client-traffic codecs
-// in internal/proto/mds document the pinned
-// encoders, the header versions each session's features admit and what
-// stays raw. A client's messages are decoded with the features its current
-// session negotiated; session state, capabilities, leases, locking and
-// every reply's content stay with the consumer.
-//
-// A stock client writes MClientReconnect 5
-// when the CephFS features of the MDS session it reconnects (the
-// supported_features of the MClientSession OPEN it last received from that
-// MDS) include MULTI_RECONNECT, and 3 otherwise (Client::send_reconnect).
-// The library records the supported_features of each MClientSession OPEN
-// the consumer sends, for the session generation it is sent in, before it
-// is queued (and drops the record if the send is refused), and refuses, on
-// receipt, a reconnect of the same generation whose header version is not
-// the one they select (internal/proto/mds CheckReconnectVersion): the session
-// ends with an error wrapping message.ErrFrame. A reconnect in any
-// other generation, or before the consumer sent an OPEN, is not checked:
-// after an MDS failover a stock client reconnects to the new instance with
-// the features the previous instance sent it, which this session never
-// saw.
-
 // mdsReconnectRecord is the CephFS features of the last MClientSession
 // OPEN a CLIENT session's consumer sent, with its generation.
 type mdsReconnectRecord struct {
@@ -148,6 +126,28 @@ func (n *Messenger) clientIdentity(id messenger.LinkIdentity) ClientIdentity {
 
 // ClientSession is the server side of one client's lossless session.
 // It outlives its transports; its methods are safe for concurrent use.
+//
+// Daemon.Serve accepts CLIENT sessions. The client-traffic codecs
+// in internal/proto/mds document the pinned
+// encoders, the header versions each session's features admit and what
+// stays raw. A client's messages are decoded with the features its current
+// session negotiated; session state, capabilities, leases, locking and
+// every reply's content stay with the consumer.
+//
+// A stock client writes MClientReconnect 5
+// when the CephFS features of the MDS session it reconnects (the
+// supported_features of the MClientSession OPEN it last received from that
+// MDS) include MULTI_RECONNECT, and 3 otherwise (Client::send_reconnect).
+// The library records the supported_features of each MClientSession OPEN
+// the consumer sends, for the session generation it is sent in, before it
+// is queued (and drops the record if the send is refused), and refuses, on
+// receipt, a reconnect of the same generation whose header version is not
+// the one they select (internal/proto/mds CheckReconnectVersion): the session
+// ends with an error wrapping message.ErrFrame. A reconnect in any
+// other generation, or before the consumer sent an OPEN, is not checked:
+// after an MDS failover a stock client reconnects to the new instance with
+// the features the previous instance sent it, which this session never
+// saw.
 type ClientSession struct {
 	messenger *Messenger
 	link      *messenger.Link
@@ -267,7 +267,7 @@ func (s *ClientSession) Next(ctx context.Context) (*ClientMessage, error) {
 // MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
 // generation (messenger.ErrStaleGeneration), a full queue or a closed session refuse
 // it before any write, wrapping messenger.ErrNotSent. An MClientSession OPEN records
-// its supported_features as the session's reconnect selector (see above).
+// its supported_features as the session's reconnect selector (see ClientSession).
 // ctx bounds only that decision.
 func (s *ClientSession) Send(ctx context.Context, generation uint64, o cephmds.ClientOutbound) (presence.Send, error) {
 	id := s.link.Identity()

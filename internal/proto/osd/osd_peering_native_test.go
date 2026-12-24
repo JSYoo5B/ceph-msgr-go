@@ -97,7 +97,7 @@ func loadPeeringProof(t *testing.T) peeringProof {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.MultiReleaseEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
@@ -320,11 +320,11 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 			encode: func(v any) (message.Message, error) { return EncodeOSDECSubOpWrite(v.(cephosd.OSDECSubOpWrite), limit) },
 		}
 	}
-	for _, name := range []string{"ec-write-reply", "ec-write-reply-trace"} {
+	for _, name := range []string{"ec-write-reply", "ec-write-reply-trace", "ec-write-reply-committed"} {
 		cases[name] = peeringCase{
 			want: func(message.Message) any {
 				r := cephosd.OSDECSubOpWriteReply{PG: cephosd.SPGID{PG: pgEC, Shard: 0}, MapEpoch: 55, MinEpoch: 53,
-					Op: cephosd.ECSubWriteReply{From: ceph.PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: ceph.EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: true}}
+					Op: cephosd.ECSubWriteReply{From: ceph.PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: ceph.EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: name != "ec-write-reply-committed"}}
 				if traced(name) {
 					r.Trace = trace
 				}
@@ -389,7 +389,7 @@ func TestOSDPeeringMatchesNative(t *testing.T) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	if len(names) != len(cases) || len(cases) != 31 {
+	if len(names) != len(cases) || len(cases) != 32 {
 		t.Fatalf("native vectors %v; cases %d", names, len(cases))
 	}
 	for _, name := range names {

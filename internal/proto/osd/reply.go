@@ -17,9 +17,20 @@ import (
 // result/data metadata. Returned slices are owned by Reply.
 // A decoded redirect is returned with ErrRedirect; it is never followed.
 func DecodeReply(m message.Message, limit uint32) (Reply, error) {
-	return decodeReply(m, limit, 6)
+	return decodeReply(m, limit, 6, false)
 }
-func decodeReply(m message.Message, limit uint32, version uint16) (decoded Reply, decodeErr error) {
+
+// TakeReply consumes an exclusively owned Session.Call result, even on
+// error. The caller selects the negotiated v6 or v8 decoder before handing
+// over the message and must not reuse any segment afterwards.
+func TakeReply(m message.Message, limit uint32, version uint16) (Reply, error) {
+	if version != 6 && version != 8 {
+		return Reply{}, wire.ErrVersion
+	}
+	return decodeReply(m, limit, version, true)
+}
+
+func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (decoded Reply, decodeErr error) {
 	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
 	if limit == 0 {
@@ -28,7 +39,17 @@ func decodeReply(m message.Message, limit uint32, version uint16) (decoded Reply
 	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
 		return r, err
 	}
-	r.RawFront, r.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
+	// A secure frame can place all three segments in one allocation.
+	// Detach the front (including redirect views) from a large read and
+	// never keep a small data segment pinned to a larger prefix. Cap all
+	// adopted slices at the wire boundary to hide padding and trailers.
+	if owned && len(m.Middle) == 0 && len(m.Data) == 0 {
+		r.RawFront, r.RawData = m.Front[:len(m.Front):len(m.Front)], bytes.Clone(m.Data)
+	} else if owned && len(m.Middle) == 0 && len(m.Data) >= len(m.Front) {
+		r.RawFront, r.RawData = bytes.Clone(m.Front), m.Data[:len(m.Data):len(m.Data)]
+	} else {
+		r.RawFront, r.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
+	}
 	if m.Type != ceph.OSDOpReplyMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}

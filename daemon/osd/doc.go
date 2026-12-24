@@ -1,6 +1,20 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
+// # Umbrella v21.2.2
+//
+// The OSD keeps the Tentacle feature masks and sub-operation headers. It
+// refuses ECSubRead 4 and ECSubReadReply 3 because their OMAP fields and
+// content-dependent compatibility are unsupported. Recovery rejects
+// ObjectRecoveryInfo 4/1 because the OMAP key count is unimplemented.
+// Peering and replication preserve compatible pg_history_t 11/4 and
+// pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
+// On the MGR channel, ManagerSession.SendPGStats sends compatible raw
+// pg_stat_t 31/22 structures unchanged, including last_degraded.
+// The boot payload is a consumer claim separate from session features.
+// v21.2.2 src/mon/OSDMonitor.cc preprocess_boot requires SERVER_SQUID
+// (49 and 57) in place of the reference SERVER_REEF check below.
+//
 // The consumer implements the OSD. Cluster sessions carry peering,
 // replication, recovery, backfill and scrub messages. The client-side OSD codecs live in
 // internal/proto/osd.
@@ -65,11 +79,13 @@
 // PeerIdentity and ClusterPeer.State report the selected method. A resumed
 // cluster link negotiates again. Secure connections stay uncompressed.
 //
-// TestCephOSDRoleCompressionIntegration verified CRC front heartbeats
+// TestCephOSDRoleCompressionIntegration verified CRC front and back heartbeats
 // against Tentacle with each side dialing. Stock defaults selected no method.
-// With ms_osd_compress_mode=force, the stock messenger reported Snappy for
+// With ms_osd_compress_mode=force, the stock messenger reported Snappy or Zstd for
 // receive and transmit and both ping and reply frames carried the compressed
-// flag. Zstd and compression on cluster and public sessions lack live evidence.
+// flag. On the cluster connection the stock OSD acknowledged a
+// compressed OSDMap for each method. Map application and compression on
+// public sessions are outside this evidence.
 //
 // # Messengers, directions and session policies
 //
@@ -282,7 +298,7 @@
 //
 //   - MOSDBoot.osd_features (a stock OSD sends CEPH_FEATURES_ALL,
 //     OSD::_send_boot). OSDMonitor::preprocess_boot in mon/OSDMonitor.cc
-//     ignores a boot unless HAVE_FEATURE(osd_features, SERVER_REEF) holds,
+//     on Tentacle ignores a boot unless HAVE_FEATURE(osd_features, SERVER_REEF) holds,
 //     that is unless bits 31, 28 and 57 are all set; ignores one with the full
 //     SERVER_SQUID mask while require_osd_release is below quincy and one with
 //     the full SERVER_TENTACLE mask while it is below reef; and in stretch
@@ -499,8 +515,7 @@
 //   - MMonGetPurgedSnaps, 76, 1/1 (Paxos): start, last. Answered by
 //     MMonGetPurgedSnapsReply.
 //   - MMonGetOSDMap, 6, 1/1 (Paxos): full and incremental ranges. Answered by
-//     MOSDMap; the repository's client already sends it, with the header
-//     1/0 (internal/proto/mon GetOSDMaps).
+//     MOSDMap. The client also sends 1/1.
 //   - MMonSubscribe, 15, 3/1: keys osdmap, osd_pg_creates, mgrmap (OSD::init,
 //     OSD::osdmap_subscribe). Monitor::handle_subscribe in mon/Monitor.cc:
 //     osdmap needs caps osd R, osd_pg_creates caps osd W.
@@ -768,8 +783,8 @@
 // MOSDOpReply selectors advertised by this part). No automatic replies and no
 // operation execution in the library. Evidence: native encoder vectors in both
 // directions per type, and stock librados and stock OSD objecter peers
-// reaching a Go OSD-role endpoint driven by a test-fixture consumer under
-// integration/fixture.
+// reaching a Go OSD-role endpoint driven by a test-fixture consumer beside the
+// integration test.
 //
 // # Inter-OSD scrub (part 5)
 //
@@ -1066,7 +1081,7 @@
 //     compared with native frame assembly as
 //     TestAcceptFramesMatchNativeAssembly does.
 //   - Stock exchanges need the Go OSD in a PG's up and acting sets, so they
-//     need a fake-OSD consumer under integration/fixture that answers peering
+//     need a fake OSD beside the integration test that answers peering
 //     as PeeringState expects for an empty or known PG. Bounded subset: a
 //     size-2 replicated pool whose CRUSH rule places one stock OSD and the Go
 //     OSD (the stock OSD primary); the stock primary's MOSDPGQuery2, the Go
@@ -1120,4 +1135,17 @@
 // itself holds a nonempty log; the MON's handling of a Go boot with
 // partial feature claims; the partial-reset and peer-restart continuations on
 // a stock cluster session.
+//
+// # Listener authentication
+//
+// The heartbeat and public listeners share an accept loop. The cluster
+// messenger runs its own admission loop. Each listener verifies a
+// peer's CephX OSD service authorizer against the daemon's rotating OSD
+// service secrets by exact secret ID, as a stock OSD's MonClient does for
+// ms_public, ms_cluster and both hb servers
+// (ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc handle_auth_request), and
+// publishes a session only after CLIENT_IDENT and SERVER_IDENT were
+// exchanged and the consumer's Authorize admitted the identified peer.
+// Every connection that is not published leaves a refusal or failure
+// record without key or ticket material.
 package osd

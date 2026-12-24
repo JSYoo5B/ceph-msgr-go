@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	proto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -68,7 +69,7 @@ func verifyPeonReplies(t *testing.T, ctx context.Context, p *mon.Peer, admin *co
 	}
 	// A peon silently drops a scrub if its store advanced. Follow each
 	// request with a probe and retry only at a newer observed version.
-	probe := cm.MonProbe{Op: proto.MonProbeOpProbe, Name: name, FSID: fsid, MonRelease: 20, Leader: -1}
+	probe := cm.MonProbe{Op: proto.MonProbeOpProbe, Name: name, FSID: fsid, MonRelease: testcluster.FixtureRelease(t).Number, Leader: -1}
 	monSend(t, ctx, p, gen, 0, probe)
 	var version uint64
 	for range 16 {

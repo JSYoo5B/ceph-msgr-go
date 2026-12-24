@@ -182,7 +182,7 @@ history or version protections or rewrite branch tips to roll back.
    from the reviewed revision, protect it temporarily for merge commits
    and enable `PUBLICATION_TRIAL=enabled`. Use only reviewed same-repository
    changes. Never register the ref as a publication target.
-3. Retarget a temporary PR to it. Record signal ID, controller run and
+3. Retarget a temporary PR to it. Record the PR number, `signal_run`, controller run and
    attempt, `Rehearsal observation`, test merge, tree and parents from
    `trial-<run>-<attempt>/trial.json`. Edit the title. Confirm the text
    signal leaves the observation untouched. Push two corrections in
@@ -191,7 +191,16 @@ history or version protections or rewrite branch tips to roll back.
 4. Merge the reviewed trial PR. Compare the protected push SHA and tree
    with the trial. Expect the source run, attempt and digest in `reuse`
    and skipped native suites. Repeat with `PUBLICATION_TRIAL_MISMATCH=true`
-   before the second merge. Expect empty reuse and both native jobs.
+   before the second merge. Use a second reviewed PR with a fresh
+   observation. The push must first find equivalent evidence. It then
+   changes the comparison scope and records that original reference in
+   `control`. Expect empty `reuse` and both native jobs. Missing or changed
+   control evidence fails this exercise. Leave the variable unchanged
+   through verification. For each case, match the source run and attempt
+   to the successful observation job and its controller SHA. Compare
+   `tested` separately with the PR test merge or push SHA. A successful
+   matrix after an ordinary lookup failure proves neither reuse nor the
+   controlled mismatch.
    The bounded campaign uses only the existing MON/MGR rehearsal row
    on amd64 and arm64. It creates no publication check. Run
    `python3 -m unittest discover -s tools -p test_publication_trial.py`

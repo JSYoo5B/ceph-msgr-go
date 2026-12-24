@@ -17,6 +17,12 @@ import (
 // mds/mdstypes.cc and include/cephfs/types.h. LGPL-2.1 sources; no code copied.
 
 func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
+	raw, err := frameFrontView(m, h, limit)
+	return bytes.Clone(raw), err
+}
+
+// frameFrontView validates the envelope without taking ownership of the front.
+func frameFrontView(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -29,7 +35,7 @@ func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error)
 	if m.Version != h.Version || m.CompatVersion != h.Compat {
 		return nil, wire.ErrVersion
 	}
-	return bytes.Clone(m.Front), nil
+	return m.Front, nil
 }
 
 // currentStruct deliberately rejects schema extensions until their ordering
@@ -165,7 +171,8 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 		result.DataPools[i] = int64(body.U64())
 	}
 	result.CASPool = int64(body.U64())
-	if body.U16() != 19 {
+	extension := body.U16()
+	if extension != 18 && extension != 19 {
 		body.Fail(wire.ErrVersion)
 	}
 	result.Compat = decodeCompat(body)
@@ -212,17 +219,19 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	result.RequiredClientFeatures = body.Raw(featureBytes)
 	result.BalanceRankMask = body.String()
 	result.MaxXattrSize = body.U64()
-	result.QuiesceLeader = body.U64()
-	n = body.Count(8, MaxMapEntries)
-	result.QuiesceMembers = make([]uint64, n)
-	seen := make(map[uint64]struct{}, n)
-	for i := range result.QuiesceMembers {
-		gid := body.U64()
-		if _, exists := seen[gid]; exists {
-			body.Fail(ErrMap)
+	if extension == 19 {
+		result.QuiesceLeader = body.U64()
+		n = body.Count(8, MaxMapEntries)
+		result.QuiesceMembers = make([]uint64, n)
+		seen := make(map[uint64]struct{}, n)
+		for i := range result.QuiesceMembers {
+			gid := body.U64()
+			if _, exists := seen[gid]; exists {
+				body.Fail(ErrMap)
+			}
+			seen[gid] = struct{}{}
+			result.QuiesceMembers[i] = gid
 		}
-		seen[gid] = struct{}{}
-		result.QuiesceMembers[i] = gid
 	}
 	d.Fail(body.Done())
 	if err := d.Done(); err != nil {

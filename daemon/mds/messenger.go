@@ -21,8 +21,114 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The MDS messenger (daemon/mds parts 2, 4 and 5, and the command peers
-// of part 1). A stock MDS serves one messenger on its address vector with a
+var (
+	// ErrPeerDenied is the cause recorded for a peer an Authorize hook
+	// refused, or every peer of a type whose hook is not set.
+	ErrPeerDenied = errors.New("ceph: MDS messenger peer not authorized")
+	// ErrSessionLimit wraps presence.ErrPeerLimit for MaxPeers, MaxClients
+	// and their pending bounds. Command peers exceeding MaxCommandPeers
+	// or MaxPendingCommandPeers report presence.ErrPeerLimit directly.
+	ErrSessionLimit = fmt.Errorf("%w: MDS messenger", presence.ErrPeerLimit)
+	// ErrMarkedDown ends the sessions MarkDown closed.
+	ErrMarkedDown = errors.New("ceph: MDS messenger address vector marked down")
+	// ErrMessengerRenamed ends the MDS-peer sessions a messenger-name
+	// change closed.
+	ErrMessengerRenamed = errors.New("ceph: MDS messenger name changed")
+)
+
+// MessengerOptions configures Daemon.Serve.
+type MessengerOptions struct {
+	// Listener is the consumer's bound socket at one of the daemon's
+	// Addresses; the messenger owns it and Close closes it.
+	Listener       net.Listener
+	ConnectionMode messenger.ConnectionMode
+	// AuthorizePeer admits MDS peers, dialed or accepted; AuthorizeClient
+	// CLIENTs; AuthorizeCommand MGR command peers. Each runs on the
+	// handshake's goroutine (or DialPeer's) with a context ending with it;
+	// a nil hook refuses every peer of its type. A stock MDS refuses a
+	// ticket with empty or unparsable caps; the caps grammar is the
+	// consumer's.
+	AuthorizePeer    func(context.Context, PeerIdentity) error
+	AuthorizeClient  func(context.Context, ClientIdentity) error
+	AuthorizeCommand func(context.Context, presence.PeerIdentity) error
+	// MaxHandshakes (default 16, at most 1024) bounds concurrent accepted
+	// handshakes; a connection beyond it is closed at once.
+	// HandshakeTimeout (default 10 s) bounds one handshake and one frame
+	// write.
+	MaxHandshakes    int
+	HandshakeTimeout time.Duration
+	// Open sessions and those not yet returned by AcceptPeer, AcceptClient
+	// or AcceptCommand: MaxPeers (default 256, at most 65536) and
+	// MaxPendingPeers (default min(16, MaxPeers)), MaxClients (default 1024,
+	// at most 65536) and MaxPendingClients (default min(64, MaxClients)),
+	// MaxCommandPeers (default 64, at most 65536) and MaxPendingCommandPeers
+	// (default min(16, MaxCommandPeers)). A peer beyond them is refused
+	// before SERVER_IDENT. Outgoing dials count only toward MaxPeers.
+	MaxPeers, MaxPendingPeers               int
+	MaxClients, MaxPendingClients           int
+	MaxCommandPeers, MaxPendingCommandPeers int
+	// Per session: MaxBufferedMessages (default 64, at most 4096) and
+	// MaxBufferedBytes bound undelivered inbound messages. Each counts its
+	// segments plus 64 bytes. MaxBufferedBytes defaults to MaxFrameSize and
+	// is 1 KiB to 1 GiB; it refuses a message only behind undelivered ones,
+	// so one largest message is always deliverable. A refused message ends
+	// its session. MaxQueuedMessages (default 1024, at most 65536) bounds an
+	// MDS-peer's or CLIENT's queued and unacknowledged ones.
+	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
+	// MaxQueuedBytes bounds outbound frame bytes per link, including
+	// reservations and unacknowledged sends. Zero disables this extra limit.
+	MaxQueuedBytes uint64
+	// Keepalive and frame limits default to the daemon's; MaxFrameSize is
+	// 1 KiB to 1 GiB, and frames before a session is established are
+	// bounded to 64 KiB.
+	KeepaliveInterval time.Duration
+	KeepaliveTimeout  time.Duration
+	MaxFrameSize      uint32
+	// ClientContentFeatures adds policy.MDSClientContentFeatures
+	// (DIRLAYOUTHASH, CREATEPOOLID, REPLY_CREATE_INODE, MDS_INLINE_DATA,
+	// MDS_QUOTA and FS_FILE_LAYOUT_V2) to what CLIENTs are advertised. Each
+	// changes only content the consumer writes (reply traces, capability
+	// state, create replies) or honours (a create's layout pool); setting it
+	// is the consumer's claim that it writes and honours them in the forms
+	// those bits select. The repository's own CephFS client requires all
+	// six of an MDS.
+	ClientContentFeatures bool
+}
+
+// MessengerState is a local snapshot.
+type MessengerState struct {
+	Closed     bool
+	Err        error
+	Bound      net.Addr
+	Advertised []ceph.Address
+	Handshakes int
+	// Open and pending sessions by kind.
+	Peers, PendingPeers               int
+	Clients, PendingClients           int
+	CommandPeers, PendingCommandPeers int
+	// Accepted counts lossless sessions an accepted connection began,
+	// Continued accepted connections that continued an existing one.
+	// Command peers count in the command listener's state only.
+	Accepted, Continued uint64
+	Refused, Failed     uint64
+	Recent              []presence.ListenerRefusal
+}
+
+// mdsSlots bounds one kind of session: open (published) and pending ones,
+// and the slots handshakes and dials past authorization hold. Reservations
+// are kept per link key (messenger.LinkKey): every caller converging on one
+// peer's link shares that peer's one slot.
+type mdsSlots struct {
+	max, maxPending int
+	reserved        daemon.Reservations
+}
+
+// Messenger is this daemon's MDS messenger. Its methods are safe for
+// concurrent use; the daemon's Close or failure closes it.
+//
+// Messenger handles MGR commands (part 1), MDS peer traffic (parts 2
+// and 5, including rank services) and client sessions (part 4).
+// A stock MDS serves one messenger on its address vector with a
 // policy per peer type (ceph/ceph/blob/v20.2.4/src/ceph_mds.cc main):
 // lossless_peer(UID) for MDS peers (not lossy, not server, standby, no reset
 // check), stateful_server(0) for CLIENTs (not lossy, server, standby, reset
@@ -113,108 +219,6 @@ import (
 //
 // Nothing is sent on the consumer's behalf: no MDSMap share, no session
 // open, no cap grant, no reply.
-
-var (
-	// ErrPeerDenied is the cause recorded for a peer an Authorize hook
-	// refused, or every peer of a type whose hook is not set.
-	ErrPeerDenied = errors.New("ceph: MDS messenger peer not authorized")
-	// ErrSessionLimit wraps presence.ErrPeerLimit for MaxPeers, MaxClients
-	// and their pending bounds. Command peers exceeding MaxCommandPeers
-	// or MaxPendingCommandPeers report presence.ErrPeerLimit directly.
-	ErrSessionLimit = fmt.Errorf("%w: MDS messenger", presence.ErrPeerLimit)
-	// ErrMarkedDown ends the sessions MarkDown closed.
-	ErrMarkedDown = errors.New("ceph: MDS messenger address vector marked down")
-	// ErrMessengerRenamed ends the MDS-peer sessions a messenger-name
-	// change closed.
-	ErrMessengerRenamed = errors.New("ceph: MDS messenger name changed")
-)
-
-// MessengerOptions configures Daemon.Serve.
-type MessengerOptions struct {
-	// Listener is the consumer's bound socket at one of the daemon's
-	// Addresses; the messenger owns it and Close closes it.
-	Listener       net.Listener
-	ConnectionMode messenger.ConnectionMode
-	// AuthorizePeer admits MDS peers, dialed or accepted; AuthorizeClient
-	// CLIENTs; AuthorizeCommand MGR command peers. Each runs on the
-	// handshake's goroutine (or DialPeer's) with a context ending with it;
-	// a nil hook refuses every peer of its type. A stock MDS refuses a
-	// ticket with empty or unparsable caps; the caps grammar is the
-	// consumer's.
-	AuthorizePeer    func(context.Context, PeerIdentity) error
-	AuthorizeClient  func(context.Context, ClientIdentity) error
-	AuthorizeCommand func(context.Context, presence.PeerIdentity) error
-	// MaxHandshakes (default 16, at most 1024) bounds concurrent accepted
-	// handshakes; a connection beyond it is closed at once.
-	// HandshakeTimeout (default 10 s) bounds one handshake and one frame
-	// write.
-	MaxHandshakes    int
-	HandshakeTimeout time.Duration
-	// Open sessions and those not yet returned by AcceptPeer, AcceptClient
-	// or AcceptCommand: MaxPeers (default 256, at most 65536) and
-	// MaxPendingPeers (default min(16, MaxPeers)), MaxClients (default 1024,
-	// at most 65536) and MaxPendingClients (default min(64, MaxClients)),
-	// MaxCommandPeers (default 64, at most 65536) and MaxPendingCommandPeers
-	// (default min(16, MaxCommandPeers)). A peer beyond them is refused
-	// before SERVER_IDENT. Outgoing dials count only toward MaxPeers.
-	MaxPeers, MaxPendingPeers               int
-	MaxClients, MaxPendingClients           int
-	MaxCommandPeers, MaxPendingCommandPeers int
-	// Per session: MaxBufferedMessages (default 64, at most 4096) and
-	// MaxBufferedBytes bound undelivered inbound messages. Each counts its
-	// segments plus 64 bytes. MaxBufferedBytes defaults to MaxFrameSize and
-	// is 1 KiB to 1 GiB; it refuses a message only behind undelivered ones,
-	// so one largest message is always deliverable. A refused message ends
-	// its session. MaxQueuedMessages (default 1024, at most 65536) bounds an
-	// MDS-peer's or CLIENT's queued and unacknowledged ones.
-	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
-	// Keepalive and frame limits default to the daemon's; MaxFrameSize is
-	// 1 KiB to 1 GiB, and frames before a session is established are
-	// bounded to 64 KiB.
-	KeepaliveInterval time.Duration
-	KeepaliveTimeout  time.Duration
-	MaxFrameSize      uint32
-	// ClientContentFeatures adds policy.MDSClientContentFeatures
-	// (DIRLAYOUTHASH, CREATEPOOLID, REPLY_CREATE_INODE, MDS_INLINE_DATA,
-	// MDS_QUOTA and FS_FILE_LAYOUT_V2) to what CLIENTs are advertised. Each
-	// changes only content the consumer writes (reply traces, capability
-	// state, create replies) or honours (a create's layout pool); setting it
-	// is the consumer's claim that it writes and honours them in the forms
-	// those bits select. The repository's own CephFS client requires all
-	// six of an MDS.
-	ClientContentFeatures bool
-}
-
-// MessengerState is a local snapshot.
-type MessengerState struct {
-	Closed     bool
-	Err        error
-	Bound      net.Addr
-	Advertised []ceph.Address
-	Handshakes int
-	// Open and pending sessions by kind.
-	Peers, PendingPeers               int
-	Clients, PendingClients           int
-	CommandPeers, PendingCommandPeers int
-	// Accepted counts lossless sessions an accepted connection began,
-	// Continued accepted connections that continued an existing one.
-	// Command peers count in the command listener's state only.
-	Accepted, Continued uint64
-	Refused, Failed     uint64
-	Recent              []presence.ListenerRefusal
-}
-
-// mdsSlots bounds one kind of session: open (published) and pending ones,
-// and the slots handshakes and dials past authorization hold. Reservations
-// are kept per link key (messenger.LinkKey): every caller converging on one
-// peer's link shares that peer's one slot.
-type mdsSlots struct {
-	max, maxPending int
-	reserved        daemon.Reservations
-}
-
-// Messenger is this daemon's MDS messenger. Its methods are safe for
-// concurrent use; the daemon's Close or failure closes it.
 type Messenger struct {
 	daemon    *Daemon
 	options   MessengerOptions
@@ -251,8 +255,8 @@ type Messenger struct {
 	acceptor daemoncore.Acceptor
 }
 
-// Serve starts the daemon's MDS messenger on options.Listener (see the
-// package section above). A daemon serves at most one messenger at a time;
+// Serve starts the daemon's MDS messenger on options.Listener (see
+// Messenger). A daemon serves at most one messenger at a time;
 // a second Serve while one is open is refused. Closing the daemon closes
 // the messenger and joins its workers.
 func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
@@ -325,7 +329,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		Authenticator: m.peerAuthenticator, Dial: n.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
+		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
 		Policy: messenger.PeerNoReset, Decode: decodeMDSPeer(options.MaxFrameSize),
 	})
 	if err != nil {
@@ -337,7 +341,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
+		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
 		Policy: messenger.BoundServer, DecodeSession: n.decodeClient,
 	})
 	if err != nil {

@@ -23,8 +23,9 @@ type ChecksumResult struct {
 }
 
 // publicChecksum decodes the checksum values from the operation data, which
-// the codec's ChecksumResult keeps raw.
+// the codec's ChecksumResult keeps raw. Request validation is separate
+// from this conversion and checks the reply against the operation.
 func publicChecksum(result osdproto.ChecksumResult, data []byte) ChecksumResult {
-	values, _ := osdproto.DecodeChecksum(result.Type, data) // the decoder checks count bounds; validation follows conversion
+	values, _ := osdproto.DecodeChecksum(result.Type, data)
 	return ChecksumResult{ChunkSize: result.ChunkSize, Type: result.Type, Values: values}
 }

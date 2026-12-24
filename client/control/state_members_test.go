@@ -87,7 +87,7 @@ func TestSnapshotMonitorMembersIgnoreRejectedAndStaleMaps(t *testing.T) {
 		name    string
 		message message.Message
 	}{
-		{"unsupported release", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 19, members)}},
+		{"unsupported release", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 17, members)}},
 		{"different FSID", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{2}, 20, members)}},
 		{"unsupported header", message.Message{Type: ceph.MonMapMessage, Version: 1, CompatVersion: 2, Front: namedTestMap([16]byte{1}, 20, members)}},
 		{"truncated map", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: []byte{1}}},

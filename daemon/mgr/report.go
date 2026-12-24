@@ -11,7 +11,14 @@ import (
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 )
 
-// MGR daemon reports to MON.
+// ErrMonitorExpired refuses a send through a MonitorSession whose MON
+// session has ended. It wraps messenger.ErrNotSent and the session's cause.
+var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired")
+
+// MonReport is the consumer's content of one report. ServiceMap is an
+// encoded ServiceMap or empty: the MON keeps its current ServiceMap for an
+// empty one, and a nonempty one replaces it whatever its epoch. Digest is
+// one encoded PGMapDigest and is required.
 //
 // An active native MGR sends its MON an MMonMgrReport every report period
 // (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc, send_report): its health
@@ -47,15 +54,6 @@ import (
 // the frame was written to the socket; an error wrapping messenger.ErrNotSent when it
 // never started; a messenger.OutcomeUnknownError when the write started and then
 // failed or was abandoned.
-
-// ErrMonitorExpired refuses a send through a MonitorSession whose MON
-// session has ended. It wraps messenger.ErrNotSent and the session's cause.
-var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired")
-
-// MonReport is the consumer's content of one report. ServiceMap is an
-// encoded ServiceMap or empty: the MON keeps its current ServiceMap for an
-// empty one, and a nonempty one replaces it whatever its epoch. Digest is
-// one encoded PGMapDigest and is required.
 type MonReport struct {
 	HealthChecks   []cephmgr.HealthCheck
 	ServiceMap     []byte
@@ -82,7 +80,7 @@ func (d *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
 	return &MonitorSession{daemon: d, monitor: monitor}, nil
 }
 
-// Generation is the MON session's local admission count, as
+// Generation is the local MON session number, counting failed admissions, as
 // State.Monitor.Generation and MapEvent.MonitorGeneration.
 func (m *MonitorSession) Generation() uint64 { return m.monitor.Generation() }
 

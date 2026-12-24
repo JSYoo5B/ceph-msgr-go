@@ -44,11 +44,14 @@ type CapPeer struct {
 	Flags          uint8
 }
 
-// Caps is one MClientCaps message. Transaction (the Messenger TID) carries a
-// client flush TID for FLUSH/FLUSH_ACK. Xattrs travels in the middle segment;
-// XattrLen/SnapTraceLen are derived. For EXPORT only Peer is meaningful in the
-// body, which is zero-padded on the wire.
+// Caps is one MClientCaps message. The Messenger header carries the
+// flush TID for FLUSH and FLUSH_ACK. The encoder derives the lengths of
+// Xattrs (sent in the middle segment) and SnapTrace from their contents.
+// For EXPORT only Peer is meaningful in the zero-padded wire body.
 type Caps struct {
+	// SubvolumeID is present in Umbrella, including when its value is zero.
+	// A nil pointer selects the earlier layout on encode.
+	SubvolumeID                 *uint64
 	Op                          uint32
 	Ino, Realm, CapID           uint64
 	Seq, IssueSeq               uint32

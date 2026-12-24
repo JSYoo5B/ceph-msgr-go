@@ -33,6 +33,8 @@ import (
 //scenario:suite mon-mgr.aes256k.ip6.crc key=aes256k service=aes256k mode=crc family=6 stress=
 //scenario:row mon-mgr.aes256k.ip4.ceph-umbrella.t-ceph key=aes256k service=aes256k family=4 ceph=umbrella
 //scenario:covers Messenger/CephX
+//scenario:row mon-mgr.aes.ip4.ceph-squid.t-ceph key=aes service=aes family=4 ceph=squid
+//scenario:row mon-mgr.aes.ip4.ceph-reef.t-ceph key=aes service=aes family=4 ceph=reef
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable reads MON status and MGR pg stat only, including concurrent reads
 func TestCephIntegration(t *testing.T) {

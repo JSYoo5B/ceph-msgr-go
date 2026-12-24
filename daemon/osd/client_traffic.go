@@ -21,44 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Client operation traffic at the OSD role's public acceptor
-// (daemon/osd, "Client operation traffic at an accepting OSD"; part 4).
-// A stock OSD's ms_public admits clients and OSD objecter peers under
-// stateless_registered_server(0) (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc),
-// and OSD::ms_fast_dispatch (osd/OSD.cc) queues CEPH_MSG_OSD_OP 42 and
-// CEPH_MSG_OSD_BACKOFF 61 per PG, answers nothing to CEPH_MSG_PING 2 and
-// sends MSG_COMMAND 97 to OSD::handle_command. The public session of
-// PeerListener carries that traffic:
-//
-//   - Inbound, every message is delivered in arrival order with its raw
-//     segments (ControlMessage) and, by type, decoded: MOSDOp as
-//     ClientOp, MOSDBackoff as Backoff, MCommand as Command. Everything
-//     else, CEPH_MSG_PING included, is delivered raw. The session's
-//     authenticated identity, caps and negotiated features are its
-//     Identity, the same for every message it delivers; each decoded
-//     message also carries the session generation.
-//   - Outbound, each message is an explicit consumer call: Reply on a
-//     received ClientOp (MOSDOpReply) or Command (MCommandReply), and
-//     SendBackoff, SendWatchNotify and SendOSDMap on the session. Their
-//     content, result codes, versions and map selection are the
-//     consumer's. The library executes no operation, keeps no watch or
-//     backoff state, routes nothing by PG and checks no caps; it never
-//     replies, acknowledges or shares a map on its own.
-//
-// The acceptor advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
-// Tentacle peer writes MOSDOp 9/3; a session without the full SERVER_SQUID
-// mask is admitted MOSDOp 8/3 only, and any other version ends the
-// session with ceph/osd ErrRequestVersion. Replies are written 8/2 and MOSDMap
-// 4/3; a session that lacks a bit selecting them refuses the send with
-// ErrPeerFeature before any write.
-//
-// Send outcomes are those of the other OSD-role sessions: nil once
-// written, an error wrapping messenger.ErrNotSent when nothing was written (the
-// session had ended, the context ended first, the message exceeded the
-// session's frame limit, a selecting feature was missing or the content
-// was malformed), and a messenger.OutcomeUnknownError when the write started and
-// failed. A written reply does not mean the peer processed it.
-
 // ErrPeerFeature refuses a send whose encoding needs a feature the
 // session did not negotiate. It wraps messenger.ErrNotSent.
 var ErrPeerFeature = fmt.Errorf("%w: OSD role session lacks the feature selecting this message", messenger.ErrNotSent)

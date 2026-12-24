@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -79,6 +80,7 @@ type response struct {
 	err     error
 }
 type request struct {
+	lease   *payload.Lease
 	ctx     context.Context
 	message message.Message
 	started bool
@@ -125,6 +127,7 @@ func (r *request) written(err error) {
 func (r *request) releaseUnstarted() {
 	if !r.started {
 		r.ctx = nil
+		r.lease = nil
 		r.message = message.Message{}
 	}
 }
@@ -206,11 +209,15 @@ type Session struct {
 	replies    map[uint16]uint16
 	replyTypes map[uint16]struct{}
 	// Stateful resume (Config.Resume); guarded by mu.
-	epoch       uint64
-	stop        chan struct{}
-	loops       *sync.WaitGroup
-	resuming    bool
-	unacked     []message.Message
+	epoch    uint64
+	stop     chan struct{}
+	loops    *sync.WaitGroup
+	resuming bool
+	unacked  []message.Message
+	// Charged controls can remain in the queue across a transport fault.
+	// Both maps are protected by mu and drained on terminal failure.
+	charged     map[*request]struct{}
+	retained    map[uint64]*payload.Lease
 	resumeState ResumeState
 	resumes     atomic.Uint64
 	// beforeStartLock, when set (tests only), runs on the writer after it
@@ -263,7 +270,7 @@ func New(t *Transport, config Config) *Session {
 func (s *Session) Resumes() uint64 { return s.resumes.Load() }
 
 // startLoopsLocked starts one transport generation's workers; s.mu is held.
-func (s *Session) startLoopsLocked(t *Transport, resend []message.Message) {
+func (s *Session) startLoopsLocked(t *Transport, resend []retransmission) {
 	loops := &sync.WaitGroup{}
 	stop := make(chan struct{})
 	s.loops, s.stop = loops, stop
@@ -363,6 +370,15 @@ func (s *Session) failLocked(err error, refused *request) {
 	close(s.idle)
 	s.idle = make(chan struct{})
 	s.unacked = nil
+	for _, l := range s.retained {
+		l.Release()
+	}
+	s.retained = nil
+	for r := range s.charged {
+		r.lease.Release()
+		r.releaseUnstarted()
+	}
+	s.charged = nil
 	conn := s.transport.Conn
 	s.mu.Unlock()
 	defer close(s.cleanupDone)
@@ -458,6 +474,7 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 	if err := ctx.Err(); err != nil {
 		return message.Message{}, err
 	}
+	lease := payload.From(ctx)
 	s.mu.Lock()
 	if s.err != nil {
 		err := s.err
@@ -496,7 +513,7 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 		s.mu.Unlock()
 		return message.Message{}, ErrTransactionInUse
 	}
-	r := &request{ctx: ctx, message: m, result: make(chan response, 1)}
+	r := &request{ctx: ctx, message: m, lease: lease, result: make(chan response, 1)}
 	s.pending[m.Transaction] = r
 	s.mu.Unlock()
 	finish := func(result response) (message.Message, error) {
@@ -551,7 +568,32 @@ func (s *Session) Send(ctx context.Context, m message.Message) error {
 // Config.Resume can retransmit the bytes until ACK and the session exposes
 // no per-frame ACK signal.
 func (s *Session) SendControl(ctx context.Context, m message.Message) error {
-	return s.enqueue(ctx, &request{ctx: context.Background(), message: m})
+	r := &request{ctx: context.Background(), message: m, lease: payload.From(ctx)}
+	if r.lease == nil {
+		return s.enqueue(ctx, r)
+	}
+	s.mu.Lock()
+	if s.err != nil {
+		err := s.err
+		s.mu.Unlock()
+		return err
+	}
+	if s.charged == nil {
+		s.charged = make(map[*request]struct{})
+	}
+	r.lease.Hold()
+	s.charged[r] = struct{}{}
+	s.mu.Unlock()
+	if err := s.enqueue(ctx, r); err != nil {
+		s.mu.Lock()
+		if _, ok := s.charged[r]; ok {
+			delete(s.charged, r)
+			r.lease.Release()
+		}
+		s.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (s *Session) enqueue(ctx context.Context, r *request) error {
@@ -672,6 +714,12 @@ func (s *Session) startLocked(t *Transport, r *request, m *message.Message) erro
 	m.AckSequence = s.received.Load()
 	if s.config.Resume != nil {
 		s.unacked = append(s.unacked, *m)
+		if r.lease != nil {
+			if s.retained == nil {
+				s.retained = make(map[uint64]*payload.Lease)
+			}
+			s.retained[m.Sequence] = r.lease.Hold()
+		}
 	}
 	return nil
 }
@@ -689,21 +737,35 @@ func (s *Session) acknowledged(seq uint64) {
 func (s *Session) acknowledgedLocked(seq uint64) {
 	n := 0
 	for n < len(s.unacked) && s.unacked[n].Sequence <= seq {
+		seq := s.unacked[n].Sequence
 		s.unacked[n] = message.Message{}
+		s.retained[seq].Release()
+		delete(s.retained, seq)
 		n++
 	}
 	s.unacked = s.unacked[n:]
 }
 
-func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup, resend []message.Message) {
+// A concurrent ACK may drop the retained copy during a retransmit.
+type retransmission struct {
+	message.Message
+	lease *payload.Lease
+}
+
+func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup, resend []retransmission) {
 	defer s.wg.Done()
 	defer loops.Done()
 	// Retained messages of the previous transport go first, with their
 	// original sequences, so the peer sees one ordered stream.
 	for i, m := range resend {
-		resend[i] = message.Message{}
+		resend[i] = retransmission{}
 		m.AckSequence = s.received.Load()
-		if err := s.writeFrame(t, transport.MessageFrame(m)); err != nil {
+		err := s.writeFrame(t, transport.MessageFrame(m.Message))
+		m.lease.Release()
+		if err != nil {
+			for _, remaining := range resend[i+1:] {
+				remaining.lease.Release()
+			}
 			s.fault(epoch, err)
 			return
 		}
@@ -722,80 +784,94 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 			e.U64(s.received.Load())
 			err = s.writeFrame(t, transport.Frame{Tag: transport.Ack, Segments: [][]byte{e.Data}})
 		case r := <-s.queue:
-			s.mu.Lock()
-			id, ctx, m := r.message.Transaction, r.ctx, r.message
-			valid := s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
-			cause := s.err
-			s.mu.Unlock()
-			// Both context and admission callbacks run outside mu. Snapshot
-			// the message under mu because cancellation/Fail may clear the
-			// queued request while either callback is inspecting its bytes.
-			if !valid || ctx.Err() != nil {
-				r.unsent(cause, ctx)
-				continue
-			}
-			var admissionErr error
-			if s.config.BeforeWrite != nil {
-				admissionErr = s.config.BeforeWrite(m)
-			}
-			// Cancellation is decided in the same critical section that
-			// marks the start: the Done channel is taken outside mu (a
-			// context method may inspect the session) and received from,
-			// without blocking, under mu; the cause is read after unlock.
-			// A ctx that ended before this section, even while the writer
-			// waited for mu, is never started; one that ends after it
-			// finds the request started, or withdrawn by its waiting
-			// caller under mu first.
-			done := ctx.Done()
-			if s.beforeStartLock != nil {
-				s.beforeStartLock()
-			}
-			s.mu.Lock()
-			valid = s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
-			cause = s.err
-			ended := false
-			select {
-			case <-done:
-				ended = true
-			default:
-			}
-			if valid && ended {
-				s.mu.Unlock()
-				r.unsent(nil, ctx)
-				continue
-			}
-			if valid && admissionErr != nil {
-				if r.result != nil {
-					s.remove(id)
-					r.completedErr = admissionErr
-					r.releaseUnstarted()
-					r.result <- response{message: message.Message{Transaction: id}, err: admissionErr}
-				} else {
-					r.releaseUnstarted()
-					r.unsent(admissionErr, ctx)
-				}
-				s.mu.Unlock()
-				continue
-			}
-			if !valid {
-				s.mu.Unlock()
-				r.unsent(cause, ctx)
-				continue
-			}
-			if err := s.startLocked(t, r, &m); err != nil {
-				s.failLocked(err, r)
-				r.unsent(err, ctx)
-				return
-			}
-			s.mu.Unlock()
-			err = s.writeFrame(t, transport.MessageFrame(m))
-			r.written(err)
+			err = s.writeRequest(t, r)
 		}
 		if err != nil {
 			s.fault(epoch, err)
 			return
 		}
 	}
+}
+
+func (s *Session) writeRequest(t *Transport, r *request) error {
+	s.mu.Lock()
+	// A Call borrows its caller's reference under mu until abandonment.
+	// A control transfers the queue's reference directly to this writer.
+	lease := r.lease
+	if _, ok := s.charged[r]; ok {
+		delete(s.charged, r)
+	} else {
+		lease.Hold()
+	}
+	defer lease.Release()
+	id, ctx, m := r.message.Transaction, r.ctx, r.message
+	valid := s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
+	cause := s.err
+	s.mu.Unlock()
+	// Both context and admission callbacks run outside mu. Snapshot
+	// the message under mu because cancellation/Fail may clear the
+	// queued request while either callback is inspecting its bytes.
+	if !valid || ctx.Err() != nil {
+		r.unsent(cause, ctx)
+		return nil
+	}
+	var admissionErr error
+	if s.config.BeforeWrite != nil {
+		admissionErr = s.config.BeforeWrite(m)
+	}
+	// Cancellation is decided in the same critical section that
+	// marks the start: the Done channel is taken outside mu (a
+	// context method may inspect the session) and received from,
+	// without blocking, under mu; the cause is read after unlock.
+	// A ctx that ended before this section, even while the writer
+	// waited for mu, is never started; one that ends after it
+	// finds the request started, or withdrawn by its waiting
+	// caller under mu first.
+	done := ctx.Done()
+	if s.beforeStartLock != nil {
+		s.beforeStartLock()
+	}
+	s.mu.Lock()
+	valid = s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
+	cause = s.err
+	ended := false
+	select {
+	case <-done:
+		ended = true
+	default:
+	}
+	if valid && ended {
+		s.mu.Unlock()
+		r.unsent(nil, ctx)
+		return nil
+	}
+	if valid && admissionErr != nil {
+		if r.result != nil {
+			s.remove(id)
+			r.completedErr = admissionErr
+			r.releaseUnstarted()
+			r.result <- response{message: message.Message{Transaction: id}, err: admissionErr}
+		} else {
+			r.releaseUnstarted()
+			r.unsent(admissionErr, ctx)
+		}
+		s.mu.Unlock()
+		return nil
+	}
+	if !valid {
+		s.mu.Unlock()
+		r.unsent(cause, ctx)
+		return nil
+	}
+	if err := s.startLocked(t, r, &m); err != nil {
+		s.failLocked(err, r)
+		r.unsent(err, ctx)
+		return nil
+	}
+	s.mu.Unlock()
+	err := s.writeFrame(t, transport.MessageFrame(m))
+	r.written(err)
+	return err
 }
 
 func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup) {
@@ -1021,7 +1097,10 @@ func (s *Session) install(t *Transport, cause error) {
 		return
 	}
 	s.acknowledgedLocked(t.PeerSequence)
-	resend := append([]message.Message(nil), s.unacked...)
+	resend := make([]retransmission, len(s.unacked))
+	for i, m := range s.unacked {
+		resend[i] = retransmission{m, s.retained[m.Sequence].Hold()}
+	}
 	s.transport, s.resumeState = t, t.Resume
 	s.epoch++
 	s.resuming = false

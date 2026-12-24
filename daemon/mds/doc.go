@@ -1,6 +1,16 @@
 // Package mds provides the sessions, authentication and messages a metadata
 // server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
 //
+// # Umbrella v21.2.2
+//
+// The MDS continues to require Tentacle or newer on its MON channel. The
+// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 1/1
+// is supported. A 2/2 header (dirty remote dirfrag flag) is rejected
+// and ends the peer session. MMDSMetrics keeps header 1/1. For nested
+// metrics_message_t versions 1 through 3 with compat 1, the receiver reads
+// the sequence, rank and client map and skips appended subvolume and rank
+// metrics. The sender writes the 1/1 body.
+//
 // The consumer implements the metadata server. Daemon and ManagerSession
 // provide part 1, ObjectSession provides part 3, and Messenger, Peer and
 // ClientSession provide the sessions of parts 2, 4 and 5 over the codecs in
@@ -201,8 +211,9 @@
 // standby-replay) and the consumer's listener address vector, and refuses to
 // send a beacon whose global_id differs from the global ID the MON session
 // authenticated. The library does not decide the rank: the consumer sets it
-// from the MDSMap it received, and a rank change starts a new generation of
-// every MDS-peer and OSD session. An accepting endpoint publishes a peer with
+// from the MDSMap it received. Changing the messenger name closes MDS-peer
+// sessions with ErrMessengerRenamed. Existing OSD sessions keep the name
+// they presented. An accepting endpoint publishes a peer with
 // the authenticated entity, global ID and caps, and the presented gid marked
 // unauthenticated; the stale-source rule above is the consumer's.
 //
@@ -304,17 +315,17 @@
 //
 // Decision (versions), as for the OSD role: for each message and session the
 // library admits, and its encoders write, the header versions a pinned
-// Tentacle encoder writes for that session's negotiated features and for the
-// message's content; other versions inside the compat range are refused with a
-// dedicated cause and need no positive vector. Most entries below state one
-// version as "version/compat". The messages of this inventory whose version
-// depends on features or content are:
+// Tentacle encoder writes for that session's negotiated features and content,
+// plus the Umbrella MClientCaps form below. Other versions inside the compat
+// range are refused with a dedicated cause and need no positive vector.
+// Most entries below state one version as "version/compat". The following
+// versions depend on features or content.
 //
-//   - MClientCaps, 12/1: MClientCaps::encode_payload writes 1 to a
-//     session without FLOCK (3), 2 to one without EXPORT_PEER (37) and 12
-//     otherwise (messages/MClientCaps.h lines 286-331). Part 4 negotiates both
-//     bits and admits 12; it admits 1 or 2 only once it implements those
-//     forms.
+//   - MClientCaps, 12/1 or 13/1. With FLOCK (3) and EXPORT_PEER (37),
+//     Tentacle writes 12 and Umbrella writes 13 (src/messages/MClientCaps.h
+//     at v20.2.4 and v21.2.2). The capability codec checks both bits and
+//     refuses legacy forms 1 and 2. It accepts 12 and 13 and writes 13 when
+//     Caps.SubvolumeID is present, including zero, and 12 otherwise.
 //   - MClientSession, 7/1, selected by content: encode_payload writes
 //     1 whenever metadata and supported_features are both empty and 7
 //     otherwise (messages/MClientSession.h lines 96-111). Both are admitted in
@@ -326,8 +337,8 @@
 //   - MClientReconnect, 5/4: a stock client sends 5 when the MDS
 //     session's CephFS features include MULTI_RECONNECT (12,
 //     mds/cephfs_features.h); otherwise it calls set_encoding_version(0)
-//     (client/Client.cc lines 3317 and 3378) and the encoder writes 3 to a
-//     session with MDSENC, 2 with FLOCK and 1 otherwise, each with compat 0
+//     (client/Client.cc lines 3317 and 3378) and the wire header is 3/3
+//     with MDSENC, 2/2 with FLOCK and 1/1 otherwise
 //     (messages/MClientReconnect.h lines 68-72 and 100-107). The selector is
 //     the CephFS feature set the accepting MDS sends in MClientSession, so
 //     part 4 admits 5 when it advertises MULTI_RECONNECT and 3 when it does
@@ -348,7 +359,9 @@
 //
 // Every other conditional header version in the pinned message headers belongs
 // to a message outside this inventory. Messages built on MMDSOp or Message
-// without explicit versions use the Message defaults 1/0.
+// without explicit versions carry 1/1 on the wire. Message::encode replaces
+// zero compat with the header version, including for the reconnect fallbacks
+// (Ceph v20.2.4 src/msg/Message.cc).
 //
 // # Part 1: MON/MGR control and rank identity
 //
@@ -367,11 +380,11 @@
 //     with the same seq and the effective epoch or proposes a map change.
 //     Beacon::handle_mds_beacon matches the reply's seq to compute laggy
 //     state.
-//   - MMDSLoadTargets, 0x20a, 1/0 (Paxos): global_id, targets. Caps mds X
+//   - MMDSLoadTargets, 0x20a, 1/1 (Paxos): global_id, targets. Caps mds X
 //     (MDSMonitor::preprocess_offload_targets).
 //   - MMonSubscribe, 15, 3/1: mdsmap (MDSDaemon::init), mgrmap
 //     (MDSDaemon::handle_mds_map) and osdmap (the Objecter).
-//   - MRemoveSnaps, 90, 1/0 (Paxos): snaps, from the rank that holds the snap
+//   - MRemoveSnaps, 90, 1/1 (Paxos): snaps, from the rank that holds the snap
 //     table server (SnapServer::check_osd_map).
 //   - MMonGetVersion with its TID as handle, and MMonCommand: the MDS blocklists
 //     clients with osd blocklist (MDSRank::evict_client).
@@ -388,7 +401,7 @@
 // MgrClient, which sends MMgrClose 0x708 only for a service daemon
 // (MgrClient::shutdown), so an MDS sends none; MMgrConfigure 0x701 (4/1, with
 // the MDS metric query payload) and MMgrClose from the MGR. A client or MGR
-// MCommand 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/0) with
+// MCommand 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/1) with
 // -EACCES unless the session caps are allow * (MDSDaemon::handle_command).
 //
 // Part 1 reuses the MMDSMap decoder in internal/proto/maps, the MON
@@ -456,17 +469,17 @@
 //     unsolicited, starts_with; raw trace.
 //   - MDirUpdate, 0x206, 1/1: from_mds, dirfrag, dir_rep, discover,
 //     dir_rep_by, path.
-//   - MCacheExpire, 0x207, 1/0: from and per-realm expiry maps.
+//   - MCacheExpire, 0x207, 1/1: from and per-realm expiry maps.
 //   - MDentryUnlink, 0x208, 1/1: dirfrag, dentry name; raw stray bytes.
 //   - MDentryLink, 0x20c, 1/1: subtree, dirfrag, dentry name, is_primary; raw
 //     replica bytes.
-//   - MMDSFragmentNotify, 0x209, 2/1, and MMDSFragmentNotifyAck, 0x212, 1/0:
+//   - MMDSFragmentNotify, 0x209, 2/1, and MMDSFragmentNotifyAck, 0x212, 1/1:
 //     base_dirfrag, bits, raw base bytes, ack_wanted.
 //   - MMDSFindIno, 0x20d, 1/1, and MMDSFindInoReply, 0x20e, 1/1: tid, ino,
 //     path.
 //   - MMDSOpenIno, 0x20f, 1/1, and MMDSOpenInoReply, 0x210, 1/1: ino,
 //     ancestors, hint, error.
-//   - MMDSSnapUpdate, 0x211, 1/0: ino, snap_op, raw snap blob.
+//   - MMDSSnapUpdate, 0x211, 1/1: ino, snap_op, raw snap blob.
 //
 // Excluded with a source reason: MSG_MDS_INODEUPDATE (0x205) has no message
 // class at the pinned tag.
@@ -478,7 +491,7 @@
 //   - MExportDirCancel, 0x451, 1/1: dirfrag.
 //   - MExportDirPrep, 0x452, 1/1, and MExportDirPrepAck, 0x453, 1/1: dirfrag,
 //     raw base dir, bounds, raw traces, bystanders, success.
-//   - MExportDir, 0x456, 1/0, and MExportDirAck, 0x457, 1/0: dirfrag, bounds,
+//   - MExportDir, 0x456, 1/1, and MExportDirAck, 0x457, 1/1: dirfrag, bounds,
 //     raw export data and client map, raw imported caps.
 //   - MExportDirNotify, 0x458, 1/1, and MExportDirNotifyAck, 0x459, 1/1: base,
 //     ack, old and new authority, bounds.

@@ -415,7 +415,7 @@ pg_stat_t pg_stat(int seed) {
   s.scrub_sched_status.m_scheduled_at = utime_t(30, 31);
   s.scrub_sched_status.m_duration_seconds = 32;
   s.scrub_sched_status.m_sched_status = pg_scrub_sched_status_t::scheduled;
-  s.scrub_sched_status.m_is_active = true;
+  s.scrub_sched_status.m_is_active = seed == 0;
   s.scrub_sched_status.m_is_deep = scrub_level_t::deep;
   s.scrub_sched_status.m_is_periodic = false;
   s.scrub_sched_status.m_osd_to_respond = 33;
@@ -434,21 +434,22 @@ pg_stat_t pg_stat(int seed) {
 store_statfs_t statfs(int seed) {
   store_statfs_t s;
   s.total = 1 << 30;
-  s.available = (1 << 29) + seed;
+  s.available = (1 << 28) + seed;
   s.internally_reserved = 4096;
   s.allocated = 5000 + seed;
   s.data_stored = 6000 + seed;
   s.data_compressed = 7;
   s.data_compressed_allocated = 8;
   s.data_compressed_original = 9;
-  s.omap_allocated = 10;
-  s.internal_metadata = 11;
+  s.omap_allocated = 10 << 10;
+  s.internal_metadata = 11 << 10;
   return s;
 }
 
 void pgstats(const std::filesystem::path& root) {
   for (auto [name, features] : {std::pair<const char*, uint64_t>{"pgstats", CEPH_FEATURES_ALL},
-                                std::pair<const char*, uint64_t>{"pgstats-acceptor", acceptor_features}}) {
+                                std::pair<const char*, uint64_t>{"pgstats-acceptor", acceptor_features},
+                                std::pair<const char*, uint64_t>{"pgstats-ns", CEPH_FEATURES_ALL | CEPH_FEATUREMASK_OS_PERF_STAT_NS}}) {
     auto m = ceph::make_message<MPGStats>(fsid(), 77);
     m->osd_stat.statfs = statfs(0);
     m->osd_stat.hb_peers = {1, 2};
@@ -463,8 +464,8 @@ void pgstats(const std::filesystem::path& root) {
     m->osd_stat.seq = 34;
     m->osd_stat.num_pgs = 2;
     m->osd_stat.num_osds = 1;
-    m->osd_stat.num_per_pool_osds = 1;
-    m->osd_stat.num_per_pool_omap_osds = 1;
+    m->osd_stat.num_per_pool_osds = 2;
+    m->osd_stat.num_per_pool_omap_osds = 3;
     osd_stat_t::Interfaces ifs{};
     ifs.last_update = 1700000000;
     for (int i = 0; i < 3; ++i) {

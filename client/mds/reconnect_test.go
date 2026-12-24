@@ -56,6 +56,9 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session
 
 func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
+	lost.mu.Lock()
+	lost.extendedCaps = true
+	lost.mu.Unlock()
 	newTarget := Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"}
 	m, err := Open(ctx, c, newTarget)
 	if err != nil {
@@ -108,6 +111,12 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	}
 	if renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps); renew.Sequence != 1 {
 		t.Fatal("reconnected session renewal", renew)
+	}
+	if err := got.session.SendCaps(ctx, capOutcomeUpdate(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if next := peer.next(t); next.Type != ceph.ClientCapsMessage || next.Version != 13 {
+		t.Fatal("lost capability layout on reconnect", next)
 	}
 }
 

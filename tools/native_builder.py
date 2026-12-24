@@ -106,6 +106,7 @@ def register_target(cmake, target, wrapper, sources):
     block = (f"if(EXISTS {wrapper})\n"
              f"add_executable({target} {' '.join(inputs)})\n"
              f"target_link_libraries({target} PRIVATE ceph-common ${{ceph_common_deps}})\n"
+             f"target_compile_definitions({target} PRIVATE MSGR_CEPH_RELEASE={RELEASE['number']})\n"
              f"target_compile_features({target} PRIVATE cxx_std_20)\nendif()\n")
     text = cmake.read_text()
     bindings = re.findall(r"add_executable\(\s*" + re.escape(target) + r"(?:\s|\))", text)
@@ -282,6 +283,9 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
                  "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
     if RELEASE["family"] == "umbrella":
         options.extend(["WITH_BREAKPAD", "WITH_CATCH2"])
+    if RELEASE["family"] == "reef":
+        # Reef CTags.cmake otherwise invokes git config in the SDK image.
+        configure.append("-DCTAG_EXCLUDES:STRING=dmclock;spawn")
     configure.extend("-D" + option + "=OFF" for option in options)
     run(configure, root, "native-cmake-configuration", environment)
     config = builddir / "include/acconfig.h"

@@ -400,6 +400,13 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal("MDS without REPLY_ENCODING admitted a request", err)
 	}
 	_, _, s4, peer4, ctx4 := cephfsOpen(t)
+	core := s4.conn.client.core
+	core.Mu.Lock()
+	core.MonMap.MinimumRelease = 18
+	core.Mu.Unlock()
+	if call, err := s4.Submit(ctx4, Request{Op: cephmds.OpFileBlockdiff}); call != nil || !errors.Is(err, ceph.ErrRelease) {
+		t.Fatal("Reef blockdiff", call, err)
+	}
 	call, err := s4.Submit(ctx4, Request{Op: cephmds.OpSetxattr, Path: cephmds.FilePath{Ino: 1}, Path2: cephmds.FilePath{Path: "user.k"}, Data: []byte{0, 1, 2}})
 	if err != nil {
 		t.Fatal(err)

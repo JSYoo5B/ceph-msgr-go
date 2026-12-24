@@ -18,7 +18,8 @@ const (
 	SessionStale uint32 = 6
 	// SessionRecallState denotes the recall state session message.
 	SessionRecallState uint32 = 7
-	// SessionFlushMessage selects the session flush message on the MDS peer session.
+	// SessionFlushMessage asks the client to acknowledge a flush sent by
+	// the MDS (Ceph v20.2.4 src/mds/Server.cc).
 	SessionFlushMessage uint32 = 8
 	// SessionForceReadOnly denotes the force read only session message.
 	SessionForceReadOnly uint32 = 10

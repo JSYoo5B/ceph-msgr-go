@@ -110,7 +110,7 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// monAttempt is the state connectMonitor captured before one candidate's
+// monAttempt is the state ConnectMonitor captured before one candidate's
 // handshake: its target, the credentials it authenticated with, and the auth
 // epochs needed to decide whether those tickets can be published.
 type monAttempt struct {

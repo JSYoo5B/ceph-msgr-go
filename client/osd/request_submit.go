@@ -65,7 +65,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	}
 
 	result, _, err = o.exchange(ctx, osdExchange{
-		label: "object", fixedTID: fixedTID, encode: prepared.Encode, validate: prepared.ValidateReply,
+		label: "object", dataBytes: prepared.DataBytes(), fixedTID: fixedTID, encode: prepared.Encode, validate: prepared.ValidateReply,
 		submission: Submission{Attempt: request.RetryAttempt, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement},
 		outputs:    func(r *Reply, decoded osdproto.Reply) { r.fillObjectOutputs(input.Operations, decoded) },
 	})
@@ -74,6 +74,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 
 type osdExchange struct {
 	label      string
+	dataBytes  uint64
 	fixedTID   uint64
 	submission Submission
 	encode     func() (message.Message, error)
@@ -86,6 +87,11 @@ type osdExchange struct {
 func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osdproto.Reply, error) {
 	var result Reply
 	c := o.client
+	lease, err := c.core.Reserve(ctx, o.ctx.Done(), call.dataBytes)
+	if err != nil {
+		return result, osdproto.Reply{}, err
+	}
+	defer lease.Release()
 	if err := c.core.AcquireCall(ctx, o.ctx.Done()); err != nil {
 		return result, osdproto.Reply{}, err
 	}
@@ -115,6 +121,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	if globalID != o.globalID {
 		return result, osdproto.Reply{}, ErrIdentityChanged
 	}
+	operation = lease.Context(operation)
 	var reply message.Message
 	if call.fixedTID != 0 {
 		reply, err = s.CallAt(operation, m, call.fixedTID)
@@ -129,7 +136,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	if err != nil {
 		return result, osdproto.Reply{}, o.operationError(err)
 	}
-	decoded, err := o.decodeReply(reply)
+	decoded, err := o.decodeObjectReply(reply, true)
 	result = rawOSDReply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID

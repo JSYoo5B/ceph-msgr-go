@@ -36,6 +36,7 @@ const (
 	// AllocHintIncompressible hints that the object is incompressible.
 	AllocHintIncompressible
 	// AllocHintLog hints that the object has the log access pattern.
+	// The client sends bit 1024 unchanged. Squid and Reef do not define it.
 	AllocHintLog
 )
 

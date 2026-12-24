@@ -202,8 +202,8 @@ type MonAuthServer struct {
 // MonAuthOptions selects connection security and the global ID reclaim policy.
 type MonAuthOptions struct{ Secure, InsecureReclaim bool }
 
-// NewMonAuthServer serves one accepted connection. secure selects the
-// secure-mode connection secret (64 bytes); insecureReclaim is native
+// NewMonAuthServer serves one accepted connection. options.Secure selects
+// the 64-byte connection secret. options.InsecureReclaim corresponds to
 // auth_allow_insecure_global_id_reclaim.
 func NewMonAuthServer(keys MonKeyServer, options MonAuthOptions) *MonAuthServer {
 	s := &MonAuthServer{keys: keys, insecureReclaim: options.InsecureReclaim, random: rand.Reader, now: time.Now}

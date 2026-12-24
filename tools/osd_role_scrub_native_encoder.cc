@@ -75,6 +75,10 @@ int main(int argc, char** argv) {
       pg, eversion_t(48, 36), 51, 49, start, end, true, true, -17, true);
   request->scrub_from = eversion_t(41, 21);
   emit(argv[1], "chunk", *request);
+  auto shallow = ceph::make_message<MOSDRepScrub>(
+      pg, eversion_t(48, 36), 51, 49, start, end, false, true, -17, false);
+  shallow->scrub_from = eversion_t(41, 21);
+  emit(argv[1], "shallow", *shallow);
   for (bool preempted : {false, true}) {
     auto reply = ceph::make_message<MOSDRepScrubMap>(pg, 49, sender);
     reply->preempted = preempted;

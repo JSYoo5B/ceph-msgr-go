@@ -41,17 +41,21 @@ type OSDAlive struct {
 	Want         uint32
 }
 
-// OSDFailure flags (MOSDFailure.h).
+// OSDFailure flags are defined in Ceph v20.2.4 src/messages/MOSDFailure.h.
 const (
 	// OSDFailureAlive withdraws a failure report.
 	OSDFailureAlive uint8 = 0
 	// OSDFailureFailed reports a peer failure.
 	OSDFailureFailed uint8 = 1
-	// OSDFailureImmediate requests immediate failure handling.
+	// OSDFailureImmediate requests immediate handling when combined with
+	// OSDFailureFailed. Used alone it withdraws the report.
 	OSDFailureImmediate uint8 = 2
 )
 
-// OSDFailure is MOSDFailure 4/4.
+// OSDFailure is MOSDFailure 4/4. FailedFor counts seconds. Without
+// OSDFailureFailed in Flags, including when Flags is zero, the MON cancels
+// this reporter's failure report for TargetOSD (Ceph v20.2.4
+// src/mon/OSDMonitor.cc).
 type OSDFailure struct {
 	PaxosVersion uint64
 	FSID         ceph.FSID

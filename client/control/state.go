@@ -100,56 +100,22 @@ type TicketState struct {
 // for recovery. Returned slices, maps and rejection can be modified independently
 // of the client. Ready is false after Close or an explicit auth rejection.
 func (c *Client) Snapshot() State {
+	return c.snapshot(true, true)
+}
+
+// A map waiter needs one independent projection. In particular, a MON
+// waiter should never have to clone the MGR module option tables.
+func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 	c.core.Mu.Lock()
 	state := State{Closed: c.core.Closed, GlobalID: c.core.Auth.GlobalID, AddressNonce: c.core.Instance.Nonce()}
 	if c.core.FSID != (ceph.FSID{}) {
 		state.FSID = c.core.FSID
 	}
-	state.Monitor.MapEpoch = c.core.MonMap.Epoch
-	state.Monitor.MinimumRelease = c.core.MonMap.MinimumRelease
-	state.Monitor.Compression = connect.CompressionName(c.core.MonCompression)
-	for _, member := range c.core.MonMap.Members {
-		state.Monitor.Members = append(state.Monitor.Members, MonitorMember{Name: member.Name, Rank: member.Rank})
+	if includeMonitor {
+		c.copyMonitorLocked(&state.Monitor)
 	}
-	for _, address := range c.core.MonMap.Addresses {
-		state.Monitor.Endpoints = append(state.Monitor.Endpoints, connect.DialAddress(address))
-	}
-	state.Manager.MapEpoch = c.core.MgrMap.Epoch
-	state.Manager.Available = c.core.MgrMap.Available
-	state.Manager.Name = c.core.MgrMap.Name
-	state.Manager.GlobalID = c.core.MgrMap.GlobalID
-	for _, address := range c.core.MgrMap.Addresses {
-		state.Manager.Endpoints = append(state.Manager.Endpoints, connect.DialAddress(address))
-	}
-	for _, standby := range c.core.MgrMap.Standbys {
-		state.Manager.Standbys = append(state.Manager.Standbys, StandbyManager{Name: standby.Name, GlobalID: standby.GlobalID})
-	}
-	state.Manager.EnabledModules = append([]string(nil), c.core.MgrMap.EnabledModules...)
-	if len(c.core.MgrMap.AlwaysOnModules) != 0 {
-		state.Manager.AlwaysOnModules = make(map[uint32][]string, len(c.core.MgrMap.AlwaysOnModules))
-		for release, modules := range c.core.MgrMap.AlwaysOnModules {
-			state.Manager.AlwaysOnModules[release] = append([]string(nil), modules...)
-		}
-	}
-	state.Manager.ForceDisabledModules = append([]string(nil), c.core.MgrMap.ForceDisabledModules...)
-	for _, module := range c.core.MgrMap.AvailableModules {
-		// The snapshot owns its option maps and slices.
-		reported := module
-		reported.Options = nil
-		if len(module.Options) != 0 {
-			reported.Options = make(map[string]cephmaps.ModuleOption, len(module.Options))
-			for name, option := range module.Options {
-				option.EnumAllowed = append([]string(nil), option.EnumAllowed...)
-				option.Tags = append([]string(nil), option.Tags...)
-				option.SeeAlso = append([]string(nil), option.SeeAlso...)
-				reported.Options[name] = option
-			}
-		}
-		state.Manager.AvailableModules = append(state.Manager.AvailableModules, reported)
-	}
-	state.Manager.Services = make(map[string]string, len(c.core.MgrMap.Services))
-	for module, uri := range c.core.MgrMap.Services {
-		state.Manager.Services[module] = uri
+	if includeManager {
+		c.copyManagerLocked(&state.Manager)
 	}
 	authError := c.core.AuthErr
 	admitted := !c.core.Closed && authError == nil
@@ -177,15 +143,73 @@ func (c *Client) Snapshot() State {
 		copyRejection := *rejection
 		state.AuthRejection = &copyRejection
 	}
-	if monSession != nil {
+	if includeMonitor && monSession != nil {
 		if address := monSession.RemoteAddr(); address != nil {
 			state.Monitor.Endpoint = address.String()
 		}
 	}
-	if mgrSession != nil {
+	if includeManager && mgrSession != nil {
 		if address := mgrSession.RemoteAddr(); address != nil {
 			state.Manager.Endpoint = address.String()
 		}
 	}
 	return state
+}
+
+func (c *Client) copyMonitorLocked(m *MonitorState) {
+	m.MapEpoch = c.core.MonMap.Epoch
+	m.MinimumRelease = c.core.MonMap.MinimumRelease
+	m.Compression = connect.CompressionName(c.core.MonCompression)
+	if n := len(c.core.MonMap.Members); n != 0 {
+		m.Members = make([]MonitorMember, 0, n)
+	}
+	for _, member := range c.core.MonMap.Members {
+		m.Members = append(m.Members, MonitorMember{Name: member.Name, Rank: member.Rank})
+	}
+	for _, address := range c.core.MonMap.Addresses {
+		m.Endpoints = append(m.Endpoints, connect.DialAddress(address))
+	}
+}
+
+func (c *Client) copyManagerLocked(m *ManagerState) {
+	m.MapEpoch = c.core.MgrMap.Epoch
+	m.Available = c.core.MgrMap.Available
+	m.Name = c.core.MgrMap.Name
+	m.GlobalID = c.core.MgrMap.GlobalID
+	for _, address := range c.core.MgrMap.Addresses {
+		m.Endpoints = append(m.Endpoints, connect.DialAddress(address))
+	}
+	for _, standby := range c.core.MgrMap.Standbys {
+		m.Standbys = append(m.Standbys, StandbyManager{Name: standby.Name, GlobalID: standby.GlobalID})
+	}
+	m.EnabledModules = append([]string(nil), c.core.MgrMap.EnabledModules...)
+	if len(c.core.MgrMap.AlwaysOnModules) != 0 {
+		m.AlwaysOnModules = make(map[uint32][]string, len(c.core.MgrMap.AlwaysOnModules))
+		for release, modules := range c.core.MgrMap.AlwaysOnModules {
+			m.AlwaysOnModules[release] = append([]string(nil), modules...)
+		}
+	}
+	m.ForceDisabledModules = append([]string(nil), c.core.MgrMap.ForceDisabledModules...)
+	if n := len(c.core.MgrMap.AvailableModules); n != 0 {
+		m.AvailableModules = make([]cephmaps.ModuleInfo, 0, n)
+	}
+	for _, module := range c.core.MgrMap.AvailableModules {
+		// The snapshot owns its option maps and slices.
+		reported := module
+		reported.Options = nil
+		if len(module.Options) != 0 {
+			reported.Options = make(map[string]cephmaps.ModuleOption, len(module.Options))
+			for name, option := range module.Options {
+				option.EnumAllowed = append([]string(nil), option.EnumAllowed...)
+				option.Tags = append([]string(nil), option.Tags...)
+				option.SeeAlso = append([]string(nil), option.SeeAlso...)
+				reported.Options[name] = option
+			}
+		}
+		m.AvailableModules = append(m.AvailableModules, reported)
+	}
+	m.Services = make(map[string]string, len(c.core.MgrMap.Services))
+	for module, uri := range c.core.MgrMap.Services {
+		m.Services[module] = uri
+	}
 }

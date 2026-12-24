@@ -147,3 +147,45 @@ including success on a Dependabot head with no requests. Verify a grouped
 update moves every pin of each action together. If no such update has
 arrived, record that grouped delivery remains unverified.
 After applying the reviewed definition to the existing rule, run `verify` again.
+
+## Allocation coverage
+
+Add a checked Go benchmark for each new product package and update it
+when changing allocation-sensitive paths. Name the operation and size,
+cover small and bulk inputs where applicable, use SetBytes for throughput
+and exclude setup from timing. Bound retained results and keep allocation
+refusal tests. Document declarations-only and test helper exclusions in
+`tools/benchmarks.py` and remove them when product behavior appears.
+
+Run `python3 tools/benchmarks.py --iterations 32 > ../before.json` with
+the tooling Go version. Repeat into `../after.json` under the same load
+and build constraints. The report separates integration and development
+modules. The Basic CI tools step logs a one-iteration report and fails
+for missing, wholly skipped or failed product packages. Compare like cases
+across repeated runs without timing gates.
+
+```sh
+jq '.packages.message.measurements[] | [.name, ."ns/op", ."B/op", ."allocs/op"]' ../before.json ../after.json
+```
+
+### Integrated client measurements
+
+On Linux or macOS with `ps`, run `python3 tools/client_profile.py ../client-results`
+in a clean checkout. Compare `environment.json` and `trace.json` by mode
+and GC setting. The synthetic TCP peer runs separately. Client profiles
+include the harness and runtime. Check repeated changes in CPU per request,
+p99 and post-GC heap before attributing a regression. Use a fresh directory
+with `--profiles` for CPU, block and mutex attribution. Keep profiles private.
+
+```sh
+go tool pprof -top -alloc_space ../client-results/secure-default/allocs.pprof
+go tool pprof -top -inuse_space ../client-results/secure-default/connected.pprof
+go tool pprof -top -inuse_space ../client-results/secure-default/heap.pprof
+```
+
+Compare estimated GC and assist CPU seconds with `runtime_total_cpu_s`
+from the same runtime clock. Assist is part of GC. These estimates can
+include scheduling delays and cannot be compared with process `cpu_s`
+from getrusage. Use `connected.pprof` after idle GC and `heap.pprof`
+after disconnect GC. Check that the 12 MiB soft limit increases collections
+relative to the default on the same workload before interpreting its effect.

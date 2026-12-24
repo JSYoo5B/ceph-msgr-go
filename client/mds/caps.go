@@ -43,7 +43,7 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 }
 
 // SendCaps sends one client MClientCaps (UPDATE, DROP, FLUSH, FLUSHSNAP,
-// RELEASE or RENEW) in the current v12 layout. flushTID is the caller's flush
+// RELEASE or RENEW) in v12 or, with SubvolumeID or after a v13 push, v13. flushTID is the caller's flush
 // transaction for a dirty UPDATE, FLUSH or FLUSHSNAP, echoed in the MDS
 // FLUSH_ACK or FLUSHSNAP_ACK event. ctx
 // governs write admission only; success is not proof of MDS processing.
@@ -58,6 +58,12 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 // only a correlated ACK resolves that uncertainty. The library never resends
 // an admitted or refused message on another session by itself.
 func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
+	s.mu.Lock()
+	extended := s.extendedCaps
+	s.mu.Unlock()
+	if extended && caps.SubvolumeID == nil {
+		caps.SubvolumeID = new(uint64)
+	}
 	message, err := encodeMDSCaps(caps, flushTID, s.conn.client.options.MaxFrameSize)
 	if err != nil {
 		return err
@@ -67,10 +73,10 @@ func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint
 
 // mdsCapsFrameBytes includes the message header and every variable-length
 // field before allocating the encoded front or cloning the xattr middle.
-// The encoder supplies the fixed v12 size rather than maintaining a
+// The encoder supplies the fixed header and trailer size rather than maintaining a
 // second copy of that layout here.
 func mdsCapsFrameBytes(caps cephmds.Caps) uint64 {
-	base := mdsproto.EncodeCaps(cephmds.Caps{}, 0)
+	base := mdsproto.EncodeCaps(cephmds.Caps{SubvolumeID: caps.SubvolumeID}, 0)
 	return uint64(41+len(base.Front)) + uint64(len(caps.SnapTrace)) + uint64(len(caps.Xattrs)) +
 		uint64(len(caps.Flock)) + uint64(len(caps.InlineData)) + uint64(len(caps.Layout.PoolNamespace)) +
 		uint64(len(caps.FscryptAuth)) + uint64(len(caps.FscryptFile))

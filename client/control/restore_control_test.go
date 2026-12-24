@@ -20,7 +20,7 @@ func TestRestoreRenewsBothControlMapsWithoutWatches(t *testing.T) {
 			p.managerDials = make(chan string, 4)
 			return
 		}
-		p.owner, p.release, p.rejectGate = owner, 19, gate
+		p.owner, p.release, p.rejectGate = owner, 17, gate
 	})
 	old := configTestNextPeer(t, ctx, peers)
 	registration := func() {

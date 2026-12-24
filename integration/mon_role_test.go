@@ -283,7 +283,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // keeps it open until the end and does not require it, because whether the
 // stock MON still has a queued message decides whether it reconnects.
 //
-// Secure rows use IPv4 and IPv6. TestCephMonPeerSessionIntegration
+// Secure and CRC rows use IPv4 and IPv6. TestCephMonPeerSessionIntegration
 // covers stock-first dialing, WAIT and partial reset separately on IPv4.
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
@@ -294,7 +294,9 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //
 //spec:live MON daemon role
 //scenario:row mon-role.aes256k.ip4.container.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container
+//scenario:row mon-role.aes256k.ip4.container.ceph-umbrella.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container ceph=umbrella
 //scenario:row mon-role.aes256k.ip6.container.t-monrole key=aes256k service=aes256k family=6 stress= runtime=container
+//scenario:row mon-role.aes.ip6.crc.container.t-monrole key=aes service=aes mode=crc family=6 stress= runtime=container
 //scenario:row mon-role.aes.ip4.crc.container.t-monrole key=aes service=aes mode=crc family=4 stress= runtime=container
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
@@ -388,7 +390,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// it twice (about 32 MiB).
 	options := mon.EndpointOptions{
 		Rank: 7, Addresses: []ceph.Address{advertised}, ConnectionMode: base.ConnectionMode,
-		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{AllowAll: true},
+		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{Text: "allow *"},
 		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
 		Authorize: func(_ context.Context, id mon.PeerIdentity) error {
 			authorizedMu.Lock()
@@ -535,7 +537,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		t.Fatal("native MgrMap", err)
 	}
 	mgrc, err := endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{msgr2Address(t, mgrMap.ActiveAddrs.Addrvec)}, GlobalID: mgrMap.ActiveGID,
-		SecretID: rotating.ID, Secret: mgrSecret, Caps: presence.PeerCaps{AllowAll: true}, TTL: time.Hour})
+		SecretID: rotating.ID, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}, TTL: time.Hour})
 	if err != nil {
 		t.Fatalf("mon-mgrc session to mgr.%s: %v", mgrMap.ActiveName, err)
 	}

@@ -232,8 +232,7 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return 0, 0, ErrRequest
 	}
-	// FAILOK has no meaning for a standalone vector and EXCL is refused for
-	// every opcode but CREATE.
+	// Outside a flush, neither copy opcode accepts per-operation flags.
 	if op.Flags != 0 && !op.CopyFrom.Flush {
 		return 0, 0, cephosd.ErrOperation
 	}

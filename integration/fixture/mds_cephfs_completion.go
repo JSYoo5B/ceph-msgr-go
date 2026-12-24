@@ -974,6 +974,11 @@ func (c *fixtureCluster) mdsCephFSCompletionStatus(ctx context.Context) (mdsCeph
 func (c *fixtureCluster) mdsCephFSCompletionConfig(ctx context.Context) (map[string]string, error) {
 	values := map[string]string{}
 	for _, name := range mdsCephFSCompletionConfigNames {
+		// Reef has no async directory operation switch. Multi-reconnect
+		// does not change it, so there is no value to read or restore.
+		if name == "mds_allow_async_dirops" && c.profile.release().Family == "reef" {
+			continue
+		}
 		data, err := c.mdsCephFSCompletionAsok(ctx, 15*time.Second, "config", "get", name)
 		if err != nil {
 			return values, err
@@ -991,6 +996,11 @@ func (c *fixtureCluster) mdsCephFSCompletionSessions(ctx context.Context, gids .
 		return nil, nil, err
 	}
 	sessions, err := parseMDSSessionsList(data)
+	if err == nil && c.profile.release().Family == "reef" {
+		err = bindReefSessionNames(sessions, "mds-cephfs-completion-", c.mdsFresh.token, func(filter string) ([]byte, error) {
+			return c.mdsCephFSCompletionAsok(ctx, 15*time.Second, "session", "ls", filter)
+		})
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1090,7 +1100,7 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 	b := x.baselineConfig
 	if b["ms_blackhole_client"] != "false" || b["mds_early_reply"] != "true" || b["mds_log_pause"] != "false" || b["mds_deny_all_reconnect"] != "false" ||
 		b["mds_session_blocklist_on_timeout"] != "true" || b["mds_session_blocklist_on_evict"] != "true" ||
-		b["mds_allow_async_dirops"] != "true" || b["mds_client_delegate_inos_pct"] != "50" || mdsCephFSCompletionSeconds(b["mds_reconnect_timeout"]) <= mdsCephFSCompletionSeconds(mdsCephFSCompletionWindow) {
+		(c.profile.release().Family != "reef" && b["mds_allow_async_dirops"] != "true") || b["mds_client_delegate_inos_pct"] != "50" || mdsCephFSCompletionSeconds(b["mds_reconnect_timeout"]) <= mdsCephFSCompletionSeconds(mdsCephFSCompletionWindow) {
 		return errors.New("MDS CephFS completion acceptance refuses to adopt non-default daemon settings")
 	}
 	entries, err := observe(c.cluster).Configuration(ctx)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -645,6 +646,10 @@ func TestNativeReplyTargetFieldsAreDistinctive(t *testing.T) {
 					t.Errorf("target %s.%s is zero", field.Name, name)
 				}
 			}
+		case "SubvolumeID":
+			if !v.Field(i).IsNil() {
+				t.Fatal("Tentacle carried an Umbrella subvolume")
+			}
 		case "OptionalMetadata":
 			// Zero-option multiton by design.
 		default:
@@ -661,11 +666,7 @@ func TestNativeRequestProvenanceMatchesCurrentSourcesAndSegments(t *testing.T) {
 		t.Fatal("native request proof lacks pinned source, cleanup or decoder")
 	}
 	for _, producer := range []struct{ hash, file string }{{proof.Wrapper, "mds_request_native_encoder.cc"}, {proof.Driver, "mds_request_native_encoder.py"}, {proof.Launcher, "mds_request_native_encoder.py"}} {
-		raw, err := os.ReadFile("../../../tools/" + producer.file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if producer.hash != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+		if producer.hash != prototest.EncoderDigest(t, "../../../tools/"+producer.file) {
 			t.Fatal("native request producer hash differs", producer.file)
 		}
 	}

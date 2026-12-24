@@ -122,6 +122,11 @@ func (c *fixtureCluster) observeMgrServiceConfig(ctx context.Context) error {
 		return err
 	}
 	for _, name := range mgrServiceConfigNames {
+		// Reef has a fixed reporting period with no autotune option.
+		if name == "mgr_stats_period_autotune" && c.profile.release().Family == "reef" {
+			delete(values, name)
+			continue
+		}
 		data, err := c.mgrServiceConfigSocket(ctx, "get", name, "")
 		if err != nil {
 			return err
@@ -243,6 +248,9 @@ func (c *fixtureCluster) mgrServiceConfigControl(ctx context.Context, out, actio
 		{"two-seconds", "mgr_stats_period", "2"},
 		{"threshold-only", "mgr_stats_threshold", "6"},
 		{"one-second-again", "mgr_stats_period", "1"},
+	}
+	if c.profile.release().Family == "reef" {
+		steps = steps[1:]
 	}
 	s := c.mgrServiceConfig
 	if s.attempt || s.step >= len(steps) || action != steps[s.step].action {

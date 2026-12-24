@@ -82,6 +82,7 @@ type RankPing struct{ TID, Sequence uint64 }
 // RankMetrics carries the sender rank and ping sequence. Clients holds
 // the encoded entity_inst_t to Metrics map, including its count, or nil
 // for an empty map. Individual measurements stay opaque to the library.
+// Appended subvolume and rank metrics are skipped on receive and omitted on send.
 type RankMetrics struct {
 	TID, Sequence uint64
 	Rank          int32

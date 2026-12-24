@@ -28,6 +28,9 @@ type PreparedRequest struct {
 	version                          uint16
 }
 
+// DataBytes returns the validated encoded data length before allocation.
+func (p PreparedRequest) DataBytes() uint64 { return p.dataBytes }
+
 // PrepareRequest checks the selected envelope, operation policy and budgets
 // before allocating the wire message.
 func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint16) (PreparedRequest, error) {

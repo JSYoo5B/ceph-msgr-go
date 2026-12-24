@@ -86,6 +86,12 @@ type RequestRelease struct {
 // Args is the raw packed ceph_mds_request_args union; op-specific builders
 // fill it. Retry and Forward are the 32-bit attempt counts; their low bytes
 // are also written to the legacy u8 fields as the native encoder does.
+//
+// Set OwnerUID and OwnerGID explicitly when creating an inode. The MDS
+// uses these fields independently of CallerUID and CallerGID, except that
+// a setgid parent supplies the group. Leaving OwnerUID zero selects root.
+// Do not use 2^32-1 for either owner ID. The MDS asserts when it uses that
+// value (Ceph v20.2.4 src/mds/Server.cc).
 type ClientRequest struct {
 	OldestClientTID      uint64
 	MDSMapEpoch          uint32

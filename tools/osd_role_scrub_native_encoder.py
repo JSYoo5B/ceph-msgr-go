@@ -27,7 +27,7 @@ def main():
     checkout = root / ("ceph-" + COMMIT)
     result["source_files_sha256"] = {p: digest(checkout / p) for p in sources}
     result["fixtures"] = {}
-    for name in ["reserve0", "reserve1", "reserve2", "reserve3", "chunk", "map", "preempted"]:
+    for name in ["reserve0", "reserve1", "reserve2", "reserve3", "chunk", "shallow", "map", "preempted"]:
         header = (output / (name + ".header")).read_bytes()
         fields = HEADER.unpack(header)
         result["fixtures"][name] = dict(

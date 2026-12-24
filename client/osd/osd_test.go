@@ -271,10 +271,6 @@ func TestOSDDisabledAndInvalidTargetsDoNotDial(t *testing.T) {
 	}
 }
 
-// mockOptions selects the synthetic MON and MGR peers of clienttest.Dialer,
-// as the tests of package control and mgrservice do with their own copies of
-// this options literal.
-
 // The marker follows all work queued before the call returned. A terminal
 // session cannot write a marker, so join its reader before inspecting the queue.
 func (p *osdTestPeer) requireNoRequest(t *testing.T, o *Connection) {

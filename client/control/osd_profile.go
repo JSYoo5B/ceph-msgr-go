@@ -23,6 +23,8 @@ func validateOSDProfile(options Options) error {
 // It is chosen before Dial, applies to the client's MON and OSD sessions and
 // cannot change on an existing client; an unknown value fails locally, and a
 // replicated profile without EnableOSD fails before network activity.
+// Dial refuses request v9 with ceph.ErrRelease on a Reef minimum MON
+// release before returning a client. It never substitutes a v8 request.
 //
 // The replicated profiles add RESEND_ON_SPLIT (the incarnation-2 mask
 // 1<<21|1<<57 it shares with RADOS_BACKOFF, OSDMAP_PG_UPMAP,

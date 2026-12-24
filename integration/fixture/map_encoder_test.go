@@ -1,16 +1,42 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func decodeMapReceipt(data []byte, p *map[string]any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(p); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	if err != nil {
+		return err
+	}
+	var pins map[string]struct{ Current, Multirelease string }
+	if err := json.Unmarshal(raw, &pins); err != nil {
+		return err
+	}
+	pin := pins["native_builder.py"]
+	inputs, _ := (*p)["bootstrap_sources_sha256"].(map[string]any)
+	if pin.Multirelease == "" || inputs["native_builder.py"] != pin.Multirelease {
+		return fmt.Errorf("unexpected retained map builder")
+	}
+	current := maps.Clone(inputs)
+	current["native_builder.py"] = pin.Current
+	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
+}
 
 // All success references are freshly generated native segment files. Corrupting
 // their proof receipt tests admission; it does not generate a wire oracle in Go.
@@ -22,7 +48,7 @@ func mdsMapEncoderReceipt(t *testing.T) (map[string]any, string) {
 		t.Fatal(err)
 	}
 	var p map[string]any
-	if err := decodeEncoderReceipt(raw, &p); err != nil {
+	if err := decodeMapReceipt(raw, &p); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range mdsMapEncoderSpec.names {
@@ -96,7 +122,7 @@ func TestMDSMapNativeProofClosedClassesAndCorruptions(t *testing.T) {
 	}
 	clone := func() map[string]any {
 		var p map[string]any
-		if err := decodeEncoderReceipt(encoded, &p); err != nil {
+		if err := decodeMapReceipt(encoded, &p); err != nil {
 			t.Fatal(err)
 		}
 		return p

@@ -77,7 +77,13 @@ func DecodeReaddir(raw []byte) (cephmds.Readdir, error) {
 
 func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	var s cephmds.InodeStat
-	b := currentStruct(d, inodeStatVersion, 1)
+	version, compat := d.U8(), d.U8()
+	payload := d.Bytes()
+	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+	b.Fail(d.Err())
+	if (version < 7 || version > 9) || compat != 1 {
+		b.Fail(wire.ErrVersion)
+	}
 	s.Ino, s.SnapID, s.Rdev, s.Version, s.XattrVersion = b.U64(), b.U64(), b.U32(), b.U64(), b.U64()
 	s.Cap = cephmds.ReplyCap{Caps: b.U32(), Wanted: b.U32(), CapID: b.U64(), Seq: b.U32(), MSeq: b.U32(), Realm: b.U64(), Flags: b.U8()}
 	s.Layout = cephmds.FileLayout{StripeUnit: b.U32(), StripeCount: b.U32(), ObjectSize: b.U32(), CASHash: b.U32(), ObjectStripeUnit: b.U32(), Unused: b.U32(), Pool: int32(b.U32())}
@@ -113,12 +119,18 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	}
 	s.Fscrypt = b.Bool()
 	s.FscryptAuth, s.FscryptFile = cloneOrNil(b.Bytes()), cloneOrNil(b.Bytes())
-	// optmetadata_multiton: a v1/compat1 envelope around the option vector.
-	// Its payload is preserved raw; DecodeOptionalMetadata interprets it.
-	if version := b.U8(); version != 1 || b.U8() != 1 {
-		b.Fail(wire.ErrVersion)
+	if version >= inodeStatVersion {
+		// optmetadata_multiton: a v1/compat1 envelope around the option vector.
+		// Its payload is preserved raw; DecodeOptionalMetadata interprets it.
+		if version := b.U8(); version != 1 || b.U8() != 1 {
+			b.Fail(wire.ErrVersion)
+		}
+		s.OptionalMetadata = cloneOrNil(b.Bytes())
+		if version == 9 {
+			id := b.U64()
+			s.SubvolumeID = &id
+		}
 	}
-	s.OptionalMetadata = cloneOrNil(b.Bytes())
 	d.Fail(b.Done())
 	return s
 }
@@ -157,7 +169,14 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 			d.Fail(wire.ErrLimit)
 			break
 		}
-		b := currentStruct(d, 1, 1)
+		// src/common/snap_types.cc in v21.2.2 appends a flags word.
+		version, compat := d.U8(), d.U8()
+		payload := d.Bytes()
+		b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+		b.Fail(d.Err())
+		if (version != 1 && version != 2) || compat != 1 {
+			b.Fail(wire.ErrVersion)
+		}
 		r := cephmds.SnapRealm{Ino: b.U64(), Created: b.U64(), Parent: b.U64(), ParentSince: b.U64(), Seq: b.U64()}
 		snaps, prior := b.U32(), b.U32()
 		if snaps > MaxRealmSnaps || prior > MaxRealmSnaps || (uint64(snaps)+uint64(prior))*8 > uint64(b.Remaining()) {
@@ -166,6 +185,10 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 		}
 		r.Snaps, r.PriorParentSnaps = readU64s(b, snaps), readU64s(b, prior)
 		r.LastModified, r.ChangeAttr = decodeTime(b), b.U64()
+		if version == 2 {
+			flags := b.U32()
+			r.Flags = &flags
+		}
 		d.Fail(b.Done())
 		realms = append(realms, r)
 	}

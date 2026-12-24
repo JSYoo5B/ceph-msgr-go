@@ -23,11 +23,14 @@ type FragSplit struct {
 	Bits int32
 }
 
-// InodeStat is the REPLY_ENCODING InodeStat (struct v8/compat1). Xattrs keeps
+// InodeStat is the REPLY_ENCODING InodeStat (struct v7 through v9, compat 1). Xattrs keeps
 // the raw xattr blob (an encoded map, or a zero count); OptionalMetadata keeps
 // the raw optmetadata multiton envelope payload, the option vector that
 // client/mds.DecodeOptionalMetadata reads.
 type InodeStat struct {
+	// SubvolumeID is present in Umbrella, including when its value is zero.
+	// Nil means the received InodeStat predates version 9.
+	SubvolumeID                              *uint64
 	Ino, SnapID                              uint64
 	Rdev                                     uint32
 	Version, XattrVersion                    uint64
@@ -99,11 +102,12 @@ type Readdir struct {
 	Entries []ReaddirEntry
 }
 
-// SnapRealm is SnapRealmInfoNew (v1/compat1): ceph_mds_snap_realm with its
+// SnapRealm is SnapRealmInfoNew (v1 or v2, compat 1): ceph_mds_snap_realm with its
 // own and prior-parent snapshot lists, plus last_modified and change_attr.
 type SnapRealm struct {
 	Ino, Created, Parent, ParentSince, Seq uint64
 	Snaps, PriorParentSnaps                []uint64
 	LastModified                           Time
 	ChangeAttr                             uint64
+	Flags                                  *uint32 // Present in Umbrella v2, including an explicit zero.
 }
