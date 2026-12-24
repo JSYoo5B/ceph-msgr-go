@@ -68,12 +68,12 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 	}
 	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
 		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 30 {
+		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 31 {
 		t.Fatal("pinned native provenance missing")
 	}
 	// Only the collector changed since these messages were generated.
 	driver := filepath.Join("..", "..", "..", "tools", "mgr_messages_native_encoder.py")
-	if prototest.EncoderDigest(t, driver) != proof.Driver {
+	if prototest.CurrentEncoderDigest(t, driver) != proof.Driver {
 		t.Fatal("producer differs from retained proof", driver)
 	}
 	producers := map[string]string{"mgr_messages_native_encoder.cc": proof.Wrapper}
@@ -81,7 +81,7 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.TentacleEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
@@ -412,7 +412,7 @@ func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 		"num_objects_repaired": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsRepaired },
 	}
 	stamp := func(u ceph.UTime) string { return fmt.Sprintf("%d.%06d", u.Seconds, u.Nanoseconds/1000) }
-	for name, perfVersion := range map[string]uint8{"pgstats": 1, "pgstats-acceptor": 1} {
+	for name, perfVersion := range map[string]uint8{"pgstats": 1, "pgstats-acceptor": 1, "pgstats-ns": 2} {
 		var fields struct {
 			Epoch uint32            `json:"epoch"`
 			Dump  nativePGStatsDump `json:"dump"`
@@ -430,6 +430,7 @@ func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 			o.KB != n.OSD.KB || o.KBUsed != n.OSD.KBUsed || o.KBAvail != n.OSD.KBAvail || o.KBUsedData != n.OSD.KBUsedData ||
 			o.SnapTrimQueueLen != n.OSD.SnapTrimQueueLen || o.NumSnapTrimming != n.OSD.NumSnapTrimming ||
 			o.NumShardsRepaired != n.OSD.NumShardsRepaired || o.UpFrom != n.OSD.UpFrom || o.Seq != n.OSD.Seq || o.NumPGs != n.OSD.NumPGs ||
+			o.KBUsedOmap != 10 || o.KBUsedMeta != 11 || o.NumPerPoolOSDs != 2 || o.NumPerPoolOmapOSDs != 3 ||
 			o.NumOSDs != n.OSD.NumOSDs || !reflect.DeepEqual(o.OpQueueAgeHist, n.OSD.Histogram.Values) ||
 			o.CommitLatencyNS != n.OSD.Perf.Commit || o.ApplyLatencyNS != n.OSD.Perf.Apply ||
 			int64(o.Statfs.Total) != n.OSD.Statfs["total"] || int64(o.Statfs.Available) != n.OSD.Statfs["available"] ||
@@ -442,11 +443,26 @@ func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 			float64(o.PingTimes[0].FrontLast)/1000 != n.OSD.Ping[0].Interfaces[1].Last {
 			t.Fatalf("%s: ping times %+v, native %+v", name, o.PingTimes, n.OSD.Ping)
 		}
+		ping := o.PingTimes[0]
+		if ping.BackPing != [3]uint32{100, 101, 102} || ping.BackMin != [3]uint32{110, 111, 112} || ping.BackMax != [3]uint32{120, 121, 122} ||
+			ping.FrontPing != [3]uint32{200, 201, 202} || ping.FrontMin != [3]uint32{210, 211, 212} || ping.FrontMax != [3]uint32{220, 221, 222} {
+			t.Fatalf("%s: ping intervals %+v", name, ping)
+		}
 		if len(s.PGs) != len(n.PGs) || len(s.PGs) != 2 {
 			t.Fatal(name, "PG count", len(s.PGs))
 		}
 		for i, e := range s.PGs {
 			p, g := n.PGs[i], e.Stat
+			// Compare against the wrapper inputs even for fields omitted by the dump.
+			if g.LogStart != (ceph.EVersion{Epoch: 3, Version: 4}) || g.OnDiskLogStart != (ceph.EVersion{Epoch: 5, Version: 6}) ||
+				g.LastCleanScrubStamp != (ceph.UTime{Seconds: 20, Nanoseconds: 21}) || !g.OmapStatsInvalid || g.HitSetStatsInvalid || g.ScrubActive != (i == 0) {
+				t.Fatalf("%s: PG %d log or scrub fields %+v", name, i, g)
+			}
+			for j, ts := range []ceph.UTime{g.LastFresh, g.LastChange, g.LastActive, g.LastPeered, g.LastClean, g.LastUnstale, g.LastUndegraded, g.LastFullsized, g.LastBecameActive, g.LastBecamePeered} {
+				if ts.Seconds != uint32(1001+j) || ts.Nanoseconds != uint32(1+j) {
+					t.Fatalf("%s: PG %d timestamp %d: %+v", name, i, j, ts)
+				}
+			}
 			if e.PG.Pool != p.Pool || e.PG.Seed != p.Seed || fmt.Sprintf("%d'%d", g.Version.Epoch, g.Version.Version) != p.Version ||
 				g.ReportedSeq != p.ReportedSeq || g.ReportedEpoch != p.ReportedEpoch || g.State != 1<<1|1<<2|1<<35 || !strings.HasPrefix(p.State, "active+clean") ||
 				!reflect.DeepEqual(g.Up, p.Up) || !reflect.DeepEqual(g.Acting, p.Acting) || g.UpPrimary != p.UpPrimary || g.ActingPrimary != p.ActingPrimary ||

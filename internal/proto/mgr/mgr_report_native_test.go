@@ -204,6 +204,15 @@ func TestPGMapDigestDecodesNativeEncodings(t *testing.T) {
 				g.PoolSums[0].Stat.Up != 3 || g.PoolSums[0].Stat.Acting != 2 || g.OSDSum.UpFrom < 12 {
 				t.Fatalf("populated digest collections differ: %+v", g)
 			}
+			seed := int64(0)
+			if name == "digest-b" {
+				seed = 1
+			}
+			for i, pool := range []PoolStat{g.PoolSums[0].Stat, g.Sum, g.PoolDeltas[0].Stat, g.SumDelta} {
+				if pool.LogSize != 40+seed+int64(i) || pool.OnDiskLogSize != 41+seed+int64(i) {
+					t.Fatalf("%s: pool %d log sizes %d/%d", name, i, pool.LogSize, pool.OnDiskLogSize)
+				}
+			}
 		})
 	}
 }
@@ -229,7 +238,7 @@ func TestMgrReportRefusesWhatTheNativeDecoderRefuses(t *testing.T) {
 		}
 	}
 	m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
-	if err != nil || m.Epoch != 7 || m.Services["gotest"].Daemons["reporter"].GID != 4242 {
+	if err != nil || m.Epoch != 7 || m.Services["gotest"].Daemons["reporter"].GID != 4242 || m.Services["gotest"].Daemons["reporter"].StartSec != 1700000050 || m.Services["gotest"].Daemons["reporter"].StartNsec != 9 {
 		t.Fatal("native service map", m, err)
 	}
 }

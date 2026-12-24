@@ -23,7 +23,7 @@ class MgrMessagesReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.model(root)
-            self.assertEqual(len(oracle.collect(root)), 30)
+            self.assertEqual(len(oracle.collect(root)), 31)
             extra = root / "foreign.front.bin"
             extra.write_bytes(b"foreign")
             with self.assertRaisesRegex(RuntimeError, "artifact set"):

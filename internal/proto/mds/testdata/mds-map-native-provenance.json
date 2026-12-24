@@ -1,15 +1,16 @@
 {
-  "binary_sha256": "c53d6b27bcee078d6ebf717480f03d19f1e7bfca3e5badcdfb79bf9c9267edd5",
+  "binary_sha256": "1cfe7b6e74a1bd3fe056c0d4efb20367eb3463585eaa666626dec35d6d63119f",
   "bootstrap_sources_sha256": {
-    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
-    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_builder.py": "57fe67084e52200aa9930e2b8accf0df742afd457daf7fe7ca7dd5b5aa2bc682",
+    "native_env.py": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
-    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+    "native_features.py": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
   },
   "build_driver_sha256": "0bae0af8d9ee4fd614001b2800bf27b6d08af38e1a5e7cef19e6c05d21190f16",
   "builder_termination_completed": true,
   "canonical_message_encode_verified": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
+  "ceph_release": "tentacle",
   "fixtures": {
     "mds-map-native-fsmap-empty": {
       "data_bytes": 0,
@@ -105,14 +106,14 @@
       "data_bytes": 0,
       "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "decoded_map": {
-        "encoded_map_sha256": "0e432ff85fb64360aea3a89975f15b069b6811632298645dc1cc9629f17c814a",
+        "encoded_map_sha256": "e1af16a3759457b5a099cdee6e5b0bedec66db1bfa2a86084c1f7b4be1c9d41a",
         "entry_count": 2,
         "epoch": 23,
         "fsid_hex": "00112233445566778899aabbccddeeff",
         "message_type": 21
       },
-      "front_bytes": 1964,
-      "front_sha256": "45d37dd81aa56e94a826a12b7fe38589a36b08ee29490d075911e4439f71d161",
+      "front_bytes": 2120,
+      "front_sha256": "aec987fa3b74fca9bffbd7efbec932e444d9a3a371ba195f3f96e34d66f59aac",
       "header_bytes": 41,
       "header_sha256": "a67615ab92675920167adac73351915419312b4b05e75e6da0dadb47c0927b17",
       "native_header": {
@@ -121,7 +122,7 @@
         "data_len": 0,
         "data_off": 0,
         "flags": 1,
-        "front_len": 1964,
+        "front_len": 2120,
         "middle_len": 0,
         "priority": 127,
         "reserved": 0,
@@ -135,14 +136,14 @@
       "data_bytes": 0,
       "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "decoded_map": {
-        "encoded_map_sha256": "b88c9d1f202e4ab8e5d16ae773dc8da9d7514eef9cdcd0089373cd19d00cea4f",
+        "encoded_map_sha256": "d8e49495e15d608b9f7043ac46acfd7ec74f86fe063667fa118f8c1c6bf1713f",
         "entry_count": 2,
         "epoch": 24,
         "fsid_hex": "00112233445566778899aabbccddeeff",
         "message_type": 21
       },
-      "front_bytes": 2012,
-      "front_sha256": "4aed09b4d7fec5a2888783e443b3201fffd00b6fb66e6f3039f96147d83190cc",
+      "front_bytes": 2168,
+      "front_sha256": "27a4f2f10ddb9118f03d01f85465795d8001594c6674cd450b5bdc2ffc741a60",
       "header_bytes": 41,
       "header_sha256": "a67615ab92675920167adac73351915419312b4b05e75e6da0dadb47c0927b17",
       "native_header": {
@@ -151,7 +152,7 @@
         "data_len": 0,
         "data_off": 0,
         "flags": 1,
-        "front_len": 2012,
+        "front_len": 2168,
         "middle_len": 0,
         "priority": 127,
         "reserved": 0,
@@ -166,7 +167,7 @@
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
   "launcher_sha256": "0bae0af8d9ee4fd614001b2800bf27b6d08af38e1a5e7cef19e6c05d21190f16",
-  "loader_audit": "\tlinux-vdso.so.1 (0x00007fff5ed90000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007993b4000000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007993b6d24000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007993b6ced000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007993b3a36000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007993b6cba000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007993b6ca0000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007993b6c96000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007993b380d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007993b6c79000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007993b3603000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007993b6b9a000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007993b6daf000)\n",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffc0d5a2000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007df4bf600000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007df4c22a0000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007df4c2269000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007df4bf036000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007df4c2236000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007df4c221c000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007df4c2212000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007df4bee0d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007df4c21f5000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007df4bec03000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007df4beb26000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007df4c232b000)\n",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
   "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
@@ -223,5 +224,5 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five freshly constructed native FSMapUser/MDSMap messages canonically Message::encode encoded once and separately decoded; empty payloads required and decoded objects never re-encoded",
-  "wrapper_sha256": "2c376d57d1af6328efdd65662e7ade944eb044b44b10b50356bc12b84eac8bf2"
+  "wrapper_sha256": "4e8bb41293a043d4b60a5fdb23bbaa125d0f07f89c416b8f537ad558e948c5f5"
 }

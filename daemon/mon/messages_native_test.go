@@ -19,12 +19,14 @@ import (
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // monServiceVector is one fixture of
@@ -110,7 +112,7 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
+		if prototest.CurrentEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}
@@ -252,10 +254,16 @@ func TestMonMessagesDecodeNative(t *testing.T) {
 // native producer set.
 func monCheckNativeRequest(t *testing.T, name string, v any) {
 	t.Helper()
+	if monCheckQuorum(t, name, v) {
+		return
+	}
 	pool := int64(3)
 	want := map[string]any{
-		"auth":       cephmon.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
-		"get-osdmap": cephmon.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
+		"get-map":        GetMapRequest{},
+		"mgr-beacon":     MgrBeacon{PaxosVersion: 71, Beacon: cephmaps.MgrBeacon{FSID: monNativeFSID, GlobalID: 4242, Name: "reporter", Available: true, ServerAddresses: monNativeAddrs(6810), Metadata: map[string]string{"zone": "a"}, Services: map[string]string{"dashboard": "https://example.org/"}, Features: 0x35}},
+		"mon-mgr-report": cephmgr.MonMgrReport{GlobalID: 4343, HealthChecks: []cephmgr.HealthCheck{{Code: "REPORT_WARN", Severity: cephmgr.HealthWarn, Summary: "sample", Detail: []string{}, Count: 3}}, Progress: []cephmgr.ProgressEvent{{ID: "rebuild", Message: "copying", Progress: 0.25, AddToStatus: true}}, ServiceMap: []byte{}, Digest: []byte{}},
+		"auth":           cephmon.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
+		"get-osdmap":     cephmon.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
 		"subscribe": cephmon.MonSubscribe{Hostname: "go-client", Entries: []cephmon.MonSubscription{
 			{Topic: "mdsmap.1"}, {Topic: "monmap", Start: 4, Flags: 1}, {Topic: "osdmap", Start: 41}}},
 		"mon-command": cephmon.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
@@ -299,7 +307,10 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		}
 		return
 	}
-	if want != nil && !reflect.DeepEqual(v, want) {
+	if want == nil {
+		t.Fatalf("%s: missing native request expectation", name)
+	}
+	if !reflect.DeepEqual(v, want) {
 		t.Errorf("%s: decoded\n %#v\nnative values\n %#v", name, v, want)
 	}
 }
@@ -452,4 +463,63 @@ func TestMonLoadTargetsDecodesToPublicType(t *testing.T) {
 	if got.GlobalID != 4300 || !slices.Equal(got.Targets, []int32{1, 2}) {
 		t.Fatalf("decoded %+v", got)
 	}
+}
+
+// Compare the wrapper inputs independently of the re-encoding check.
+func monCheckQuorum(t *testing.T, name string, value any) bool {
+	t.Helper()
+	var ok bool
+	switch v := value.(type) {
+	case cephmon.MonProbe:
+		var first, last, required uint64
+		if name == "probe-2" {
+			first, last = 10, 20
+		}
+		if name == "probe-6" {
+			required = 0x0401020002040000
+		}
+		ok = name == fmt.Sprintf("probe-%d", v.Op) && v.PaxosFirst == first && v.PaxosLast == last && v.RequiredFeatures == required && v.Name == "b"
+	case cephmon.MonSync:
+		cookie := uint64(0x1122334455667788)
+		if name == "sync-1" {
+			cookie = 0
+		}
+		ok = name == fmt.Sprintf("sync-%d", v.Op) && v.Cookie == cookie && v.LastCommitted == 40+uint64(v.Op)
+	case cephmon.MonElection:
+		ok = name == fmt.Sprintf("election-%d", v.Op) && v.Epoch == 7+uint32(v.Op) && v.FSID == monNativeFSID
+	case cephmon.MonPaxos:
+		var uncommitted uint64
+		if name == "paxos-2" {
+			uncommitted = 399
+		}
+		ok = name == fmt.Sprintf("paxos-%d", v.Op) && v.Epoch == 9 && v.FirstCommitted == 100 && v.LastCommitted == 120+uint64(v.Op) && v.PNFrom == 300 && v.PN == 400+uint64(v.Op) && v.UncommittedPN == uncommitted &&
+			v.LeaseTimestamp == (ceph.UTime{Seconds: 1700000005, Nanoseconds: 6}) && v.SentTimestamp == (ceph.UTime{Seconds: 1700000001, Nanoseconds: 5})
+	case cephmon.MonTimeCheck2:
+		ok = name == fmt.Sprintf("timecheck-%d", v.Op) && v.Epoch == 9 && v.Round == 4+uint64(v.Op)
+	case cephmon.MonPing:
+		ok = name == "ping-plain" && v.MinMessageSize == 13 || name == "ping-reply-padded" && v.MinMessageSize == 96
+	case cephmon.MonJoin:
+		ok = (name == "join" || name == "join-location") && v.PaxosVersion == 55 && v.Name == "d" && v.ForceLoc == (name == "join-location")
+	case cephmon.MonForward:
+		n := v.Message
+		ok = (name == "forward-command" || name == "forward-statfs") && v.TID == 77 && n.FrontCRC == wire.CRC(0, n.Front) && n.MiddleCRC == wire.CRC(0, n.Middle) && n.DataCRC == wire.CRC(0, n.Data)
+	case cephmon.MonRoute:
+		ok = (name == "route-command" || name == "route-statfs" || name == "route-none") && v.SessionMonTID == 78 && (v.Message == nil) == (name == "route-none")
+	case cephmon.MonScrub:
+		ok = name == fmt.Sprintf("scrub-%d", v.Op) && v.Version == 120
+	case cephmon.MonGlobalID:
+		ok = name == "global-id" && v.OldMaxID == 14096 && v.PaxosVersion == 60
+	case cephmon.MonUsedPendingKeys:
+		ok = name == "used-pending-keys" && len(v.Keys) == 2
+	case cephmon.MonHealthChecks:
+		ok = (name == "health-checks" || name == "health-checks-empty") && v.PaxosVersion == 61
+	case cephmon.LogAck:
+		ok = (name == "log-ack" || name == "log-ack-channel") && v.Last == 88
+	default:
+		return false
+	}
+	if !ok {
+		t.Errorf("%s: quorum input differs: %+v", name, value)
+	}
+	return true
 }

@@ -521,7 +521,7 @@ void erasure(const std::filesystem::path& root) {
       emit_trace<MOSDECSubOpWrite>(root, "ec-write-trace", *m, m->get_payload().length() - 24, check_ec_write);
     }
   }
-  {
+  for (bool applied : {true, false}) {
     auto m = ceph::make_message<MOSDECSubOpWriteReply>();
     m->pgid = spg_t(pg_ec, shard_id_t(0));
     m->map_epoch = 55;
@@ -530,16 +530,16 @@ void erasure(const std::filesystem::path& root) {
     m->op.tid = 0x6611;
     m->op.last_complete = eversion_t(55, 40);
     m->op.committed = true;
-    m->op.applied = true;
+    m->op.applied = applied;
     m->set_priority(CEPH_MSG_PRIO_HIGH);
-    emit(root, "ec-write-reply", m.get(), all_features, MSG_OSD_EC_WRITE_REPLY, 2, 1, 0, CEPH_MSG_PRIO_HIGH);
-    auto check = [](MOSDECSubOpWriteReply& d) {
+    emit(root, applied ? "ec-write-reply" : "ec-write-reply-committed", m.get(), all_features, MSG_OSD_EC_WRITE_REPLY, 2, 1, 0, CEPH_MSG_PRIO_HIGH);
+    auto check = [applied](MOSDECSubOpWriteReply& d) {
       require(d.pgid == spg_t(pg_ec, shard_id_t(0)) && d.map_epoch == 55 && d.min_epoch == 53 && same_shard(d.op.from, 3, 2) &&
-              d.op.tid == 0x6611 && d.op.last_complete == eversion_t(55, 40) && d.op.committed && d.op.applied, "ec write reply redecode");
+              d.op.tid == 0x6611 && d.op.last_complete == eversion_t(55, 40) && d.op.committed && d.op.applied == applied, "ec write reply redecode");
     };
     auto d = redecode<MOSDECSubOpWriteReply>(*m);
     check(*d);
-    emit_trace<MOSDECSubOpWriteReply>(root, "ec-write-reply-trace", *m, m->get_payload().length() - 24, check);
+    if (applied) emit_trace<MOSDECSubOpWriteReply>(root, "ec-write-reply-trace", *m, m->get_payload().length() - 24, check);
   }
   for (auto [name, features] : std::vector<std::pair<std::string, uint64_t>>{{"ec-read", all_features}}) {
     auto m = ec_read();
