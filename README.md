@@ -18,7 +18,10 @@ and ticket renewal, plus CRC/AES MGR registration, all four replicated OSD
 profiles and CephFS sessions, data, capabilities and multi-frame reconnect.
 Umbrella also verified secure AES256K commands and MON, MGR, OSD and MDS
 daemon control paths. IPv6 and mixed releases were not exercised on these pins.
-Reef clients target v18.2.7 with AES and v6 or v8 OSD requests. Dial
+
+Reef v18.2.7 clients verified IPv4 secure AES commands, map waits and ticket
+renewal, CRC/AES service registration, v6 and both v8 OSD profiles, CephFS
+inode requests, data, capability flushes and multi-frame reconnect. Dial
 rejects the v9 profile before object I/O when the MON minimum is Reef. A successful
 connection does not certify every patch, configuration, platform or
 higher-level storage operation.

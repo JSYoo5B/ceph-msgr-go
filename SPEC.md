@@ -531,7 +531,7 @@ a synthetic round trip, setup success or a skipped required case.
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
 | Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client rows and four daemon control rows |
 | Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | 11 AES client rows |
-| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | None |
+| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | 10 AES client rows |
 | Quincy (17.2) and earlier | None planned | None planned | None |
 
 The reference is Ceph
@@ -583,6 +583,16 @@ individually with the [scenario planner](.github/scenarios/README.md).
   and MDS standby and rank transitions with stock daemons. The OSD-backed
   control rows used one MemStore replica. These checks do not cover every
   peer message, a full daemon implementation or persistent storage.
+
+Reef v18.2.7 passed the same IPv4 AES command, map, renewal and service
+paths and the 6/6, 8/6 and 8/8 object rows. Its CRC/AES CephFS rows
+verified session admission and inode requests, data, flushes and multi-frame
+reconnect. The MDS fixture binds session ownership by GID and address
+against server-side auth_name filters because Reef omits the printed name.
+The Reef listsnaps CLI omits the sequence. Tests compare the OSD sequence
+to the MDS snapshot context and compare clone details against the CLI.
+Reef does not expose the later MGR autotune and MDS async directory
+operation switches. The tests make no claims about those settings.
 
 IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
 and the cross product of profiles, modes and key types remain unverified
