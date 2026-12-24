@@ -595,7 +595,7 @@ on lossless resume. With Tentacle's default settings, front and back
 heartbeats stayed uncompressed. With `ms_osd_compress_mode=force` and
 `ms_osd_compression_algorithm` set separately to `snappy` and `zstd`,
 both initiators negotiated the configured method and exchanged compressed
-pings and replies above 1 KiB on both channels. On a Go-initiated cluster
+pings and replies above 1 KiB on both channels. On the cluster
 connection the stock OSD acknowledged a compressed full map for each
 method. This verifies transport receipt only. Public sessions between OSDs
 lack live compression evidence.

@@ -22,7 +22,7 @@ import (
 // setting. For each initiator, compare the front and back heartbeat identity and
 // stock messenger dump with COMPRESSION_DONE and the preamble flag of
 // a complete, decoded MOSDPing above the default threshold in each direction.
-// On a separate Go-initiated cluster session, check a MON-sourced map
+// On a separate cluster session, check a MON-sourced map
 // share and its transport acknowledgement in the same generation.
 //
 //spec:live Compression
@@ -42,9 +42,9 @@ func TestCephOSDRoleCompressionIntegration(t *testing.T) {
 }
 
 type osdHeartbeatProbe struct {
-	want         messenger.Compression
-	dial, accept compressionTap
-	servers      map[osd.HeartbeatChannel]*heartbeatServer
+	want                        messenger.Compression
+	dial, accept, clusterAccept compressionTap
+	servers                     map[osd.HeartbeatChannel]*heartbeatServer
 }
 
 type heartbeatTapListener struct {
@@ -224,7 +224,7 @@ func (p *osdHeartbeatProbe) verifyCluster(t *testing.T, parent context.Context, 
 		t.Fatal(err)
 	}
 	id := peer.Identity()
-	if !id.Dialed || peer.State().Compression != p.want {
+	if peer.State().Compression != p.want {
 		t.Fatal("cluster negotiation", peer.State())
 	}
 	// A subscription can start after the first retained epoch. Request
@@ -238,23 +238,37 @@ func (p *osdHeartbeatProbe) verifyCluster(t *testing.T, parent context.Context, 
 	if err := sent.Result(ctx); err != nil || sent.AcknowledgedIn() != id.Generation {
 		t.Fatal("cluster map ACK", err, peer.State())
 	}
+	// Dial may reuse the stock connection established during boot.
+	// Only osd.0 is admitted on this cluster listener. Attribute the
+	// outgoing share to the requester or responder that actually sent it.
+	conns := p.clusterAccept.connections()
+	if id.Dialed {
+		conns = p.dial.connections()
+	}
 	target := nativeV2Address(t, stock.Cluster.Addrvec)
-	for _, c := range p.dial.connections() {
-		if c.closed || c.endpoint != target.Endpoint.String() {
+	for _, c := range conns {
+		if c.closed || (id.Dialed && c.endpoint != target.Endpoint.String()) {
 			continue
+		}
+		if !id.Dialed {
+			c.out, c.in = c.in, c.out
 		}
 		x := readCompressionExchange(c.out, c.in)
 		enabled := p.want != messenger.CompressionNone
-		if !x.request || !x.requestEnabled || !slices.Contains(x.requestMethods, uint32(p.offer())) || !x.done || x.doneEnabled != enabled || x.doneMethod != uint32(p.want) {
-			t.Fatal("cluster negotiation", x)
+		messages := x.messagesOut
+		if !id.Dialed {
+			messages = x.messagesIn
 		}
-		for _, m := range x.messagesOut {
+		for _, m := range messages {
 			if m.kind == ceph.OSDMapMessage && m.negotiated && m.logical >= 1024 && m.compressed == enabled {
-				t.Logf("cluster method=%d MOSDMap logical=%d compressed=%t acknowledged", x.doneMethod, m.logical, m.compressed)
+				if !x.request || x.requestEnabled != (id.Dialed || enabled) || (x.requestEnabled && !slices.Contains(x.requestMethods, uint32(p.offer()))) || !x.done || x.doneEnabled != enabled || x.doneMethod != uint32(p.want) {
+					t.Fatal("cluster negotiation", x)
+				}
+				t.Logf("cluster method=%d MOSDMap logical=%d compressed=%t acknowledged dialed=%t", x.doneMethod, m.logical, m.compressed, id.Dialed)
 				return
 			}
 		}
-		t.Fatalf("missing cluster map: %+v (%v)", x.messagesOut, x.outEnd)
+
 	}
-	t.Fatal("missing cluster connection")
+	t.Fatal("missing cluster map on the live connection", id.Dialed)
 }

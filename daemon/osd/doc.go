@@ -69,7 +69,7 @@
 // against Tentacle with each side dialing. Stock defaults selected no method.
 // With ms_osd_compress_mode=force, the stock messenger reported Snappy or Zstd for
 // receive and transmit and both ping and reply frames carried the compressed
-// flag. On a Go-initiated cluster connection the stock OSD acknowledged a
+// flag. On the cluster connection the stock OSD acknowledged a
 // compressed OSDMap for each method. Map application and compression on
 // public sessions are outside this evidence.
 //

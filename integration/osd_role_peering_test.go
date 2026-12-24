@@ -611,6 +611,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		if probe != nil {
 			options.Compression = []messenger.Compression{probe.offer()}
 			backListener = heartbeatTapListener{backListener, &probe.accept}
+			clusterListener = heartbeatTapListener{clusterListener, &probe.clusterAccept}
 			options.DialContext = probe.dial.dialer(dial)
 			frontListener = heartbeatTapListener{frontListener, &probe.accept}
 		}
