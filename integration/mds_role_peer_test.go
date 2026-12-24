@@ -426,6 +426,10 @@ func summarize(m *mds.PeerMessage) string {
 	}
 	p := m.Content
 	switch {
+	case p.Heartbeat != nil:
+		return fmt.Sprintf("MHeartbeat beat %d", p.Heartbeat.Beat)
+	case p.RankPing != nil:
+		return fmt.Sprintf("MMDSPing sequence %d", p.RankPing.Sequence)
 	case p.ExportDirDiscover != nil:
 		v := p.ExportDirDiscover
 		return fmt.Sprintf("MExportDirDiscover tid %d from %d dirfrag %#x.%x path %#x/%q", v.TID, v.From, v.DirFrag.Ino, v.DirFrag.Frag, v.Path.Ino, v.Path.Path)
@@ -480,6 +484,7 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *mds.Peer, m
 	// The consumer acts in the state it beacons, which a map publishes
 	// only afterwards.
 	selfState := c.rank.state
+	selfRank, _, assigned := c.rank.published()
 	c.rank.mu.Unlock()
 
 	event := mdsPeerEvent{Session: index, Generation: m.Generation, Sequence: m.Sequence, Type: m.Type, Verdict: verdict, Summary: summarize(m), Content: m.Content}
@@ -531,6 +536,10 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *mds.Peer, m
 	}
 	content := m.Content
 	switch {
+	case content.RankPing != nil && assigned && selfRank == 1 && id.PeerName == 0:
+		reply("MMDSMetrics", cephmds.PeerMessage{RankMetrics: &cephmds.RankMetrics{Sequence: content.RankPing.Sequence, Rank: selfRank}})
+	case content.Heartbeat != nil && assigned && selfRank == 1 && id.PeerName == 0:
+		reply("MHeartbeat", cephmds.PeerMessage{Heartbeat: &cephmds.Heartbeat{Beat: content.Heartbeat.Beat}})
 	case content.ExportDirDiscover != nil:
 		v := content.ExportDirDiscover
 		reply("MExportDirDiscoverAck", cephmds.PeerMessage{ExportDirDiscoverAck: &cephmds.ExportDirDiscoverAck{TID: v.TID, DirFrag: v.DirFrag, Success: true}})
@@ -720,6 +729,11 @@ func (r *mdsRoleRank) close() {
 // delivered once, in the same generation, and rank 0 completes the export
 // rather than cancelling it (no MExportDirCancel), because a resumed
 // session is no fault at rank 0's MDS layer.
+//
+// After stock recovery, the fixture enables balance_automate. Rank 1
+// answers each new ping with empty metrics using the same sequence and
+// each heartbeat with zero load for that beat. Require the corresponding
+// rank-0 handler logs for both. A Messenger ACK alone is insufficient.
 //
 // Stock restart: `ceph mds fail` of the stock GID; the stock daemon
 // respawns with a new address vector and the MON gives it rank 0 again.
@@ -1180,6 +1194,44 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		}
 	}
 
+	// Match independent rank-0 handler logs to the two separate counters.
+	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-services", "services"); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	serviceCtx, stopServices := context.WithTimeout(ctx, 90*time.Second)
+	defer stopServices()
+	peers.mu.Lock()
+	startEvent := len(peers.events)
+	peers.mu.Unlock()
+	var ping, beat bool
+	for round := 0; !ping || !beat; round++ {
+		select {
+		case <-serviceCtx.Done():
+			t.Fatalf("stock responses: ping %t heartbeat %t", ping, beat)
+		case <-time.After(time.Second):
+		}
+		r := mdsRolePeer(t, ctx, controlDir, fmt.Sprintf("mds-peer-service-log-%d", round), "log")
+		if r.Error != "" {
+			t.Fatal(r.Error)
+		}
+		peers.mu.Lock()
+		for _, event := range peers.events[startEvent:] {
+			if event.Content == nil || event.Verdict != mdsPeerFresh {
+				continue
+			}
+			for _, line := range r.Log {
+				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying 0 updates for rank=1 with sequence number %d", v.Sequence)) {
+					ping = true
+					t.Log("stock:", line)
+				}
+				if v := event.Content.Heartbeat; !beat && v != nil && strings.Contains(line, fmt.Sprintf("got heartbeat %d from 1 ", v.Beat)) {
+					beat = true
+					t.Log("stock:", line)
+				}
+			}
+		}
+		peers.mu.Unlock()
+	}
 	// Go restart with a fresh nonce: the instance is closed and failed.
 	first.close()
 	if r := mdsRole(t, ctx, controlDir, "mds-peer-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
