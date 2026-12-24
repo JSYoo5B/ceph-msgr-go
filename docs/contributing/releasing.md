@@ -69,6 +69,26 @@ for any changed commit, including a different publication merge.
    attachment, including archive contents, filenames and embedded paths.
    Obtain explicit publication approval for the version and commit.
 
+## Dry run before tagging
+
+For the automatic publication path use a clean checkout of the protected
+push SHA, authenticated read access to Actions, checks and release drafts,
+and the push run ID and latest attempt. Use the appropriate command.
+
+```sh
+python3 tools/release.py evidence --target main --version v0.2.0 --sha "$candidate" --run "$run" --attempt "$attempt"
+python3 tools/release.py evidence --target support/0.1 --registered support/0.1 --version v0.1.1 --sha "$candidate" --run "$run" --attempt "$attempt"
+```
+
+The verifier reads the current tip, tag refs and matching drafts.
+Pin any existing draft to the exact commit. It checks the push's
+qualification and both push code workflows, reconstructs coverage and
+checks fresh job evidence or verifies promotion reuse again. Copy the
+summary and investigation links into the notes. Review all recovered
+failures, verify the tag rules separately and repeat after any change.
+Neither this command nor the workflow writes a tag or publishes notes.
+Manual qualification evidence alone cannot certify a publication push.
+
 ## Publish the checked commit
 
 From a clean checkout with the verified candidate and an unused version,

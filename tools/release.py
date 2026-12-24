@@ -623,6 +623,9 @@ def verify(get, run, attempt, sha, names):
 
 
 def evidence(args):
+    if args.target or args.version or args.registered:
+        import pretag
+        return pretag.evidence(args)
     revision(args.sha)
     plan = build(args.sha, planner.load_catalog_document(args.sha), "qualify")
     controller = api("actions/runs/%d" % args.run)["head_sha"]
@@ -710,6 +713,10 @@ def main():
         command = commands.add_parser(name)
         command.set_defaults(handler=handler)
         command.add_argument("--sha", required=True)
+        if name == "evidence":
+            command.add_argument("--target")
+            command.add_argument("--version")
+            command.add_argument("--registered", action="append", default=[])
         if name != "evidence":
             command.add_argument("--mode", choices=["qualify", "replay", "representative", "rehearse"], required=True)
         if name == "plan":
