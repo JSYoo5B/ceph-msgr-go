@@ -179,5 +179,13 @@ with `--profiles` for CPU, block and mutex attribution. Keep profiles private.
 
 ```sh
 go tool pprof -top -alloc_space ../client-results/secure-default/allocs.pprof
+go tool pprof -top -inuse_space ../client-results/secure-default/connected.pprof
 go tool pprof -top -inuse_space ../client-results/secure-default/heap.pprof
 ```
+
+Compare estimated GC and assist CPU seconds with `runtime_total_cpu_s`
+from the same runtime clock. Assist is part of GC. These estimates can
+include scheduling delays and cannot be compared with process `cpu_s`
+from getrusage. Use `connected.pprof` after idle GC and `heap.pprof`
+after disconnect GC. Check that the 12 MiB soft limit increases collections
+relative to the default on the same workload before interpreting its effect.

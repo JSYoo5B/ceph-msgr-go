@@ -36,13 +36,13 @@ def main():
                        env=env, check=True, timeout=180)
         for mode in ("secure", "crc"):
             for label, settings in (("default", {}), ("gc50", {"GOGC": "50"}),
-                                    ("limit", {"GOMEMLIMIT": "64MiB"})):
+                                    ("limit", {"GOMEMLIMIT": "12MiB"})):
                 target = root / f"{mode}-{label}"
                 target.mkdir()
                 (target / "environment.json").write_text(json.dumps(dict(manifest, settings=settings), indent=2))
                 flags = []
                 if args.profiles:
-                    flags = ["-test.cpuprofile=cpu.pprof", "-test.mutexprofile=mutex.pprof",
+                    flags = ["-test.memprofilerate=65536", "-test.cpuprofile=cpu.pprof", "-test.mutexprofile=mutex.pprof",
                              "-test.blockprofile=block.pprof"]
                 subprocess.run([binary, "-test.run=^$", "-test.bench=^BenchmarkClientLoad$",
                                 "-test.benchtime=1x", "-test.timeout=120s", *flags],

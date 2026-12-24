@@ -23,14 +23,15 @@ import (
 const loadWorkers = 2
 
 type loadCounters struct {
-	allocated, cycles uint64
-	cpu, gc, assist   float64
+	allocated, cycles      uint64
+	cpu, gc, assist, total float64
 }
 
 func counters(b *testing.B) loadCounters {
 	samples := []metrics.Sample{
 		{Name: "/gc/heap/allocs:bytes"}, {Name: "/gc/cycles/total:gc-cycles"},
 		{Name: "/cpu/classes/gc/total:cpu-seconds"}, {Name: "/cpu/classes/gc/mark/assist:cpu-seconds"},
+		{Name: "/cpu/classes/total:cpu-seconds"},
 	}
 	metrics.Read(samples)
 	var usage syscall.Rusage
@@ -38,7 +39,7 @@ func counters(b *testing.B) loadCounters {
 		b.Fatal(err)
 	}
 	return loadCounters{samples[0].Value.Uint64(), samples[1].Value.Uint64(),
-		float64(usage.Utime.Nano()+usage.Stime.Nano()) / 1e9, samples[2].Value.Float64(), samples[3].Value.Float64()}
+		float64(usage.Utime.Nano()+usage.Stime.Nano()) / 1e9, samples[2].Value.Float64(), samples[3].Value.Float64(), samples[4].Value.Float64()}
 }
 
 func footprint(b *testing.B) map[string]uint64 {
@@ -98,8 +99,9 @@ func (p loadPhase) measure(b *testing.B, op func(int, int, int, bool) error) map
 		"MiB_s":  float64(n*p.size) / (1 << 20) / seconds,
 		"p99_ns": latency[(99*n-1)/100], "cpu_s": after.cpu - before.cpu,
 		"allocated_bytes_s": float64(allocated) / seconds, "bytes_op": float64(allocated) / float64(n),
-		"gc_cycles": after.cycles - before.cycles, "gc_cpu_s": after.gc - before.gc,
-		"assist_s": after.assist - before.assist, "end": footprint(b),
+		"gc_cycles": after.cycles - before.cycles, "runtime_total_cpu_s": after.total - before.total,
+		"runtime_gc_cpu_s":     after.gc - before.gc,
+		"runtime_assist_cpu_s": after.assist - before.assist, "end": footprint(b),
 	}
 	if n >= 10000 {
 		row["p999_ns"] = latency[(999*n-1)/1000]
@@ -107,12 +109,12 @@ func (p loadPhase) measure(b *testing.B, op func(int, int, int, bool) error) map
 	return row
 }
 
-func saveLoadProfile(b *testing.B, dir, name string) {
+func saveLoadProfile(b *testing.B, dir, name, kind string) {
 	f, err := os.Create(filepath.Join(dir, name+".pprof"))
 	if err != nil {
 		b.Fatal(err)
 	}
-	if err := errors.Join(pprof.Lookup(name).WriteTo(f, 0), f.Close()); err != nil {
+	if err := errors.Join(pprof.Lookup(kind).WriteTo(f, 0), f.Close()); err != nil {
 		b.Fatal(err)
 	}
 }
@@ -144,14 +146,15 @@ func BenchmarkClientLoad(b *testing.B) {
 	result["idle"] = footprint(b)
 	runtime.GC()
 	result["idle_after_gc"] = footprint(b)
-	saveLoadProfile(b, dir, "allocs")
+	saveLoadProfile(b, dir, "connected", "heap")
+	saveLoadProfile(b, dir, "allocs", "allocs")
 	runtime.KeepAlive(op)
 	if err := disconnect(); err != nil {
 		b.Fatal(err)
 	}
 	runtime.GC()
 	result["disconnected_after_gc"] = footprint(b)
-	saveLoadProfile(b, dir, "heap")
+	saveLoadProfile(b, dir, "heap", "heap")
 	result["cleanup"] = "client closed and peer reaped"
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
