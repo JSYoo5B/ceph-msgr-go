@@ -137,3 +137,31 @@ test "$(go list -m -f '{{.Version}}' "$module")" = "$version"
 printf '%s\n' 'package consumer' "import \"$module/client/control\"" 'var Dial = control.Dial' > consumer.go
 go build .
 ```
+
+## Review branch protection before cutover
+
+The read-only policy commands derive branch rules from the current
+`main.json` template and `publication-policy.json`. Supply every approved
+support line consistently. Omit the example line if unregistered.
+
+```sh
+python3 .github/scripts/main_rules.py policy snapshot --registered support/0.1 > "$before"
+python3 .github/scripts/main_rules.py policy plan --registered support/0.1
+python3 .github/scripts/main_rules.py policy ready --registered support/0.1
+python3 .github/scripts/main_rules.py policy verify --registered support/0.1
+python3 .github/scripts/main_rules.py policy rollback --registered support/0.1 --before "$before"
+```
+
+Keep the private snapshot outside the checkout. Confirm default branch,
+branch tips, staged variables, open PR destinations and workflow revisions
+separately. Review the plan and require representative open PRs before
+activation. The candidate producer admits only same-repository develop
+promotions to main. Main can contain merge commits absent from develop,
+so strict freshness there would force a backmerge. Maintenance branches
+require strict freshness. Development requires no release check.
+Readiness checks delivery, not approval. After an independently authorized
+cutover verify both the named rulesets and effective branch rules.
+If delivery fails, stop merges, compare the rollback diff with the saved
+snapshot and restore the affected rules, default and PR bases under
+maintainer control. Recheck delivery before resuming. Never remove
+history or version protections or rewrite branch tips to roll back.

@@ -1,0 +1,10 @@
+{
+  "template": "main.json",
+  "candidate": "Release candidate validated ({target})",
+  "integration_id": 15368,
+  "branches": {
+    "develop": {"candidate": false, "strict": false},
+    "main": {"candidate": true, "strict": false},
+    "support": {"candidate": true, "strict": true}
+  }
+}
