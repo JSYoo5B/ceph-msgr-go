@@ -226,6 +226,9 @@ std::string realm_json(const SnapRealmInfoNew& r) {
                  jkv("num_prior_parent_snaps", jnum(r.info.h.num_prior_parent_snaps)),
                  jkv("my_snaps", jarr(snaps)), jkv("prior_parent_snaps", jarr(prior)),
                  jkv("last_modified", time_json(r.last_modified)),
+#if MSGR_CEPH_RELEASE == 21
+                 jkv("flags", jnum(r.flags)),
+#endif
                  jkv("change_attr", jnum(r.change_attr))});
 }
 
@@ -463,7 +466,11 @@ SnapRealmInfoNew realm(uint64_t ino, uint64_t created, uint64_t parent, uint64_t
   info.h.parent = parent;
   info.my_snaps = std::move(snaps);
   info.prior_parent_snaps = std::move(prior);
+#if MSGR_CEPH_RELEASE == 21
+  return SnapRealmInfoNew(info, last_modified, change_attr, SnapRealmInfoNew::SNAPDIR_VISIBILITY);
+#else
   return SnapRealmInfoNew(info, last_modified, change_attr);
+#endif
 }
 
 ceph::buffer::list xattr_blob(const std::vector<std::pair<std::string, std::string>>& entries) {

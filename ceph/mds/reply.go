@@ -102,11 +102,12 @@ type Readdir struct {
 	Entries []ReaddirEntry
 }
 
-// SnapRealm is SnapRealmInfoNew (v1/compat1): ceph_mds_snap_realm with its
+// SnapRealm is SnapRealmInfoNew (v1 or v2, compat 1): ceph_mds_snap_realm with its
 // own and prior-parent snapshot lists, plus last_modified and change_attr.
 type SnapRealm struct {
 	Ino, Created, Parent, ParentSince, Seq uint64
 	Snaps, PriorParentSnaps                []uint64
 	LastModified                           Time
 	ChangeAttr                             uint64
+	Flags                                  *uint32 // Present in Umbrella v2, including an explicit zero.
 }

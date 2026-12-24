@@ -270,10 +270,15 @@ func TestDecodeReplyEnvelopeForwardAndSnapTrace(t *testing.T) {
 		b.U32(1700000000)
 		b.U32(0)
 		b.U64(4)
-		snap.Struct(1, 1, b.Data)
+		if ino == 1 {
+			b.U32(0)
+			snap.Struct(2, 1, b.Data)
+		} else {
+			snap.Struct(1, 1, b.Data)
+		}
 	}
 	realms, err := DecodeSnapTrace(snap.Data)
-	if err != nil || len(realms) != 2 || realms[0].Ino != 0x10000000000 || !reflect.DeepEqual(realms[0].Snaps, []uint64{3}) || realms[1].ChangeAttr != 4 {
+	if err != nil || len(realms) != 2 || realms[0].Ino != 0x10000000000 || !reflect.DeepEqual(realms[0].Snaps, []uint64{3}) || realms[1].ChangeAttr != 4 || realms[0].Flags != nil || realms[1].Flags == nil || *realms[1].Flags != 0 {
 		t.Fatal("snap trace", realms, err)
 	}
 	if _, err := DecodeSnapTrace(snap.Data[:len(snap.Data)-1]); err == nil {

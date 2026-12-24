@@ -357,7 +357,7 @@ func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]an
 		}
 	}
 	var binder nativeReceiptBinder
-	binder.realms(snap, receipt["snap_realms"], max(want.realms, 0))
+	binder.realms(snap, receipt["snap_realms"], max(want.realms, 0), version == 9)
 	bad = append(bad, binder.bad...)
 	if len(bad) != 0 {
 		return fmt.Errorf("reply %v", bad)
