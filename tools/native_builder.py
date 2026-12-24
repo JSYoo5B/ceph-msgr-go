@@ -103,6 +103,7 @@ def register_target(cmake, target, wrapper, sources):
     block = (f"if(EXISTS {wrapper})\n"
              f"add_executable({target} {' '.join(inputs)})\n"
              f"target_link_libraries({target} PRIVATE ceph-common ${{ceph_common_deps}})\n"
+             f"target_compile_definitions({target} PRIVATE MSGR_CEPH_RELEASE={RELEASE['number']})\n"
              f"target_compile_features({target} PRIVATE cxx_std_20)\nendif()\n")
     text = cmake.read_text()
     bindings = re.findall(r"add_executable\(\s*" + re.escape(target) + r"(?:\s|\))", text)

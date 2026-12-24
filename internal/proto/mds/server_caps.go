@@ -47,7 +47,7 @@ func checkCaps(c cephmds.Caps, features uint64) error {
 	return nil
 }
 
-// EncodeServerCaps builds the MClientCaps 12/1 an MDS sends a client (GRANT,
+// EncodeServerCaps builds the MClientCaps 12/1 or 13/1 an MDS sends a client (GRANT,
 // REVOKE, TRUNC, EXPORT, IMPORT, FLUSH_ACK, FLUSHSNAP_ACK and the rest are
 // the consumer's choice of Op) on a session with FLOCK and EXPORT_PEER, with
 // tid as the header TID (the client's flush TID on a FLUSH_ACK or
@@ -64,14 +64,14 @@ func EncodeServerCaps(c cephmds.Caps, tid uint64, features uint64, limit uint32)
 		uint64(len(c.FscryptAuth)), uint64(len(c.FscryptFile)), uint64(len(c.Layout.PoolNamespace))); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(message.Message{Type: ceph.ClientCapsMessage, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}, limit)
+	return serverMessage(message.Message{Type: ceph.ClientCapsMessage, Version: capsHeader(c), CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}, limit)
 }
 
-// decodeServerCaps decodes a client's MClientCaps 12/1 (UPDATE, FLUSH,
+// decodeServerCaps decodes a client's MClientCaps 12/1 or 13/1 (UPDATE, FLUSH,
 // FLUSHSNAP, RELEASE, DROP and the rest) on a session with FLOCK and
 // EXPORT_PEER; the xattr blob must exactly fill the middle segment.
 func decodeServerCaps(m message.Message, features uint64, limit uint32) (cephmds.Caps, error) {
-	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientCapsMessage, limit: limit, middle: true, data: false, versions: [][2]uint16{{capsVersion, 1}}}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientCapsMessage, limit: limit, middle: true, data: false, versions: [][2]uint16{{capsVersion, 1}, {13, 1}}}); err != nil {
 		return cephmds.Caps{}, err
 	}
 	if err := checkCapsForm(features); err != nil {

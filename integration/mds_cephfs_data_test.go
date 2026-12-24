@@ -1068,6 +1068,7 @@ const (
 //scenario:row mds-cephfs-data.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdata key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
 //scenario:row mds-cephfs-data.aes.ip4.ceph-squid.t-mdscephfsdata key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
 //scenario:row mds-cephfs-data.aes.ip4.ceph-reef.t-mdscephfsdata key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
+//scenario:row mds-cephfs-data.aes.ip4.ceph-umbrella.t-mdscephfsdata key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated pauses the MDS log, blackholes acks and fails the owned MDS (mds fail); no restored-state proof
 func TestCephMDSCephFSDataIntegration(t *testing.T) {

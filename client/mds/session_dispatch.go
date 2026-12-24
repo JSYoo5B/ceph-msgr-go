@@ -205,6 +205,9 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 		s.mu.Unlock()
 		return fmt.Errorf("%w: MDS push sequence exhausted", message.ErrFrame)
 	}
+	if event.Caps != nil {
+		s.extendedCaps = event.Caps.SubvolumeID != nil
+	}
 	// Every capability, lease, snapshot and quota push is counted by the MDS
 	// (send_message_client_counted) and by the native client (got_mds_push).
 	s.push++

@@ -422,6 +422,10 @@ func TestNativeCapsGrantFieldsAreDistinctive(t *testing.T) {
 	for i := range v.NumField() {
 		field := v.Type().Field(i)
 		switch field.Name {
+		case "SubvolumeID":
+			if !v.Field(i).IsNil() {
+				t.Fatal("Tentacle carried an Umbrella subvolume")
+			}
 		case "Op", "Peer":
 			// GRANT is op 0 and carries no peer.
 		case "Layout":

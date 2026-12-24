@@ -528,7 +528,7 @@ a synthetic round trip, setup success or a skipped required case.
 | Ceph family | Target scope | Implementation | Native verification |
 | --- | --- | --- | --- |
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | Clients and existing daemon roles | Planned | None |
+| Umbrella (21.2) | Clients and existing daemon roles | Client caps 13 and inode 9 | None |
 | Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | AES MON/MGR commands |
 | Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | None |
 | Quincy (17.2) and earlier | None planned | None planned | None |
@@ -545,6 +545,15 @@ The authenticated MonMap must report `min_mon_release >= 18` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
+
+Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
+and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
+Sessions retain the capability layout observed in pushes for subsequent
+updates and pending flushes. The reference layout remains 12/1 and 8/1.
+The client does not advertise SERVER_UMBRELLA (52, incarnation 2) or
+subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
+forced OSD selection and the scrub operation flag are outside the client
+profiles. They do not enable new operations in this library.
 
 The client patch floors are evidence boundaries. MonMap contains no patch
 number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without

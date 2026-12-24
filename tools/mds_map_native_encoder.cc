@@ -32,7 +32,9 @@ struct MapFixture: MDSMap {
   ever_allowed_features=0xb2;explicitly_allowed_features=0xa2;inline_data_enabled=true;
   compat=MDSMap::get_compat_set_default();compat.incompat.insert(CompatSet::Feature(62,"opaque-wire-feature"));
   add_required_client_feature(1);add_required_client_feature(65);if(unknown)add_required_client_feature(511);
+#if MSGR_CEPH_RELEASE >= 19
   qdb_cluster_leader=mds_gid_t(50);qdb_cluster_members={mds_gid_t(50),mds_gid_t(51)};
+#endif
   for(uint64_t id:{50ULL,51ULL}){
    mds_info_t info;info.global_id=mds_gid_t(id);info.name=id==50?"mds-a":"mds-b";info.rank=id==50?0:1;info.inc=id==50?7:8;
    info.state=unknown?static_cast<DaemonState>(777):(id==50?STATE_ACTIVE:STATE_REPLAY);info.state_seq=100+id;

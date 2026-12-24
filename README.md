@@ -12,6 +12,7 @@ the separate `integration/fixture` module.
 The protocol reference is Ceph `v20.2.4`, commit
 `7f793731f1b39eb4f465e960113d2363c311b964`. Squid v19.2.8 is the minimum
 client-only Squid patch. AES MON/MGR commands were verified on that pin.
+Umbrella v21.2.2 adds subvolume IDs to CephFS capability and inode records.
 Reef clients target v18.2.7 with AES and v6 or v8 OSD requests. Dial
 rejects the v9 profile before object I/O when the MON minimum is Reef. A successful
 connection does not certify every patch, configuration, platform or

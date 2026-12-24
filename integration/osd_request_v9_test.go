@@ -87,6 +87,7 @@ func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected
 // mutation failover and MemStore restart durability.
 //
 //scenario:row osd.aes.ip4.ceph-squid.t-osdrequestv9 key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-request-v9-reply-v8
+//scenario:row osd.aes.ip4.ceph-umbrella.t-osdrequestv9 key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-request-v9-reply-v8
 //scenario:covers CLIENT to OSD
 //fixture:shareable writes one owned UUID object; checked cleanup removes it and verifies the fixture head unchanged
 func TestCephOSDRequestV9Integration(t *testing.T) {

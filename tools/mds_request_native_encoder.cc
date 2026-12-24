@@ -337,7 +337,8 @@ struct InodeSource {
 
 // encode_inodestat REPLY_ENCODING order: ENCODE_START(8, 1).
 void encode_inodestat(const InodeSource& s, ceph::buffer::list& bl) {
-  ENCODE_START(8, 1, bl);
+  constexpr uint8_t inode_version = MSGR_CEPH_RELEASE == 21 ? 9 : MSGR_CEPH_RELEASE == 18 ? 7 : 8;
+  ENCODE_START(inode_version, 1, bl);
   encode(s.ino, bl);
   encode(s.snapid, bl);
   encode(s.rdev, bl);
@@ -392,6 +393,7 @@ void encode_inodestat(const InodeSource& s, ceph::buffer::list& bl) {
   encode(!s.fscrypt_auth.empty(), bl);
   encode(s.fscrypt_auth, bl);
   encode(s.fscrypt_file, bl);
+#if MSGR_CEPH_RELEASE >= 19
   {
     // As CInode does: the native multiton, with a CHARMAP option only when
     // the inode has a charmap, encoded and appended without an extra length.
@@ -411,6 +413,10 @@ void encode_inodestat(const InodeSource& s, ceph::buffer::list& bl) {
     encode(optmetadata, optmdbl);
     ceph::encode_nohead(optmdbl, bl);
   }
+#endif
+#if MSGR_CEPH_RELEASE == 21
+  encode(inodeno_t(0x1122334455667788ULL), bl);
+#endif
   ENCODE_FINISH(bl);
 }
 
@@ -462,6 +468,7 @@ std::string inode_json(const InodeStat& s) {
   const std::string dir_layout(reinterpret_cast<const char*>(&s.dir_layout), sizeof(s.dir_layout));
   // The client multiton knows only UNKNOWN and CHARMAP options; any option
   // other than one decoded charmap is outside these receipts.
+#if MSGR_CEPH_RELEASE >= 19
   using kind_t = decltype(s.optmetadata)::optkind_t;
   std::string charmap = "null";
   if (s.optmetadata.has_opt(kind_t::CHARMAP)) {
@@ -472,7 +479,11 @@ std::string inode_json(const InodeStat& s) {
   }
   if (s.optmetadata.size() != (charmap == "null" ? 0u : 1u))
     throw std::runtime_error("native optmetadata carries an option these receipts do not model");
+#endif
   return jobj({
+#if MSGR_CEPH_RELEASE == 21
+      jkv("subvolume_id", jnum(uint64_t(s.subvolume_id))),
+#endif
       jkv("ino", jnum(s.vino.ino)),
       jkv("snapid", jnum(s.vino.snapid)),
       jkv("rdev", jnum(s.rdev)),
@@ -525,8 +536,11 @@ std::string inode_json(const InodeStat& s) {
       jkv("fscrypt_flag_encoded", jbool(!s.fscrypt_auth.empty())),
       jkv("fscrypt_auth_hex", json_string(hex(s.fscrypt_auth))),
       jkv("fscrypt_file_hex", json_string(hex(s.fscrypt_file))),
+#if MSGR_CEPH_RELEASE >= 19
       jkv("optmetadata_count", jnum(s.optmetadata.size())),
-      jkv("optmetadata_charmap", charmap)});
+      jkv("optmetadata_charmap", charmap)
+#endif
+  });
 }
 
 std::string dirstat_json(const DirStat& d) {

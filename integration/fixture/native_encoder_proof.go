@@ -76,7 +76,7 @@ func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin ceph
 		return nil, errors.New("native proof lacks its independent decoder receipt")
 	}
 	if spec.kind != osdEncoder {
-		if err := validateNativeMDSMapSourceProof(proof); err != nil {
+		if err := validateNativeMDSMapSourceProof(proof, pin); err != nil {
 			return nil, err
 		}
 	}
@@ -107,7 +107,19 @@ func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin ceph
 			segments[segment] = data
 		}
 		if spec.kind != osdEncoder {
-			if err := mds.validate(name, fixture, segments); err != nil {
+			validate := mds.validate
+			if spec.kind == encodeMdsCaps && pin.Family == "umbrella" {
+				validate = func(name string, f map[string]any, s map[string][]byte) error {
+					return validateCapsVersion(name, f, s, 13)
+				}
+			}
+			if spec.kind == encodeMdsRequests && pin.Family != "tentacle" {
+				version := map[string]uint8{"reef": 7, "umbrella": 9}[pin.Family]
+				validate = func(name string, f map[string]any, s map[string][]byte) error {
+					return validateRequestVersion(name, f, s, version)
+				}
+			}
+			if err := validate(name, fixture, segments); err != nil {
 				return nil, err
 			}
 			continue
@@ -145,14 +157,16 @@ func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin ceph
 	return proof, nil
 }
 
-func validateNativeMDSMapSourceProof(proof map[string]any) error {
+func validateNativeMDSMapSourceProof(proof map[string]any, pin cephRelease) error {
 	if proof["canonical_message_encode_verified"] != true {
 		return errors.New("native MDS proof lacks fresh canonical Message::encode verification")
 	}
-	// This archive digest is shared with the independently retained Tentacle
-	// native proofs. A correct-looking commit label alone is insufficient.
-	if proof["source_archive_url"] != "https://codeload.github.com/ceph/ceph/tar.gz/"+nativeEncoderCommit ||
-		proof["source_archive_sha256"] != "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d" {
+	archives := map[string]string{
+		"tentacle": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
+		"umbrella": "c368a3d408167f3112b22046956efd610154d9127c035ed45e67b3039f6f9bc9",
+		"reef":     "c647018a87505f73d439892bb2e1e0e4929c4380d8d75412198d2fdeeaa03ed6",
+	}
+	if archives[pin.Family] == "" || proof["source_archive_url"] != "https://codeload.github.com/ceph/ceph/tar.gz/"+pin.Commit || proof["source_archive_sha256"] != archives[pin.Family] {
 		return errors.New("native MDS proof differs from the pinned source archive")
 	}
 	for _, field := range []string{"wrapper_sha256", "generated_config_sha256", "native_library_sha256", "binary_sha256", "build_driver_sha256"} {

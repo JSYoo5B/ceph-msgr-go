@@ -29,7 +29,9 @@ class NativeBuilderTests(unittest.TestCase):
         pins = json.loads((tools / "native_builder_digests.json").read_text())
         current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
                                          "native_env.py": pins["native_env.py"]["original"]})
-        self.assertEqual(set(pins), {"native_builder.py", "native_env.py", "native_features.py",
+        self.assertEqual(set(pins), {"mds_map_native_encoder.cc", "mds_request_native_encoder.cc",
+                                     "mds_caps_native_encoder.cc", "mds_caps_native_encoder.py",
+                                     "native_builder.py", "native_env.py", "native_features.py",
                                      "mgr_daemon_native_encoder.py",
                                      "mgr_messages_native_encoder.py",
                                      "mgr_report_native_encoder.py",
@@ -76,12 +78,14 @@ class NativeBuilderTests(unittest.TestCase):
                 elif (path.parent.parent if reference else path.parent.parent.parent).name == "osd" and not stem.startswith("osd_"):
                     stem = "osd_" + stem
                 wrapper = tools / (stem + "_native_encoder.cc")
-                self.assertEqual(proof["wrapper_sha256"], native_builder.digest(wrapper))
+                wrapper_hash = pins[wrapper.name]["original"] if reference and wrapper.name in pins else native_builder.digest(wrapper)
+                self.assertEqual(proof["wrapper_sha256"], wrapper_hash)
                 self.assertNotIn((family, wrapper), seen)
                 seen.add((family, wrapper))
                 driver = wrapper.with_suffix(".py")
                 if "launcher_sha256" in proof:
-                    self.assertEqual(proof["launcher_sha256"], native_builder.digest(driver))
+                    expected_launcher = pins[driver.name]["original"] if reference and driver.name == "mds_caps_native_encoder.py" else native_builder.digest(driver)
+                    self.assertEqual(proof["launcher_sha256"], expected_launcher)
                 if "from osd_alloc_hint_native_encoder import" in driver.read_text():
                     base = tools / "osd_alloc_hint_native_encoder.py"
                     if driver.name == "osd_copy_from_native_encoder.py":

@@ -49,6 +49,9 @@ type CapPeer struct {
 // XattrLen/SnapTraceLen are derived. For EXPORT only Peer is meaningful in the
 // body, which is zero-padded on the wire.
 type Caps struct {
+	// SubvolumeID is present in Umbrella, including when its value is zero.
+	// A nil pointer selects the earlier layout on encode.
+	SubvolumeID                 *uint64
 	Op                          uint32
 	Ino, Realm, CapID           uint64
 	Seq, IssueSeq               uint32

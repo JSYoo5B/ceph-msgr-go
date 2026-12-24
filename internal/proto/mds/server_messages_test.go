@@ -165,6 +165,9 @@ func TestDecodeClientInboundRefusesOtherVersions(t *testing.T) {
 				in.Reconnect != nil && (h == [2]uint16{3, 3} || h == [2]uint16{5, 4}) {
 				continue
 			}
+			if in.Caps != nil && h == [2]uint16{13, 1} {
+				h[0] = 14
+			}
 			other := m
 			other.Version, other.CompatVersion = h[0], h[1]
 			if _, _, err := DecodeClientInbound(other, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageVersion) || !errors.Is(err, wire.ErrVersion) {

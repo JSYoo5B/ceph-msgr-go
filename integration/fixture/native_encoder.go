@@ -42,7 +42,9 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 		return fmt.Errorf("%s requires -output PATH and no positional arguments", spec.command)
 	}
 	pin, ok := cephReleases.Releases[*family]
-	if !ok || spec.kind != osdEncoder && *family != cephReleases.Reference {
+	reviewed := *family == "umbrella" && (spec.kind == encodeMdsCaps || spec.kind == encodeMdsRequests) ||
+		*family == "reef" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsRequests)
+	if !ok || spec.kind != osdEncoder && *family != cephReleases.Reference && !reviewed {
 		return fmt.Errorf("unsupported encoder release %q", *family)
 	}
 	if *cache != "" {

@@ -1,7 +1,7 @@
 {
   "native_builder.py": {
     "original": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
-    "current": "2d3ecff471dc5a37ba20ac96d6fe64780c1b85298dbac5e4e4e7e2be1d804637",
+    "current": "6e67829e50cf76f7b6c8907561ae507daa7d3769d0b0c518e12278d2730968d8",
     "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
     "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f"
   },
@@ -32,5 +32,21 @@
   "native_env.py": {
     "original": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "current": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532"
+  },
+  "mds_map_native_encoder.cc": {
+    "original": "2c376d57d1af6328efdd65662e7ade944eb044b44b10b50356bc12b84eac8bf2",
+    "current": "5e10facfb2b156ada719e6812dd9ba7c4409c8ccc15a97d7dae5fb10bc0ff698"
+  },
+  "mds_caps_native_encoder.cc": {
+    "original": "1413693d2b9613f1247586f0a57adc700462a6c44c8bfa0b393fbd4aecb6e8c1",
+    "current": "851e272f7bd0e60c2f8765d2e819af6fec636ea1008b47892bbd0a3fb71ba1f8"
+  },
+  "mds_request_native_encoder.cc": {
+    "original": "c6e3bde1cf33ad7afd6f2bab6f810471487d157b9130dd5e017068a7c84a585d",
+    "current": "b3820221c3ff32ca1dcef4e51f2f93bf8103a1afb79dfdfb8eba987123b6e949"
+  },
+  "mds_caps_native_encoder.py": {
+    "original": "02fb058e37b7599928140099836bce6b205a980e159523648dfba196cecb87f9",
+    "current": "481a35ca4c35d2abfe534b298a0af6b13fa04e0a43f88e3d2333aa7286841699"
   }
 }

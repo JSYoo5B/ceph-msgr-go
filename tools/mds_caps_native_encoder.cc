@@ -264,7 +264,12 @@ std::string xattrs_json(const ceph::buffer::list& bl) {
 
 void emit_caps(const std::filesystem::path& root, const std::string& name,
                const ceph::ref_t<MClientCaps>& source, ceph_tid_t tid) {
+#if MSGR_CEPH_RELEASE == 21
+  source->subvolume_id = 0x1122334455667788ULL;
+  emit(root, name, *source, CEPH_MSG_CLIENT_CAPS, 13, tid);
+#else
   emit(root, name, *source, CEPH_MSG_CLIENT_CAPS, 12, tid);
+#endif
   auto d = decode_fresh(source);
   const auto& h = d->head;
   const bool exported = h.op == CEPH_CAP_OP_EXPORT;
@@ -283,6 +288,9 @@ void emit_caps(const std::filesystem::path& root, const std::string& name,
       d->btime != source->btime || d->change_attr != source->change_attr ||
       d->flags != source->flags || d->nfiles != source->nfiles ||
       d->nsubdirs != source->nsubdirs || d->fscrypt_auth != source->fscrypt_auth ||
+#if MSGR_CEPH_RELEASE == 21
+      d->subvolume_id != source->subvolume_id ||
+#endif
       d->fscrypt_file != source->fscrypt_file)
     throw std::runtime_error("native caps decode for " + name);
   if (!exported &&
@@ -309,6 +317,9 @@ void emit_caps(const std::filesystem::path& root, const std::string& name,
   const auto& l = d->get_layout();
   write_receipt(root, name, with_envelope(*d, jobj({
       jkv("op", jnum(h.op)),
+#if MSGR_CEPH_RELEASE == 21
+      jkv("subvolume_id", jnum(d->subvolume_id)),
+#endif
       jkv("ino", jnum(h.ino)),
       jkv("realm", jnum(h.realm)),
       jkv("cap_id", jnum(h.cap_id)),

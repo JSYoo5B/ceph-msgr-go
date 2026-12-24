@@ -141,7 +141,10 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	if err != nil {
 		return nil, nil, err
 	}
-	flushes, err := reconnectCapFlushMessages(state.PendingCapFlushes, c.options.MaxFrameSize)
+	previous.mu.Lock()
+	extended := previous.extendedCaps
+	previous.mu.Unlock()
+	flushes, err := reconnectCapFlushMessages(state.PendingCapFlushes, c.options.MaxFrameSize, extended)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -214,7 +217,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	return session, calls, nil
 }
 
-func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32) ([]message.Message, error) {
+func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extended bool) ([]message.Message, error) {
 	if len(chosen) == 0 {
 		return nil, nil
 	}
@@ -222,6 +225,14 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32) ([]mess
 	// allocating the duplicate-TID table or any message-owned buffers.
 	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(cephmds.Caps{}) {
 		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
+	}
+	if extended {
+		chosen = slices.Clone(chosen)
+		for i := range chosen {
+			if chosen[i].Caps.SubvolumeID == nil {
+				chosen[i].Caps.SubvolumeID = new(uint64)
+			}
+		}
 	}
 	seen := make(map[uint64]bool, len(chosen))
 	var total uint64

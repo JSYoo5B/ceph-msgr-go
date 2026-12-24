@@ -66,7 +66,15 @@ var nativeCapsReceiptKeys = map[uint16][]string{
 }
 
 func validateNativeMDSCapsFixture(name string, fixture map[string]any, segments map[string][]byte) error {
+	return validateCapsVersion(name, fixture, segments, 12)
+}
+func validateCapsVersion(name string, fixture map[string]any, segments map[string][]byte, version uint8) error {
 	want, ok := nativeCapsVectors[name]
+	keys := nativeCapsReceiptKeys[want.typ]
+	if want.typ == nativeCapsTypeCaps && version == 13 {
+		want.version = 13
+		keys = append(append([]string(nil), keys...), "subvolume_id")
+	}
 	if !ok {
 		return fmt.Errorf("native proof has unknown MDS capability vector %s", name)
 	}
@@ -107,7 +115,7 @@ func validateNativeMDSCapsFixture(name string, fixture map[string]any, segments 
 		}
 	}
 	receipt, ok := fixture[want.receipt].(map[string]any)
-	if !ok || !nativeReceiptHasKeys(receipt, nativeCapsReceiptKeys[want.typ]...) {
+	if !ok || !nativeReceiptHasKeys(receipt, keys...) {
 		return fmt.Errorf("native proof lacks %s complete independent decoder receipt", name)
 	}
 	for field, n := range map[string]uint64{"message_type": uint64(want.typ), "version": uint64(want.version), "tid": want.tid} {
@@ -267,6 +275,9 @@ func validateNativeMDSCapsFront(want nativeCapsVector, r map[string]any, c *sess
 	b.signed(r, "nsubdirs", int64(c.u64()))
 	b.hex(r, "fscrypt_auth_hex", c.take(uint64(c.u32())))
 	b.hex(r, "fscrypt_file_hex", c.take(uint64(c.u32())))
+	if want.version == 13 {
+		b.number(r, "subvolume_id", c.u64())
+	}
 	if !c.done() || op != want.op {
 		b.bad = append(b.bad, "caps identity or trailing bytes")
 	}

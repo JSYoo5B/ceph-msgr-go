@@ -119,6 +119,7 @@ func replyV8Omap(t *testing.T, state omapWriteState) map[string]string {
 //
 //scenario:row osd.aes.ip4.ceph-squid.t-osdreplyv8 key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
 //scenario:row osd.aes.ip4.ceph-reef.t-osdreplyv8 key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
+//scenario:row osd.aes.ip4.ceph-umbrella.t-osdreplyv8 key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
 //scenario:covers CLIENT to OSD
 //fixture:shareable writes owned UUID objects and native mirrors in the fixture pool; checked cleanup removes them
 func TestCephOSDReplyV8Integration(t *testing.T) {

@@ -240,6 +240,7 @@ type replicatedPGCase struct {
 //scenario:row osd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-replicated-pg-v8.t-suite-3937e5 key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=replicated-pg-v8 test_run=^TestCeph(OSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|EnforceSnapContext|ChecksumCompound)|MDSMaps)Integration$
 //scenario:row osd.aes.ip4.ceph-squid.t-osdreplicatedpg key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-v8
 //scenario:row osd.aes.ip4.ceph-reef.t-osdreplicatedpg key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-v8
+//scenario:row osd.aes.ip4.ceph-umbrella.t-osdreplicatedpg key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:shareable reads the fixture object and writes only owned UUID objects; checked cleanup removes them
 func TestCephOSDReplicatedPGIntegration(t *testing.T) {

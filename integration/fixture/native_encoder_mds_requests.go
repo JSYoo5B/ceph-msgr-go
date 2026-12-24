@@ -61,6 +61,9 @@ var nativeRequestVectors = map[string]nativeRequestVector{
 }
 
 func validateNativeMDSRequestFixture(name string, fixture map[string]any, segments map[string][]byte) error {
+	return validateRequestVersion(name, fixture, segments, 8)
+}
+func validateRequestVersion(name string, fixture map[string]any, segments map[string][]byte, version uint8) error {
 	want, ok := nativeRequestVectors[name]
 	if !ok {
 		return fmt.Errorf("native proof has unknown MDS request vector %s", name)
@@ -114,7 +117,7 @@ func validateNativeMDSRequestFixture(name string, fixture map[string]any, segmen
 			err = errors.New("forward")
 		}
 	case 26:
-		err = validateNativeMDSReplyFront(want, receipt, c)
+		err = validateNativeMDSReplyFront(want, receipt, c, version)
 	}
 	if err != nil {
 		return fmt.Errorf("native proof has inconsistent %s decoded %w", name, err)
@@ -225,7 +228,7 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 // natively decoded trace/readdir/snap structure to the fresh native bytes.
 // Inode records are bound by envelope and identity prefix; the product test
 // compares every decoded inode field with the receipt.
-func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor) error {
+func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor, version uint8) error {
 	var bad []string
 	expect := func(m map[string]any, key string, got uint64) {
 		if !nativeProofNumber(m, key, got) {
@@ -254,7 +257,7 @@ func validateNativeMDSReplyFront(want nativeRequestVector, receipt map[string]an
 	}
 	inode := func(c *sessionCursor, r any) {
 		m, _ := r.(map[string]any)
-		body := c.envelope(8, 1)
+		body := c.envelope(version, 1)
 		expect(m, "ino", body.u64())
 		expect(m, "snapid", body.u64())
 		expect(m, "rdev", uint64(body.u32()))

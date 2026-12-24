@@ -293,3 +293,32 @@ func FuzzDecodeTrace(f *testing.F) {
 		_, _ = DecodeOptionalMetadata(raw)
 	})
 }
+
+func TestInodeSubvolumeWireOrder(t *testing.T) {
+	var base wire.Encoder
+	encodeTestInode(&base, 172, "link")
+	for _, v := range []byte{8, 9} {
+		raw := append([]byte(nil), base.Data...)
+		if v == 9 {
+			raw = append(raw, 8, 7, 6, 5, 4, 3, 2, 1)
+			raw[0] = 9
+			binary.LittleEndian.PutUint32(raw[2:], uint32(len(raw)-6))
+		}
+		tr, err := DecodeTrace(raw, TraceShape{Target: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := tr.Target.SubvolumeID
+		if v == 8 && id != nil || v == 9 && (id == nil || *id != 0x0102030405060708) {
+			t.Fatal(v, id)
+		}
+		got, err := EncodeInodeStat(*tr.Target)
+		if err != nil || !reflect.DeepEqual(got, raw) {
+			t.Fatal(v, err)
+		}
+		raw[0] = 17 - v
+		if _, err := DecodeTrace(raw, TraceShape{Target: true}); err == nil {
+			t.Fatal("inconsistent inode version accepted")
+		}
+	}
+}

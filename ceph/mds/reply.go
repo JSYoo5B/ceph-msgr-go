@@ -23,11 +23,14 @@ type FragSplit struct {
 	Bits int32
 }
 
-// InodeStat is the REPLY_ENCODING InodeStat (struct v8/compat1). Xattrs keeps
+// InodeStat is the REPLY_ENCODING InodeStat (struct v7 through v9, compat 1). Xattrs keeps
 // the raw xattr blob (an encoded map, or a zero count); OptionalMetadata keeps
 // the raw optmetadata multiton envelope payload, the option vector that
 // client/mds.DecodeOptionalMetadata reads.
 type InodeStat struct {
+	// SubvolumeID is present in Umbrella, including when its value is zero.
+	// A nil pointer selects the earlier layout on encode.
+	SubvolumeID                              *uint64
 	Ino, SnapID                              uint64
 	Rdev                                     uint32
 	Version, XattrVersion                    uint64
