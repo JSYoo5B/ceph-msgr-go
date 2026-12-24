@@ -15,9 +15,12 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -170,14 +173,57 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 	sync(monproto.MonSyncOpGetCookieRecent, last, false)
 }
 
+// monServicePlan is the disposable provider's reply policy. Its map
+// bodies are native encodings for the corresponding service sessions.
+type monServicePlan struct {
+	MonMap              string
+	Maps                map[string][]byte
+	Epochs              map[string]uint32
+	Ping, Version, Pool string
+	Statfs              cephmon.StatfsReplyResult
+	Health, Status      json.RawMessage
+	Log                 cephmon.LogEntry
+}
+
+func (f *fakeMon) pushService(id mon.PeerIdentity, s cephmon.MonSubscription, send func(uint64, mon.Outbound)) {
+	plan := f.plan
+	epoch := plan.Epochs[s.Topic]
+	if epoch != 0 && s.Start > uint64(epoch) {
+		return
+	}
+	if s.Topic == "mdsmap" {
+		if strings.HasPrefix(id.Entity, "mds.") {
+			send(0, mon.NewOutbound(cephmon.MonMDSMap{FSID: f.fsid, Epoch: epoch, Map: plan.Maps[s.Topic], FSName: "cephfs"}))
+		}
+		return
+	}
+	if !strings.HasPrefix(id.Entity, "mgr.") {
+		return
+	}
+	switch s.Topic {
+	case "mgrdigest":
+		send(0, mon.NewOutbound(mon.MgrDigest{MonStatus: plan.Status, Health: plan.Health}))
+	case "fsmap":
+		send(0, mon.NewOutbound(mon.FSMap{Epoch: epoch, Map: plan.Maps[s.Topic]}))
+	case "servicemap":
+		send(0, mon.NewOutbound(mon.ServiceMap{Map: plan.Maps[s.Topic]}))
+	case "log-info":
+		if s.Start == 0 {
+			send(0, mon.NewOutbound(mon.LogPush{Batch: cephmon.LogBatch{Version: 1, FSID: f.fsid, Entries: []cephmon.LogEntry{plan.Log}}}))
+		}
+	}
+}
+
 // fakeMon answers one stock peer at the Go listener as a minimal MON would
 // for the requests the peer makes before it needs real cluster state: the
 // served MonMap (one member, this listener), an empty configuration, the
 // stock OSDMap the fixture's OSDMap epoch names, version answers, CephX
 // renewals, the CLI's command table and health for a command, and MDS
-// beacon acknowledgements. For a MGR it also answers MgrMap and kv:mgr/,
-// kv:config/ and kv:device/ subscriptions. It records decoded messages by type.
+// beacon acknowledgements. It supplies the fixture's empty maps and
+// synthetic statistics and echoes no command or pool mutation to the
+// provider. A successful pool operation here creates no real pool.
 type fakeMon struct {
+	plan     *monServicePlan
 	monmap   []byte
 	osdmap   []byte
 	osdEpoch uint32
@@ -218,6 +264,10 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 		if err != nil {
 			return
 		}
+		if m.Generation != id.Generation || id.Generation == 0 {
+			t.Errorf("stock %s generation %d, expected %d", id.Entity, m.Generation, id.Generation)
+			return
+		}
 		if m.DecodeErr != nil {
 			f.mu.Lock()
 			f.refused = append(f.refused, fmt.Sprintf("%s type %d %d/%d: %v", id.Entity, m.Type, m.Version, m.CompatVersion, m.DecodeErr))
@@ -226,10 +276,34 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 		}
 		f.note(monKind(m.Decoded))
 		switch v := m.Decoded.(type) {
+		case mon.PingRequest:
+			send(m.Transaction, mon.NewOutbound(mon.PingReply{Payload: []byte(f.plan.Ping)}))
+		case cephcommand.MgrCommandRequest:
+			send(m.Transaction, mon.NewOutbound(mon.TellCommandReply{Output: []byte(f.plan.Version)}))
+		case cephmon.MonPoolOp:
+			if v.FSID == f.fsid && v.Name == f.plan.Pool {
+				send(m.Transaction, mon.NewOutbound(cephmon.MonPoolOpReply{FSID: f.fsid, Epoch: f.osdEpoch}))
+			}
+		case cephmon.MonGetPoolStats:
+			if v.FSID == f.fsid {
+				send(m.Transaction, mon.NewOutbound(cephmon.MonGetPoolStatsReply{FSID: f.fsid, PoolStats: make([]byte, 4), PerPool: true}))
+			}
+		case cephmon.MonStatfs:
+			if v.FSID == f.fsid {
+				stats := f.plan.Statfs
+				stats.FSID = f.fsid
+				send(m.Transaction, mon.NewOutbound(stats))
+			}
+		case cephmon.LogBatch:
+			if v.FSID == f.fsid && len(v.Entries) > 0 {
+				send(m.Transaction, mon.NewOutbound(cephmon.LogAck{FSID: f.fsid, Last: v.Entries[len(v.Entries)-1].Sequence}))
+			}
 		case cephmon.MonSubscribe:
 			for _, s := range v.Entries {
 				f.note("subscribe " + s.Topic)
 				switch s.Topic {
+				case "mdsmap", "mgrdigest", "fsmap", "servicemap", "log-info":
+					f.pushService(id, s, send)
 				case "mgrmap":
 					if strings.HasPrefix(id.Entity, "mgr.") && s.Start <= 1 {
 						send(0, mon.NewOutbound(mon.MgrMap{Map: clienttest.ManagerMap(1, id.GlobalID, false, nil)}))
@@ -322,9 +396,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 	if err := <-request("monmap", input["id"]); err != nil {
 		t.Fatal("control mon-role-peer monmap", err)
 	}
-	var built struct {
-		MonMap string `json:"monmap"`
-	}
+	var built monServicePlan
 	raw, err := os.ReadFile(filepath.Join(control, "mon-role-peer-monmap.json"))
 	if err != nil || json.Unmarshal(raw, &built) != nil {
 		t.Fatal("fixture MonMap", err)
@@ -339,7 +411,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 		{"mds", input["id"], "mds." + input["id"]},
 		{"mgr", input["id"], "mgr." + input["id"]},
 	} {
-		fake := &fakeMon{monmap: monmap, osdmap: osdmap, osdEpoch: dump.Epoch, fsid: fsid, received: map[string]int{}}
+		fake := &fakeMon{plan: &built, monmap: monmap, osdmap: osdmap, osdEpoch: dump.Epoch, fsid: fsid, received: map[string]int{}}
 		done := request(peer.kind, peer.id)
 		serving, stop := context.WithCancel(ctx)
 		var wg sync.WaitGroup
@@ -373,14 +445,16 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 		if err != nil {
 			t.Fatalf("control mon-role-peer %s: %v", peer.kind, err)
 		}
+		type step struct {
+			Program string   `json:"program"`
+			Exit    *int     `json:"exit"`
+			Timeout *float64 `json:"timeout"`
+		}
 		var receipt struct {
-			Steps []struct {
-				Program string   `json:"program"`
-				Exit    *int     `json:"exit"`
-				Timeout *float64 `json:"timeout"`
-			} `json:"steps"`
-			KV   []string `json:"kv_log"`
-			Tail []string `json:"log_tail"`
+			Observed []string `json:"observed"`
+			Steps    []step   `json:"steps"`
+			KV       []string `json:"kv_log"`
+			Tail     []string `json:"log_tail"`
 		}
 		raw, err := os.ReadFile(filepath.Join(control, "mon-role-peer-"+peer.kind+".json"))
 		if err != nil || json.Unmarshal(raw, &receipt) != nil {
@@ -403,18 +477,30 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 		t.Logf("stock %s at the fake MON: sessions %v; received %v; refused %v; steps %v", peer.kind, entities, fake.received, fake.refused, steps)
 		refused := len(fake.refused)
 		fake.mu.Unlock()
-		if !slices.ContainsFunc(sessions, func(s mon.PeerIdentity) bool { return s.Entity == peer.entity }) || refused != 0 {
+		if len(sessions) == 0 || slices.ContainsFunc(sessions, func(s mon.PeerIdentity) bool { return s.Entity != peer.entity || s.Generation == 0 }) || refused != 0 {
 			t.Fatalf("stock %s: sessions %v, %d undecoded messages; listener refusals %+v; log %v", peer.kind, entities, refused,
 				listener.State().Recent, receipt.Tail)
 		}
+		t.Logf("stock %s observed %v", peer.kind, receipt.Observed)
+		for _, event := range map[string][]string{"osd": {"log_ack"}, "mds": {"mdsmap"}, "mgr": {"fsmap", "servicemap", "digest", "log"}}[peer.kind] {
+			if !slices.Contains(receipt.Observed, event) {
+				t.Errorf("stock %s missing %s", peer.kind, event)
+			}
+		}
 		switch peer.kind {
 		case "client":
-			last := receipt.Steps[len(receipt.Steps)-1]
-			if fake.seen(monKind(cephmon.MonCommandRequest{})) == 0 || fake.seen("subscribe monmap") == 0 || last.Exit == nil || *last.Exit != 0 {
+			for _, request := range []any{mon.GetMapRequest{}, mon.PingRequest{}, cephcommand.MgrCommandRequest{}, cephmon.MonPoolOp{}, cephmon.MonGetPoolStats{}, cephmon.MonStatfs{}, cephmon.MonCommandRequest{}} {
+				if fake.seen(monKind(request)) == 0 {
+					t.Errorf("missing stock %T", request)
+				}
+			}
+			if fake.seen("subscribe monmap") == 0 || len(receipt.Steps) != 3 || slices.ContainsFunc(receipt.Steps, func(s step) bool {
+				return s.Exit == nil || *s.Exit != 0
+			}) {
 				t.Fatalf("stock client: received %v, steps %v; log %v", fake.received, steps, receipt.Tail)
 			}
 		case "osd":
-			if fake.seen(monKind(cephmon.MonGetVersionRequest{})) == 0 || fake.seen(monKind(cephmon.MonSubscribe{})) == 0 {
+			if fake.seen(monKind(cephosd.OSDBoot{})) == 0 || fake.seen(monKind(cephmon.LogBatch{})) == 0 || fake.seen(monKind(cephmon.MonAuth{})) == 0 || fake.seen(monKind(cephmon.MonGetVersionRequest{})) == 0 || fake.seen(monKind(cephmon.MonSubscribe{})) == 0 {
 				t.Fatalf("stock OSD: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mds":
@@ -438,7 +524,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				t.Fatalf("missing MGR updates %q, dispatch %q, tail %q", want, receipt.KV, receipt.Tail)
 			}
 			t.Logf("stock MGR applied %q", receipt.KV)
-			if fake.seen(monKind(mon.MgrBeacon{})) == 0 {
+			if fake.seen(monKind(mon.MgrBeacon{})) == 0 || fake.seen(monKind(cephmgr.MonMgrReport{})) == 0 {
 				t.Fatalf("stock MGR: received %v; log %v", fake.received, receipt.Tail)
 			}
 		}
