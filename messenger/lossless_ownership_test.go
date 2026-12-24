@@ -318,7 +318,7 @@ func TestUnwritableFrameEndsTheLink(t *testing.T) {
 	la := a.dial(t, b)
 	b.published(t)
 	// Send refuses such a message; queue it as a defect past that check would.
-	o := &Outbound{link: la, generation: 1, done: make(chan struct{}), message: message.Message{Type: 1, Version: 1, Front: make([]byte, 2<<20)}}
+	o := &Outbound{generation: 1, done: make(chan struct{}), message: message.Message{Type: 1, Version: 1, Front: make([]byte, 2<<20)}}
 	la.mu.Lock()
 	la.queue = append(la.queue, o)
 	la.poke()

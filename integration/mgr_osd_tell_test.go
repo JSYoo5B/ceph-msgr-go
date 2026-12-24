@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func checkMgrOSDTell(t *testing.T, ctx context.Context, run *testManagerRun) {
+func checkMgrOSDTell(t *testing.T, ctx context.Context, run *testManagerRun, base osdFixtureOracle) {
 	t.Helper()
 	var dump struct {
 		OSDs []struct {
@@ -51,6 +53,7 @@ func checkMgrOSDTell(t *testing.T, ctx context.Context, run *testManagerRun) {
 	if err := json.Unmarshal(reply.Data, &status); err != nil || status.Who == nil || *status.Who != 0 || status.UUID != entry.UUID {
 		t.Fatal("OSD status differs from map", err, string(reply.Data))
 	}
+	checkMgrPGQuery(t, ctx, s, base)
 	wrong := target
 	wrong.ID = 1
 	if _, err := run.daemon.OpenOSD(ctx, wrong); !errors.Is(err, messenger.ErrPeerIdentity) {
@@ -90,4 +93,27 @@ func checkMgrOSDTell(t *testing.T, ctx context.Context, run *testManagerRun) {
 		t.Fatal("expected EACCES", denied.Code, err)
 	}
 	t.Log("MGR tell matched osd.0 UUID, rejected wrong target and received EACCES with allow r")
+}
+
+func checkMgrPGQuery(t *testing.T, ctx context.Context, s *mgr.OSDSession, base osdFixtureOracle) {
+	t.Helper()
+	pg := osd.CommandPG{Primary: base.PrimaryID, Pool: uint64(base.Pool), Seed: base.PG, MapEpoch: base.Epoch}
+	pgid := fmt.Sprintf("%d.%x", pg.Pool, pg.Seed)
+	query := fmt.Sprintf(`{"prefix":"query","pgid":%q}`, pgid)
+	native := nativeOSDCommand(t, ctx, osdCommandNativeInput{PGID: pgid, Command: query, Timeout: 5})
+	reply, err := s.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
+	if native.Code != 0 || err != nil || reply.Submission.PG == nil || *reply.Submission.PG != pg {
+		t.Fatalf("PG %s query: native code %d, manager submission %+v, error %v", pgid, native.Code, reply.Submission.PG, err)
+	}
+	for name, data := range map[string][]byte{"librados": native.Data, "manager": reply.Data} {
+		var result struct {
+			Info   struct{ PGID string }
+			Acting []int32
+			State  string
+		}
+		if err := json.Unmarshal(data, &result); err != nil || result.Info.PGID != pgid || !slices.Equal(result.Acting, base.Acting) || !slices.Contains(strings.Split(result.State, "+"), "active") {
+			t.Fatalf("%s query for %s, expected acting %v, got %+v: %v", name, pgid, base.Acting, result, err)
+		}
+	}
+	t.Logf("manager and librados queried active PG %s with acting %v", pgid, base.Acting)
 }
