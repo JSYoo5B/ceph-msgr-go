@@ -21,30 +21,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// readInto models a synchronous alternative to Connection.Request. Destinations
-// must be disjoint, writable, and exclusive until return. Use their lengths,
-// never spare capacity. A short read fills only the returned prefix. On any
-// request error preserve available raw output in Reply and leave dst alone.
-// Access to dst stays on the waiting goroutine, after authenticated delivery
-// and whole-vector validation. No writer, reader or late reply ever sees dst.
-//
-// Keep this out of the public API. Retaining independent raw output requires
-// the same copy a consumer can already make. Even dropping raw access would
-// leave an authenticated frame to scatter after verification. Borrowing write
-// inputs instead would require delaying cancellation or exposing a separate
-// release signal for a writer that can outlive the wait. Neither is needed
-// for owned results or caller-directed resubmission.
-//
-// The candidate method would be ReadInto(ctx context.Context, in Request,
-// dst [][]byte) (Reply, error). From admission through return, callers must
-// keep inputs unchanged and leave destinations untouched. Reuse either on
-// return, even if cancellation or close ended the wait and a late reply is
-// still possible. An explicit retry supplies fresh inputs and destinations.
-// A borrowed Write(ctx context.Context, in Request) (Reply, <-chan struct{},
-// error) could release inputs by closing the channel after the final writer
-// reference disappears. That would impose new coordination even on failure
-// and could keep an arbitrarily large caller allocation alive for one slice.
-// Existing synchronous callers can keep using Request and normal Go lifetimes.
+// readInto requires disjoint destinations with sufficient length. Only the
+// waiting goroutine writes returned prefixes after full vector validation.
+// Errors preserve available raw output and leave destinations untouched.
 func readInto(ctx context.Context, request func(context.Context, Request) (Reply, error), in Request, dst [][]byte) (Reply, error) {
 	if len(dst) != len(in.Operations) {
 		return Reply{}, io.ErrShortBuffer
