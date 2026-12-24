@@ -64,6 +64,8 @@ class Trial(unittest.TestCase):
             reference = "42/1/" + trial.fingerprint(data)
             self.assertEqual(trial.reuse(push, "bounded", get, lambda *args: [data]), (reference, ""))
             self.assertEqual(trial.reuse(push, "different", get, lambda *args: [data]), ("", ""))
+            with self.assertRaisesRegex(ValueError, "expected equivalent control"):
+                trial.reuse(push, "different", get, lambda *args: [data], mismatch=True)
             for change in (dict(name="Other"), dict(run_attempt=2), dict(conclusion="skipped")):
                 with patch.dict(check, change), self.assertRaises(ValueError):
                     trial.reuse(push, "bounded", get, lambda *args: [data])
