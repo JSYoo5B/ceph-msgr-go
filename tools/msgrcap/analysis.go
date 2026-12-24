@@ -398,6 +398,12 @@ func msgrOutcome(cr connReport, srv, cli *streamResult, authDone bool) string {
 			return "session established; messages exchanged"
 		}
 		return "session established (SERVER_IDENT)"
+	case has(srv, tagSessionReconnectOK):
+		const resumed = "session resumed (SESSION_RECONNECT_OK)"
+		if has(srv, tagMessage) || has(cli, tagMessage) {
+			return resumed + "; messages decoded"
+		}
+		return resumed
 	case srv.OpaqueBytes > 0 || cli.OpaqueBytes > 0:
 		return "authenticated; post-auth secure traffic opaque"
 	default:

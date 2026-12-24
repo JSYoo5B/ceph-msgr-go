@@ -263,6 +263,9 @@ func TestSecureCaptureOpaqueWithoutKey(t *testing.T) {
 	if got := tags(c.C2S.Msgr.Frames); got != "HELLO,AUTH_REQUEST,AUTH_REQUEST_MORE" {
 		t.Fatalf("client tags %s", got)
 	}
+	if c.MsgrOutcome != "authenticated; post-auth secure traffic opaque" {
+		t.Fatalf("opaque outcome %q", c.MsgrOutcome)
+	}
 	if c.S2C.Msgr.OpaqueBytes == 0 || c.C2S.Msgr.OpaqueBytes == 0 {
 		t.Fatalf("secure traffic should be opaque: %+v %+v", c.S2C.Msgr, c.C2S.Msgr)
 	}
@@ -502,4 +505,78 @@ func TestAckedMissingCountsOnlyUncapturedRanges(t *testing.T) {
 	if d.AckedNotCaptured != 1 {
 		t.Fatalf("retransmission or FIN counted as lost: %+v", d)
 	}
+}
+
+func TestCRCSessionOutcome(t *testing.T) {
+	const incomplete = "authenticated; no SERVER_IDENT decoded"
+	const resumed = "session resumed (SESSION_RECONNECT_OK)"
+	for _, tc := range []struct {
+		name        string
+		reply       transport.Tag
+		messageFrom string
+		want        string
+	}{
+		{"request only", 0, "", incomplete},
+		{"retry", transport.SessionRetry, "", incomplete},
+		{"global retry", transport.SessionRetryGlobal, "", incomplete},
+		{"reset", transport.SessionReset, "", incomplete},
+		{"resumed", transport.SessionReconnectOK, "", resumed},
+		{"server message", transport.SessionReconnectOK, "server", resumed + "; messages decoded"},
+		{"client message", transport.SessionReconnectOK, "client", resumed + "; messages decoded"},
+		{"initial", transport.ServerIdent, "", "session established (SERVER_IDENT)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := crcSessionReport(t, tc.reply, tc.messageFrom)
+			c := rep.Connections[0]
+			if c.ConMode != "crc" || c.MsgrOutcome != tc.want {
+				t.Fatalf("mode %q outcome %q, want crc %q", c.ConMode, c.MsgrOutcome, tc.want)
+			}
+			var out strings.Builder
+			printSummary(&out, rep)
+			if !strings.Contains(out.String(), `outcome="`+tc.want+`"`) {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}
+
+func crcSessionReport(t *testing.T, reply transport.Tag, messageFrom string) *report {
+	t.Helper()
+	var client, server bytes.Buffer
+	client.Write(banner())
+	server.Write(banner())
+	cw, sw := transport.NewWriter(&client, 0), transport.NewWriter(&server, 0)
+	frame(t, cw, transport.Hello, []byte{8, 0})
+	frame(t, sw, transport.Hello, []byte{2, 0})
+	frame(t, cw, transport.AuthRequest, make([]byte, 12))
+	var done wire.Encoder
+	done.U64(42)
+	done.U32(modeCRC)
+	done.Bytes(nil)
+	frame(t, sw, transport.AuthDone, done.Data)
+	request := transport.SessionReconnect
+	if reply == transport.ServerIdent {
+		request = transport.ClientIdent
+	}
+	frame(t, cw, request, make([]byte, 32))
+	if reply != 0 {
+		frame(t, sw, reply, make([]byte, 8))
+	}
+	if messageFrom != "" {
+		writer := sw
+		if messageFrom == "client" {
+			writer = cw
+		}
+		if err := writer.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 1, Version: 1})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := newPcap(65535)
+	conversation(b, cliAddr, monAddr, client.Bytes(), server.Bytes(), 64, false)
+	rep, err := analyze("synthetic", &b.buf, analysisOptions{ServerPorts: []uint16{3300}, MaxBytes: 1 << 20, FrameLimit: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep.Capture = &coverage{Source: "synthetic"}
+	return rep
 }
