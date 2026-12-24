@@ -17,17 +17,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The accept loop shared by the OSD role's listeners (the heartbeat
-// listener and the public and cluster listener). Each listener verifies a
-// peer's CephX OSD service authorizer against the daemon's rotating OSD
-// service secrets by exact secret ID, as a stock OSD's MonClient does for
-// ms_public, ms_cluster and both hb servers
-// (ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc handle_auth_request), and
-// publishes a session only after CLIENT_IDENT and SERVER_IDENT were
-// exchanged and the consumer's Authorize admitted the identified peer.
-// Every connection that is not published leaves a refusal or failure
-// record without key or ticket material.
-
 // ErrPeerDenied is the cause recorded for a peer the Authorize hook of
 // an OSD-role listener refused, or every peer when no hook is set.
 var ErrPeerDenied = errors.New("ceph: OSD role peer not authorized")

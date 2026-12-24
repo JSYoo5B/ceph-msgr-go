@@ -43,7 +43,10 @@ var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w
 // GID, v2 address vector or client identity refuses an unstarted call with
 // ErrManagerTargetChanged, and a name change alone retires the old session.
 // Epoch-only updates, standby changes and ticket renewal with the same
-// GlobalID keep it. Discarded v1 addresses are outside the binding. Loss of
+// GlobalID preserve the binding. If the session retires before transmission,
+// even with the binding unchanged, the call can return messenger.ErrRetired.
+// MgrTellTo does not retry it on a replacement session.
+// Discarded v1 addresses are outside the binding. Loss of
 // the MGR connection while the same daemon stays active is not a target
 // change: a started call returns a messenger.OutcomeUnknownError caused by the
 // connection error and is not sent again on the next session.

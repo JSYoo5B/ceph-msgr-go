@@ -20,11 +20,6 @@ import (
 // MaxPGListFilterName bounds a filter name: "plain" or "<class>.<filter>".
 const MaxPGListFilterName = 256
 
-// cephosd.PGListFilter names an OSD-side PGNLS filter and its raw parameters. The
-// OSD decodes Input with the filter's own init (for "plain": an attribute key
-// and a value, each a length-prefixed string); entries the filter rejects are
-// skipped but still advance the cursor.
-
 const flagPGOp uint64 = 0x0400
 const MinPGListBytes uint32 = 49
 
@@ -63,7 +58,11 @@ type PGListRequest struct {
 	// only); a replicated PG uses NO_SHARD.
 	Erasure bool
 	Shard   uint8
-	// Filter, when set, sends PGNLS_FILTER instead of PGNLS.
+	// Filter, when set, sends PGNLS_FILTER instead of PGNLS. The OSD
+	// passes Input to the filter's initializer. The plain filter reads
+	// an attribute key and a value as length-prefixed strings. Skipped
+	// entries still advance the cursor (Ceph v20.2.4 src/osd/osd_types.cc
+	// and src/osd/PrimaryLogPG.cc).
 	Filter *cephosd.PGListFilter
 	// scrub, when set, makes the PG operation SCRUBLS with this encoded
 	// scrub_ls_arg_t as indata (EncodeScrubListRequest*); Count, StartEpoch,

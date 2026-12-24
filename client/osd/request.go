@@ -118,8 +118,9 @@ const (
 
 // Object contains wire locator metadata prepared by the routing layer.
 // Hash is the raw object-placement hash, not an actual PG number. The client
-// performs no hashing or CRUSH calculation. The initial v6 encoding supports
-// replicated-pool requests and no independently targeted erasure-code shard.
+// performs no hashing or CRUSH calculation. The v6 encoding has no shard
+// field. For an erasure-coded pool, supply the target shard in Placement
+// with a v8 or v9 request profile (Ceph v20.2.4 src/messages/MOSDOp.h).
 type Object struct {
 	Pool           int64
 	Name           string
@@ -322,10 +323,10 @@ type ChunkInput struct {
 // semantics; the client does not substitute its own clock. Nanoseconds < 1e9.
 type Time struct{ Seconds, Nanoseconds uint32 }
 
-// Request is one ordered, atomic object vector on an explicitly targeted
-// replicated OSD. Mutation replies request only ONDISK completion, not a
-// separate preliminary ACK. There is no automatic epoch refresh, redirect,
-// placement calculation, retry or mutation replay.
+// Request is one ordered, atomic object vector sent to a caller-selected
+// OSD in a replicated or erasure-coded pool. Mutation replies request only
+// ONDISK completion, without a separate preliminary ACK. There is no automatic
+// epoch refresh, redirect, placement calculation, retry or mutation replay.
 //
 // ReadSnapshot selects the clone a read-only vector observes: zero (or
 // cephosd.NoSnap) is the head, and 1 through cephosd.MaxSnap name a snap id.

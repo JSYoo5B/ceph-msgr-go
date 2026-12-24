@@ -21,85 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD role cluster sessions (daemon/osd, "Part 2: peering and
-// replication", and "Cluster-session reset, restart and resumption"). A
-// stock OSD's ms_cluster serves and dials OSD peers at their cluster
-// addresses under lossless_peer(osd_required) (not lossy, not server,
-// standby, no reset check, ceph/ceph/blob/v20.2.4/src/ceph_osd.cc), and
-// either side may dial (OSDService::get_con_osd_cluster in
-// ceph/ceph/blob/v20.2.4/src/osd/OSD.cc). Daemon.Cluster serves that
-// messenger for this daemon on the shared lossless session code
-// (messenger.Lossless with messenger.PeerNoReset): one ClusterPeer per
-// peer cluster address, which outlives its transports.
-//
-// Session policy, as native: a transport fault requeues what the peer did
-// not acknowledge and resumes with SESSION_RECONNECT, the receiver
-// discarding sequences it already has; a peer without the session (one
-// that restarted) answers with a full SESSION_RESET, which discards the
-// queued and written messages; a reconnect whose client cookie differs is
-// answered with a partial SESSION_RESET, and a peer that identifies with a
-// new client cookie (it restarted) continues the existing session: in both
-// cases the queued and written unacknowledged messages are kept and written
-// in the new session. A connection race between two OSDs is decided by
-// their msgr2 addresses (WAIT to the loser).
-//
-// A dialed session presents HELLO type OSD, CLIENT_IDENT numeric
-// name <id> and Options.Addresses, with an OSD service authorizer built
-// from the daemon's ticket; the peer proves the OSD service secret by its
-// reply, which does not authenticate which OSD it is, so a dialed peer's
-// identity has no entity and its presented ID is not bound. An accepted
-// session verifies the peer's OSD service authorizer against the daemon's
-// rotating OSD secrets by exact secret ID and reports the ticket's entity,
-// global ID and caps, the presented numeric name marked unauthenticated
-// and IdentityBound (the ticket is osd.<PeerID>). The consumer's Authorize
-// admits every session that begins on a new peer address, dialed or
-// accepted (Generation 0); a CLIENT_IDENT that continues an existing peer
-// (a restarted peer instance among them) is authorized again but not
-// published, and its new identity is the peer's Identity.
-//
-// A peer's generation starts at 1 and
-// increases with every session established by CLIENT_IDENT and SERVER_IDENT:
-// after a full reset, after a partial reset and after a peer restart. A
-// resumption keeps it. An accepted generation reports PeerRestarted when the
-// peer identified with a client cookie different from the session it
-// replaced. Nothing else is attributed: the envelope has no peer cookie, so
-// a delivered message carries no proof of which instance of this OSD its
-// sender addressed, and stock code applies its epoch checks at the PG layer
-// (PG::can_discard_replica_op, PG::old_peering_msg in
-// ceph/ceph/blob/v20.2.4/src/osd/PG.cc). The consumer applies them here.
-//
-// Send and every reply name the
-// generation they are for and are refused before any write, wrapping
-// messenger.ErrNotSent, when it is no longer current, when the frame (the 41-byte
-// header and every segment) exceeds MaxFrameSize, when MaxQueuedMessages
-// are queued or unacknowledged, or once the peer is closed. A queued message
-// is never withdrawn. Its presence.Send is acknowledged when a peer's msgr2
-// ACK covers its sequence: the messenger of the peer instance holding the
-// session received it, not that its PG processed or persisted it. A
-// resumption writes it again (deduplicated by sequence); a full reset
-// finishes a never-written message as not sent and a written one as
-// uncertain (messenger.OutcomeUnknownError); a partial reset or peer restart carries
-// it under the same handle into the next generation, and a write in an
-// earlier generation stays uncertain even when a later one is
-// acknowledged: WrittenIn lists every generation it was written in and
-// AcknowledgedIn the one that acknowledged it.
-//
-// Messages are delivered in arrival order per
-// peer with their generation and header, owned copies of their three
-// segments, and, for the peering, replication, recovery, backfill and scrub messages, their
-// decoded identity. Every frame is bounded by
-// MaxFrameSize before allocation and the undelivered messages of a peer by
-// MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
-// error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
-// (a version the pinned encoder does not write, a malformed or oversized
-// structure) is not acknowledged and ends the peer with an error wrapping
-// message.ErrFrame. Next delivers decoded MOSDMap 4/3 batches in the same FIFO.
-// Older map envelopes and unknown messages remain raw.
-//
-// The library applies no stock dispatch guard (epoch, PG reset, caps,
-// up-set or fsid checks) and sends nothing on its own: no reply, map share,
-// lease ack or notify.
-
 // ErrClusterPeerLimit refuses a new cluster peer beyond MaxPeers.
 var ErrClusterPeerLimit = fmt.Errorf("%w: OSD cluster", presence.ErrPeerLimit)
 
@@ -197,6 +118,83 @@ type ClusterState struct {
 
 // Cluster is this OSD's cluster messenger. Its methods are safe for
 // concurrent use; the daemon's Close or failure closes it.
+//
+// A stock OSD's ms_cluster serves and dials OSD peers at their cluster
+// addresses under lossless_peer(osd_required) (not lossy, not server,
+// standby, no reset check, ceph/ceph/blob/v20.2.4/src/ceph_osd.cc), and
+// either side may dial (OSDService::get_con_osd_cluster in
+// ceph/ceph/blob/v20.2.4/src/osd/OSD.cc). Daemon.Cluster serves that
+// messenger for this daemon on the shared lossless session code
+// (messenger.Lossless with messenger.PeerNoReset): one ClusterPeer per
+// peer cluster address, which outlives its transports.
+//
+// As in Ceph, a transport fault requeues what the peer did
+// not acknowledge and resumes with SESSION_RECONNECT, the receiver
+// discarding sequences it already has; a peer without the session (one
+// that restarted) answers with a full SESSION_RESET, which discards the
+// queued and written messages; a reconnect whose client cookie differs is
+// answered with a partial SESSION_RESET, and a peer that identifies with a
+// new client cookie (it restarted) continues the existing session: in both
+// cases the queued and written unacknowledged messages are kept and written
+// in the new session. A connection race between two OSDs is decided by
+// their msgr2 addresses (WAIT to the loser).
+//
+// A dialed session presents HELLO type OSD, CLIENT_IDENT numeric
+// name <id> and ClusterOptions.Addresses, with an OSD service authorizer built
+// from the daemon's ticket; the peer proves the OSD service secret by its
+// reply, which does not authenticate which OSD it is, so a dialed peer's
+// identity has no entity and its presented ID is not bound. An accepted
+// session verifies the peer's OSD service authorizer against the daemon's
+// rotating OSD secrets by exact secret ID and reports the ticket's entity,
+// global ID and caps, the presented numeric name marked unauthenticated
+// and IdentityBound (the ticket is osd.<PeerID>). The consumer's Authorize
+// admits every session that begins on a new peer address, dialed or
+// accepted (Generation 0); a CLIENT_IDENT that continues an existing peer
+// (a restarted peer instance among them) is authorized again but not
+// published, and its new identity is the peer's Identity.
+//
+// A peer's generation starts at 1 and
+// increases with every session established by CLIENT_IDENT and SERVER_IDENT:
+// after a full reset, after a partial reset and after a peer restart. A
+// resumption keeps it. An accepted generation reports PeerRestarted when the
+// peer identified with a client cookie different from the session it
+// replaced. Nothing else is attributed: the envelope has no peer cookie, so
+// a delivered message carries no proof of which instance of this OSD its
+// sender addressed, and stock code applies its epoch checks at the PG layer
+// (PG::can_discard_replica_op, PG::old_peering_msg in
+// ceph/ceph/blob/v20.2.4/src/osd/PG.cc). The consumer applies them here.
+//
+// Send and every reply name the
+// generation they are for and are refused before any write, wrapping
+// messenger.ErrNotSent, when it is no longer current, when the frame (the 41-byte
+// header and every segment) exceeds MaxFrameSize, when MaxQueuedMessages
+// are queued or unacknowledged, or once the peer is closed. A queued message
+// is never withdrawn. Its presence.Send is acknowledged when a peer's msgr2
+// ACK covers its sequence: the messenger of the peer instance holding the
+// session received it, not that its PG processed or persisted it. A
+// resumption writes it again (deduplicated by sequence); a full reset
+// finishes a never-written message as not sent and a written one as
+// uncertain (messenger.OutcomeUnknownError); a partial reset or peer restart carries
+// it under the same handle into the next generation, and a write in an
+// earlier generation stays uncertain even when a later one is
+// acknowledged: WrittenIn lists every generation it was written in and
+// AcknowledgedIn the one that acknowledged it.
+//
+// Messages are delivered in arrival order per
+// peer with their generation and header, owned copies of their three
+// segments, and, for the peering, replication, recovery, backfill and scrub messages, their
+// decoded identity. Every frame is bounded by
+// MaxFrameSize before allocation and the undelivered messages of a peer by
+// MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
+// error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
+// (a version the pinned encoder does not write, a malformed or oversized
+// structure) is not acknowledged and ends the peer with an error wrapping
+// message.ErrFrame. Next delivers decoded MOSDMap 4/3 batches in the same FIFO.
+// Older map envelopes and unknown messages remain raw.
+//
+// The library applies no stock dispatch guard (epoch, PG reset, caps,
+// up-set or fsid checks) and sends nothing on its own: no reply, map share,
+// lease ack or notify.
 type Cluster struct {
 	daemon   *Daemon
 	options  ClusterOptions

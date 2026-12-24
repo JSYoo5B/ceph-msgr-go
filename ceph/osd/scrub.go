@@ -15,7 +15,9 @@ const (
 
 // OSDScrubReserve carries MOSDScrubReserve, exclusively header 3/1.
 // WaitForResources permits queuing. Nonce may be zero even on a grant.
-// The consumer decides whether to respond and supplies the sender shard.
+// PG.Shard identifies the receiver and From identifies the sender (Ceph
+// v20.2.4 src/osd/scrubber/scrub_reservations.cc and
+// src/osd/scrubber/scrub_machine.cc). The consumer decides whether to respond.
 type OSDScrubReserve struct {
 	PG               SPGID
 	MapEpoch         uint32
@@ -29,6 +31,8 @@ type OSDScrubReserve struct {
 // all-ones seed. Start is inclusive and End exclusive. MinEpoch identifies
 // the interval for a reply. The consumer supplies both versions and all
 // scheduling fields, including a zero priority for the PG default.
+// PG.Shard is the receiving replica's shard (Ceph v20.2.4
+// src/osd/scrubber/pg_scrubber.cc). See HObject for the minimum Start.
 type OSDRepScrub struct {
 	PG                 SPGID
 	ScrubFrom, ScrubTo ceph.EVersion
@@ -43,6 +47,9 @@ type OSDRepScrub struct {
 }
 
 // OSDRepScrubMap carries MOSDRepScrubMap, exclusively header 2/1.
+// PG.Shard is the receiving primary's shard. A stock replica sets MapEpoch
+// to the request's MinEpoch even on preemption (Ceph v20.2.4
+// src/osd/scrubber/pg_scrubber.cc).
 // Map aliases the owned data segment on receipt. The sender supplies a
 // complete encoded map even when preempted and keeps it stable during Send.
 // Only the session message limit is enforced on these opaque bytes.

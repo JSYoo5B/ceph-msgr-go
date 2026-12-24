@@ -16,9 +16,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// maxDaemonLease is the longest lease the fixture accepts
-// (maxDaemonLease), less a margin for
-// the time between this deadline and the fixture's claim of the pause.
+// maxDaemonLease caps the test deadline at nine minutes from now.
+// The fixture allows up to ten minutes from the time it claims the pause.
 const maxDaemonLease = 9 * time.Minute
 
 // leaseUntil is the deadline of a lease that may last as long as ctx: ctx's

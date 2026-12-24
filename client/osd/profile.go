@@ -145,7 +145,7 @@ func (o *Connection) decodeRequestAdmissionTarget(m message.Message) (osdproto.R
 	}
 }
 
-// decodeReply selects only the pre-control.Dial profile's strict envelope. Header
+// decodeReply enforces the profile selected before control.Dial. Header
 // inspection never changes the selected codec or permits protocol fallback.
 func (o *Connection) decodeReply(m message.Message) (osdproto.Reply, error) {
 	profile := o.client.options.OSDProfile

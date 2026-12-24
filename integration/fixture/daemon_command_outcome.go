@@ -68,9 +68,10 @@ import (
 // (src/osd/OSD.cc, src/osd/PrimaryLogPG.cc), and the scrubber flag is set in
 // PgScrubber::asok_debug and read in PgScrubber::dump_scrubber
 // (src/osd/scrubber/pg_scrubber.cc).
-// capMDSAppliedCommand admits one further test on the owned MDS command
-// fixture: the applied-command outcome cell, which must keep its
-// MDS running, so the MDS stop control is withheld.
+
+// capMDSAppliedCommand admits the applied-command outcome test alone on
+// the owned MDS command fixture. The test needs the MDS to keep running,
+// so the fixture withholds the MDS stop control.
 var capMDSAppliedCommand = defineExclusiveCapability(fixtureMDSCommands, "mds-applied-command",
 	"run one test alone on the owned MDS command fixture, without the MDS stop control",
 	"MDS_FRESH=1 MDS_COMMANDS=1", nil)

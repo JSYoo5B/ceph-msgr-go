@@ -409,7 +409,8 @@ func (s *Service) Report(ctx context.Context, report Report) error {
 // Done is closed when the handle is closed or has failed.
 func (s *Service) Done() <-chan struct{} { return s.done }
 
-// Err returns why the handle failed, or nil while open or after a clean Close.
+// Err returns the failure recorded before Close began. Otherwise it
+// returns nil, even if Close returned ErrCloseUnconfirmed.
 func (s *Service) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -439,13 +440,14 @@ func (s *Service) finish(err error) {
 	}
 }
 
-// Close sends MMgrClose and waits for the MGR's echoed acknowledgement, then
+// Close returns an existing handle failure without sending MMgrClose.
+// Otherwise it sends MMgrClose and waits for the MGR's acknowledgement, then
 // closes the connection. ctx bounds the wait. An available acknowledgement takes
 // precedence over concurrent cancellation or session loss. Without one it
 // still tears the connection down and returns ErrCloseUnconfirmed:
 // the MGR may keep the daemon until its beacon grace.
 //
-// Close may be called concurrently and repeatedly. Only the first call sends
+// Close may be called concurrently and repeatedly. Only the first call can send
 // MMgrClose. Every other call waits for that call's terminal result under its
 // own context and then returns the same result, so an unconfirmed close is
 // never reported as success; a caller whose context ends first gets

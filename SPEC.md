@@ -293,6 +293,8 @@ internal/messengertest/  test doubles for messenger, policy, control and mgrserv
 internal/clienttest/  test doubles shared by the client and daemon packages' tests
 internal/clienttest/controltest/  control client test helpers
 internal/testcluster/  disposable cluster controls
+internal/alloctest/   allocation measurements for serial tests
+internal/peertest/    scripted msgr2 exchanges for test peers
 internal/cleanuptest/  test teardown
 internal/apiinventory/  public contract tests
 integration/ integration/relay/  interoperability tests and relay helpers
@@ -344,8 +346,8 @@ field for field is not declared; the entry point uses the `ceph/*` type.
 Entry points are split into `client` and `daemon`. `client/control` (MON and
 MGR sessions, CephX, maps) is the base that the other `client` packages import;
 the relation is an import, not a parent directory. Targeted OSD and MDS
-commands live with their connection. MON manages its own endpoint independently of
-`internal/daemoncore`. No role imports another role.
+commands live with their connection. MON manages its own endpoint and uses
+`internal/daemoncore` for bounds, admission, link state and manager reports. No role imports another role.
 
 ### Public and internal
 

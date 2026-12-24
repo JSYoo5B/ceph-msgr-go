@@ -1,8 +1,6 @@
 package mds
 
 // OptionalMetadataCharmap is optmetadata_client_t::CHARMAP, the option kind
-// the MDS adds to the InodeStat of a directory that has a charmap.
-// OptionalMetadataCharmap is optmetadata_client_t::CHARMAP, the option kind
 // the MDS adds to the InodeStat of a directory that has a charmap. Reading it
 // needs no CHARMAP client feature: the MDS reports a charmap to every
 // REPLY_ENCODING session, and refuses only the creation of an entry in such a

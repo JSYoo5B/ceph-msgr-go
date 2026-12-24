@@ -10,58 +10,61 @@ package ceph
 // support for, or promise a refusal of, every other header version a daemon
 // may send. Types without a constant are not implemented.
 const (
-	// MonMapMessage is received; header compat above 1 is refused, and the inner
-	// map envelope carries its own version.
+	// MonMapMessage is sent by the MON role with header 1/1. Receivers refuse
+	// header compat above 1. The inner map envelope has its own version.
 	MonMapMessage uint16 = 4
-	// MonGetMapMessage is sent with header 1/1.
+	// MonGetMapMessage is sent and received on MON sessions with header 1/1.
 	MonGetMapMessage uint16 = 5
-	// MonGetOSDMapMessage is sent with header 1/1.
+	// MonGetOSDMapMessage is sent and received on MON sessions with header 1/1.
 	MonGetOSDMapMessage uint16 = 6
-	// SubscribeMessage is sent with header 3/1.
+	// SubscribeMessage is sent and received on MON sessions with header 3/1.
 	SubscribeMessage uint16 = 15
-	// SubscribeAckMessage is defined only: no encoder or decoder exists.
+	// SubscribeAckMessage is sent by the MON role with header 1/1.
 	SubscribeAckMessage uint16 = 16
-	// AuthMessage is sent by the MGR daemon role only, with header 1/1, for an
-	// in-session CephX renewal or rotating-secret request on its MON session
-	// (AuthMessageRequest). CLIENT authentication runs inside msgr2 authentication
-	// frames, not this message.
+	// AuthMessage is sent by MGR, MDS and OSD roles and received by the MON
+	// role with header 1/1 for in-session CephX renewal or rotating-secret
+	// requests. Client authentication uses msgr2 authentication frames.
 	AuthMessage uint16 = 17
-	// AuthReplyMessage is received by the MGR daemon role only; header compat
-	// above 1 is refused (DecodeAuthReply).
+	// AuthReplyMessage is sent by the MON role with header 1/1. The MGR, MDS
+	// and OSD roles receive it and refuse header compat above 1.
 	AuthReplyMessage uint16 = 18
-	// OSDMapMessage is received with header 1/1 or 4/3.
+	// OSDMapMessage is sent by the MON and OSD roles with header 4/3.
+	// The OSD role shares maps on both public and cluster sessions.
+	// Receivers accept header 1/1 or 4/3 depending on the session.
 	OSDMapMessage uint16 = 41
-	// OSDOpMessage is sent with header 6 (base), 8 or 9 and compat 3, by the
-	// selected OSD profile.
+	// OSDOpMessage is sent with header 6/3 (base), 8/3 or 9/3 according to
+	// the selected OSD profile. The OSD role accepts 8/3 and 9/3.
 	OSDOpMessage uint16 = 42
-	// OSDOpReplyMessage is received with header exactly 6/2 (base) or 8/2
-	// (reply-v8 profile).
+	// OSDOpReplyMessage is sent by the OSD role with header 8/2 and received
+	// with header 6/2 (base) or 8/2 (reply-v8 profile).
 	OSDOpReplyMessage uint16 = 43
-	// MonCommandMessage is sent with header 1/1.
+	// MonCommandMessage is sent and received on MON sessions with header 1/1.
 	MonCommandMessage uint16 = 50
-	// MonCommandReplyMessage is received with header compat at most 1 and
-	// matched by type and transaction.
+	// MonCommandReplyMessage is sent by the MON role with header 1/1 and
+	// received with compat at most 1. Clients match it by type and
+	// transaction.
 	MonCommandReplyMessage uint16 = 51
-	// TellCommandMessage is sent and received: sent with header 1/1 (MCommand
-	// to a MON, MGR, OSD or MDS); received by the MGR daemon role with header
-	// version at least 1 and compat at most 1 (DecodeMgrCommandRequest).
+	// TellCommandMessage is sent with header 1/1. The MON role receives
+	// exactly 1/1. The MGR, OSD and MDS roles accept header version at least
+	// 1 and compat at most 1.
 	TellCommandMessage uint16 = 97
-	// TellCommandReplyMessage is sent and received: received with header
-	// compat at most 1 and matched by type and transaction; sent by the MGR
-	// daemon role with header 1/1 and the request's TID (CommandReplyFor).
+	// TellCommandReplyMessage is sent by the MON, MGR, OSD and MDS roles with
+	// header 1/1. Clients accept compat at most 1 and match the type and
+	// transaction.
 	TellCommandReplyMessage uint16 = 98
-	// MgrBeaconMessage is sent by the MGR daemon role with header 11/8 and high
-	// priority (maps.EncodeMgrBeacon).
+	// MgrBeaconMessage is sent at high priority by the MGR role and received
+	// by the MON role with header 11/8.
 	MgrBeaconMessage uint16 = 0x703
-	// MgrMapMessage is received; header compat above 1 is refused.
+	// MgrMapMessage is sent by the MON role with header 1/1. Receivers refuse
+	// header compat above 1.
 	MgrMapMessage uint16 = 0x704
 	// MgrCommandMessage is sent and received: sent with header 1/1; received
 	// by the MGR daemon role with header version at least 1 and compat at most
-	// 1 (DecodeMgrCommandRequest).
+	// 1.
 	MgrCommandMessage uint16 = 0x709
 	// MgrCommandReplyMessage is sent and received: received with header
 	// compat at most 1 and matched by type and transaction; sent by the MGR
-	// daemon role with header 1/1 and the request's TID (CommandReplyFor).
+	// daemon role with header 1/1 and the request's TID.
 	MgrCommandReplyMessage uint16 = 0x70a
 )
 
@@ -71,25 +74,28 @@ const (
 	ClientCapsMessage uint16 = 0x310
 	// ClientLeaseMessage is sent and received with header 1/1.
 	ClientLeaseMessage uint16 = 0x311
-	// ClientSnapMessage is sent and received with header 1/1.
+	// ClientSnapMessage is sent by the MDS role and received by clients with
+	// header 1/1.
 	ClientSnapMessage uint16 = 0x312
-	// ClientCapReleaseMessage is sent and received with header 2/1.
+	// ClientCapReleaseMessage is sent by clients and received by the MDS role
+	// with header 2/1.
 	ClientCapReleaseMessage uint16 = 0x313
-	// ClientQuotaMessage is sent and received with header 1/1.
+	// ClientQuotaMessage is sent by the MDS role and received by clients with
+	// header 1/1.
 	ClientQuotaMessage uint16 = 0x314
 	// MDSBeaconMessage is sent and received: the MDS role sends MMDSBeacon
-	// with header 8/6, priority CEPH_MSG_PRIO_HIGH (EncodeBeacon), and
+	// with header 8/6, priority CEPH_MSG_PRIO_HIGH, and
 	// receives the MON's MMDSBeacon reply, which the MON builds with the same
-	// encoder, admitting only header 8/6 (DecodeBeacon).
+	// encoder, admitting only header 8/6.
 	MDSBeaconMessage uint16 = 100
 	// MDSLoadTargetsMessage is sent and received: MMDSLoadTargets
 	// (messages/MMDSLoadTargets.h), header 1/1. The MDS role sends it
-	// (EncodeLoadTargets) and the MON role receives it; a MON answers nothing.
+	// and the MON role receives it; a MON answers nothing.
 	MDSLoadTargetsMessage uint16 = 0x20a
 	// RemoveSnapsMessage is sent and received: MRemoveSnaps
 	// (messages/MRemoveSnaps.h), header 1/1. The MDS role sends it to a MON
-	// (EncodeRemoveSnaps) and receives the MON's answer (DecodeRemoveSnaps); the
-	// MON role receives it from an MDS and sends it to OSDs.
+	// and receives the MON's answer. The MON role receives it from an MDS
+	// and sends it to OSDs.
 	RemoveSnapsMessage uint16 = 90
 	// MDSResolveMessage is sent and received between MDS ranks; only header 1/1 is admitted.
 	MDSResolveMessage uint16 = 0x200
@@ -149,19 +155,26 @@ const (
 	MDSExportCapsAckMessage uint16 = 0x471
 	// MDSGatherCapsMessage is sent and received between MDS ranks; only header 1/1 is admitted.
 	MDSGatherCapsMessage uint16 = 0x472
-	// ClientReclaimMessage is sent and received with header 1/1.
+	// ClientReclaimMessage is sent by clients and received by the MDS role
+	// with header 1/1.
 	ClientReclaimMessage uint16 = 27
-	// ClientReclaimReplyMessage is sent and received with header 1/1.
+	// ClientReclaimReplyMessage is sent by the MDS role and received by
+	// clients with header 1/1.
 	ClientReclaimReplyMessage uint16 = 28
-	// ClientReconnectMessage is sent and received with header 5/4. The MDS role also accepts header 3/3.
+	// ClientReconnectMessage is sent by clients with header 5/4. The MDS role
+	// accepts 5/4 and 3/3.
 	ClientReconnectMessage uint16 = 23
-	// ClientRequestMessage is sent and received with header 6/1.
+	// ClientRequestMessage is sent by clients and received by the MDS role
+	// with header 6/1.
 	ClientRequestMessage uint16 = 24
-	// ClientRequestForwardMessage is sent and received with header 1/1.
+	// ClientRequestForwardMessage is sent by the MDS role and received by
+	// clients with header 1/1.
 	ClientRequestForwardMessage uint16 = 25
-	// ClientReplyMessage is sent and received with header 1/1.
+	// ClientReplyMessage is sent by the MDS role and received by clients with
+	// header 1/1.
 	ClientReplyMessage uint16 = 26
-	// ClientMetricsMessage is received (CEPH_MSG_CLIENT_METRICS) with header 1/1.
+	// ClientMetricsMessage is sent by clients and received by the MDS role
+	// with header 1/1.
 	ClientMetricsMessage uint16 = 29
 	// ClientSessionMessage is sent and received with header version 1 or 7 and
 	// compat 1.
@@ -178,14 +191,13 @@ const (
 
 // MGR messages.
 const (
-	// MgrDigestMessage is received with header version at least 1 and compat at
-	// most 1.
+	// MgrDigestMessage is sent by the MON role with header 1/1 and received
+	// with version at least 1 and compat at most 1.
 	MgrDigestMessage uint16 = 0x705
-	// MonMgrReportMessage is sent by the MGR daemon role to its MON only
-	// (protocol stage 3): MMonMgrReport with header version 3 and compat 1
-	// (EncodeMonMgrReport), the Paxos service prefix (version 0,
-	// deprecated session MON -1, its TID 0), a health_check_map_t, the encoded
-	// ServiceMap bufferlist (empty when the report carries none), a map of
+	// MonMgrReportMessage is sent by the MGR role and received by the MON
+	// role with header 3/1. MMonMgrReport carries the Paxos service prefix
+	// (version 0, deprecated session MON -1, its TID 0), a health_check_map_t,
+	// the encoded ServiceMap bufferlist (empty when absent), a map of
 	// string to ProgressEvent (v2+) and the reporting GID (v3+). The data
 	// segment carries the PGMapDigest. Wire authority, pinned Ceph v20.2.4
 	// 7f793731f1b39eb4f465e960113d2363c311b964:
@@ -205,11 +217,10 @@ const (
 	// one and replaces its progress events. That decode runs outside any
 	// exception handler, so a digest the MON cannot decode, an empty one
 	// included, can end the MON; PGMapDigest::decode also asserts a structure
-	// version of at least 4. EncodeMonMgrReport therefore refuses a digest
-	// DecodePGMapDigest does not read completely, and a ServiceMap that
-	// DecodeServiceMap does not read (the MON decodes the committed one only
-	// when it next loads its state, and a failure there loses the progress
-	// events stored after it).
+	// version of at least 4. The sender therefore requires a fully decodable
+	// PGMapDigest and, if present, a decodable ServiceMap (the MON decodes
+	// the committed one only when it next loads its state, and a failure
+	// there loses the progress events stored after it).
 	//
 	// The native sender re-encodes the digest only toward a MON without
 	// SERVER_NAUTILUS and SERVER_MIMIC, which a Tentacle MON always has; this
@@ -218,35 +229,34 @@ const (
 	MonMgrReportMessage uint16 = 0x706
 	// MgrOpenMessage is sent and received: sent with header 3/1 by the opt-in
 	// service daemon; received by the MGR daemon role with header versions 1
-	// to 3 and compat at most 1 (DecodeMgrDaemonOpen).
+	// to 3 and compat at most 1.
 	MgrOpenMessage uint16 = 0x700
 	// MgrConfigureMessage is sent and received: received by the opt-in
 	// service daemon with header versions 1 to 4 and compat exactly 1 (a
 	// nonempty middle or data segment is refused and unimplemented extension
-	// bytes are kept raw); sent by the MGR daemon role with header 4/1
-	// (EncodeMgrConfigure).
+	// bytes are kept raw); sent by the MGR daemon role with header 4/1.
 	MgrConfigureMessage uint16 = 0x701
 	// MgrReportMessage is sent and received: sent with header 9/1 by the
 	// opt-in service daemon; received by the MGR daemon role with header
-	// versions 1 to 9 and compat at most 1 (DecodeMgrDaemonReport).
+	// versions 1 to 9 and compat at most 1.
 	MgrReportMessage uint16 = 0x702
 	// MgrCloseMessage is sent and received by the opt-in service daemon (the
 	// echo must have header exactly 1/1 and empty middle and data segments)
 	// and by the MGR daemon role, which receives it with the same header
-	// check and sends the same message back (MgrCloseEcho).
+	// check and sends the same message back.
 	MgrCloseMessage uint16 = 0x708
 	// MgrUpdateMessage is sent and received: sent with header 2/1 by the
 	// opt-in service daemon; received by the MGR daemon role with header
-	// versions 1 and 2 and compat at most 1 (DecodeMgrDaemonUpdate).
+	// versions 1 and 2 and compat at most 1.
 	MgrUpdateMessage uint16 = 0x70b
-	// PGStatsMessage is received by the MGR daemon role only: MPGStats, which a
-	// stock OSD sends its MGR with every report. Header versions 1 and 2 are
-	// read (pool statistics from 2), with header compat at most 1;
-	// DecodePGStats.
+	// PGStatsMessage is sent with header 2/1 by
+	// daemon/osd.ManagerSession.SendPGStats. The MGR role accepts versions 1
+	// and 2 with compat at most 1 and reads pool statistics from version 2.
 	PGStatsMessage uint16 = 87
-	// ServiceMapMessage is received without an additional header-version check
-	// and with empty middle and data; the ServiceMap and service structs accept
-	// compat at most 1 and the daemon struct at most 2.
+	// ServiceMapMessage is sent by the MON role with header 1/1 and received
+	// without an additional header-version check. Middle and data must be
+	// empty. The ServiceMap and service structs accept compat at most 1 and
+	// the daemon struct at most 2.
 	//
 	// MServiceMap and ServiceMap are implemented independently in Go.
 	// Wire format and semantics were determined from Ceph v20.2.4
@@ -258,12 +268,13 @@ const (
 
 // MON service, log, configuration and quorum messages.
 const (
-	// ConfigMessage is received with header version at least 1 and compat at
-	// most 1.
+	// ConfigMessage is sent by the MON role with header 1/1 and received with
+	// version at least 1 and compat at most 1.
 	ConfigMessage uint16 = 62
-	// GetConfigMessage is sent with header 1/1.
+	// GetConfigMessage is sent and received on MON sessions with header 1/1.
 	GetConfigMessage uint16 = 63
-	// LogMessage is sent by OSD, MDS and MGR and received; header compat above 1 is refused.
+	// LogMessage is sent by OSD, MDS and MGR to MON and by MON to log
+	// subscribers. Receivers refuse header compat above 1.
 	LogMessage uint16 = 52
 	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
 	// is admitted.
@@ -317,13 +328,14 @@ const (
 	GetPoolStatsReplyMessage uint16 = 59
 	// NVMeofGwBeaconMessage is received by the MON role: MNVMeofGwBeacon, header 1/1 or 2/2 by the
 	// gateway's constructor argument (messages/MNVMeofGwBeacon.h);
-	// delivered raw (see NVMeofGwBeacon).
+	// delivered raw (see ceph/mon.NVMeofGwBeacon).
 	NVMeofGwBeaconMessage uint16 = 0x801
 	// NVMeofGwMapMessage is sent by the MON role: MNVMeofGwMap, header 1/1
 	// (messages/MNVMeofGwMap.h).
 	NVMeofGwMapMessage uint16 = 0x800
-	// PingMessage is sent with header 1/1; the reply must have header 1 with
-	// compat 0, empty middle and data and transaction 0.
+	// PingMessage is sent by clients and received by the MON role with
+	// header 1/1. The MON sends and clients accept the reply with header
+	// 1/0, empty middle and data segments and transaction 0.
 	//
 	// MPing is implemented independently in Go.
 	// Wire format and semantics were determined from Ceph v20.2.4 commit
@@ -331,19 +343,23 @@ const (
 	// mon/Monitor.cc handle_ping and mon/MonClient.h MonClientPinger (LGPL-2.1;
 	// no native code copied). Both directions use type 2 and TID zero.
 	PingMessage uint16 = 2
-	// PoolOpReplyMessage is received; header compat above 1 is refused.
+	// PoolOpReplyMessage is sent by the MON role with header 1/1. Receivers
+	// refuse header compat above 1.
 	PoolOpReplyMessage uint16 = 48
-	// PoolOpMessage is sent with header 4/2.
+	// PoolOpMessage is sent and received on MON sessions with header 4/2.
 	PoolOpMessage uint16 = 49
-	// StatfsMessage is sent with header 2/1.
+	// StatfsMessage is sent and received on MON sessions with header 2/1.
 	StatfsMessage uint16 = 13
-	// StatfsReplyMessage is received without an additional header-version check;
-	// the front must be exactly 56 bytes and middle and data empty.
+	// StatfsReplyMessage is sent by the MON role with header 1/1. Clients
+	// receive it without an additional header-version check and require a
+	// 56-byte front and empty middle and data segments.
 	StatfsReplyMessage uint16 = 14
-	// MonGetVersionMessage is sent with header 1/1.
+	// MonGetVersionMessage is sent to and received by the MON role with
+	// header 1/1.
 	MonGetVersionMessage uint16 = 19
-	// MonGetVersionReplyMessage is received with header version 1 or 2, no
-	// additional compat guard, and empty middle and data.
+	// MonGetVersionReplyMessage is sent by the MON role with header 2/2.
+	// Clients accept version 1 or 2 without an additional compat guard and
+	// require empty middle and data segments.
 	MonGetVersionReplyMessage uint16 = 20
 )
 
@@ -354,51 +370,56 @@ const (
 	// OSDPingMessage is sent and received: MOSDPing on heartbeat sessions,
 	// header 5/4 both ways (messages/MOSDPing.h); any other header is refused.
 	OSDPingMessage uint16 = 70
-	// OSDBootMessage is sent: MOSDBoot with header 7/7 (messages/MOSDBoot.h).
+	// OSDBootMessage is sent by OSD and received by MON as MOSDBoot with header 7/7
+	// (messages/MOSDBoot.h).
 	OSDBootMessage uint16 = 71
-	// OSDFailureMessage is sent: MOSDFailure with header 4/4
-	// (messages/MOSDFailure.h).
+	// OSDFailureMessage is sent by OSD and received by MON as MOSDFailure with
+	// header 4/4 (messages/MOSDFailure.h).
 	OSDFailureMessage uint16 = 72
-	// OSDAliveMessage is sent: MOSDAlive with header 1/1, the class default 1/0
-	// as Message::encode writes it.
+	// OSDAliveMessage is sent by OSD and received by MON as MOSDAlive with header
+	// 1/1, the class default 1/0 as Message::encode writes it.
 	OSDAliveMessage uint16 = 73
 	// OSDMarkMeDownMessage is sent and received: MOSDMarkMeDown with header 4/3
 	// (messages/MOSDMarkMeDown.h); the MON's echo is received with exactly that
 	// header.
 	OSDMarkMeDownMessage uint16 = 74
-	// OSDFullMessage is sent: MOSDFull with header 1/1, the class default 1/0 as
-	// Message::encode writes it.
+	// OSDFullMessage is sent by OSD and received by MON as MOSDFull with header
+	// 1/1, the class default 1/0 as Message::encode writes it.
 	OSDFullMessage uint16 = 75
-	// MonGetPurgedSnapsMessage is sent: MMonGetPurgedSnaps with header 1/1, the
-	// class default 1/0 as Message::encode writes it.
+	// MonGetPurgedSnapsMessage is sent by OSD and received by MON as
+	// MMonGetPurgedSnaps with header 1/1, the class default 1/0 as Message::encode
+	// writes it.
 	MonGetPurgedSnapsMessage uint16 = 76
-	// MonGetPurgedSnapsReplyMessage is received: MMonGetPurgedSnapsReply with
-	// header 1/1 exactly, the class default 1/0 as Message::encode writes it.
+	// MonGetPurgedSnapsReplyMessage is sent by MON and received by OSD as
+	// MMonGetPurgedSnapsReply with header 1/1 exactly, the class default 1/0 as
+	// Message::encode writes it.
 	MonGetPurgedSnapsReplyMessage uint16 = 77
-	// OSDPGTempMessage is sent: MOSDPGTemp with header 2/1
-	// (messages/MOSDPGTemp.h).
+	// OSDPGTempMessage is sent by OSD and received by MON as MOSDPGTemp with header
+	// 2/1 (messages/MOSDPGTemp.h).
 	OSDPGTempMessage uint16 = 78
-	// OSDBeaconMessage is sent: MOSDBeacon with header 3/1
-	// (messages/MOSDBeacon.h).
+	// OSDBeaconMessage is sent by OSD and received by MON as MOSDBeacon with header
+	// 3/1 (messages/MOSDBeacon.h).
 	OSDBeaconMessage uint16 = 79
-	// OSDPGCreatedMessage is sent: MOSDPGCreated with header 1/1, the class
-	// default 1/0 as Message::encode writes it.
+	// OSDPGCreatedMessage is sent by OSD and received by MON as MOSDPGCreated with
+	// header 1/1, the class default 1/0 as Message::encode writes it.
 	OSDPGCreatedMessage uint16 = 116
-	// OSDPGCreate2Message is received: MOSDPGCreate2 with header 2/1 exactly
-	// (messages/MOSDPGCreate2.h).
+	// OSDPGCreate2Message is sent by MON and received by OSD as MOSDPGCreate2 with
+	// header 2/1 exactly (messages/MOSDPGCreate2.h).
 	OSDPGCreate2Message uint16 = 120
-	// OSDScrub2Message is received: MOSDScrub2 with header 1/1 exactly
-	// (messages/MOSDScrub2.h).
+	// OSDScrub2Message is sent by MGR and received by OSD as MOSDScrub2
+	// with header 1/1 exactly (messages/MOSDScrub2.h).
 	OSDScrub2Message uint16 = 121
-	// OSDPGReadyToMergeMessage is sent: MOSDPGReadyToMerge with header 1/1, the
-	// class default 1/0 as Message::encode writes it.
+	// OSDPGReadyToMergeMessage is sent by OSD and received by MON as
+	// MOSDPGReadyToMerge with header 1/1, the class default 1/0 as Message::encode
+	// writes it.
 	OSDPGReadyToMergeMessage uint16 = 122
-	// OSDMarkMeDeadMessage is sent: MOSDMarkMeDead with header 1/1
-	// (messages/MOSDMarkMeDead.h).
+	// OSDMarkMeDeadMessage is sent by OSD and received by MON as MOSDMarkMeDead
+	// with header 1/1 (messages/MOSDMarkMeDead.h).
 	OSDMarkMeDeadMessage uint16 = 123
-	// OSDForceRecoveryMessage is received: MOSDForceRecovery with header 2/2
-	// exactly; the 1/1 form a pinned MON writes only to a session without
-	// SERVER_MIMIC is refused (messages/MOSDForceRecovery.h).
+	// OSDForceRecoveryMessage is sent by MGR and received by OSD as
+	// MOSDForceRecovery with header 2/2 exactly. The 1/1 form a pinned
+	// MON writes only to a session without SERVER_MIMIC is refused
+	// (messages/MOSDForceRecovery.h).
 	OSDForceRecoveryMessage uint16 = 151
 	// OSDECSubOpWriteMessage is sent and received with header MOSDECSubOpWrite 2/1
 	// (messages/MOSDECSubOpWrite.h).
@@ -491,7 +512,7 @@ const (
 	// OSDPGPCTMessage is sent and received with header MOSDPGPCT 1/1
 	// (messages/MOSDPGPCT.h).
 	OSDPGPCTMessage uint16 = 136
-	// WatchNotifyMessage is received with header exactly 3/1 and inner event
-	// version 1.
+	// WatchNotifyMessage is sent by the OSD role and received by clients
+	// with header exactly 3/1 and inner event version 1.
 	WatchNotifyMessage uint16 = 44
 )

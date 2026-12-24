@@ -40,13 +40,14 @@ func (p LosslessPolicy) server() bool { return p == StatefulServer || p == Bound
 type LosslessConfig struct {
 	// Self is this endpoint's entity type and PeerType its peers'.
 	Self, PeerType uint8
-	// Name is this endpoint's numeric name, sent as the CLIENT_IDENT and
-	// SERVER_IDENT gid (a MON's rank). NameOf, when set, replaces it in the
-	// CLIENT_IDENT this endpoint sends and is read at each one (an MDS's
-	// messenger name changes with the rank it holds), together with an
-	// epoch that changes with every name change, recorded as
-	// LinkIdentity.NameEpoch; the SERVER_IDENT gid is AcceptPolicy.ServerID.
-	Name   uint64
+	// Name is the default CLIENT_IDENT gid. AcceptPolicy.ServerID supplies
+	// the SERVER_IDENT gid.
+	Name uint64
+	// NameOf, when set, supplies the gid for each CLIENT_IDENT in place
+	// of Name and an epoch recorded as LinkIdentity.NameEpoch. Change
+	// the epoch whenever the name changes, even back to an earlier name.
+	// The link lock is held during the call. Return promptly and avoid
+	// calling back into the link.
 	NameOf func() (name, epoch uint64)
 	// Addresses is this endpoint's address vector, sent in CLIENT_IDENT and
 	// SESSION_RECONNECT; its msgr2 entry decides connection races.

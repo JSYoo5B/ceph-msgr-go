@@ -47,16 +47,16 @@ type OSDPeerConfig struct {
 	Target   ceph.Address
 	// StopAfter ends the handshake early: "hello" stops before HELLO.
 	StopAfter StopStep
-	// client makes the peer client.test (entity type CLIENT) whose
-	// CLIENT_IDENT numeric name is its global ID; IdentWrongID sends another.
+	// Client selects client.test when PeerType is zero. Its CLIENT_IDENT
+	// name is GlobalID unless IdentWrongID increments it.
 	Client, IdentWrongID bool
 	// Lossless clears the lossy flag independently of the CLIENT_IDENT cookie.
 	Lossless bool
 	Cookie   uint64
-	// PeerType, when set, makes the peer that entity type (ticket entity
-	// "x") whose CLIENT_IDENT numeric name is its global ID; service is the
-	// authorizer's service (zero: MGR); supported and required, when set,
-	// replace the CLIENT_IDENT masks.
+	// A nonzero PeerType selects the ticket entity type with ID "x"
+	// and uses GlobalID as the CLIENT_IDENT name.
+	// Service selects the authorizer service and defaults to MGR.
+	// Supported and Required override their CLIENT_IDENT masks when nonzero.
 	PeerType            uint8
 	Service             uint32
 	Supported, Required uint64

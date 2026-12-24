@@ -7,7 +7,8 @@ package mds
 // may compare it with its advertisement. Below version 3 the head carries no
 // owner IDs and OwnerUID/OwnerGID are the caller's, and at version 1 only the
 // legacy 8-bit retry and forward counts exist, as the native decoder fills
-// them. The request's TID is ClientInbound.TID.
+// them. The MDS role delivers the request's TID in
+// daemon/mds.ClientMessage.Transaction.
 type InboundRequest struct {
 	HeadVersion uint16
 	ClientRequest

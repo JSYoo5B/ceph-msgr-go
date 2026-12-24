@@ -35,14 +35,11 @@ import (
 // before MON promotes it, and public_addr (a startup option,
 // src/common/options/global.yaml.in) is set before the MGR container starts.
 //
-// The helper that changes a namespace is an idle container that joins the
-// MGR container's network namespace with only NET_ADMIN, the mechanism the
-// provider uses for its zone routes (ceph-testcontainers-go v1.0.1); the stock
-// Ceph image has no ip(8), so the helper
-// runs the provider's netem helper image, pinned to the digest of its
-// extension-netem-v1 manifest list, which ships iproute2. A Docker stop and
-// start gives a container a new namespace, so a helper belongs to one start
-// of its MGR container (State.StartedAt) and is replaced after a restart.
+// An idle helper container joins each MGR's network namespace with only
+// NET_ADMIN. It runs the netem image pinned by mgrVIPHelperImage to use
+// iproute2. A Docker restart gives the MGR a new namespace, so
+// mgrVIPHelperFor replaces the helper when the MGR container ID or
+// State.StartedAt changes.
 //
 // No gratuitous ARP is sent after a move: neighbours resolve the VIP again
 // through the kernel's own neighbour state machine, and the test records how

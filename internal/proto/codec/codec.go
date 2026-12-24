@@ -1,10 +1,7 @@
 // Package codec encodes and decodes entity addresses and address vectors
-// and provides shared protocol rules. These include the rules of the
-// daemon-role messages and their bounded encoder (MonEncoder, MonDecoder),
-// versioned-structure and container decoding, and the error values those
-// rules refuse with. The rules below were written for the MON role's messages
-// (daemon/mon parts 2 and 3) and apply to every daemon-role codec built
-// on MonEncoder and MonDecoder.
+// and provides shared rules for daemon-role messages, versioned structures
+// and containers. These rules apply to every daemon-role codec built on
+// MonEncoder and MonDecoder.
 //
 // Versions. Each decoder admits exactly the header version and compat a
 // pinned Tentacle encoder writes on the session (stated on each type) and
