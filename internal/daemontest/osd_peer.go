@@ -50,6 +50,9 @@ type OSDPeerConfig struct {
 	// client makes the peer client.test (entity type CLIENT) whose
 	// CLIENT_IDENT numeric name is its global ID; IdentWrongID sends another.
 	Client, IdentWrongID bool
+	// Lossless clears the lossy flag independently of the CLIENT_IDENT cookie.
+	Lossless bool
+	Cookie   uint64
 	// PeerType, when set, makes the peer that entity type (ticket entity
 	// "x") whose CLIENT_IDENT numeric name is its global ID; service is the
 	// authorizer's service (zero: MGR); supported and required, when set,
@@ -171,7 +174,10 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	}, nil); err != nil {
 		return fail(err)
 	}
-	ident := peertest.Identity{Addresses: []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}}, Target: c.Target, Name: c.GlobalID, GlobalSeq: 1, Supported: c.Supported, Required: c.Required, Flags: 1}
+	ident := peertest.Identity{Addresses: []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}}, Target: c.Target, Name: c.GlobalID, GlobalSeq: 1, Supported: c.Supported, Required: c.Required, Flags: 1, Cookie: c.Cookie}
+	if c.Lossless {
+		ident.Flags = 0
+	}
 	if c.PeerType == 0 {
 		if !c.Client {
 			ident.Name = c.Osd

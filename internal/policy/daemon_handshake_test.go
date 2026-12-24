@@ -105,8 +105,8 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 			Auth:    fixtureAuthData(),
 			Mode:    messenger.SecureMode,
 			Limit:   4096,
-			Timeout: time.Second}, self); err == nil {
-			t.Errorf("%s: accepted", name)
+			Timeout: time.Second}, self); err == nil || err.Error() != "ceph messenger: invalid daemon identity" {
+			t.Errorf("%s: expected invalid daemon identity, got %v", name, err)
 		}
 		_ = server.Close()
 	}
