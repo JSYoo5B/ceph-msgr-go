@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -103,6 +104,19 @@ class Scheduling(unittest.TestCase):
         waves = sum(math.ceil(n/6) for n in sizes)
         print("Native batch sizes", sizes, "serial job intervals", sum(sizes), "six-wide waves", waves)
         self.assertLess(waves, sum(sizes))
+        # Planning and summary bracket the matrices. Only the promotion
+        # check can overlap them in the controller.
+        self.assertCountEqual(re.findall(r"^  ([a-z-]+):$", workflow.split("\njobs:\n")[1], re.M),
+                              ["plan", "native", "platform", "candidate", "summary"])
+        self.assertIn("needs: [plan, native, platform, candidate]", job_slice(workflow, "summary"))
+        platform = len(release.platform_names(release.planner.CHECKS_WORKFLOW.read_text()))
+        peak = max(min(6, size) for size in sizes) + platform
+        for event in ("push", "workflow_dispatch", "workflow_run"):
+            context = dict(github=dict(event_name=event), needs=dict(plan=dict(outputs=dict(stage="full"))))
+            check = truthy(evaluate(job_condition(workflow, "candidate"), context))
+            demand = peak + check
+            print(event, "platform jobs", platform, "peak demand", demand, "remaining of 40", 40 - demand)
+            self.assertGreaterEqual(40 - demand, 8)
         # Equal-duration first wave. Account for peers already running,
         # without assigning slots or assuming a particular GitHub queue order.
         for runs, peers, started, spare, waiting in ((2, 0, 12, 28, 0), (7, 0, 40, 0, 2), (7, 8, 32, 0, 10)):

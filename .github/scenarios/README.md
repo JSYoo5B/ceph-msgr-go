@@ -830,12 +830,20 @@ per job. To calculate elapsed time with six available runners, divide
 each batch size by six, round up each result and add the results.
 The next batch starts only when the previous one finishes.
 
-Two independent runs with at least six ready jobs each can
+For a single full qualification, add all expanded platform jobs to
+the widest native wave. Include the concurrent check opener for a PR.
+Plan finishes before these jobs and summary follows them. The test
+checks that this peak leaves at least eight of 40 places available to
+other triggers in an otherwise idle pool. Independent runs do not
+coordinate their peaks.
+
+Considering native jobs alone, two runs with six ready jobs each can
 request 12 runners. Seven such runs can request 42, enough to fill
 a 40-runner pool with two requests waiting. If peers already occupy
 eight runners, the same demand can fill the other 32 with ten waiting.
-Those eight are occupied capacity, not guaranteed headroom. Platform jobs, setup, retries and actual row durations are
-outside this model.
+The eight places in that example are already in use. Concurrent runs
+have no guaranteed reserve. The wave model excludes platform jobs,
+setup, retries and differences in row duration.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.
