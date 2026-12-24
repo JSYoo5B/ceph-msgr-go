@@ -273,8 +273,8 @@ const (
 	ConfigMessage uint16 = 62
 	// GetConfigMessage is sent and received on MON sessions with header 1/1.
 	GetConfigMessage uint16 = 63
-	// LogMessage carries log entries from OSD, MDS and MGR to MON and
-	// from MON to subscribers. Receivers refuse header compat above 1.
+	// LogMessage is sent by OSD, MDS and MGR to MON and by MON to log
+	// subscribers. Receivers refuse header compat above 1.
 	LogMessage uint16 = 52
 	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
 	// is admitted.
