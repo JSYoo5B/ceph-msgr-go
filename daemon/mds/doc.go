@@ -3,8 +3,8 @@
 //
 // The consumer implements the metadata server. Daemon and ManagerSession
 // provide part 1, ObjectSession provides part 3, and Messenger, Peer and
-// ClientSession provide the sessions of parts 2 and 4 over the codecs in
-// internal/proto/mds. Part 5 is not implemented. Packages internal/proto/mds
+// ClientSession provide the sessions of parts 2, 4 and 5 over the codecs in
+// internal/proto/mds. Packages internal/proto/mds
 // and client/mds implement the CLIENT side of CephFS. A CLIENT session,
 // its requests and its capabilities do not establish any part of this role.
 //
@@ -14,7 +14,7 @@
 // coordination and rank services. Statements that are choices rather than
 // source facts are marked Decision. Every other statement is derived from the
 // pinned sources below; except where parts 1 and 3, and the codec vectors
-// and native evidence of parts 2 and 4, say otherwise, no native run was made
+// and native evidence of parts 2, 4 and 5, say otherwise, no native run was made
 // for it (see "Unverified").
 //
 // # Sources
@@ -403,7 +403,7 @@
 //
 // Daemon and MonitorSession handle MON control, beacons, load targets,
 // remove-snaps, commands and inbound delivery. ManagerSession handles
-// the MGR session. The Messenger of parts 2 and 4 serves ceph tell.
+// the MGR session. The Messenger of parts 2, 4 and 5 serves ceph tell.
 // Native evidence includes the vectors of
 // tools/mds_role_native_encoder.cc (MMDSBeacon at boot and as a standby, the
 // MON's beacon reply, MMDSLoadTargets, MRemoveSnaps in both directions, the
@@ -560,9 +560,11 @@
 // MMDSCacheRejoin, which the consumer answered, and rank 0 returned to
 // up:active. A Go rank restarted with a fresh nonce and a new GID was
 // reached by rank 0 on new sessions only, and nothing written to the
-// previous instance was delivered to it. Not observed: the same-address
-// restart above; any client request at the Go rank (it neither serves nor
-// forwards them in that profile).
+// previous instance was delivered to it. At a fixed endpoint and nonce,
+// the fixture replaced the Go messenger while retaining its MON session.
+// Rank 0 logged a partial reset and the queued discovery reached the new
+// session. This exercises transport replacement without a new MON incarnation.
+// The Go peer in that profile serves no client requests.
 //
 // # Part 3: role-authenticated journal and metadata object traffic
 //
@@ -690,8 +692,9 @@
 // session of generation 1. After `ceph mds fail` moved rank 0 to a second Go
 // daemon, the still mounted client sent it MClientReconnect 5 on a new
 // session, the consumer answered OPEN, and the same calls gave the same
-// outcome. Not observed: capabilities, leases, snap realms, forwards and
-// writes of a stock client; MClientReclaim; the kernel client.
+// outcome. The test did not exercise separate cap, lease or snapshot
+// messages, client forwarding, successful writes, MClientReclaim or the
+// kernel client.
 //
 // # Part 5: inter-rank coordination and rank services
 //
@@ -705,27 +708,36 @@
 //     Locker.cc).
 //   - MLock, 0x300, 1/1: asker, action, reqid, lock type, object info, raw
 //     lock data; MInodeFileCaps, 0x301, 1/1: ino, caps (Locker.cc).
-//   - MMDSTableRequest, 102, 1/0: table, op, reqid, raw body; clients of the
+//   - MMDSTableRequest, 102, 1/1: table, op, reqid, raw body; clients of the
 //     snap table send it to the table server rank (MDSTableClient.cc).
-//   - MHeartbeat, 0x500, 1/0: load, beat, import map; rank 0 sends it every
+//   - MHeartbeat, 0x500, 1/1: load, beat, import map; rank 0 sends it every
 //     mds_bal_interval to the up ranks and they answer (MDBalancer::tick,
 //     send_heartbeat).
 //   - MMDSPing, 0x502, 1/1: seq; rank 0's MetricAggregator pings every active
 //     rank every mds_ping_interval (MDSPinger.cc). MMDSMetrics, 0x501, 1/1:
-//     raw metrics from each rank to rank 0 (MetricsHandler.cc).
+//     sequence, rank and a bounded client metrics map from each rank to rank 0 (MetricsHandler.cc).
 //   - MMDSScrub, 135, 1/1, and MMDSScrubStats, 0x503, 2/1: scrub operations
 //     across ranks.
-//   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/0: quiesce
+//   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/1: quiesce
 //     database replication between ranks (MDSRankQuiesce.cc).
 //   - MClientRequest and MClientReply between ranks: a rank sends a client
 //     request as itself to the authority of a dentry (StrayManager.cc
 //     migrate_stray and reintegrate_stray), and the authority answers with
 //     MClientReply, which Server::dispatch accepts from an MDS source. The
-//     internal/proto/mds request encoder and reply decoder are reusable for these
-//     only with the part-1 MDS identity; no CLIENT session is opened.
+//     rank uses request head 1 under header 6/1 because StrayManager passes
+//     no CephFS features. The reply uses 1/1. Both travel with the MDS
+//     identity on Peer without opening a CLIENT session.
 //
-// A Go rank in a multi-active filesystem with a stock rank 0 receives
-// MHeartbeat and MMDSPing on those schedules even without client traffic.
+// Header versions above include canonical compat normalization. Rank messages
+// use ceph/mds.PeerMessage. The consumer supplies table operations, metrics,
+// scrub and quiesce collections and all responses. Table ReqID and header
+// TID are independent. The peer bounds counts and nested lengths before
+// delivery. The consumer interprets the encoded collections.
+//
+// TestCephMDSRolePeerIntegration uses max_mds 2 and enables balance_automate.
+// Rank 0 sent MHeartbeat and MMDSPing. Its handler logs matched the Go
+// consumer's heartbeat beat and the sequence in its empty MMDSMetrics.
+// Further service exchanges have native codec and Go peer evidence only.
 //
 // # Library and consumer ownership
 //
@@ -750,19 +762,16 @@
 //
 // # Unverified
 //
-// Everything above but parts 1 and 3 and the native evidence of parts 2 and
-// 4 is source-derived from the pinned files; no native run was made for it.
-// Parts 2 and 4 have native codec vectors (internal/proto/mds), their sessions are
+// Only the stock exchanges named in each part were observed.
+// Parts 2, 4 and 5 have native codec vectors. Their sessions are
 // unit-tested between Go peers (including TestMDSPeerSessionResumesWithoutDuplicates,
 // TestMDSClientSessionServesTheGoCephFSClient and
-// messenger.TestLosslessServerOnlyDecisions), and only the stock exchanges
-// named in their native evidence were observed; frame vectors and
-// transcripts do not exist. Part 3 does not compare a stock MDS writing
+// messenger.TestLosslessServerOnlyDecisions). The MDS continuation and
+// client reset tests use the role-independent native FrameAssembler
+// vectors. They do not capture an entire live connection.
+// Part 3 does not compare a stock MDS writing
 // directly to EC or establish replay correctness. Not observed: the stock
-// reaction to partial
-// mds_features claims; the MDS-peer partial-reset continuation on a stock
-// session; whether a stock rank's handlers tolerate a message carried to a
-// same-address restarted rank; which header versions and feature
+// reaction to partial mds_features claims, which header versions and feature
 // requirements the Linux kernel client uses (its source is not part of the
 // pinned tree); and whether a stock MGR, MON or MDS refuses an MDS-role
 // session that advertises exactly the admission-only bits above.

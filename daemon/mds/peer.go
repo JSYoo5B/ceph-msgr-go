@@ -21,7 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// Daemon.Serve accepts MDS peers. The cache and migrator codecs in
+// Daemon.Serve accepts MDS peers. The inter-rank codecs in
 // internal/proto/mds document the pinned encoders, the versions admitted
 // and what stays raw.
 
@@ -86,7 +86,7 @@ type mdsPeerDecoded struct {
 	mdsMap  *mdsclient.MapUpdate
 }
 
-// decodeMDSPeer decodes each cache and migrator message, and MMDSMap, on
+// decodeMDSPeer decodes each inter-rank message, and MMDSMap, on
 // receipt, before it is acknowledged (LosslessConfig.Decode): a refusal
 // ends the peer, wrapping message.ErrFrame. Other types are delivered
 // raw (nil).
@@ -154,10 +154,10 @@ func (p *Peer) Close() error {
 // PeerMessage is one message an MDS peer delivered, in arrival order:
 // the generation of the session it arrived in and that session's peer
 // identity (its slices owned), its header, owned copies of
-// its segments and, for a cache or migrator message, Content (exactly one
+// its segments and, for an inter-rank message, Content (exactly one
 // field set), for an MMDSMap, MDSMap (the map as decoded, FilesystemID -1
 // and SourceGeneration the session generation); every other type is raw.
-// Decoded structures alias the segments. The exported fields report what
+// Decoded rank content owns its byte fields. The exported fields report what
 // arrived: Reply answers on the session and generation captured at
 // receipt, so editing them never changes where a reply goes.
 type PeerMessage struct {

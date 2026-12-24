@@ -33,7 +33,7 @@ import (
 // compat version into the head version, so the classes built on the Message
 // defaults 1/0 are 1/1 on the wire.
 //
-// Envelope. Every encoder writes the pinned class's header version and compat
+// Cache and migrator envelopes. Every encoder writes the pinned class's header version and compat
 // (after that normalization), priority CEPH_MSG_PRIO_DEFAULT (127; no pinned
 // MDS code changes it), the caller's header transaction ID (TID; the pinned
 // senders set it through set_tid for MDiscover, MDiscoverReply,
@@ -45,7 +45,7 @@ import (
 // count the 41-byte message header with every segment against the frame
 // limit, as encoders do.
 //
-// Features. Only two encode_payload functions read the connection features:
+// Cache and migrator features. Only two encode_payload functions read the connection features:
 // MMDSCacheRejoin and MExportCaps encode their std::map<client_t,
 // entity_inst_t> client map with them, and entity_addr_t::encode writes the
 // legacy address form without MSG_ADDR2 (59) and maps the address type ANY
@@ -83,8 +83,8 @@ import (
 // decode) is refused by encoders with ErrPeerMessageContent before anything
 // is built, and by decoders with the same error.
 
-// MaxPeerEntries bounds the entries of any one collection of a cache or
-// migrator message, decoded or raw, nested ones included.
+// MaxPeerEntries bounds the entries of any one collection of an inter-rank
+// message, decoded or raw, nested ones included.
 const MaxPeerEntries uint32 = 1 << 20
 
 // peerPriority is CEPH_MSG_PRIO_DEFAULT, the priority of every message here.
@@ -93,6 +93,20 @@ const peerPriority uint16 = 127
 // peerHeaders holds each message's admitted header version and compat as
 // they appear on the wire.
 var peerHeaders = map[uint16][2]uint16{
+	ceph.MDSPeerRequestMessage:    {1, 1},
+	ceph.MDSLockMessage:           {1, 1},
+	ceph.MDSInodeFileCapsMessage:  {1, 1},
+	ceph.MDSTableRequestMessage:   {1, 1},
+	ceph.MDSHeartbeatMessage:      {1, 1},
+	ceph.MDSPingMessage:           {1, 1},
+	ceph.MDSMetricsMessage:        {1, 1},
+	ceph.MDSScrubMessage:          {1, 1},
+	ceph.MDSScrubStatsMessage:     {2, 1},
+	ceph.MDSQuiesceListingMessage: {1, 1},
+	ceph.MDSQuiesceAckMessage:     {1, 1},
+	ceph.ClientRequestMessage:     {6, 1},
+	ceph.ClientReplyMessage:       {1, 1},
+
 	ceph.MDSResolveMessage: {1, 1}, ceph.MDSResolveAckMessage: {1, 1}, ceph.MDSCacheRejoinMessage: {2, 1},
 	ceph.MDSDiscoverMessage: {1, 1}, ceph.MDSDiscoverReplyMessage: {2, 2}, ceph.MDSDirUpdateMessage: {1, 1},
 	ceph.MDSCacheExpireMessage: {1, 1}, ceph.MDSDentryUnlinkMessage: {1, 1}, ceph.MDSFragmentNotifyMessage: {2, 1},
@@ -480,12 +494,14 @@ func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error),
 	return nil
 }
 
-// DecodePeerMessage decodes m when its type is one of the cache or migrator
+// DecodePeerMessage decodes m when its type is one of the rank service, cache or migrator
 // port messages above; known=false (and no error) for any other type, which
 // the caller delivers raw. MMDSMap is not part of this inventory: it is
 // decoded by DecodeMDSMapMessage.
 func DecodePeerMessage(m message.Message, limit uint32) (p cephmds.PeerMessage, known bool, err error) {
 	switch m.Type {
+	case ceph.MDSPeerRequestMessage, ceph.MDSLockMessage, ceph.MDSInodeFileCapsMessage, ceph.MDSTableRequestMessage, ceph.MDSHeartbeatMessage, ceph.MDSPingMessage, ceph.MDSMetricsMessage, ceph.MDSScrubMessage, ceph.MDSScrubStatsMessage, ceph.MDSQuiesceListingMessage, ceph.MDSQuiesceAckMessage, ceph.ClientRequestMessage, ceph.ClientReplyMessage:
+		err = decodeRank(&p, m, limit)
 	case ceph.MDSResolveMessage:
 		err = decodeInto(&p.Resolve, DecodeResolve, m, limit)
 	case ceph.MDSResolveAckMessage:
@@ -563,6 +579,37 @@ func EncodePeerMessage(p cephmds.PeerMessage, limit uint32) (message.Message, er
 			set = append(set, encode)
 		}
 	}
+	add(p.PeerRequest != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSPeerRequestMessage, p.PeerRequest.TID, p, limit)
+	})
+	add(p.Lock != nil, func() (message.Message, error) { return encodeRank(ceph.MDSLockMessage, p.Lock.TID, p, limit) })
+	add(p.InodeFileCaps != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSInodeFileCapsMessage, p.InodeFileCaps.TID, p, limit)
+	})
+	add(p.TableRequest != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSTableRequestMessage, p.TableRequest.TID, p, limit)
+	})
+	add(p.Heartbeat != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSHeartbeatMessage, p.Heartbeat.TID, p, limit)
+	})
+	add(p.RankPing != nil, func() (message.Message, error) { return encodeRank(ceph.MDSPingMessage, p.RankPing.TID, p, limit) })
+	add(p.RankMetrics != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSMetricsMessage, p.RankMetrics.TID, p, limit)
+	})
+	add(p.Scrub != nil, func() (message.Message, error) { return encodeRank(ceph.MDSScrubMessage, p.Scrub.TID, p, limit) })
+	add(p.ScrubStats != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSScrubStatsMessage, p.ScrubStats.TID, p, limit)
+	})
+	add(p.QuiesceListing != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSQuiesceListingMessage, p.QuiesceListing.TID, p, limit)
+	})
+	add(p.QuiesceAck != nil, func() (message.Message, error) {
+		return encodeRank(ceph.MDSQuiesceAckMessage, p.QuiesceAck.TID, p, limit)
+	})
+	add(p.RankRequest != nil, func() (message.Message, error) {
+		return encodeRank(ceph.ClientRequestMessage, p.RankRequest.TID, p, limit)
+	})
+	add(p.RankReply != nil, func() (message.Message, error) { return encodeRank(ceph.ClientReplyMessage, p.RankReply.TID, p, limit) })
 	add(p.Resolve != nil, func() (message.Message, error) { return EncodeResolve(*p.Resolve, limit) })
 	add(p.ResolveAck != nil, func() (message.Message, error) { return EncodeResolveAck(*p.ResolveAck, limit) })
 	add(p.CacheRejoin != nil, func() (message.Message, error) { return EncodeCacheRejoin(*p.CacheRejoin, limit) })

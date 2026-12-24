@@ -185,13 +185,25 @@ func sampleAncestors() []cephmds.Backpointer {
 	return []cephmds.Backpointer{{DirIno: 0x10000000001, Name: "leaf", Version: 12}, {DirIno: 1, Name: "dir", Version: 4}}
 }
 
-// samplePeerMessages returns one representative value of every cache and
-// migrator message.
+// samplePeerMessages returns one representative value of every inter-rank message.
 func samplePeerMessages() map[string]cephmds.PeerMessage {
 	a, b, c := cephmds.DirFrag{Ino: 0x10000000001, Frag: 0x01800000}, cephmds.DirFrag{Ino: 0x10000000002}, cephmds.DirFrag{Ino: 0x10000000002, Frag: 0x01000000}
 	reqA, reqB := cephmds.MetaReqID{Name: cephmds.EntityName{Type: 8, Num: 4100}, TID: 17}, cephmds.MetaReqID{Name: cephmds.EntityName{Type: 2, Num: 1}, TID: 3}
 	rejoin := sampleCacheRejoin()
 	return map[string]cephmds.PeerMessage{
+		"peer":         {PeerRequest: &cephmds.PeerRequest{TID: 19, ReqID: reqA, Attempt: 3, Op: -7, Flags: 2, LockType: 4, Object: cephmds.RankObject{Ino: 91, Name: "obj"}, AuthPins: []cephmds.RankObject{{DirFrag: a, Name: "pin", Snap: 5}}, Source: cephmds.FilePath{Ino: 1, Path: "src"}, Destination: cephmds.FilePath{Ino: 2, Path: "dst"}, Witnesses: []int32{-1, 2}, Inode: []byte{7}, InodeVersion: 3, SourceRank: -1, Stray: []byte{1}, SourceSnap: []byte{2}, DestinationSnap: []byte{3}, AlternateName: "alt"}},
+		"lock":         {Lock: &cephmds.Lock{TID: 53, ReqID: reqB, Action: -2, Asker: 7, Data: []byte("lock")}},
+		"caps":         {InodeFileCaps: &cephmds.InodeFileCaps{TID: 2, Ino: 90, Caps: 17}},
+		"table":        {TableRequest: &cephmds.TableRequest{TID: 91, Table: 1, Op: -4, ReqID: 37, Body: []byte("table")}},
+		"heartbeat":    {Heartbeat: &cephmds.Heartbeat{TID: 2, Beat: -5, Load: cephmds.RankLoad{Auth: [5]float64{1, 2}, CPU: 3.5}, Imports: []cephmds.RankImport{{Rank: 2, Load: 1.5}}}},
+		"ping":         {RankPing: &cephmds.RankPing{TID: 3, Sequence: 53}},
+		"metrics":      {RankMetrics: &cephmds.RankMetrics{Rank: 1, Sequence: 53}},
+		"scrub":        {Scrub: &cephmds.Scrub{Ino: 22, Tag: "tag", Origin: 19, Flags: 1}},
+		"stats":        {ScrubStats: &cephmds.ScrubStats{Epoch: 14, Tags: []byte{1, 0, 0, 0, 1, 0, 0, 0, 'x'}, Update: true, Aborting: true}},
+		"listing":      {QuiesceListing: &cephmds.QuiesceListing{Origin: 49, Epoch: 7, Version: 12, Age: 73}},
+		"ack":          {QuiesceAck: &cephmds.QuiesceAck{Origin: 49, Epoch: 7, Version: 12}},
+		"rank-request": {RankRequest: &cephmds.RankRequest{TID: 71, Request: cephmds.ClientRequest{Ino: 9, Op: 2}}},
+		"rank-reply":   {RankReply: &cephmds.RankReply{TID: 71, Reply: cephmds.ClientReply{ReplyHead: cephmds.ReplyHead{Op: 2, Result: -2}}}},
 		"resolve": {Resolve: &cephmds.Resolve{
 			Subtrees:         []cephmds.SubtreeBounds{{Root: cephmds.DirFrag{Ino: 1}}, {Root: a, Bounds: []cephmds.DirFrag{c, b}}},
 			AmbiguousImports: []cephmds.SubtreeBounds{{Root: b, Bounds: []cephmds.DirFrag{a}}},
@@ -333,6 +345,9 @@ func TestPeerMessagesRefuseMalformedEnvelopes(t *testing.T) {
 				if segment == "middle" {
 					other.Middle = []byte{1}
 				} else {
+					if p.RankRequest != nil {
+						continue
+					}
 					other.Data = []byte{1}
 				}
 				if err := decode(other, 0); !errors.Is(err, message.ErrFrame) {
@@ -486,7 +501,7 @@ func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
 }
 
 func TestDecodePeerMessageLeavesOtherTypesRaw(t *testing.T) {
-	for _, typ := range []uint16{0x205, 0x20a, 0x300, 0x454, 0x455, ceph.MDSMapMessage, 0x500} {
+	for _, typ := range []uint16{0x205, 0x20a, 0x302, 0x454, 0x455, ceph.MDSMapMessage, 0x504} {
 		p, known, err := DecodePeerMessage(message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, 0)
 		if known || err != nil || !reflect.DeepEqual(p, cephmds.PeerMessage{}) {
 			t.Fatal(typ, known, err)
@@ -696,5 +711,21 @@ func TestPeerEncoderSizeChecksAreExact(t *testing.T) {
 				t.Fatal("over-limit frame encoded", err)
 			}
 		})
+	}
+}
+
+func TestRankFieldBounds(t *testing.T) {
+	for _, p := range []cephmds.PeerMessage{
+		{RankRequest: &cephmds.RankRequest{Request: cephmds.ClientRequest{Forward: 256}}},
+		{RankRequest: &cephmds.RankRequest{Request: cephmds.ClientRequest{OwnerUID: 23}}},
+		{Heartbeat: &cephmds.Heartbeat{Imports: []cephmds.RankImport{{Rank: 2}, {Rank: 1}}}},
+		{RankMetrics: &cephmds.RankMetrics{Clients: []byte{255, 255, 255, 255}}},
+		{ScrubStats: &cephmds.ScrubStats{Failures: []byte{1, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255}}},
+		{QuiesceListing: &cephmds.QuiesceListing{Sets: []byte{255, 255, 255, 255}}},
+		{QuiesceAck: &cephmds.QuiesceAck{Roots: []byte{1, 0, 0, 0}}},
+	} {
+		if _, err := EncodePeerMessage(p, 0); !errors.Is(err, cephmds.ErrPeerMessageContent) {
+			t.Fatalf("%+v: %v", p, err)
+		}
 	}
 }
