@@ -1,6 +1,6 @@
 // Package mds implements the bounded MDS wire codecs for clients,
 // servers and peer ranks. It covers beacon, load target and snapshot removal
-// controls, cache and migrator traffic, inbound requests and outbound replies,
+// controls, cache, migrator and rank service traffic, inbound requests and outbound replies,
 // MClientMetrics, FSMap, FSMapUser
 // and MDSMap, MClientSession and reclaim, MClientRequest/Reply/Forward,
 // MClientReconnect and the capability, lease, snapshot and quota messages. It

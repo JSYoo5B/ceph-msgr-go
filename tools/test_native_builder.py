@@ -65,7 +65,8 @@ class NativeBuilderTests(unittest.TestCase):
                 expected_inputs = current_shared if path.name in current else shared
                 if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
                     expected_inputs = live
-                if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
+                if (family == "umbrella" and path.name == "alloc-hint-native-provenance.json"
+                        or reference and path.name == "mds-rank-native-provenance.json"):
                     expected_inputs = dict(live, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]

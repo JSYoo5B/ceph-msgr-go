@@ -44,6 +44,8 @@ import (
 //	              (`get subtrees`, MDCache::dump_subtrees)
 //	exports       the stock MDS's export states (`dump_export_states`,
 //	              Migrator::dump_export_states)
+//	services     enable balancing and rank service logs on the owned filesystem
+//	trace-reset   enable session reset logging on the disposable rank
 //	debug <level> set debug_mds of the stock MDS to <level> (0 to 20)
 //	              through its admin socket, so that its Migrator and
 //	              MDCache log what they send and handle; a respawned MDS
@@ -76,7 +78,7 @@ const (
 )
 
 // mdsRolePeerLogPattern selects the stock MDS's log lines of interest.
-var mdsRolePeerLogPattern = regexp.MustCompile(`Migrator|export|import|resolve|rejoin|handle_mds_map|is_stale|stale|mark_down|MDSRank|mds\.[0-9]\.cache|discover`)
+var mdsRolePeerLogPattern = regexp.MustCompile(`got heartbeat |applying 0 updates for rank=|received session reset full=|Migrator|export|import|resolve|rejoin|handle_mds_map|is_stale|stale|mark_down|MDSRank|mds\.[0-9]\.cache|discover`)
 
 // mdsRolePeerDir is a directory name of the pin action.
 var mdsRolePeerDir = regexp.MustCompile(`^[a-z][a-z0-9]{0,62}$`)
@@ -137,7 +139,7 @@ func (c *fixtureCluster) mdsRolePeerSave(out string, r mdsRolePeerReceiptData) e
 // mdsRolePeerArgument reports whether argument is valid for action.
 func mdsRolePeerArgument(action, argument string) bool {
 	switch action {
-	case "subtrees", "exports", "log", "fs-fail":
+	case "services", "trace-reset", "subtrees", "exports", "log", "fs-fail":
 		return argument == ""
 	case "max-mds":
 		return argument == "1" || argument == "2"
@@ -174,7 +176,7 @@ func (c *fixtureCluster) controlMDSRolePeer(ctx context.Context, out string, fie
 	if s == nil || !s.started || s.finished || s.fs == nil || len(s.fs.MDSs()) != 1 {
 		return errors.New("the MDS role peer control requires a started, unfinished mgr-peer-mds filesystem")
 	}
-	bounds := map[string]time.Duration{"max-mds": 30 * time.Second, "fs-fail": 30 * time.Second, "pin": 2 * time.Minute, "mkdir": 2 * time.Minute, "export": 30 * time.Second, "subtrees": 30 * time.Second,
+	bounds := map[string]time.Duration{"services": time.Minute, "trace-reset": 30 * time.Second, "max-mds": 30 * time.Second, "fs-fail": 30 * time.Second, "pin": 2 * time.Minute, "mkdir": 2 * time.Minute, "export": 30 * time.Second, "subtrees": 30 * time.Second,
 		"exports": 30 * time.Second, "debug": 30 * time.Second, "log": time.Minute}
 	call, stop := context.WithTimeout(ctx, bounds[action])
 	defer stop()
@@ -182,6 +184,17 @@ func (c *fixtureCluster) controlMDSRolePeer(ctx context.Context, out string, fie
 	switch action {
 	case "max-mds":
 		_, err = c.cluster.Ceph(call, "fs", "set", mgrPeerMDSFilesystem, "max_mds", argument)
+	case "services":
+		for _, setting := range [][2]string{{"debug_mds", "20"}, {"debug_mds_balancer", "25"}, {"mds_bal_interval", "3"}} {
+			if _, err = mdsRolePeerAdminSocket(call, s, "config", "set", setting[0], setting[1]); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			_, err = c.cluster.Ceph(call, "fs", "set", mgrPeerMDSFilesystem, "balance_automate", "true")
+		}
+	case "trace-reset":
+		_, err = mdsRolePeerAdminSocket(call, s, "config", "set", "debug_ms", "1")
 	case "fs-fail":
 		_, err = c.cluster.Ceph(call, "fs", "fail", mgrPeerMDSFilesystem)
 	case "pin", "mkdir":

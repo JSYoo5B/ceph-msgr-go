@@ -71,12 +71,11 @@ const (
 	ClientCapsMessage uint16 = 0x310
 	// ClientLeaseMessage is sent and received with header 1/1.
 	ClientLeaseMessage uint16 = 0x311
-	// ClientSnapMessage is received with header exactly 1/1.
+	// ClientSnapMessage is sent and received with header 1/1.
 	ClientSnapMessage uint16 = 0x312
-	// ClientCapReleaseMessage is sent with header 2/1; its decoder exists for
-	// verification only.
+	// ClientCapReleaseMessage is sent and received with header 2/1.
 	ClientCapReleaseMessage uint16 = 0x313
-	// ClientQuotaMessage is received with header exactly 1/1.
+	// ClientQuotaMessage is sent and received with header 1/1.
 	ClientQuotaMessage uint16 = 0x314
 	// MDSBeaconMessage is sent and received: the MDS role sends MMDSBeacon
 	// with header 8/6, priority CEPH_MSG_PRIO_HIGH (EncodeBeacon), and
@@ -150,19 +149,17 @@ const (
 	MDSExportCapsAckMessage uint16 = 0x471
 	// MDSGatherCapsMessage is sent and received between MDS ranks; only header 1/1 is admitted.
 	MDSGatherCapsMessage uint16 = 0x472
-	// ClientReclaimMessage is sent with header 1/1.
+	// ClientReclaimMessage is sent and received with header 1/1.
 	ClientReclaimMessage uint16 = 27
-	// ClientReclaimReplyMessage is received with header exactly 1/1.
+	// ClientReclaimReplyMessage is sent and received with header 1/1.
 	ClientReclaimReplyMessage uint16 = 28
-	// ClientReconnectMessage is sent with header 5/4; its decoder exists for
-	// verification only.
+	// ClientReconnectMessage is sent and received with header 5/4. The MDS role also accepts header 3/3.
 	ClientReconnectMessage uint16 = 23
-	// ClientRequestMessage is sent with header 6/1; its decoder exists for
-	// verification only.
+	// ClientRequestMessage is sent and received with header 6/1.
 	ClientRequestMessage uint16 = 24
-	// ClientRequestForwardMessage is received with header exactly 1/1.
+	// ClientRequestForwardMessage is sent and received with header 1/1.
 	ClientRequestForwardMessage uint16 = 25
-	// ClientReplyMessage is received with header exactly 1/1.
+	// ClientReplyMessage is sent and received with header 1/1.
 	ClientReplyMessage uint16 = 26
 	// ClientMetricsMessage is received (CEPH_MSG_CLIENT_METRICS) with header 1/1.
 	ClientMetricsMessage uint16 = 29

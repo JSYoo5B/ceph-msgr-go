@@ -227,6 +227,12 @@ func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession)
 		if err != nil {
 			return
 		}
+		// Every message must retain the authenticated identity at receipt,
+		// even when a later transport has already replaced the current one.
+		if m.Identity.Generation != m.Generation || m.Generation == 0 || m.Identity.Entity != "client.admin" || m.Identity.GlobalID == 0 || len(m.Identity.Addresses) == 0 {
+			c.fail(fmt.Errorf("message %#x generation %d has inconsistent client identity %q gid %d generation %d", m.Type, m.Generation, m.Identity.Entity, m.Identity.GlobalID, m.Identity.Generation))
+			return
+		}
 		e := stockClientEvent{Daemon: c.daemon, Session: s, Generation: m.Generation, Entity: m.Identity.Entity, GlobalID: m.Identity.GlobalID,
 			Addresses: m.Identity.Addresses, Type: m.Type, Transaction: m.Transaction}
 		var reply *cephmds.ClientOutbound

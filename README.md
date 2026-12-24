@@ -43,7 +43,7 @@ You supply its state, admission decisions and replies.
 | MON | Authenticates, runs raw commands and Tell, receives maps and subscriptions | `daemon/mon` is a MON endpoint for MON peers, clients and daemons; the MGR, OSD and MDS roles each carry their MON control channel | Join a quorum, elect, run Paxos or serve keys and maps of its own |
 | MGR | Runs raw commands and Tell on the active MGR; optionally registers a service daemon as a CLIENT | `daemon/mgr` accepts MON, MDS, standby MGR, OSD and CLIENT sessions as a MGR; the MON, standby MGR, OSD and MDS roles open sessions to the active MGR | Run modules, aggregate reports or decide configuration |
 | OSD | Sends object requests and raw commands to a target the caller names | `daemon/osd` exchanges heartbeats, accepts client operations, issues OSD object requests and carries cluster maps, peering, replication and scrub messages; the MDS role sends its object traffic | Store objects, choose placement, or peer, replicate or recover by itself |
-| MDS | Runs raw commands and the opt-in CephFS session, metadata and capability messages | `daemon/mds` carries MDS-peer migration and recovery messages and accepts CLIENT sessions | Hold rank state, journal or migrate metadata by itself |
+| MDS | Runs raw commands and the opt-in CephFS session, metadata and capability messages | `daemon/mds` carries MDS-peer migration, recovery and rank service messages and accepts CLIENT sessions | Hold rank state, journal or migrate metadata by itself |
 
 ## Repository scope
 
@@ -141,7 +141,7 @@ OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries
 reservations, chunk requests and opaque maps. Consumers schedule scrubs,
 compute checksums and decide repairs.
-MDS inter-rank coordination is incomplete.
+MDS consumers own lock, table, balancing, scrub and quiesce decisions.
 OSD roles can opt into CRC compression with OSD peers. Live front heartbeats
 verified Snappy in both directions with either side dialing. Live compressed
 CLIENT frames are unverified.
