@@ -278,13 +278,13 @@ func (m *Daemon) Identity() Identity {
 
 // State returns a local snapshot without I/O.
 func (m *Daemon) State() State {
-	s := m.core.State()
+	s, features := m.core.State()
 	var state State
 	state.Closed, state.Err = s.Closed, s.Err
 	state.Identity = Identity{Entity: s.Identity.Entity, Name: s.Identity.Name, GlobalID: s.Identity.GlobalID, FSID: s.Identity.FSID}
 	state.Monitor.Ready, state.Monitor.Endpoint, state.Monitor.Generation = s.Monitor.Ready, s.Monitor.Endpoint, s.Monitor.Generation
 	state.Monitor.MapEpoch, state.Monitor.AuthEpoch = s.Monitor.MapEpoch, s.Monitor.AuthEpoch
-	state.Monitor.Features = m.core.MonitorFeatures()
+	state.Monitor.Features = features
 	state.MessengerName = m.role.naming.Load().name
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state

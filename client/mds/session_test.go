@@ -512,3 +512,33 @@ func TestMDSOpenLossAfterRequestFencesAddress(t *testing.T) {
 		t.Fatal("unconfirmed OPEN did not fence the address", err)
 	}
 }
+
+func TestWaitOpenDuringCloseBeforeAdmission(t *testing.T) {
+	_, m, peer, ctx, _ := mdsTestOpen(t)
+	peer.sessions.Store(true)
+	short, cancel := context.WithCancel(ctx)
+	pending := mdsStartSession(m, short, SessionOptions{RenewInterval: time.Hour})
+	peer.next(t)
+	cancel()
+	got := <-pending
+	if got.session == nil || got.session.Status().State != SessionOpening {
+		t.Fatal(got.err)
+	}
+	s := got.session
+	closed := make(chan error, 1)
+	go func() { closed <- s.Close(ctx) }()
+	mdsSessionNext(t, peer, cephmds.SessionRequestClose)
+	mdsWaitState(t, s, SessionClosing)
+	if _, err := s.WaitOpen(short); !errors.Is(err, context.Canceled) {
+		t.Fatal("unconfirmed OPEN", err)
+	}
+	wait := make(chan error, 1)
+	go func() { _, err := s.WaitOpen(ctx); wait <- err }()
+	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
+	if err := <-wait; !errors.Is(err, ErrSessionClosed) {
+		t.Fatal(err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+}

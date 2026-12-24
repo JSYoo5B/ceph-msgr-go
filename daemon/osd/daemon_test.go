@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -421,6 +422,17 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, typ := range []uint16{0x2b, 0x62} {
+		for _, pair := range [][2]*HeartbeatSession{{server, client}, {client, server}} {
+			raw := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: 17, Front: []byte("raw")}
+			if err := pair[0].peer.send(daemontest.Bounded(t), raw, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := pair[1].Next(daemontest.Bounded(t)); err != nil || got.Type != typ || got.Transaction != 17 || string(got.Front) != "raw" {
+				t.Fatal(got, err)
+			}
+		}
+	}
 	sid, cid := server.Identity(), client.Identity()
 	if !sid.Accepted || sid.Channel != HeartbeatBack || sid.PeerID != 7 || !sid.IdentityBound || sid.Entity != "osd.7" ||
 		sid.Caps.Text != "allow profile osd" || !reflect.DeepEqual(sid.Addresses, testHeartbeatSelf) || sid.Target != p.address ||
@@ -586,5 +598,114 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	defer mu.Unlock()
 	if !slices.Equal(dialed, []string{"192.0.2.6:6800", "192.0.2.7:6800"}) {
 		t.Fatalf("dialed %v", dialed)
+	}
+}
+
+func TestMonitorStateDuringReplacement(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	d := dialTestOSDDaemon(t, f, "3")
+	daemontest.CheckMonitorReplacement(t, f, func() (uint64, uint64, bool) {
+		m := d.State().Monitor
+		return m.Generation, m.Features, m.Ready
+	})
+}
+
+// Hold the first report at the transport after the MGR handshake.
+type heldReportConn struct {
+	net.Conn
+	armed            atomic.Bool
+	entered, release chan struct{}
+}
+
+func (c *heldReportConn) Write(b []byte) (int, error) {
+	if c.armed.CompareAndSwap(true, false) {
+		close(c.entered)
+		<-c.release
+	}
+	return c.Conn.Write(b)
+}
+
+type reportWaitContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (w *reportWaitContext) Done() <-chan struct{} {
+	w.once.Do(func() { close(w.waiting) })
+	return w.Context.Done()
+}
+
+func TestSendReportCancellationBehindWriter(t *testing.T) {
+	manager, listener := testManager(t)
+	f := newFakeOSDMon(t, "3", "3")
+	key, _ := clienttest.CredentialKey(t)
+	held := &heldReportConn{entered: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(held.release) })
+	ctx := daemontest.Bounded(t)
+	o, err := Dial(ctx, Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd.3", Key: key, PublicAddresses: testOSDPublic, ConnectTimeout: 3 * time.Second,
+		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			if endpoint == daemontest.FakeMonEndpoint {
+				c, p := net.Pipe()
+				f.Serve(p)
+				return c, nil
+			}
+			var d net.Dialer
+			c, err := d.DialContext(ctx, network, endpoint)
+			if err != nil {
+				return nil, err
+			}
+			held.Conn = c
+			return held, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(o)
+	defer release()
+	s, err := o.DialManager(ctx, presence.ManagerDial{GlobalID: manager.Identity().GlobalID, Addresses: listener.State().Advertised})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := listener.Accept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.armed.Store(true)
+	r := cephmgr.MgrDaemonReport{DaemonName: "3", Packed: []byte{1, 1, 0, 0, 0, 0}}
+	first := make(chan error, 1)
+	go func() { first <- s.SendReport(ctx, r) }()
+	select {
+	case <-held.entered:
+	case err := <-first:
+		t.Fatal("report did not block", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	base, cancel := context.WithCancel(ctx)
+	defer cancel()
+	wait := &reportWaitContext{Context: base, waiting: make(chan struct{})}
+	second := make(chan error, 1)
+	go func() { second <- s.SendReport(wait, r) }()
+	select {
+	case <-wait.waiting:
+	case <-ctx.Done():
+		t.Fatal("report did not start a cancellable wait")
+	}
+	cancel()
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.Canceled) || !errors.Is(err, messenger.ErrNotSent) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("report waited for a blocked writer")
+	}
+	release()
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := peer.Next(ctx); err != nil || got.Report == nil {
+		t.Fatal(got, err)
 	}
 }

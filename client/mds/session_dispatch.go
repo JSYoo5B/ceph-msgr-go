@@ -42,7 +42,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 			s.push = update.Sequence
 		}
 		if s.state == SessionOpening {
-			s.open = info
+			s.open, s.opened = info, true
 			s.state = SessionOpen
 			renew = true
 		} else {

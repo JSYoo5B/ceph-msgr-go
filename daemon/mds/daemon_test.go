@@ -195,7 +195,7 @@ func TestMDSMonitorCommandFrameLimit(t *testing.T) {
 	// Each word fits alone. First exceed the limit with raw bytes,
 	// then only when the frame header and command fields are included.
 	for _, size := range []int{limit, limit - message.HeaderSize} {
-		if err := h.SendCommand(ctx, 12, []string{"status"}, make([]byte, size)); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, cephmds.ErrDaemonControlContent) || !errors.Is(err, messenger.ErrNotSent) {
+		if err := h.SendCommand(ctx, 12, []string{"status"}, make([]byte, size)); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, cephmds.ErrDaemonControlContent) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatal(size, err)
 		}
 	}
@@ -512,4 +512,13 @@ func TestMDSDaemonDeliversNativeNullAndStandbyMaps(t *testing.T) {
 	if err != nil || other.MDSMap == nil || other.MDSMap.Self != nil {
 		t.Fatalf("another GID found an entry: %+v %v", other.MDSMap, err)
 	}
+}
+
+func TestMonitorStateDuringReplacement(t *testing.T) {
+	f := newFakeMDSMon(t)
+	d := dialTestMDS(t, f, nil)
+	daemontest.CheckMonitorReplacement(t, f, func() (uint64, uint64, bool) {
+		m := d.State().Monitor
+		return m.Generation, m.Features, m.Ready
+	})
 }
