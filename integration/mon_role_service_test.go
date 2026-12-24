@@ -74,7 +74,7 @@ func monSend[T mon.Payload](t *testing.T, ctx context.Context, p *mon.Peer, gene
 func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid [16]byte, name string) {
 	id := peer.Identity()
 	gen := id.Generation
-	monSend(t, ctx, peer, gen, 0, cephmon.MonProbe{FSID: fsid, Op: monproto.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
+	monSend(t, ctx, peer, gen, 0, cephmon.MonProbe{FSID: fsid, Op: monproto.MonProbeOpProbe, Name: name, MonRelease: testcluster.FixtureRelease(t).Number, Leader: -1})
 	reply := monNext(t, ctx, peer, "MMonProbe answer", func(v any) bool { _, ok := v.(cephmon.MonProbe); return ok })
 	probe := reply.Decoded.(cephmon.MonProbe)
 	if probe.FSID != fsid || probe.Op != monproto.MonProbeOpReply || len(probe.MonMap) == 0 || probe.PaxosFirst > probe.PaxosLast || reply.Generation != gen {
