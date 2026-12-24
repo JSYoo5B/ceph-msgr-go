@@ -491,6 +491,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	metaA, metaB := metadata(""), metadata("-b")
 	supported, _ := hex.DecodeString(mdsSessionNativeSupportedHex)
 	metric, _ := hex.DecodeString(mdsSessionNativeMetricHex)
+	if testcluster.FixtureRelease(t).Family == "umbrella" {
+		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS
+		// to the server's OPEN. The client still declares no metrics.
+		metric[2] = 1
+	}
 
 	if !leaf("open_native_session", func(t *testing.T, ctx context.Context) {
 		var err error
@@ -512,7 +517,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatalf("Go session OPEN state differs from the read-only fsname grant: %+v", e)
 		}
 		if !bytes.Equal(status.Open.SupportedFeatures, supported) || !bytes.Equal(status.Open.MetricFlags, metric) {
-			t.Fatalf("live OPEN feature images differ from the native vector: supported=%x metric=%x", status.Open.SupportedFeatures, status.Open.MetricFlags)
+			t.Fatalf("live OPEN feature images differ from the pinned server features: supported=%x metric=%x", status.Open.SupportedFeatures, status.Open.MetricFlags)
 		}
 		native, err := nativeControl.request(ctx, "observe", gidA)
 		if err != nil {
