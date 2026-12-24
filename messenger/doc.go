@@ -49,8 +49,9 @@
 // send_client_ident, send_reconnect, handle_session_reset,
 // handle_session_retry, handle_session_retry_global, handle_wait,
 // handle_reconnect_ok, handle_server_ident, handle_reconnect,
-// handle_existing_connection, reuse_connection, send_server_ident and
-// send_reconnect_ok.
+// reuse_connection, send_server_ident and send_reconnect_ok.
+// For handle_existing_connection, including the stale CLIENT_IDENT check,
+// see ceph/ceph/blob/v20.2.6/src/msg/async/ProtocolV2.cc.
 //
 // A Link is the session with one peer, found by the peer's msgr2 address
 // (Decision: native looks connections up by the whole address vector; a
@@ -88,16 +89,13 @@
 //     or for a stale global sequence, RETRY for a stale connect sequence,
 //     WAIT on an equal connect sequence when the peer's msgr2 address is
 //     greater than this endpoint's, and otherwise RECONNECT_OK with in_seq,
-//     dropping the requeued messages up to the peer's in_seq. It decides
-//     CLIENT_IDENT: WAIT while replacing, a stale global sequence closed
-//     without a frame (unless the peer clearly restarted: a different
-//     client cookie while the session is neither ready nor in standby,
-//     which resets the session under either policy), a restarted peer (a
-//     different client cookie) resets the session with resetcheck and
-//     otherwise keeps its queued and written messages, which are written
-//     to the new peer instance (native reuse_connection and requeue_sent),
-//     and a connection race while this side is
-//     itself connecting is won by the side whose msgr2 address is smaller
+//     dropping the requeued messages up to the peer's in_seq. For CLIENT_IDENT
+//     it sends WAIT while replacing and closes a stale connection without
+//     a frame even if the client cookie changed. Otherwise a changed cookie
+//     on an established session signals a peer restart. With resetcheck the
+//     session resets. Without it the queued and written messages go to the
+//     new peer instance (native reuse_connection and requeue_sent).
+//     In a connection race the side with the smaller msgr2 address wins
 //     (WAIT to the loser). An admitted CLIENT_IDENT is answered by
 //     SERVER_IDENT with a new server cookie and in_seq zero; out_seq becomes
 //     zero unless requeued messages remain, which keep their sequences.

@@ -75,17 +75,17 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		if kept != noReset || signaledDone(o.done) == noReset || (resets == 0) != noReset {
 			t.Errorf("noReset %v: restarted peer kept the queue %v (resets %d)", noReset, kept, resets)
 		}
-		// A restarted peer whose global sequence is below the existing one,
-		// while this side is not READY or STANDBY: native stops the existing
-		// connection under either policy, discarding its queue.
+		// A delayed CLIENT_IDENT with a different cookie cannot reset
+		// a connecting link under either policy.
 		r = reg()
 		l, o = link(r, linkConnecting, 7)
-		claim, _, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6}, 0, 0)
-		if err != nil || claim == nil || !claim.link.identity.PeerRestarted {
-			t.Fatalf("noReset %v: clearly restarted peer claim %+v %v", noReset, claim, err)
+		claim, answer, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6}, 0, 0)
+		if !errors.Is(err, ErrLosslessRace) || claim != nil || answer.tag != 0 {
+			t.Fatalf("noReset %v: stale claim %+v answer %+v err %v", noReset, claim, answer, err)
 		}
-		if !signaledDone(o.done) || l.resets != 1 {
-			t.Errorf("noReset %v: clearly restarted peer kept the queue (resets %d)", noReset, l.resets)
+		if signaledDone(o.done) || len(l.queue) != 1 || l.queue[0] != o || l.resets != 0 ||
+			l.restartPending || l.identity.PeerRestarted || l.peerGlobalSeq != 7 || l.clientCookie != 1 {
+			t.Fatalf("noReset %v: stale identification changed the existing session", noReset)
 		}
 	}
 }
@@ -181,40 +181,47 @@ func TestLosslessPeerRestartCarriesQueuedMessages(t *testing.T) {
 	}
 }
 
-// With the restarted peer's global sequence below the session's (a fresh
-// process), the session this side is reconnecting is dropped: the queued
-// message finishes as not sent and the session begins a new generation.
+// A stale CLIENT_IDENT leaves queued messages for a later valid dial.
 //
 //spec:unit OSD daemon peering and replication messages
-func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
+func TestLosslessPeerStaleRestartPreservesTheQueue(t *testing.T) {
 	a, b, down := osdPeerPair(t, 0x52)
+	a.registry().instance.globalSeq.Store(100)
 	a.dial(t, b)
 	lb := b.published(t)
 	sendAcked(t, lb, ping(1))
 	down.Store(true)
 	a.restart()
 	notReady(t, lb)
-	dropped, err := lb.Send(context.Background(), 1, ping(2))
+	queued, err := lb.Send(context.Background(), 1, ping(2))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq / 2)
-	la := a.dial(t, b)
+	seq := lb.State().Identity.PeerGlobalSeq
+	a.registry().instance.globalSeq.Store(seq / 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := dropped.Result(ctx); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrPeerReset) {
-		t.Fatal("dropped outcome", err)
+	if _, err := a.registry().Dial(ctx, []ceph.Address{b.addr}, nil); err == nil {
+		t.Fatal("stale dial succeeded")
 	}
-	// The reset and the new generation begin when the CLIENT_IDENT is
-	// admitted; the identity of that generation is published when the
-	// accepting side installs the session after writing SERVER_IDENT, which
-	// a's Dial may return before.
-	if s := linkUntil(t, lb, func(s LinkState) bool { return s.Ready || s.Closed }); s.Identity.Generation != 2 || !s.Identity.PeerRestarted || s.Resets != 1 {
-		t.Fatalf("after the restart %+v", s)
+	select {
+	case err := <-b.refused:
+		if !errors.Is(err, ErrLosslessRace) {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("no stale connection refusal")
 	}
-	sendAcked(t, lb, ping(3))
-	if m := next(t, la); m.Message.Sequence != 1 || m.Message.Front[0] != 3 {
-		t.Fatalf("first message of the new generation %+v", m)
+	if s := lb.State(); s.Identity.Generation != 1 || s.Identity.PeerRestarted || s.Resets != 0 || signaledDone(queued.done) {
+		t.Fatalf("after the stale dial %+v", s)
+	}
+	a.registry().instance.globalSeq.Store(seq + 1)
+	la := a.dial(t, b)
+	if m := next(t, la); m.Message.Front[0] != 2 {
+		t.Fatalf("queued message %+v", m)
+	}
+	if err := queued.Result(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 

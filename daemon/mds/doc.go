@@ -132,8 +132,8 @@
 //     server cookie is zero) makes the connector keep its client cookie,
 //     out_seq and every queued and sent message and write them in the session
 //     its CLIENT_IDENT establishes.
-//   - A peer restart (a CLIENT_IDENT with a different client cookie) reuses
-//     the existing connection; on an MDS-peer session reset_session is not
+//   - A peer restart (an admitted CLIENT_IDENT with a different client cookie)
+//     reuses the connection. On an MDS-peer session reset_session is not
 //     called, so what the stock MDS queued or wrote for the previous instance
 //     is written to the new one. On a CLIENT session reset_session discards it
 //     first.
