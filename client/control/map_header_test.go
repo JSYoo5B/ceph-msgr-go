@@ -81,7 +81,7 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 			t.Fatal("retired monitor's incompatible message was processed", accepted, err)
 		}
 	}
-	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: ceph.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(19, [16]byte{1})})
+	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: ceph.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(18, [16]byte{1})})
 	if !errors.Is(err, ceph.ErrRelease) || errors.Is(err, message.ErrFrame) || messenger.RetryableSetupError(err) {
 		t.Fatal("valid unsupported release lost its policy error", err)
 	}

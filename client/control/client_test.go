@@ -59,14 +59,14 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	// ceph.ErrRelease, a cluster refusal the FSID mismatch, neither an
 	// authentication rejection, and no client is returned.
 	var rejected *ceph.AuthenticationError
-	c, err := Dial(ctx, mockOptions(t, 19, fsid))
+	c, err := Dial(ctx, mockOptions(t, 18, fsid))
 	if c != nil || !errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
 		if c != nil {
 			_ = c.Close()
 		}
-		t.Fatal("Squid accepted or refused for another reason", err)
+		t.Fatal("Reef accepted or refused for another reason", err)
 	}
-	options := mockOptions(t, 20, fsid)
+	options := mockOptions(t, 19, fsid)
 	options.ExpectedFSID = ceph.FSID{2}
 	c, err = Dial(ctx, options)
 	if c != nil || errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {

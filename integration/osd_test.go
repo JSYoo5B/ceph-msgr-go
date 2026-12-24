@@ -128,6 +128,7 @@ func checkOSDMetadata(t *testing.T, reply osd.Reply, oracle osdFixtureOracle) {
 //scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3 osd_native_clients=1
 //scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3 osd_native_clients=1
 //scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3 osd_native_clients=1
+//scenario:row osd.aes.ip4.ceph-squid.t-osdio key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
 //scenario:covers CLIENT to OSD
 //fixture:shareable reads the fixture object and opens and closes client and OSD sessions only
 func TestCephOSDIOIntegration(t *testing.T) {

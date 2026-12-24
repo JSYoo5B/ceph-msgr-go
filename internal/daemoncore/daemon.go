@@ -810,7 +810,7 @@ func (h *daemonSession) handle(m message.Message) error {
 	if err := connect.ValidateMapMessageHeader(m); err != nil {
 		return err
 	}
-	mon, err := maps.DecodeMon(m.Front, d.options.MaxFrameSize)
+	mon, err := maps.DecodeDaemonMon(m.Front, d.options.MaxFrameSize)
 	if err != nil {
 		if errors.Is(err, ceph.ErrRelease) {
 			return err

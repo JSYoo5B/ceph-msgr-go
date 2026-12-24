@@ -101,7 +101,7 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})}); !errors.Is(err, ceph.ErrRelease) {
+		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(18, [16]byte{1})}); !errors.Is(err, ceph.ErrRelease) {
 			t.Fatal("pre-Tentacle candidate lost its release cause", err)
 		}
 		if monAdmissionReady(a) || a.bufferedMgr != nil || c.MgrMap.Epoch != 0 {

@@ -167,7 +167,7 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 				case "FSID":
 					mon = clienttest.MonMap(20, [16]byte{2})
 				case "release":
-					mon = clienttest.MonMap(19, [16]byte{1})
+					mon = clienttest.MonMap(18, [16]byte{1})
 				case "malformed":
 					mon = []byte{0}
 				case "missing":

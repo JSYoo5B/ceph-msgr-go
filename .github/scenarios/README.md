@@ -103,7 +103,7 @@ The planner supplies the pinned image. Select these rows by exact ID.
 Broad selectors, periodic coverage and release qualification stay on
 the reference family. ARM64, Windows, native OSD clients, RGW checkpoints,
 patch discovery and successful-evidence collectors remain reference-only.
-The Squid row expects `ceph.ErrRelease`. These observations do not
+These observations do not
 expand product support.
 
 ```go
@@ -179,7 +179,7 @@ its own reviewed archive digest first.
 
 For a release observation use either
 `mon-mgr.aes256k.ip4.ceph-umbrella.t-ceph` or
-`mon-mgr.aes.ip4.ceph-squid.t-releaserefusal` as `ID` below.
+`mon-mgr.aes.ip4.ceph-squid.t-ceph` as `ID` below.
 The terminal record compares
 `planned_ceph` with `observed_ceph` from the manifest and stores `ceph_check`.
 Another family's result requires a matching daemon version, commit and image.

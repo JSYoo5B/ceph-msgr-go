@@ -529,11 +529,11 @@ a synthetic round trip, setup success or a skipped required case.
 | --- | --- | --- | --- |
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
 | Umbrella (21.2) | Clients and existing daemon roles | Planned | None |
-| Squid (19.2) | Clients only | Planned | None |
+| Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | AES MON/MGR commands |
 | Reef (18.2) | Clients only | Planned | None |
 | Quincy (17.2) and earlier | None planned | None planned | None |
 
-Tentacle is the only natively verified family today. The reference is Ceph
+The reference is Ceph
 `v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
 
 To declare support for a family, pin its source tag and commit and its image
@@ -541,8 +541,8 @@ digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,
 configurations and limits with the evidence for each family.
 
-The current MonMap check requires `min_mon_release >= 20` in the authenticated
-map. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
+The authenticated MonMap must report `min_mon_release >= 19` for clients
+and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
 

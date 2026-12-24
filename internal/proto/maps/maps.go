@@ -30,8 +30,17 @@ type MonMember struct {
 	Addresses []ceph.Address
 }
 
-// DecodeMon returns no partial map on failure.
+// DecodeMon applies client admission and returns no partial map on failure.
 func DecodeMon(front []byte, limit uint32) (Mon, error) {
+	return decodeMon(front, limit, 19)
+}
+
+// DecodeDaemonMon requires Tentacle or later for all daemon roles.
+func DecodeDaemonMon(front []byte, limit uint32) (Mon, error) {
+	return decodeMon(front, limit, 20)
+}
+
+func decodeMon(front []byte, limit uint32, minimum uint8) (Mon, error) {
 	var m Mon
 	outer := wire.NewDecoderLimit(front, codec.Limit(limit))
 	blob := outer.Bytes()
@@ -127,8 +136,8 @@ func DecodeMon(front []byte, limit uint32) (Mon, error) {
 	if err := p.Err(); err != nil {
 		return Mon{}, err
 	}
-	if m.MinimumRelease < 20 {
-		return Mon{}, fmt.Errorf("%w: %d", ceph.ErrRelease, m.MinimumRelease)
+	if m.MinimumRelease < minimum {
+		return Mon{}, fmt.Errorf("%w: got %d, require at least %d", ceph.ErrRelease, m.MinimumRelease, minimum)
 	}
 	if m.FSID == (ceph.FSID{}) || len(m.Addresses) == 0 {
 		return Mon{}, errors.New("ceph: empty monitor map")

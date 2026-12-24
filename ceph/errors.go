@@ -60,8 +60,8 @@ var ErrRotating = errors.New("cephx: invalid rotating secrets reply")
 var ErrMonPeerSecret = errors.New("cephx: invalid MON-role authorizer secret")
 
 // ErrRelease indicates that the MonMap minimum monitor release is below
-// the current admission threshold of 20.
-var ErrRelease = errors.New("ceph: monitor minimum release is earlier than Tentacle")
+// the role's admission threshold (19 for clients, 20 for daemons).
+var ErrRelease = errors.New("ceph: monitor minimum release is too old for this role")
 
 // ErrDaemonClientContent refuses daemon content the pinned encoder could not
 // have written: a malformed raw structure, subscription names that are empty
