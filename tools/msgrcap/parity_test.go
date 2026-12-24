@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 // Cluster-free checks of the parity comparison. Both sides are analyses of
@@ -189,5 +191,18 @@ func TestParityCommandExit(t *testing.T) {
 	c = write("cand.json", cand)
 	if err := parityMain([]string{"-reference", r, "-candidate", c}, &out); err == nil || !strings.Contains(out.String(), "MISMATCH") {
 		t.Fatalf("mismatch accepted: %v", err)
+	}
+}
+
+func TestParityDetectsLostReconnectOutcome(t *testing.T) {
+	ref := crcSessionReport(t, transport.SessionReconnectOK, "server")
+	cand := crcSessionReport(t, transport.SessionReconnectOK, "server")
+	cand.Connections[0].MsgrOutcome = "authenticated; no SERVER_IDENT decoded"
+	res, err := parity(ref, cand, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Full || res.OutsideGaps || !strings.Contains(strings.Join(res.Mismatches, "\n"), "msgr_outcome") {
+		t.Fatalf("parity %+v", res)
 	}
 }
