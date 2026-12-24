@@ -14,6 +14,16 @@ import (
 )
 
 const maxCommandWords = 1024
+const maxLogEntries = 65536
+
+// SendLog sends caller-ordered entries with the admitted cluster FSID.
+func (s *MonitorSession[T]) SendLog(ctx context.Context, entries []cephmon.LogEntry, refuse func(error) error) error {
+	if len(entries) == 0 || len(entries) > maxLogEntries {
+		return s.request(ctx, message.Message{}, fmt.Errorf("%w: a log batch needs 1 to %d entries", ceph.ErrDaemonClientContent, maxLogEntries), refuse)
+	}
+	m, err := mon.EncodeMonLog(cephmon.LogBatch{FSID: s.fsid(), Entries: entries}, s.Limit())
+	return s.request(ctx, m, err, refuse)
+}
 
 // request checks an encoded request against the frame limit, marks a refusal
 // as the role's and sends it.
@@ -77,12 +87,21 @@ func (s *MonitorSession[T]) fsid() ceph.FSID {
 type MonitorReply struct {
 	Command    *cephmon.MonCommandReply
 	MapVersion *cephmon.MapVersion
+	LogAck     *cephmon.LogAck
+	Config     map[string]string
 }
 
-// DecodeMonitorReply decodes MMonCommandAck and MMonGetVersionReply. QueryMapVersion sends the TID as the handle, so a version reply
+// DecodeMonitorReply decodes shared MON messages. QueryMapVersion sends the TID as the handle, so a version reply
 // whose handle is not its TID, or whose range is inverted, is refused.
 func DecodeMonitorReply(m message.Message, limit uint32) (r MonitorReply, err error) {
 	switch m.Type {
+	case ceph.LogAckMessage:
+		var a cephmon.LogAck
+		if a, err = mon.DecodeLogAck(m, limit); err == nil {
+			r.LogAck = &a
+		}
+	case ceph.ConfigMessage:
+		r.Config, err = mon.DecodeConfig(m, limit)
 	case ceph.MonCommandReplyMessage:
 		var c ceph.Result
 		if c, err = command.CommandReply(m, limit); err == nil {

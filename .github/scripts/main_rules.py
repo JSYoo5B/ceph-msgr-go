@@ -146,9 +146,109 @@ def delivery(pr, expected):
     return seen
 
 
+def desired(target, registered):
+    policy = json.loads(DEFINITION.with_name("publication-policy.json").read_text())
+    kind = target
+    if target not in ("develop", "main"):
+        require_support(target, registered)
+        kind = "support"
+    settings = policy["branches"][kind]
+    model = json.loads(DEFINITION.with_name(policy["template"]).read_text())
+    model["name"] = "Protect " + target
+    model["conditions"]["ref_name"]["include"] = ["refs/heads/" + target]
+    status, = [rule["parameters"] for rule in model["rules"] if rule["type"] == "required_status_checks"]
+    status["strict_required_status_checks_policy"] = settings["strict"]
+    if settings["candidate"]:
+        status["required_status_checks"].append(dict(context=policy["candidate"].format(target=target),
+                                                     integration_id=policy["integration_id"]))
+    return model
+
+
+def policy_diff(current, expected):
+    def lines(items):
+        result = {}
+        for name, item in items.items():
+            obj = {key: item[key] for key in ("name", "target", "conditions", "enforcement", "bypass_actors")}
+            obj["rules"] = json.loads("\n".join(normalized(item["rules"])))
+            result[name] = obj
+        return json.dumps(result, indent=2, sort_keys=True).splitlines()
+    return list(difflib.unified_diff(lines(current), lines(expected), "current", "desired", lineterm=""))
+
+
+def snapshot(targets):
+    available = [item for page in pages("rulesets?per_page=100") for item in page if item["target"] == "branch"]
+    result = {}
+    for target in targets:
+        matches = [item for item in available if item["name"] == "Protect " + target]
+        if len(matches) > 1:
+            raise ValueError("ambiguous rulesets for " + target)
+        if matches:
+            result[target], = pages("rulesets/" + str(matches[0]["id"]))
+    return result
+
+
+def verify_producers(target, model, registered):
+    # Confirm delivery on a real PR before depending on the contexts.
+    pulls = [p for page in pages(f"pulls?state=open&base={target}&per_page=100") for p in page]
+    if not pulls:
+        raise ValueError("no representative PR for " + target)
+    for pr in pulls:
+        classify_pr(target, pr["head"]["ref"], pr["head"]["repo"]["full_name"], registered)
+        expected = checks(model["rules"])
+        if target != "develop":
+            name = f"Release candidate validated ({target})"
+            expected.remove(name)
+            sha = pr["merge_commit_sha"]
+            rows = [c for page in pages(f"commits/{sha}/check-runs?per_page=100") for c in page["check_runs"]
+                    if c["name"] == name]
+            if (len(rows) != 1 or rows[0]["app"]["id"] != 15368 or rows[0]["head_sha"] != sha
+                    or not re.fullmatch(r"[0-9]+:" + str(pr["number"]) + r":[a-f0-9]{64}", rows[0]["external_id"] or "")):
+                raise ValueError("missing or foreign candidate producer on " + target)
+            run, = pages("actions/runs/" + rows[0]["external_id"].split(":")[0])
+            if run["event"] != "workflow_run" or run["path"] != ".github/workflows/release.yml":
+                raise ValueError("wrong candidate controller")
+        missing = expected - delivery(pr, expected).keys()
+        if missing:
+            raise ValueError(f"missing producers for {target}: {sorted(missing)}")
+
+
+def policy(args):
+    targets = ["develop", "main", *args.registered]
+    for target in args.registered:
+        require_support(target, args.registered)
+    models = {target: desired(target, args.registered) for target in targets}
+    current = snapshot(targets)
+    if args.operation == "snapshot":
+        print(json.dumps(current, indent=2))
+        return 0
+    if args.operation == "rollback":
+        if not args.before:
+            raise ValueError("supply the pre-cutover snapshot")
+        models = json.loads(args.before.read_text())
+        if not models.keys() <= set(targets):
+            raise ValueError("unrelated rollback target")
+    diff = policy_diff(current, models)
+    if diff:
+        print("\n".join(diff))
+    if args.operation in ("verify", "ready"):
+        if args.operation == "verify" and diff:
+            return 1
+        for target, model in models.items():
+            if args.operation == "verify":
+                live = [item for page in pages("rules/branches/" + target.replace("/", "%2F")) for item in page]
+                if normalized(live) != normalized(model["rules"]):
+                    raise ValueError("effective rule drift on " + target)
+            verify_producers(target, model, args.registered)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    flow = commands.add_parser("policy")
+    flow.add_argument("operation", choices=["snapshot", "plan", "ready", "verify", "rollback"])
+    flow.add_argument("--before", type=Path)
+    flow.add_argument("--registered", action="append", default=[])
     commands.add_parser("verify")
     commands.add_parser("ready")
     pr = commands.add_parser("classify-pr")
@@ -164,6 +264,8 @@ def main():
         command.add_argument("--registered", action="append", default=[])
     args = parser.parse_args()
     try:
+        if args.command == "policy":
+            return policy(args)
         if args.command == "classify-pr":
             print(classify_pr(args.base, args.head, args.head_repo, args.registered))
             return 0

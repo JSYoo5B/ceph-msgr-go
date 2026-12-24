@@ -505,6 +505,10 @@
 //     OSD::osdmap_subscribe). Monitor::handle_subscribe in mon/Monitor.cc:
 //     osdmap needs caps osd R, osd_pg_creates caps osd W.
 //
+// MonitorSession.SendLog writes MLog 52. Next delivers LogAck and full
+// Config snapshots in order. Commit remains unknown for unacknowledged
+// entries when the session ends.
+//
 // MON to OSD: MOSDMap 41 (versions above), MOSDPGCreate2 120 (2/1: epoch, pgs
 // map, pg_extra map; OSD::handle_fast_pg_create requires a MON peer),
 // MMonGetPurgedSnapsReply 77 (1/1), the MOSDMarkMeDown echo, MMgrMap 0x704,
@@ -831,9 +835,7 @@
 //
 // # Outside the parts
 //
-//   - Cluster logging (MLog 52 to the MON) and central configuration (MConfig,
-//     MGetConfig): consumer content over existing MON session machinery; no
-//     OSD-role exchange of the parts depends on them.
+//   - MGetConfig. Consumers apply configuration and own log resend policy.
 //   - crimson-osd: the classic OSD (ceph_osd.cc, osd/) is the authority;
 //     crimson differences (for example its osd_type boot metadata, checked by
 //     preprocess_boot) are unsupported.

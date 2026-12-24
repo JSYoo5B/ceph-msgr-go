@@ -53,6 +53,11 @@ GITLINKS_BY_COMMIT = {
         "src/xxHash": ("ceph/xxHash", "1f40c6511fa8dd9d2e337ca8c9bc18b3e87663c9"),
     },
 }
+GITLINKS_BY_COMMIT["6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad"] = {
+    **GITLINKS_BY_COMMIT["ebce2c3675aed40eb2fbcef1552c953a3c6430c0"],
+    "src/dmclock": ("ceph/dmclock", "e4ccdcfa828c84b8ea775a928118f2b8012d0f42"),
+    "src/spawn": ("ceph/spawn", "9ee6d12f35ab2fa48b469f13b4830a5e5cfde45e"),
+}
 GITLINKS = GITLINKS_BY_COMMIT[COMMIT]
 
 

@@ -133,11 +133,19 @@ func TestMgrMonitorDeliversEveryMessageInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	logAck, err := mon.EncodeLogAck(cephmon.LogAck{Last: 2, HasChannel: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := mon.EncodeMonConfig(map[string]string{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	msgs := []message.Message{
 		daemontest.MgrMap(2, 4242, false, nil), kv, ack, log,
 		{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: []byte("raw")},
 		{Type: 999, Version: 1, CompatVersion: 1, Middle: []byte("middle")},
-		first, version, second,
+		first, version, second, logAck, config,
 	}
 	for _, m := range msgs {
 		if err := c.Push(m); err != nil {
@@ -160,6 +168,14 @@ func TestMgrMonitorDeliversEveryMessageInOrder(t *testing.T) {
 			}
 		case ceph.MonCommandReplyMessage:
 			if got.CommandReply == nil || got.CommandReply.Result != -13 {
+				t.Fatal(got)
+			}
+		case ceph.LogAckMessage:
+			if got.LogAck == nil || got.LogAck.Last != 2 {
+				t.Fatal(got)
+			}
+		case ceph.ConfigMessage:
+			if got.Config == nil || len(got.Config) != 0 {
 				t.Fatal(got)
 			}
 		case ceph.LogMessage:
