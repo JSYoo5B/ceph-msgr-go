@@ -149,6 +149,11 @@ class Candidate(unittest.TestCase):
             self.assertEqual(command.call_args.args[0], ["gh", "api", "-X", "POST",
                              f"repos/{release.REPOSITORY}/actions/runs/40/cancel"])
             command.reset_mock()
+            api.reset_mock()
+            live.return_value = dict(current, target="support/0.1")
+            with self.assertRaisesRegex(ValueError, "candidate changed"):
+                candidate.main("open")
+            api.assert_not_called()
             live.side_effect = [current, dict(current, head="1"*40)]
             candidate.main("open")
             command.assert_not_called()
