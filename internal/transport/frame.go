@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
+	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -291,7 +292,7 @@ func (w *Writer) Write(f Frame) error {
 
 func (r *Reader) readBytes(n uint64) ([]byte, error) {
 	// The codec allowance also covers secure frame padding and tags.
-	if n > compressedLimit(r.limit) {
+	if n > math.MaxInt || n > compressedLimit(r.limit) {
 		return nil, wire.ErrLimit
 	}
 	p := make([]byte, int(n))
