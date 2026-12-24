@@ -801,7 +801,10 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				ack = append(ack, fsid[:]...)
 				private.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: ack})
 			}
-			if closer == "operation" {
+			var want error
+			switch closer {
+			case "operation":
+				want = context.Canceled
 				// The pending private request owns this client's sole MaxInFlight
 				// slot. Watch registration and delivery must not require that slot.
 				stream, err := WatchMaps(ctx, c, MapOptions{})
@@ -819,18 +822,14 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				default:
 				}
 				cancelOperation()
-			} else if closer == "EOF" {
+			case "EOF":
+				want = io.EOF
 				if err := private.conn.(*net.TCPConn).CloseWrite(); err != nil {
 					t.Fatal(err)
 				}
-			} else {
-				_ = c.Close()
-			}
-			want := context.Canceled
-			if closer == "client" {
+			case "client":
 				want = messenger.ErrClosed
-			} else if closer == "EOF" {
-				want = io.EOF
+				_ = c.Close()
 			}
 			var unknown *messenger.OutcomeUnknownError
 			if err := osdMapsAwaitResult(t, ctx, result); !errors.As(err, &unknown) || !errors.Is(unknown, want) {
