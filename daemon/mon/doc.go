@@ -781,8 +781,13 @@
 //     MPoolOpReply. The fake result creates no pool. The rados df command
 //     checks MGetPoolStats and MStatfs through MGetPoolStatsReply and
 //     MStatfsReply with an empty pool list and a known object count.
-//   - The OSD sends MOSDBoot and MLog and handles MLogAck. The rankless
-//     MDS sends MMDSBeacon, receives an echo and observes MMDSMap.
+//   - The OSD sends MOSDBoot and MLog and handles MLogAck. The fixture
+//     advertises one full OSDMap at epoch N. At N = 1 the fresh store
+//     advances its purge cursor with the map. At N > 1 it first needs
+//     MMonGetPurgedSnaps and MMonGetPurgedSnapsReply before MOSDBoot,
+//     even when the reply contains no purges (OSD::handle_osd_map and
+//     OSD::_preboot in osd/OSD.cc).
+//   - The rankless MDS sends MMDSBeacon, receives an echo and observes MMDSMap.
 //     The MGR sends MMgrBeacon and MMonMgrReport. MMgrMap selects the
 //     active instance. The test checks dispatch of MFSMap, MServiceMap,
 //     MMgrDigest, a pushed MLog and full and incremental MKVData.
@@ -802,10 +807,9 @@
 //     rank export targets. The rankless MDS has none. In mds/SnapServer.cc
 //     MRemoveSnaps requires a purge set. Without one there is no request
 //     or matching OSDMonitor.cc reply.
-//   - In osd/OSD.cc the fresh store takes a full map without a gap
-//     requiring MMonGetOSDMap or a purged snapshot backlog requiring
-//     MMonGetPurgedSnaps and MMonGetPurgedSnapsReply. The fixture never
-//     commits the boot into an up map. It cannot exercise an active
+//   - In osd/OSD.cc the full map at the trim lower bound needs no
+//     MMonGetOSDMap. The fixture never commits the boot into an up map.
+//     It cannot exercise an active
 //     MOSDBeacon, an up_thru advance (MOSDAlive), a fullness change
 //     (MOSDFull), heartbeat failure (MOSDFailure), shutdown from up
 //     (MOSDMarkMeDown and its ACK) or a map marking it down

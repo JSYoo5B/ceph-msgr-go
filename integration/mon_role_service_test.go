@@ -252,6 +252,7 @@ func (f *fakeMon) seen(kind string) int {
 
 func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 	id := p.Identity()
+	var answeredPurges bool
 	send := func(transaction uint64, m mon.Outbound) {
 		m.Generation = id.Generation
 		m.Transaction = transaction
@@ -276,6 +277,27 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 		}
 		f.note(monKind(m.Decoded))
 		switch v := m.Decoded.(type) {
+		case cephosd.MonGetPurgedSnaps:
+			// OSD::_get_purged_snaps asks through current_epoch + 1.
+			// This fresh store has no prior coverage and the fake service
+			// has no purges, so answer the entire range with an empty map.
+			if f.osdEpoch <= 1 || v.Start != 1 || v.Last != f.osdEpoch+1 {
+				t.Errorf("OSDMap epoch %d: unexpected purge request %d..%d", f.osdEpoch, v.Start, v.Last)
+				return
+			}
+			reply := mon.NewOutbound(cephosd.MonGetPurgedSnapsReply{Start: v.Start, Last: v.Last})
+			reply.Generation, reply.Transaction = id.Generation, m.Transaction
+			if _, err := p.SendMessage(ctx, reply); err != nil {
+				t.Errorf("purged snaps reply: %v", err)
+				return
+			}
+			answeredPurges = true
+			t.Logf("OSDMap epoch %d: answered MMonGetPurgedSnaps %d..%d", f.osdEpoch, v.Start, v.Last)
+		case cephosd.OSDBoot:
+			if f.osdEpoch > 1 && !answeredPurges {
+				t.Errorf("MOSDBoot before purged snaps reply at epoch %d", f.osdEpoch)
+			}
+			t.Logf("MOSDBoot at served OSDMap epoch %d, purge reply %t", f.osdEpoch, answeredPurges)
 		case mon.PingRequest:
 			send(m.Transaction, mon.NewOutbound(mon.PingReply{Payload: []byte(f.plan.Ping)}))
 		case cephcommand.MgrCommandRequest:
@@ -328,7 +350,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 				case "config":
 					send(0, mon.NewOutbound(mon.Config{Config: map[string]string{}}))
 				case "osdmap":
-					send(0, mon.NewOutbound(cephmaps.OSDMessage{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
+					send(0, mon.NewOutbound(cephmaps.OSDMessage{FSID: f.fsid, OldestMap: f.osdEpoch, NewestMap: f.osdEpoch,
 						FullMaps: []cephmaps.OSDBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}}))
 				}
 			}
@@ -337,7 +359,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 			if v.What == "osdmap" {
 				version = uint64(f.osdEpoch)
 			}
-			send(0, mon.NewOutbound(mon.GetVersionReply{Handle: v.Handle, Version: version, OldestVersion: 1}))
+			send(0, mon.NewOutbound(mon.GetVersionReply{Handle: v.Handle, Version: version, OldestVersion: version}))
 		case cephmon.MonAuth:
 			payload, status := p.CephX(v.Payload)
 			send(m.Transaction, mon.NewOutbound(cephmon.MonAuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload}))
@@ -369,13 +391,15 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 // it returns once each program's control completed.
 func monServiceExchanges(t *testing.T, ctx context.Context, control string, admin *control.Client, listener *mon.Listener,
 	input map[string]string, fsid [16]byte, monPeers *[]monSession) {
-	osdmap := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap"})
 	var dump struct {
 		Epoch uint32 `json:"epoch"`
 	}
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &dump); err != nil || dump.Epoch == 0 {
 		t.Fatal("native OSDMap epoch", err)
 	}
+	// Pin the bytes to the same epoch advertised in both version and map
+	// replies. The fixture retains only this full map, even in a busy suite.
+	osdmap := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap", "epoch": dump.Epoch})
 	request := func(kind, id string) <-chan error {
 		in := map[string]string{}
 		for k, v := range input {
