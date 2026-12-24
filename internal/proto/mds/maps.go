@@ -17,6 +17,12 @@ import (
 // mds/mdstypes.cc and include/cephfs/types.h. LGPL-2.1 sources; no code copied.
 
 func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
+	raw, err := frameFrontView(m, h, limit)
+	return bytes.Clone(raw), err
+}
+
+// frameFrontView validates the envelope without taking ownership of the front.
+func frameFrontView(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -29,7 +35,7 @@ func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error)
 	if m.Version != h.Version || m.CompatVersion != h.Compat {
 		return nil, wire.ErrVersion
 	}
-	return bytes.Clone(m.Front), nil
+	return m.Front, nil
 }
 
 // currentStruct deliberately rejects schema extensions until their ordering

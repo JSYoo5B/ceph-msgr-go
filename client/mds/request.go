@@ -154,6 +154,9 @@ func DecodeXattrs(raw []byte) (map[string][]byte, error) { return mdsproto.Decod
 // RequestCall tracks one submitted request until its safe reply, a
 // forward, or the end of the session. It holds one MaxInFlight slot until
 // then; abandoning the local wait does not release it early.
+// A safe reply drops the request snapshot. A forwarded or uncertain
+// call keeps it for explicit resubmission. Each successful wait returns
+// private copies of the reply blobs, independent of later waits.
 type RequestCall struct {
 	session     *Session
 	transaction uint64
@@ -216,7 +219,10 @@ func cloneReply(r Reply) Reply {
 
 // Submit queues one metadata request on an open (or stale) session. ctx
 // governs slot admission and write admission only; once Submit returns, the
-// request is ordered for transmission. WANT_DENTRY is optional. REPLAY is
+// request is ordered for transmission. Keep all request slices unchanged
+// until Submit returns. They may then be reused even if the writer is
+// still active or the call later requires explicit resubmission.
+// WANT_DENTRY is optional. REPLAY is
 // reserved for reconnect. All requests require REPLY_ENCODING, 32-bit
 // retry/forward, new snaprealm info and owner UID/GID support.
 //
@@ -254,6 +260,10 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	if err := s.checkDirectoryRequest(request); err != nil {
 		return nil, err
 	}
+	// Bound both the snapshot and the encoded front before copying inputs.
+	if requestFrameBytes(request) > uint64(s.conn.client.options.MaxFrameSize) {
+		return nil, fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
+	}
 	request.Delegation = nil // Do not retain chains of completed grant calls.
 	if err := s.acquireSlot(ctx); err != nil {
 		return nil, err
@@ -264,6 +274,14 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 		return nil, err
 	}
 	return s.submit(ctx, request, features, transaction, nil)
+}
+
+// Only variable-width fields affect admission.
+func requestFrameBytes(r Request) uint64 {
+	return mdsproto.ClientRequestFrameBytes(cephmds.ClientRequest{
+		Path: r.Path, Path2: r.Path2, Releases: r.Releases, GIDs: r.GIDs,
+		AlternateName: r.AlternateName, FscryptAuth: r.FscryptAuth, FscryptFile: r.FscryptFile, Data: r.Data,
+	})
 }
 
 func (s *Session) checkDirectoryRequest(r Request) error {
@@ -517,6 +535,11 @@ func (s *Session) resolveLocked(call *RequestCall, err error) {
 		return
 	}
 	call.resolved, call.err = true, err
+	if call.safe != nil {
+		// A safe request is no longer eligible for forwarding or replay.
+		// The writer owns its own reference until transmission or ACK.
+		call.request = Request{}
+	}
 	delete(s.requests, call.transaction)
 	s.conn.client.core.ReleaseCall()
 }
