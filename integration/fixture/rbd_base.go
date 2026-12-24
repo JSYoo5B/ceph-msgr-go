@@ -39,9 +39,8 @@ import (
 // cls/rbd/cls_rbd.cc, librbd/Operations.cc (C_NotifyUpdate),
 // librbd/ImageWatcher.cc, librbd/watcher/Notifier.cc,
 // librbd/WatchNotifyTypes.cc, pybind/rbd/rbd.pyx and pybind/rados/rados.pyx
-// at mdsFreshSource (LGPL-2.1 references; no code copied).
+// at v20.2.4 (LGPL-2.1 references; no code copied).
 
-const rbdBaseSource = mdsFreshSource
 const rbdBaseJSONLimit = 256 << 10
 
 // rbdBaseBlobLimit bounds each native binary view: the 512 KiB image or its
@@ -246,7 +245,7 @@ func (c *fixtureCluster) rbdBaseJournal() error {
 		native = "client.rbd-base-native-" + x.token
 	}
 	owned := map[string]any{
-		"source_commit": rbdBaseSource, "token": x.token, "fsid": c.profile.fsid, "plan": x.plan, "write_plan": x.writePlan, "lock_plan": x.lockPlan, "clone_plan": x.clonePlan, "journal_plan": x.journalPlan, "pool_intended": x.poolIntent, "pool_id": x.poolID,
+		"source_commit": c.profile.release().Commit, "token": x.token, "fsid": c.profile.fsid, "plan": x.plan, "write_plan": x.writePlan, "lock_plan": x.lockPlan, "clone_plan": x.clonePlan, "journal_plan": x.journalPlan, "pool_intended": x.poolIntent, "pool_id": x.poolID,
 		"client_identity": identity, "native_identity": native, "mutations": x.mutations,
 	}
 	if len(x.osdsMarkedOut) != 0 {
@@ -277,7 +276,7 @@ func (c *fixtureCluster) rbdBaseJournal() error {
 // and a closed action; the driver re-checks every name. librbd runs without
 // its cache, and only error-level log lines reach stderr (the receipt keeps
 // them: librbd reports a timed-out header notify there). Sources:
-// pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at rbdBaseSource; independent
+// pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at v20.2.4; independent
 // driver, no code copied.
 const rbdBaseNativePython = `
 import hashlib, json, os, struct, sys, time
@@ -789,7 +788,7 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	} else if p.rbdJournalErasure() {
 		// The erasure-coded journal pool of the erasure-hold sequence, created as the second owned pool: k=2,
 		// m=1 over the three OSDs with overwrites, which journal appends
-		// need (osd/osd_types.h requires_aligned_append at rbdBaseSource),
+		// need (osd/osd_types.h requires_aligned_append at v20.2.4),
 		// and one PG.
 		minSize := 0
 		if p.rbdJournalErasureFault() {
@@ -878,7 +877,7 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	if err == nil {
 		err = checkRBDBaseBlobs(out, native.Blobs)
 	}
-	receipt := map[string]any{"source_commit": rbdBaseSource, "token": token, "action": "setup", "elapsed_ms": time.Since(started).Milliseconds(), "native_process": process, "complete": err == nil}
+	receipt := map[string]any{"source_commit": c.profile.release().Commit, "token": token, "action": "setup", "elapsed_ms": time.Since(started).Milliseconds(), "native_process": process, "complete": err == nil}
 	if err != nil {
 		receipt["error"] = err.Error()
 	} else {
@@ -891,7 +890,7 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	x.setup = &native
 	caps := x.caps()
 	oracle := map[string]any{
-		"source_commit": rbdBaseSource, "token": token, "fsid": p.fsid, "plan": x.plan, "pool": owned,
+		"source_commit": c.profile.release().Commit, "token": token, "fsid": p.fsid, "plan": x.plan, "pool": owned,
 		"client_identity": c.profile.rbdBaseIdentity, "native_identity": "client.rbd-base-native-" + token,
 		"caps": map[string]string{"mon": caps.Mon, "osd": caps.OSD}, "native": native,
 	}
@@ -948,7 +947,7 @@ func (c *fixtureCluster) rbdBaseControl(ctx context.Context, out string, fields 
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)
@@ -1075,7 +1074,7 @@ func (c *fixtureCluster) finishRBDBase(ctx context.Context) error {
 		return x.cleanupErr
 	}
 	x.cleanupAttempted = true
-	receipt := rbdBaseCleanup{Source: rbdBaseSource, Token: x.token, Pool: x.plan.Pool, PoolID: x.poolID, Attempted: true, Mutations: x.mutations}
+	receipt := rbdBaseCleanup{Source: c.profile.release().Commit, Token: x.token, Pool: x.plan.Pool, PoolID: x.poolID, Attempted: true, Mutations: x.mutations}
 	if err := writeMDSFreshJSON(x.out, "rbd-base-cleanup.json", receipt); err != nil {
 		x.cleanupErr = err
 		return err

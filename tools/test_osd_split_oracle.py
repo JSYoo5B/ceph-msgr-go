@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Mocks validate the recipe boundary; they are not native split evidence."""
+import native_env
 import copy
 import json
 from pathlib import Path
@@ -63,7 +64,8 @@ class SplitOracleTests(unittest.TestCase):
 
     def test_ownership_requires_optin_single_osd_and_owned_uuid(self):
         manifest=dict(osd_profile=oracle.PROFILES[0],osd_replicas="1",osd="1",fsid=FSID)
-        (self.out/"daemon-version").write_text("20.2.4 "+oracle.xattr.SOURCE_COMMIT)
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         for name,value in (("osd-oracle",META),("fixture-manifest",manifest),(oracle.writes.OWNED,OWNED),(oracle.NAME+"-input",dict(object=NAME))):oracle.omap.publish(self.out,name,value)
         self.assertEqual(oracle.owned(self.root,self.out)[3],NAME)
         for changed in (dict(META,profile="legacy-v6"),dict(META,replicas=3),dict(META,pool="foreign"),dict(META,pool_pg_num=16)):
@@ -74,7 +76,8 @@ class SplitOracleTests(unittest.TestCase):
         with self.assertRaises(ValueError):oracle.owned(self.root,self.out)
 
     def test_owned_scope_keeps_selected_modern_profile_and_rejects_cross_profile(self):
-        (self.out / "daemon-version").write_text("20.2.4 " + oracle.xattr.SOURCE_COMMIT)
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         oracle.omap.publish(self.out, oracle.writes.OWNED, OWNED)
         oracle.omap.publish(self.out, oracle.NAME + "-input", dict(object=NAME))
         for profile in oracle.PROFILES:

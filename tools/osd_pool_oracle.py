@@ -19,6 +19,7 @@ or docstring of its handler. Every mode reads one bounded JSON input and
 writes one bounded JSON result; native mutations are never retried and
 credentials/keys are never copied.
 """
+import native_env
 import base64
 import ctypes as C
 import errno
@@ -1538,8 +1539,7 @@ def main(argv):
     mode, root, out = argv[1], pathlib.Path(argv[2]), pathlib.Path(argv[3])
     request = {} if mode == "cleanup" else read_input(out)
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or SOURCE_COMMIT not in version:
-        raise ValueError("pool oracle requires the pinned Tentacle daemon")
+    native_env.run_release(out, version)
     rados = Rados(root, xattr.Native())
     cluster = rados.connect()
     try:

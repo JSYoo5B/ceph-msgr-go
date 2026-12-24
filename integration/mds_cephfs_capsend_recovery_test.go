@@ -7,6 +7,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -230,7 +231,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 	facts["adopted"] = request("restart-adopt").Restart
 	var recorded nativeMDSCephFSTarget
 	if err := readMDSFreshJSON(filepath.Join(control.dir, "mds-cephfs-data-target.json"), &recorded); err != nil ||
-		recorded.Source != mdsFreshSource || recorded.Token != control.oracle.Token || recorded.FSID != control.fresh.FSID || recorded.FSCID != control.fresh.FSCID ||
+		!testcluster.FixtureSource(recorded.Source) || recorded.Token != control.oracle.Token || recorded.FSID != control.fresh.FSID || recorded.FSCID != control.fresh.FSCID ||
 		recorded.FSName != control.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
 		t.Fatal("recorded data target differs from adopted cap-send incarnation", recorded, err)
 	}

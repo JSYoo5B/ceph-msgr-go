@@ -17,13 +17,14 @@ import (
 // product codec, and it never emits segment payload bytes in reports.
 
 const (
-	bannerPrefix = "ceph v2\n"
-	modeCRC      = 1
-	modeSecure   = 2
-	tagAuthDone  = 6
-	tagMessage   = 17
-	tagAck       = 20
-	maxSegments  = 4
+	bannerPrefix          = "ceph v2\n"
+	modeCRC               = 1
+	modeSecure            = 2
+	tagAuthDone           = 6
+	tagSessionReconnectOK = 15
+	tagMessage            = 17
+	tagAck                = 20
+	maxSegments           = 4
 )
 
 var tagNames = map[uint8]string{
@@ -31,7 +32,7 @@ var tagNames = map[uint8]string{
 	5: "AUTH_REQUEST_MORE", 6: "AUTH_DONE", 7: "AUTH_SIGNATURE", 8: "CLIENT_IDENT",
 	9: "SERVER_IDENT", 10: "IDENT_MISSING_FEATURES", 11: "SESSION_RECONNECT",
 	12: "SESSION_RESET", 13: "SESSION_RETRY", 14: "SESSION_RETRY_GLOBAL",
-	15: "SESSION_RECONNECT_OK", 16: "WAIT", 17: "MESSAGE", 18: "KEEPALIVE2",
+	tagSessionReconnectOK: "SESSION_RECONNECT_OK", 16: "WAIT", 17: "MESSAGE", 18: "KEEPALIVE2",
 	19: "KEEPALIVE2_ACK", 20: "ACK", 21: "COMPRESSION_REQUEST", 22: "COMPRESSION_DONE",
 }
 

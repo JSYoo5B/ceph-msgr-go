@@ -27,6 +27,7 @@ Session::Backoff::STATE_ACKED, mutation execution or durability.
 Native Ceph CLI/librados dependencies are development-only. No upstream code is
 copied; referenced Ceph implementation sources carry LGPL-2.1 notices.
 """
+import native_env
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -72,8 +73,7 @@ def owned(root, out):
     metadata = omap.read_json(out / "osd-oracle.json")
     manifest = omap.read_json(out / "fixture-manifest.json")
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("backoff oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     if (metadata.get("profile") not in PROFILES or metadata.get("replicas") != 1
             or metadata.get("pool_pg_num") != 8 or metadata.get("osd_id") != 0
             or metadata.get("pool") != "ceph-msgr-osd-fixture"

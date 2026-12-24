@@ -2,7 +2,7 @@
 import argparse
 from typing import NamedTuple
 import tempfile
-from native_env import COMMIT, IMAGE
+import native_env
 import hashlib
 import json
 import os
@@ -21,10 +21,12 @@ SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rad
                 "src/msg/async/frames_v2.h", "src/common/tracer.h")
 
 
+RELEASE = native_env.RELEASES[os.environ.get("CEPH_MSGR_NATIVE_CEPH", native_env.REFERENCE)]
+COMMIT, IMAGE = RELEASE["commit"], RELEASE["image"]
+
 # Ceph v20.2.4. Refresh from .gitmodules and git ls-tree -r <commit>
 # (mode 160000) together. Cold builds need only public codeload archives.
-GITLINK_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
-GITLINKS = {
+TENTACLE_LINKS = {
     "src/BLAKE3": ("BLAKE3-team/BLAKE3", "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210"),
     "src/erasure-code/jerasure/gf-complete": ("ceph/gf-complete", "7e61b44404f0ed410c83cfd3947a52e88ae044e1"),
     "src/erasure-code/jerasure/jerasure": ("ceph/jerasure", "96c76b89d661c163f65a014b8042c9354ccf7f31"),
@@ -34,6 +36,24 @@ GITLINKS = {
     "src/xxHash": ("ceph/xxHash", "bbb27a5efb85b92a0486cf361a8635715a53f6ba"),
     "src/zstd": ("facebook/zstd", "b706286adbba780006a47ef92df0ad7a785666b6"),
 }
+
+
+GITLINKS_BY_COMMIT = {
+    "7f793731f1b39eb4f465e960113d2363c311b964": TENTACLE_LINKS,
+    "8d786039e2c281d4fabce0ca5097a5873a169fc7": {
+        **TENTACLE_LINKS,
+        "src/fmt": ("ceph/fmt", "123913715afeb8a437e6388b4473fcc4753e1c9a"),
+        "src/isa-l": ("ceph/isa-l", "c196241ae89b1aa4f62efeb849a937c011b3a926"),
+        "src/rocksdb": ("ceph/rocksdb", "24ea35870fe9b3ba15285ec8746ba97ed5d67ff3"),
+        "src/zstd": ("facebook/zstd", "794ea1b0afca0f020f4e57b6732332231fb23c70"),
+    },
+    "ebce2c3675aed40eb2fbcef1552c953a3c6430c0": {
+        **{k: v for k, v in TENTACLE_LINKS.items() if k != "src/BLAKE3"},
+        "src/fmt": ("ceph/fmt", "a33701196adfad74917046096bf5a2aa0ab0bb50"),
+        "src/xxHash": ("ceph/xxHash", "1f40c6511fa8dd9d2e337ca8c9bc18b3e87663c9"),
+    },
+}
+GITLINKS = GITLINKS_BY_COMMIT[COMMIT]
 
 
 def fetch_archive(path, repository, revision):
@@ -130,6 +150,7 @@ class NativeBuild(NamedTuple):
 
     def receipt(self, wrapper, driver):
         return {
+            "ceph_release": RELEASE["family"],
             "ceph_commit": COMMIT,
             "image": IMAGE,
             "source_archive_sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest(),
@@ -165,18 +186,21 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
                 "gcc-toolset-14-libatomic-devel", "snappy-devel", "lz4-devel",
                 "python3-devel", "libcap-ng-devel", "systemd-devel",
                 "libblkid-devel", "keyutils-libs-devel", "libcap-devel", "python3-Cython"]
+    # Rocky 10 ships GCC 14 as its system compiler.
+    prefix = "/opt/rh/gcc-toolset-14/root/usr"
+    if RELEASE["family"] == "umbrella":
+        prefix = "/usr"
+        packages = ["gcc-c++", "libatomic"] + [name for name in packages if not name.startswith("gcc-toolset-")]
     run(["dnf", "-y", "--disablerepo=*", "--enablerepo=baseos", "--enablerepo=appstream", "--enablerepo=crb", "--enablerepo=epel", "--setopt=install_weak_deps=False", "--setopt=cachedir=" + str(root / "dnf-cache"), "install", *packages], root, "development-packages")
-    compiler = "/opt/rh/gcc-toolset-14/root/usr/bin/g++"
+    compiler = prefix + "/bin/g++"
     if not pathlib.Path(compiler).is_file():
         raise RuntimeError("native C++20 compiler was not installed")
-    environment["PATH"] = "/opt/rh/gcc-toolset-14/root/usr/bin:" + environment["PATH"]
-    environment["LD_LIBRARY_PATH"] = "/opt/rh/gcc-toolset-14/root/usr/lib64"
+    environment["PATH"] = prefix + "/bin:" + environment["PATH"]
+    environment["LD_LIBRARY_PATH"] = prefix + "/lib64"
     archive = root / "source.tar.gz"
     checkout = root / ("ceph-" + COMMIT)
     (root / "stage.txt").write_text("pinned-codeload-source\n")
     print("STEP pinned-codeload-source", flush=True)
-    if COMMIT != GITLINK_COMMIT:
-        raise RuntimeError("refresh native gitlinks for the pinned Ceph commit")
     fetch_archive(archive, "ceph/ceph", COMMIT)
     if not checkout.is_dir():
         with tarfile.open(archive, "r:gz") as source:
@@ -209,7 +233,7 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     # codeload identifies the immutable source by its requested commit; this
     # generated metadata serves Ceph's version-header generator, not proof of
     # a downloaded release tag. Archive hash/URL and gitlink hashes are retained.
-    (checkout / "src/.git_version").write_text(COMMIT + "\nv20.2.4\n")
+    (checkout / "src/.git_version").write_text(COMMIT + "\nv" + RELEASE["version"] + "\n")
     source_modules = {}
     for path, (repo, sha) in GITLINKS.items():
         tar = root / (sha + ".tar.gz")
@@ -247,10 +271,12 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
                "WITH_NVMEOF_GATEWAY_MONITOR_CLIENT"]
     configure = ["cmake", "-S", str(checkout), "-B", str(builddir), "-G", "Ninja",
                  "-DCMAKE_CXX_COMPILER=" + compiler,
-                 "-DCMAKE_C_COMPILER=/opt/rh/gcc-toolset-14/root/usr/bin/gcc",
+                 "-DCMAKE_C_COMPILER=" + prefix + "/bin/gcc",
                  "-DWITH_SYSTEM_BOOST=OFF", "-DWITH_SYSTEM_FMT=OFF", "-DBOOST_J=2",
                  "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0",
                  "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+    if RELEASE["family"] == "umbrella":
+        options.extend(["WITH_BREAKPAD", "WITH_CATCH2"])
     configure.extend("-D" + option + "=OFF" for option in options)
     run(configure, root, "native-cmake-configuration", environment)
     config = builddir / "include/acconfig.h"
@@ -267,7 +293,7 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     run(["cmake", "--build", str(builddir), "--target", build_target, "-j" + str(jobs)], root, "native-encoder-compilation", environment)
     output = (pathlib.Path(tempfile.mkdtemp(prefix=output_name+"-", dir=root))
               if unique_output else root / output_name)
-    environment["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":/opt/rh/gcc-toolset-14/root/usr/lib64"
+    environment["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":" + prefix + "/lib64"
     binary = builddir / ("bin/" + build_target)
     loader = run(["ldd", str(binary)], root, "native-loader-audit", environment)
     common = next((line for line in loader.splitlines() if "libceph-common.so" in line), "")
@@ -283,7 +309,7 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
 
 def build(root, wrapper, build_target, output_name, status, *, driver, count=5,
           version=6, versions=None, decode=True, routing=False, message=False, run=command):
-    built = build_sdk(root, wrapper, build_target, output_name, run=run)
+    built = build_sdk(root, wrapper, build_target, output_name, run=run, jobs=4 if RELEASE["family"] == "umbrella" else 2)
     output = built.output
     run([str(built.binary), str(output)], root, "native-direct-encoding", built.environment)
     fixtures = {}

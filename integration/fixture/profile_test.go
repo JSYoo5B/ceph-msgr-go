@@ -27,7 +27,7 @@ func TestProfileDefaults(t *testing.T) {
 		mdsCephFSCompletion:  false,
 		mdsCephFSData:        false,
 		rbdBase:              false,
-		image:                "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+		image:                profileDefaultImage,
 		keyType:              "aes256k",
 		serviceCipher:        "aes256k",
 		ipFamily:             "4",

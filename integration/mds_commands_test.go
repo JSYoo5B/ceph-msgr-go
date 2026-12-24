@@ -86,7 +86,7 @@ func mdsCommandNative(ctx context.Context, dir string, scope nativeMDSCommands, 
 		command = scope.CommandJSON.Invalid
 	}
 	status, err := hex.DecodeString(result.StatusUTF8Hex)
-	if err != nil || string(status) != result.Status || result.Source != mdsFreshSource || result.Token != scope.Token || result.RequestID <= 0 || result.FSID != scope.FSID || result.FSCID != scope.FSCID || result.FSName != scope.FSName || result.MDSGID != scope.MDSGID || result.Identity != identity || result.CommandJSON != command || result.InputHex != scope.InputHex || result.GlobalID == 0 || !result.Complete {
+	if err != nil || string(status) != result.Status || !testcluster.FixtureSource(result.Source) || result.Token != scope.Token || result.RequestID <= 0 || result.FSID != scope.FSID || result.FSCID != scope.FSCID || result.FSName != scope.FSName || result.MDSGID != scope.MDSGID || result.Identity != identity || result.CommandJSON != command || result.InputHex != scope.InputHex || result.GlobalID == 0 || !result.Complete {
 		return result, errors.New("native MDS command receipt scope, raw command or status differs")
 	}
 	if _, err := hex.DecodeString(result.DataHex); err != nil {
@@ -113,7 +113,7 @@ func mdsCommandSessions(ctx context.Context, dir string, scope nativeMDSCommands
 	if err := readMDSFreshJSON(path, &result); err != nil {
 		return result, err
 	}
-	if result.Source != mdsFreshSource || result.Token != scope.Token || result.RequestID <= 0 || result.FSID != scope.FSID || result.FSCID != scope.FSCID || result.FSName != scope.FSName || result.MDSGID != scope.MDSGID || result.Rank != 0 || result.GlobalID != full || result.Present || !reflect.DeepEqual(result.GlobalIDs, []uint64{full, readonly}) || len(result.PresentIDs) != 0 {
+	if !testcluster.FixtureSource(result.Source) || result.Token != scope.Token || result.RequestID <= 0 || result.FSID != scope.FSID || result.FSCID != scope.FSCID || result.FSName != scope.FSName || result.MDSGID != scope.MDSGID || result.Rank != 0 || result.GlobalID != full || result.Present || !reflect.DeepEqual(result.GlobalIDs, []uint64{full, readonly}) || len(result.PresentIDs) != 0 {
 		return result, errors.New("native MDS session absence receipt scope or bound identities differ")
 	}
 	var sessions []struct{ ID uint64 }
@@ -252,7 +252,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if err := readMDSFreshJSON(filepath.Join(dir, "mds-fresh-oracle.json"), &fresh); err != nil {
 		t.Fatal(err)
 	}
-	if scope.Source != mdsFreshSource || scope.Token != fresh.Token || scope.FSID != os.Getenv("CEPH_MSGR_FSID") || scope.FSID != fresh.FSID || scope.FSCID != fresh.FSCID || scope.FSName != fresh.FSName || scope.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || scope.Identity != "client.mds-commands-"+scope.Token || scope.Identity != os.Getenv("CEPH_MSGR_MDS_COMMANDS_IDENTITY") || scope.ReadonlyIdentity != fresh.ClientIdentity || scope.ReadonlyIdentity != os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY") {
+	if !testcluster.FixtureSource(scope.Source) || scope.Token != fresh.Token || scope.FSID != os.Getenv("CEPH_MSGR_FSID") || scope.FSID != fresh.FSID || scope.FSCID != fresh.FSCID || scope.FSName != fresh.FSName || scope.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || scope.Identity != "client.mds-commands-"+scope.Token || scope.Identity != os.Getenv("CEPH_MSGR_MDS_COMMANDS_IDENTITY") || scope.ReadonlyIdentity != fresh.ClientIdentity || scope.ReadonlyIdentity != os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY") {
 		t.Fatal("owned MDS command and active-daemon oracle identities differ")
 	}
 	input, err := hex.DecodeString(scope.InputHex)

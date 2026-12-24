@@ -216,8 +216,8 @@ func readNativePoolResult(ctx context.Context, mode string, input, result any) (
 			return poolReceipt{}, err
 		}
 	}
-	const source = "7f793731f1b39eb4f465e960113d2363c311b964"
-	if receipt.Schema != 1 || receipt.Commit != source || receipt.Mode != mode || !strings.Contains(receipt.DaemonVersion, source) {
+	source := receipt.Commit
+	if receipt.Schema != 1 || !testcluster.FixtureSource(source) || receipt.Mode != mode || !strings.Contains(receipt.DaemonVersion, source) {
 		return poolReceipt{}, fmt.Errorf("pool oracle receipt provenance differs: %+v", receipt)
 	}
 	return receipt, nil

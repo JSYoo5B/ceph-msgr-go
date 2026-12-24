@@ -1,3 +1,4 @@
+import native_env
 import copy
 import json
 from pathlib import Path
@@ -65,7 +66,8 @@ class MDSMapOracleTest(unittest.TestCase):
         self.write("fixture-manifest", dict(osd="1", osd_replicas="1", osd_profile="replicated-pg-v8", fsid=self.fsid))
         self.write("osd-oracle", dict(profile="replicated-pg-v8", replicas=1))
         self.write("fixture-ownership", dict(containers={"osd.0": "a" * 64, "mon.a": "b" * 64}))
-        (self.out / "daemon-version").write_text("ceph version 20.2.4 " + oracle.xattr.SOURCE_COMMIT)
+        (self.out / "ceph-release.json").write_text(json.dumps(native_env.ORACLE_RELEASE))
+        (self.out / "daemon-version").write_text(native_env.REFERENCE_DAEMON)
         _, digest = oracle.fixture_identity(self.out)
         self.state = dict(schema_version=1, source_commit=oracle.xattr.SOURCE_COMMIT, token="a" * 32,
                           fsid=self.fsid, fixture_ownership_sha256=digest, names=oracle.names("a" * 32),
@@ -229,7 +231,7 @@ class MDSMapOracleTest(unittest.TestCase):
                     with tempfile.TemporaryDirectory() as temporary:
                         old_out, old_state, old_world, old_native = self.out, self.state, self.world, self.native
                         self.out = Path(temporary)
-                        for name in ("fixture-manifest.json", "fixture-ownership.json", "daemon-version", "osd-oracle.json"):
+                        for name in ("fixture-manifest.json", "fixture-ownership.json", "daemon-version", "ceph-release.json", "osd-oracle.json"):
                             (self.out / name).write_bytes((old_out / name).read_bytes())
                         self.state = copy.deepcopy(old_state)
                         self.world = copy.deepcopy(old_world)

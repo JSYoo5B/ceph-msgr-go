@@ -5,6 +5,7 @@ The only native write is an ordinary WRITEFULL with ORDERSNAP (C flag 512).
 Two fixed heads and one existing pool snapshot belong to the disposable pool
 oracle. Intent is durable before the native write; uncertain writes never replay.
 """
+import native_env
 import base64
 import ctypes as C
 import json
@@ -101,8 +102,7 @@ def main(argv):
         raise ValueError("snapshot input exceeds bound")
     request = validate(json.loads(raw))
     version = (out / "daemon-version").read_text().strip()
-    if SOURCE not in version or "20.2.4" not in version:
-        raise ValueError("snapshot oracle requires pinned daemon")
+    native_env.run_release(out, version)
     rados = pool.Rados(root, pool.xattr.Native())
     lib = rados.lib
     lib.rados_get_instance_id.argtypes, lib.rados_get_instance_id.restype = [C.c_void_p], C.c_uint64

@@ -12,7 +12,7 @@ import (
 // rank 0 to the standby; every probe is journaled before it runs and an
 // uncertain native process is never replayed. Native behavior relied upon:
 // mds/Server.cc (handle_client_file_setlock, recover_filelocks) and
-// pybind/cephfs/cephfs.pyx (flock) at mdsFreshSource (LGPL-2.1 references;
+// pybind/cephfs/cephfs.pyx (flock) at v20.2.4 (LGPL-2.1 references;
 // no code copied).
 
 // capMDSRanksHeldFlock admits one test alone on a fresh two-rank fixture with

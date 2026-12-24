@@ -691,7 +691,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	if err := readMDSFreshJSON(filepath.Join(s.dir, "rbd-journal-advance-map.json"), &advance); err != nil {
 		t.Fatal(err)
 	}
-	if advance.Source != mdsFreshSource || advance.Token != s.token || advance.Action != "advance-map" || !advance.Complete || advance.Error != "" || advance.Mutation == nil ||
+	if !testcluster.FixtureSource(advance.Source) || advance.Token != s.token || advance.Action != "advance-map" || !advance.Complete || advance.Error != "" || advance.Mutation == nil ||
 		advance.Mutation.Kind != "native-journal-advance-map" || advance.Mutation.State != "applied" || advance.Mutation.ReadOnly || advance.Mutation.RequestID != advance.RequestID ||
 		advance.Advance == nil {
 		t.Fatal("fixture advance-map receipt differs", advance.Error)

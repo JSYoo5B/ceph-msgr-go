@@ -161,7 +161,7 @@ func TestCaptureShardBytesAllRecordsAbsentPositions(t *testing.T) {
 	engine := newFakeShardBytes()
 	engine.byPath = true
 	before := []byte(`{"pgid":"4.2","pool_id":4,"object":"ec-bytes","namespace":"","up":[2,2147483647,3]}`)
-	receipt, err := captureShardBytesAll(context.Background(), engine, out, before, []int{2, 3})
+	receipt, err := captureShardBytesAll(context.Background(), nativeEncoderCommit, engine, out, before, []int{2, 3})
 	if err != nil || !receipt.Complete || len(receipt.Shards) != 3 || !receipt.Shards[1].Absent || receipt.Shards[1].SPG != "4.2s1" || receipt.Shards[1].Selected != "" ||
 		receipt.Shards[0].Absent || receipt.Shards[2].Absent || receipt.Shards[2].OSD != 3 || !strings.HasPrefix(receipt.Shards[2].Selected, `["4.2s2",`) ||
 		receipt.Object != "ec-bytes" || receipt.Pool != 4 || !slices.Equal(receipt.Up, []int{2, crushItemNone, 3}) {
@@ -174,10 +174,10 @@ func TestCaptureShardBytesAllRecordsAbsentPositions(t *testing.T) {
 	// The first failed shard ends the capture.
 	engine = newFakeShardBytes()
 	engine.byPath, engine.bytesCode = true, 1
-	if receipt, err = captureShardBytesAll(context.Background(), engine, out, before, []int{2, 3}); err == nil || receipt.Complete || len(receipt.Shards) != 1 {
+	if receipt, err = captureShardBytesAll(context.Background(), nativeEncoderCommit, engine, out, before, []int{2, 3}); err == nil || receipt.Complete || len(receipt.Shards) != 1 {
 		t.Fatal("a failed shard did not end the capture", receipt, err)
 	}
-	if receipt, err = captureShardBytesAll(context.Background(), engine, out, before, []int{2}); err == nil || len(receipt.Shards) != 0 {
+	if receipt, err = captureShardBytesAll(context.Background(), nativeEncoderCommit, engine, out, before, []int{2}); err == nil || len(receipt.Shards) != 0 {
 		t.Fatal("an unowned member was captured", receipt, err)
 	}
 }

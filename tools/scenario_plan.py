@@ -9,7 +9,7 @@ before the first dot) and its workflow matrix parameters; the fixed checks are
 the selectable jobs of the reusable platform workflow. This tool validates the
 catalog against those jobs, the tests it selects and the fixture, and prints
 the selected matrix with an explanation. Every row is in the default coverage
-(`all`) except a long row (below); there is no separate list of required rows. Rows are planned in
+(`all`) except long rows and explicit Ceph families; there is no separate list of required rows. Rows are planned in
 planning order (scenario_declarations.planning_key): the rows that predate the
 declarations in their recorded order, then later rows by identifier. `validate` resolves test selectors against the tests Go
 lists for the native suites (go_test_list.py compiles them and executes no
@@ -321,6 +321,7 @@ def validate_catalog(scenarios):
         release = params.get("release")
         if release is not None and not SUPPORTED_RELEASE.match(release):
             problems.append("%s names unsupported release %s" % (sid, release))
+        problems.extend(release_problems(sid, params))
         if "test_run" in params:
             pattern = params["test_run"]
             if not pattern:
@@ -338,6 +339,38 @@ def validate_catalog(scenarios):
             problems.extend(declaration_problems(sid, params))
         problems.extend(routing_problems(sid, params))
     return problems
+
+
+def release_problems(sid, params):
+    """A row on another release family names a declared one, says so in its
+    identifier (which names its job and artifacts) and pins nothing itself."""
+    try:
+        family = native_env.release(params)["family"]
+    except native_env.ForwardingError as error:
+        return ["%s: %s" % (sid, error)]
+    components = [part for part in sid.split(".") if part.startswith("ceph-")]
+    if on_reference(params):
+        if components:
+            return ["%s: a ceph component needs a release parameter" % sid]
+        image = params.get("image")
+        if image and not image.startswith("quay.io/ceph/ceph:v%d.2." % native_env.release(params)["number"]):
+            return ["%s: image override must belong to the reference release" % sid]
+        return []
+    problems = ["%s: %s is set by the declared release, not by a row" % (sid, name)
+                for name in ("image", "release") if name in params]
+    # The native OSD clients and the RGW gate are built and checked for the reference pin.
+    problems += ["%s: %s runs on the reference release only" % (sid, name)
+                 for name in ("osd_native_clients", ROUTING_PARAM) if params.get(name) == "1"]
+    if components != ["ceph-" + family]:
+        problems.append("%s: the identifier needs exactly one component ceph-%s" % (sid, family))
+    if not params.get("test_run"):
+        problems.append("%s: a row on another release names its tests" % sid)
+    return problems
+
+
+def on_reference(params):
+    """Whether a row runs on the reference release family."""
+    return native_env.RELEASE_PARAM not in params
 
 
 # The row parameter that routes a row to one RGW checkpoint of the fixture
@@ -723,14 +756,17 @@ def select(scenarios, selectors):
     by_id = {entry["id"]: entry for entry in scenarios}
     groups = {entry["group"] for entry in scenarios}
     long_rows = {sid for sid, entry in by_id.items() if long_row_minutes(entry["params"])}
+    other = {sid for sid, entry in by_id.items() if not on_reference(entry["params"])}
     chosen, explanation = set(), []
 
     def broad(selector, matched):
-        """A broad selector leaves the long rows out and names them."""
+        """A broad selector leaves the long rows and the rows of another
+        release family out and names them."""
         left = sorted(matched & long_rows)
-        explanation.append("%s: %d scenarios%s" % (selector, len(matched - long_rows), "".join(
-            "; long row %s is planned only by its identifier" % sid for sid in left)))
-        return matched - long_rows
+        explanation.append("%s: %d scenarios%s" % (selector, len(matched - long_rows - other), "".join(
+            ["; long row %s is planned only by its identifier" % sid for sid in left]
+            + ["; row %s of another release is planned only by its identifier" % sid for sid in sorted(matched & other)])))
+        return matched - long_rows - other
     for selector in selectors:
         if selector == "all":
             matched = broad(selector, set(by_id))
@@ -784,7 +820,7 @@ def architecture_problems(architecture, selectors, scenarios):
         elif routed(entry["params"]):
             problems.append("arch:%s does not run routed RGW checkpoint %s, which records no fixture image architecture"
                             % (architecture, selector))
-        elif entry["params"].get("image", native_env.IMAGE) != native_env.IMAGE:
+        elif not on_reference(entry["params"]) or entry["params"].get("image", native_env.IMAGE) != native_env.IMAGE:
             problems.append("arch:%s runs rows on the pinned image only, not %s" % (architecture, selector))
     limit = ARCHITECTURES[architecture][1]
     if len(set(selectors)) > limit:
@@ -799,7 +835,12 @@ def on_architecture(planned, architecture):
 
 def job_parameters(job):
     """The matrix entry of one job: a row's parameters, or a fixture sequence.
-    A long row's job also carries its budget (JOB_MINUTES)."""
+    A long row's job also carries its budget (JOB_MINUTES), and the job of a
+    row on another release family that release's image."""
+    params = job[0]["params"]
+    if not on_reference(params):
+        image = native_env.release(params)["image"]
+        job = [dict(entry, params=dict(entry["params"], image=image)) for entry in job]
     if len(job) == 1:
         minutes = long_row_minutes(job[0]["params"])
         return dict(job[0]["params"], scenario=job[0]["id"], **({JOB_MINUTES: minutes} if minutes else {}))
@@ -926,7 +967,7 @@ def command_validate(args):
     long_rows = sum(1 for entry in scenarios if long_row_minutes(entry["params"]))
     print("catalog valid: %d scenarios, %d in default coverage and %d long rows planned only by identifier,"
           " selecting existing tests, admitted by the fixture, each with a fixture sharing value"
-          % (len(scenarios), len(scenarios) - long_rows, long_rows))
+          % (len(scenarios), len(select(scenarios, ["all"])[0]), long_rows))
     return 0
 
 
@@ -946,7 +987,8 @@ def command_sharing(args):
             print(problem, file=sys.stderr)
         return 1
     groups = sharing_groups(scenarios, values)
-    planned = jobs(scenarios, tests)
+    defaults, _ = select(scenarios, ["all"])
+    planned = jobs(defaults, tests)
     for params, shareable, isolated in groups:
         print("configuration %s" % json.dumps(params, sort_keys=True))
         for sid in shareable:
@@ -959,7 +1001,7 @@ def command_sharing(args):
              sum(1 for group in groups if len(group[1]) > 1)))
     sequences = [job for job in planned if len(job) > 1]
     print("default coverage: %d rows in %d jobs, %d of them fixture sequences of %s rows"
-          % (len(scenarios), len(planned), len(sequences), "+".join(str(len(job)) for job in sequences) or "no"))
+          % (len(defaults), len(planned), len(sequences), "+".join(str(len(job)) for job in sequences) or "no"))
     return 0
 
 

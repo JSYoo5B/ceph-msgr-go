@@ -38,7 +38,7 @@ import (
 // (_submit_thread, flush), mds/ScrubStack.cc (scrub_abort),
 // mds/Server.cc (journal_and_reply, kill_session, reconnect),
 // client/Client.cc (resolve_mds, mds_command), mds/FSMap.cc (parse_role) and
-// osd/PrimaryLogPG.cc (do_op blocklist check) at mdsFreshSource (LGPL-2.1
+// osd/PrimaryLogPG.cc (do_op blocklist check) at v20.2.4 (LGPL-2.1
 // references; no code copied).
 
 // mdsCephFSRecoveryNames is the closed set of recovery targets. All are
@@ -325,7 +325,7 @@ func (c *fixtureCluster) mdsCephFSWriteTarget() error {
 		restarts = 1
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-target.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds": x.current, "adopted_restarts": restarts,
 	})
 }
@@ -554,7 +554,7 @@ func (c *fixtureCluster) mdsCephFSGIDConfig(ctx context.Context, gid uint64, nam
 // armed one) and confirms that its MDSRank finisher applied it: `scrub abort`
 // on an idle rank is answered from that single finisher thread after the
 // change queued before it (MDSRankDispatcher::handle_conf_change,
-// handle_asok_command and ScrubStack::scrub_abort at mdsFreshSource). The
+// handle_asok_command and ScrubStack::scrub_abort at v20.2.4). The
 // readback reports the daemon's configuration value. The set, the barrier
 // and the readback are all addressed to gid (mdsCephFSTellGID): if that
 // incarnation leaves the map at any point, the remaining commands fail and

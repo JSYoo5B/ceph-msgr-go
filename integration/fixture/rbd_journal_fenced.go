@@ -20,7 +20,7 @@ import (
 //     waits at the primary for the paused replica, the fixture's `fence`
 //     action blocklists the lock record's address as librbd's lock break
 //     does before it removes the lock (librbd/managed_lock/BreakRequest.cc
-//     send_blocklist, then wait_for_osd_map, at rbdBaseSource) and waits
+//     send_blocklist, then wait_for_osd_map, at v20.2.4) and waits
 //     until the primary's PG has the map with the entry. The lock itself is
 //     left to native librbd's later acquisition, because every write to the
 //     image header is held behind the same paused replica.

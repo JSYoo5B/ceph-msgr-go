@@ -31,7 +31,7 @@ import (
 // and cls_lock_ops.h, librbd/ImageWatcher.cc (HeaderUpdatePayload),
 // librbd/ImageState.cc (refresh_if_required), librbd/internal.cc
 // (list_lockers), librbd/io/ObjectRequest.cc, pybind/rbd/rbd.pyx and
-// pybind/rados/rados.pyx at rbdBaseSource (LGPL-2.1 references; no code
+// pybind/rados/rados.pyx at v20.2.4 (LGPL-2.1 references; no code
 // copied).
 
 // rbdWriteActions is the closed, ordered action sequence of the write
@@ -116,7 +116,7 @@ func (p rbdWritePlan) sizes() []uint64 { return []uint64{p.Size, p.GoResize, p.G
 // its cache and with error-level stderr only. Read-only opens register no
 // header watch (librbd/image/OpenRequest.cc); the watch action's read-write
 // open does. Sources: pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at
-// rbdBaseSource; independent driver, no code copied.
+// v20.2.4; independent driver, no code copied.
 const rbdWriteNativePython = `
 import hashlib, json, os, struct, sys, time
 import rados, rbd
@@ -547,7 +547,7 @@ func (c *fixtureCluster) rbdWriteControl(ctx context.Context, out string, fields
 	x.writeLastRequestID = id
 	x.writeNext++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": x.writePlan}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": x.writePlan}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

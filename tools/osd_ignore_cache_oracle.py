@@ -18,7 +18,8 @@ import sys
 
 import osd_mutation_oracle as mutation
 
-from native_env import COMMIT
+import native_env
+COMMIT = native_env.ORACLE_RELEASE["commit"]
 NAMESPACE = "cache-probe"
 OBJECTS = ("miss", "write-normal", "write-ignore", "delete-normal", "delete-ignore")
 BASE = b"base\x00\xff\x80\ncache-proof"

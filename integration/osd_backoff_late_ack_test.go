@@ -256,7 +256,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nativeAck = receipt.Ack
-	if nativeAck.Token != start.Token || nativeAck.GlobalID != block.GlobalID || nativeAck.SourceNumber != block.GlobalID || nativeAck.SourceType != 8 || nativeAck.ID != block.ID || nativeAck.MapEpoch != block.MapEpoch || nativeAck.PG != fmt.Sprintf("%d.%x", block.Pool, block.Seed) || nativeAck.Op != 2 || nativeAck.OSD != route.ID || !nativeAck.ReachedPG || nativeAck.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || nativeAck.Evidence != "native completed op history; reception only" {
+	if nativeAck.Token != start.Token || nativeAck.GlobalID != block.GlobalID || nativeAck.SourceNumber != block.GlobalID || nativeAck.SourceType != 8 || nativeAck.ID != block.ID || nativeAck.MapEpoch != block.MapEpoch || nativeAck.PG != fmt.Sprintf("%d.%x", block.Pool, block.Seed) || nativeAck.Op != 2 || nativeAck.OSD != route.ID || !nativeAck.ReachedPG || !testcluster.FixtureSource(nativeAck.Source) || nativeAck.Evidence != "native completed op history; reception only" {
 		t.Fatal("native delayed ACK source/PG/id/original epoch receipt differs", nativeAck, block)
 	}
 

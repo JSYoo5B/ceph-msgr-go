@@ -61,7 +61,7 @@ func TestCephOSDXattrNativeOracleIntegration(t *testing.T) {
 	if err := json.Unmarshal(metadata, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if receipt.Schema != 1 || receipt.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || receipt.Fixture.Pool != fixture.Pool || receipt.Fixture.ID != fixture.ID || receipt.Fixture.Object != fixture.Object || receipt.Object != fixture.Object+"-native-xattr" {
+	if receipt.Schema != 1 || !testcluster.FixtureSource(receipt.Commit) || receipt.Fixture.Pool != fixture.Pool || receipt.Fixture.ID != fixture.ID || receipt.Fixture.Object != fixture.Object || receipt.Object != fixture.Object+"-native-xattr" {
 		t.Fatal("native xattr receipt identity differs from the owned fixture")
 	}
 	validateNativeXattrReceipt(t, receipt)

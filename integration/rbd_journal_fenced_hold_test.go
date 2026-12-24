@@ -295,7 +295,7 @@ func rbdJournalFencedReceipt(t *testing.T, s rbdJournalHeldSteps, action, key st
 	if err := readMDSFreshJSON(receipt, &head); err != nil {
 		t.Fatal(err)
 	}
-	if head.Source != mdsFreshSource || head.Token != s.token || head.Action != action || !head.Complete || head.Error != "" || head.Mutation == nil ||
+	if !testcluster.FixtureSource(head.Source) || head.Token != s.token || head.Action != action || !head.Complete || head.Error != "" || head.Mutation == nil ||
 		head.Mutation.Kind != "native-journal-"+action || head.Mutation.State != "applied" || head.Mutation.RequestID != head.RequestID ||
 		head.Mutation.ReadOnly != rbdJournalReadOnlyAction(action) || len(result[key]) == 0 || string(result[key]) == "null" {
 		t.Fatal("fixture receipt differs", action, head.Error)

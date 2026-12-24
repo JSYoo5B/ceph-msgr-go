@@ -36,7 +36,7 @@ import native_env
 
 # The module path in integration/fixture/go.mod; every checkpoint lives in its root package.
 PACKAGE = "github.com/JSYoo5B/ceph-msgr-go/integration/fixture"
-SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
+SOURCE = native_env.COMMIT
 IMAGE_DIGEST = native_env.IMAGE.split("@sha256:")[1]
 # Match rgwNativeCallMethods in integration/fixture, including its eight-call bound.
 CALL_METHOD = re.compile(r"(?:\[|,)call ([a-z_]+\.[a-z_]+)(?:[ ,\]]|$)")

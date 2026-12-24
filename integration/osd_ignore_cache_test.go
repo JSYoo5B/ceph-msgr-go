@@ -254,12 +254,12 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	initial, initialRaw, err := cachePoolReadNative(directory)
-	if err != nil || initial.Source != mdsFreshSource || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" || len(initial.Baseline) != 16 || len(initial.Placements) != 32 {
+	if err != nil || !testcluster.FixtureSource(initial.Source) || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" || len(initial.Baseline) != 16 || len(initial.Placements) != 32 {
 		t.Fatal("native cache preparation incomplete", initial.Phase, err)
 	}
 	records := []cachePoolGoRecord{}
 	controls := []map[string]any{}
-	receipt := map[string]any{"source_commit": mdsFreshSource, "plan": initial.Plan, "initial_native_phase": initial.Phase, "native_default_osd_refusal": "synthetic handshake evidence only; public default Dial is refused first by MON"}
+	receipt := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": initial.Plan, "initial_native_phase": initial.Phase, "native_default_osd_refusal": "synthetic handshake evidence only; public default Dial is refused first by MON"}
 	receipt["prepared_native_sha256"], receipt["prepared_native_bytes"] = fmt.Sprintf("%x", sha256.Sum256(initialRaw)), len(initialRaw)
 	nativeControl := func(wait context.Context, action, which string) (cachePoolNative, error) {
 		args := []string{initial.Plan.Token, action}
@@ -273,7 +273,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 			entry["case_evidence"] = n.Cases[which]
 		}
 		controls = append(controls, entry)
-		if !reflect.DeepEqual(n.Plan, initial.Plan) || n.Source != mdsFreshSource {
+		if !reflect.DeepEqual(n.Plan, initial.Plan) || !testcluster.FixtureSource(n.Source) {
 			return n, errors.New("foreign native cache control response")
 		}
 		return n, errors.Join(err, readErr)

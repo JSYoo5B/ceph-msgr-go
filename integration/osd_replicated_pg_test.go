@@ -173,8 +173,8 @@ func replicatedPGOwned(t *testing.T, ctx context.Context, base osdFixtureOracle,
 	t.Helper()
 	var result omapWriteReceipt
 	replicatedPGControl(t, ctx, "osd-omap-write", mode, "osd-omap-write-input.json", "osd-omap-write-result.json", input, &result)
-	const source = "7f793731f1b39eb4f465e960113d2363c311b964"
-	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, "20.2.4") || !result.Scope.Independent || result.Scope.RawWire {
+	source := testcluster.FixtureRelease(t).Commit
+	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) || !result.Scope.Independent || result.Scope.RawWire {
 		t.Fatal("replicated-PG native ownership provenance differs", result)
 	}
 	return result

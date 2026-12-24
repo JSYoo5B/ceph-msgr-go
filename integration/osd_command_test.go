@@ -73,8 +73,8 @@ func nativeOSDCommand(t *testing.T, ctx context.Context, input osdCommandNativeI
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	const source = "7f793731f1b39eb4f465e960113d2363c311b964"
-	if result.Schema != 1 || result.Commit != source || !strings.Contains(result.DaemonVersion, "20.2.4") || !result.Scope.Independent || result.Role != input.Role && (input.Role != "" || result.Role != "test") {
+	source := testcluster.FixtureRelease(t).Commit
+	if result.Schema != 1 || result.Commit != source || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) || !result.Scope.Independent || result.Role != input.Role && (input.Role != "" || result.Role != "test") {
 		t.Fatal("native OSD command receipt provenance differs")
 	}
 	return result
@@ -275,7 +275,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		// same client and answers.
 		exact := mutationConnection(t, probe, ctx, base)
 		defer cleanuptest.Close(exact)
-		if result, err := exact.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) || result.Submission.OSD != primary {
+		if result, err := exact.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || !bytes.Contains(result.Data, []byte(testcluster.FixtureRelease(t).Version)) || result.Submission.OSD != primary {
 			t.Fatal("the exact target did not answer after the refusals", err)
 		}
 		if dials, _, _ := hold.counts(); dials != 3 {
@@ -374,7 +374,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
-				if err == nil && !bytes.Contains(result.Data, []byte("20.2.4")) {
+				if err == nil && !bytes.Contains(result.Data, []byte(testcluster.FixtureRelease(t).Version)) {
 					err = errors.New("concurrent version output lacks the pinned release")
 				}
 				errs <- err
@@ -621,7 +621,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		fresh := mutationConnection(t, subject, ctx, base)
 		defer cleanuptest.Close(fresh)
 		result, err = fresh.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
-		if err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) {
+		if err != nil || !bytes.Contains(result.Data, []byte(testcluster.FixtureRelease(t).Version)) {
 			t.Fatal("fresh explicit OSD handle did not serve a command after resume", err)
 		}
 		if dials, large, _ := observed.counts(); dials != 2 || large != 3 {

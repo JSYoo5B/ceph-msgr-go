@@ -64,7 +64,7 @@ func nativeU64Xattr(t *testing.T, ctx context.Context, input u64XattrNativeInput
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || result.Phase != input.Phase || result.Object != input.Object || result.Mirror != input.Mirror || !xattrSnapshotEqual(result.Before, result.After, true) {
+	if !testcluster.FixtureSource(result.Commit) || result.Phase != input.Phase || result.Object != input.Object || result.Mirror != input.Mirror || !xattrSnapshotEqual(result.Before, result.After, true) {
 		t.Fatal("native U64 identity or subject preservation differs", result)
 	}
 	if input.Phase == "execute" && (result.Native == nil || result.Native.RawComparison) {

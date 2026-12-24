@@ -27,7 +27,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-const mdsFreshSource = "7f793731f1b39eb4f465e960113d2363c311b964"
 const mdsFreshLimit = uint32(1 << 20)
 
 func mdsFreshExpectedKeyType(profile string) (uint16, error) {
@@ -123,7 +122,7 @@ func observeMDSFresh(ctx context.Context, dir string, oracle nativeMDSFresh, glo
 	if err := readMDSFreshJSON(path, &result); err != nil {
 		return result, err
 	}
-	if result.Source != mdsFreshSource || result.Token != oracle.Token || result.RequestID <= 0 || result.FSID != oracle.FSID || result.FSCID != oracle.FSCID || result.FSName != oracle.FSName || result.MDSGID != oracle.MDS.GID || result.Rank != oracle.MDS.Rank || result.GlobalID != globalID || result.Present {
+	if !testcluster.FixtureSource(result.Source) || result.Token != oracle.Token || result.RequestID <= 0 || result.FSID != oracle.FSID || result.FSCID != oracle.FSCID || result.FSName != oracle.FSName || result.MDSGID != oracle.MDS.GID || result.Rank != oracle.MDS.Rank || result.GlobalID != globalID || result.Present {
 		return result, errors.New("native MDS fresh observation scope differs or a CephFS session was opened")
 	}
 	var sessions []struct{ ID uint64 }
@@ -259,7 +258,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	}
 	identity := os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY")
 	token, tokenErr := hex.DecodeString(oracle.Token)
-	if oracle.Source != mdsFreshSource || tokenErr != nil || len(token) != 16 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSCID < 0 || oracle.FSName == "" || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
+	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSCID < 0 || oracle.FSName == "" || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
 		t.Fatal("owned active-rank MDS fresh oracle identity or provenance differs")
 	}
 	endpoint, err := netip.ParseAddrPort(oracle.MDS.Endpoint)
@@ -290,7 +289,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence := mdsFreshEvidence{Source: mdsFreshSource, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
+	evidence := mdsFreshEvidence{Source: testcluster.FixtureRelease(t).Commit, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
 		NativeIdentityMeaning: "native owned map identifies the daemon GID; ServerIdent identifies active rank 0; the MDS service key is shared and is not cryptographic proof of an individual daemon GID"}
 	defer func() {
 		data, err := json.Marshal(evidence)

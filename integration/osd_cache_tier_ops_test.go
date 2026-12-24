@@ -153,7 +153,7 @@ func tierOpsDirty(t *testing.T, steps map[string]tierOpsStep, label string, want
 
 func validateTierOpsReceipt(t *testing.T, n tierOpsReceipt, plan cachePoolPlan) {
 	t.Helper()
-	if n.Schema != 1 || n.Source != mdsFreshSource || n.Checkpoint != "cache-tier-ops-native-v1" || !reflect.DeepEqual(n.Plan, plan) || !n.NativeOnly || n.Product {
+	if n.Schema != 1 || !testcluster.FixtureSource(n.Source) || n.Checkpoint != "cache-tier-ops-native-v1" || !reflect.DeepEqual(n.Plan, plan) || !n.NativeOnly || n.Product {
 		t.Fatal("foreign or product-claiming tier-ops receipt", n.Checkpoint, n.NativeOnly, n.Product)
 	}
 	if n.Stopped != "" || n.Error != "" || !n.Sequence || !n.Cleanup.Attempted || !n.Cleanup.Complete || !n.Complete {
@@ -298,13 +298,13 @@ func TestCephOSDCacheTierOpsIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	initial, _, err := cachePoolReadNative(directory)
-	if err != nil || initial.Source != mdsFreshSource || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" {
+	if err != nil || !testcluster.FixtureSource(initial.Source) || initial.Plan.FSID != os.Getenv("CEPH_MSGR_FSID") || initial.Phase != "prepared" {
 		t.Fatal("cache-pool fixture not prepared", initial.Phase, err)
 	}
 	control := func(wait context.Context, action string) error {
 		return testcluster.RequestControl(wait, directory, "osd-cache-pools", "osd-cache-pools-completed", initial.Plan.Token, action)
 	}
-	results := map[string]any{"source_commit": mdsFreshSource, "plan": initial.Plan, "native_only": true, "product_support_claimed": false}
+	results := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": initial.Plan, "native_only": true, "product_support_claimed": false}
 	t.Cleanup(func() {
 		clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()

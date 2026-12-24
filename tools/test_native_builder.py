@@ -1,4 +1,5 @@
 """Source pins and version-specific behavior of the offline encoders."""
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -22,11 +23,13 @@ class NativeBuilderTests(unittest.TestCase):
         tools = Path(__file__).parent
         shared = {name: native_builder.digest(tools / name) for name in
                   ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # The MDS request, MON session, MGR message and recent OSD receipts use the current builder. Earlier receipts
+        # MDS request, MON session, MGR message and recent OSD receipts use the previous builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
-        current_shared = shared.copy()
+        live = shared.copy()
         pins = json.loads((tools / "native_builder_digests.json").read_text())
-        self.assertEqual(set(pins), {"native_builder.py", "native_features.py",
+        current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
+                                         "native_env.py": pins["native_env.py"]["original"]})
+        self.assertEqual(set(pins), {"native_builder.py", "native_env.py", "native_features.py",
                                      "mgr_daemon_native_encoder.py",
                                      "mgr_messages_native_encoder.py",
                                      "mgr_report_native_encoder.py",
@@ -37,7 +40,7 @@ class NativeBuilderTests(unittest.TestCase):
             self.assertNotEqual(pin["original"], pin["current"])
             if name in shared:
                 shared[name] = pin["original"]
-        self.assertEqual(native_builder.GITLINK_COMMIT, native_env.COMMIT)
+        self.assertEqual(set(native_builder.GITLINKS_BY_COMMIT), {p["commit"] for p in native_env.RELEASES.values()})
         wrappers = set(tools.glob("*_native_encoder.cc"))
         seen = set()
         for path in (tools.parent / "internal").glob("**/testdata/**/*.json"):
@@ -45,8 +48,12 @@ class NativeBuilderTests(unittest.TestCase):
             if not isinstance(proof, dict) or "wrapper_sha256" not in proof:
                 continue
             with self.subTest(receipt=path):
-                self.assertEqual(proof["ceph_commit"], native_env.COMMIT)
-                self.assertEqual(proof["image"], native_env.IMAGE)
+                reference = path.parent.name == "testdata" or path.parent.name == "request-v9-native"
+                family = native_env.REFERENCE if reference else path.parent.name
+                pin = native_env.RELEASES[family]
+                self.assertEqual(proof.get("ceph_release", native_env.REFERENCE), family)
+                self.assertEqual(proof["ceph_commit"], pin["commit"])
+                self.assertEqual(proof["image"], pin["image"])
                 current = {"osd-objecter-native-provenance.json",
                            "mds-request-native-provenance.json",
                            "mgr-osd-native-provenance.json",
@@ -56,21 +63,21 @@ class NativeBuilderTests(unittest.TestCase):
                            "mgr-messages-native-provenance.json",
                            "osd-role-scrub-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
-                expected_inputs = current_shared if path.name in current else shared
+                expected_inputs = live if not reference else current_shared if path.name in current else shared
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
-                self.assertEqual(native_builder.GITLINKS, {
+                self.assertEqual(native_builder.GITLINKS_BY_COMMIT[pin["commit"]], {
                     name: (entry["repository"], entry["commit"]) for name, entry in modules.items()
                 })
                 stem = path.name.split("-native")[0].replace("-", "_")
                 if path.name == "provenance.json":
                     stem = "osd_request_v9"
-                elif path.parent.parent.name == "osd" and not stem.startswith("osd_"):
+                elif (path.parent.parent if reference else path.parent.parent.parent).name == "osd" and not stem.startswith("osd_"):
                     stem = "osd_" + stem
                 wrapper = tools / (stem + "_native_encoder.cc")
                 self.assertEqual(proof["wrapper_sha256"], native_builder.digest(wrapper))
-                self.assertNotIn(wrapper, seen)
-                seen.add(wrapper)
+                self.assertNotIn((family, wrapper), seen)
+                seen.add((family, wrapper))
                 driver = wrapper.with_suffix(".py")
                 if "launcher_sha256" in proof:
                     self.assertEqual(proof["launcher_sha256"], native_builder.digest(driver))
@@ -81,9 +88,32 @@ class NativeBuilderTests(unittest.TestCase):
                     else:
                         self.assertIn("launcher_sha256", proof)
                         driver = base
-                expected = pins[driver.name]["original"] if driver.name in pins else native_builder.digest(driver)
+                expected = pins[driver.name]["original"] if reference and driver.name in pins else native_builder.digest(driver)
                 self.assertEqual(proof["build_driver_sha256"], expected)
-        self.assertEqual(seen, wrappers)
+        self.assertEqual({w for f, w in seen if f == native_env.REFERENCE}, wrappers)
+
+    def test_umbrella_allocation_hint_provenance_and_segments(self):
+        # This checks only the native producer and its retained bytes.
+        root = Path(__file__).resolve().parents[1] / "internal/proto/osd/testdata/umbrella"
+        proof = json.loads((root / "alloc-hint-native-provenance.json").read_bytes())
+        pin = native_env.RELEASES["umbrella"]
+        self.assertEqual(proof["ceph_release"], pin["family"])
+        self.assertEqual(proof["ceph_commit"], pin["commit"])
+        self.assertEqual(proof["image"], pin["image"])
+        self.assertEqual(proof["source_archive_url"], "https://codeload.github.com/ceph/ceph/tar.gz/" + pin["commit"])
+        self.assertEqual(proof["source_archive_sha256"], "c368a3d408167f3112b22046956efd610154d9127c035ed45e67b3039f6f9bc9")
+        for field in ("builder_termination_completed", "native_message_header_verified",
+                      "native_payload_encoder_verified", "native_payload_decoder_verified"):
+            self.assertIs(proof[field], True)
+        names = {"alloc-hint-native-" + part for part in (
+            "request-v6-all", "reply-v6-success", "reply-v6-failok-refused", "reply-v6-enospc", "reply-v6-max")}
+        self.assertEqual(set(proof["fixtures"]), names)
+        for name, fixture in proof["fixtures"].items():
+            for segment in ("header", "front", "data"):
+                path = root / f"{name}.{segment}.hex"
+                data = bytes.fromhex(path.read_text())
+                self.assertEqual(len(data), fixture[segment + "_bytes"], path)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), fixture[segment + "_sha256"], path)
 
     @mock.patch("native_builder.urllib.request.urlopen")
     def test_cold_sdk_fetches_only_pinned_archives(self, fetch):

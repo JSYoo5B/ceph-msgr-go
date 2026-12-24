@@ -84,7 +84,7 @@ func checksumCompoundNativeOnce(t *testing.T, ctx context.Context, name, which s
 	if err != nil || len(raw) > 512<<10 || json.Unmarshal(raw, &n) != nil {
 		t.Fatal("bounded native compound receipt", err)
 	}
-	if n.Schema != 1 || n.Source != mdsFreshSource || n.Case != which || n.Object != name || n.OperateCalls != 1 || n.RawPerOp || n.AssertPrval || n.ExtentUnion || n.Identity.Name != "client.test" || n.Identity.GID == 0 || n.Epoch == 0 || n.PoolType != 1 {
+	if n.Schema != 1 || !testcluster.FixtureSource(n.Source) || n.Case != which || n.Object != name || n.OperateCalls != 1 || n.RawPerOp || n.AssertPrval || n.ExtentUnion || n.Identity.Name != "client.test" || n.Identity.GID == 0 || n.Epoch == 0 || n.PoolType != 1 {
 		t.Fatal("native compound identity/scope differs", n)
 	}
 	return n, map[string]any{"receipt": n, "sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "bytes": len(raw)}
@@ -132,7 +132,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 	main, missing := owned.Objects[0], owned.Objects[1]
 	facts := []map[string]any{}
 	defer func() {
-		raw, err := json.MarshalIndent(map[string]any{"source_commit": mdsFreshSource, "objects": owned.Objects, "binary16": checksumCompoundBinary, "native_raw_per_op_available": false, "assert_version_native_prval_available": false, "native_stat_callback_may_report_EIO_for_raw_zero": true, "cases": facts}, "", "  ")
+		raw, err := json.MarshalIndent(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "objects": owned.Objects, "binary16": checksumCompoundBinary, "native_raw_per_op_available": false, "assert_version_native_prval_available": false, "native_stat_callback_may_report_EIO_for_raw_zero": true, "cases": facts}, "", "  ")
 		if err == nil && len(raw) > 2<<20 {
 			err = errors.New("compound evidence exceeds bound")
 		}

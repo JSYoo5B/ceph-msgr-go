@@ -54,7 +54,7 @@ func replyV8Watchers(t *testing.T, ctx context.Context, name string) replyV8Watc
 		t.Fatal("bounded native watcher inventory", err)
 	}
 	var result replyV8WatcherInventory
-	if err = json.Unmarshal(data, &result); err != nil || result.Source != "7f793731f1b39eb4f465e960113d2363c311b964" || result.Object != name {
+	if err = json.Unmarshal(data, &result); err != nil || !testcluster.FixtureSource(result.Source) || result.Object != name {
 		t.Fatal("native watcher provenance or owned head differs", result, err)
 	}
 	return result

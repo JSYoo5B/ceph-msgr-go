@@ -86,7 +86,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		facts = append(facts, map[string]any{"action": action, "value": value})
 	}
 	t.Cleanup(func() {
-		encoded, err := json.MarshalIndent(map[string]any{"source_commit": mdsFreshSource, "native_enforce_flag_available": false, "native_comparison": "ordinary control write and independent selected-snapshot observations; -85 is the Go server result", "facts": facts}, "", "  ")
+		encoded, err := json.MarshalIndent(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "native_enforce_flag_available": false, "native_comparison": "ordinary control write and independent selected-snapshot observations; -85 is the Go server result", "facts": facts}, "", "  ")
 		if err == nil && len(encoded) > 1<<20 {
 			err = errors.New("ENFORCE_SNAPC evidence exceeds bound")
 		}
@@ -131,7 +131,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil || len(raw) > 512<<10 || json.Unmarshal(raw, &value) != nil {
 			t.Fatal("bounded native snapshot receipt", err)
 		}
-		if value.Schema != 1 || value.Source != mdsFreshSource || value.Identity.Source != mdsFreshSource || value.Identity.Pool != pools.ids[1] || value.Identity.Object != name || value.Identity.Snap != snap || value.Identity.FSID != client.Snapshot().FSID.String() || value.Action != action || value.NativeEnforceFlag || value.NativeIdentity.Name != "client.test" || value.NativeIdentity.GlobalID == 0 || value.Epoch == 0 {
+		if value.Schema != 1 || !testcluster.FixtureSource(value.Source) || !testcluster.FixtureSource(value.Identity.Source) || value.Identity.Pool != pools.ids[1] || value.Identity.Object != name || value.Identity.Snap != snap || value.Identity.FSID != client.Snapshot().FSID.String() || value.Action != action || value.NativeEnforceFlag || value.NativeIdentity.Name != "client.test" || value.NativeIdentity.GlobalID == 0 || value.Epoch == 0 {
 			t.Fatal("native receipt identity differs", value)
 		}
 		record("native "+action+" "+name, map[string]any{"receipt": value, "sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "bytes": len(raw)})

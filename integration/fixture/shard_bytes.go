@@ -261,9 +261,9 @@ func shardBytesRead(ctx context.Context, reader shardHistoryReader) (int, []byte
 
 // captureShardBytesAll captures every present position of the up vector in
 // order and stops at the first shard that failed.
-func captureShardBytesAll(ctx context.Context, engine shardHistoryEngine, out string, before []byte, owned []int) (shardBytesReceipt, error) {
+func captureShardBytesAll(ctx context.Context, sourceCommit string, engine shardHistoryEngine, out string, before []byte, owned []int) (shardBytesReceipt, error) {
 	digest := sha256.Sum256(before)
-	receipt := shardBytesReceipt{Schema: 1, Source: nativeEncoderCommit, BeforeSHA256: hex.EncodeToString(digest[:]), Shards: []shardBytesShard{}}
+	receipt := shardBytesReceipt{Schema: 1, Source: sourceCommit, BeforeSHA256: hex.EncodeToString(digest[:]), Shards: []shardBytesShard{}}
 	target, err := shardBytesPlan(before, owned)
 	if err != nil {
 		return receipt, err
@@ -327,7 +327,7 @@ func (c *fixtureCluster) controlOSDShardBytesRequest(ctx context.Context, out st
 	if engine.docker, err = testcontainers.NewDockerClientWithOpts(ctx); err != nil {
 		return fmt.Errorf("create shard-bytes Docker client: %w", err)
 	}
-	receipt, captureErr := captureShardBytesAll(ctx, engine, out, before, owned)
+	receipt, captureErr := captureShardBytesAll(ctx, c.profile.release().Commit, engine, out, before, owned)
 	closeErr := engine.docker.Close()
 	raw, err := json.Marshal(receipt)
 	if err == nil {

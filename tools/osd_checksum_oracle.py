@@ -7,6 +7,7 @@ include/rados/librados.h:1585-1618 and librados/librados_c.cc:1444-1474
 Only reads the exclusive OMAP-write fixture ownership set. Native librados may
 route/retry read operations; this does not add Go routing or replay behavior.
 """
+import native_env
 import argparse
 import base64
 import ctypes as C
@@ -92,8 +93,7 @@ class Native(xattr.Native):
 def collect(root, out):
     request = validate_request(omap.read_json(out / (NAME+"-input.json")))
     version = (out / "daemon-version").read_text().strip()
-    if "20.2.4" not in version or xattr.SOURCE_COMMIT not in version:
-        raise ValueError("checksum oracle requires pinned Tentacle")
+    native_env.run_release(out, version)
     metadata = omap.read_json(out / "osd-oracle.json")
     names = writes.check_ownership(omap.read_json(out / (writes.OWNED+".json")), metadata)
     if request["object"] not in names:

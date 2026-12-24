@@ -194,7 +194,7 @@ func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
 	if err != nil || len(raw) > 512<<10 || json.Unmarshal(raw, &r) != nil {
 		t.Fatal("bounded native SET_CHUNK receipt", err)
 	}
-	summary := map[string]any{"source_commit": mdsFreshSource, "receipt_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "receipt_bytes": len(raw),
+	summary := map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "receipt_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "receipt_bytes": len(raw),
 		"complete": r.Complete, "stopped": r.Stopped, "source_hash": route.Hash, "pools": pools.ids}
 	defer func() {
 		encoded, err := json.MarshalIndent(summary, "", "  ")
@@ -205,7 +205,7 @@ func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if r.Schema != 1 || r.Source != mdsFreshSource || r.Checkpoint != "set-chunk-native-v1" || !r.NativeOnly || r.ProductClaim ||
+	if r.Schema != 1 || !testcluster.FixtureSource(r.Source) || r.Checkpoint != "set-chunk-native-v1" || !r.NativeOnly || r.ProductClaim ||
 		r.Input.Source != pools.ids[1] || r.Input.Chunk != pools.ids[2] || r.Identity.FSID != client.Snapshot().FSID.String() || r.Identity.Epoch == 0 ||
 		r.NativeIdentity.Name != "client.test" || r.NativeIdentity.GlobalID == 0 || r.NativeAPI.RequestFlags != 0 || r.NativeAPI.WithReference != setChunkWithRef ||
 		r.NativeAPI.Symbols["set_chunk"] == "" {

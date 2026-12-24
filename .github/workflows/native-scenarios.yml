@@ -131,6 +131,11 @@ jobs:
           # The run step forwards the job's matrix to the runner alone with
           # this helper, so no row parameter reaches a trusted step.
           cp .trusted-native/tools/native_env.py "$RUNNER_TEMP/native_env.py"
+          # Older PR bases pin the image inside native_env.py. Newer helpers
+          # require their own definition and fail at image lookup without it.
+          if test -f .trusted-native/tools/ceph_releases.json; then
+            cp .trusted-native/tools/ceph_releases.json "$RUNNER_TEMP/ceph_releases.json"
+          fi
           image=$(python3 "$RUNNER_TEMP/native_env.py" image)
           echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Ask the trusted collector for the job's evidence family
@@ -633,6 +638,7 @@ jobs:
           # RUNNER_ARCH and the fixture's manifest beside them.
           PLANNED_ARCH: ${{ matrix.arch || 'amd64' }}
           PULLED_IMAGE_ARCH: ${{ steps.image_pull.outputs.architecture }}
+          PLANNED_CEPH: ${{ matrix.ceph }}
         run: |
           printf 'Scenarios: `%s`\n\n' "$SCENARIOS" >> "$GITHUB_STEP_SUMMARY"
           if test -n "$RGW_MANAGERS"; then

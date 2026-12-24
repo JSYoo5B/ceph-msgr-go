@@ -30,7 +30,7 @@ import (
 // mds/Server.cc (handle_set_vxattr charmap, handle_client_getvxattr,
 // can_handle_charmap, handle_client_mkdir charmap inheritance), client/Client.cc
 // (_wrap_name, _unwrap_name, readdir) and pybind/cephfs/cephfs.pyx at
-// mdsFreshSource (LGPL-2.1 references; no code copied).
+// v20.2.4 (LGPL-2.1 references; no code copied).
 
 // capMDSCharmap admits one test alone on a fresh completion fixture with the
 // charmap controls.
@@ -141,7 +141,7 @@ type mdsCephFSCharmapProbe struct {
 
 // The charmap driver. It admits only the charmap child of the owned
 // directory and names without a separator; every stat is an lstat.
-// Source: pybind/cephfs/cephfs.pyx at mdsFreshSource; independent driver.
+// Source: pybind/cephfs/cephfs.pyx at v20.2.4; independent driver.
 const mdsCephFSCharmapNativePython = `
 import cephfs, json, os, sys
 identity, fsname, directory, child, action = sys.argv[1:6]
@@ -328,7 +328,7 @@ func (c *fixtureCluster) mdsCephFSCharmapAct(ctx context.Context, id int64, acti
 // incarnation reads the requirement from its first MDSMap and checks it on
 // each reconnect against the features its session map persisted
 // (mds/MDSRank.cc handle_mds_map, mds/Server.cc handle_client_reconnect at
-// mdsFreshSource). The completion control refuses both while a restart is
+// v20.2.4). The completion control refuses both while a restart is
 // pending; cleanup removes a remaining requirement before the filesystem is
 // deleted.
 const (
@@ -447,7 +447,7 @@ func (c *fixtureCluster) mdsCephFSCharmapRequireCommand(ctx context.Context, id 
 // change on its first MDSMap as rank 0, during replay, and checks it on each
 // reconnect against the features its session map kept
 // (mds/MDSRank.cc handle_mds_map, mds/Server.cc handle_client_reconnect at
-// mdsFreshSource). A session that lacks the bit is then answered CLOSE. The
+// v20.2.4). A session that lacks the bit is then answered CLOSE. The
 // requirement stays applied (charmap-require-off removes it); cleanup makes
 // the filesystem joinable again before it expects an active incarnation.
 const mdsCephFSCharmapUnjoinableKind = "fs-unjoinable"

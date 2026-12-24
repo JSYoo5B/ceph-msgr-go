@@ -62,8 +62,10 @@ PY
     timeout 5 ceph -c "$root/ceph.conf" -n client.test -k "$keyring" -m "$tell_monitors" tell "mgr.$tell_mgr" version --format json > /out/tell-oracle-mgr.json
     python3 - /out/tell-oracle-mon.json /out/tell-oracle-mgr.json <<'PY'
 import json
-import re
 import sys
+sys.path.insert(0, "/out")
+import native_env
+pin = native_env.selected_release("/out")
 
 # Pinned admin_socket.cc VersionHook emits these three top-level strings;
 # version.cc supplies the build version, release name, and release type.
@@ -83,8 +85,8 @@ for path in sys.argv[1:]:
            or not field.isascii() or any(ord(char) < 32 or ord(char) == 127 for char in field)
            for field in value.values()):
         raise SystemExit("Tell oracle version fields must be bounded printable strings")
-    if value["release"] != "tentacle" or not re.fullmatch(r"20\.2\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", value["version"]):
-        raise SystemExit("Tell oracle daemon must identify Tentacle 20.2")
+    if not native_env.names_release(pin, value["version"], value["release"]):
+        raise SystemExit("Tell oracle daemon differs from selected release")
 PY
     log_sentinel=$(python3 -c 'import uuid; print("ceph-msgr-log-oracle-" + uuid.uuid4().hex)')
     printf '%s\n' "$log_sentinel" > /out/log-oracle-sentinel.txt

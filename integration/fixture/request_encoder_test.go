@@ -13,15 +13,15 @@ import (
 	"testing"
 )
 
-// This suite was regenerated with the current SDK inputs. Its hashes
-// must match the checkout directly, without legacy digest substitution.
+// This suite used the last SDK generation before release selection.
 func decodeRequestReceipt(data []byte, proof *map[string]any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(proof); err != nil {
 		return err
 	}
-	return verifyEncoderInputs("../../tools", *proof)
+	inputs, _ := (*proof)["bootstrap_sources_sha256"].(map[string]any)
+	return verifyProducerGeneration(inputs, true)
 }
 
 // All success references are freshly generated native MClientRequest,

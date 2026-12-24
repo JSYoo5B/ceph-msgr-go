@@ -302,6 +302,7 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 //
 //spec:live MDS daemon MON/MGR control
 //scenario:row mds-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsrolecontrol key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
+//scenario:row mds-role.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsrolecontrol key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds and removes an owned MDS filesystem; fails its stock MDS and the Go MDS over rank 0 and blocklists both
@@ -393,7 +394,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	localMu.Lock()
 	host := local
 	localMu.Unlock()
-	bound, err := net.Listen("tcp4", net.JoinHostPort(host.String(), "0"))
+	bound, err := net.Listen("tcp", net.JoinHostPort(host.String(), "0"))
 	if err != nil {
 		t.Fatal(err)
 	}

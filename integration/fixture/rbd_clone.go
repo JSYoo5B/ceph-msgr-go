@@ -42,7 +42,7 @@ import (
 // parent_overlap_get, children_list, parent detach), msg/async/
 // AsyncConnection.cc and msg/DispatchQueue.cc (debug_ms 1 lines),
 // messages/MOSDOp.h and MOSDOpReply.h (print), pybind/rbd/rbd.pyx and
-// pybind/rados/rados.pyx at rbdBaseSource (LGPL-2.1 references; no code
+// pybind/rados/rados.pyx at v20.2.4 (LGPL-2.1 references; no code
 // copied).
 
 // rbdCloneActions is the closed, ordered action sequence of the clone
@@ -185,7 +185,7 @@ func (p rbdClonePlan) owned(token string) bool {
 // librbd's copy-up extent maps (CopyupRequest::convert_copyup_extent_map,
 // from the method name on). Read-only opens register no header
 // watch. Sources: pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at
-// rbdBaseSource; independent driver, no code copied.
+// v20.2.4; independent driver, no code copied.
 const rbdCloneNativePython = `
 import faulthandler, hashlib, json, os, struct, sys, time
 faulthandler.enable(file=sys.stderr, all_threads=True)
@@ -799,7 +799,7 @@ func (c *fixtureCluster) rbdCloneControl(ctx context.Context, out string, fields
 	x.cloneLastRequestID = id
 	x.cloneNext++
 	started := time.Now()
-	result := map[string]any{"source_commit": rbdBaseSource, "token": x.token, "request_id": id, "action": action, "plan": x.clonePlan}
+	result := map[string]any{"source_commit": c.profile.release().Commit, "token": x.token, "request_id": id, "action": action, "plan": x.clonePlan}
 	defer func() {
 		result["elapsed_ms"] = time.Since(started).Milliseconds()
 		result["observed_utc"] = time.Now().UTC().Format(time.RFC3339Nano)

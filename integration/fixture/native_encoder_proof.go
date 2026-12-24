@@ -31,6 +31,10 @@ func readNativeEncoderProof(path, wrapperHash string) (map[string]any, error) {
 }
 
 func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec) (map[string]any, error) {
+	return readReleaseProof(path, wrapperHash, spec, cephReleases.reference(), false)
+}
+
+func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin cephRelease, live bool) (map[string]any, error) {
 	mds, ok := mdsProofs[spec.kind]
 	if spec.kind != osdEncoder {
 		if !ok {
@@ -62,7 +66,10 @@ func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec)
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	if proof["ceph_commit"] != nativeEncoderCommit || proof["image"] != profileDefaultImage || proof["native_payload_encoder_verified"] != true || proof["native_message_header_verified"] != true || proof["wrapper_sha256"] != wrapperHash {
+	if (live || proof["ceph_release"] != nil) && proof["ceph_release"] != pin.Family {
+		return nil, errors.New("native proof release differs from the selected family")
+	}
+	if proof["ceph_commit"] != pin.Commit || proof["image"] != pin.Image || proof["native_payload_encoder_verified"] != true || proof["native_message_header_verified"] != true || proof["wrapper_sha256"] != wrapperHash {
 		return nil, errors.New("native proof lacks the exact source, image, wrapper or successful payload/header encoding receipt")
 	}
 	if spec.command != mutationEncoderSpec.command && proof["native_payload_decoder_verified"] != true {

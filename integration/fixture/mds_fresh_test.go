@@ -301,7 +301,7 @@ func TestMDSFreshCleanupCachesUnknownAndLocksAreBounded(t *testing.T) {
 
 func TestMDSFreshEvidencePermissionsAndSize(t *testing.T) {
 	out := t.TempDir()
-	data := map[string]any{"source_commit": mdsFreshSource, "token": strings.Repeat("a1", 16), "client_identity": "client.mds-fresh-owned"}
+	data := map[string]any{"source_commit": cephReleases.reference().Commit, "token": strings.Repeat("a1", 16), "client_identity": "client.mds-fresh-owned"}
 	if err := writeMDSFreshJSON(out, "mds-fresh-oracle.json", data); err != nil {
 		t.Fatal(err)
 	}

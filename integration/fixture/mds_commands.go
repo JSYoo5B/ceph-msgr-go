@@ -65,7 +65,7 @@ func (c *fixtureCluster) prepareMDSCommands(ctx context.Context, out string) err
 	}
 	c.profile.mdsCommandsIdentity = "client." + name
 	return writeMDSFreshJSON(out, "mds-commands-oracle.json", map[string]any{
-		"source_commit": mdsFreshSource, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID,
 		"fs_name": s.name, "mds_gid": s.oracle.MDS.GID, "client_identity": c.profile.mdsCommandsIdentity,
 		"readonly_identity": s.oracle.ClientIdentity, "command_json": map[string]string{"version": mdsCommandVersionJSON, "invalid": mdsCommandInvalidJSON}, "input_hex": mdsCommandInputHex,
 	})
@@ -118,7 +118,7 @@ func parseMDSNativeCommand(fields []string, token string, previousID int64) (int
 // mds_command without mounting. These fixed read-only commands preserve the
 // signed code, raw data and ASCII status from the native API. They never send
 // a CephFS OPEN. Source: pybind/{ceph_argparse.py,cephfs/cephfs.pyx} and
-// client/Client.cc at mdsFreshSource; independent driver, no code copied.
+// client/Client.cc at v20.2.4; independent driver, no code copied.
 const mdsNativeCommandPython = `
 import cephfs, json, sys
 identity, keyring, gid, command = sys.argv[1:]
@@ -199,7 +199,7 @@ func (c *fixtureCluster) nativeMDSCommands(ctx context.Context, out string, fiel
 		return err
 	}
 	commandScope.lastRequestID = id
-	receipt := mdsNativeCommandResult{Source: mdsFreshSource, Token: s.token, RequestID: id, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: s.oracle.MDS.GID, Identity: action.identity, Command: action.command, Input: mdsCommandInputHex}
+	receipt := mdsNativeCommandResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: s.oracle.MDS.GID, Identity: action.identity, Command: action.command, Input: mdsCommandInputHex}
 	defer func() {
 		if resultErr != nil {
 			receipt.Error = resultErr.Error()
