@@ -83,7 +83,10 @@ python3 tools/release.py evidence --target support/0.1 --registered support/0.1 
 The verifier reads the current tip, tag refs and matching drafts.
 Pin any existing draft to the exact commit. It checks the push's
 qualification and both push code workflows, reconstructs coverage and
-checks fresh job evidence or verifies promotion reuse again. Copy the
+checks fresh job evidence or verifies promotion reuse again. The push plan
+and receipt request 90 days of retention. Rechecking a reused promotion
+looks up the recorded run directly, even after it leaves the discovery
+window. A changed attempt or missing evidence fails verification. Copy the
 summary and investigation links into the notes. Review all recovered
 failures, verify the tag rules separately and repeat after any change.
 Neither this command nor the workflow writes a tag or publishes notes.

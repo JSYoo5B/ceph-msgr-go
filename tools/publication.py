@@ -72,7 +72,7 @@ def validate(plan, receipt, rows, run, get):
                     and row["cleanup"] == "job conclusion", "platform evidence mismatch")
 
 
-def resolve(plan, get=release.api, download=archive):
+def resolve(plan, get=release.api, download=archive, *, pinned=None):
     event = plan["execution"]
     require(event["event"] == "push" and event["stage"] == "full" and event["mode"] == "qualify",
             "not a publication push")
@@ -86,12 +86,23 @@ def resolve(plan, get=release.api, download=archive):
     head = pr["head"]["sha"]
     require(actual["parents"] == [event["base"], head], "push parent mismatch")
     release.main_rules.classify_pr(target, pr["head"]["ref"], pr["head"]["repo"]["full_name"], [target])
-    # Bound the search. A missing candidate always costs a fresh matrix.
-    runs = get("actions/workflows/release.yml/runs?event=workflow_run&per_page=100")["workflow_runs"]
-    candidates = [r for r in runs if (m := periodic.candidate_run(r))
-                  and m.groups() == (target, str(pr["number"]), head)]
-    require(candidates, "no recent matching candidate")
-    run = max(candidates, key=lambda r: r["id"])
+    def matches_pr(run):
+        match = periodic.candidate_run(run)
+        return match and match.groups() == (target, str(pr["number"]), head)
+
+    if pinned is None:
+        # Bound discovery at push time. A miss costs a fresh matrix.
+        runs = get("actions/workflows/release.yml/runs?event=workflow_run&per_page=100")["workflow_runs"]
+        candidates = [r for r in runs if matches_pr(r)]
+        require(candidates, "no recent matching candidate")
+        run = max(candidates, key=lambda r: r["id"])
+    else:
+        # The publication already selected a run. Its latest attempt
+        # must still be the one whose digest the push verified.
+        number = int(pinned["source"])
+        run = get(f"actions/runs/{number}")
+        require(run["id"] == number and run["run_attempt"] == pinned["attempt"] and matches_pr(run),
+                "different promotion")
     successful(run, "workflow_run")
     number, attempt = run["id"], run["run_attempt"]
     receipt, rows = download(number, f"promotion-{number}-{attempt}", ["receipt.json", "jobs.json"], get)

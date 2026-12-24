@@ -121,7 +121,7 @@ jobs:
           path: ${{ runner.temp }}/plan.json
           if-no-files-found: error
           overwrite: true
-          retention-days: 30
+          retention-days: ${{ github.event_name == 'push' && 90 || 30 }}
 
   native:
     name: Native

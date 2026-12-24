@@ -81,7 +81,7 @@ def verify(args, plan, get=release.api, download=publication.archive):
     receipt, rows = download(args.run, f"promotion-{args.run}-{args.attempt}", ["receipt.json", "jobs.json"], get)
     require(receipt["execution"] == event, "wrong push evidence")
     if "reuse" in receipt:
-        source, rows = publication.resolve(frozen, get, download)
+        source, rows = publication.resolve(frozen, get, download, pinned=receipt)
         require(receipt["reuse"] == release.fingerprint(source) and receipt["source"] == source["execution"]["run_id"]
                 and receipt["attempt"] == source["attempt"], "different promotion")
         links.append(f"actions/runs/{receipt['source']}/attempts/{receipt['attempt']}")

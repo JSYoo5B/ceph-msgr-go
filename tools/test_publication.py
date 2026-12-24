@@ -113,6 +113,8 @@ class Publication(unittest.TestCase):
             for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
                 if path.startswith("actions/workflows/" + workflow + "/"):
                     return dict(workflow_runs=[dict(run, id=number, path=".github/workflows/" + workflow)])
+            if path.startswith("actions/workflows/release.yml/runs?"):
+                return dict(workflow_runs=[dict(self.run, id=n, display_title="unrelated") for n in range(43, 143)])
             if path == "actions/runs/72":
                 return run
             if path == "actions/runs/72/attempts/1":
@@ -130,7 +132,12 @@ class Publication(unittest.TestCase):
                 return self.receipt, self.rows
             return [self.plan] if name.startswith("qualification-plan-") else evidence
 
+        with self.assertRaisesRegex(ValueError, "no recent matching candidate"):
+            publication.resolve(self.plan, get, download)
         links, rows = pretag.verify(args, self.plan, get, download)
+        for change in (dict(run_attempt=2), dict(display_title="other"), dict(id=43)):
+            with patch.dict(self.run, change), self.assertRaisesRegex(ValueError, "different promotion"):
+                pretag.verify(args, self.plan, get, download)
         self.assertEqual(len(links), 4)
         self.assertEqual(rows, self.rows)
         with patch.dict(source, reuse="wrong"), self.assertRaisesRegex(ValueError, "different promotion"):
