@@ -537,6 +537,30 @@ a synthetic round trip, setup success or a skipped required case.
 The reference is Ceph
 `v20.2.4` at `7f793731f1b39eb4f465e960113d2363c311b964`.
 
+[Release pins](tools/ceph_releases.json) bind each source commit to its
+image digest. The Go implementation was written independently. Wire facts
+were determined from the following Ceph sources (default license in
+`COPYING` is LGPL-2.1 or LGPL-3, subject to file-specific notices).
+
+- Compared v18.2.7, v19.2.8 and v21.2.2 with v20.2.4 using
+  `src/messages/`, `src/include/{ceph_features.h,rados.h,ceph_fs.h}`,
+  `src/auth/cephx/`, `src/mon/{MonMap.cc,MgrMap.h}` and the out-of-line
+  `src/mon/MgrMap.cc` in Umbrella. Moving MgrMap encoding kept v14.
+  MonMap v10 carries auth epoch and cipher metadata absent in v9.
+  CephX on Reef lacks the AES256K handler. No key substitution is attempted.
+- Checked `src/osd/{OSDMap.cc,osd_types.cc,ECMsgTypes.cc}` and
+  `src/mds/{MDSMap.cc,cephfs_features.h}`, including nested fields inside
+  unchanged message headers. Squid lacks SERVER_TENTACLE and the NVMe-oF
+  bits 44 and 45. Neither the daemon read/scrub header changes nor
+  uninline-data extend the client's operation set. Reef lacks SERVER_SQUID
+  and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
+  FILE_BLOCKDIFF on Reef before transmission.
+- Compared `src/messages/{MClientCaps.h,MClientReply.h}` and
+  `src/common/snap_types.cc`. SnapRealmInfoNew v2 carries flags absent in
+  v1. Native caps, lookup and map vectors are under
+  `internal/proto/{mds,maps}/testdata`. Native OSD structure vectors are
+  under `internal/proto/osd/testdata`.
+
 To declare support for a family, pin its source tag and commit and its image
 digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,
@@ -604,7 +628,7 @@ renewal and independent Tell connections. Both modes use CRC framing before
 authentication and verify CephX/AUTH_SIGNATURE. CRC after authentication is
 unencrypted corruption detection, not confidentiality.
 
-Support the selected aes and Tentacle aes256k key paths. In CRC mode, handle the
+Support aes and, on the selected Squid and later pins, aes256k. In CRC mode, handle the
 native encrypted empty connection secret and nonce-only authorizer response while
 still checking structure, encryption and nonce. Secure requires its versioned
 response and at least a 40-byte connection secret. Publish no authenticated
