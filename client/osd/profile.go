@@ -145,9 +145,11 @@ func (o *Connection) decodeRequestAdmissionTarget(m message.Message) (osdproto.R
 	}
 }
 
-// decodeReply enforces the profile selected before control.Dial. Header
+// decodeObjectReply enforces the profile selected before control.Dial. Header
 // inspection never changes the selected codec or permits protocol fallback.
-func (o *Connection) decodeReply(m message.Message) (osdproto.Reply, error) {
+// The session reader sends a matching reply to exactly one pending call.
+// Transfer its segments here, including on validation and redirect errors.
+func (o *Connection) decodeObjectReply(m message.Message, owned bool) (osdproto.Reply, error) {
 	profile := o.client.options.OSDProfile
 	if !profile.Valid() {
 		return osdproto.Reply{}, fmt.Errorf("%w: unknown OSD profile", osdproto.ErrFeatures)
@@ -156,7 +158,13 @@ func (o *Connection) decodeReply(m message.Message) (osdproto.Reply, error) {
 		if o.features&(1<<58) == 0 {
 			return osdproto.Reply{}, fmt.Errorf("%w: v8 replies require negotiated NEW_OSDOPREPLY_ENCODING", osdproto.ErrFeatures)
 		}
-		return osdproto.DecodeReplyV8(m, o.client.options.MaxFrameSize)
+		if !owned {
+			return osdproto.DecodeReplyV8(m, o.client.options.MaxFrameSize)
+		}
+		return osdproto.TakeReply(m, o.client.options.MaxFrameSize, 8)
 	}
-	return osdproto.DecodeReply(m, o.client.options.MaxFrameSize)
+	if !owned {
+		return osdproto.DecodeReply(m, o.client.options.MaxFrameSize)
+	}
+	return osdproto.TakeReply(m, o.client.options.MaxFrameSize, 6)
 }

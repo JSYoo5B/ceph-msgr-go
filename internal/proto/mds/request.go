@@ -39,10 +39,37 @@ const (
 // ErrRequest is ceph/mds ErrRequest.
 var ErrRequest = cephmds.ErrRequest
 
+// ClientRequestFrameBytes counts the 41-byte message header, v6 front with
+// a v3 request head and data. Invalid collection sizes or a total outside
+// the uint32 frame range return a value larger than any frame limit.
+func ClientRequestFrameBytes(r cephmds.ClientRequest) uint64 {
+	if len(r.Releases) > int(MaxRequestReleases) || len(r.GIDs) > int(MaxRequestGIDs) {
+		return 1 << 32
+	}
+	// Two filepath prefixes, stamp, GID count and three blob lengths.
+	const fixed = 41 + RequestHeadBytes + 2*(1+8+4) + 8 + 4 + 3*4
+	n := uint64(fixed) + 8*uint64(len(r.GIDs)) + requestReleaseBytes*uint64(len(r.Releases))
+	for _, release := range r.Releases {
+		n += uint64(len(release.DentryName))
+		if n >= 1<<32 {
+			return 1 << 32
+		}
+	}
+	for _, size := range [...]int{len(r.Path.Path), len(r.Path2.Path), len(r.AlternateName), len(r.FscryptAuth), len(r.FscryptFile), len(r.Data)} {
+		n += uint64(size)
+		if n >= 1<<32 {
+			return 1 << 32
+		}
+	}
+	return n
+}
+
 // EncodeClientRequest builds the current MClientRequest front. tid is placed
 // in the Messenger header by the caller. The MDS's advertised CephFS features
 // must include 32BITS_RETRY_FWD and HAS_OWNER_UIDGID: older head versions are
-// not produced.
+// not produced. Data shares r.Data, which must remain immutable while
+// the message is queued or available for retransmission. The client passes
+// its private replay snapshot. The front is independently encoded.
 func EncodeClientRequest(r cephmds.ClientRequest, mdsFeatures []byte) (message.Message, error) {
 	if !FeatureBitsetHas(mdsFeatures, ceph.CephFSFeature32BitsRetryFwd) || !FeatureBitsetHas(mdsFeatures, ceph.CephFSFeatureHasOwnerUIDGID) {
 		return message.Message{}, ErrRequest
@@ -50,7 +77,7 @@ func EncodeClientRequest(r cephmds.ClientRequest, mdsFeatures []byte) (message.M
 	if uint32(len(r.Releases)) > MaxRequestReleases || uint32(len(r.GIDs)) > MaxRequestGIDs || len(r.Releases) > 0xffff {
 		return message.Message{}, wire.ErrLimit
 	}
-	return message.Message{Type: ceph.ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: bytes.Clone(r.Data)}, nil
+	return message.Message{Type: ceph.ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: r.Data}, nil
 }
 
 // encodeRequestFront writes the MClientRequest v6 front with a request head
@@ -159,7 +186,9 @@ func DecodeRequestForward(m message.Message, limit uint32) (decoded cephmds.Requ
 func DecodeClientReply(m message.Message, limit uint32) (decoded cephmds.ClientReply, decodeErr error) {
 	defer codec.WrapDecode("ClientReply", &decodeErr)
 	var r cephmds.ClientReply
-	raw, err := frameFront(m, codec.Header{Type: ceph.ClientReplyMessage, Version: 1, Compat: 1}, limit)
+	// Copy the three blobs separately so retaining a small trace never
+	// pins the rest of the frame. No intermediate front copy is needed.
+	raw, err := frameFrontView(m, codec.Header{Type: ceph.ClientReplyMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err
 	}

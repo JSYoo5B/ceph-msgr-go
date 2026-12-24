@@ -672,6 +672,25 @@ establish permission or a lossless event history.
 - Permit concurrent operations without putting a request's deadline on the shared
   TCP connection. Bound `MaxFrameSize` (default 16 MiB) and `MaxInFlight` (default 64).
   Copy bulk inputs only after admission.
+- `control.Options.MaxInFlightBytes` (uint64 bytes, zero disables) limits
+  logical input shared across one client and its connections. Count JSON
+  plus Input for raw commands and tells, the validated encoded data segment
+  for OSD object operations (including compound inputs), and Data for MDS
+  Submit and ResubmitForwarded. Charge once before copying and before taking
+  a call slot. An individually impossible input returns
+  `messenger.ErrLimitExceeded`. Otherwise wait under the operation context,
+  checking against remaining capacity by subtraction. Zero-byte requests,
+  replies, renewal and shutdown need no byte admission.
+  Hold through command or OSD return or metadata resolution (safe reply,
+  forward or session termination), and longer if queued, still writing or
+  retained for Messenger retransmission until ACK or failure. Canceling a
+  metadata wait leaves its call live. A late reply never frees capacity twice.
+  Exclude frame overhead, other metadata, application reconnect traffic
+  (including explicit replay), map and watch queues, control messages,
+  temporary encodings and transport buffers, unknown reply sizes and
+  caller-held results and replay snapshots. Recovery can therefore proceed
+  at full request occupancy. This is independent of per-frame and watch
+  limits and provides no RSS guarantee.
 - A watch context owns its lifetime/recovery; `Next` owns only that local wait.
   Canceled waits must not consume data. A live wait receives accepted items before
   the first terminal cause. Close must not overwrite an already recorded failure.

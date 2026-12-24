@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func osdValidationFixture(t *testing.T, name string) message.Message {
+func osdValidationFixture(t testing.TB, name string) message.Message {
 	t.Helper()
 	read := func(suffix string) []byte {
 		p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + suffix + ".hex")

@@ -9,6 +9,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -154,6 +155,9 @@ func DecodeXattrs(raw []byte) (map[string][]byte, error) { return mdsproto.Decod
 // RequestCall tracks one submitted request until its safe reply, a
 // forward, or the end of the session. It holds one MaxInFlight slot until
 // then; abandoning the local wait does not release it early.
+// A safe reply drops the request snapshot. A forwarded or uncertain
+// call keeps it for explicit resubmission. Each successful wait returns
+// private copies of the reply blobs, independent of later waits.
 type RequestCall struct {
 	session     *Session
 	transaction uint64
@@ -162,6 +166,7 @@ type RequestCall struct {
 	// request keeps the submitted request (stamp fixed) so the caller can
 	// explicitly resubmit it with the same TID after an MDS reconnect.
 	request Request
+	charge  *payload.Lease
 	// forwarded marks a forwarded call already resubmitted (session.mu).
 	forwarded bool
 	// guarded by session.mu
@@ -216,7 +221,10 @@ func cloneReply(r Reply) Reply {
 
 // Submit queues one metadata request on an open (or stale) session. ctx
 // governs slot admission and write admission only; once Submit returns, the
-// request is ordered for transmission. WANT_DENTRY is optional. REPLAY is
+// request is ordered for transmission. Keep all request slices unchanged
+// until Submit returns. They may then be reused even if the writer is
+// still active or the call later requires explicit resubmission.
+// WANT_DENTRY is optional. REPLAY is
 // reserved for reconnect. All requests require REPLY_ENCODING, 32-bit
 // retry/forward, new snaprealm info and owner UID/GID support.
 //
@@ -254,16 +262,55 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	if err := s.checkDirectoryRequest(request); err != nil {
 		return nil, err
 	}
+	// Bound both the snapshot and the encoded front before copying inputs.
+	if requestFrameBytes(request) > uint64(s.conn.client.options.MaxFrameSize) {
+		return nil, fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
+	}
 	request.Delegation = nil // Do not retain chains of completed grant calls.
+	charge, err := s.reserveRequest(ctx, request)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.acquireSlot(ctx); err != nil {
+		charge.Release()
 		return nil, err
 	}
 	transaction, err := s.conn.client.nextMDSTransaction()
 	if err != nil {
 		s.conn.client.core.ReleaseCall()
+		charge.Release()
 		return nil, err
 	}
-	return s.submit(ctx, request, features, transaction, nil)
+	return s.submitCharged(ctx, request, features, transaction, charge)
+}
+
+func (s *Session) reserveRequest(ctx context.Context, r Request) (*payload.Lease, error) {
+	charge, err := s.conn.client.core.Reserve(ctx, s.done, uint64(len(r.Data)))
+	return charge, s.requestAdmissionError(err)
+}
+
+// A fast reply or session failure may have resolved the call before
+// submit returns. Transfer the charge only to a still pending call.
+func (s *Session) submitCharged(ctx context.Context, request Request, features []byte, tid uint64, charge *payload.Lease) (*RequestCall, error) {
+	call, err := s.submit(charge.Context(ctx), request, features, tid, nil)
+	if charge != nil {
+		s.mu.Lock()
+		if call != nil && !call.resolved {
+			call.charge = charge
+		} else {
+			charge.Release()
+		}
+		s.mu.Unlock()
+	}
+	return call, err
+}
+
+// Only variable-width fields affect admission.
+func requestFrameBytes(r Request) uint64 {
+	return mdsproto.ClientRequestFrameBytes(cephmds.ClientRequest{
+		Path: r.Path, Path2: r.Path2, Releases: r.Releases, GIDs: r.GIDs,
+		AlternateName: r.AlternateName, FscryptAuth: r.FscryptAuth, FscryptFile: r.FscryptFile, Data: r.Data,
+	})
 }
 
 func (s *Session) checkDirectoryRequest(r Request) error {
@@ -326,7 +373,10 @@ func requestFeatures(features []byte) error {
 }
 
 func (s *Session) acquireSlot(ctx context.Context) error {
-	err := s.conn.client.core.AcquireCall(ctx, s.done)
+	return s.requestAdmissionError(s.conn.client.core.AcquireCall(ctx, s.done))
+}
+
+func (s *Session) requestAdmissionError(err error) error {
 	if errors.Is(err, messenger.ErrClosed) {
 		if cause := s.Err(); cause != nil {
 			return cause
@@ -500,11 +550,17 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	if forward.Forward >= 0 {
 		request.Forward = uint32(forward.Forward)
 	}
-	if err := s.acquireSlot(ctx); err != nil {
+	charge, err := s.reserveRequest(ctx, request)
+	if err != nil {
 		undo()
 		return nil, err
 	}
-	resent, err := s.submit(ctx, request, features, call.transaction, nil)
+	if err := s.acquireSlot(ctx); err != nil {
+		charge.Release()
+		undo()
+		return nil, err
+	}
+	resent, err := s.submitCharged(ctx, request, features, call.transaction, charge)
 	if err != nil {
 		undo()
 	}
@@ -517,6 +573,13 @@ func (s *Session) resolveLocked(call *RequestCall, err error) {
 		return
 	}
 	call.resolved, call.err = true, err
+	if call.safe != nil {
+		// A safe request is no longer eligible for forwarding or replay.
+		// The writer owns its own reference until transmission or ACK.
+		call.request = Request{}
+	}
+	call.charge.Release()
+	call.charge = nil
 	delete(s.requests, call.transaction)
 	s.conn.client.core.ReleaseCall()
 }

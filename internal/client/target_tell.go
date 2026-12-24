@@ -40,6 +40,11 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(t.Limit) {
 		return result, fmt.Errorf("ceph: target command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
+	lease, err := c.Reserve(ctx, t.Context.Done(), uint64(len(input.JSON))+uint64(len(input.Input)))
+	if err != nil {
+		return result, err
+	}
+	defer lease.Release()
 	if err := c.AcquireCall(ctx, t.Context.Done()); err != nil {
 		return result, err
 	}
@@ -79,7 +84,7 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 		return result, errors.New("ceph: target command requires an authenticated cluster FSID")
 	}
 	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
-	reply, err := s.Call(operation, request)
+	reply, err := s.Call(lease.Context(operation), request)
 	t.Submitted(reply.Transaction)
 	if err != nil {
 		return result, t.OperationError(err)

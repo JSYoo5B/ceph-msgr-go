@@ -217,7 +217,9 @@ func decodeOperationResults(d *wire.Decoder, ops []OperationResult) {
 func splitOperationData(raw []byte, limit uint32, ops []OperationResult) error {
 	data := wire.NewDecoderLimit(raw, limit)
 	for i := range ops {
-		ops[i].Data = data.Raw(ops[i].PayloadLength)
+		// Appending to one operation must not overwrite the next.
+		part := data.Raw(ops[i].PayloadLength)
+		ops[i].Data = part[:len(part):len(part)]
 	}
 	return data.Done()
 }

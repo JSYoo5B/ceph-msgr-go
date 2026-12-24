@@ -19,5 +19,5 @@ import (
 // Its tail is a boolean followed by a redirect structure only when true; the
 // unconditional v6 redirect structure is not accepted as v8.
 func DecodeReplyV8(m message.Message, limit uint32) (Reply, error) {
-	return decodeReply(m, limit, 8)
+	return decodeReply(m, limit, 8, false)
 }
