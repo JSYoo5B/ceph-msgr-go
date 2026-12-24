@@ -942,22 +942,15 @@ func (d *Daemon) IdentityLocked() presence.Identity { return d.identity }
 // then the authenticated one. Lock held.
 func (d *Daemon) FSIDLocked() [16]byte { return d.fsid }
 
-// MonitorFeatures are the features negotiated on the current MON session.
-func (d *Daemon) MonitorFeatures() uint64 {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.monFeatures
-}
-
 // MonitorLocked is the current MON session and whether it is admitted.
 // Lock held.
 func (d *Daemon) MonitorLocked() (*messenger.Session, bool) { return d.mon, d.monReady }
 
-// State returns a local snapshot without I/O. Its slices are copies.
-func (d *Daemon) State() presence.State {
+// State snapshots state and negotiated MON features under the same lock. Its slices are copies.
+func (d *Daemon) State() (presence.State, uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.StateLocked()
+	return d.StateLocked(), d.monFeatures
 }
 
 // StateLocked is State with the lock held.

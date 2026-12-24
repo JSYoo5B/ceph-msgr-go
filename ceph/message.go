@@ -266,7 +266,7 @@ const (
 	ConfigMessage uint16 = 62
 	// GetConfigMessage is sent with header 1/1.
 	GetConfigMessage uint16 = 63
-	// LogMessage is received; header compat above 1 is refused.
+	// LogMessage is sent by OSD, MDS and MGR and received; header compat above 1 is refused.
 	LogMessage uint16 = 52
 	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
 	// is admitted.
@@ -304,7 +304,7 @@ const (
 	// version, so the Paxos version field is 1)
 	// (messages/MMonHealthChecks.h).
 	MonHealthChecksMessage uint16 = 0x608
-	// LogAckMessage is sent and received by the MON role: MLogAck, header 1/1 on the wire (class 1/0)
+	// LogAckMessage is received by OSD, MDS and MGR and exchanged by MON: MLogAck, header 1/1 on the wire (class 1/0)
 	// (messages/MLogAck.h); the MON sends it to a log sender and a MON peer
 	// sends it back for the MON's own log.
 	LogAckMessage uint16 = 53

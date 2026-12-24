@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -372,3 +373,40 @@ func (f *FakeMon) ReceivedReports() []message.Message {
 
 // FakeMonEndpoint is the MON address the role tests dial FakeMon at.
 const FakeMonEndpoint = "192.0.2.1:3300"
+
+// CheckMonitorReplacement drops an optional bit from the second handshake
+// and checks generation and negotiated features during reconnection.
+func CheckMonitorReplacement(t *testing.T, f *FakeMon, snapshot func() (uint64, uint64, bool)) {
+	t.Helper()
+	first := f.Next(t)
+	f.Mu.Lock()
+	before := f.ServerFeatures
+	after := before &^ (1 << ceph.FeatureNoSrcAddr)
+	f.ServerFeatures = after
+	f.Mu.Unlock()
+	if before == after {
+		t.Fatal("expected an optional feature")
+	}
+	ctx := Bounded(t)
+	_ = first.Conn.Close()
+	for ctx.Err() == nil {
+		generation, features, ready := snapshot()
+		switch generation {
+		case 1:
+			if features != before {
+				t.Fatal(generation, features, ready)
+			}
+		case 2:
+			if features != after {
+				t.Fatal(generation, features, ready)
+			}
+			if ready {
+				return
+			}
+		default:
+			t.Fatal(generation, features, ready)
+		}
+		runtime.Gosched()
+	}
+	t.Fatal(ctx.Err())
+}

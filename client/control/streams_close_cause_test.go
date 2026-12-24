@@ -17,6 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -331,4 +332,25 @@ func TestStreamCloseIgnoresAlreadyReplacedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.drainCauses(t, ErrStreamClosed, ErrStreamClosed)
+}
+
+func TestWatchesSettleFailedSourceBeforeAuthenticationRejection(t *testing.T) {
+	f := newStreamCloseFixture(t)
+	c := f.client
+	digest := newDigestStream(c, f.ctx, func() {}, 1024)
+	service := newServiceMapStream(c, f.ctx, func() {}, 1024)
+	digest.watch.observed, service.watch.observed = f.source, f.source
+	c.core.Mu.Lock()
+	c.monWatches().digest, c.monWatches().serviceMap = digest, service
+	c.core.Mu.Unlock()
+	go f.source.Fail(transport.ErrCRC)
+	clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
+	c.core.RejectAuthentication(&ceph.AuthenticationError{Method: 2, Code: -13})
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	for name, cause := range map[string]error{"log": f.logs.terminal, "config": f.config.watch.terminal, "digest": digest.watch.terminal, "service": service.watch.terminal} {
+		if !errors.Is(cause, transport.ErrCRC) {
+			t.Errorf("%s lost first cause: %v", name, cause)
+		}
+	}
 }

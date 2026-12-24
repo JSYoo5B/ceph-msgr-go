@@ -143,7 +143,7 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int3
 		return nil, d.DialError(err)
 	}
 	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Replies: policy.Replies()}
+	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
 	config.OnMessage = p.receive
 	config.OnClose = func(error) {}
 	p.session = messenger.New(transport, config)

@@ -260,6 +260,11 @@ type ControlMessage struct {
 	Log          *cephmon.LogBatch
 	CommandReply *cephmon.MonCommandReply
 	MapVersion   *cephmon.MapVersion
+	// LogAck acknowledges a batch through its last sequence.
+	LogAck *cephmon.LogAck
+	// Config is the full replacement map for this entity, non-nil even
+	// when all central options were removed. The caller owns the map.
+	Config map[string]string
 }
 
 func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, transport *messenger.Transport) daemoncore.Delivery {
@@ -384,10 +389,11 @@ func (h *roleView) decode(m message.Message) (ControlMessage, error) {
 		if log, err = mon.DecodeMonLog(m, limit); err == nil {
 			out.Log = &log
 		}
-	case ceph.MonCommandReplyMessage, ceph.MonGetVersionReplyMessage:
+	case ceph.MonCommandReplyMessage, ceph.MonGetVersionReplyMessage, ceph.LogAckMessage, ceph.ConfigMessage:
 		var r daemoncore.MonitorReply
 		if r, err = daemoncore.DecodeMonitorReply(m, limit); err == nil {
 			out.CommandReply, out.MapVersion = r.Command, r.MapVersion
+			out.LogAck, out.Config = r.LogAck, r.Config
 		}
 	}
 	if err != nil {
@@ -432,6 +438,19 @@ func (m *MonitorSession) Features() uint64 { return m.monitor.Features() }
 // Invalid content matches ceph.ErrDaemonClientContent before sending.
 func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	return m.monitor.Subscribe(ctx, items, nil)
+}
+
+// SendLog writes 1 to 65536 entries within the frame limit, supplying
+// only the cluster FSID. Keep entries unchanged until return. The caller
+// owns the queue, identity, timestamps, priorities, channels and retries.
+// Order by increasing sequence. Next delivers LogAck through the last
+// sequence in the batch. Subscribe to config for ordered option snapshots.
+// A local refusal wraps messenger.ErrNotSent. Frame overflow also wraps
+// messenger.ErrLimitExceeded. A successful write does not confirm
+// commit. On session loss unacknowledged entries may already be committed.
+// Nothing is replayed. The MON may silently ignore an all-duplicate batch.
+func (s *MonitorSession) SendLog(ctx context.Context, entries []cephmon.LogEntry) error {
+	return s.monitor.SendLog(ctx, entries, nil)
 }
 
 // SendCommand writes a raw MON command of 1 to 1024 strings and optional
