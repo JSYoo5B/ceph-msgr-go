@@ -49,7 +49,7 @@ type FSMapStream struct{ watch *monMDSMapWatch }
 // read access to the mds service (for example, mon 'allow r') and filters
 // by allowed filesystem names. Registration and SubscribeAck prove neither
 // permission nor delivery. ctx owns the lifetime including recovery.
-// The consumer chooses targets. Standby commands remain unsupported.
+// The consumer chooses targets. Use FSMapUpdate.StandbyCommand for an unranked standby.
 func WatchFSMap(ctx context.Context, owner *control.Client, options FSMapOptions) (*FSMapStream, error) {
 	s, err := refOf(owner).watchMONMDSMap(ctx, fullMap, 0, options.StartEpoch, options.MaxBufferedBytes, options.Once)
 	if err != nil {

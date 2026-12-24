@@ -25,12 +25,12 @@ var (
 	ErrDisabled = errors.New("ceph: required MDS option is disabled")
 	// ErrConnectionLimit means all MDS slots are occupied.
 	ErrConnectionLimit = errors.New("ceph: MDS connection limit reached")
-	// ErrTargetChanged rejects a new address for a bound rank.
+	// ErrTargetChanged rejects a new address for a bound rank or standby GID.
 	ErrTargetChanged = errors.New("ceph: MDS filesystem/rank already has a different connection target")
 	// ErrIdentityChanged signals a changed client GlobalID.
 	ErrIdentityChanged = errors.New("ceph: MDS connection belongs to an earlier client identity")
 	// ErrAddressInUse refuses a second connection to one MDS address
-	// under another filesystem label. Every MDS connection of a client
+	// including a one-shot standby command. Every MDS connection of a client
 	// presents the client's one address (State.AddressNonce), and the MDS
 	// registers stateful client connections by that address, so a second
 	// one would replace and reset the first.
@@ -50,7 +50,10 @@ type Target struct {
 	Address      string
 }
 
-type mdsTargetKey struct{ filesystemID, rank int32 }
+type mdsTargetKey struct {
+	filesystemID, rank int32
+	standbyGID         uint64
+}
 
 // Connection owns one explicitly targeted Messenger session to one MDS
 // address, opened by a fresh identification. It opens no CephFS session. A
@@ -74,13 +77,14 @@ type mdsTargetKey struct{ filesystemID, rank int32 }
 // its cached slot and waits for setup/transport cleanup. control.Client.Close also
 // owns its lifetime.
 type Connection struct {
-	client    *clientRef
-	target    Target
-	address   ceph.Address
-	ctx       context.Context
-	cancel    context.CancelFunc
-	setupDone chan struct{}
-	closeOnce sync.Once
+	client     *clientRef
+	target     Target
+	standbyGID uint64
+	address    ceph.Address
+	ctx        context.Context
+	cancel     context.CancelFunc
+	setupDone  chan struct{}
+	closeOnce  sync.Once
 	// client.mu guards setupErr, session publication, cephfs and closed.
 	setupErr                       error
 	session                        *messenger.Session
@@ -115,7 +119,18 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 	if err != nil || target.FilesystemID < 0 || target.Rank < 0 || !strings.Contains(target.Address, "/") || !address.Endpoint.IsValid() || address.Endpoint.Addr().IsUnspecified() {
 		return nil, errors.New("ceph: MDS target requires nonnegative filesystem/rank and a numeric v2 address with explicit nonce")
 	}
-	key := mdsTargetKey{target.FilesystemID, target.Rank}
+	return c.openTarget(ctx, &Connection{client: c, target: target, address: address})
+}
+
+func (m *Connection) registryKey() mdsTargetKey {
+	if m.standbyGID != 0 {
+		return mdsTargetKey{standbyGID: m.standbyGID}
+	}
+	return mdsTargetKey{filesystemID: m.target.FilesystemID, rank: m.target.Rank}
+}
+
+func (c *clientRef) openTarget(ctx context.Context, candidate *Connection) (*Connection, error) {
+	key, address := candidate.registryKey(), candidate.address
 	return client.OpenTarget(ctx, c.core, &c.mdsConns().conns, key, client.TargetOptions[Connection]{Address: address, Max: c.options.MaxMDSConnections, Changed: ErrTargetChanged, Limit: ErrConnectionLimit,
 		Validate: func() error {
 			if c.mdsConns().unresolved[address] {
@@ -130,14 +145,17 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 				// Every MDS connection presents the client's one address; the MDS
 				// registers stateful connections by it, so a second one would
 				// replace (and reset) the first.
-				if other != key && held.address == address {
+				if held.address == address && (other != key || key.standbyGID != 0) {
 					return ErrAddressInUse
 				}
 			}
 			return nil
 		},
 		Create: func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
-			return &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), generation: generation}
+			candidate.ctx, candidate.cancel = base, cancel
+			candidate.setupDone = make(chan struct{})
+			candidate.generation = generation
+			return candidate
 		},
 		State: (*Connection).targetState, Setup: func(ctx context.Context, h *Connection) error { return h.open(ctx) }})
 }
@@ -147,11 +165,11 @@ func (h *Connection) targetState() client.TargetState {
 func (m *Connection) open(ctx context.Context) error {
 	c := m.client
 	return c.core.ConnectTarget(ctx, m.targetState(), ceph.EntityTypeMDS, func(linked context.Context, authorizer *cephx.Authorizer) (*messenger.Transport, error) {
-		return c.openFreshMDS(linked, m.address, m.target.Rank, policy.ServiceAuth{Authorizer: authorizer})
+		return m.openFreshMDS(linked, policy.ServiceAuth{Authorizer: authorizer})
 	}, func(tr *messenger.Transport, id uint64) (messenger.Config, func(*messenger.Session)) {
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextMDSTransaction
-		if c.options.EnableCephFS {
+		if m.standbyGID == 0 && c.options.EnableCephFS {
 			// The CephFS profile is a lossless client, as native clients use
 			// for MDS: transport faults resume the Messenger session.
 			config.Resume = m.resumeTransport
@@ -178,7 +196,9 @@ func (m *Connection) Done() <-chan struct{} { return m.session.Done() }
 // and transport cleanup. A request whose transmission had started returns an
 // messenger.OutcomeUnknownError. It is idempotent and always returns nil.
 func (m *Connection) Close() error {
-	return client.CloseTarget(m.client.core, m.targetState(), func() { m.client.mdsConns().conns.Release(mdsTargetKey{m.target.FilesystemID, m.target.Rank}, m) })
+	return client.CloseTarget(m.client.core, m.targetState(), func() {
+		m.client.mdsConns().conns.Release(m.registryKey(), m)
+	})
 }
 
 func (m *Connection) operationError(err error) error {

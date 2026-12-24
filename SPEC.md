@@ -619,8 +619,18 @@ With EnableMDSMaps, client/mds.WatchFSMap requests the full fsmap once or
 continuously. The MON checks read access to the mds service and may filter
 filesystems. Consumers receive the original encoding, filesystem MDSMaps and
 standby identities and addresses. They choose targets. A standby without a
-rank cannot be used as an mds.Target. Recovery follows the highest accepted
-epoch without promising every intervening map.
+rank cannot be used as an mds.Target. FSMapUpdate.StandbyCommand checks
+the caller's GID and exact v2 address against an up:standby entry. As
+determined from Tentacle src/client/Client.cc and src/mds/MDSDaemon.cc,
+the map associates the GID with the address. SERVER_IDENT carries the
+unranked name (-1). It cannot confirm the GID or map freshness. Each
+command uses a fresh transport without metadata OPEN or replay.
+Standby-replay and name or wildcard selection are outside this path.
+A stock Tentacle 20.2.4 standby on the secure IPv4 aes256k container
+profile returned the same version code, status and bytes as libcephfs.
+Identity mismatch, cancellation and lost replies have synthetic coverage.
+Full map recovery follows the highest accepted epoch without promising
+every intervening map.
 
 Log streams retain owned batches/cursors. Configuration streams retain raw maps;
 digest streams retain raw health/MON-status pairs. New unread configuration/digest

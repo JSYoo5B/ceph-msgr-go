@@ -123,6 +123,13 @@ func HandshakeFreshMDS(ctx context.Context, conn net.Conn, o DialOptions, rank i
 	return messenger.Dial(ctx, conn, freshMDSConfig(o, rank, Features, messenger.RequiredFeatures))
 }
 
+// HandshakeStandbyMDS owns conn as HandshakeFreshMDS does, requiring the
+// unranked messenger name MDS_RANK_NONE from MDSDaemon::init. Only the
+// full FSMap associates the exact address with a standby daemon GID.
+func HandshakeStandbyMDS(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
+	return messenger.Dial(ctx, conn, freshMDSConfig(o, -1, Features, messenger.RequiredFeatures))
+}
+
 // HandshakeFreshCephFS is HandshakeFreshMDS for a CephFS client profile. The
 // MDS must support every CephFSFeatures bit; a server lacking one is refused
 // before any CephFS message, instead of falling back to older encodings.
