@@ -217,7 +217,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			t.Fatal(err)
 		}
 		agent = startCephFSCapAgent(ctx, session)
-		if err := checkNativeCephFSSession(observe(t), identity, metadata); err != nil {
+		if err := checkPinnedCephFSSession(t, observe(t), identity, metadata); err != nil {
 			t.Fatal(err)
 		}
 		_, tr := submit(t, "split mkdir", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
@@ -447,7 +447,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		}
 		req(t, debugOff)
 		native := observe(t)
-		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
+		if err := checkPinnedCephFSSession(t, native, identity, metadata); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.HasSuffix(native.Address, ":0/"+strconv.FormatUint(uint64(snap.AddressNonce), 10)) || native.Caps < int64(len(names)) {

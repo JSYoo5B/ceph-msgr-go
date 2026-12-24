@@ -423,7 +423,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		native := observe(t)
-		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
+		if err := checkPinnedCephFSSession(t, native, identity, metadata); err != nil {
 			t.Fatal(err)
 		}
 		facts["native_session"] = native
@@ -646,7 +646,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 			t.Error("the stock client lists a removed snapshot", n.Snapshots)
 		}
 		native := observe(t)
-		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
+		if err := checkPinnedCephFSSession(t, native, identity, metadata); err != nil {
 			t.Error("the session record changed after the requests", err)
 		}
 	})
