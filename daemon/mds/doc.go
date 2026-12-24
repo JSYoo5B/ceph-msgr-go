@@ -692,9 +692,9 @@
 // session of generation 1. After `ceph mds fail` moved rank 0 to a second Go
 // daemon, the still mounted client sent it MClientReconnect 5 on a new
 // session, the consumer answered OPEN, and the same calls gave the same
-// outcome. The reconnect included a cap and a realm. Not observed: separate
-// cap, lease and snapshot messages, forwards and
-// writes of a stock client; MClientReclaim; the kernel client.
+// outcome. The test did not exercise separate cap, lease or snapshot
+// messages, client forwarding, successful writes, MClientReclaim or the
+// kernel client.
 //
 // # Part 5: inter-rank coordination and rank services
 //

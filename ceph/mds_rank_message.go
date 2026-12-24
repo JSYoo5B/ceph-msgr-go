@@ -1,6 +1,6 @@
-// Message numbers determined from Ceph v20.2.4 src/msg/Message.h.
 package ceph
 
+// Message numbers determined from Ceph v20.2.4 src/msg/Message.h.
 const (
 	// MDSPeerRequestMessage is sent and received between MDS ranks with header 1/1.
 	MDSPeerRequestMessage uint16 = 101
