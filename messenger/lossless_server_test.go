@@ -1,7 +1,9 @@
 package messenger
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
@@ -285,5 +287,41 @@ func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	}
 	if !errors.Is(lb.Err(), ErrLinkMessageRefused) || lb.State().InSeq != 1 {
 		t.Fatalf("refusal %v, in_seq %d", lb.Err(), lb.State().InSeq)
+	}
+}
+
+// TestMDSClientResetFrames checks the stateful acceptor's answer to the
+// authenticated client's reconnect against the shared native reset vectors.
+// A changed client cookie requires a full reset. A matching cookie before
+// the server cookie was established requires a partial reset.
+//
+//spec:vector MDS daemon peer and client sessions
+func TestMDSClientResetFrames(t *testing.T) {
+	frames := monRoleNativeFrames(t)
+	for _, tc := range []struct {
+		name           string
+		client, server uint64
+	}{{"reset_full", 3, 2}, {"reset_partial", 1, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := NewLossless(LosslessConfig{Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeClient), Policy: BoundServer, Addresses: []ceph.Address{lowAddress}, Supported: testFeatures, Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(r.Close)
+			auth := ticketAuth(cephx.PeerTicket{EntityType: 8, EntityID: "a", GlobalID: 70})
+			l := decisionLink(r, linkStandby)
+			l.identity.Auth, l.serverCookie = auth, tc.server
+			claim, answer, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{highAddress}, clientCookie: tc.client, serverCookie: 2, globalSeq: 6, connectSeq: 2}, auth)
+			if err != nil || claim != nil || answer.tag != transport.SessionReset {
+				t.Fatalf("unexpected reconnect answer %+v: %v", answer, err)
+			}
+			var b bytes.Buffer
+			if err := transport.NewWriter(&b, 1<<16).Write(transport.Frame{Tag: answer.tag, Segments: [][]byte{answer.payload}}); err != nil {
+				t.Fatal(err)
+			}
+			if hex.EncodeToString(b.Bytes()) != frames[tc.name] {
+				t.Fatalf("reset frame %x", b.Bytes())
+			}
+		})
 	}
 }
