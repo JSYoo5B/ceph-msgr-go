@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The continuation frames have no role discriminator. Replay the pinned
@@ -26,7 +27,8 @@ func TestMDSContinuationTranscript(t *testing.T) {
 			t.Fatalf("%s: %x", name, b.Bytes())
 		}
 	}
-	r, err := NewLossless(LosslessConfig{Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeMDS), Name: 7, Addresses: []ceph.Address{lowAddress}, Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: PeerNoReset, Dial: noDial, Authenticator: noAuthenticator})
+	cfg := LosslessConfig{Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeMDS), Name: 7, Addresses: []ceph.Address{lowAddress}, Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: PeerNoReset, Dial: noDial, Authenticator: noAuthenticator}
+	r, err := NewLossless(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,17 +38,33 @@ func TestMDSContinuationTranscript(t *testing.T) {
 	l := decisionLink(r, linkConnecting)
 	l.clientCookie, l.serverCookie = 0x1111222233334444, 0x5555666677778888
 	l.globalSeq, l.connectSeq, l.inSeq = 12, 3, 41
+	l.outSeq = 19
 	pending := &Outbound{link: l, generation: 1, done: make(chan struct{})}
 	l.queue = []*Outbound{pending}
-	check("reconnect", l.reconnectFrameLocked())
-	_, a, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{highAddress}, clientCookie: 3, globalSeq: 13, connectSeq: 4}, PeerAuth{})
+	request := l.reconnectFrameLocked()
+	check("reconnect", request)
+	rc, err := decodeReconnectRequest(wire.NewDecoder(request.Segments[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Addresses = []ceph.Address{highAddress}
+	remote, err := NewLossless(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(remote.Close)
+	remote.mu.Lock()
+	other := remote.newLinkLocked([]ceph.Address{lowAddress})
+	remote.mu.Unlock()
+	other.state, other.clientCookie = linkConnecting, 3
+	_, a, err := remote.reconnect(rc, PeerAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	reset := transport.Frame{Tag: a.tag, Segments: [][]byte{a.payload}}
 	check("reset_partial", reset)
 	f, tr, err := l.answer(l.attempt, reset, &authenticatedChannel{})
-	if err != nil || tr != nil || f.Tag != transport.ClientIdent || l.identity.Generation != 2 || l.inSeq != 0 || l.connectSeq != 0 || l.serverCookie != 0 || l.clientCookie != 0x1111222233334444 || len(l.queue) != 1 || l.queue[0] != pending || signaledDone(pending.done) {
+	if err != nil || tr != nil || f.Tag != transport.ClientIdent || l.identity.Generation != 2 || l.inSeq != 0 || l.outSeq != 19 || l.connectSeq != 0 || l.serverCookie != 0 || l.clientCookie != 0x1111222233334444 || len(l.queue) != 1 || l.queue[0] != pending || signaledDone(pending.done) {
 		t.Fatalf("partial reset: frame %v state %+v err %v", f.Tag, l.State(), err)
 	}
 }
