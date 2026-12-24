@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// FuzzDecodePeerMessage feeds arbitrary fronts to every cache and migrator
+// FuzzDecodePeerMessage feeds arbitrary fronts to every inter-rank
 // decoder: a front a decoder accepts must re-encode to the same bytes, so
 // nothing is accepted that the encoders could not have written.
 func FuzzDecodePeerMessage(f *testing.F) {

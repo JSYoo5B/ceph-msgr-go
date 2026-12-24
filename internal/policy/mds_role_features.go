@@ -112,7 +112,9 @@ const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.Featu
 //     it encoded it (messages/MMDSMap.h encode_payload), the only form the
 //     role decodes (internal/proto/mds DecodeMDSMapMessage). MSG_ADDR2 and
 //     SERVER_NAUTILUS also select the versioned entity_addr_t of the client
-//     maps of MMDSCacheRejoin and MExportCaps, the form those codecs admit.
+//     maps of MMDSCacheRejoin, MExportCaps and MMDSMetrics. FS_BTIME
+//     shares bit 59 and selects a versioned MClientRequest head. A stock
+//     rank passes no CephFS feature bitset and sends head version 1.
 //
 // No other bit selects an encoding of a cache or migrator message
 // (internal/proto/mds).

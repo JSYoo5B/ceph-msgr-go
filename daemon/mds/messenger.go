@@ -21,7 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The MDS messenger (daemon/mds parts 2 and 4, and the command peers
+// The MDS messenger (daemon/mds parts 2, 4 and 5, and the command peers
 // of part 1). A stock MDS serves one messenger on its address vector with a
 // policy per peer type (ceph/ceph/blob/v20.2.4/src/ceph_mds.cc main):
 // lossless_peer(UID) for MDS peers (not lossy, not server, standby, no reset

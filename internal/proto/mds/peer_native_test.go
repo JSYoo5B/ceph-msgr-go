@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -162,6 +163,7 @@ func TestMDSPeerMessagesMatchNativeEncoder(t *testing.T) {
 			types[v.Type] = true
 		})
 	}
+	checkRankVectors(t, types)
 	if len(types) != len(peerHeaders) {
 		t.Fatalf("native vectors cover %d of %d message types", len(types), len(peerHeaders))
 	}
@@ -197,4 +199,57 @@ func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameNativeFrame(t, "mdsmap-peer", got, header, native.Front)
+}
+
+// Regenerate with the same SDK mounts as mdsPeerVectors and the
+// mds_rank_native_encoder driver and wrapper. Only the last JSON line
+// is retained. Both client-format messages reuse their native vectors.
+func checkRankVectors(t *testing.T, types map[uint16]bool) {
+	t.Helper()
+	var proof struct {
+		Commit    string                   `json:"ceph_commit"`
+		Image     string                   `json:"image"`
+		Canonical bool                     `json:"canonical_message_encode_verified"`
+		Decoder   bool                     `json:"native_payload_decoder_verified"`
+		Loader    bool                     `json:"matching_native_loader_verified"`
+		Fixtures  map[string]mdsPeerVector `json:"fixtures"`
+	}
+	raw, err := os.ReadFile("testdata/mds-rank-native-provenance.json")
+	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 11 {
+		t.Fatal("rank service provenance", err)
+	}
+	for name, v := range proof.Fixtures {
+		t.Run(name, func(t *testing.T) {
+			native, header := nativePeerMessage(t, name, v)
+			p, known, err := DecodePeerMessage(native, 0)
+			if err != nil || !known {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if name == "table" && (p.TableRequest == nil || p.TableRequest.Op != -4 || p.TableRequest.ReqID != 37 || p.TableRequest.TID != 91) {
+				t.Fatalf("native table identities %+v", p.TableRequest)
+			}
+			if name == "heartbeat" && (p.Heartbeat == nil || p.Heartbeat.Beat != 7 || p.Heartbeat.Load.RequestRate != 2.5 || len(p.Heartbeat.Imports) != 1 || p.Heartbeat.Imports[0].Load != 1.5) {
+				t.Fatalf("native heartbeat %+v", p.Heartbeat)
+			}
+			got, err := EncodePeerMessage(p, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameNativeFrame(t, name, got, header, native.Front)
+			types[v.Type] = true
+		})
+	}
+	request, _ := nativeServerMessage(t, mdsServerVectors(t), "request-head-v1")
+	reply := nativeRequestMessage(t, "mds-request-native-reply-lookup", ceph.ClientReplyMessage, 1)
+	for _, msg := range []message.Message{request, reply} {
+		p, known, err := DecodePeerMessage(msg, 0)
+		if err != nil || !known {
+			t.Fatal(msg.Type, err)
+		}
+		got, err := EncodePeerMessage(p, 0)
+		if err != nil || got.Type != msg.Type || got.Version != msg.Version || got.CompatVersion != msg.CompatVersion || got.Transaction != msg.Transaction || !bytes.Equal(got.Front, msg.Front) || !bytes.Equal(got.Data, msg.Data) {
+			t.Fatalf("rank client envelope %d: %v", msg.Type, err)
+		}
+		types[msg.Type] = true
+	}
 }

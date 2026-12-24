@@ -62,7 +62,7 @@ class NativeBuilderTests(unittest.TestCase):
                            "mgr-messages-native-provenance.json",
                            "osd-role-scrub-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
-                expected_inputs = live if not reference else current_shared if path.name in current else shared
+                expected_inputs = live if not reference or path.name == "mds-rank-native-provenance.json" else current_shared if path.name in current else shared
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
                 self.assertEqual(native_builder.GITLINKS_BY_COMMIT[pin["commit"]], {
