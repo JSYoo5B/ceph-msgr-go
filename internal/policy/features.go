@@ -20,18 +20,23 @@ const monAdmissionFeatures uint64 = 1<<ceph.FeatureCrushTunables | 1<<ceph.Featu
 // only; this client computes no CRUSH placement of any rule version.
 const crushV2AdmissionFeature uint64 = 1 << ceph.FeatureCrushV2
 
+// PGID64, PGPOOL3 and OSDENC together select MOSDMap 4/3 and preserve
+// pg_pool_t flags. OSDENC also selects pool_stat_t 7 on MON replies.
+// Ceph v20.2.4 src/messages/MOSDMap.h and src/osd/osd_types.cc.
+const clientMapFeatures uint64 = 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
+
 func featuresForRole(role uint8) uint64 {
 	if role == uint8(ceph.EntityTypeMon) {
 		// PGID64 selects 64-bit PGs. Pair CRUSH_CHOOSE_ARGS (21) with
 		// OSDMAP_ENC (39) so CrushWrapper::encode can preserve per-pool
 		// weight sets in full maps. The client delivers opaque map bytes.
-		return Features | monAdmissionFeatures | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDMapEnc
+		return Features | monAdmissionFeatures | clientMapFeatures | 1<<ceph.FeatureOSDMapEnc
 	}
 	if role == uint8(ceph.EntityTypeOSD) {
 		// Implemented OSD object-locator and PGID64 encodings. In particular,
 		// omit CRUSH, upmap, resend-on-split and new OSD reply encoding bits,
 		// except the CRUSH_V2 admission bit erasure-code rules require.
-		return Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | crushV2AdmissionFeature
+		return Features | 1<<ceph.FeatureObjectLocator | clientMapFeatures | crushV2AdmissionFeature
 	}
 	return Features
 }

@@ -13,8 +13,11 @@ import sys
 # Native MON/OSD senders re-encode maps with canonical features intersected with
 # peer features; this oracle does not substitute Ceph's all-features mask.
 from native_features import FEATURES as OSD_MASKS, MON_FEATURES
-FEATURES = OSD_MASKS[6]
-MON_SESSION_FEATURES = MON_FEATURES | 1 << 36 | 1 << 30 | 1 << 21 | 1 << 39
+
+# The retained offline operation vectors predate PGPOOL3 and OSDENC.
+MAP_ENCODING = 1 << 11 | 1 << 13
+FEATURES = OSD_MASKS[6] | MAP_ENCODING
+MON_SESSION_FEATURES = MON_FEATURES | MAP_ENCODING | 1 << 36 | 1 << 30 | 1 << 21 | 1 << 39
 SIGNIFICANT_FEATURES = sum(1 << bit for bit in (2, 9, 11, 13, 16, 21, 28, 31, 39, 43, 50, 56, 57, 58, 59))
 PEER_FEATURES = {"osd": FEATURES, "mon": MON_SESSION_FEATURES & SIGNIFICANT_FEATURES}
 MAX_MAP_BYTES = 2**20
