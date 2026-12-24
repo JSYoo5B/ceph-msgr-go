@@ -23,6 +23,7 @@ case "${1:-all}" in
     tools)
         python3 -m unittest discover -s tools -p 'test_*.py' --durations 20
         python3 tools/scenario_plan.py validate
+        python3 tools/benchmarks.py --iterations 1
         ;;
     format)
         go version | grep -F ' go1.25.0 '
