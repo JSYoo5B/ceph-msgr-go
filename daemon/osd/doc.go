@@ -9,7 +9,8 @@
 // ObjectRecoveryInfo 4/1 because the OMAP key count is unimplemented.
 // Peering and replication preserve compatible pg_history_t 11/4 and
 // pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
-// The MGR channel refuses typed v31 statistics.
+// On the MGR channel, ManagerSession.SendPGStats sends compatible raw
+// pg_stat_t 31/22 structures unchanged, including last_degraded.
 // The boot payload is a consumer claim separate from session features.
 // v21.2.2 src/mon/OSDMonitor.cc preprocess_boot requires SERVER_SQUID
 // (49 and 57) in place of the reference SERVER_REEF check below.
