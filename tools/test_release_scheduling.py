@@ -39,6 +39,8 @@ class Scheduling(unittest.TestCase):
                 self.assertIn("No coverage verdict", summary.read_text())
 
     def test_runner_demand(self):
+        workflow = (release.planner.ROOT/release.WORKFLOW).read_text()
+        self.assertIn("github.event_name }} ${{ inputs.sha", workflow)
         plan = release.build("a"*40, release.planner.load_catalog_document(), "qualify")
         sizes = [len(batch["include"]) for batch in plan["batches"]]
         self.assertIn("max-parallel: 1\n", (release.planner.ROOT/release.WORKFLOW).read_text())
