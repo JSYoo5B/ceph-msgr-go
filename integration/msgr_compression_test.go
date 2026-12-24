@@ -22,8 +22,8 @@ import (
 // negotiation that never ran.
 //
 // Only tags and those decoded fields are kept and logged: no authentication
-// payload, key, address or message. Live compressed frames remain
-// unverified; codec/frame tests are synthetic.
+// payload, key, address or message. This CLIENT profile does not exercise
+// compressed frames. The OSD role checks them separately.
 //
 // The refusal is what the pinned source prescribes: the daemon takes its
 // compression policy from the connecting peer's entity type and has none for

@@ -166,7 +166,7 @@ The index records neither completeness nor a passing run.
 | MON subscriptions | `client/control` streams and map reads, map watches in `client/osd` and `client/mds` | No authorization ACK, complete event history or autonomous map application |
 | OSD operations | `internal/proto/osd` package doc and request and profile contracts in `client/osd` | Explicit target, profile, version and feature requirements. No automatic placement or universal durability claim |
 | MDS/CephFS transport | `internal/proto/mds` and sessions in `client/mds` | Consumer-owned state, selected recovery profiles and incomplete high-level filesystem semantics |
-| Compression | [compression contract](internal/transport/compression.go) | Live CRC OSD heartbeats verify Snappy with either initiator. Selected CLIENT offers to MON and OSD are declined. Zstd has synthetic coverage only. Secure compression and zlib remain deferred |
+| Compression | [compression contract](internal/transport/compression.go) | CRC OSD heartbeats verify Snappy and Zstd with either initiator. Stock OSDs acknowledge compressed cluster map shares. Selected CLIENT offers to MON and OSD are declined. Secure compression and zlib remain deferred |
 | Native development tools | `integration/fixture`, `tools`, native-vector provenance | Product interoperability, fixture capability and higher-level consumer behaviour are separate results |
 
 A later passing retry does not explain an earlier failure. Long-duration failures
@@ -591,12 +591,22 @@ CLIENT profile, MON and OSD decline the zstd and Snappy offer and serve commands
 
 Daemon roles default to no offer. The OSD role can offer and accept methods
 for OSD peers on CRC connections. Each transport negotiates afresh, including
-on lossless resume. With Tentacle's default settings, front heartbeats stayed
-uncompressed. With `ms_osd_compress_mode=force`, both the Go-initiated and
-stock-initiated connections negotiated Snappy and carried compressed pings
-and replies above 1 KiB. This does not establish live zstd or compression on
-cluster and public sessions. See `internal/transport/compression.go` for formats
-and sources.
+on lossless resume. With Tentacle's default settings, front and back
+heartbeats stayed uncompressed. With `ms_osd_compress_mode=force` and
+`ms_osd_compression_algorithm` set separately to `snappy` and `zstd`,
+both initiators negotiated the configured method and exchanged compressed
+pings and replies above 1 KiB on both channels. On a Go-initiated cluster
+connection the stock OSD acknowledged a compressed full map for each
+method. This verifies transport receipt only. Public sessions between OSDs
+lack live compression evidence.
+
+The pinned `src/msg/compressor_registry.cc` gates secure compression on
+`ms_compress_secure`. Keep it disabled here because compressed lengths can
+reveal information about encrypted content. A zlib method ID alone does
+not specify the configured window and wrapper (`compressor_zlib_winsize`
+in `src/common/options/global.yaml.in`). Neither method selection nor a
+fallback to CRC is implicit. See `internal/transport/compression.go` for
+formats and sources.
 
 Preserve feature negotiation, addresses, nonces, request/session identity,
 sequence/ACK, keepalive, reconnect/reset and loss semantics. Apply bounded parser

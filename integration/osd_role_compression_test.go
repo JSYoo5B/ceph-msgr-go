@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
@@ -18,9 +19,11 @@ import (
 )
 
 // TestCephOSDRoleCompressionIntegration boots a fresh Go OSD for each
-// setting. For each initiator, compare the front heartbeat identity and
+// setting. For each initiator, compare the front and back heartbeat identity and
 // stock messenger dump with COMPRESSION_DONE and the preamble flag of
 // a complete, decoded MOSDPing above the default threshold in each direction.
+// On a separate Go-initiated cluster session, check a MON-sourced map
+// share and its transport acknowledgement in the same generation.
 //
 //spec:live Compression
 //scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolecompression key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
@@ -29,8 +32,10 @@ import (
 //fixture:isolated boots and purges extra OSD identities and sets and removes the stock OSD compression mode
 func TestCephOSDRoleCompressionIntegration(t *testing.T) {
 	fixture := requireOSDReplicaFixture(t)
-	for _, want := range []messenger.Compression{messenger.CompressionNone, messenger.CompressionSnappy} {
-		if !t.Run(fmt.Sprintf("method-%d", want), func(t *testing.T) { runOSDReplica(t, fixture, &osdHeartbeatProbe{want: want}) }) {
+	for _, want := range []messenger.Compression{messenger.CompressionNone, messenger.CompressionSnappy, messenger.CompressionZstd} {
+		if !t.Run(fmt.Sprintf("method-%d", want), func(t *testing.T) {
+			runOSDReplica(t, fixture, &osdHeartbeatProbe{want: want, servers: make(map[osd.HeartbeatChannel]*heartbeatServer)})
+		}) {
 			return
 		}
 	}
@@ -39,7 +44,7 @@ func TestCephOSDRoleCompressionIntegration(t *testing.T) {
 type osdHeartbeatProbe struct {
 	want         messenger.Compression
 	dial, accept compressionTap
-	server       *heartbeatServer
+	servers      map[osd.HeartbeatChannel]*heartbeatServer
 }
 
 type heartbeatTapListener struct {
@@ -67,13 +72,32 @@ func heartbeatCommand(t *testing.T, ctx context.Context, command string, out any
 	}
 }
 
-func waitOSDCompressionForce(t *testing.T, ctx context.Context) {
+func (p *osdHeartbeatProbe) offer() messenger.Compression {
+	if p.want == messenger.CompressionNone {
+		return messenger.CompressionSnappy
+	}
+	return p.want
+}
+func (p *osdHeartbeatProbe) algorithm() string {
+	switch p.want {
+	case messenger.CompressionZstd:
+		return "zstd"
+	case messenger.CompressionSnappy:
+		return "snappy"
+	default:
+		return "UNCOMPRESSED"
+	}
+}
+
+func waitOSDCompressionForce(t *testing.T, ctx context.Context, algorithm string) {
 	until, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
 	for {
 		var config map[string]string
 		heartbeatCommand(t, until, `{"prefix":"config get","var":"ms_osd_compress_mode","format":"json"}`, &config)
-		if config["ms_osd_compress_mode"] == "force" {
+		var methods map[string]string
+		heartbeatCommand(t, until, `{"prefix":"config get","var":"ms_osd_compression_algorithm","format":"json"}`, &methods)
+		if config["ms_osd_compress_mode"] == "force" && methods["ms_osd_compression_algorithm"] == algorithm {
 			return
 		}
 		sleepUntil(t, until, time.Now().Add(200*time.Millisecond))
@@ -81,26 +105,36 @@ func waitOSDCompressionForce(t *testing.T, ctx context.Context) {
 }
 
 func (p *osdHeartbeatProbe) verify(t *testing.T, ctx context.Context, admin *control.Client, d *osd.Daemon, id int, fsid [16]byte, self ceph.Address) {
-	h := p.server
-	h.until(t, time.Minute, "stock heartbeat", func() bool { return h.pings > 0 })
-	h.mu.Lock()
-	accepted := h.sessions[len(h.sessions)-1]
-	h.mu.Unlock()
-	p.check(t, ctx, id, "hb_front_client", accepted, p.accept.connections(), accepted.Remote.String(), true)
-	dump := osdRoleDump(t, ctx, admin)
-	stock, _ := dump.osd(0)
-	local, _ := dump.osd(id)
-	target := nativeV2Address(t, stock.HBFront.Addrvec)
-	s, err := d.DialHeartbeat(ctx, osd.HeartbeatFront, 0, target, []ceph.Address{self})
-	if err != nil {
-		t.Fatal(err)
+	for _, channel := range []osd.HeartbeatChannel{osd.HeartbeatFront, osd.HeartbeatBack} {
+		h := p.servers[channel]
+		name := "hb_front"
+		if channel == osd.HeartbeatBack {
+			name = "hb_back"
+		}
+		h.until(t, time.Minute, "stock heartbeat", func() bool { return h.pings > 0 })
+		h.mu.Lock()
+		accepted := h.sessions[len(h.sessions)-1]
+		h.mu.Unlock()
+		p.check(t, ctx, id, name+"_client", accepted, p.accept.connections(), accepted.Remote.String(), true)
+		dump := osdRoleDump(t, ctx, admin)
+		stock, _ := dump.osd(0)
+		local, _ := dump.osd(id)
+		addrs := stock.HBFront.Addrvec
+		if channel == osd.HeartbeatBack {
+			addrs = stock.HBBack.Addrvec
+		}
+		target := nativeV2Address(t, addrs)
+		s, err := d.DialHeartbeat(ctx, channel, 0, target, []ceph.Address{self})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanuptest.Close(s)
+		ping := cephosd.OSDPing{FSID: fsid, MapEpoch: dump.Epoch, Op: cephosd.OSDPingPing, PingStamp: ceph.UTime{Seconds: uint32(time.Now().Unix())}, UpFrom: local.UpFrom, MonoPingStamp: cephosd.Span{Seconds: 1}, MonoSendStamp: cephosd.Span{Seconds: 1}, DeltaUB: &cephosd.Span{}, Padding: osd.HeartbeatPadding(2000)}
+		if reply := pingOSD(t, ctx, s, ping, 1)[0]; reply.Op != cephosd.OSDPingReply || reply.PingStamp != ping.PingStamp {
+			t.Fatal("heartbeat reply mismatch")
+		}
+		p.check(t, ctx, id, name+"_server", s.Identity(), p.dial.connections(), target.Endpoint.String(), false)
 	}
-	defer cleanuptest.Close(s)
-	ping := cephosd.OSDPing{FSID: fsid, MapEpoch: dump.Epoch, Op: cephosd.OSDPingPing, PingStamp: ceph.UTime{Seconds: uint32(time.Now().Unix())}, UpFrom: local.UpFrom, MonoPingStamp: cephosd.Span{Seconds: 1}, MonoSendStamp: cephosd.Span{Seconds: 1}, DeltaUB: &cephosd.Span{}, Padding: osd.HeartbeatPadding(2000)}
-	if reply := pingOSD(t, ctx, s, ping, 1)[0]; reply.Op != cephosd.OSDPingReply || reply.PingStamp != ping.PingStamp {
-		t.Fatal("heartbeat reply mismatch")
-	}
-	p.check(t, ctx, id, "hb_front_server", s.Identity(), p.dial.connections(), target.Endpoint.String(), false)
 }
 
 func (p *osdHeartbeatProbe) check(t *testing.T, ctx context.Context, id int, name string, identity osd.HeartbeatIdentity, conns []compressionTapped, endpoint string, accepted bool) {
@@ -118,7 +152,7 @@ func (p *osdHeartbeatProbe) check(t *testing.T, ctx context.Context, id int, nam
 		}
 		x := readCompressionExchange(c.out, c.in)
 		if !x.request || x.requestEnabled != (!accepted || enabled) ||
-			x.requestEnabled && !slices.Contains(x.requestMethods, uint32(messenger.CompressionSnappy)) ||
+			x.requestEnabled && !slices.Contains(x.requestMethods, uint32(p.offer())) ||
 			!x.done || x.doneEnabled != enabled || x.doneMethod != uint32(p.want) {
 			t.Fatalf("%s negotiation %v", name, x)
 		}
@@ -161,16 +195,13 @@ func (p *osdHeartbeatProbe) dump(t *testing.T, ctx context.Context, id int, name
 	for _, c := range dump.Messenger.Connections {
 		all = append(all, c.Async)
 	}
-	want := "UNCOMPRESSED"
-	if p.want == messenger.CompressionSnappy {
-		want = "snappy"
-	}
+	want := p.algorithm()
 	for _, c := range all {
 		method := c.Protocol.V2.Compression
 		// The stock dialer reports peer ID -1. Match its destination
 		// to the exact address and nonce the Go listener accepted.
 		match := c.Peer.ID == id
-		if name == "hb_front_client" {
+		if name == "hb_front_client" || name == "hb_back_client" {
 			match = sameOSDAddresses(c.Peer.Addr.Addrvec, []ceph.Address{target})
 		}
 		if c.Peer.Type == "osd" && match && method.Rx == want && method.Tx == want {
@@ -179,4 +210,51 @@ func (p *osdHeartbeatProbe) dump(t *testing.T, ctx context.Context, id int, name
 		}
 	}
 	t.Fatalf("%s missing %s for osd.%d: %+v", name, want, id, all)
+}
+
+// Share already published maps. The ACK proves transport delivery only.
+func (p *osdHeartbeatProbe) verifyCluster(t *testing.T, parent context.Context, admin *control.Client, cluster *osd.Cluster, fsid ceph.FSID) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	dump := osdRoleDump(t, ctx, admin)
+	stock, _ := dump.osd(0)
+	addrs := nativeOSDAddresses(t, stock.Cluster.Addrvec)
+	peer, err := cluster.Dial(ctx, addrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := peer.Identity()
+	if !id.Dialed || peer.State().Compression != p.want {
+		t.Fatal("cluster negotiation", peer.State())
+	}
+	// A subscription can start after the first retained epoch. Request
+	// one full map explicitly rather than assuming contiguous history.
+	blob := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap", "epoch": dump.Epoch})
+	share := osd.MapShare{FSID: fsid, OldestMap: dump.Epoch, NewestMap: dump.Epoch, FullMaps: []cephmaps.OSDBlob{{Epoch: dump.Epoch, Data: blob}}}
+	sent, err := peer.Send(ctx, id.Generation, osd.ClusterOutbound{MapShare: &share})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sent.Result(ctx); err != nil || sent.AcknowledgedIn() != id.Generation {
+		t.Fatal("cluster map ACK", err, peer.State())
+	}
+	target := nativeV2Address(t, stock.Cluster.Addrvec)
+	for _, c := range p.dial.connections() {
+		if c.closed || c.endpoint != target.Endpoint.String() {
+			continue
+		}
+		x := readCompressionExchange(c.out, c.in)
+		enabled := p.want != messenger.CompressionNone
+		if !x.request || !x.requestEnabled || !slices.Contains(x.requestMethods, uint32(p.offer())) || !x.done || x.doneEnabled != enabled || x.doneMethod != uint32(p.want) {
+			t.Fatal("cluster negotiation", x)
+		}
+		for _, m := range x.messagesOut {
+			if m.kind == ceph.OSDMapMessage && m.negotiated && m.logical >= 1024 && m.compressed == enabled {
+				t.Logf("cluster method=%d MOSDMap logical=%d compressed=%t acknowledged", x.doneMethod, m.logical, m.compressed)
+				return
+			}
+		}
+		t.Fatalf("missing cluster map: %+v (%v)", x.messagesOut, x.outEnd)
+	}
+	t.Fatal("missing cluster connection")
 }
