@@ -5,7 +5,11 @@
 //
 // The OSD keeps the Tentacle feature masks and sub-operation headers. It
 // refuses ECSubRead 4 and ECSubReadReply 3 because their OMAP fields and
-// content-dependent compatibility are unsupported.
+// content-dependent compatibility are unsupported. Recovery rejects
+// ObjectRecoveryInfo 4/1 because the OMAP key count is unimplemented.
+// Peering and replication preserve compatible pg_history_t 11/4 and
+// pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
+// The MGR channel refuses typed v31 statistics.
 //
 // The consumer implements the OSD. Cluster sessions carry peering,
 // replication, recovery, backfill and scrub messages. The client-side OSD codecs live in

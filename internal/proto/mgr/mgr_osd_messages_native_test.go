@@ -1,10 +1,14 @@
 package mgr
 
 import (
+	"encoding/json"
+	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"os"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -123,12 +127,25 @@ func TestPGStatsRawMatchesNative(t *testing.T) {
 	}
 }
 
-func TestRefuseExtendedPGStat(t *testing.T) {
-	var e wire.Encoder
-	e.Struct(31, 22, make([]byte, 8))
-	d := wire.NewDecoder(e.Data)
-	_ = decodePGStat(d)
-	if d.Err() == nil {
-		t.Fatal("pg_stat_t 31 accepted")
+func TestPGStatVersionAdmission(t *testing.T) {
+	for _, dir := range []string{"", "umbrella/"} {
+		data, err := os.ReadFile("../osd/testdata/" + dir + "osd-versions-native-provenance.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p struct{ Fixtures map[string]string }
+		if err := json.Unmarshal(data, &p); err != nil {
+			t.Fatal(err)
+		}
+		raw := prototest.Hex(t, p.Fixtures["stats"])
+		d := wire.NewDecoder(raw)
+		got := decodePGStat(d)
+		if dir == "" {
+			if d.Done() != nil || got.ReportedEpoch != 31 {
+				t.Fatalf("reference statistics: %+v %v", got, d.Done())
+			}
+		} else if !errors.Is(d.Err(), wire.ErrVersion) {
+			t.Fatal("pg_stat_t 31 admission", d.Err())
+		}
 	}
 }
