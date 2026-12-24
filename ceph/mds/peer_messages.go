@@ -7,12 +7,12 @@ import (
 )
 
 var (
-	// ErrPeerMessageContent refuses cache or migrator message content the
+	// ErrPeerMessageContent refuses inter-rank message content the
 	// pinned encoder could not have written, or that would make the encoded
 	// message exceed the frame limit. An encoder returning it built nothing;
 	// a decoder returning it received such content.
 	ErrPeerMessageContent = errors.New("ceph mds: invalid MDS peer message content")
-	// ErrPeerMessageVersion refuses a cache or migrator message whose
+	// ErrPeerMessageVersion refuses an inter-rank message whose
 	// header version or compat is not the one the pinned class writes. It
 	// wraps wire.ErrVersion.
 	ErrPeerMessageVersion = fmt.Errorf("ceph mds: MDS peer message header version not admitted: %w", wire.ErrVersion)
@@ -70,8 +70,22 @@ type Backpointer struct {
 	Version uint64
 }
 
-// PeerMessage holds exactly one decoded cache or migrator message.
+// PeerMessage holds exactly one inter-rank message. Decoded slices belong to the receiver.
 type PeerMessage struct {
+	PeerRequest    *PeerRequest
+	Lock           *Lock
+	InodeFileCaps  *InodeFileCaps
+	TableRequest   *TableRequest
+	Heartbeat      *Heartbeat
+	RankPing       *RankPing
+	RankMetrics    *RankMetrics
+	Scrub          *Scrub
+	ScrubStats     *ScrubStats
+	QuiesceListing *QuiesceListing
+	QuiesceAck     *QuiesceAck
+	RankRequest    *RankRequest
+	RankReply      *RankReply
+
 	// Cache port.
 	Resolve           *Resolve
 	ResolveAck        *ResolveAck

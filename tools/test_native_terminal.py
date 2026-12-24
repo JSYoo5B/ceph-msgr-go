@@ -1,4 +1,6 @@
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import re
 import os
@@ -10,6 +12,7 @@ import unittest
 
 import native_env
 import native_inventory
+import native_pull
 import native_terminal
 
 
@@ -211,6 +214,31 @@ class TerminalTests(unittest.TestCase):
         self.assertFalse(result["accepted"])
         self.assertIn("image_restore | failure | success", summary.read_text())
         self.assertIn("fixture pull 1: http_4xx", summary.read_text())
+
+    def test_unclassified_pulls_stop_before_native_execution(self):
+        for role, limit, phase, stream, cause in (
+                ("fixture", 3, "image_pull", "stdout", "no space left on device"),
+                ("reaper", 5, "reaper_pull", "stderr", "certificate signed by unknown authority")):
+            with self.subTest(role=role):
+                root = self.root / role
+                root.mkdir()
+                command = [sys.executable, "-c",
+                           f"import sys; print('private: {cause}', file=sys.{stream}); sys.exit(7)"]
+                with redirect_stdout(io.StringIO()) as log:
+                    self.assertEqual(native_pull.pull(command, role, limit, root), 7)
+                detail = f"{stream}: {cause}"
+                self.assertEqual(log.getvalue(), f"{role} image pull 1/{limit}: other\n"
+                                                 f"Docker diagnostic: {detail}\n")
+                env = self.env | dict(RESULT="failure", TEST_OUTCOME="skipped",
+                                      PREPARATION=f"{phase} failure failure")
+                native_terminal.record(env, root)
+                result = json.loads((root / "scenario-result/result.json").read_text())
+                self.assertEqual(result["pulls"][role], [
+                    dict(attempt=1, outcome="other", exit_code=7, diagnostic=detail)])
+                self.assertEqual(result["failed_preparation"], [phase])
+                self.assertEqual(result["test_result"], "skipped")
+                self.assertEqual(result["test_evidence"], "missing")
+                self.assertFalse(result["accepted"])
 
     def test_qualification_record_hashes_both_attempts_and_preserves_identity(self):
         self.log("--- PASS: TestNative (1s)\n")

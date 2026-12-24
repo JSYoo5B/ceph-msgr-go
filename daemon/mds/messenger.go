@@ -123,6 +123,8 @@ type mdsSlots struct {
 // Messenger is this daemon's MDS messenger. Its methods are safe for
 // concurrent use; the daemon's Close or failure closes it.
 //
+// Messenger handles MGR commands (part 1), MDS peer traffic (parts 2
+// and 5, including rank services) and client sessions (part 4).
 // A stock MDS serves one messenger on its address vector with a
 // policy per peer type (ceph/ceph/blob/v20.2.4/src/ceph_mds.cc main):
 // lossless_peer(UID) for MDS peers (not lossy, not server, standby, no reset

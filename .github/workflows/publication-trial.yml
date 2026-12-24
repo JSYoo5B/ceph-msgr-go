@@ -1,0 +1,90 @@
+name: Publication rehearsal
+run-name: Trial ${{ github.event.workflow_run.display_title || 'push' }} ${{ github.event.workflow_run.head_sha || github.sha }}
+
+on:
+  workflow_run:
+    workflows: [PR target]
+    types: [requested]
+  push:
+    branches: [rehearsal/qualification]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  plan:
+    name: Rehearsal selection
+    if: >-
+      vars.PUBLICATION_TRIAL == 'enabled' &&
+      ((github.event_name == 'push' && !github.event.deleted && github.ref_protected) ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        contains(github.event.workflow_run.display_title, ' rehearsal/qualification ') &&
+        !startsWith(github.event.workflow_run.display_title, 'text ')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      trial: ${{ steps.plan.outputs.trial }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sha: ${{ steps.plan.outputs.sha }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_MISMATCH: ${{ vars.PUBLICATION_TRIAL_MISMATCH }}
+        run: python3 tools/publication_trial.py plan >> "$GITHUB_OUTPUT"
+
+  native:
+    name: Rehearsal
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
+    cache-mode: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        batch: ${{ fromJSON(needs.plan.outputs.matrix).batch_ids }}
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
+      ref: ${{ needs.plan.outputs.sha }}
+      campaign: rehearse
+
+  summary:
+    name: Rehearsal observation
+    needs: [plan, native]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.reuse == ''
+        with:
+          pattern: scenario-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/results
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAL: ${{ needs.plan.outputs.trial }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          REUSE: ${{ needs.plan.outputs.reuse }}
+          NATIVE: ${{ needs.native.result }}
+          FORCE_MISMATCH: ${{ vars.PUBLICATION_TRIAL_MISMATCH }}
+        run: python3 tools/publication_trial.py verify >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trial.json
+          if-no-files-found: error
+          retention-days: 30

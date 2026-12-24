@@ -723,6 +723,21 @@
 // sender rank is the elected leader, so a Paxos message from a non-leader can
 // abort a stock peon and the fixture never sends one from a non-member).
 //
+// TestCephMonPeerSessionIntegration exercises a private two-member
+// bootstrap. Rank one votes for the stock rank zero, checks the victory
+// epoch and membership, exchanges a timestamped heartbeat and answers
+// COLLECT with LAST. The test stops at the first nonempty BEGIN after
+// the lease. The voter never accepts or commits that transaction.
+//
+// TestCephMonRoleIntegration checks a matching scrub result on a stock
+// peon and a timecheck PONG bound to epoch and round. The stock leader
+// acknowledges transport of a global ID request and empty pending-key
+// and health reports. These ACKs establish no service state. A separate
+// MLog receives MLogAck at the submitted sequence. Both full and recent
+// sync end with LAST_CHUNK followed by NO_COOKIE on a fresh request.
+// TestMonSyncLostReply uses two Go peers to isolate local uncertainty
+// when a request reached the provider but its ACK and reply are lost.
+//
 // # Part 3: client and daemon service traffic
 //
 // The implementation covers the codecs in internal/proto/mon, internal/proto/osd,
@@ -751,6 +766,60 @@
 // consumer under integration/fixture. For MKVData the consumer supplies
 // the subscription policy, prefix, versions and changes. A starting stock
 // MGR logs the full and incremental changes applied before module startup.
+//
+// # Accepting MON evidence by message
+//
+// TestCephMonRoleIntegration checks the following Tentacle exchanges.
+// The service vectors cover the declared directions independently.
+// Stock observations are limited to the operations below. A subscription
+// alone does not demonstrate a push or application of a map.
+//
+//   - MonClient opens with MMonGetMap and MMonSubscribe. The fixture
+//     serves MMonMap, MConfig and MOSDMap. Daemon ticket requests use
+//     MAuth and MAuthReply in session, separate from initial authentication.
+//     MMonGetVersion and MMonGetVersionReply precede OSD boot.
+//   - The CLI completes MMonCommand and MMonCommandAck. Librados checks
+//     MPing, targeted MCommand and MCommandReply, and MPoolOp with
+//     MPoolOpReply. The fake result creates no pool. The rados df command
+//     checks MGetPoolStats and MStatfs through MGetPoolStatsReply and
+//     MStatfsReply with an empty pool list and a known object count.
+//   - The OSD sends MOSDBoot and MLog and handles MLogAck. The fixture
+//     advertises one full OSDMap at epoch N. At N = 1 the fresh store
+//     advances its purge cursor with the map. At N > 1 it first needs
+//     MMonGetPurgedSnaps and MMonGetPurgedSnapsReply before MOSDBoot,
+//     even when the reply contains no purges (OSD::handle_osd_map and
+//     OSD::_preboot in osd/OSD.cc).
+//   - The rankless MDS sends MMDSBeacon, receives an echo and observes MMDSMap.
+//     The MGR sends MMgrBeacon and MMonMgrReport. MMgrMap selects the
+//     active instance. The test checks dispatch of MFSMap, MServiceMap,
+//     MMgrDigest, a pushed MLog and full and incremental MKVData.
+//
+// The following paths are excluded from this stock profile. Their
+// bounded wire forms remain available. Source paths below are relative
+// to src at the pinned Tentacle tag.
+//
+//   - AuthMonitor.cc in mon sends MMonGlobalID from a peon. Its stock
+//     endpoint is the leader in part 2. MonClient.cc in mon subscribes
+//     to config rather than sending MGetConfig. Monitor::handle_subscribe
+//     omits MMonSubscribeAck with MON_STATEFUL_SUB. MDSMonitor.cc routes
+//     MFSMapUser to fsmap.user subscribers. No filesystem client runs here.
+//   - NVMeofGwMon.cc in mon associates MNVMeofGwBeacon and MNVMeofGwMap
+//     with gateway state and gateway subscriptions. None of the four
+//     programs is a gateway. In mds/MDSRank.cc MMDSLoadTargets requires
+//     rank export targets. The rankless MDS has none. In mds/SnapServer.cc
+//     MRemoveSnaps requires a purge set. Without one there is no request
+//     or matching OSDMonitor.cc reply.
+//   - In osd/OSD.cc the full map at the trim lower bound needs no
+//     MMonGetOSDMap. The fixture never commits the boot into an up map.
+//     It cannot exercise an active
+//     MOSDBeacon, an up_thru advance (MOSDAlive), a fullness change
+//     (MOSDFull), heartbeat failure (MOSDFailure), shutdown from up
+//     (MOSDMarkMeDown and its ACK) or a map marking it down
+//     (MOSDMarkMeDead).
+//   - The PG creation list in mon/OSDMonitor.cc has no placement for
+//     this OSD, so MOSDPGCreate2 and MOSDPGCreated have no target.
+//     In osd/OSD.cc MOSDPGTemp and MOSDPGReadyToMerge require acting
+//     set changes or merge participants. This OSD owns no PGs.
 //
 // # Native profiles and limits
 //

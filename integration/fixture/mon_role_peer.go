@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,10 +14,10 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
-// Control mon-role-peer points one stock Ceph program at a Go MON-role
+// Control mon-role-peer points stock Ceph programs at a Go MON-role
 // listener the test bound (TestCephMonRoleIntegration): the native `ceph`
-// CLI as client.<id>, or the stock ceph-osd, ceph-mds or ceph-mgr daemon as
-// osd.<id>, mds.<id> or mgr.<id>. Kind monmap runs no program: it builds,
+// CLI, Python librados and rados df as client.<id>, or the stock ceph-osd, ceph-mds or ceph-mgr daemon as
+// osd.<id>, mds.<id> or mgr.<id>. Kind monmap builds,
 // with the stock monmaptool, the MonMap the test's fake MON serves (one
 // member, mon.<id>, at the listener address, with the given fsid) and
 // returns it base64-encoded, so the map a stock peer receives is a native
@@ -66,6 +67,12 @@ def valid_request(request):
         re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', fsid) is not None
 `
 
+// Native map bodies for the rankless MDS and initializing MGR. The
+// container has no source checkout. TestMonRoleMaps verifies the copy.
+//
+//go:embed mon_role_maps.json
+var monRoleMaps json.RawMessage
+
 const monRolePeerWorker = monRolePeerInput + `
 import atexit, base64, json, os, re, shutil, subprocess, sys, tempfile
 kind, bound = sys.argv[1], float(sys.argv[2])
@@ -85,7 +92,13 @@ if kind == 'monmap':
                     '--addv', ident, '[' + address + ']', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=30, check=True)
     with open(path, 'rb') as f:
-        json.dump({'kind': kind, 'monmap': base64.b64encode(f.read()).decode()}, sys.stdout)
+        json.dump({'kind': kind, 'monmap': base64.b64encode(f.read()).decode(),
+                   'ping':'fixture-pong', 'version':'fixture-version', 'pool':'fixture-pool',
+                   'statfs':{'Version':1, 'KB':1000, 'KBAvail':900, 'KBUsed':100, 'Objects':317},
+                   'epochs':{'mdsmap':2, 'fsmap':1, 'servicemap':9},
+                   'health':{'status':'HEALTH_OK'}, 'status':{'quorum':[0]},
+                   'log':{'NameType':1, 'NameID':'fixture', 'RankType':1, 'Sequence':87,
+                          'Priority':1, 'Channel':'cluster', 'Message':'fixture log'}}, sys.stdout)
     raise SystemExit(0)
 name = {'client': 'client.', 'osd': 'osd.', 'mds': 'mds.', 'mgr': 'mgr.'}[kind] + ident
 keyring = os.path.join(work, 'keyring')
@@ -105,6 +118,26 @@ def run(argv, limit):
         return None
 if kind == 'client':
     run(['ceph', '-n', name, '--connect-timeout', str(int(bound))] + common + ['health'], bound + 5)
+    # The fake service acknowledges creation without publishing a new
+    # map. Check only the operation result, never pool existence.
+    run(['python3', '-c', """
+import rados, sys
+name, address, keyring, ident = sys.argv[1:]
+with rados.Rados(name=name, conffile='', conf={'mon_host':address, 'keyring':keyring,
+                 'rados_mon_op_timeout':'10', 'admin_socket':''}) as client:
+    if client.ping_monitor(ident) != 'fixture-pong':
+        raise SystemExit(2)
+    rc, data, _ = client.mon_command('{"prefix":"version"}', b'', target=ident)
+    if rc or data != b'fixture-version':
+        raise SystemExit(3)
+    client.create_pool('fixture-pool')
+""", name, address, keyring, ident], bound)
+    df = subprocess.run(['rados', '-n', name] + common + ['df', '--format=json'],
+                        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=bound)
+    stats = json.loads(df.stdout) if df.returncode == 0 else {}
+    if stats.get('pools') != [] or stats.get('total_objects') != 317:
+        raise SystemExit('unexpected rados df result')
+    steps.append({'program':'rados', 'exit':df.returncode})
 elif kind == 'osd':
     data = os.path.join(work, 'osd')
     os.mkdir(data, 0o700)
@@ -112,7 +145,7 @@ elif kind == 'osd':
     if run(['ceph-osd', '--mkfs', '-i', ident, '--no-mon-config', '--fsid', fsid] + store + common, 60) == 0:
         run(['ceph-osd', '-f', '-i', ident, '--no-mon-config'] + store + common, bound)
 elif kind == 'mds':
-    run(['ceph-mds', '-f', '-i', ident, '--no-mon-config', '--pid-file', os.path.join(work, 'pid')] + common, bound)
+    run(['ceph-mds', '--debug-mds', '10', '-f', '-i', ident, '--no-mon-config', '--pid-file', os.path.join(work, 'pid')] + common, bound)
 else:
     data = os.path.join(work, 'mgr')
     os.mkdir(data, 0o700)
@@ -122,6 +155,10 @@ else:
          '--mgr-module-load-expiration', str(int(bound * 1000) + 10000),
          '--mgr-data', data, '--pid-file', os.path.join(work, 'pid')] + common, bound)
 tail, kv = [], []
+markers = {'mdsmap':'Updating MDS map to version 2 from ', 'log_ack':'handle_log_ack log(last ',
+           'fsmap':'mgr ms_dispatch2 fsmap(e 1)', 'servicemap':'mgr ms_dispatch2 service_map(e9 ',
+           'digest':'mgr ms_dispatch2 mgrdigest', 'log':'mgr ms_dispatch2 log(1 entries from seq 87'}
+observed = set()
 try:
     with open(os.path.join(work, 'log'), errors='replace') as f:
         from collections import deque
@@ -129,12 +166,14 @@ try:
         for line in f:
             line = line.rstrip('\r\n')[:400]
             tail.append(line)
+            if re.match(r'^[0-9]{4}-', line) and 'signal' not in line:
+                observed.update(k for k, marker in markers.items() if marker in line)
             if kind == 'mgr' and len(kv) < 64 and 'mgr ms_dispatch2 ' in line and any(
                     op in line for op in ('update on ', ' set ', ' rm ')):
                 kv.append(line)
 except OSError:
     pass
-json.dump({'kind': kind, 'name': name, 'steps': steps, 'log_tail': list(tail), 'kv_log': kv}, sys.stdout)
+json.dump({'kind': kind, 'name': name, 'steps': steps, 'log_tail': list(tail), 'kv_log': kv, 'observed': sorted(observed)}, sys.stdout)
 `
 
 // monRolePeerBound is how long a program runs against the Go listener.
@@ -155,7 +194,19 @@ func (c *fixtureCluster) controlMonRolePeer(ctx context.Context, out string, fie
 	if !result.Complete() || result.ExitCode != 0 || !json.Valid(result.Stdout) {
 		return fmt.Errorf("MON-role %s peer worker exit=%d complete=%t: %s", kind, result.ExitCode, result.Complete(), result.Stderr)
 	}
-	return os.WriteFile(filepath.Join(out, "mon-role-peer-"+kind+".json"), result.Stdout, 0644)
+	receipt := result.Stdout
+	if kind == "monmap" {
+		var plan map[string]json.RawMessage
+		if err := json.Unmarshal(receipt, &plan); err != nil {
+			return err
+		}
+		plan["maps"] = monRoleMaps
+		receipt, err = json.Marshal(plan)
+		if err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(out, "mon-role-peer-"+kind+".json"), receipt, 0644)
 }
 
 var _ = defineRequestControl("mon-role-peer", controlAfterRanked, (*fixtureCluster).controlMonRolePeer)
