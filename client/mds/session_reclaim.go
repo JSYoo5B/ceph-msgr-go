@@ -14,10 +14,12 @@ import (
 // uuid and blocklist its address, then answer (MClientReclaim with
 // CEPH_RECLAIM_RESET, as Client::start_reclaim sends it). The target must
 // belong to the same CephX identity and must not use this session's uuid.
-// On an identity mismatch Ceph v20.2.4 sends -EPERM but continues to
-// evict the target, may blocklist it and can send another reply. Reclaim
-// returns the first reply unchanged with nil error. Further reclaims on
-// this session fail with ErrReclaimUncertain because replies have no TID.
+// On an identity mismatch Ceph v20.2.6 returns -EPERM without evicting
+// the target. Ceph v20.2.4 continues after -EPERM, evicts the target,
+// may blocklist it and can send another reply. Reclaim returns the first
+// reply unchanged with nil error. After -EPERM on either version, further
+// reclaims on this session fail with ErrReclaimUncertain because replies
+// have no TID to distinguish a duplicate from a new answer.
 // The MDS must advertise
 // RECLAIM_CLIENT. One reclaim may be pending per session. ctx bounds only the
 // local wait; after the message is sent a cancelled wait or session end

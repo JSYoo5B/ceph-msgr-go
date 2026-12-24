@@ -76,7 +76,9 @@ type KeyServer interface {
 	// Caps is the entity's caps for a service; false without an entry.
 	// A missing entry grants nothing regardless of the other results. Explicit MON
 	// caps apply to both authentication and MON service tickets, preserving
-	// the recorded MON authentication transcript.
+	// the recorded MON authentication transcript. For service tickets to
+	// Tentacle v20.2.6 or Umbrella v21.2.2, return the entity's configured
+	// caps text with allowAll false.
 	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating is the rotating set of the entity's own service type, in
 	// ascending ID order, and its max version.
@@ -120,8 +122,8 @@ func (k keyServer) Rotating(n ceph.EntityName) (cephx.RotatingSecrets, bool) {
 }
 
 // PeerCaps keeps a ticket's allow_all flag separate from its caps text.
-// For Umbrella service tickets, supply the entity's configured caps text
-// and leave AllowAll false on outbound dials.
+// On outbound dials to Tentacle v20.2.6 or Umbrella v21.2.2, supply
+// the entity's configured caps text and leave AllowAll false.
 type PeerCaps struct {
 	AllowAll bool
 	Text     string
