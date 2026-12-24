@@ -60,7 +60,7 @@ class NativeBuilderTests(unittest.TestCase):
                            "mon-session-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
-                regenerated = {"osd-versions", "mds-map", "mds-peer", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
+                regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
                 expected_inputs = current_shared if path.name in current else shared
                 if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
                     expected_inputs = live

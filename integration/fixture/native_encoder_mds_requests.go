@@ -109,7 +109,7 @@ func validateRequestVersion(name string, fixture map[string]any, segments map[st
 	var err error
 	switch want.typ {
 	case 24:
-		err = validateNativeMDSRequestFront(want, receipt, c)
+		err = validateNativeMDSRequestFront(want, receipt, c, version)
 	case 25:
 		dest, fwd, resend := int32(c.u32()), int32(c.u32()), c.u8()
 		if !c.done() || dest != 1 || fwd != 3 || resend != 1 || !nativeProofSigned(receipt, "dest_mds", int64(dest)) ||
@@ -128,7 +128,7 @@ func validateRequestVersion(name string, fixture map[string]any, segments map[st
 // validateNativeMDSRequestFront walks the fresh native MClientRequest front
 // (head v3, filepaths, releases, stamp, gids, alternate name, fscrypt blobs)
 // only to bind the independent native decoder receipt to those bytes.
-func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor) error {
+func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]any, c *sessionCursor, inodeVersion uint8) error {
 	var bad []string
 	expect := func(m map[string]any, key string, got uint64) {
 		if !nativeProofNumber(m, key, got) {
@@ -211,11 +211,15 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 	for _, key := range []string{"alternate_name_hex", "fscrypt_auth_hex", "fscrypt_file_hex"} {
 		expectHex(key, c.take(uint64(c.u32())))
 	}
+	features := "08000000ffffff0000000000"
+	if inodeVersion == 7 {
+		features = "08000000ffff3f0000000000" // Reef predates CHARMAP and BLOCKDIFF.
+	}
 	// Closed identity: current head v3 with its struct_len, the legacy u8
 	// counts as truncated copies of the 32-bit counts, and the reviewed op.
 	if !c.done() || headVersion != 3 || structLen != nativeRequestHeadBytes || op != want.op || ino != want.ino || flags != want.flags ||
 		retry != want.retry || forward != want.forward || uint32(legacyRetry) != retry&0xff || uint32(legacyForward) != forward&0xff ||
-		int(releases) != want.releases || receipt["source_mds_features_hex"] != "08000000ffffff0000000000" {
+		int(releases) != want.releases || receipt["source_mds_features_hex"] != features {
 		bad = append(bad, "request identity or trailing bytes")
 	}
 	if len(bad) != 0 {
