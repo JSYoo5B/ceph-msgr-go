@@ -99,9 +99,10 @@
 // an OSD requires UID (bit 0), PGID64 (bit 9) and OSDENC (bit 13)
 // (osd_required in ceph_osd.cc); an MDS requires UID and PGID64 (ceph_mds.cc);
 // a MGR's DaemonServer requires UID and PGID64 of the MON's MgrClient
-// (DaemonServer::init in mgr/DaemonServer.cc). The repository's masks
-// (TestFeatureMasksByRole in messenger) contain PGID64 only in the MON
-// and OSD connector rows and contain neither UID nor OSDENC.
+// (DaemonServer::init in mgr/DaemonServer.cc). The MON role advertises
+// PGID64, PGPOOL3 and OSDENC to clients and to OSD, MDS and MGR peers on
+// service connections. It also advertises UID to OSD and MDS peers, and
+// UID and PGID64 when dialing a MGR (internal/policy.TestFeatureMasksByRole).
 //
 // Accepting side (Monitor::handle_auth_request):
 //

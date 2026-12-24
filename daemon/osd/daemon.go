@@ -286,10 +286,11 @@ func (o *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 	return o.core.WaitRotatingKeys(ctx, after)
 }
 
-// Close ends the MON session, the worker, every MGR and heartbeat session
-// and heartbeat listener of this daemon and every send in progress, and
-// joins their workers; a failure of the daemon ends them the same way. It
-// sends no MOSDMarkMeDown; that is the consumer's decision.
+// Close ends the MON, MGR, heartbeat and object sessions, the heartbeat
+// and public listeners, the cluster messenger, their sessions and all
+// pending sends. It joins the workers. Daemon failure also ends these
+// sessions and sends. The consumer decides whether to send MOSDMarkMeDown
+// before Close.
 func (o *Daemon) Close() error { return o.core.Close() }
 
 // rotatingKey is the exact-ID lookup of a held rotating OSD secret.

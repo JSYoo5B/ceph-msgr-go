@@ -73,7 +73,7 @@ type Options struct {
 	// ErrInboundOverflow.
 	MaxInboundBytes int
 	// MaxInFlight bounds the object requests outstanding at once across
-	// all of the daemon's OSD sessions (osd.Open), as
+	// all of the daemon's OSD sessions (Daemon.OpenOSD), as
 	// control.Options.MaxInFlight does for a control.Client: default 64, at
 	// least 1, at most 1024. A request beyond it waits for a slot before
 	// anything is encoded or sent.
@@ -337,9 +337,9 @@ func (m *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 	return m.core.WaitRotatingKeys(ctx, after)
 }
 
-// Close ends the MON session, the worker, every MGR session and the MDS
-// messenger of this daemon and every send in progress, and joins their
-// workers; a failure of the daemon ends them the same way. It sends nothing
+// Close ends the MON, MGR and OSD sessions, the MDS messenger and its
+// sessions, and all pending sends. It joins the workers. Daemon failure
+// also ends these sessions and sends. Close sends nothing
 // (no final beacon); that is the consumer's decision.
 func (m *Daemon) Close() error { return m.core.Close() }
 

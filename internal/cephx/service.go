@@ -142,8 +142,8 @@ type ServiceVerifier struct {
 type ServiceOptions struct{ Secure bool }
 
 // NewServiceVerifier verifies authorizers for service (the accepting
-// daemon's entity type) with lookup. secure selects the secure-mode reply
-// with a connection secret; CRC mode returns the nonce-only reply.
+// daemon's entity type) with lookup. options.Secure selects a reply with
+// a connection secret. CRC mode returns the nonce-only reply.
 func NewServiceVerifier(service uint32, lookup ServiceKeyLookup, options ServiceOptions) *ServiceVerifier {
 	v := &ServiceVerifier{service: service, lookup: lookup, random: rand.Reader}
 	if options.Secure {

@@ -201,8 +201,9 @@
 // standby-replay) and the consumer's listener address vector, and refuses to
 // send a beacon whose global_id differs from the global ID the MON session
 // authenticated. The library does not decide the rank: the consumer sets it
-// from the MDSMap it received, and a rank change starts a new generation of
-// every MDS-peer and OSD session. An accepting endpoint publishes a peer with
+// from the MDSMap it received. Changing the messenger name closes MDS-peer
+// sessions with ErrMessengerRenamed. Existing OSD sessions keep the name
+// they presented. An accepting endpoint publishes a peer with
 // the authenticated entity, global ID and caps, and the presented gid marked
 // unauthenticated; the stale-source rule above is the consumer's.
 //

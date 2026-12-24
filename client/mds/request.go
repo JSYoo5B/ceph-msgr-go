@@ -523,7 +523,6 @@ func (s *Session) failRequestsLocked(cause error) {
 	}
 }
 
-// dispatchReply routes MClientReply and MClientRequestForward. s.mu is held.
 // convertedCompletedReply reports the one reply whose operation legitimately
 // differs from its request. A retried non-REPLAY MKNOD, MKDIR or SYMLINK whose
 // journaled completed-request record holds the inode it created is rewritten
@@ -544,6 +543,7 @@ func convertedCompletedReply(request Request, op uint32) bool {
 	return op == cephmds.OpGetattr
 }
 
+// dispatchReplyLocked routes MClientReply and MClientRequestForward with s.mu held.
 func (s *Session) dispatchReplyLocked(msg message.Message, received time.Time) error {
 	call := s.requests[msg.Transaction]
 	if call == nil {
