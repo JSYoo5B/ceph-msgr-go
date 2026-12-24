@@ -237,7 +237,7 @@ var releaseFeatureBits = [64]featureBit{
 	49: {"SERVER_SQUID", 2, "only the untraced request-v9/reply-v8 OSD profile requires 49+57; no OTEL, trace acceptance or CRUSH_MSR; the OSD role's public acceptor decodes MOSDOp 9/3 with it; MON-role MON-peer admission only"},
 	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; on OSD role cluster sessions it selects ECSubWrite 5/1, ECSubReadReply 2/2 and the aligned MOSDRepOp transaction, all decoded; on its public sessions a stock OSD keeps an MOSDOp's shard as sent; never on client sessions (a Tentacle-only client need not promise every Tentacle daemon feature); MGR role to MON selects raw OSDMap encoding"},
 	51: {"-", 0, ""},
-	52: {"SERVER_UMBRELLA", 2, "v21.2.2 MON quorum admission only, no client or OSD EC selection"},
+	52: {"SERVER_UMBRELLA", 2, "v21.2.2 MON quorum admission and MGR to MON raw OSDMap encoding, no client or OSD EC selection"},
 	53: {"-", 0, ""},
 	54: {"-", 0, ""},
 	55: {"-", 0, ""},
