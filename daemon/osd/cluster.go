@@ -119,9 +119,7 @@ type ClusterState struct {
 // Cluster is this OSD's cluster messenger. Its methods are safe for
 // concurrent use; the daemon's Close or failure closes it.
 //
-// OSD role cluster sessions (daemon/osd, "Part 2: peering and
-// replication", and "Cluster-session reset, restart and resumption"). A
-// stock OSD's ms_cluster serves and dials OSD peers at their cluster
+// A stock OSD's ms_cluster serves and dials OSD peers at their cluster
 // addresses under lossless_peer(osd_required) (not lossy, not server,
 // standby, no reset check, ceph/ceph/blob/v20.2.4/src/ceph_osd.cc), and
 // either side may dial (OSDService::get_con_osd_cluster in
@@ -130,7 +128,7 @@ type ClusterState struct {
 // (messenger.Lossless with messenger.PeerNoReset): one ClusterPeer per
 // peer cluster address, which outlives its transports.
 //
-// Session policy, as native: a transport fault requeues what the peer did
+// As in Ceph, a transport fault requeues what the peer did
 // not acknowledge and resumes with SESSION_RECONNECT, the receiver
 // discarding sequences it already has; a peer without the session (one
 // that restarted) answers with a full SESSION_RESET, which discards the

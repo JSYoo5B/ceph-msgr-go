@@ -131,8 +131,6 @@ type State struct {
 // Daemon is one MGR daemon identity's MON control channel. Its methods are
 // safe for concurrent use. Close releases its connection and worker.
 //
-// MGR daemon-role MON control channel.
-//
 // A Daemon is the MON side of a manager implementation above this
 // library: it authenticates a named mgr.<id> principal to stock MON as the
 // MGR entity type, keeps the MON-assigned global ID, subscribes to monmap and mgrmap,
@@ -146,7 +144,7 @@ type State struct {
 // addresses a beacon advertises are caller input either way, and the
 // bound listener address is reported by the listener, not here.
 //
-// Native reference (ceph/ceph/blob/v20.2.4/): src/mgr/MgrStandby.cc (want
+// The protocol follows Ceph v20.2.4 src/mgr/MgrStandby.cc (want
 // keys MON|OSD|MDS|MGR, mgrmap subscription, messenger name MGR(global ID),
 // beacon content and activation by comparing MgrMap.active_gid with the
 // MON-issued global ID), src/mon/MonClient.cc (in-session ticket renewal and

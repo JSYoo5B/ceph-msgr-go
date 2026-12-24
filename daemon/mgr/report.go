@@ -20,8 +20,6 @@ var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired"
 // empty one, and a nonempty one replaces it whatever its epoch. Digest is
 // one encoded PGMapDigest and is required.
 //
-// MGR daemon reports to MON.
-//
 // An active native MGR sends its MON an MMonMgrReport every report period
 // (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc, send_report): its health
 // checks, an encoded ServiceMap when it changed, its progress events and its

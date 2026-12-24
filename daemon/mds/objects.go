@@ -29,17 +29,17 @@ var mdsObjectOperations = map[osd.Opcode]bool{
 // for concurrent use; Close ends it, and the daemon's Close or failure also
 // ends it.
 //
-// MDS daemon role, part 3: role-authenticated journal and metadata object
-// traffic (daemon/mds). A stock MDS's Objecter shares the MDS
+// The session carries journal and metadata object traffic authenticated
+// as the MDS. A stock MDS's Objecter shares the MDS
 // messenger (MDSRank::MDSRank), so its OSD sessions are MDS sessions: they
 // present HELLO entity type MDS, the daemon's messenger name as CLIENT_IDENT
 // numeric name (the rank it holds or its GID in standby-replay) and its
 // address vector, with a CephX OSD
 // service authorizer built from the mds.<name> ticket, under the stock MDS's
-// default policy lossy_client(OSDREPLYMUX). Native reference
-// (ceph/ceph/blob/v20.2.4/src/): ceph_mds.cc main, mds/MDSRank.cc,
-// osdc/Objecter.cc, osdc/Journaler.cc, osdc/Filer.cc, messages/MOSDOp.h and
-// osd/PrimaryLogPG.cc.
+// default policy lossy_client(OSDREPLYMUX). See Ceph v20.2.4
+// src/ceph_mds.cc main, src/mds/MDSRank.cc,
+// src/osdc/Objecter.cc, src/osdc/Journaler.cc, src/osdc/Filer.cc,
+// src/messages/MOSDOp.h and src/osd/PrimaryLogPG.cc.
 //
 // The OSD names an operation by the message source and the
 // client incarnation when the request carries no explicit reqid

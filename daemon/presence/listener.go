@@ -246,8 +246,6 @@ func init() {
 // Peer is one published daemon or client session. Its methods are safe for
 // concurrent use.
 //
-// MGR daemon messages on a Peer (protocol stage 3).
-//
 // Inbound, a peer's MMgrOpen, MMgrUpdate, MMgrReport, MPGStats, MMgrClose,
 // MMgrCommand and MCommand are decoded in arrival order by internal/proto/mgr
 // and internal/proto/command and delivered beside their raw

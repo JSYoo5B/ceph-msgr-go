@@ -266,9 +266,8 @@ func (s clientSend) AcknowledgedIn() uint64 { return 0 }
 // An Endpoint is the messenger side of one monitor
 // that the consumer implements; it decides nothing a monitor decides.
 //
-// Peers and policies (ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
-// ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc; wire contract in
-// messenger.Lossless, messenger.Accept and Endpoint):
+// Endpoint uses messenger.Lossless and messenger.Accept to implement the
+// following peer policies (Ceph v20.2.4 src/ceph_mon.cc and src/mon/Monitor.cc):
 //
 //   - MON peers, either side connecting (Listen, DialMon): lossless
 //     sessions that resume across transport breaks and reset as native

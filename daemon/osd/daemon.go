@@ -132,11 +132,9 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 // Daemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
 //
-// OSD daemon role, part 1 (daemon/osd states the source facts it rests
-// on; these doc comments are its contract): an OSD identity's MON control
-// channel, its MGR session (ManagerSession) and its heartbeat sessions
-// (HeartbeatSession). The library is the protocol layer
-// only: it decides nothing about failure, placement or map application.
+// Daemon also manages MGR sessions (ManagerSession) and heartbeat
+// sessions (HeartbeatSession). The consumer decides how to handle
+// failures, place objects and apply maps.
 //
 // A Daemon authenticates osd.<id> to a MON with the native
 // OSD want_keys (MON, OSD, MGR and AUTH) and presents, on every MON session,

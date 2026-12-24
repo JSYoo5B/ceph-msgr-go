@@ -60,8 +60,6 @@ func (id PeerIdentity) clone() PeerIdentity {
 // PeerSession is one accepted public session. Its methods are safe for
 // concurrent use.
 //
-// Client operation traffic at the OSD role's public acceptor
-// (daemon/osd, "Client operation traffic at an accepting OSD"; part 4).
 // A stock OSD's ms_public admits clients and OSD objecter peers under
 // stateless_registered_server(0) (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc),
 // and OSD::ms_fast_dispatch (osd/OSD.cc) queues CEPH_MSG_OSD_OP 42 and
@@ -169,10 +167,9 @@ type PeerListenerState struct {
 // PeerListener accepts public sessions. Its methods are safe
 // for concurrent use; the daemon's Close or failure closes it.
 //
-// OSD role public acceptor (daemon/osd, "Part 1", required scope 1,
-// and "Messengers, directions and session policies"). A stock OSD serves
-// ms_public at its public address and ms_cluster at its cluster address
-// (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc). ListenPeers serves ms_public
+// A stock OSD serves ms_public at its public address and ms_cluster at
+// its cluster address (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc).
+// ListenPeers serves ms_public
 // for this daemon: it verifies each peer's CephX OSD service authorizer
 // against the daemon's rotating OSD service secrets by exact secret ID,
 // exchanges CLIENT_IDENT and SERVER_IDENT, runs the consumer's Authorize on
@@ -180,15 +177,14 @@ type PeerListenerState struct {
 // ticket's identity and caps and the negotiated features beside it.
 // ms_cluster is the lossless OSD cluster messenger, Daemon.Cluster.
 //
-// Admitted peers and masks: clients and OSD objecter peers (a stock OSD's
-// default stateless_registered_server(0) policy). Both are offered
+// The listener admits clients and OSD objecter peers under a stock OSD's
+// default stateless_registered_server(0) policy. Both are offered
 // OSDPublicFeatures and required to have only MSG_ADDR2. A client's numeric
 // name must be its ticket's global ID; an OSD's is reported beside its
 // ticket's osd.<id> as on heartbeat sessions. The listener refuses other
 // entity types at HELLO, before checking the peer's identity.
 //
-// Session policy: a stateless server, the stock public policy for clients
-// and OSD objecter peers. SERVER_IDENT carries flag LOSSY, a
+// The server is stateless. SERVER_IDENT carries flag LOSSY, a
 // SESSION_RECONNECT is answered with SESSION_RESET, and a session's loss
 // ends it without resumption.
 //

@@ -777,8 +777,8 @@
 //
 // # Message encoding and delivery
 //
-// MON-role messages: the MON-to-MON quorum and synchronization messages
-// and the client and daemon service messages of an accepting MON. Each
+// The MON role handles quorum and synchronization messages between monitors
+// and service messages exchanged with clients and daemons. Each
 // type's fields, header version and refusals are stated beside its codec in
 // internal/proto/mon, internal/proto/osd, internal/proto/mgr,
 // internal/proto/maps or internal/proto/mds.

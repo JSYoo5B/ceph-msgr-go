@@ -91,9 +91,9 @@ func (id HeartbeatIdentity) clone() HeartbeatIdentity {
 // HeartbeatSession is one heartbeat session. Its methods are safe for
 // concurrent use.
 //
-// OSD role heartbeat channels (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc
-// heartbeat, handle_osd_ping, _add_heartbeat_peer; ceph_osd.cc messenger
-// policies). A stock OSD runs four heartbeat messengers: back and front
+// A stock OSD runs four heartbeat messengers (Ceph v20.2.4 src/osd/OSD.cc
+// heartbeat, handle_osd_ping and _add_heartbeat_peer, and the messenger
+// policies in src/ceph_osd.cc). These consist of back and front
 // servers bound to the addresses it boots with as hb_back_addrs and
 // hb_front_addrs (stateless_server(0) for OSD peers), and back and front
 // clients (lossy_client(0)) that connect to each peer's hb_back_addrs and

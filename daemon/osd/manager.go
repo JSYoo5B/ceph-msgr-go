@@ -147,13 +147,13 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int3
 // and report schema refusals, including frames that do not fit.
 // Generation shares the daemon's counter with dialed heartbeat sessions.
 //
-// OSD role's MGR session (ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc as an
-// OSD runs it). DialManager connects to the active MGR the consumer names,
+// DialManager connects to the active MGR the consumer names,
 // with a CephX MGR service authorizer from the daemon's tickets, presenting
 // HELLO entity type OSD, CLIENT_IDENT numeric name <id> and the public
 // address vector, under the lossy_client policy a stock OSD's MgrClient
-// uses; it requires SERVER_IDENT to name the MGR global ID the consumer
-// gave. A stock MGR closes an OSD session whose OSD is not up in its OSDMap
+// uses (Ceph v20.2.4 src/mgr/MgrClient.cc). It requires SERVER_IDENT
+// to name the MGR global ID supplied by the consumer. A stock MGR closes
+// an OSD session whose OSD is not up in its OSDMap
 // (DaemonServer::handle_open), so a consumer opens it after its boot was
 // accepted. Nothing is sent on the consumer's behalf: no MMgrOpen, no
 // periodic report and no reconnection. Inbound MMgrConfigure and MMgrClose
