@@ -130,10 +130,10 @@ func nativeKey(t *testing.T, s string) Key {
 // challenge (byte-equal ciphertext for aes, equal plaintext for aes256k,
 // whose confounder is random), accepts the native client's response, and
 // produces the native final reply when given the native connection secret
-// (byte-equal for aes). A native client verifies the Go reply's structure
-// through Authorizer.Finish, the same nonce and secret checks. The
-// response replayed after another handshake's challenge, refused natively,
-// is refused here too.
+// (byte-equal for aes). The test decrypts both replies and compares their
+// plaintext with the expected version, incremented nonce and, in secure
+// mode, connection secret. Both verifiers refuse the response replayed
+// after another handshake's challenge.
 //
 //spec:vector MGR acceptor
 func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
@@ -252,10 +252,9 @@ func TestServiceVerifierRefusesWhatTheNativeVerifierRefuses(t *testing.T) {
 	}
 }
 
-// TestServiceStructuresMatchNativeEncodings compares the encodings the
-// verifier writes and reads with native ones: the challenge and both reply
-// versions byte for byte, plaintext and aes, the authorize request and the
-// ticket info (with caps, and allow_all without caps) through the decoder.
+// TestServiceStructuresMatchNativeEncodings compares test-built challenge and
+// reply bytes (plaintext and AES) and authorize request plaintext with
+// native vectors. It also decodes ticket info with caps and with allow_all.
 func TestServiceStructuresMatchNativeEncodings(t *testing.T) {
 	_, plaintexts, _ := mgrAcceptorVectors(t)
 	aes := mdsTestKey(AES, 0x52)

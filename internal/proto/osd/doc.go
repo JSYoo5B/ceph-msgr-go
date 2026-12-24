@@ -40,7 +40,9 @@
 // Unknown opcodes and flags are never sent. EXCL is admitted only on CREATE;
 // FAILOK keeps an operation's negative result and lets later operations run.
 // Mutations set WRITE, reads and guards READ, and every request asks for
-// ONDISK and RETURNVEC without a preliminary ACK. A nonzero mtime on a vector
+// ONDISK without a preliminary ACK. Only the OSD daemon objecter omits
+// RETURNVEC. A committed update then returns zero and clears all operation
+// output, retaining the executed lengths. A nonzero mtime on a vector
 // that does not write is refused because it would set nothing.
 //
 // One vector is one native transaction: an ordinary guard failure keeps its

@@ -255,12 +255,16 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	var seen []presence.PeerIdentity
 	var mu sync.Mutex
-	n, err := d.Serve(MessengerOptions{Listener: bound, AuthorizeCommand: func(_ context.Context, id presence.PeerIdentity) error {
-		mu.Lock()
-		seen = append(seen, id)
-		mu.Unlock()
-		return nil
-	}})
+	n, err := d.Serve(MessengerOptions{
+		Listener:        bound,
+		AuthorizeClient: func(context.Context, ClientIdentity) error { return nil },
+		AuthorizeCommand: func(_ context.Context, id presence.PeerIdentity) error {
+			mu.Lock()
+			seen = append(seen, id)
+			mu.Unlock()
+			return nil
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,20 +274,23 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		return daemontest.DialOSDPeer(t, endpoint.String(), c)
 	}
 	// An OSD is not a peer of the MDS messenger, a ticket for the MGR
-	// service does not verify against the MDS secrets, and a CLIENT that
-	// asks for a lossy session is refused (CLIENT sessions are lossless).
+	// service does not verify against the MDS secrets, and CLIENT sessions
+	// require both a clear lossy flag and a nonzero cookie.
 	if _, err := dial(daemontest.OSDPeerConfig{Osd: 2, GlobalID: 700}); err == nil {
 		t.Fatal("OSD peer admitted")
 	}
 	if _, err := daemontest.DialOSDPeer(t, endpoint.String(), daemontest.OSDPeerConfig{PeerType: uint8(ceph.EntityTypeMgr), GlobalID: 701, SecretID: 6, RingKey: cephx.FromKey(ring), Target: address, Required: messenger.RequiredFeatures}); err == nil {
 		t.Fatal("MGR-service ticket admitted")
 	}
-	if _, err := dial(daemontest.OSDPeerConfig{Client: true, GlobalID: 702}); err == nil {
+	if _, err := dial(daemontest.OSDPeerConfig{Client: true, GlobalID: 702, Cookie: 1}); err == nil {
 		t.Fatal("lossy CLIENT admitted")
+	}
+	if _, err := dial(daemontest.OSDPeerConfig{Client: true, GlobalID: 703, Lossless: true}); err == nil {
+		t.Fatal("CLIENT with zero cookie admitted")
 	}
 	peerMGR, err := dial(daemontest.OSDPeerConfig{PeerType: uint8(ceph.EntityTypeMgr), GlobalID: 99})
 	if err != nil {
-		r, _ := n.WaitRefusal(ctx, 3)
+		r, _ := n.WaitRefusal(ctx, 4)
 		t.Fatal(err, r)
 	}
 	defer cleanuptest.Close(peerMGR.Conn)
@@ -346,8 +353,9 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		break
 	}
 	// A dialer sees its refusal before the messenger records it, so read
-	// the three refusal records before reading State.
-	for after, refused := uint64(0), 0; refused < 3; {
+	// all four refusal records before reading State.
+	policyRefusals := 0
+	for after, refused := uint64(0), 0; refused < 4; {
 		r, err := n.WaitRefusal(ctx, after)
 		if err != nil {
 			t.Fatal("refusal records", refused, err)
@@ -355,9 +363,15 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		after = r.Sequence
 		if r.Refused {
 			refused++
+			if r.Stage == string(messenger.AcceptIdentification) && errors.Is(r.Err, messenger.ErrSessionPolicy) {
+				policyRefusals++
+			}
 		}
 	}
-	if st := n.State(); st.CommandPeers != 1 || st.Clients != 0 || st.Peers != 0 || st.Refused < 3 {
+	if policyRefusals != 2 {
+		t.Fatalf("got %d session policy refusals, want 2", policyRefusals)
+	}
+	if st := n.State(); st.CommandPeers != 1 || st.Clients != 0 || st.Peers != 0 || st.Refused < 4 {
 		t.Fatalf("messenger state %+v", st)
 	}
 	// MarkDown does not touch the lossy command session.

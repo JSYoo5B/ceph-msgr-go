@@ -429,8 +429,15 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 	}
 }
 
-// The decoded MMDSLoadTargets is the public mon.MonLoadTargets, so a consumer
-// outside this module can switch on it (TestMonLoadTargetsPublicSwitch).
+// NativeLoadTargetsForTest passes a native frame through the peer decoder
+// for the external package's public type switch.
+func NativeLoadTargetsForTest(t *testing.T) InboundMessage {
+	t.Helper()
+	m := monServiceMessage(t, monServiceVectors(t), "mds-load-targets")
+	p := Peer{endpoint: &Endpoint{options: EndpointOptions{MaxFrameSize: uint32(m.FrameSize())}}}
+	return p.decoded(InboundMessage{Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data})
+}
+
 func TestMonLoadTargetsDecodesToPublicType(t *testing.T) {
 	m := monServiceMessage(t, monServiceVectors(t), "mds-load-targets")
 	v, err := decodeMessage(m, uint32(m.FrameSize()))

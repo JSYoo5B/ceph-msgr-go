@@ -54,6 +54,19 @@ class MgrMessagesReceiptTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "envelope"):
                     oracle.collect(root)
 
+    def test_truncated_refusal_requires_exact_boolean_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.model(root)
+            name = "report-truncated"
+            self.assertIs(oracle.collect(root)[name]["decoded"]["native_refused"], True)
+            for record in ({"native_refused": 1}, {"native_refused": 1.0},
+                           {}, {"native_refused": True, "extra": True}):
+                with self.subTest(record=record):
+                    (root / (name + ".decoded.json")).write_text(json.dumps(record))
+                    with self.assertRaisesRegex(RuntimeError, "refusal receipt differs: " + name):
+                        oracle.collect(root)
+
     def test_refusal_receipt_required(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

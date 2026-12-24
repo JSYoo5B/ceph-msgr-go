@@ -120,7 +120,8 @@ func (c *clientRef) mdsConns() *mdsConnectionState {
 	})
 }
 
-func (c *clientRef) openFreshMDS(ctx context.Context, address ceph.Address, rank int32, auth messenger.Authenticator) (*messenger.Transport, error) {
+func (m *Connection) openFreshMDS(ctx context.Context, auth messenger.Authenticator) (*messenger.Transport, error) {
+	c, address := m.client, m.address
 	conn, address, err := c.core.DialPeer(ctx, connect.DialAddress(address), address)
 	if err != nil {
 		return nil, err
@@ -128,20 +129,15 @@ func (c *clientRef) openFreshMDS(ctx context.Context, address ceph.Address, rank
 	// A fresh MDS transport identifies as the client's one instance, like
 	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
 	// entry selects fresh stateful admission; ordinary sessions stay lossy.
-	if c.options.EnableCephFS {
-		return policy.HandshakeFreshCephFS(ctx, conn, policy.DialOptions{Target: address,
-			Instance: c.core.Instance,
-			Auth:     auth,
-			Mode:     connect.Mode(c.options.ConnectionMode),
-			Limit:    c.options.MaxFrameSize,
-			Timeout:  c.options.ConnectTimeout}, rank)
+	opts := policy.DialOptions{Target: address, Instance: c.core.Instance, Auth: auth,
+		Mode: connect.Mode(c.options.ConnectionMode), Limit: c.options.MaxFrameSize, Timeout: c.options.ConnectTimeout}
+	if m.standbyGID != 0 {
+		return policy.HandshakeStandbyMDS(ctx, conn, opts)
 	}
-	return policy.HandshakeFreshMDS(ctx, conn, policy.DialOptions{Target: address,
-		Instance: c.core.Instance,
-		Auth:     auth,
-		Mode:     connect.Mode(c.options.ConnectionMode),
-		Limit:    c.options.MaxFrameSize,
-		Timeout:  c.options.ConnectTimeout}, rank)
+	if c.options.EnableCephFS {
+		return policy.HandshakeFreshCephFS(ctx, conn, opts, m.target.Rank)
+	}
+	return policy.HandshakeFreshMDS(ctx, conn, opts, m.target.Rank)
 }
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS

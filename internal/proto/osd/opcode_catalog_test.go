@@ -164,7 +164,7 @@ func TestOpcodeCatalogMatchesTheEncoder(t *testing.T) {
 		}
 	}
 	for code := 0; code <= 0xffff; code++ {
-		want := status[uint16(code)] == implemented
+		want := status[uint16(code)] == implemented || status[uint16(code)] == daemonOriginated && uint16(code) == OpCopyGet
 		if got := SupportedOperation(uint16(code)); got != want {
 			t.Errorf("SupportedOperation(%#x) = %v, catalog implemented = %v", code, got, want)
 		}

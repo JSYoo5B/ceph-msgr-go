@@ -22,6 +22,10 @@ type OSD[Op, Reply, Batch any] struct {
 	// flags, extent, truncation, data, version and the xattr, OMAP and
 	// class inputs.
 	Operation func(Op) osdproto.Operation
+	// RequestOperation also includes the opcode-specific inputs.
+	RequestOperation func(Op) osdproto.Operation
+	// Outputs fills typed results after the reply has passed validation.
+	Outputs func(*Reply, osdproto.Reply)
 	// Reply copies a decoded reply, with its raw front and data, into the
 	// public reply.
 	Reply func(osdproto.Reply) Reply

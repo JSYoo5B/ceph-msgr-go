@@ -36,7 +36,8 @@ Steps, each on the handle named:
    stock primary's own Objecter reads it from the Go OSD with COPY_GET.
    The tool's exit code and the destination's bytes (read by handle A) are
    reported, and the destination is removed again.
-7. Handle A deletes the object and reports a later STAT.
+7. Seed a fresh source on the stock primary and read its bytes and metadata
+   independently for the reverse COPY_GET. Handle A deletes the object and reports a later STAT.
 
 Every operation is bounded by rados_osd_op_timeout; nothing is resent by
 this oracle (the Objecter itself resends after a backoff).
@@ -47,6 +48,7 @@ import os
 import pathlib
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -244,6 +246,36 @@ def mode_osdclient(rados, cluster, request, out, run=subprocess.run):
         result["copy_stderr"] = proc.stderr.decode(errors="replace")[-512:]
         result["copy_read_code"], result["copy_read"] = read(stock, copy)
         result["copy_remove"] = lib.rados_remove(stock, copy)
+
+        # Reverse direction. The Go session removes this object after copying.
+        source = request["copy_object"]
+        payload = data * 32
+        rados.native.check(lib.rados_write_full(stock, copy, payload, len(payload)))
+        base = args[:args.index("-p")] + ["-p", request["stock_pool"]]
+
+        def cli(*parts):
+            return run(base + list(parts), check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=30).stdout
+
+        attrs, entries = {}, {}
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "value"
+            for key in ("first", "second"):
+                cli("setxattr", source, key, "attr-" + key)
+                attrs[key] = cli("getxattr", source, key).decode()
+                cli("setomapval", source, key, "omap-" + key)
+                cli("getomapval", source, key, str(path))
+                entries[key] = path.read_text()
+                path.unlink()
+            cli("setomapheader", source, "header")
+            cli("getomapheader", source, str(path))
+            header = path.read_text()
+        n, content = read(stock, copy)
+        metadata = stat(stock, copy)
+        if n != len(payload) or metadata["code"] != 0 or metadata["size"] != n:
+            raise ValueError("stock copy source readback failed")
+        result["source"] = dict(name=source, data=content, attrs=attrs, entries=entries,
+                                header=header, mtime=metadata["mtime"], size=n)
 
         # 7. Delete.
         result["remove"] = lib.rados_remove(io_a, obj)

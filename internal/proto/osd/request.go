@@ -40,11 +40,18 @@ func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if err := ValidateIgnoreCache(r.Request, features); err != nil {
-		return PreparedRequest{}, err
-	}
-	if err := ValidateCacheRequest(r.Request, features); err != nil {
-		return PreparedRequest{}, err
+	if !r.Objecter {
+		if r.Flush || r.MapSnapClone {
+			return PreparedRequest{}, ErrRequest
+		}
+		if err := ValidateIgnoreCache(r.Request, features); err != nil {
+			return PreparedRequest{}, err
+		}
+		if err := ValidateCacheRequest(r.Request, features); err != nil {
+			return PreparedRequest{}, err
+		}
+	} else if version != 6 {
+		return PreparedRequest{}, ErrRequest
 	}
 	if err := ValidateSetChunkRequest(r.Request); err != nil {
 		return PreparedRequest{}, err
@@ -187,7 +194,7 @@ func requestFront(r RoutedRequest, flags uint64, version uint16) wire.Encoder {
 	if version == 6 {
 		e.U32(r.ClientInc)
 		e.U32(r.MapEpoch)
-		e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
+		e.U32(uint32(flags | r.baseFlags()))
 		e.U32(r.MTimeSeconds)
 		e.U32(r.MTimeNanoseconds)
 		e.U64(0) // zero reassert_version.version.
@@ -198,7 +205,7 @@ func requestFront(r RoutedRequest, flags uint64, version uint16) wire.Encoder {
 		encodeSPG(&e, r.PG, r.Shard)
 		e.U32(r.Hash)
 		e.U32(r.MapEpoch)
-		e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
+		e.U32(uint32(flags | r.baseFlags()))
 		identity := wire.Encoder{}
 		identity.U8(0) // authenticated entity name is restored by the server.
 		identity.U64(0)
@@ -267,4 +274,20 @@ func encodeLocator(e *wire.Encoder, loc cephosd.Locator) {
 		compat = 6
 	}
 	e.Struct(6, compat, body.Data)
+}
+
+// Tentacle osdc/Objecter.cc adds KNOWN_REDIR and SUPPORTSPOOLEIO.
+// FLUSH and MAP_SNAP_CLONE are source request flags from PrimaryLogPG.
+func (r Request) baseFlags() uint64 {
+	if !r.Objecter {
+		return cephosd.FlagOnDisk | FlagReturnVec
+	}
+	flags := uint64(cephosd.FlagOnDisk | 0x400000 | 0x8000000)
+	if r.Flush {
+		flags |= 0x40000
+	}
+	if r.MapSnapClone {
+		flags |= 0x80000
+	}
+	return flags
 }

@@ -336,11 +336,13 @@
 //     (11), 2/2 without OSDENC; messages/MOSDMap.h lines 106-115), which stock
 //     OSDs push to cluster peers (OSDService::maybe_share_map, osd/OSD.cc
 //     lines 5900 and 6124, and send_incremental_map), and nested pool
-//     encodings (osd/osd_types.cc line 3415). Deferred to part 2, which
-//     carries the cluster session and reuses the part-1 MOSDMap decoder of the
-//     head form; on the MON session the same three bits are deferred to part
-//     1, because the MON's MOSDMap encoder selects its header by them although
-//     the MON does not require them.
+//     encodings (osd/osd_types.cc line 3415). ClusterPeer sends and receives
+//     MOSDMap 4/3 in order with peering traffic. Older envelopes stay raw.
+//     Send requires all three bits and refuses more than 4096 blobs or a
+//     frame above MaxFrameSize. The consumer supplies the trim lower bound
+//     and maps encoded for this generation's negotiated features, sends
+//     the share before dependent traffic and tracks the peer's epochs.
+//     No maps are split, recoded or applied by the library.
 //   - SERVER_LUMINOUS (21) and its aliases RESEND_ON_SPLIT, RADOS_BACKOFF,
 //     OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS (include/ceph_features.h lines
 //     114-118). Required by a stock MON (ceph_mon.cc lines 805-807) and MGR
@@ -804,13 +806,31 @@
 // reservation on an empty size-2 PG. The primary reports a newer clean
 // scrub stamp and active+clean with the same acting set.
 //
+// # Outgoing object operations
+//
+// Daemon.OpenOSD uses the separate unbound ms_objecter identity osd.<id>,
+// the OSD service authorizer from the daemon ticket and lossy_client with
+// OSDREPLYMUX (Tentacle ceph_osd.cc). Sessions share an instance nonce,
+// increasing global sequence, transaction counter and MaxInFlight budget.
+// The v6 request carries the caller's client incarnation and the negotiated
+// MDS object mask plus OSD_CACHEPOOL for tier admission. The base flags
+// are ONDISK, KNOWN_REDIR and SUPPORTSPOOLEIO (osdc/Objecter.cc).
+// No RESEND_ON_SPLIT is offered because the PG is raw. A stock OSD holds
+// blocked operations. Unexpected backoffs go to Next without an ACK.
+//
+// PrimaryLogPG in osd/PrimaryLogPG.cc uses LIST_SNAPS for promotion,
+// COPY_GET after an optional ASSERT_VER for copy chunks, READ followed
+// by an optional ASSERT_VER for manifest data, CALL for class gathers and
+// manifest references, and DELETE or COPY_FROM for flush writeback.
+// Proxy reads, chunked proxy reads and proxy writes forward arbitrary
+// client operations under tier or manifest policy. They are excluded,
+// and v6 cannot carry a proxied write's explicit client request ID.
+// The consumer chooses placement, object versions, cache and manifest
+// policy, chunk continuation, storage and any retry. A lost reply can
+// leave execution unknown. No operation is replayed automatically.
+//
 // # Outside the parts
 //
-//   - The OSD's own objecter traffic (ms_objecter, entity osd.<id>,
-//     lossy_client(OSDREPLYMUX)) is client-path traffic. A consumer that needs
-//     it (copy-from, tiering, class calls) uses the client API; whether that
-//     API admits an osd.<id> entity is not verified here and is not a new wire
-//     family.
 //   - Cluster logging (MLog 52 to the MON) and central configuration (MConfig,
 //     MGetConfig): consumer content over existing MON session machinery; no
 //     OSD-role exchange of the parts depends on them.
@@ -1085,6 +1105,5 @@
 // assert is active in the release image; peering with a Go replica that
 // itself holds a nonempty log; the MON's handling of a Go boot with
 // partial feature claims; the partial-reset and peer-restart continuations on
-// a stock cluster session; and whether the current client API admits an
-// osd.<id> entity.
+// a stock cluster session.
 package osd

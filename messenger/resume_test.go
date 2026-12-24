@@ -176,15 +176,15 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			}
 		})
 	}
-	if _, err := testResume(context.Background(), &net.TCPConn{}, ceph.Address{}, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil {
-		t.Fatal("incomplete resume state accepted")
+	if _, err := testResume(context.Background(), &net.TCPConn{}, ceph.Address{}, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil || err.Error() != "ceph messenger: incomplete stateful resume state" {
+		t.Fatal("expected incomplete resume state refusal", err)
 	}
 	// A state without the identifying instance could not advance its
 	// sequence, so it is refused before any frame.
 	client, server := net.Pipe()
 	defer cleanuptest.Close(server)
-	if _, err := testResume(context.Background(), client, ceph.Address{Type: 2}, nil, SecureMode, 4096, time.Second, state); err == nil {
-		t.Fatal("resume state without a client instance accepted")
+	if _, err := testResume(context.Background(), client, ceph.Address{Type: 2}, nil, SecureMode, 4096, time.Second, state); err == nil || err.Error() != "ceph messenger: incomplete stateful resume state" {
+		t.Fatal("expected incomplete resume state refusal", err)
 	}
 }
 

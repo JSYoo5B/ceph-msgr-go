@@ -41,7 +41,11 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 			// The union stays zero; the indata carries the chunk.
 			payloadBytes = setChunkDataBytes(op.SetChunk)
 		}
-		if IsWatchOperation(op.Code) {
+		if op.Code == OpCopyGet {
+			e.U64(uint64(op.CopyGet.MaxBytes))
+			e.Raw(make([]byte, 20))
+			payloadBytes = copyGetBytes(op.CopyGet)
+		} else if IsWatchOperation(op.Code) {
 			encodeWatchUnion(e, op)
 		} else if isXattrOperation(op.Code) {
 			encodeXattrUnion(e, op)
@@ -98,6 +102,10 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 			data = appendSetChunkData(data, op.SetChunk)
 			continue
 		}
+		if op.Code == OpCopyGet {
+			data = appendCopyGet(data, op.CopyGet)
+			continue
+		}
 		if isXattrOperation(op.Code) {
 			data = append(data, op.Xattr.Name...)
 		}
@@ -118,6 +126,8 @@ func operationReplyBudget(limit uint32, budget uint64, ops []Operation) (uint64,
 	for _, op := range ops {
 		var outputBytes uint64
 		switch op.Code {
+		case OpCopyGet:
+			outputBytes = uint64(op.CopyGet.MaxBytes)
 		case ceph.OSDOpRead:
 			outputBytes = op.Length
 		case ceph.OSDOpStat:

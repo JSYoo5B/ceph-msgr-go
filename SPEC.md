@@ -68,6 +68,7 @@ control and heartbeat part is likewise in the doc comments of
 `daemon/osd/heartbeat.go`. Peering and replication are in `daemon/osd/cluster.go`,
 `daemon/osd/cluster_messages.go` and `daemon/osd/peer_listener.go`. Client
 traffic is in `daemon/osd/client_traffic.go` and `daemon/osd/listener.go`.
+Outgoing object operations are in `daemon/osd/objects.go`.
 The inter-OSD scrub contract is in part 5 of the `daemon/osd` package
 documentation and on `ClusterPeer.Next`, `ClusterMessage`, `ClusterOutbound`
 and `ClusterPeer.Send`. The wire values are in `ceph/osd`.
@@ -157,9 +158,10 @@ The index records neither completeness nor a passing run.
 | MGR daemon messages | `daemon/mgr.Daemon.DialManager`, `daemon/presence` and `internal/proto/mgr` | Stock MON command proxy, MDS metric exchange and standby reports verified on secure IPv4. A Go standby opened sessions before and after stock failover. A standby registered without hostname lost its sessions. The consumer supplies opaque metric payloads, OSD target PGs, epochs and force options. Scrub and deep scrub advanced PG stamps. Force and cancellation reached the PG, with no evidence of recovery scheduling. MMgrUpdate, populated MDS queries, repair, forced backfill, query descriptors beyond CLIENT_ID/OPS/BYTES and unsent or uncertain replies have only vector or synthetic coverage |
 | OSD daemon control and heartbeat | `daemon/osd.Daemon`, MGR session, heartbeat channels, public listener and cluster messenger | Preboot osdmap version and fsid command replies verified over secure and CRC IPv4. CRC front heartbeats verified Snappy in both directions with either OSD dialing. PG temp, PG created and ready-to-merge are vector-only. Secure/aes256k IPv6 with separate networks verified boot and stock OSD pings on public front and cluster back endpoints |
 | OSD daemon client operation traffic | `daemon/osd.PeerListener` and accepting codecs in `internal/proto/osd` and `internal/proto/maps` | A stock librados MCommand reached the public listener on split secure/aes256k IPv6. Live MOSDOp 9 on IPv4. Version 8 and refusals of 7 and 6 are vector-only. EC shards without SERVER_TENTACLE, tiered pools and IPv6 object operations are unverified. OSD_CACHEPOOL is not advertised |
+| OSD daemon outgoing object operations | `daemon/osd.ObjectSession` and the shared daemon object session | Tentacle v6 on the legacy-v6 IPv4 profile. A stock primary answered chunked COPY_GET and DELETE from an OSD identity. Flush COPY_FROM, LIST_SNAPS and CALL are vector-only. Tier and manifest policy stay with the caller. |
 | OSD daemon recovery and backfill | `daemon/osd.ClusterPeer` and `ceph/osd` | A Tentacle primary restarted partial recovery across a PG interval change and completed backfill after a reservation rejection, digest and removal. Both size-2 PGs reached active+clean with a Go replica holding bytes in memory. Pull, recovery deletion, legacy reservation and EC recovery have no live evidence. Selection, persistence and reconciliation belong to the consumer. |
 | OSD daemon scrub messages | `daemon/osd.ClusterPeer` and `ceph/osd` | A Tentacle stock primary reserved, requested a map and released a Go replica on an empty size-2 PG. The primary reported a newer scrub stamp and active+clean. Deep scrub, preemption, rejection and a Go primary have no live coverage. The consumer owns scheduling, map contents and repair. |
-| OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Native CRC control frames and Go session transcripts. A stock primary and Go replica re-peered on a size-2 pool after Go down/up and both daemon restarts. The stock primary discarded an injected old reply. Same-address restart with a changed cookie and reset continuations have only synthetic coverage. The Go parity replica acknowledged EC sub-operation writes on shard 2 (k=2, m=1). EC sub-operation reads and replies remain vector-only. Recovery and backfill exercised peering with a nonempty log on the stock primary. On split secure/aes256k IPv6 a stock primary sent a PG query and acknowledged the notification on the cluster network. Go-initiated cluster sessions to stock OSDs, queued traffic across daemon replacement, peering with a nonempty log on the Go replica, Go primary and IPv6 replication remain unverified. Nested ECSubRead 2/1 is refused |
+| OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Native CRC control frames and Go session transcripts. Stock and Go OSDs exchanged MOSDMap 4/3 on a cluster session. The stock peer caught up from an older epoch. A stock primary and Go replica re-peered on a size-2 pool after Go down/up and both daemon restarts. The stock primary discarded an injected old reply. Same-address restart with a changed cookie and reset continuations have only synthetic coverage. The Go parity replica acknowledged EC sub-operation writes on shard 2 (k=2, m=1). EC sub-operation reads and replies remain vector-only. Recovery and backfill exercised peering with a nonempty log on the stock primary. On split secure/aes256k IPv6 a stock primary sent a PG query and acknowledged the notification on the cluster network. Go-initiated cluster sessions to stock OSDs, queued traffic across daemon replacement, peering with a nonempty log on the Go replica, Go primary and IPv6 replication remain unverified. Nested ECSubRead 2/1 is refused |
 | MON subscriptions | `client/control` streams and map reads, map watches in `client/osd` and `client/mds` | No authorization ACK, complete event history or autonomous map application |
 | OSD operations | `internal/proto/osd` package doc and request and profile contracts in `client/osd` | Explicit target, profile, version and feature requirements. No automatic placement or universal durability claim |
 | MDS/CephFS transport | `internal/proto/mds` and sessions in `client/mds` | Consumer-owned state, selected recovery profiles and incomplete high-level filesystem semantics |
@@ -619,8 +621,18 @@ With EnableMDSMaps, client/mds.WatchFSMap requests the full fsmap once or
 continuously. The MON checks read access to the mds service and may filter
 filesystems. Consumers receive the original encoding, filesystem MDSMaps and
 standby identities and addresses. They choose targets. A standby without a
-rank cannot be used as an mds.Target. Recovery follows the highest accepted
-epoch without promising every intervening map.
+rank cannot be used as an mds.Target. FSMapUpdate.StandbyCommand checks
+the caller's GID and exact v2 address against an up:standby entry. As
+determined from Tentacle src/client/Client.cc and src/mds/MDSDaemon.cc,
+the map associates the GID with the address. SERVER_IDENT carries the
+unranked name (-1). It cannot confirm the GID or map freshness. Each
+command uses a fresh transport without metadata OPEN or replay.
+Standby-replay and name or wildcard selection are outside this path.
+A stock Tentacle 20.2.4 standby on the secure IPv4 aes256k container
+profile returned the same version code, status and bytes as libcephfs.
+Identity mismatch, cancellation and lost replies have synthetic coverage.
+Full map recovery follows the highest accepted epoch without promising
+every intervening map.
 
 Log streams retain owned batches/cursors. Configuration streams retain raw maps;
 digest streams retain raw health/MON-status pairs. New unread configuration/digest
