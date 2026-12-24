@@ -171,10 +171,12 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 		}
 		// src/common/snap_types.cc in v21.2.2 appends a flags word.
 		version, compat := d.U8(), d.U8()
+		payload := d.Bytes()
+		b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+		b.Fail(d.Err())
 		if (version != 1 && version != 2) || compat != 1 {
-			return nil, wire.ErrVersion
+			b.Fail(wire.ErrVersion)
 		}
-		b := wire.NewDecoder(d.Bytes())
 		r := cephmds.SnapRealm{Ino: b.U64(), Created: b.U64(), Parent: b.U64(), ParentSince: b.U64(), Seq: b.U64()}
 		snaps, prior := b.U32(), b.U32()
 		if snaps > MaxRealmSnaps || prior > MaxRealmSnaps || (uint64(snaps)+uint64(prior))*8 > uint64(b.Remaining()) {

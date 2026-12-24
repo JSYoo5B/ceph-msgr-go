@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"testing"
 
@@ -325,5 +326,24 @@ func TestInodeSubvolumeWireOrder(t *testing.T) {
 		if _, err := DecodeTrace(raw, TraceShape{Target: true}); err == nil {
 			t.Fatal("inconsistent inode version accepted")
 		}
+	}
+}
+
+func TestSnapTraceErrors(t *testing.T) {
+	for _, version := range []byte{1, 2, 3} {
+		header := []byte{version, 1, 0, 0, 0, 0}
+		for n := 1; n < len(header); n++ {
+			want := io.ErrUnexpectedEOF
+			if n == 2 || n == 3 {
+				// The four-byte length exceeds the decoder's whole input limit.
+				want = wire.ErrLimit
+			}
+			if _, err := DecodeSnapTrace(header[:n]); !errors.Is(err, want) {
+				t.Fatalf("version %d cut at %d: %v", version, n, err)
+			}
+		}
+	}
+	if _, err := DecodeSnapTrace([]byte{3, 1, 0, 0, 0, 0}); !errors.Is(err, wire.ErrVersion) {
+		t.Fatal(err)
 	}
 }
