@@ -7,6 +7,8 @@ import subprocess
 import sys
 
 
+GO_LISTING = (None, (".", "integration/fixture", "tools/msgrcap", "tools/msgrcap/providercap", "tools/quality"))
+
 SCAFFOLD = {
     "internal/alloctest": "allocation refusal assertions",
     "internal/apiinventory": "source and documentation tests",
