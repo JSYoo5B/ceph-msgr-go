@@ -514,6 +514,11 @@ func TestMDSOpenLossAfterRequestFencesAddress(t *testing.T) {
 }
 
 func TestWaitOpenDuringCloseBeforeAdmission(t *testing.T) {
+	t.Run("CLOSE without OPEN", func(t *testing.T) { waitOpenDuringClose(t, false) })
+	t.Run("OPEN before CLOSE", func(t *testing.T) { waitOpenDuringClose(t, true) })
+}
+
+func waitOpenDuringClose(t *testing.T, admit bool) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	peer.sessions.Store(true)
 	short, cancel := context.WithCancel(ctx)
@@ -532,11 +537,31 @@ func TestWaitOpenDuringCloseBeforeAdmission(t *testing.T) {
 	if _, err := s.WaitOpen(short); !errors.Is(err, context.Canceled) {
 		t.Fatal("unconfirmed OPEN", err)
 	}
-	wait := make(chan error, 1)
-	go func() { _, err := s.WaitOpen(ctx); wait <- err }()
-	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if err := <-wait; !errors.Is(err, ErrSessionClosed) {
-		t.Fatal(err)
+	if admit {
+		peer.send(t, mdsSessionV7(cephmds.SessionOpen, 7, map[string]string{"key": "original"}, 0, true))
+		event, err := s.Next(ctx)
+		if err != nil || event.Op != cephmds.SessionOpen || event.Metadata["key"] != "original" || len(event.SupportedFeatures) == 0 {
+			t.Fatal(event, err)
+		}
+		// Next has consumed the OPEN. WaitOpen must have an independent copy
+		// immediately, even when its caller has no time left to wait.
+		event.Metadata["key"] = "changed"
+		event.SupportedFeatures[0] = 0
+		info, err := s.WaitOpen(short)
+		if err != nil || info.Sequence != 7 || info.Metadata["key"] != "original" || len(info.CapAuths) != 1 || len(info.SupportedFeatures) == 0 || info.SupportedFeatures[0] != 0xff {
+			t.Fatal(info, err)
+		}
+		if status := s.Status(); status.State != SessionClosing || status.RenewSequence != 0 {
+			t.Fatal(status)
+		}
+		peer.send(t, mdsSessionReply(cephmds.SessionClose, 7))
+	} else {
+		wait := make(chan error, 1)
+		go func() { _, err := s.WaitOpen(ctx); wait <- err }()
+		peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
+		if err := <-wait; !errors.Is(err, ErrSessionClosed) {
+			t.Fatal(err)
+		}
 	}
 	if err := <-closed; err != nil {
 		t.Fatal(err)

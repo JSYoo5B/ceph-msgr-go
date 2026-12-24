@@ -5,6 +5,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"maps"
 	"slices"
 	"time"
 
@@ -41,13 +42,21 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 		if s.push == 0 && update.Sequence != 0 {
 			s.push = update.Sequence
 		}
-		if s.state == SessionOpening {
+		if !s.opened {
+			// The first OPEN may cross REQUEST_CLOSE. Keep the reply
+			// without reopening a closing session.
 			s.open, s.opened = info, true
-			s.state = SessionOpen
-			renew = true
 		} else {
 			// Native clients refresh MDS features from a later OPEN.
 			s.open.SupportedFeatures, s.open.MetricFlags = info.SupportedFeatures, info.MetricFlags
+		}
+		if s.state == SessionOpening {
+			s.state = SessionOpen
+			renew = true
+		} else {
+			// Next transfers ownership independently of the OPEN snapshot.
+			event.Metadata = maps.Clone(event.Metadata)
+			event.SupportedFeatures = slices.Clone(event.SupportedFeatures)
 			err = s.pushEventLocked(event)
 		}
 	case cephmds.SessionClose:
