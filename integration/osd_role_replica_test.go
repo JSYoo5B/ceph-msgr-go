@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ const (
 	replicaScrub replicaScenario = iota
 	replicaRecovery
 	replicaBackfill
+	replicaNetwork
 )
 
 // runReplicaScenario starts the scenario's responder before boot and keeps
@@ -85,8 +87,11 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 	}
 	tag := fmt.Sprintf("%x", suffix)
 	purpose := "recovery"
-	if scenario == replicaScrub {
+	switch scenario {
+	case replicaScrub:
 		purpose = "scrub"
+	case replicaNetwork:
+		purpose = "network"
 	}
 	rule, pool := "ceph-msgr-go-rule-"+tag, "ceph-msgr-"+purpose+"-"+tag
 
@@ -181,20 +186,28 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 		t.Fatal(err)
 	}
 	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, ceph.Address) {
-		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
+	var split *osdSplitNetwork
+	if scenario == replicaNetwork {
+		split = newOSDSplitNetwork(t, before, address)
+	}
+	clusterAddress := address
+	if split != nil {
+		clusterAddress = split.cluster.Addr()
+	}
+	bind := func(name string, ip netip.Addr) (net.Listener, ceph.Address) {
+		l, err := net.Listen("tcp", net.JoinHostPort(ip.String(), "0"))
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
+		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(ip, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
-	publicListener, public := bind("public")
+	publicListener, public := bind("public", address)
 	t.Cleanup(func() { cleanuptest.Close(publicListener) })
-	clusterListener, cluster := bind("cluster")
+	clusterListener, cluster := bind("cluster", clusterAddress)
 	t.Cleanup(func() { cleanuptest.Close(clusterListener) })
-	backListener, back := bind("heartbeat back")
+	backListener, back := bind("heartbeat back", clusterAddress)
 	t.Cleanup(func() { cleanuptest.Close(backListener) })
-	frontListener, front := bind("heartbeat front")
+	frontListener, front := bind("heartbeat front", address)
 	t.Cleanup(func() { cleanuptest.Close(frontListener) })
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
@@ -239,12 +252,21 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go (&heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: store.newest, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}).serve(ctx, l)
+		server := &heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: store.newest, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}
+		if split != nil {
+			split.servers[channel] = server
+		}
+		go server.serve(ctx, l)
 	}
-	// The public messenger admits nobody: the Go OSD is never primary.
+	// Only the network scenario directs a client command to the replica.
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
 		Listener: publicListener, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
-		Authorize: func(context.Context, osd.PeerIdentity) error { return errors.New("no public peer is expected") },
+		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
+			if split != nil && peer.IdentityBound && peer.Entity == "client.admin" && peer.Target == public && peer.Local == public.Endpoint && split.public.Contains(peer.Remote.Addr()) {
+				return nil
+			}
+			return errors.New("unexpected public peer")
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -256,6 +278,9 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 		Authorize: func(_ context.Context, peer osd.ClusterIdentity) error {
 			if peer.Dialed || peer.Entity != "osd.0" || !peer.IdentityBound || peer.PeerID != 0 {
 				return errors.New("only the stock primary is expected")
+			}
+			if split != nil && (peer.Remote.Addr() != split.primary.Endpoint.Addr() || !slices.Contains(peer.Addresses, split.primary)) {
+				return errors.New("wrong primary cluster endpoint")
 			}
 			return nil
 		},
@@ -274,7 +299,7 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 	if scenario == replicaScrub {
 		scrubEvents = make(chan scrubEvent, 16)
 		go serveScrubReplica(drainCtx, clusterPeers, controlDir, int32(id), store, pgInfo, past, scrubEvents)
-	} else {
+	} else if split == nil {
 		recoveryEvents = make(chan recoveryEvent, 32)
 		payload = strings.Repeat(tag, 129)[:1026]
 		go serveRecoveryReplica(drainCtx, clusterPeers, int32(id), pgInfo, past, payload, backfill, recoveryEvents)
@@ -338,6 +363,12 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 	}
 	poolID := lookup(pool)
 	pgid := fmt.Sprintf("%d.0", poolID)
+	if split != nil {
+		split.requireListeners(t, ctx, admin, id, public, cluster, front, back)
+		osdNetworkCommand(t, ctx, controlDir, id, publicPeers)
+		split.peer(t, ctx, admin, id, poolID, clusterPeers, cluster, pgInfo, past, store)
+		return
+	}
 	if scenario == replicaScrub {
 		exerciseScrub(t, ctx, admin, id, poolID, pgid, scrubEvents)
 		return

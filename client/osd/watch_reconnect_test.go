@@ -276,6 +276,15 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 		{"snapshot vector", func(r *Request) { r.SnapContext.Snapshots = []uint64{1} }},
 		{"ordered snapshots", func(r *Request) { r.OrderSnapshots = true }},
 		{"operations", func(r *Request) { r.Operations = []Operation{{Code: Stat}} }},
+		{"full try", func(r *Request) { r.FullTry = true }},
+		{"full force", func(r *Request) { r.FullForce = true }},
+		{"balanced read", func(r *Request) { r.BalanceReads = true }},
+		{"localized read", func(r *Request) { r.LocalizeReads = true }},
+		{"skipped locks", func(r *Request) { r.SkipRWLocks = true }},
+		{"ignored overlay", func(r *Request) { r.IgnoreOverlay = true }},
+		{"cache without opt-in", func(r *Request) { r.IgnoreCache = true }},
+		{"retry attempt", func(r *Request) { r.RetryAttempt = 1 }},
+		{"resubmission", func(r *Request) { r.Resubmit = &Submission{Transaction: 1} }},
 		{"invalid placement", func(r *Request) { r.Placement = &Placement{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

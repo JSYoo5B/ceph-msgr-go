@@ -3,9 +3,9 @@ package osd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -108,20 +108,18 @@ func (w *WatchStream) performWatchOperation(ctx context.Context, epoch uint32, o
 	return reply, err
 }
 
-// Validate the entire caller-owned wire input before transferring authority.
-// This is a single fixed operation, so use the real negotiated encoder rather
-// than duplicating its epoch, time, snapshot, feature and size constraints.
-// Generation is fixed-width and accepts every uint32; its checked increment is
-// assigned only after acquiring the registration gate.
+// Run the same admission as the eventual request before moving ownership.
+// The gate assigns the fixed-width generation after this check.
 func (o *Connection) preflightWatchReconnect(request Request, cookie uint64) error {
-	input := osdproto.Request{
-		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
-		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchReconnect}}},
-		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
+	if request.Resubmit != nil || request.RetryAttempt != 0 {
+		return fmt.Errorf("%w: a watch reconnect is a new submission", osdproto.ErrRequest)
 	}
-	_, err := o.prepare(input, request.Placement)
+	request.Operations = []Operation{{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchReconnect}}}
+	input, err := o.requestInput(request)
+	if err != nil {
+		return err
+	}
+	_, err = o.prepare(input, request.Placement)
 	return err
 }
 

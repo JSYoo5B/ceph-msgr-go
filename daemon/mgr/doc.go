@@ -8,7 +8,9 @@
 // Consumers apply maps and KV updates and match command replies by TID.
 // Daemon.DialManager opens a separate session for standby reporting.
 // Daemon.Listen serves incoming connections
-// through presence.Listener in daemon/presence.
+// through presence.Listener in daemon/presence. On IPv6 with CRC and
+// aes, TestCephMgrPeerResetIntegration observes a stock OSD receive a
+// full reset and identify again after a fixture-induced stateful session.
 // Stock MON selects the active daemon, publishes the map and issues
 // keys; the consumer decides availability, beacon and report contents, which
 // authenticated peer it admits and what an active or standby daemon does.
