@@ -21,6 +21,10 @@ class PullTests(unittest.TestCase):
             text = (Path(directory) / "pull-fixture.json").read_text()
             self.assertNotIn("private", text + log.getvalue())
             records = json.loads(text)
+            for record in records:
+                self.assertEqual("diagnostic" in record, record["outcome"] == "other")
+            self.assertEqual(log.getvalue().count("Docker diagnostic:"),
+                             sum(r["outcome"] == "other" for r in records))
             self.assertEqual([r["attempt"] for r in records], list(range(1, run.call_count + 1)))
             self.assertEqual(sleep.call_count, run.call_count - 1)
             self.assertEqual(code, records[-1]["exit_code"])
@@ -54,3 +58,27 @@ class PullTests(unittest.TestCase):
 
     def test_exhausted(self):
         self.assertEqual(self.simulate(["HTTP 503"] * 3), ["http_5xx"] * 3)
+
+    def test_diagnostic_limits_each_stream_and_discards_free_text(self):
+        private = ("https://user:secret@registry.invalid:443/path?token=value "
+                   "Authorization: Bearer secret\n::warning::secret "
+                   "192.0.2.1 [2001:db8::1] /private/path\n")
+        result = subprocess.CompletedProcess([], 1, private * 1000 + "manifest unknown",
+                                             "EOF: denied: disk full: unauthorized: DISK FULL " + private)
+        self.assertEqual(native_pull.diagnostic(result),
+                         "stderr: denied, unauthorized, disk full | stdout: manifest unknown")
+        result.stderr = ""
+        result.stdout = private
+        self.assertEqual(native_pull.diagnostic(result), "stdout: redacted")
+        result.stdout = ""
+        self.assertEqual(native_pull.diagnostic(result), "no output")
+
+    def test_success_ignores_docker_output(self):
+        result = subprocess.CompletedProcess([], 0, "private", "private: disk full")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(native_pull.subprocess, "run", return_value=result), \
+                redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(native_pull.pull(["docker", "pull", "image"], "reaper", 5, directory), 0)
+            self.assertEqual(log.getvalue(), "reaper image pull 1/5: success\n")
+            self.assertEqual(json.loads((Path(directory) / "pull-reaper.json").read_text()),
+                             [{"attempt": 1, "outcome": "success", "exit_code": 0}])

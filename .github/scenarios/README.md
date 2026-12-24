@@ -600,6 +600,11 @@ from a failed native test.
 The fixture and reaper pull histories show each attempt.
 Only transport errors and HTTP 5xx permit another attempt.
 An HTTP 4xx or an unrecognized failure stops the pull immediately.
+For an `other` outcome, the job log and `pulls.<role>[].diagnostic` in
+`result.json` show up to three distinct known error phrases per stream.
+`redacted` means the stream contained no recognized phrase. `no output`
+means both streams were empty. Raw Docker output is never copied into
+these diagnostics. The phrases do not determine retries.
 An interrupted attempt may have only a start record.
 If the runner dies before the recorder can run, the missing result fails
 the aggregate verdict.

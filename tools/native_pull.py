@@ -38,6 +38,44 @@ def classify(message):
     return "other"
 
 
+# Never interpolate Docker output. Even a short last line can contain a
+# signed URL, a credential helper's output or a local path. These phrases
+# describe evidence only and must not influence classify or retry decisions.
+CAUSES = (
+    "no space left on device", "disk full", "read-only file system",
+    "permission denied", "input/output error", "failed to register layer",
+    "certificate signed by unknown authority", "certificate has expired",
+    "certificate is not yet valid", "tls handshake failure", "x509",
+    "connection aborted", "broken pipe", "server misbehaving", "proxyconnect",
+    "unauthorized", "authentication required", "insufficient scope",
+    "pull access denied", "no basic auth credentials", "error getting credentials",
+    "toomanyrequests", "too many requests", "pull rate limit", "denied",
+    "manifest unknown", "manifest not found", "no matching manifest",
+    "name unknown", "blob unknown", "digest mismatch", "invalid reference format",
+    "cannot connect to the docker daemon", "failed to fetch anonymous token",
+    "failed to resolve reference", "failed to authorize", "failed to copy",
+    "unexpected status", "unexpected media type", "context canceled", "eof",
+)
+CAUSE = re.compile(r"\b(?:" + "|".join(map(re.escape, CAUSES)) + r")\b", re.ASCII)
+
+
+def diagnostic(result):
+    parts = []
+    for stream in ("stderr", "stdout"):
+        text = getattr(result, stream)
+        if text:
+            # Keep the last distinct clues per stream so progress cannot
+            # crowd out the final error or the other stream.
+            clues = {}
+            for match in CAUSE.finditer(text.lower()):
+                phrase = match.group()
+                clues.pop(phrase, None)
+                clues[phrase] = None
+            detail = ", ".join(list(clues)[-3:]) or "redacted"
+            parts.append(f"{stream}: {detail}")
+    return " | ".join(parts) or "no output"
+
+
 def pull(command, role, attempts, directory):
     path = Path(directory) / ("pull-" + role + ".json")
     records = []
@@ -50,8 +88,12 @@ def pull(command, role, attempts, directory):
                                 text=True, errors="replace")
         outcome = classify(result.stderr + "\n" + result.stdout) if result.returncode else "success"
         record.update(outcome=outcome, exit_code=result.returncode)
+        if outcome == "other":
+            record["diagnostic"] = diagnostic(result)
         path.write_text(json.dumps(records))
         print("%s image pull %d/%d: %s" % (role, attempt, attempts, outcome), flush=True)
+        if "diagnostic" in record:
+            print("Docker diagnostic: " + record["diagnostic"], flush=True)
         if outcome not in {"http_5xx", "transport"} or attempt == attempts:
             return result.returncode
         time.sleep(attempt * 10)
