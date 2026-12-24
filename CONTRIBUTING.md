@@ -171,3 +171,35 @@ observations only. The existing frame and link cases count payload bytes
 For example, compare each message case with
 `jq '.packages.message.measurements[] | [.name, ."ns/op", ."B/op", ."allocs/op"]' before.json after.json`.
 Compare identical cases and repeat samples before interpreting timing.
+
+### Integrated client measurements
+
+On Linux or macOS run `python3 tools/client_profile.py ../client-results`
+with a new private output directory and ps available. Repeat with
+`--profiles` in another directory for CPU, block and mutex attribution.
+Each mode and GC setting runs in its own process with two logical
+processors. Read environment.json and trace.json in each subdirectory.
+Use `go tool pprof -top -alloc_space ../client-results/secure-default/allocs.pprof`
+for cumulative sampled allocations through idle and `go tool pprof -top -inuse_space ../client-results/secure-default/heap.pprof`
+for retention after disconnect. Keep profiles private as they can include paths.
+
+Two workers share a MON session and each holds a targeted OSD connection.
+The synthetic TCP peer runs in a separate process with default GC settings.
+It checks deterministic writes and generates reads without storing data.
+These are client costs including loopback, scheduling and result checks.
+Stock Ceph, storage, server memory and native fixtures are outside this run.
+The V8 reply profile uses a 4 MiB logical object with seeded aligned random
+4 KiB offsets and sequential 1 MiB offsets wrapping at the object boundary.
+A final write burst precedes 500 ms idle, forced GC and explicit close.
+
+Phase counters exclude dialing and setup. Latencies include verification.
+The two workers use preallocated sample arrays, requests and a shared 1 MiB
+input. Process profiles include the harness, setup and runtime. RSS samples
+use ps in KiB converted to bytes. Runtime bytes exclude released heap.
+Use heap_alloc after forced GC for live bytes. Runtime GC CPU and assist
+seconds are estimates that can lag short phases. p99 uses nearest rank,
+and p99.9 requires 10,000 samples. Check several runs on an idle host,
+comparing like modes and sample counts. Look for persistent shifts in
+CPU per request, tail latency or post-GC retention before attributing
+a regression. Use unprofiled runs for timing and inspect sample counts
+before interpreting sparse profiles.
