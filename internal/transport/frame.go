@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
+	"math/bits"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -92,16 +93,46 @@ type Reader struct {
 	crypto *gcmState
 	comp   CompressionAlgorithm
 	err    error
+	// scratch holds the fixed fields of the frame being read. Nothing
+	// returned to the caller refers to it.
+	scratch [secureHeadSize]byte
 }
+
+// secureHeadSize covers the preamble, the inline part of the first segment
+// and the authentication tag that open a secure frame.
+const secureHeadSize = 96
+
+// maxFrameScratch bounds the storage a Writer keeps between frames. It covers
+// acknowledgements, keepalives and small requests. Larger frames
+// use storage of their own, so a burst cannot raise what an idle connection
+// retains.
+const maxFrameScratch = 1024
 
 // Writer owns the outbound frame state for one stream. Use it serially.
 type Writer struct {
-	output  io.Writer
-	limit   uint32
-	crypto  *gcmState
-	comp    CompressionAlgorithm
-	compMin int
-	err     error
+	output   io.Writer
+	limit    uint32
+	crypto   *gcmState
+	comp     CompressionAlgorithm
+	compMin  int
+	err      error
+	preamble [32]byte
+	// scratch keeps the last small on-wire frame. The output must not retain
+	// it after Write, as io.Writer requires.
+	scratch []byte
+}
+
+// assemble returns n bytes of unspecified content for one on-wire frame.
+// They are valid until the next frame.
+func (w *Writer) assemble(n int) []byte {
+	if n > maxFrameScratch {
+		return make([]byte, n)
+	}
+	if cap(w.scratch) < n {
+		// Grow in powers of two so varying small sizes settle quickly.
+		w.scratch = make([]byte, 1<<bits.Len(uint(n-1)))
+	}
+	return w.scratch[:n]
 }
 
 // NewReader reads frames from r. A zero limit selects wire.DefaultLimit.
@@ -155,21 +186,21 @@ func trailingSegments(segs [][]byte) int {
 	return n
 }
 
-// buildPreamble encodes the 32-byte preamble for the given onwire segments
+// buildPreamble encodes the 32-byte preamble in p for the given onwire segments
 // (already compressed when flags marks it). The caller has dropped trailing
 // empty segments.
-func buildPreamble(tag Tag, segs [][]byte, align []uint16, limit uint32, flags byte) ([]byte, error) {
+func buildPreamble(p *[32]byte, tag Tag, segs [][]byte, align []uint16, limit uint32, flags byte) error {
 	n := len(segs)
 	if tag < Hello || tag > CompressionDone || n < 1 || n > 4 {
-		return nil, message.ErrFrame
+		return message.ErrFrame
 	}
-	p := make([]byte, 32)
+	*p = [32]byte{}
 	p[0], p[1] = byte(tag), byte(n)
 	var total uint64
 	for i, seg := range segs {
 		total += uint64(len(seg))
 		if total > uint64(limit) {
-			return nil, wire.ErrLimit
+			return wire.ErrLimit
 		}
 		binary.LittleEndian.PutUint32(p[2+i*6:], uint32(len(seg)))
 		alignment := uint16(8)
@@ -180,32 +211,37 @@ func buildPreamble(tag Tag, segs [][]byte, align []uint16, limit uint32, flags b
 	}
 	p[26] = flags
 	binary.LittleEndian.PutUint32(p[28:], wire.CRC(0, p[:28]))
-	return p, nil
+	return nil
 }
 
-func parsePreamble(p []byte, limit uint32) (Frame, []uint32, byte, error) {
+func parsePreamble(p []byte, limit uint32) (Frame, [4]uint32, byte, error) {
 	var f Frame
+	var sizes [4]uint32
 	if len(p) != 32 {
-		return f, nil, 0, message.ErrFrame
+		return f, sizes, 0, message.ErrFrame
 	}
 	if wire.CRC(0, p[:28]) != binary.LittleEndian.Uint32(p[28:]) {
-		return f, nil, 0, ErrCRC
+		return f, sizes, 0, ErrCRC
 	}
 	n := int(p[1])
 	f.Tag = Tag(p[0])
 	flags := p[26]
 	if n < 1 || n > 4 || f.Tag < Hello || f.Tag > CompressionDone || p[27] != 0 || flags&^FrameEarlyDataCompressed != 0 {
-		return f, nil, 0, message.ErrFrame
+		return f, sizes, 0, message.ErrFrame
 	}
-	sizes := make([]uint32, n)
-	f.Alignment = make([]uint16, n)
+	// The segment list and its alignment live as long as the frame does.
+	fields := new(struct {
+		segments  [4][]byte
+		alignment [4]uint16
+	})
+	f.Alignment = fields.alignment[:n:n]
 	var total uint64
 	for i := 0; i < 4; i++ {
 		size := binary.LittleEndian.Uint32(p[2+i*6:])
 		align := binary.LittleEndian.Uint16(p[6+i*6:])
 		if i >= n {
 			if size != 0 || align != 0 {
-				return f, nil, 0, message.ErrFrame
+				return f, sizes, 0, message.ErrFrame
 			}
 			continue
 		}
@@ -217,12 +253,12 @@ func parsePreamble(p []byte, limit uint32) (Frame, []uint32, byte, error) {
 		bound = compressedLimit(limit)
 	}
 	if total > bound {
-		return f, nil, 0, wire.ErrLimit
+		return f, sizes, 0, wire.ErrLimit
 	}
 	if n > 1 && sizes[n-1] == 0 {
-		return f, nil, 0, message.ErrFrame
+		return f, sizes, 0, message.ErrFrame
 	}
-	f.Segments = make([][]byte, n)
+	f.Segments = fields.segments[:n:n]
 	return f, sizes, flags, nil
 }
 
@@ -254,24 +290,24 @@ func (w *Writer) Write(f Frame) error {
 			segs, flags = compressed, FrameEarlyDataCompressed
 		}
 	}
-	p, err := buildPreamble(f.Tag, segs, f.Alignment, w.limit, flags)
+	err := buildPreamble(&w.preamble, f.Tag, segs, f.Alignment, w.limit, flags)
 	if err != nil {
 		return err
 	} // Nothing has been transmitted or sealed.
 	var out []byte
 	if w.crypto != nil {
-		out, err = w.secureFrame(p, segs)
+		out, err = w.secureFrame(w.preamble[:], segs)
 	} else if n > 1 && len(segs[n-1]) >= 256<<10 {
 		// Keep small frames in one write. For bulk data the synchronous
 		// writer can borrow the last segment until the epilogue is sent.
-		out = crcPrefix(p, segs[:n-1])
-		epi := crcEpilogue(nil, segs)
+		prefix := segs[:n-1]
+		out = crcPrefix(w.assemble(crcFrameSize(prefix))[:0], w.preamble[:], prefix)
 		if err = WriteFull(w.output, out); err == nil {
 			err = WriteFull(w.output, segs[n-1])
 		}
-		out = epi
+		out = crcEpilogue(out[:0], segs)
 	} else {
-		out = crcPrefix(p, segs)
+		out = crcPrefix(w.assemble(crcFrameSize(segs))[:0], w.preamble[:], segs)
 		if n > 1 {
 			out = crcEpilogue(out, segs)
 		}
@@ -286,7 +322,14 @@ func (w *Writer) Write(f Frame) error {
 	return err
 }
 
-func crcPrefix(out []byte, segs [][]byte) []byte {
+// crcFrameSize is the on-wire size of a CRC frame, with room for the first
+// segment's checksum and the epilogue even when the frame omits them.
+func crcFrameSize(segs [][]byte) int {
+	return int(32 + 4 + segmentsTotal(segs) + 13)
+}
+
+func crcPrefix(out, preamble []byte, segs [][]byte) []byte {
+	out = append(out, preamble...)
 	if len(segs[0]) > 0 {
 		out = append(out, segs[0]...)
 		out = binary.LittleEndian.AppendUint32(out, wire.CRC(^uint32(0), segs[0]))
@@ -335,22 +378,23 @@ func (r *Reader) read() (Frame, error) {
 	if r.crypto != nil {
 		return r.readSecure()
 	}
-	p, err := r.readBytes(32)
-	if err != nil {
+	p := r.scratch[:32]
+	if _, err := io.ReadFull(r.input, p); err != nil {
 		return Frame{}, err
 	}
 	f, sizes, flags, err := parsePreamble(p, r.limit)
 	if err != nil {
 		return Frame{}, err
 	}
-	for i, size := range sizes {
+	n := len(f.Segments)
+	for i, size := range sizes[:n] {
 		f.Segments[i], err = r.readBytes(uint64(size))
 		if err != nil {
 			return Frame{}, err
 		}
 		if i == 0 && size > 0 {
-			crc, err := r.readBytes(4)
-			if err != nil {
+			crc := r.scratch[:4]
+			if _, err := io.ReadFull(r.input, crc); err != nil {
 				return Frame{}, err
 			}
 			if wire.CRC(^uint32(0), f.Segments[i]) != binary.LittleEndian.Uint32(crc) {
@@ -358,12 +402,12 @@ func (r *Reader) read() (Frame, error) {
 			}
 		}
 	}
-	if len(sizes) > 1 {
-		epi, err := r.readBytes(13)
-		if err != nil {
+	if n > 1 {
+		epi := r.scratch[:13]
+		if _, err := io.ReadFull(r.input, epi); err != nil {
 			return Frame{}, err
 		}
-		for i := 1; i < len(sizes); i++ {
+		for i := 1; i < n; i++ {
 			want := wire.CRC(^uint32(0), f.Segments[i])
 			if binary.LittleEndian.Uint32(epi[1+(i-1)*4:]) != want {
 				return Frame{}, ErrCRC

@@ -110,7 +110,7 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 			t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 			s.Start()
 			previous := time.Now().Add(-time.Minute)
-			s.lastReceive.Store(&previous)
+			s.lastReceive.Store(previous)
 			if err := transport.WriteFull(peer, frame); err != nil {
 				t.Fatal(err)
 			}

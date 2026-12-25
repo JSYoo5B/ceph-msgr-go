@@ -87,12 +87,13 @@ func FuzzSecureFramePlaintext(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		p, err := buildPreamble(frame.Tag, frame.Segments[:trailingSegments(frame.Segments)], frame.Alignment, 1<<20, 0)
+		var p [32]byte
+		err = buildPreamble(&p, frame.Tag, frame.Segments[:trailingSegments(frame.Segments)], frame.Alignment, 1<<20, 0)
 		if err != nil {
 			f.Fatal(err)
 		}
 		first := make([]byte, 80)
-		copy(first, p)
+		copy(first, p[:])
 		copy(first[32:], frame.Segments[0])
 		f.Add(append(first, 0, 0))
 	}

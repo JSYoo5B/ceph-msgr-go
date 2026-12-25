@@ -29,12 +29,13 @@ func TestSecureRecordStorage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pre, err := buildPreamble(Message, segs, nil, 1024, 0)
+			var pre [32]byte
+			err = buildPreamble(&pre, Message, segs, nil, 1024, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			head := make([]byte, 80)
-			copy(head, pre)
+			copy(head, pre[:])
 			copy(head[32:], segs[0])
 			var expected []byte
 			add := func(record []byte) {
