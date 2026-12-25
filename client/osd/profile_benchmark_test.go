@@ -164,3 +164,38 @@ func BenchmarkClientLoad(b *testing.B) {
 		b.Fatal(err)
 	}
 }
+
+// BenchmarkObjectRequest measures the client process of a complete request,
+// including call admission, cancellation wiring, framing, socket I/O and
+// completion. The peer runs in another process. Its latency is part of ns/op
+// but its allocations are not. Compare revisions at one iteration count.
+func BenchmarkObjectRequest(b *testing.B) {
+	for _, mode := range []string{"crc", "secure"} {
+		b.Run(mode, func(b *testing.B) {
+			op, disconnect := newLoadClient(b, mode, 1)
+			for _, tc := range []struct {
+				name  string
+				size  int
+				write bool
+			}{
+				{"read/4096", 4096, false}, {"write/4096", 4096, true},
+				{"compound/4096x2", loadCompound, false},
+				{"read/1048576", 1 << 20, false}, {"write/1048576", 1 << 20, true},
+			} {
+				b.Run(tc.name, func(b *testing.B) {
+					b.ReportAllocs()
+					cpu := counters(b).cpu
+					for i := 0; b.Loop(); i++ {
+						if err := op(0, i, tc.size, tc.write); err != nil {
+							b.Fatal(err)
+						}
+					}
+					b.ReportMetric((counters(b).cpu-cpu)*1e9/float64(b.N), "cpu-ns/op")
+				})
+			}
+			if err := disconnect(); err != nil {
+				b.Fatal(err)
+			}
+		})
+	}
+}

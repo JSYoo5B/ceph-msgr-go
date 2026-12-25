@@ -70,7 +70,8 @@ func encodePGList(r PGListRequest, features uint64, limit uint32, version uint16
 		shard = int8(r.Shard)
 	}
 	input := RoutedRequest{PG: r.PG, Shard: shard, Request: Request{Hash: r.PG.Seed, MapEpoch: r.MapEpoch, ClientInc: r.ClientInc, Locator: cephosd.Locator{Pool: int64(r.PG.Pool), Namespace: r.Namespace, Hash: int64(r.PG.Seed)}}}
-	e := requestFront(input, FlagRead|flagPGOp, version)
+	e := wire.Encoder{}
+	requestFront(&e, &input, FlagRead|flagPGOp, version)
 	e.U16(1)
 	e.U16(code)
 	e.U32(0)
@@ -79,5 +80,5 @@ func encodePGList(r PGListRequest, features uint64, limit uint32, version uint16
 	e.U64(0)
 	e.U64(0)
 	e.U32(uint32(len(payload)))
-	return finishRequest(e, input.Request, cephosd.NoSnap, features, version, bytes.Clone(payload)), nil
+	return finishRequest(&e, &input.Request, cephosd.NoSnap, features, version, bytes.Clone(payload)), nil
 }

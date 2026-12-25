@@ -28,7 +28,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-const loadObjectSize = 4 << 20
+const (
+	loadObjectSize = 4 << 20
+	loadCompound   = 2 * 4096
+)
 
 func loadPayload() []byte {
 	data := make([]byte, 1<<20)
@@ -46,29 +49,31 @@ func loadReply(m message.Message, data []byte, send func(message.Message) error)
 	if err != nil {
 		return err
 	}
-	if len(r.Operations) != 1 {
-		return errors.New("expected one OSD operation")
+	if len(r.Operations) != 1 && len(r.Operations) != 2 {
+		return errors.New("expected one or two OSD operations")
 	}
-	op := r.Operations[0]
-	offset := binary.LittleEndian.Uint64(op.Union[:])
-	size := binary.LittleEndian.Uint64(op.Union[8:])
-	if (size != 4096 && size != 1<<20) || offset%size != 0 || offset > loadObjectSize-size {
-		return fmt.Errorf("unexpected extent %d+%d", offset, size)
-	}
-	result := cephosd.ReplyOperation{Code: op.Code, Union: op.Union, Flags: op.Flags}
-	switch Opcode(op.Code) {
-	case Read:
-		result.Output = data[:size]
-	case Write:
-		if !bytes.Equal(op.Payload, data[:size]) {
-			return errors.New("unexpected write payload")
+	results := make([]cephosd.ReplyOperation, len(r.Operations))
+	for i, op := range r.Operations {
+		offset := binary.LittleEndian.Uint64(op.Union[:])
+		size := binary.LittleEndian.Uint64(op.Union[8:])
+		if (size != 4096 && size != 1<<20) || offset%size != 0 || offset > loadObjectSize-size {
+			return fmt.Errorf("unexpected extent %d+%d", offset, size)
 		}
-	default:
-		return fmt.Errorf("unexpected opcode %d", op.Code)
+		results[i] = cephosd.ReplyOperation{Code: op.Code, Union: op.Union, Flags: op.Flags}
+		switch Opcode(op.Code) {
+		case Read:
+			results[i].Output = data[:size]
+		case Write:
+			if !bytes.Equal(op.Payload, data[:size]) {
+				return errors.New("unexpected write payload")
+			}
+		default:
+			return fmt.Errorf("unexpected opcode %d", op.Code)
+		}
 	}
 	reply, err := osdproto.EncodeServerReply(osdproto.ServerReply{
 		PG: r.PG, Object: r.Object, MapEpoch: r.MapEpoch, RetryAttempt: r.RetryAttempt,
-		Flags: cephosd.FlagAck | cephosd.FlagOnDisk, Operations: []cephosd.ReplyOperation{result},
+		Flags: cephosd.FlagAck | cephosd.FlagOnDisk, Operations: results,
 	}, m.Transaction, 0)
 	if err != nil {
 		return err
@@ -230,6 +235,20 @@ func newLoadClient(b *testing.B, mode string, workers int) (operation func(worke
 			}
 			return nil
 		}
+		if size == loadCompound && !write {
+			// Two 4 KiB reads share one request.
+			requests[worker].Operations = append(requests[worker].Operations[:0],
+				Operation{Code: Read, Length: 4096}, Operation{Code: Read, Offset: 4096, Length: 4096})
+			reply, err := conns[worker].Request(ctx, requests[worker])
+			if err != nil {
+				return err
+			}
+			if len(reply.Operations) != 2 || !bytes.Equal(reply.Operations[0].Data, data[:4096]) ||
+				!bytes.Equal(reply.Operations[1].Data, data[:4096]) {
+				return errors.New("unexpected compound result")
+			}
+			return nil
+		}
 		if size != 4096 && size != 1<<20 {
 			return fmt.Errorf("unsupported load size %d", size)
 		}
@@ -241,7 +260,7 @@ func newLoadClient(b *testing.B, mode string, workers int) (operation func(worke
 		if write {
 			op.Code, op.Data = Write, data[:size]
 		}
-		requests[worker].Operations[0] = op
+		requests[worker].Operations = append(requests[worker].Operations[:0], op)
 		reply, err := conns[worker].Request(ctx, requests[worker])
 		if err != nil {
 			return err

@@ -36,8 +36,8 @@ func EncodeRequestV8(r RoutedRequest, features uint64, limit uint32) (message.Me
 }
 
 func encodeSPG(e *wire.Encoder, pg PG, shard int8) {
-	body := wire.Encoder{}
-	encodePG(&body, pg)
-	body.U8(uint8(shard))
-	e.Struct(1, 1, body.Data)
+	body := openStruct(e, 1, 1)
+	encodePG(e, pg)
+	e.U8(uint8(shard))
+	closeStruct(e, body)
 }

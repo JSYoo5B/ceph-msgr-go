@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"encoding/binary"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -24,12 +25,13 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 type PreparedRequest struct {
 	r                                RoutedRequest
 	flags, snap, dataBytes, features uint64
+	frontBytes                       uint64
 	limit                            uint32
 	version                          uint16
 }
 
 // DataBytes returns the validated encoded data length before allocation.
-func (p PreparedRequest) DataBytes() uint64 { return p.dataBytes }
+func (p *PreparedRequest) DataBytes() uint64 { return p.dataBytes }
 
 // PrepareRequest checks the selected envelope, operation policy and budgets
 // before allocating the wire message.
@@ -178,22 +180,22 @@ func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint
 		return PreparedRequest{}, err
 	}
 
-	return PreparedRequest{r: r, flags: flags, snap: snap, dataBytes: dataBytes, features: features, limit: limit, version: version}, nil
+	return PreparedRequest{r: r, flags: flags, snap: snap, dataBytes: dataBytes, frontBytes: frontBytes, features: features, limit: limit, version: version}, nil
 }
 
 // Encode builds one complete message from a successful preparation.
-func (p PreparedRequest) Encode() (message.Message, error) {
-	r := p.r
-	e := requestFront(r, p.flags, p.version)
+func (p *PreparedRequest) Encode() (message.Message, error) {
+	r := &p.r
+	e := wire.Encoder{Data: make([]byte, 0, int(p.frontBytes))}
+	requestFront(&e, r, p.flags, p.version)
 	if err := encodeOperations(&e, r.Operations, p.limit); err != nil {
 		return message.Message{}, err
 	}
 	data := appendOperationData(make([]byte, 0, int(p.dataBytes)), r.Operations)
-	return finishRequest(e, r.Request, p.snap, p.features, p.version, data), nil
+	return finishRequest(&e, &r.Request, p.snap, p.features, p.version, data), nil
 }
 
-func requestFront(r RoutedRequest, flags uint64, version uint16) wire.Encoder {
-	e := wire.Encoder{}
+func requestFront(e *wire.Encoder, r *RoutedRequest, flags uint64, version uint16) {
 	if version == 6 {
 		e.U32(r.ClientInc)
 		e.U32(r.MapEpoch)
@@ -202,36 +204,35 @@ func requestFront(r RoutedRequest, flags uint64, version uint16) wire.Encoder {
 		e.U32(r.MTimeNanoseconds)
 		e.U64(0) // zero reassert_version.version.
 		e.U32(0) // zero reassert_version.epoch.
-		encodeLocator(&e, r.Locator)
-		encodePG(&e, r.PG)
+		encodeLocator(e, r.Locator)
+		encodePG(e, r.PG)
 	} else {
-		encodeSPG(&e, r.PG, r.Shard)
+		encodeSPG(e, r.PG, r.Shard)
 		e.U32(r.Hash)
 		e.U32(r.MapEpoch)
 		e.U32(uint32(flags | r.baseFlags()))
-		identity := wire.Encoder{}
-		identity.U8(0) // authenticated entity name is restored by the server.
-		identity.U64(0)
-		identity.U64(0) // header TID supplied by Session.Call.
-		identity.U32(r.ClientInc)
-		e.Struct(2, 2, identity.Data)
+		identity := openStruct(e, 2, 2)
+		e.U8(0) // authenticated entity name is restored by the server.
+		e.U64(0)
+		e.U64(0) // header TID supplied by Session.Call.
+		e.U32(r.ClientInc)
+		closeStruct(e, identity)
 		e.U64(0)
 		e.U64(0)
 		e.U64(0) // empty native trace; always present in v8.
 		if version == 9 {
-			encodeEmptyOTEL(&e)
+			encodeEmptyOTEL(e)
 		}
 		e.U32(r.ClientInc)
 		e.U32(r.MTimeSeconds)
 		e.U32(r.MTimeNanoseconds)
-		encodeLocator(&e, r.Locator)
+		encodeLocator(e, r.Locator)
 
 	}
 	e.String(r.Object)
-	return e
 }
 
-func finishRequest(e wire.Encoder, r Request, snap, features uint64, version uint16, data []byte) message.Message {
+func finishRequest(e *wire.Encoder, r *Request, snap, features uint64, version uint16, data []byte) message.Message {
 	e.U64(snap)
 	e.U64(r.SnapSeq)
 	e.U32(uint32(len(r.Snaps)))
@@ -241,12 +242,12 @@ func finishRequest(e wire.Encoder, r Request, snap, features uint64, version uin
 	e.U32(uint32(r.RetryAttempt)) // zero unless the caller explicitly resubmits.
 	e.U64(features)
 	if version == 6 {
-		identity := wire.Encoder{}
-		identity.U8(0) // default entity_name_t type.
-		identity.U64(0)
-		identity.U64(0) // derive TID from header, set by Session.Call.
-		identity.U32(0) // server restores client_inc for this default reqid.
-		e.Struct(2, 2, identity.Data)
+		identity := openStruct(e, 2, 2)
+		e.U8(0) // default entity_name_t type.
+		e.U64(0)
+		e.U64(0) // derive TID from header, set by Session.Call.
+		e.U32(0) // server restores client_inc for this default reqid.
+		closeStruct(e, identity)
 	}
 	return message.Message{Data: data, Type: ceph.OSDOpMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data}
 }
@@ -258,6 +259,19 @@ func encodeRouted(r RoutedRequest, features uint64, limit uint32, version uint16
 	return p.Encode()
 }
 
+// openStruct starts a versioned structure whose payload follows directly in
+// e. closeStruct takes the returned offset and fills in the payload length.
+func openStruct(e *wire.Encoder, version, compat uint8) int {
+	e.U8(version)
+	e.U8(compat)
+	e.U32(0)
+	return len(e.Data)
+}
+
+func closeStruct(e *wire.Encoder, start int) {
+	binary.LittleEndian.PutUint32(e.Data[start-4:], uint32(len(e.Data)-start))
+}
+
 func encodePG(e *wire.Encoder, pg PG) {
 	e.U8(1)
 	e.U64(pg.Pool)
@@ -266,17 +280,17 @@ func encodePG(e *wire.Encoder, pg PG) {
 }
 
 func encodeLocator(e *wire.Encoder, loc cephosd.Locator) {
-	body := wire.Encoder{}
-	body.U64(uint64(loc.Pool))
-	body.U32(math.MaxUint32) // legacy preferred OSD, none.
-	body.String(loc.Key)
-	body.String(loc.Namespace)
-	body.U64(uint64(loc.Hash))
 	compat := uint8(3)
 	if loc.Hash != -1 {
 		compat = 6
 	}
-	e.Struct(6, compat, body.Data)
+	body := openStruct(e, 6, compat)
+	e.U64(uint64(loc.Pool))
+	e.U32(math.MaxUint32) // legacy preferred OSD, none.
+	e.String(loc.Key)
+	e.String(loc.Namespace)
+	e.U64(uint64(loc.Hash))
+	closeStruct(e, body)
 }
 
 // Tentacle osdc/Objecter.cc adds KNOWN_REDIR and SUPPORTSPOOLEIO.
