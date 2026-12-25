@@ -226,8 +226,10 @@ class OSDRowsTest(ci_row_catalog.RowsTestCase):
         self.assertEqual(checked_rows, 6)
 
     def test_three_replica_v8_rows_select_only_their_closed_acceptance(self):
+        # The osd_load rows measure instead: they differ in the connection
+        # mode alone, which test_ci_rows_osd_load.py checks.
         rows = [row for row in self.rows if row.get("osd_profile") in {"replicated-pg-v8", "replicated-pg-reply-v8"}
-                and row.get("osd_replicas") == "3"]
+                and row.get("osd_replicas") == "3" and "osd_load" not in row]
         # Each row selects one closed acceptance, an exact set of tests, and
         # each acceptance runs on both cells. A later acceptance on this
         # topology adds its two rows and edits no count or list here; the
