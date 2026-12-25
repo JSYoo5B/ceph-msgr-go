@@ -18,11 +18,12 @@ import (
 // a hostile peer could send them after CompressionDone.
 func compressedCRCFrame(t testing.TB, segs ...[]byte) []byte {
 	t.Helper()
-	p, err := buildPreamble(Message, segs, nil, 1<<30, FrameEarlyDataCompressed)
+	var p [32]byte
+	err := buildPreamble(&p, Message, segs, nil, 1<<30, FrameEarlyDataCompressed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := append(p, segs[0]...)
+	out := append(p[:], segs[0]...)
 	out = binary.LittleEndian.AppendUint32(out, wire.CRC(^uint32(0), segs[0]))
 	if len(segs) > 1 {
 		for _, seg := range segs[1:] {

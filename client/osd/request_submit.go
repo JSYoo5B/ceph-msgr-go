@@ -65,21 +65,38 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	}
 
 	result, _, err = o.exchange(ctx, osdExchange{
-		label: "object", dataBytes: prepared.DataBytes(), fixedTID: fixedTID, encode: prepared.Encode, validate: prepared.ValidateReply,
+		label: "object", dataBytes: prepared.DataBytes(), fixedTID: fixedTID, object: &prepared, operations: input.Operations,
 		submission: Submission{Attempt: request.RetryAttempt, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement},
-		outputs:    func(r *Reply, decoded osdproto.Reply) { r.fillObjectOutputs(input.Operations, decoded) },
 	})
 	return result, err
 }
 
+// osdExchange describes one call. An object request sets object and
+// operations directly. Method values would copy or retain it once per
+// callback. Other calls set encode and validate instead.
 type osdExchange struct {
 	label      string
 	dataBytes  uint64
 	fixedTID   uint64
 	submission Submission
+	object     *osdproto.PreparedRequest
+	operations []osdproto.Operation
 	encode     func() (message.Message, error)
 	validate   func(osdproto.Reply, bool) error
-	outputs    func(*Reply, osdproto.Reply)
+}
+
+func (call *osdExchange) message() (message.Message, error) {
+	if call.object != nil {
+		return call.object.Encode()
+	}
+	return call.encode()
+}
+
+func (call *osdExchange) check(reply osdproto.Reply, redirect bool) error {
+	if call.object != nil {
+		return call.object.ValidateReply(reply, redirect)
+	}
+	return call.validate(reply, redirect)
 }
 
 // exchange keeps the call slot through reply validation and retains the raw
@@ -102,7 +119,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	if err := operation.Err(); err != nil {
 		return result, osdproto.Reply{}, o.operationError(err)
 	}
-	m, err := call.encode()
+	m, err := call.message()
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
 			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
@@ -142,15 +159,15 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
 	redirect := errors.Is(err, cephosd.ErrRedirect)
 	if err == nil || redirect {
-		err = call.validate(decoded, redirect)
+		err = call.check(decoded, redirect)
 	}
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD %s reply: %w", message.ErrFrame, call.label, err)
 		s.Fail(cause)
 		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
 	}
-	if call.outputs != nil && !redirect {
-		call.outputs(&result, decoded)
+	if call.object != nil && !redirect {
+		result.fillObjectOutputs(call.operations, decoded)
 	}
 	if redirect {
 		return result, decoded, cephosd.ErrRedirect

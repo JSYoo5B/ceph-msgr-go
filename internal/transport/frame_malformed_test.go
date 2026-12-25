@@ -110,12 +110,13 @@ func TestAbortedSecureFramePreservesStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	segs := [][]byte{{1, 2, 3}, {4, 5}}
-	p, err := buildPreamble(Message, segs, nil, 1<<20, 0)
+	var p [32]byte
+	err := buildPreamble(&p, Message, segs, nil, 1<<20, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := make([]byte, 80)
-	copy(first, p)
+	copy(first, p[:])
 	copy(first[32:], segs[0])
 	sealed, err := w.crypto.seal(first)
 	if err != nil {

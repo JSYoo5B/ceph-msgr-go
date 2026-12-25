@@ -73,7 +73,7 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		binary.LittleEndian.PutUint32(timestamp, seconds)
 		binary.LittleEndian.PutUint32(timestamp[4:], 987654321)
 		previous := time.Now().Add(-time.Minute)
-		s.lastReceive.Store(&previous)
+		s.lastReceive.Store(previous)
 		beforeWrite := time.Now()
 		if err := writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{timestamp}}); err != nil {
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		if err != nil || ack.Tag != transport.KeepaliveAck || len(ack.Segments) != 1 || !bytes.Equal(ack.Segments[0], timestamp) {
 			t.Fatal("peer timestamp was not echoed exactly", ack.Tag, ack.Segments, err)
 		}
-		afterRead, receivedAt := time.Now(), *s.lastReceive.Load()
+		afterRead, receivedAt := time.Now(), s.lastReceive.Load()
 		if s.sent.Load() != 1 || s.received.Load() != 1 || receivedAt.Before(beforeWrite) || receivedAt.After(afterRead) || s.Err() != nil {
 			t.Fatal("peer keepalive changed message counters or failed to refresh local activity", s.sent.Load(), s.received.Load(), s.Err())
 		}

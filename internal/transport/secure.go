@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -22,6 +23,7 @@ var ErrNonce error = &connectionError{msg: "ceph messenger: nonce counter exhaus
 type gcmState struct {
 	aead      cipher.AEAD
 	nonce     [12]byte
+	current   [12]byte // nonce of the record in progress
 	exhausted bool
 }
 
@@ -42,18 +44,19 @@ func newGCM(key, nonce []byte) (*gcmState, error) {
 	return s, nil
 }
 
-func (s *gcmState) next() ([12]byte, error) {
+// next consumes one nonce. The result is valid until the following call.
+func (s *gcmState) next() ([]byte, error) {
 	if s.exhausted {
-		return [12]byte{}, ErrNonce
+		return nil, ErrNonce
 	}
-	nonce := s.nonce
+	s.current = s.nonce
 	v := binary.LittleEndian.Uint64(s.nonce[4:])
 	if v == math.MaxUint64 {
 		s.exhausted = true
 	} else {
 		binary.LittleEndian.PutUint64(s.nonce[4:], v+1)
 	}
-	return nonce, nil
+	return s.current[:], nil
 }
 
 // sealRecord seals one privately assembled record with space for its tag.
@@ -62,7 +65,7 @@ func (s *gcmState) sealRecord(record []byte) error {
 	if err != nil {
 		return err
 	}
-	s.aead.Seal(record[:0], n[:], record[:len(record)-16], nil)
+	s.aead.Seal(record[:0], n, record[:len(record)-16], nil)
 	return nil
 }
 func (s *gcmState) open(p []byte) ([]byte, error) {
@@ -70,7 +73,7 @@ func (s *gcmState) open(p []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, err := s.aead.Open(p[:0], n[:], p, nil)
+	plain, err := s.aead.Open(p[:0], n, p, nil)
 	if err != nil {
 		return nil, ErrAuthentication
 	}
@@ -120,7 +123,10 @@ func (w *Writer) secureFrame(p []byte, segs [][]byte) ([]byte, error) {
 	if total > math.MaxInt {
 		return nil, wire.ErrLimit
 	}
-	out := make([]byte, total)
+	out := w.assemble(int(total))
+	if total <= maxFrameScratch {
+		clear(out) // Padding is zero on the wire even in reused storage.
+	}
 	copy(out, p)
 	copy(out[32:80], segs[0])
 	if err := w.crypto.sealRecord(out[:96]); err != nil {
@@ -151,8 +157,8 @@ func (w *Writer) secureFrame(p []byte, segs [][]byte) ([]byte, error) {
 }
 
 func (r *Reader) readSecure() (Frame, error) {
-	p, err := r.readBytes(96)
-	if err != nil {
+	p := r.scratch[:]
+	if _, err := io.ReadFull(r.input, p); err != nil {
 		return Frame{}, err
 	}
 	first, err := r.crypto.open(p)
@@ -163,8 +169,7 @@ func (r *Reader) readSecure() (Frame, error) {
 	if err != nil {
 		return Frame{}, err
 	}
-	n := min(sizes[0], 48)
-	f.Segments[0] = append([]byte(nil), first[32:32+n]...)
+	var rest []byte
 	if sizes[0] > 48 {
 		p, err = r.readBytes(padded(uint64(sizes[0]-48)) + 16)
 		if err != nil {
@@ -174,11 +179,16 @@ func (r *Reader) readSecure() (Frame, error) {
 		if err != nil {
 			return Frame{}, err
 		}
-		f.Segments[0] = append(f.Segments[0], part[:sizes[0]-48]...)
+		rest = part[:sizes[0]-48]
 	}
-	if len(sizes) > 1 {
+	if sizes[0] > 0 {
+		f.Segments[0] = make([]byte, sizes[0])
+		n := copy(f.Segments[0], first[32:80])
+		copy(f.Segments[0][n:], rest)
+	}
+	if len(f.Segments) > 1 {
 		var total uint64 = 32 // epilogue and auth tag
-		for _, size := range sizes[1:] {
+		for _, size := range sizes[1:len(f.Segments)] {
 			total += padded(uint64(size))
 		}
 		p, err = r.readBytes(total)
@@ -190,7 +200,7 @@ func (r *Reader) readSecure() (Frame, error) {
 			return Frame{}, err
 		}
 		pos := 0
-		for i, size := range sizes[1:] {
+		for i, size := range sizes[1:len(f.Segments)] {
 			f.Segments[i+1] = tail[pos : pos+int(size) : pos+int(size)]
 			pos += int(padded(uint64(size)))
 		}

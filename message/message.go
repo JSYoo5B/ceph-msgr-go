@@ -30,7 +30,12 @@ func (m Message) FrameSize() uint64 {
 // has zero padding and reserved fields, an unused data offset and the
 // CEPH_MSG_FOOTER_COMPLETE flag.
 func (m Message) Segments() [][]byte {
-	e := wire.Encoder{Data: make([]byte, 0, HeaderSize)}
+	// The header and the segment list share one allocation.
+	frame := new(struct {
+		segments [4][]byte
+		header   [HeaderSize]byte
+	})
+	e := wire.Encoder{Data: frame.header[:0]}
 	e.U64(m.Sequence)
 	e.U64(m.Transaction)
 	e.U16(m.Type)
@@ -42,7 +47,8 @@ func (m Message) Segments() [][]byte {
 	e.U8(1) // CEPH_MSG_FOOTER_COMPLETE
 	e.U16(m.CompatVersion)
 	e.U16(0)
-	return [][]byte{e.Data, m.Front, m.Middle, m.Data}
+	frame.segments = [4][]byte{e.Data, m.Front, m.Middle, m.Data}
+	return frame.segments[:]
 }
 
 // Decode accepts one to four segments of an msgr2 MESSAGE frame. The first

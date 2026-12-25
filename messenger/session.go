@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -79,6 +80,17 @@ type response struct {
 	message message.Message
 	err     error
 }
+
+// activityClock publishes a time without allocating per frame. Offsets from
+// base keep Go's monotonic clock component.
+type activityClock struct {
+	base   time.Time
+	offset atomic.Int64
+}
+
+func (c *activityClock) Store(t time.Time) { c.offset.Store(int64(t.Sub(c.base))) }
+func (c *activityClock) Load() time.Time   { return c.base.Add(time.Duration(c.offset.Load())) }
+
 type request struct {
 	lease   *payload.Lease
 	ctx     context.Context
@@ -192,7 +204,7 @@ type Session struct {
 	nextID         uint64
 	err            error
 	retiring       bool
-	idle           chan struct{}
+	idle           chan struct{} // set only while WaitIdle waits
 	queue          chan *request
 	controls       chan transport.Frame
 	ack            chan struct{}
@@ -201,7 +213,7 @@ type Session struct {
 	wg             sync.WaitGroup
 	startOnce      sync.Once
 	received, sent atomic.Uint64
-	lastReceive    atomic.Pointer[time.Time]
+	lastReceive    activityClock
 	onMessage      func(message.Message) error
 	onClose        func(error)
 	// replies is the session's copy of Config.Replies; replyTypes holds its
@@ -259,7 +271,7 @@ func New(t *Transport, config Config) *Session {
 		}
 	}
 	config.Replies = nil
-	s := &Session{transport: t, config: config, replies: replies, replyTypes: replyTypes, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: config.OnMessage, onClose: config.OnClose, resumeState: t.Resume}
+	s := &Session{transport: t, config: config, replies: replies, replyTypes: replyTypes, pending: make(map[uint64]*request), lastReceive: activityClock{base: time.Now()}, queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: config.OnMessage, onClose: config.OnClose, resumeState: t.Resume}
 	if config.WriteTimeout < 0 || config.KeepaliveInterval < 0 || config.KeepaliveTimeout <= config.KeepaliveInterval || config.ResumeTimeout < 0 || config.MaxUnacked < 0 {
 		s.Fail(errors.New("ceph messenger: invalid session bounds"))
 	}
@@ -291,8 +303,7 @@ func (s *Session) Start() {
 		if s.err != nil {
 			return
 		}
-		now := time.Now()
-		s.lastReceive.Store(&now)
+		s.lastReceive.Store(time.Now())
 		s.startLoopsLocked(s.transport, nil)
 	})
 }
@@ -367,8 +378,7 @@ func (s *Session) failLocked(err error, refused *request) {
 		r.result <- response{err: cause}
 	}
 	s.pending = make(map[uint64]*request)
-	close(s.idle)
-	s.idle = make(chan struct{})
+	s.wakeIdleLocked()
 	s.unacked = nil
 	for _, l := range s.retained {
 		l.Release()
@@ -393,7 +403,11 @@ func (s *Session) failLocked(err error, refused *request) {
 func (s *Session) WaitIdle(ctx context.Context) error {
 	for {
 		s.mu.Lock()
-		n, changed := len(s.pending), s.idle
+		n := len(s.pending)
+		if n > 0 && s.idle == nil {
+			s.idle = make(chan struct{})
+		}
+		changed := s.idle
 		s.mu.Unlock()
 		if n == 0 {
 			return nil
@@ -411,10 +425,16 @@ func (s *Session) remove(id uint64) *request {
 	r := s.pending[id]
 	delete(s.pending, id)
 	if r != nil && len(s.pending) == 0 {
-		close(s.idle)
-		s.idle = make(chan struct{})
+		s.wakeIdleLocked()
 	}
 	return r
+}
+
+func (s *Session) wakeIdleLocked() {
+	if s.idle != nil {
+		close(s.idle)
+		s.idle = nil
+	}
 }
 func (s *Session) abandon(id uint64, r *request, err error) error {
 	s.mu.Lock()
@@ -770,6 +790,9 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 			return
 		}
 	}
+	// Write is synchronous, so one acknowledgement buffer serves the loop.
+	var ack [8]byte
+	ackFrame := transport.Frame{Tag: transport.Ack, Segments: [][]byte{ack[:]}}
 	for {
 		var err error
 		select {
@@ -780,9 +803,8 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 		case f := <-s.controls:
 			err = s.writeFrame(t, f)
 		case <-s.ack:
-			e := wire.Encoder{}
-			e.U64(s.received.Load())
-			err = s.writeFrame(t, transport.Frame{Tag: transport.Ack, Segments: [][]byte{e.Data}})
+			binary.LittleEndian.PutUint64(ack[:], s.received.Load())
+			err = s.writeFrame(t, ackFrame)
 		case r := <-s.queue:
 			err = s.writeRequest(t, r)
 		}
@@ -889,9 +911,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 			s.fault(epoch, err)
 			return
 		}
-		// Keep Go's monotonic clock component when publishing activity.
-		now := time.Now()
-		s.lastReceive.Store(&now)
+		s.lastReceive.Store(time.Now())
 		if aborted {
 			// A complete late-aborted frame proves receive activity, but
 			// must not dispatch a message or advance its sequence/ACK.
@@ -991,7 +1011,7 @@ func (s *Session) keepaliveLoop(epoch uint64, stop <-chan struct{}, loops *sync.
 		case <-stop:
 			return
 		case now := <-timer.C:
-			if now.Sub(*s.lastReceive.Load()) >= s.config.KeepaliveTimeout {
+			if now.Sub(s.lastReceive.Load()) >= s.config.KeepaliveTimeout {
 				s.fault(epoch, ErrKeepaliveTimeout)
 				return
 			}
@@ -1104,8 +1124,7 @@ func (s *Session) install(t *Transport, cause error) {
 	s.transport, s.resumeState = t, t.Resume
 	s.epoch++
 	s.resuming = false
-	now := time.Now()
-	s.lastReceive.Store(&now)
+	s.lastReceive.Store(time.Now())
 	// Count the resume (and run OnResume) before retransmitting, so a peer
 	// that sees the resent frames never observes a stale count.
 	s.resumes.Add(1)

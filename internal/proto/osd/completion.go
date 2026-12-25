@@ -60,7 +60,7 @@ func ValidateReply(input Request, reply Reply, redirect bool) error {
 
 // ValidateReply checks a response against the actual PG and completion mode
 // captured at preparation. The caller keeps the borrowed input unchanged.
-func (p PreparedRequest) ValidateReply(reply Reply, redirect bool) error {
+func (p *PreparedRequest) ValidateReply(reply Reply, redirect bool) error {
 	input := p.r.Request
 	input.Hash = p.r.PG.Seed
 	return validateCompletion(input, reply, redirect, p.flags)

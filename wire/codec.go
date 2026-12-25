@@ -43,7 +43,7 @@ func (e *Encoder) Raw(v []byte) { e.Data = append(e.Data, v...) }
 func (e *Encoder) Bytes(v []byte) { e.U32(uint32(len(v))); e.Raw(v) }
 
 // String appends the bytes of v with a uint32 length prefix.
-func (e *Encoder) String(v string) { e.Bytes([]byte(v)) }
+func (e *Encoder) String(v string) { e.U32(uint32(len(v))); e.Data = append(e.Data, v...) }
 
 // Struct appends a versioned struct: version, compat and the length-prefixed
 // payload.
@@ -181,14 +181,20 @@ func (d *Decoder) Count(minSize, maxCount uint32) int {
 // read when its compatibility version permits it; the caller may skip appended
 // fields in the returned decoder without affecting the containing stream.
 func (d *Decoder) Struct(supported uint8) (uint8, *Decoder) {
+	// Keep this wrapper inlinable so a child that stays in its caller needs
+	// no heap allocation.
+	child := new(Decoder)
+	return d.structInto(child, supported), child
+}
+
+func (d *Decoder) structInto(child *Decoder, supported uint8) uint8 {
 	v, compat := d.U8(), d.U8()
 	p := d.Bytes()
 	if v == 0 || compat > v || compat > supported {
 		d.Fail(ErrVersion)
 	}
-	child := NewDecoderLimit(p, d.limit)
-	child.Fail(d.err)
-	return v, child
+	*child = Decoder{data: p, limit: d.limit, err: d.err}
+	return v
 }
 
 // Done returns the first error, or an error when unread bytes remain.
