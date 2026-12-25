@@ -189,6 +189,34 @@ var (
 	})
 )
 
+const (
+	// zstdSampleMin is the smallest segment worth sampling. Below it the
+	// samples cost more than the growth they avoid.
+	zstdSampleMin  = 256 << 10
+	zstdSampleSize = 4 << 10
+)
+
+// zstdCapacity sizes the output for src. Half of src covers data that
+// compresses well. The encoder otherwise grows its output block by block and
+// allocates several times the segment, so a large segment whose start, middle
+// and end do not halve gets the full bound at once. The choice affects
+// allocation only, never the encoded bytes.
+func zstdCapacity(encoder *zstd.Encoder, src []byte) int {
+	if len(src) < zstdSampleMin {
+		return len(src) / 2
+	}
+	var encoded int
+	buf := make([]byte, 0, encoder.MaxEncodedSize(zstdSampleSize))
+	last := len(src) - zstdSampleSize
+	for _, start := range [...]int{0, last / 2, last} {
+		encoded += len(encoder.EncodeAll(src[start:start+zstdSampleSize], buf))
+	}
+	if encoded > 3*zstdSampleSize/2 {
+		return encoder.MaxEncodedSize(len(src))
+	}
+	return len(src) / 2
+}
+
 // compressSegment returns the onwire bytes for one segment under method,
 // matching the Ceph Compressor plugin's compress() output exactly.
 func compressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) {
@@ -200,11 +228,12 @@ func compressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) {
 	case CompAlgZstd:
 		// ZstdCompressor: a 4-byte little-endian original length, then a
 		// standard zstd frame.
-		out := binary.LittleEndian.AppendUint32(make([]byte, 0, 4+len(src)/2), uint32(len(src)))
 		encoder, err := zstdEncoder()
 		if err != nil {
 			return nil, fmt.Errorf("%w: zstd encoder: %w", ErrCompression, err)
 		}
+		out := make([]byte, 0, 4+zstdCapacity(encoder, src))
+		out = binary.LittleEndian.AppendUint32(out, uint32(len(src)))
 		return encoder.EncodeAll(src, out), nil
 	default:
 		return nil, fmt.Errorf("%w: unsupported method %d", ErrCompression, method)
