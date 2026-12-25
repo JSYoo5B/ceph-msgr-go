@@ -68,6 +68,45 @@ pull request and issue descriptions, reviews and comments.
 - The vulnerability policy is `.github/scripts/check_vulns.py`: package- and symbol-level findings fail, module-only findings are informational. The Go 1.25 product scan, a compatibility target for the product minimum, reports stdlib findings as ADVISORY only; that does not certify Go 1.25 as safe, and release builds use a patched toolchain covered by the strict scans. Fix a finding by upgrading the dependency; never suppress an advisory ID.
 - These checks do not establish protocol correctness or native interoperability. A skipped check is not a pass.
 
+## Performance
+
+Treat CPU per request, heap allocations, payload copies, retained memory, lock
+contention and tail latency as review criteria for the client data path: framing,
+request encoding, admission, dispatch and reply decoding. Prefer steady-state
+paths that allocate only what the caller will own. Zero allocations is not a
+goal in itself, and no benchmark result is a CI gate.
+
+- Keep security, ownership, cancellation and protocol semantics unchanged. Never
+  reuse storage a caller can still read, borrow an input past its documented
+  lifetime or weaken authentication, nonce handling or frame limits to save work.
+- Bound any storage kept between operations and count it per idle connection.
+  Pools and per-connection buffers need evidence from bursts followed by idling,
+  as well as from a steady loop.
+- Compare before and after with the same toolchain, host, load and iteration
+  count, following [allocation coverage](CONTRIBUTING.md#allocation-coverage) and
+  [integrated client measurements](CONTRIBUTING.md#integrated-client-measurements).
+  Cover small and bulk operations and report what got worse, including under
+  concurrent load. Allocated bytes, copied bytes and live heap are different
+  quantities.
+- Leave `GOGC` and `GOMEMLIMIT` to the application. Product code never sets
+  them. See the Go [GC guide](https://go.dev/doc/gc-guide) and
+  [diagnostics](https://go.dev/doc/diagnostics).
+
+These controls bound work or wire data. None of them is a limit on process
+memory. The field docs hold the exact accounting.
+
+| Control | Scope | Default or zero value | Tradeoff |
+| --- | --- | --- | --- |
+| `MaxInFlight` | Concurrent calls of one client, or object requests or OSD commands of one daemon role | 64 | More concurrency also means more pending requests and replies held at once. A low value adds admission delay |
+| `MaxInFlightBytes` | Admitted input bytes across one client and its connections | Zero disables byte admission | Smooths write bursts by making callers wait. Replies, headers and caller-held results are not charged |
+| `MaxFrameSize` | Logical segment bytes of one frame | 16 MiB | Admits larger operations at the cost of larger single allocations. Too low a value refuses server bootstrap frames and maps |
+| `MaxBufferedBytes` | Undelivered data of one stream or peer | `MaxFrameSize` | Tolerates a slower consumer. What happens on overflow is defined by each stream or peer |
+| `MaxQueuedBytes` | Outbound frame bytes of one lossless link, including unacknowledged sends | Zero leaves only the message count and frame size limits | Limits retransmission storage and makes senders meet the bound sooner while a peer is slow |
+
+Document a new option on its field: the unit and scope it counts, the default,
+what zero does, the accepted range, whether reaching it waits, refuses or ends a
+session, and what it excludes. Add it to this table if it affects the data path.
+
 ## Documentation
 
 - Write documentation, code comments, commit messages, release notes and issue/PR descriptions in English. Preserve intentional non-ASCII test inputs.
