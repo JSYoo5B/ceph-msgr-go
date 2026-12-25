@@ -124,7 +124,9 @@ func (w *Writer) secureFrame(p []byte, segs [][]byte) ([]byte, error) {
 		return nil, wire.ErrLimit
 	}
 	out := w.assemble(int(total))
-	clear(out) // Padding is zero on the wire even in reused storage.
+	if total <= maxFrameScratch {
+		clear(out) // Padding is zero on the wire even in reused storage.
+	}
 	copy(out, p)
 	copy(out[32:80], segs[0])
 	if err := w.crypto.sealRecord(out[:96]); err != nil {

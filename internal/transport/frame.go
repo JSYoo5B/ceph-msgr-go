@@ -122,8 +122,9 @@ type Writer struct {
 	scratch []byte
 }
 
-// assemble returns n bytes of unspecified content for one on-wire frame.
-// They are valid until the next frame.
+// assemble returns n bytes for one on-wire frame, valid until the next frame.
+// Up to maxFrameScratch bytes may hold earlier content. Larger storage is new
+// and zero.
 func (w *Writer) assemble(n int) []byte {
 	if n > maxFrameScratch {
 		return make([]byte, n)
