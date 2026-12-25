@@ -249,6 +249,7 @@ func (p osdLoadPhase) run(t *testing.T, ctx context.Context, workers []*osdLoadW
 	group.Wait()
 	seconds := time.Since(started).Seconds()
 	after := readOSDLoadCounters(t)
+	memory := osdLoadMemory(t)
 	if err := errors.Join(failures...); err != nil {
 		t.Fatal(p.name, err)
 	}
@@ -262,12 +263,11 @@ func (p osdLoadPhase) run(t *testing.T, ctx context.Context, workers []*osdLoadW
 		"outstanding": len(workers), "samples": len(latency), "seconds": seconds,
 		"iops": n / seconds, "mib_per_s": gib * 1024 / seconds, "latency_ns": loadPercentiles(latency),
 		"cpu_ns_per_op": cpu * 1e9 / n, "cpu_s_per_gib": cpu / gib,
-		"harness_cpu_ns_per_op":   p.harnessCPU(t, shared) * 1e9,
 		"allocated_bytes_per_op":  allocated / n,
 		"allocated_bytes_per_gib": allocated / gib,
 		"allocations_per_op":      float64(after.objects-before.objects) / n,
 		"gc_cycles":               after.cycles - before.cycles, "gc_cpu_s": after.gc - before.gc, "gc_assist_cpu_s": after.assist - before.assist,
-		"memory_end": osdLoadMemory(t),
+		"memory_end": memory,
 	}
 }
 
@@ -284,7 +284,8 @@ func (p osdLoadPhase) run(t *testing.T, ctx context.Context, workers []*osdLoadW
 // process. The daemons run in other processes, so their costs are excluded.
 // The harness keeps the expected object content and compares or records each
 // request's bytes. harness_cpu_ns_per_op estimates that share of
-// cpu_ns_per_op from a separate loop. Allocated bytes count allocation, not
+// cpu_ns_per_op from a separate loop, which runs after the last measurement
+// because it allocates and copies itself. Allocated bytes count allocation, not
 // copying: neither copies into existing storage nor kernel socket copies
 // appear in them.
 //
@@ -387,7 +388,12 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 		"go": runtime.Version(), "goos": runtime.GOOS, "goarch": runtime.GOARCH, "cpus": runtime.NumCPU(), "gomaxprocs": runtime.GOMAXPROCS(0),
 		"gogc": os.Getenv("GOGC"), "gomemlimit": os.Getenv("GOMEMLIMIT"), "memory_connected": osdLoadMemory(t),
 	}
+	var measured []osdLoadPhase
 	var phases []map[string]any
+	measure := func(p osdLoadPhase, workers []*osdLoadWorker) {
+		measured = append(measured, p)
+		phases = append(phases, p.run(t, ctx, workers, shared))
+	}
 	reads := osdLoadPhase{name: "random_read", size: osdLoadSmall, count: 5000 * scale, random: true}
 	for _, p := range []osdLoadPhase{
 		{name: "sequential_write", size: osdLoadLarge, count: 96 * scale, write: true},
@@ -395,14 +401,13 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 		{name: "random_write", size: osdLoadSmall, count: 1000 * scale, write: true, random: true},
 		reads,
 	} {
-		phases = append(phases, p.run(t, ctx, workers, shared))
+		measure(p, workers)
 	}
 	var crowd []*osdLoadWorker
 	for _, w := range workers {
 		crowd = append(crowd, w.split(osdLoadLarge)...)
 	}
-	burst := osdLoadPhase{name: "burst_write", size: osdLoadLarge, count: 4, write: true}
-	phases = append(phases, burst.run(t, ctx, crowd, shared))
+	measure(osdLoadPhase{name: "burst_write", size: osdLoadLarge, count: 4, write: true}, crowd)
 	select {
 	case <-time.After(2 * time.Second):
 	case <-ctx.Done():
@@ -412,8 +417,7 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 	runtime.GC()
 	result["memory_idle_after_gc"] = osdLoadMemory(t)
 	reads.name = "random_read_after_burst"
-	phases = append(phases, reads.run(t, ctx, workers, shared))
-	result["phases"] = phases
+	measure(reads, workers)
 
 	names := make([]string, len(workers))
 	want := make([]string, len(workers))
@@ -443,6 +447,11 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 	}
 	runtime.GC()
 	result["memory_closed_after_gc"] = osdLoadMemory(t)
+	// The calibration would change the memory and the recovery time above.
+	for i, p := range measured {
+		phases[i]["harness_cpu_ns_per_op"] = p.harnessCPU(t, shared) * 1e9
+	}
+	result["phases"] = phases
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		t.Fatal(err)
