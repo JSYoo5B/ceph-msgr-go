@@ -20,6 +20,7 @@ the trace clock. Each request gets these times in nanoseconds:
   gc_stw     garbage collection stop-the-world pauses, arrival to completion
   other_stw  other stop-the-world pauses, such as starting the trace
   gc_mark    concurrent mark phases, arrival to completion
+  service_*  the last three again, submission to completion
   assist     mark assist on the request's goroutines, submission to completion
   runnable   those goroutines ready but not running, submission to completion
 
@@ -27,6 +28,8 @@ The request's goroutines are the worker, those that woke it and those it woke
 while the request was outstanding. The times overlap each other and do not
 add up to the latency. The slowest percent by latency is mostly requests that
 queued behind a stall, the slowest percent by service the ones that met it.
+Compare the latter by the service_* times: a pause that ended while a request
+was still queued is part of its latency and not of its service.
 
 An overlap is not a cause: a mark phase that covers a
 fifth of the run overlaps about a fifth of all requests. Compare the slowest
@@ -46,8 +49,11 @@ GO_LISTING = (None, (".",))
 
 LOADS = ("steady", "burst", "allocating")
 PERCENTILES = (("p50", 500), ("p90", 900), ("p99", 990), ("p999", 999))
-PARTS = ("wake", "backlog", "service", "gc_stw", "other_stw", "gc_mark", "assist", "runnable")
-RUNTIME = PARTS[3:]
+OWN = ("wake", "backlog", "service")
+SPANS = ("gc_stw", "other_stw", "gc_mark")
+SERVICE_SPANS = tuple("service_" + name for name in SPANS)
+PATH = ("assist", "runnable")
+PARTS = OWN + SPANS + SERVICE_SPANS + PATH
 EVENT = re.compile(r"M=\S+ P=\S+ G=(-?\d+) (\w+) Time=(\d+) ?(.*)")
 TRANSITION = re.compile(r"GoID=(\d+) (\w+)->(\w+)")
 RANGE = re.compile(r'Name="([^"]*)" Scope=(\S+)')
@@ -164,9 +170,9 @@ def rows(records):
 
 def relate(requests, trace):
     """Add each request's overlap with the runtime spans, on the trace clock."""
-    stw = Spans((s, e) for s, e, name in trace["pauses"] if "(GC" in name)
-    other = Spans((s, e) for s, e, name in trace["pauses"] if "(GC" not in name)
-    mark = Spans(trace["mark"])
+    spans = {"gc_stw": Spans((s, e) for s, e, name in trace["pauses"] if "(GC" in name),
+             "other_stw": Spans((s, e) for s, e, name in trace["pauses"] if "(GC" not in name),
+             "gc_mark": Spans(trace["mark"])}
     wakes = {}
     for time, by, woken in trace["wakes"]:
         wakes.setdefault(by, []).append((time, woken))
@@ -180,8 +186,10 @@ def relate(requests, trace):
         arrival = start - row["backlog"]
         near = wakes.get(worker, [])
         path = {worker} | {g for _, g in near[bisect.bisect_left(near, (start, -1)):bisect.bisect_right(near, (end, 1 << 62))]}
+        for name, span in spans.items():
+            row[name] = span.overlap(arrival, end)
+            row["service_" + name] = span.overlap(start, end)
         row.update(arrival=arrival, submitted=start, done=end,
-                   gc_stw=stw.overlap(arrival, end), other_stw=other.overlap(arrival, end), gc_mark=mark.overlap(arrival, end),
                    assist=sum(trace["assist"].get(g, nothing).overlap(start, end) for g in path),
                    runnable=sum(trace["runnable"].get(g, nothing).overlap(start, end) for g in path))
     return requests
@@ -197,7 +205,7 @@ def describe(selected, parts):
 
 def summarize(result, trace=None):
     requests = rows(result["requests"])
-    parts = PARTS[:3]
+    parts = OWN
     if trace is not None:
         relate(requests, trace)
         parts = PARTS
@@ -235,10 +243,12 @@ def show(name, summary):
     print("%s: latency us %s | service us %s | depth<=%d | cpu/request %.1f us" % (
         name, us(summary["latency_ns"]), us(summary["service_ns"]), summary["max_depth"], summary["cpu_ns_per_request"] / 1000))
     if "gc_mark_share" in summary:
-        for label in ("all", "slowest_percent", "slowest_service_percent"):
+        # Each slow group follows all requests over the same window.
+        for label, parts in (("all", ("backlog",) + SPANS), ("slowest_percent", ("backlog",) + SPANS),
+                             ("all", SERVICE_SPANS + PATH), ("slowest_service_percent", SERVICE_SPANS + PATH)):
             row = summary[label]
             print("  %-23s n=%-6d %s" % (label, row["samples"], " ".join(
-                "%s=%.0fus/%.0f%%" % (part, row["mean_ns"][part] / 1000, 100 * row["overlapping"][part]) for part in ("backlog",) + RUNTIME)))
+                "%s=%.0fus/%.0f%%" % (part, row["mean_ns"][part] / 1000, 100 * row["overlapping"][part]) for part in parts)))
 
 
 def main():

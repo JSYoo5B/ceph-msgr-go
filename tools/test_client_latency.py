@@ -89,12 +89,34 @@ class Correlation(unittest.TestCase):
         mean = summary["all"]["mean_ns"]
         # The pause at 950 ended before the arrival at 1000.
         self.assertEqual(mean, {"wake": 60, "backlog": 0, "service": 90, "gc_stw": 4, "other_stw": 0,
-                                "gc_mark": 60, "assist": 5, "runnable": 17})
+                                "gc_mark": 60, "service_gc_stw": 4, "service_other_stw": 0, "service_gc_mark": 60,
+                                "assist": 5, "runnable": 17})
         self.assertEqual(summary["all"]["overlapping"]["gc_stw"], 1)
         self.assertEqual((summary["cpu_ns_per_request"], summary["allocated_bytes_per_request"]), (1000, 640))
         self.assertEqual(timeline["pauses"], [[80, 84, "stop-the-world (GC mark termination)"]])
         self.assertEqual(timeline["mark_phases"], [[20, 80]])
         self.assertEqual([(r["arrival"], r["submitted"], r["done"]) for r in timeline["slowest_requests"]], [(0, 0, 90)])
+
+    def test_a_pause_during_the_backlog_is_not_part_of_the_service(self):
+        # The mark phase and pauses end while the second request, the slowest
+        # by service, still queues behind the first.
+        trace = latency.read_trace([
+            log(7, 1000, "submit", "0 0"),
+            event(3, "RangeBegin", 1015, 'Name="GC concurrent mark phase" Scope=None'),
+            event(3, "RangeBegin", 1020, 'Name="stop-the-world (GC mark termination)" Scope=Goroutine(3)'),
+            event(3, "RangeEnd", 1030, 'Name="stop-the-world (GC mark termination)" Scope=Goroutine(3) Attributes=[]'),
+            event(3, "RangeEnd", 1040, 'Name="GC concurrent mark phase" Scope=None Attributes=[]'),
+            event(1, "RangeBegin", 1050, 'Name="stop-the-world (read metrics)" Scope=Goroutine(1)'),
+            event(1, "RangeEnd", 1055, 'Name="stop-the-world (read metrics)" Scope=Goroutine(1) Attributes=[]'),
+            log(7, 1100, "done", "0 0"), log(7, 1101, "submit", "0 1"), log(7, 1301, "done", "0 1")])
+        summary, _ = latency.summarize({"requests": [[(0, 0, 100), (10, 101, 301)]], "cpu_s": 0, "allocated_bytes": 0}, trace)
+        slowest, everything = summary["slowest_service_percent"], summary["all"]
+        for part, spent in (("gc_stw", 10), ("other_stw", 5), ("gc_mark", 25)):
+            with self.subTest(part=part):
+                self.assertEqual((slowest["mean_ns"][part], slowest["overlapping"][part]), (spent, 1))
+                self.assertEqual((slowest["mean_ns"]["service_" + part], slowest["overlapping"]["service_" + part]), (0, 0))
+                # Only the first request met them in its service.
+                self.assertEqual((everything["overlapping"][part], everything["overlapping"]["service_" + part]), (1, 0.5))
 
     def test_without_a_trace_reports_no_runtime_activity(self):
         summary, timeline = latency.summarize(self.result())

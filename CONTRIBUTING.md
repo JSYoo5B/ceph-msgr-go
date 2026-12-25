@@ -201,7 +201,8 @@ reported apart as `wake`. `--help` defines every reported time.
 
 - Compare each `traced` run with its `plain` pair first. The difference is
   the cost of observing. Use `--runs` to see the variation between pairs.
-- Compare `slowest_service_percent` with `all` in `summary.json`. A pause
+- Compare `slowest_service_percent` with `all` in `summary.json` by their
+  `service_*` times, and `slowest_percent` by the times from arrival. A pause
   that overlaps both groups equally often does not explain the slow ones.
   An overlap alone never shows a cause.
 - `timeline.json` holds the pauses, mark phases and slowest requests on one
