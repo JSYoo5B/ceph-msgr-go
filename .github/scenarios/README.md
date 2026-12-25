@@ -250,10 +250,11 @@ job to run or pass.
    ruleset, authorizes a release or replaces the manual evidence command.
    Verify full results before considering any separate enforcement change.
 
-The default branch listens for a `workflow_run` request from
+The default branch listens for the completion of
 [PR target](../workflows/pr-target.yml). This separate `pull_request`
 workflow needs no permissions or checkout. Its run name suggests the
-activity, target and PR number. A title or body edit signals `text` and
+activity, target and PR number. A `requested` event still carries the PR
+title in place of that name. Rerunning a signal starts no controller job. A title or body edit signals `text` and
 starts no controller job. The controllers share no cancellation group. After validating the live
 PR, the check publisher requests cancellation of older active release
 controllers for that PR with a different head. The verdict still
@@ -549,7 +550,9 @@ PR native is requested for a PR.
 If no open PR still uses the signaled head, the gate logs that result
 and leaves the status unchanged. A manual refresh requires an open PR.
 A failed lookup still triggers the error status on either path.
-A manual base change requests PR target with `edited` in its run name.
+A manual base change runs PR target with `edited` in its run name. The gate
+reads that name when the signal completes, so the old status can remain for
+as long as the signal waits for a runner.
 The gate takes only the head SHA from the run and checks the live target
 history. PR target never counts as one of the three required runs.
 Like other PR workflows, the signal can be absent during conflicts, on
@@ -782,7 +785,10 @@ the tested commit and tree, workflow commit, phase outcomes, observed
 suite/test results and input hashes. A repeated row is idempotent. A change
 to an existing row fails publication. A retry of the writer can recover
 earlier receipts from the same run and tested commit while they remain
-available. Platform snapshots must match the run, attempt and job in their
+available. The job retries each artifact download once from an empty
+directory. After a second failure it publishes nothing and reports the
+recovery, which is to rerun only the History job before the artifacts
+expire. Platform snapshots must match the run, attempt and job in their
 artifact name. Newly recovered failures get notices for their original
 attempt, counting only earlier observations. Replaying stored rows adds
 no notices. A missing job supplies no observation.
