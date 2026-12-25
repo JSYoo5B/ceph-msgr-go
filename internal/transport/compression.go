@@ -187,6 +187,9 @@ var (
 			zstd.WithDecoderMaxWindow(16<<20),
 			zstd.WithDecodeAllCapLimit(true))
 	})
+	// zstdLarge admits one large segment at a time. The encoder runs one call
+	// at a time anyway, and a caller that has yet to run holds no output.
+	zstdLarge sync.Mutex
 )
 
 const (
@@ -231,6 +234,10 @@ func compressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) {
 		encoder, err := zstdEncoder()
 		if err != nil {
 			return nil, fmt.Errorf("%w: zstd encoder: %w", ErrCompression, err)
+		}
+		if len(src) >= zstdSampleMin {
+			zstdLarge.Lock()
+			defer zstdLarge.Unlock()
 		}
 		out := make([]byte, 0, 4+zstdCapacity(encoder, src))
 		out = binary.LittleEndian.AppendUint32(out, uint32(len(src)))
