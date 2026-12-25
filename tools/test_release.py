@@ -1,5 +1,5 @@
 """Offline qualification rehearsal and rejection cases."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import copy
 import io
 import json
@@ -62,6 +62,10 @@ class Planning(unittest.TestCase):
             source.parent.mkdir(exist_ok=True)
             source.write_text(f"EXTENDED = {mapping!r}\nraise RuntimeError()")
             git("add", "tools/automatic_native.py")
+            for path in ("tools/ceph_releases.json", "integration/fixture/ceph_releases.json"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text((release.planner.ROOT / path).read_text(encoding="utf-8"), encoding="utf-8")
+                git("add", path)
             git("commit", "-qm", "candidate")
             sha = git("rev-parse", "HEAD")
             args = [sys.executable, release.__file__, "plan", "--mode", "rehearse",
@@ -171,6 +175,7 @@ class Planning(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(release, "revision"), \
                 mock.patch.object(release.planner, "load_catalog_document", return_value=self.catalog), \
+                mock.patch.object(release.planner, "require_revision_pins"), \
                 mock.patch.object(subprocess, "check_output", side_effect=read_object):
             args = SimpleNamespace(sha=SHA, mode="qualify", selectors="", repetitions=1,
                                    output=Path(temp) / "plan.json")
@@ -191,19 +196,48 @@ class Planning(unittest.TestCase):
                 self.assertFalse(args.output.exists())
                 self.assertEqual(out.getvalue(), "")
 
-    def test_a_candidate_on_another_reference_image_is_refused(self):
-        other = release.native_env.IMAGE[:-64] + "0" * 64
-        images = dict(release.candidate_images("HEAD"), windows=other, race=other)
-        with tempfile.TemporaryDirectory() as temp, mock.patch.object(release, "revision"), \
-                mock.patch.object(release.planner, "load_catalog_document", return_value=self.catalog), \
-                mock.patch.object(release, "candidate_images", return_value=images), \
-                redirect_stdout(io.StringIO()) as output:
-            args = SimpleNamespace(sha=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-                                   mode="qualify", selectors="", repetitions=1, output=Path(temp) / "plan.json")
-            with self.assertRaisesRegex(ValueError, "candidate reference image differs"):
-                release.plan_command(args)
-            self.assertFalse(args.output.exists())
-            self.assertEqual(output.getvalue(), "")
+    def test_every_mode_refuses_a_candidate_on_other_pins_before_dispatch(self):
+        definition = (release.planner.ROOT / "tools/ceph_releases.json").read_text()
+
+        def changed(family, **fields):
+            document = json.loads(definition)
+            document["releases"][family].update(fields)
+            return json.dumps(document)
+
+        commit = changed("tentacle", commit="b" * 40)
+        image = changed("tentacle", image=release.native_env.IMAGE[:-64] + "0" * 64)
+        umbrella = changed("umbrella", commit="b" * 40)
+        row = release.REHEARSAL_ROW
+        cases = [(mode, selectors, text, refused) for mode, selectors in
+                 (("qualify", ""), ("replay", row), ("representative", ""), ("rehearse", ""))
+                 for text, refused in ((definition, False), (commit, True), (image, True))]
+        # A row needs only the pin of its own family.
+        other = next(entry["id"] for entry in self.catalog["scenarios"] if entry["params"].get("ceph") == "umbrella")
+        cases += [("replay", other, umbrella, True), ("replay", other, commit, False), ("replay", row, umbrella, False)]
+        for number, (mode, selectors, text, refused) in enumerate(cases):
+            def read(command, **kwargs):
+                path = command[2].split(":")[1]
+                source = text if path.endswith("ceph_releases.json") else (release.planner.ROOT / path).read_text()
+                return source if kwargs.get("text") else source.encode()
+
+            with self.subTest(case=number, mode=mode), tempfile.TemporaryDirectory() as temp, \
+                    mock.patch.object(release, "revision"), \
+                    mock.patch.object(release, "representatives", return_value={"control": row}), \
+                    mock.patch.object(release.planner, "load_catalog_document", return_value=self.catalog), \
+                    mock.patch.object(release.planner.scenario_catalog, "revision_text", return_value=text), \
+                    mock.patch.object(subprocess, "check_output", side_effect=read), \
+                    mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": "", "RELEASE_EXECUTION": ""}), \
+                    redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()) as output:
+                args = SimpleNamespace(sha=SHA, mode=mode, selectors=selectors, repetitions=1,
+                                       output=Path(temp) / "plan.json")
+                if refused:
+                    with self.assertRaisesRegex(release.planner.PlanError, "of the tested revision pins"):
+                        release.plan_command(args)
+                    self.assertEqual(output.getvalue(), "")
+                else:
+                    release.plan_command(args)
+                    self.assertIn("matrix=", output.getvalue())
+                self.assertEqual(args.output.exists(), not refused)
 
     def test_qualification_fingerprint(self):
         platform = release.planner.CHECKS_WORKFLOW.read_text()
