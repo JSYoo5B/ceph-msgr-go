@@ -190,6 +190,23 @@ from getrusage. Use `connected.pprof` after idle GC and `heap.pprof`
 after disconnect GC. Check that the 12 MiB soft limit increases collections
 relative to the default on the same workload before interpreting its effect.
 
+### Latency and runtime activity
+
+To see whether slow requests meet GC pauses, mark assist, scheduling delay
+or their own queue, run `python3 tools/client_latency.py ../latency-results`
+in a clean checkout. It takes about a minute on Linux or macOS and uses the
+same synthetic peer. Requests follow a fixed schedule, so latency includes
+the time a request waited behind a stall. A late timer of the generator is
+reported apart as `wake`. `--help` defines every reported time.
+
+- Compare each `traced` run with its `plain` pair first. The difference is
+  the cost of observing. Use `--runs` to see the variation between pairs.
+- Compare `slowest_service_percent` with `all` in `summary.json`. A pause
+  that overlaps both groups equally often does not explain the slow ones.
+  An overlap alone never shows a cause.
+- `timeline.json` holds the pauses, mark phases and slowest requests on one
+  clock. Open `runtime.trace` with `go tool trace` for the surrounding events.
+
 ### Stock OSD measurements
 
 `TestCephOSDLoadIntegration` measures the client against stock OSDs on a
