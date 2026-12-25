@@ -43,9 +43,9 @@ class Bash:
         env.update(variables)
         return env
 
-    def run(self, script, variables, flags=("-eo", "pipefail")):
+    def run(self, script, variables, flags=("-eo", "pipefail"), cwd=None):
         return subprocess.run([self.executable, "--noprofile", "--norc", *flags, "-c", script],
-                              capture_output=True, text=True, env=self.env(**variables))
+                              capture_output=True, text=True, env=self.env(**variables), cwd=cwd)
 
 
 def windows_candidates():

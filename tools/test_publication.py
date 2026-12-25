@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import candidate_check
+import posix_bash
 import pretag
 import promotion
 import publication
@@ -84,12 +85,13 @@ class Publication(unittest.TestCase):
     def test_push_gate(self):
         source = (release.planner.ROOT/release.WORKFLOW).read_text()
         gate = source.split("Require successful dispatch and every requested suite")[1].split("run: |")[1].split("\n\n")[0]
+        bash = posix_bash.resolve()
         for reuse, native, platform, ok in (("verified", "skipped", "skipped", True), ("", "skipped", "skipped", False),
                                             ("", "success", "success", True), ("", "success", "cancelled", False),
                                             ("verified", "failure", "skipped", False)):
             env = dict(GITHUB_EVENT_NAME="push", PLAN="success", MODE="qualify", REUSE=reuse,
                        NATIVE=native, PLATFORM=platform)
-            self.assertEqual(subprocess.run(["bash", "-ec", gate], env=env).returncode == 0, ok)
+            self.assertEqual(bash.run(gate, env).returncode == 0, ok)
 
     def test_pretag_rechecks_reuse_and_fresh_evidence(self):
         args = SimpleNamespace(run=72, attempt=1, target="main", sha=self.push, version="v0.2.0")
