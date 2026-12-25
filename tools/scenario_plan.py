@@ -151,6 +151,7 @@ tools/scenario_checks (see that package), which validate runs in name order;
 adding one edits no function, list or test class of this file.
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -163,6 +164,7 @@ from pathlib import Path
 import fixture_sharing as sharing_sources
 import go_test_list
 import native_env
+import release_pins
 import rgw_native_gate
 import scenario_catalog
 import scenario_checks
@@ -931,6 +933,19 @@ def plan_sources(revision=None):
     return sharing_sources.test_declarations(sharing_sources.tree_sources(ROOT))[0]
 
 
+def require_revision_pins(revision, planned):
+    """Refuse native jobs of a revision whose fixture expects another daemon
+    than the image this planner's definitions choose."""
+    if not revision:
+        return
+    read = functools.lru_cache(maxsize=None)(
+        lambda path: scenario_catalog.revision_text(revision, Path.cwd(), path))
+    problems = {release_pins.problem(job, read) for job in planned} - {None}
+    if problems:
+        raise PlanError("; ".join(sorted(problems)) + ". Only the automatic pull request checks run a reviewed"
+                        " change of these pins before it reaches the default branch")
+
+
 def fixed_entries(document):
     return [{"id": job["id"], "group": "checks", "params": {"check": job["id"]}}
             for job in document.get("fixed_jobs", [])]
@@ -1026,6 +1041,7 @@ def command_env(args):
     planned = jobs([entry for entry in scenarios if entry["id"] in args.id], plan_sources(args.revision))
     if len(planned) != 1:
         raise PlanError("the rows %s do not form one fixture sequence (%d jobs)" % (" ".join(args.id), len(planned)))
+    require_revision_pins(args.revision, [job_parameters(planned[0])])
     try:
         forwarded = native_env.environment(job_parameters(planned[0]))
     except native_env.ForwardingError as error:
@@ -1062,6 +1078,7 @@ def command_plan(args):
               len(planned["include"]), ARCHITECTURES[architecture][1]), file=sys.stderr)
     else:
         planned = matrix(entries, plan_sources(args.revision) if native else {})
+    require_revision_pins(args.revision, planned["include"])
     sequences = [job for job in planned["include"] if "test_sequence" in job]
     for job in sequences:
         print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)

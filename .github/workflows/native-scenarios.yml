@@ -142,6 +142,10 @@ jobs:
           if test -f .trusted-native/tools/ceph_releases.json; then
             cp .trusted-native/tools/ceph_releases.json "$RUNNER_TEMP/ceph_releases.json"
           fi
+          # A pull request's base can predate this check.
+          if test -f .trusted-native/tools/release_pins.py; then
+            cp .trusted-native/tools/release_pins.py "$RUNNER_TEMP/release_pins.py"
+          fi
           if test -n "${PR_RELEASES:-}"; then
             test -f "$RUNNER_TEMP/ceph_releases.json"
             printf '%s\n' "$PR_RELEASES" > "$RUNNER_TEMP/ceph_releases.json"
@@ -167,6 +171,14 @@ jobs:
         env:
           TESTED_SHA: ${{ inputs.ref || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+      - name: Require the tested revision to pin the selected Ceph build
+        id: release_pins
+        env:
+          MATRIX_JSON: ${{ toJSON(matrix) }}
+        run: |
+          if test -f "$RUNNER_TEMP/release_pins.py"; then
+            python3 "$RUNNER_TEMP/release_pins.py"
+          fi
       - name: Recheck the release queue before preparing native dependencies
         id: release_queue
         if: inputs.yield_to_release
@@ -602,6 +614,7 @@ jobs:
             evidence_family ${{ steps.evidence_family.outcome }} ${{ steps.evidence_family.conclusion }}
             checkout ${{ steps.checkout.outcome }} ${{ steps.checkout.conclusion }}
             bind_commit ${{ steps.bind_commit.outcome }} ${{ steps.bind_commit.conclusion }}
+            release_pins ${{ steps.release_pins.outcome }} ${{ steps.release_pins.conclusion }}
             release_queue ${{ steps.release_queue.outcome }} ${{ steps.release_queue.conclusion }}
             toolchain ${{ steps.toolchain.outcome }} ${{ steps.toolchain.conclusion }}
             cache_checkout ${{ steps.cache_checkout.outcome }} ${{ steps.cache_checkout.conclusion }}

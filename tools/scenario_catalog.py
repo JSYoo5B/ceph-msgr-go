@@ -111,6 +111,15 @@ def revision_sources(revision, git_dir):
     return sources
 
 
+def revision_text(revision, git_dir, path):
+    """One file of a Git revision; OSError when the revision lacks it."""
+    entries = [oid for _, kind, oid, name in _tree(git_dir, revision, Path(path).parent)
+               if kind == "blob" and name == Path(path).name]
+    if not entries:
+        raise FileNotFoundError(path)
+    return _git(git_dir, "cat-file", "blob", entries[0]).decode("utf-8")
+
+
 def load_revision(revision, git_dir, root=ROOT):
     """The catalog of a Git revision of git_dir: its declared rows, and the
     fixed checks of the calling tree root."""

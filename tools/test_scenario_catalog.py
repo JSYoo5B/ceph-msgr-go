@@ -7,6 +7,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+import native_env
+import release_pins
 import scenario_catalog as catalog
 import scenario_declarations
 import scenario_plan
@@ -103,6 +105,10 @@ class RevisionTests(unittest.TestCase):
         self.git("commit", "-qm", "x", "--allow-empty")
         return self.git("rev-parse", "HEAD")
 
+    def write_pins(self, change=lambda text: text):
+        for path in release_pins.TESTED_DEFINITIONS:
+            self.write(path, change((catalog.ROOT / path).read_text(encoding="utf-8")))
+
     def plan(self, *args):
         out, err, cwd = io.StringIO(), io.StringIO(), os.getcwd()
         os.chdir(self.root)
@@ -113,7 +119,33 @@ class RevisionTests(unittest.TestCase):
             os.chdir(cwd)
         return code, out.getvalue(), err.getvalue()
 
+    def test_refuses_native_rows_of_a_revision_on_other_pins(self):
+        self.write("integration/x_test.go", declaring("//scenario:row osd.a key=aes service=aes family=4"))
+        missing = self.commit()
+        self.write_pins()
+        same = self.commit()
+        self.write_pins(lambda text: text.replace(native_env.IMAGE, native_env.IMAGE[:-64] + "0" * 64))
+        changed = self.commit()
+        # Only the revision's objects count, not what is checked out.
+        self.write_pins()
+        for revision, message in ((same, None), (changed, "of the tested revision pins"),
+                                  (missing, "has no tools/ceph_releases.json")):
+            for command in (("plan", "--revision", revision, "--select", "osd.a"),
+                            ("env", "--revision", revision, "osd.a")):
+                with self.subTest(command=command[0], message=message):
+                    code, out, err = self.plan(*command)
+                    self.assertEqual(code, 2 if message else 0, err)
+                    if message:
+                        self.assertEqual(out, "")
+                        self.assertIn(message, err)
+                        self.assertIn("automatic pull request checks", err)
+        # Check suites take every pin from the tested checkout.
+        fixed = catalog.load()["fixed_jobs"][0]["id"]
+        code, _, err = self.plan("plan", "--revision", changed, "--select", fixed)
+        self.assertEqual(code, 0, err)
+
     def test_plans_a_revision_from_its_objects_not_the_worktree(self):
+        self.write_pins()
         self.write("integration/x_test.go", declaring("//scenario:row osd.a key=aes service=aes family=4"))
         self.write("integration/helper.go", "//scenario:row osd.helper key=aes\n")
         self.write("internal/x_test.go", declaring("//scenario:row osd.internal key=aes service=aes family=4"))

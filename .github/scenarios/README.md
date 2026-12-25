@@ -166,6 +166,16 @@ review the complete file and set `approved` in `automated-native.yml` to its
 SHA-256 (`shasum -a 256 tools/ceph_releases.json`). Automatic PR checks use
 the base tools with that verified data for planning, execution and verdict.
 
+Every other controller takes the image from its own definitions. It refuses
+native rows of a revision that pins another version, commit or image for
+the row's family. `/ci run` and release qualification refuse before
+dispatch. Every native job repeats the comparison with
+`tools/release_pins.py` before it pulls an image. Check a pin change with the automatic PR checks, then run
+qualification once the change is on the default branch. A revision that is
+behind the default branch's pins needs a merge first.
+The verdict requires the planned image in every result and lists the images
+of the accepted jobs.
+
 From the repository root run:
 
 ```sh
