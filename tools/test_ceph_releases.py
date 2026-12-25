@@ -82,7 +82,7 @@ class ReleaseTests(unittest.TestCase):
     def test_a_result_of_another_family_fails_the_verdict(self):
         def verdict(job, **recorded):
             record = dict({"scenarios": ["x.y"], "commit": SHA, "run_id": 1, "run_attempt": 1, "result": "success",
-                           "accepted": True}, **recorded)
+                           "accepted": True, "image": native_env.IMAGE}, **recorded)
             plan = scenario_plan.dispatch({"include": [dict(job, scenario="x.y")], "fixed": []})
             return native_verdict.verdict(plan, [("r", record)], SHA, 1, 1)[0]
         self.assertEqual(verdict({}), [])

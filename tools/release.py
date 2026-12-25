@@ -403,6 +403,10 @@ def plan_command(args):
     # in the frozen artifact consumed by the summary job.
     if args.mode == "qualify":
         plan["runtime_images"] = candidate_images(args.sha)
+        # The controller's pin selects the native daemon and the candidate's
+        # pin its oracles, so one run cannot qualify a candidate on another.
+        require(plan["runtime_images"]["race"] == native_env.IMAGE,
+                "candidate reference image differs from the controller's")
         plan["coverage"] = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         plan["coverage_sha256"] = fingerprint(plan["coverage"])
     if args.mode == "representative":

@@ -11,6 +11,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
+import native_env
 import native_verdict
 import scenario_plan as plan
 
@@ -35,9 +36,10 @@ def planned(count):
 def record(job, attempt=1, **changes):
     result = {"scenario": job["scenario"], "scenarios": plan.job_rows(job), "commit": SHA,
               "controller_sha": CONTROLLER, "run_id": RUN, "run_attempt": attempt, "result": "success",
-              "test_result": "passed", "native_cleanup": "verified", "accepted": True}
+              "test_result": "passed", "native_cleanup": "verified", "accepted": True,
+              "image": job.get("image", native_env.IMAGE)}
     if "ceph" in job:
-        result.update(planned_ceph=job["ceph"], observed_ceph=job["ceph"], image=job["image"], ceph_check="matched")
+        result.update(planned_ceph=job["ceph"], observed_ceph=job["ceph"], ceph_check="matched")
     result.update(changes)
     return ("scenario-%d-%d-%s/result.json" % (RUN, attempt, job["scenario"]), result)
 
@@ -119,6 +121,24 @@ class VerdictTests(unittest.TestCase):
         problems, summary = native_verdict.verdict(document, passing(document), SHA, RUN, 1)
         self.assertEqual(problems, [])
         self.assertIn("257 of 257 planned native jobs (257 rows, 2 batches) accepted", summary)
+        self.assertTrue(summary.endswith("; images of accepted jobs: %s (257)" % native_env.IMAGE), summary)
+
+    def test_a_result_on_another_image_than_planned_fails(self):
+        other = native_env.IMAGE[:-64] + "0" * 64
+        document = planned(2)
+        first, second = plan.dispatched_jobs(document)
+        first["image"] = other
+        problems, summary = native_verdict.verdict(document, [record(first), record(second)], SHA, RUN, 1)
+        self.assertEqual(problems, [])
+        self.assertIn("%s (1)" % other, summary)
+        self.assertIn("%s (1)" % native_env.IMAGE, summary)
+        for job, image in ((first, native_env.IMAGE), (second, other), (second, None)):
+            with self.subTest(job=job["scenario"], image=image):
+                records = [record(item, **({"image": image} if item is job else {})) for item in (first, second)]
+                problems, summary = native_verdict.verdict(document, records, SHA, RUN, 1)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("ran on %r" % image, problems[0])
+                self.assertIn("1 of 2 planned", summary)
 
     def test_sequence_jobs_are_identified_by_their_rows(self):
         document = full_plan()

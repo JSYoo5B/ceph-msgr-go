@@ -331,6 +331,7 @@ class ArchitectureResultTests(unittest.TestCase):
         def result(job, **changes):
             record = {"scenario": job["scenario"], "scenarios": plan.job_rows(job), "commit": sha, "run_id": 7,
                       "run_attempt": 1, "result": "success", "accepted": True, "planned_arch": "arm64",
+                      "image": plan.native_env.IMAGE,
                       "runner_arch": "arm64", "architecture_check": "matched"}
             record.update(changes)
             return ("scenario-%s/result.json" % job["scenario"], record)

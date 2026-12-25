@@ -25,7 +25,7 @@ CONTROLLER = "c" * 40
 def result(scenario, number=1, arch="amd64"):
     return dict(scenario=scenario, scenarios=[scenario], run_id=7, run_attempt=number,
                 planned_arch=arch, runner_arch=arch, architecture_check="matched",
-                commit=SHA, accepted=True, result="success")
+                commit=SHA, accepted=True, result="success", image=release.native_env.IMAGE)
 
 
 def write(root, batch, record, index=0):
@@ -190,6 +190,20 @@ class Planning(unittest.TestCase):
                     release.plan_command(args)
                 self.assertFalse(args.output.exists())
                 self.assertEqual(out.getvalue(), "")
+
+    def test_a_candidate_on_another_reference_image_is_refused(self):
+        other = release.native_env.IMAGE[:-64] + "0" * 64
+        images = dict(release.candidate_images("HEAD"), windows=other, race=other)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(release, "revision"), \
+                mock.patch.object(release.planner, "load_catalog_document", return_value=self.catalog), \
+                mock.patch.object(release, "candidate_images", return_value=images), \
+                redirect_stdout(io.StringIO()) as output:
+            args = SimpleNamespace(sha=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                                   mode="qualify", selectors="", repetitions=1, output=Path(temp) / "plan.json")
+            with self.assertRaisesRegex(ValueError, "candidate reference image differs"):
+                release.plan_command(args)
+            self.assertFalse(args.output.exists())
+            self.assertEqual(output.getvalue(), "")
 
     def test_qualification_fingerprint(self):
         platform = release.planner.CHECKS_WORKFLOW.read_text()
