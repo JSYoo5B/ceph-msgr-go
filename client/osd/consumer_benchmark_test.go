@@ -91,13 +91,19 @@ func (l *loadClient) writeShape(name string, segments [][]byte, scratch []byte) 
 // pay for the way they hold payloads and issue concurrent requests.
 //
 // A view reads the reply in place and a copy moves it into reused storage.
-// Their difference is the cost of delivering into caller storage. A joined
-// write gathers 16 segments into reused scratch and a vector sends them as 16
-// operations of one atomic request. Their difference is the cost of joining.
-// A contiguous write needs neither. The last number of a name is the count of
-// requests outstanding on the one connection, each in its own goroutine. The
-// compound read asks for 16 extents in one request, so use a multiple of 16
-// iterations.
+// Their difference is the cost of the caller's copy alone, because both
+// allocate the reply.
+//
+// The three bulk writes carry the same bytes. A contiguous write starts from
+// one slice. A joined write first gathers 16 segments into reused scratch, so
+// joined minus contiguous estimates the caller's join. A vector sends the
+// segments as 16 operations of one atomic request. It avoids the join but
+// builds, encodes and completes 16 operations, so joined minus vector is the
+// net tradeoff between the two existing strategies and not the join cost.
+//
+// The last number of a name is the count of requests outstanding on the one
+// connection, each in its own goroutine. The compound read asks for 16
+// extents in one request, so use a multiple of 16 iterations.
 //
 // Every case runs complete requests over loopback TCP against the synthetic
 // peer in another process. An iteration is one payload unit. ns/op includes
