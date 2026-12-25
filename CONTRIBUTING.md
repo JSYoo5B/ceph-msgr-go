@@ -190,6 +190,23 @@ from getrusage. Use `connected.pprof` after idle GC and `heap.pprof`
 after disconnect GC. Check that the 12 MiB soft limit increases collections
 relative to the default on the same workload before interpreting its effect.
 
+### Buffer and batching contracts
+
+Before proposing a lower-copy, batched or completion-based request API, run
+the consumer shapes on the target platform:
+
+```sh
+GOMAXPROCS=2 go test -run '^$' -bench '^BenchmarkConsumerShapes$' -benchtime 1600x -count 7 ./client/osd
+```
+
+Show which cost the owned contract imposes, separately from costs an internal
+change or an existing operation vector removes. Measure the proposal in the
+complete request path. Consider a new contract when it saves at least 10% of
+client CPU per operation at the sizes and depths of a real consumer trace,
+with ranges that do not overlap. The 10% is a review threshold and never a
+CI gate. State buffer lifetime, cancellation, partial completion, late
+replies and reuse, and test them under the race detector.
+
 ### Latency and runtime activity
 
 To see whether slow requests meet GC pauses, mark assist, scheduling delay
