@@ -31,6 +31,8 @@ import (
 const (
 	loadObjectSize = 4 << 20
 	loadCompound   = 2 * 4096
+	// loadMaxOperations bounds the vectors the synthetic peer answers.
+	loadMaxOperations = 16
 )
 
 func loadPayload() []byte {
@@ -49,14 +51,16 @@ func loadReply(m message.Message, data []byte, send func(message.Message) error)
 	if err != nil {
 		return err
 	}
-	if len(r.Operations) != 1 && len(r.Operations) != 2 {
-		return errors.New("expected one or two OSD operations")
+	if len(r.Operations) < 1 || len(r.Operations) > loadMaxOperations {
+		return fmt.Errorf("unexpected count of %d OSD operations", len(r.Operations))
 	}
 	results := make([]cephosd.ReplyOperation, len(r.Operations))
+	// The writes of one request continue one payload.
+	written := data
 	for i, op := range r.Operations {
 		offset := binary.LittleEndian.Uint64(op.Union[:])
 		size := binary.LittleEndian.Uint64(op.Union[8:])
-		if (size != 4096 && size != 1<<20) || offset%size != 0 || offset > loadObjectSize-size {
+		if (size != 4096 && size != 64<<10 && size != 1<<20) || offset%size != 0 || offset > loadObjectSize-size {
 			return fmt.Errorf("unexpected extent %d+%d", offset, size)
 		}
 		results[i] = cephosd.ReplyOperation{Code: op.Code, Union: op.Union, Flags: op.Flags}
@@ -64,9 +68,10 @@ func loadReply(m message.Message, data []byte, send func(message.Message) error)
 		case Read:
 			results[i].Output = data[:size]
 		case Write:
-			if !bytes.Equal(op.Payload, data[:size]) {
+			if size > uint64(len(written)) || !bytes.Equal(op.Payload, written[:size]) {
 				return errors.New("unexpected write payload")
 			}
+			written = written[size:]
 		default:
 			return fmt.Errorf("unexpected opcode %d", op.Code)
 		}
@@ -142,9 +147,25 @@ func TestLoadPeerProcess(t *testing.T) {
 	peers.Wait()
 }
 
-// newLoadClient returns a synchronous operation for each independent worker.
-// The caller joins workers before disconnecting and excludes setup from timing.
-func newLoadClient(b *testing.B, mode string, workers int) (operation func(worker, index, size int, write bool) error, disconnect func() error) {
+// loadClient is a client of the synthetic peer process with one connection
+// per worker. The caller joins its requests before disconnecting.
+type loadClient struct {
+	ctx         context.Context
+	control     *control.Client
+	connections []*Connection
+	disconnect  func() error
+}
+
+// loadRequest addresses the object that worker's connection serves.
+func loadRequest(worker int) Request {
+	return Request{
+		MapEpoch: 5, Object: Object{Pool: 1, Name: "object", Hash: uint32(worker)},
+		Placement:  &Placement{PG: PG{Pool: 1, Seed: uint32(worker)}, Primary: int32(worker)},
+		Operations: make([]Operation, 1),
+	}
+}
+
+func dialLoadPeer(b *testing.B, mode string, workers int) *loadClient {
 	b.Helper()
 	options := controltest.Options(b, 20, [16]byte{1})
 	options.EnableOSD, options.MaxOSDConnections = true, workers
@@ -207,26 +228,40 @@ func newLoadClient(b *testing.B, mode string, workers int) (operation func(worke
 			_ = c.Close()
 		}
 	})
-	conns := make([]*Connection, workers)
-	random := make([]*rand.Rand, workers)
-	requests := make([]Request, workers)
-	for i := range conns {
-		requests[i] = Request{
-			MapEpoch: 5, Object: Object{Pool: 1, Name: "object", Hash: uint32(i)},
-			Placement:  &Placement{PG: PG{Pool: 1, Seed: uint32(i)}, Primary: int32(i)},
-			Operations: make([]Operation, 1),
-		}
-		conns[i], err = Open(ctx, c, Target{ID: int32(i), Address: fmt.Sprintf("192.0.2.1:%d", 6804+i)})
+	l := &loadClient{ctx: ctx, control: c, connections: make([]*Connection, workers)}
+	for i := range l.connections {
+		l.connections[i], err = Open(ctx, c, Target{ID: int32(i), Address: fmt.Sprintf("192.0.2.1:%d", 6804+i)})
 		if err != nil {
 			b.Fatal(err)
 		}
+	}
+	l.disconnect = func() error {
+		timer := time.AfterFunc(5*time.Second, cancel)
+		defer timer.Stop()
+		err := c.Close()
+		c, l.control = nil, nil
+		return errors.Join(err, wait())
+	}
+	return l
+}
+
+// newLoadClient returns a synchronous operation for each independent worker.
+// The caller joins workers before disconnecting and excludes setup from timing.
+func newLoadClient(b *testing.B, mode string, workers int) (operation func(worker, index, size int, write bool) error, disconnect func() error) {
+	b.Helper()
+	client := dialLoadPeer(b, mode, workers)
+	ctx, conns := client.ctx, client.connections
+	random := make([]*rand.Rand, workers)
+	requests := make([]Request, workers)
+	for i := range workers {
+		requests[i] = loadRequest(i)
 		random[i] = rand.New(rand.NewPCG(23, uint64(i)))
 	}
 	data := loadPayload()
 	command := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
 	operation = func(worker, index, size int, write bool) error {
 		if size == 0 && !write {
-			result, err := c.MonCommand(ctx, command)
+			result, err := client.control.MonCommand(ctx, command)
 			if err != nil {
 				return err
 			}
@@ -271,11 +306,5 @@ func newLoadClient(b *testing.B, mode string, workers int) (operation func(worke
 		}
 		return nil
 	}
-	return operation, func() error {
-		timer := time.AfterFunc(5*time.Second, cancel)
-		defer timer.Stop()
-		err := c.Close()
-		c = nil
-		return errors.Join(err, wait())
-	}
+	return operation, client.disconnect
 }
