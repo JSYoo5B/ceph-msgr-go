@@ -75,9 +75,11 @@ func gateRead(t *testing.T, conn net.Conn, size, buffer int) []byte {
 	return data
 }
 
-// gateParked requires the next read to stay blocked until the connection is
-// closed, without releasing a byte.
-func gateParked(t *testing.T, conn net.Conn, closeHeld func() error) {
+// gateParked requires the gate to report its hold while the next read stays
+// blocked, and that read to end without a byte once the connection is closed.
+// Closing earlier would end the stream inside the withheld reply, and the gate
+// releases an incomplete frame unchanged.
+func gateParked(t *testing.T, conn net.Conn, gate *OSDReplyGate) {
 	t.Helper()
 	type read struct {
 		n   int
@@ -91,9 +93,11 @@ func gateParked(t *testing.T, conn net.Conn, closeHeld func() error) {
 	select {
 	case got := <-blocked:
 		t.Fatal("the gate released the withheld stream", got.n, got.err)
-	case <-time.After(50 * time.Millisecond):
+	case <-gate.Held():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the gate did not report the hold")
 	}
-	if err := closeHeld(); err != nil {
+	if err := gate.CloseHeld(); err != nil {
 		t.Fatal("close the held connection", err)
 	}
 	select {
@@ -173,8 +177,7 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 			t.Fatal("the hold was reported before the reader reached the reply")
 		default:
 		}
-		gateParked(t, conn, gate.CloseHeld)
-		<-gate.Held()
+		gateParked(t, conn, gate)
 		s = gate.State()
 		if s.Held == nil || *s.Held != (OSDHeldReply{1, ceph.OSDOpReplyMessage, 7, 3, len(held)}) || s.Error != "" {
 			t.Fatal("the held frame differs", s.Held, s.Error)
@@ -245,8 +248,7 @@ func TestOSDReplyGateUndecodedBindsTheFirstLargeWrite(t *testing.T) {
 		t.Fatal("the gate withheld another connection")
 	}
 	go func() { _, _ = peer.Write([]byte("anything after the binding")) }()
-	gateParked(t, conn, gate.CloseHeld)
-	<-gate.Held()
+	gateParked(t, conn, gate)
 	if s := gate.State(); !*s.WithheldBytesSeen || s.Held != nil {
 		t.Fatal("withheld bytes were not reported, or were attributed to a frame", s)
 	}

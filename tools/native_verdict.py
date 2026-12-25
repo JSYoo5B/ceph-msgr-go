@@ -18,6 +18,9 @@ runs this check, which passes only when:
   result whose runner and observed image architectures are that one
   (architecture_check matched, native_terminal.py), so a result from
   another runner never stands for it;
+- a result's daemon image is the planned one: the row's own image or the
+  pin of its release family. The summary lists the images of the accepted
+  jobs;
 - no result belongs to an unplanned job, another run or a later attempt.
 
 A job that was skipped, canceled before its trusted recorder ran, or never
@@ -99,7 +102,8 @@ def verdict(planned, records, sha, run_id, attempt):
             problems.append("%s has attempt %r outside 1..%d" % (source, record.get("run_attempt"), attempt))
             continue
         found[job].append((source, record))
-    accepted = 0
+    images = {tuple(scenario_plan.job_rows(job)): native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"] for job in dispatched}
+    accepted, ran = 0, {}
     for job in jobs:
         name = " ".join(job)
         results = found[job]
@@ -127,11 +131,16 @@ def verdict(planned, records, sha, run_id, attempt):
         elif not release_matches(ceph[job], record):
             problems.append("job %s planned on %s recorded %r with release check %r (%s)" % (
                 name, ceph[job], record.get("planned_ceph"), record.get("ceph_check"), source))
+        elif record.get("image") != images[job]:
+            problems.append("job %s planned on image %s ran on %r (%s)" % (name, images[job], record.get("image"), source))
         else:
             accepted += 1
+            ran[images[job]] = ran.get(images[job], 0) + 1
     rows = sum(len(job) for job in jobs)
     summary = "commit %s: %d of %d planned native jobs (%d rows, %d batches) accepted; %d problems" % (
         sha, accepted, len(jobs), rows, len(planned.get("batches") or []), len(problems))
+    if ran:
+        summary += "; images of accepted jobs: " + ", ".join("%s (%d)" % item for item in sorted(ran.items()))
     return problems, summary
 
 

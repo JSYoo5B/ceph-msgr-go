@@ -393,6 +393,7 @@ def plan_command(args):
     if os.getenv("RELEASE_EXECUTION"):
         plan["execution"] = json.loads(os.environ["RELEASE_EXECUTION"])
         bind_execution(plan["execution"], args.sha, args.mode)
+    planner.require_revision_pins(args.sha, [job for batch in plan["batches"] for job in batch["include"]])
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
 
