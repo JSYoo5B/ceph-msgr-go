@@ -189,3 +189,14 @@ include scheduling delays and cannot be compared with process `cpu_s`
 from getrusage. Use `connected.pprof` after idle GC and `heap.pprof`
 after disconnect GC. Check that the 12 MiB soft limit increases collections
 relative to the default on the same workload before interpreting its effect.
+
+### Stock OSD measurements
+
+`TestCephOSDLoadIntegration` measures the client against stock OSDs on a
+disposable fixture. Run one of its rows on an authorized Linux runner as in
+the [scenario guide](.github/scenarios/README.md#local-commands) and set
+`CEPH_MSGR_TEST_DIAGNOSTICS` to a directory that receives
+`osd-load-results.json`. Set `CEPH_MSGR_TEST_OSD_LOAD` up to 20 after the
+row's environment for a longer run. Compare revisions on the same idle host
+over several runs. The test doc states the workload and what the numbers
+leave out. Only incorrect results fail the test, never a measurement.
