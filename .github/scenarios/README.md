@@ -782,7 +782,10 @@ the tested commit and tree, workflow commit, phase outcomes, observed
 suite/test results and input hashes. A repeated row is idempotent. A change
 to an existing row fails publication. A retry of the writer can recover
 earlier receipts from the same run and tested commit while they remain
-available. Platform snapshots must match the run, attempt and job in their
+available. The job retries each artifact download once from an empty
+directory. After a second failure it publishes nothing and reports the
+recovery, which is to rerun only the History job before the artifacts
+expire. Platform snapshots must match the run, attempt and job in their
 artifact name. Newly recovered failures get notices for their original
 attempt, counting only earlier observations. Replaying stored rows adds
 no notices. A missing job supplies no observation.

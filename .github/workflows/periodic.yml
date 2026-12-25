@@ -251,7 +251,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
         run: python3 tools/periodic_plan.py recover "$RUNNER_TEMP/history-plan/native-plan.json"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # The action gives up on the first connection error. Retry each download
+      # once from an empty directory. A second failure stops before publication.
+      - name: Download the scenario receipts
+        id: scenario_download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scenario-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/scenario
+      - name: Discard an incomplete scenario download
+        if: steps.scenario_download.outcome == 'failure'
+        run: |
+          rm -rf "$RUNNER_TEMP/scenario"
+          sleep 30
+      - name: Retry the scenario download once
+        if: steps.scenario_download.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: scenario-${{ github.run_id }}-*
           path: ${{ runner.temp }}/scenario
@@ -259,7 +275,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/named_artifacts.py scenario history-results
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download the platform receipts
+        id: platform_history_download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: platform-history-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/platform-history
+      - name: Discard an incomplete platform download
+        if: steps.platform_history_download.outcome == 'failure'
+        run: |
+          rm -rf "$RUNNER_TEMP/platform-history"
+          sleep 30
+      - name: Retry the platform download once
+        if: steps.platform_history_download.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: platform-history-${{ github.run_id }}-*
           path: ${{ runner.temp }}/platform-history
@@ -274,3 +304,9 @@ jobs:
           TESTED_TREE: ${{ needs.plan.outputs.tree }}
           CONTROLLER_SHA: ${{ github.workflow_sha }}
         run: python3 tools/scenario_history.py publish
+      - name: Report the unpublished record and its recovery
+        if: failure()
+        run: |
+          message="scenario-history may lack run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT. Rerun only this History job before the run's artifacts expire."
+          echo "::error title=History not published::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"

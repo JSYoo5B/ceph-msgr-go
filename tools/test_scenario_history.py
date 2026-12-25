@@ -308,4 +308,16 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.workflow_sha }}", writer)
         self.assertIn("persist-credentials: false", writer)
         self.assertIn("run: python3 tools/scenario_history.py publish", writer)
+        for kind, step in (("scenario", "scenario_download"), ("platform-history", "platform_history_download")):
+            failed = f"        if: steps.{step}.outcome == 'failure'\n"
+            first, discard, second = writer.split(f"        id: {step}\n")[1].split(failed)
+            second = second.split("\n      - ")[0]
+            self.assertTrue(first.startswith("        continue-on-error: true\n"))
+            self.assertIn(f'rm -rf "$RUNNER_TEMP/{kind}"\n', discard)
+            for download in (first, second):
+                self.assertIn(f"pattern: {kind}-${{{{ github.run_id }}}}-*\n"
+                              f"          path: ${{{{ runner.temp }}}}/{kind}", download)
+        # Only the first downloads may fail without stopping publication.
+        self.assertEqual(writer.count("continue-on-error"), 2)
+        self.assertIn("        if: failure()\n", writer.split("scenario_history.py publish\n")[1])
         self.assertIn("contents: write", writer)
