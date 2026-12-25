@@ -12,7 +12,7 @@ run-name: >-
 on:
   workflow_run:
     workflows: [PR target]
-    types: [requested]
+    types: [completed]
   push:
     branches: [main, 'support/0.*']
   workflow_dispatch:
@@ -52,6 +52,7 @@ jobs:
        ((github.event_name == 'push' && github.ref_protected && !github.event.deleted) ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
          github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
+         github.event.workflow_run.run_attempt == 1 &&
          !startsWith(github.event.workflow_run.display_title, 'text ') &&
          (contains(github.event.workflow_run.display_title, ' support/0.') ||
           (contains(github.event.workflow_run.display_title, ' main ') &&

@@ -250,10 +250,11 @@ job to run or pass.
    ruleset, authorizes a release or replaces the manual evidence command.
    Verify full results before considering any separate enforcement change.
 
-The default branch listens for a `workflow_run` request from
+The default branch listens for the completion of
 [PR target](../workflows/pr-target.yml). This separate `pull_request`
 workflow needs no permissions or checkout. Its run name suggests the
-activity, target and PR number. A title or body edit signals `text` and
+activity, target and PR number. A `requested` event still carries the PR
+title in place of that name. Rerunning a signal starts no controller job. A title or body edit signals `text` and
 starts no controller job. The controllers share no cancellation group. After validating the live
 PR, the check publisher requests cancellation of older active release
 controllers for that PR with a different head. The verdict still
@@ -549,7 +550,9 @@ PR native is requested for a PR.
 If no open PR still uses the signaled head, the gate logs that result
 and leaves the status unchanged. A manual refresh requires an open PR.
 A failed lookup still triggers the error status on either path.
-A manual base change requests PR target with `edited` in its run name.
+A manual base change runs PR target with `edited` in its run name. The gate
+reads that name when the signal completes, so the old status can remain for
+as long as the signal waits for a runner.
 The gate takes only the head SHA from the run and checks the live target
 history. PR target never counts as one of the three required runs.
 Like other PR workflows, the signal can be absent during conflicts, on

@@ -335,7 +335,7 @@ def select_event(event, payload, env, get):
         return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
                     mode="qualify", stage=stage)
 
-    require(event == "workflow_run" and payload["action"] == "requested", "unsupported event")
+    require(event == "workflow_run" and payload["action"] == "completed", "unsupported event")
     run = payload["workflow_run"]
     require(run["event"] == "pull_request" and run["path"] == ".github/workflows/pr-target.yml"
             and run["repository"]["full_name"] == REPOSITORY, "unexpected signal")

@@ -38,8 +38,9 @@ class Events(unittest.TestCase):
                        SIGNAL.split("run-name: ")[1].splitlines()[0])
         run = dict(id=17, event="pull_request", path=".github/workflows/pr-target.yml",
                    display_title=title, head_sha=head["sha"], head_branch=head["ref"],
-                   repository=base["repo"], head_repository=head["repo"], pull_requests=[self.pr])
-        return dict(action="requested", workflow_run=run)
+                   repository=base["repo"], head_repository=head["repo"], pull_requests=[self.pr],
+                   run_attempt=1)
+        return dict(action="completed", workflow_run=run)
 
     def select(self, action="opened", changes=None, current=None, tip=None):
         data = self.signal(action, changes)
@@ -165,8 +166,9 @@ class Events(unittest.TestCase):
         gate = GATE.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0].strip()
         for path in ("ci", "code", "native-baseline"):
             run = dict(path=f".github/workflows/{path}.yml", event="pull_request", display_title="text main 8")
-            github = dict(event_name="workflow_run", event=dict(workflow_run=run))
-            self.assertTrue(truthy(evaluate(gate, dict(github=github))))
+            for action in ("requested", "completed"):
+                github = dict(event_name="workflow_run", event=dict(action=action, workflow_run=run))
+                self.assertEqual(truthy(evaluate(gate, dict(github=github))), action == "requested")
         for target, source, eligible in (("main", "develop", True), ("main", "topic", False),
                                          ("support/0.1", "topic", True), ("develop", "topic", False)):
             self.pr["base"]["ref"], self.pr["head"]["ref"] = target, source
@@ -193,6 +195,33 @@ class Events(unittest.TestCase):
             result = release.select_event("workflow_dispatch", payload, self.env, None)
             self.assertEqual((result["mode"], result["stage"], result["tested"]), (mode, "full", HEAD))
 
+    def test_controllers_read_the_signal_name_only_on_completion(self):
+        # GitHub creates the requested event before it evaluates the signal's
+        # run name. That payload carries the PR title, which its author chooses.
+        gate = GATE.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0].strip()
+        retarget = self.signal("edited", dict(base=dict(ref={"from": "develop"})))
+        for action, title, expected in (("completed", "edited main 8", True), ("requested", "edited main 8", False),
+                                        ("requested", "ci: Rehearse evidence", False)):
+            event = dict(action=action, workflow_run=dict(retarget["workflow_run"], display_title=title))
+            github = dict(event_name="workflow_run", event=event)
+            with self.subTest(action=action, title=title):
+                self.assertEqual(truthy(evaluate(gate, dict(github=github))), expected)
+                if not expected:
+                    with self.assertRaisesRegex(ValueError, "unsupported event"):
+                        release.select_event("workflow_run", event, self.env, None)
+        condition = WORKFLOW.split("    if: >-\n", 1)[1].split("    permissions:", 1)[0].strip()
+        for attempt in (1, 2):
+            event = self.signal("opened")
+            event["workflow_run"]["run_attempt"] = attempt
+            github = dict(event_name="workflow_run", event=event, repository=release.REPOSITORY)
+            self.assertEqual(truthy(evaluate(condition, dict(github=github, vars=dict(QUALIFICATION_STAGE="full")))),
+                             attempt == 1)
+        for path in (release.planner.ROOT / ".github/workflows").glob("*.yml"):
+            source = path.read_text(encoding="utf-8")
+            if "workflow_run.display_title" in source:
+                with self.subTest(path=path.name):
+                    self.assertRegex(source, r"types: \[(requested, )?completed\]")
+
     def test_untrusted_signal_cannot_choose_a_revision(self):
         data = self.signal("opened")
         for change in (dict(path="other"), dict(event="push"), dict(display_title="text main 8"),
@@ -217,7 +246,7 @@ class Events(unittest.TestCase):
         self.assertIn("permissions: {}", SIGNAL)
         self.assertNotIn("uses:", SIGNAL)
         self.assertNotIn("pull_request_target", WORKFLOW)
-        self.assertIn("workflow_run:\n    workflows: [PR target]\n    types: [requested]", WORKFLOW)
+        self.assertIn("workflow_run:\n    workflows: [PR target]\n    types: [completed]", WORKFLOW)
         self.assertIn("github.event_name != 'workflow_run' && needs.plan.outputs.mode", WORKFLOW)
         for name in ("release", "native-scenarios", "platform-checks"):
             source = (release.planner.ROOT / f".github/workflows/{name}.yml").read_text()
