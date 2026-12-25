@@ -1,5 +1,7 @@
 name: PR target
 # Routing hint only. The default-branch controllers verify live GitHub data.
+# They read this run name on completion. A requested event is created before
+# GitHub evaluates it and still carries the pull request title.
 run-name: ${{ github.event.action == 'edited' && !github.event.changes.base.ref.from && 'text' || github.event.action }} ${{ github.base_ref }} ${{ github.event.number }}
 
 on:

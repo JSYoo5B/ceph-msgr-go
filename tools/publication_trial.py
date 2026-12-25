@@ -28,7 +28,7 @@ def route(env, payload, get):
         signal = payload["workflow_run"]
         match = re.fullmatch(r"(opened|reopened|synchronize|edited) rehearsal/qualification ([1-9][0-9]*)",
                              signal["display_title"])
-        require(event == "workflow_run" and payload["action"] == "requested" and match
+        require(event == "workflow_run" and payload["action"] == "completed" and match
                 and signal["path"] == ".github/workflows/pr-target.yml" and signal["event"] == "pull_request"
                 and signal["repository"]["full_name"] == release.REPOSITORY
                 and signal["head_repository"]["full_name"] == release.REPOSITORY, "wrong rehearsal event")

@@ -4,7 +4,7 @@ run-name: Trial ${{ github.event.workflow_run.display_title || 'push' }} ${{ git
 on:
   workflow_run:
     workflows: [PR target]
-    types: [requested]
+    types: [completed]
   push:
     branches: [rehearsal/qualification]
 
@@ -21,6 +21,7 @@ jobs:
       ((github.event_name == 'push' && !github.event.deleted && github.ref_protected) ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
+        github.event.workflow_run.run_attempt == 1 &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         contains(github.event.workflow_run.display_title, ' rehearsal/qualification ') &&
         !startsWith(github.event.workflow_run.display_title, 'text ')))

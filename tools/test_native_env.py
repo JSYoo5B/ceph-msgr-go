@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import native_env
 import osd_native_clients
+import posix_bash
 import scenario_order
 import scenario_plan as plan
 
@@ -241,6 +242,12 @@ class WindowsRunnerTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["CEPH_MSGR_TEST_NEW_INPUT"], "1")
 
 
+def run_preserve_tools(script, root, **variables):
+    """Run the step's block in root with the probed Bash and this interpreter as python3."""
+    return posix_bash.resolve().run('python3() { "$TEST_PYTHON" "$@"; }\n' + script,
+                                    dict(variables, TEST_PYTHON=sys.executable), cwd=root)
+
+
 class WorkflowTests(unittest.TestCase):
     def test_pr_release_transition_uses_only_approved_data_with_base_tools(self):
         automatic = (WORKFLOW.parent / "automated-native.yml").read_text()
@@ -287,9 +294,9 @@ class WorkflowTests(unittest.TestCase):
                 runner = root / "runner"
                 runner.mkdir()
                 output = root / "output"
-                env = dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output),
-                           PR_RELEASES=result.stdout.strip().removeprefix("releases="))
-                subprocess.run(["bash", "-e", "-c", preserve], cwd=root, env=env, check=True)
+                preserved = run_preserve_tools(preserve, root, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output),
+                                               PR_RELEASES=result.stdout.strip().removeprefix("releases="))
+                self.assertEqual(preserved.returncode, 0, preserved.stderr)
                 self.assertEqual(output.read_text().strip(), "image=" + native_env.IMAGE)
                 self.assertEqual(json.loads((runner / pins.name).read_bytes()), json.loads(current))
 
@@ -314,8 +321,7 @@ class WorkflowTests(unittest.TestCase):
                 runner = root / "runner"
                 runner.mkdir()
                 output = root / "output"
-                result = subprocess.run(["bash", "-e", "-c", script], cwd=root, capture_output=True,
-                                        env=dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output)))
+                result = run_preserve_tools(script, root, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output))
                 self.assertEqual((runner / pins.name).exists(), version == "current")
                 if version == "missing":
                     self.assertNotEqual(result.returncode, 0)

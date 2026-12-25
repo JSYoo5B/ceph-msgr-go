@@ -10,7 +10,7 @@ func TestMDSRoleObjectOmapPagination(t *testing.T) {
 	// Run the embedded reader with the binding's iterator and no more flag.
 	// A page can end at the OSD's entry or byte limit before the requested count.
 	cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", `
-import base64, bisect, contextlib, io, json, subprocess, sys
+import base64, bisect, contextlib, io, json, pathlib, subprocess, sys, tempfile, types
 from unittest.mock import Mock
 
 driver = compile(sys.stdin.read(), "objects", "exec")
@@ -22,7 +22,18 @@ ctx = client.open_ioctx.return_value
 ctx.stat.return_value = (0, None)
 ctx.read.return_value = b""
 ctx.get_xattrs.return_value = []
-subprocess.run = Mock()
+
+# The reader opens its temporary file again by name for the header. Windows
+# refuses that for a NamedTemporaryFile, which the Linux container allows.
+@contextlib.contextmanager
+def header_file():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory, "header")
+        path.touch()
+        yield types.SimpleNamespace(name=str(path))
+
+tempfile.NamedTemporaryFile = header_file
+subprocess.run = lambda args, **options: pathlib.Path(args[-1]).write_bytes(b"header")
 
 def page(op, after, prefix, requested):
     start = bisect.bisect_right(keys, after)
@@ -41,7 +52,9 @@ for count, cap in ((0, 1024), (1025, 1024), (4096, 1024), (4096, 137), (4097, 10
         assert count > 4096 and "omap exceeds 4096 entries" in str(exc)
         assert not output.getvalue()
     else:
-        observed = json.loads(output.getvalue())["omap"]
+        result = json.loads(output.getvalue())
+        assert base64.b64decode(result["omap_header"]) == b"header"
+        observed = result["omap"]
         assert count <= 4096 and observed == {
             key: base64.b64encode(key.encode()).decode() for key in keys
         }, (count, cap, len(observed))
