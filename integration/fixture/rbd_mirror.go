@@ -39,13 +39,13 @@ const rbdMirrorMarker = "CEPH_MSGR_NATIVE_RBD_MIRROR"
 
 // rbdMirrorNetemImage is the provider's netem helper image
 // (fault.NetemHelperImage) pinned to the registry digest of the manifest list
-// that its extension-netem-v1 tag resolves to (linux/amd64 and linux/arm64).
+// that its v1 tag resolves to (linux/amd64 and linux/arm64).
 // The tag is mutable and the registry drops superseded manifest lists, so a
 // digest copied from a local image store can name a list the registry no
 // longer serves while a cached pull hides that. Read a new pin from the
 // registry (Docker-Content-Digest of the tag's manifest) and check it with an
 // uncached pull.
-const rbdMirrorNetemImage = "ghcr.io/jsyoo5b/ceph-testcontainers-images:extension-netem-v1@sha256:bb7ea0d86f0d2c4cb5720998eac27ce9c6f8d89bc431540c1d2cc71ac51c1c9a"
+const rbdMirrorNetemImage = "ghcr.io/jsyoo5b/ceph-testcontainers-netem:v1@sha256:e2a8a5770f894a8de56b48850465eb34f87d9d031c5fb4333ac6d878be383015"
 
 const (
 	rbdMirrorPool       = "msgr-mirror"

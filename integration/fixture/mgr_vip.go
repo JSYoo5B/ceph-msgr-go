@@ -61,7 +61,7 @@ import (
 // recorded in Problems; only an infrastructure error (Docker, native CLI)
 // fails the control.
 const (
-	mgrVIPHelperImage   = "ghcr.io/jsyoo5b/ceph-testcontainers-images:extension-netem-v1@sha256:bb7ea0d86f0d2c4cb5720998eac27ce9c6f8d89bc431540c1d2cc71ac51c1c9a"
+	mgrVIPHelperImage   = "ghcr.io/jsyoo5b/ceph-testcontainers-netem:v1@sha256:e2a8a5770f894a8de56b48850465eb34f87d9d031c5fb4333ac6d878be383015"
 	mgrVIPPort          = 6900
 	mgrVIPHelperLabel   = "ceph-msgr-go.mgr-vip-helper"
 	mgrVIPReceiptFile   = "mgr-vip.json"
