@@ -159,6 +159,15 @@ def finding_focus(changed, files):
     return focused, global_change
 
 
+def snapshot(ref, directory):
+    """Extract one revision into a new directory."""
+    directory.mkdir()
+    # No archive path, link or permission may escape its own snapshot.
+    with tarfile.open(fileobj=io.BytesIO(git("archive", ref))) as archive:
+        archive.extractall(directory, filter="data")
+    return directory
+
+
 def run_to(command, output, cwd=None):
     with output.open("wb") as stream:
         subprocess.run(command, cwd=cwd, stdout=stream, stderr=subprocess.DEVNULL, check=True, timeout=240)
@@ -374,18 +383,13 @@ def collect(base, head, output, lint):
         measures = {}
         environments = {}
         for side, ref in (("base", base), ("head", head)):
-            snapshot = root / side
-            snapshot.mkdir()
-            # No archive path, link or permission may escape its own snapshot.
-            with tarfile.open(fileobj=io.BytesIO(git("archive", ref))) as archive:
-                archive.extractall(snapshot, filter="data")
-            snapshots[side] = snapshot
+            snapshots[side] = source = snapshot(ref, root / side)
             environments[side] = json.loads(subprocess.check_output(
-                ["go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "CGO_ENABLED"], cwd=snapshot, stderr=subprocess.DEVNULL))
+                ["go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "CGO_ENABLED"], cwd=source, stderr=subprocess.DEVNULL))
             (output/"environments.json").write_text(json.dumps(environments, sort_keys=True, indent=2)+"\n")
-            run_to([tools["structmetrics"], "measure", "-packages", ",".join(packages), "-dir", str(snapshot)], output / (side+"-structure.json"))
+            run_to([tools["structmetrics"], "measure", "-packages", ",".join(packages), "-dir", str(source)], output / (side+"-structure.json"))
             measures[side] = json.loads((output / (side+"-structure.json")).read_text())
-            run_to([tools["lintcalibration"], "report", "-golangci-lint", lint, "-dir", str(snapshot), "./..."], output / (side+"-lint.json"))
+            run_to([tools["lintcalibration"], "report", "-golangci-lint", lint, "-dir", str(source), "./..."], output / (side+"-lint.json"))
         if environments["base"] != environments["head"]:
             return "Go toolchain or platform differs between the snapshots; no paired comparison. See environments.json.\n", "", "unavailable"
         unmeasured_both = set(measures["base"]["unmeasured_packages"]) & set(measures["head"]["unmeasured_packages"])
@@ -408,12 +412,35 @@ def collect(base, head, output, lint):
 
 def classify_main(args):
     eligible, reason = eligibility(args.base, args.head)
-    print("Structural review %s: %s." % ("eligible" if eligible else "skipped", reason))
+    print("Library measurement %s: %s." % ("eligible" if eligible else "skipped", reason))
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as stream:
             stream.write("eligible=%s\n" % str(eligible).lower())
     return 0
+
+
+def seal(output, schema, title, args, status, texts, names, facts):
+    """Write the report texts and bind every file to its run and revisions."""
+    text, details = texts
+    (output/"summary.md").write_text(text, encoding="utf-8")
+    (output/"details.md").write_text(details, encoding="utf-8")
+    receipt = {"schema": schema, "base": args.base, "head": args.head, "target_base": args.target_base, "status": status,
+               "target_ref": os.environ.get("GITHUB_BASE_REF", ""),
+               "run_id": int(os.environ.get("GITHUB_RUN_ID", "0")), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+               "analysis_sha": git("rev-parse", "HEAD").decode().strip(),
+               "go_version": subprocess.check_output(["go", "version"]).decode().strip(),
+               "go_environment": json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED"])),
+               **facts, "files": {}}
+    for name in names:
+        path = output / name
+        if path.exists():
+            receipt["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (output/"receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2)+"\n")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write("# %s: %s\n\nBase `%s`; head `%s`.\n\n%s\n%s" % (title, status, args.base, args.head, text, details))
 
 
 def main():
@@ -447,24 +474,9 @@ def main():
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss if resource is not None else None
     details += ("\nMeasurement took %.3f s, tool builds and both collections included; maximum child-process RSS %s "
                 "(KiB on Linux). Cache state affects both.\n" % (elapsed, "unavailable" if peak is None else "%d" % peak))
-    (output/"summary.md").write_text(text, encoding="utf-8")
-    (output/"details.md").write_text(details, encoding="utf-8")
-    receipt = {"schema": SCHEMA, "base": args.base, "head": args.head, "target_base": args.target_base, "status": status,
-               "target_ref": os.environ.get("GITHUB_BASE_REF", ""),
-               "run_id": int(os.environ.get("GITHUB_RUN_ID", "0")), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
-               "analysis_sha": git("rev-parse", "HEAD").decode().strip(), "elapsed_seconds": elapsed,
-               "maximum_child_rss_kib": peak, "go_version": subprocess.check_output(["go", "version"]).decode().strip(),
-               "go_environment": json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED"])),
-               "build_tags_source": "tools/quality/lintcalibration/golangci.yml", "files": {}}
-    for name in OUTPUTS:
-        path = output / name
-        if path.exists():
-            receipt["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    (output/"receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2)+"\n")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as stream:
-            stream.write("# Structural review: %s\n\nBase `%s`; head `%s`.\n\n%s\n%s" % (status, args.base, args.head, text, details))
+    seal(output, SCHEMA, "Structural review", args, status, (text, details), OUTPUTS,
+         {"elapsed_seconds": elapsed, "maximum_child_rss_kib": peak,
+          "build_tags_source": "tools/quality/lintcalibration/golangci.yml"})
     return 0 if status != "unavailable" else 1
 
 
