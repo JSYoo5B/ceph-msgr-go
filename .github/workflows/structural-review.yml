@@ -36,5 +36,5 @@ jobs:
           SOURCE_RUN: ${{ github.event.workflow_run.id }}
           SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: >-
-          python3 .github/scripts/publish_pr_report.py
+          python3 .github/scripts/publish_pr_report.py --report structural
           --run "$SOURCE_RUN" --attempt "$SOURCE_ATTEMPT"

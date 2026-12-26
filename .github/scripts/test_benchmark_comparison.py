@@ -1,0 +1,152 @@
+"""Check the report rules on fixed samples and one real pair of revisions."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import benchmark_comparison as comparison
+from publish_pr_report import BENCHMARK
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class RuleTests(unittest.TestCase):
+    def test_only_separate_ranges_beyond_the_threshold_are_a_difference(self):
+        for unit, base, head, want in (
+                ("ns/op", [100, 104], [120, 130], True), ("ns/op", [120, 130], [100, 104], True),
+                ("ns/op", [100, 125], [120, 130], False), ("ns/op", [100, 101], [102, 103], False),
+                ("cpu-ns/op", [100, 101], [102, 103], False), ("B/op", [100, 101], [102, 103], True),
+                ("B/op", [4194592, 4194595], [4194600, 4194603], False), ("allocs/op", [2, 2], [3, 3], True),
+                ("allocs/op", [2, 2], [2, 2], False), ("allocs/op", [0, 0], [1, 1], True),
+                ("allocs/op", [1, 1], [0, 0], True), ("allocs/op", [0, 0], [0, 0], False)):
+            with self.subTest(unit=unit, base=base, head=head):
+                self.assertEqual(comparison.separated(unit, base, head), want)
+
+    def test_unpaired_benchmarks_are_named_and_never_compared(self):
+        same = {"allocs/op": [1, 1]}
+        rows, paired, unpaired = comparison.compare({
+            "client/osd": {"base": {"BenchmarkOld": same, "BenchmarkBoth": same},
+                           "head": {"BenchmarkNew": same, "BenchmarkBoth": {"allocs/op": [3, 3], "peak-B": [1, 1]}}},
+            "client/new": {"head": {"BenchmarkFirst": same}}})
+        self.assertEqual(rows, [{"package": "client/osd", "benchmark": "BenchmarkBoth", "metric": "allocs/op", "base": 1, "head": 3}])
+        self.assertEqual((paired, unpaired), (1, {"base": ["client/osd BenchmarkOld"],
+                                                  "head": ["client/new BenchmarkFirst", "client/osd BenchmarkNew"]}))
+
+    def test_sides_alternate_and_a_failed_package_is_not_compared(self):
+        calls = []
+
+        def measure(_, source, package, binary):
+            calls.append((package, source))
+            return None if (package, source) == ("b", "H") else [
+                {"name": "BenchmarkX-2", "iterations": 64, "ns/op": 5.0, "MB/s": 9.0}]
+
+        with mock.patch.object(comparison, "measure", side_effect=measure), mock.patch("builtins.print"):
+            samples, failed = comparison.collect_samples(None, {"base": "B", "head": "H"},
+                                                         {"a": {"base": 1, "head": 2}, "b": {"base": 1, "head": 2}})
+        self.assertEqual([side for package, side in calls if package == "a"], ["B", "H", "H", "B"] * (comparison.ROUNDS // 2))
+        self.assertEqual([side for package, side in calls if package == "b"], ["B", "H"])
+        self.assertEqual(samples, {"a": {side: {"BenchmarkX": {"ns/op": [5.0] * comparison.ROUNDS}} for side in ("base", "head")}})
+        self.assertEqual(failed, [("b", "head")])
+
+    def test_connecting_benchmarks_run_once_at_a_lower_count(self):
+        for package, pattern in comparison.CONNECTING.items():
+            with mock.patch.object(comparison, "run", return_value="PASS\n") as run:
+                self.assertEqual(comparison.measure(None, Path("source"), package, Path("binary")), [])
+            passes = [dict(arg.split("=", 1) for arg in call.args[2:] if "=" in arg) for call in run.call_args_list]
+            self.assertEqual([(p["-test.bench"], p["-test.benchtime"], pattern in p["-test.skip"]) for p in passes],
+                             [(".", "%dx" % comparison.ITERATIONS, True),
+                              (pattern, "%dx" % comparison.CONNECTING_ITERATIONS, False)])
+            declared = "\n".join(path.read_text() for path in (ROOT / package).glob("*_test.go"))
+            self.assertIn("func %s(b *testing.B)" % pattern.strip("^$"), declared)
+
+    def test_report_ranks_increases_and_exact_metrics_first(self):
+        def row(name, metric, base, head, package="client/osd"):
+            return {"package": package, "benchmark": "Benchmark" + name, "metric": metric, "base": base, "head": head}
+
+        rows = [row("Slow", "ns/op", 100, 900), row("Small|x", "allocs/op", 0, 2), row("Big", "B/op", 2000000, 3000000),
+                row("Big", "allocs/op", 4, 3), row("Big", "cpu-ns/op", 10, 20), row("Fast", "ns/op", 200, 100, "message")]
+        text, details = comparison.render(rows, 7, {"base": [], "head": ["client/osd BenchmarkNew"]}, [("wire", "head")],
+                                          ["client/osd", "client/mds"], ["client/osd", "message", "wire"])
+        self.assertIn("Compared 7 benchmarks in 3 affected packages", text)
+        self.assertIn("4 metrics are higher in head and 2 lower", text)
+        self.assertIn("Not compared because the benchmarks failed: wire (head).", text)
+        self.assertIn("Test files changed too in client/osd.", text)
+        self.assertNotIn("client/mds", text)
+        self.assertEqual([line for line in text.splitlines() if line.startswith("| ")][2:], [
+            "| client/osd | Small&#124;x | 0 → 2 |  |  |  |",
+            "| client/osd | Big | 4 → 3 (-25.0%) | 2,000,000 → 3,000,000 (+50.0%) |  | cpu-ns/op 10 → 20 (+100.0%) |",
+            "| client/osd | Slow |  |  | 100 → 900 (+800.0%) |  |",
+            "| message | Fast |  |  | 200 → 100 (-50.0%) |  |"])
+        self.assertIn("Benchmarks only in head: client/osd BenchmarkNew.", details)
+        self.assertNotIn("|", comparison.render([], 7, {"base": [], "head": []}, [], [], ["wire"])[0])
+
+    def test_one_package_cannot_crowd_out_another(self):
+        rows = [{"package": "internal/transport", "benchmark": "Benchmark%d" % n, "metric": "B/op", "base": 1, "head": 9}
+                for n in range(comparison.PACKAGE_ROWS + 3)]
+        rows.append({"package": "wire", "benchmark": "BenchmarkLast", "metric": "ns/op", "base": 9, "head": 1})
+        lines = comparison.table(rows)
+        self.assertEqual(sum(line.startswith("| internal/transport") for line in lines), comparison.PACKAGE_ROWS)
+        self.assertIn("| wire | Last |  |  | 9 → 1 (-88.9%) |  |", lines)
+        self.assertIn("Changed benchmarks not shown: 3 of internal/transport. See comparison.json.", lines)
+
+
+@unittest.skipUnless(shutil.which("go") and shutil.which("git"), "requires Go and Git")
+class RevisionTests(unittest.TestCase):
+    def test_measures_only_packages_whose_benchmark_binary_changed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repository"
+            env = dict(os.environ, GITHUB_BASE_REF="develop", GITHUB_OUTPUT=str(Path(directory) / "outputs"), GITHUB_STEP_SUMMARY="",
+                       GIT_AUTHOR_NAME="Quality test", GIT_AUTHOR_EMAIL="quality@example.invalid",
+                       GIT_COMMITTER_NAME="Quality test", GIT_COMMITTER_EMAIL="quality@example.invalid")
+            Path(env["GITHUB_OUTPUT"]).touch()
+
+            def run(*args):
+                result = subprocess.run(args, cwd=root, env=env, text=True, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, timeout=180)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                return result.stdout.strip()
+
+            def commit():
+                run("git", "add", ".")
+                run("git", "-c", "commit.gpgsign=false", "commit", "-qm", "Revision")
+                return run("git", "rev-parse", "HEAD")
+
+            def compare(base, head, name):
+                output = Path(directory) / name
+                run("python3", str(ROOT / ".github/scripts/benchmark_comparison.py"), "--base", base, "--head", head, "--output", str(output))
+                return output
+
+            for package in ("changed", "steady"):
+                (root / "client" / package).mkdir(parents=True)
+                (root / "client" / package / "p.go").write_text(
+                    "package %s\n\nvar Sink []byte\n\nfunc Work() { Sink = make([]byte, 64) }\n" % package)
+                (root / "client" / package / "p_test.go").write_text(
+                    "package %s\n\nimport \"testing\"\n\nfunc BenchmarkWork(b *testing.B) {\n\tfor b.Loop() {\n\t\tWork()\n\t}\n}\n" % package)
+            (root / "go.mod").write_text("module example.invalid/library\n\ngo 1.25.0\n")
+            run("git", "init", "-q")
+            base = commit()
+            source = root / "client/changed/p.go"
+            source.write_text(source.read_text() + "// A trailing comment builds the same binary.\n")
+            comment = commit()
+            self.assertFalse(compare(base, comment, "comment").exists())
+            self.assertEqual(Path(env["GITHUB_OUTPUT"]).read_text(), "")
+            source.write_text(source.read_text().replace("Sink = make([]byte, 64)", "Sink = append(make([]byte, 64), make([]byte, 512)...)"))
+            head = commit()
+            output = compare(comment, head, "report")
+            self.assertEqual(Path(env["GITHUB_OUTPUT"]).read_text(), "report=true\n")
+            self.assertEqual({path.name for path in output.iterdir()}, BENCHMARK.files)
+            receipt = json.loads((output / "receipt.json").read_text())
+            self.assertEqual((receipt["schema"], receipt["status"], receipt["target_ref"]), (BENCHMARK.schema, "complete", "develop"))
+            self.assertEqual((receipt["base"], receipt["head"]), (comment, head))
+            result = json.loads((output / "comparison.json").read_text())
+            self.assertEqual(list(result["samples"]), ["client/changed"])
+            self.assertIn("B/op", [row["metric"] for row in result["changed"] if row["head"] > row["base"]])
+            self.assertRegex((output / "summary.md").read_text(), r"\| client/changed \| Work \| .* \| 64 → ")
+
+
+if __name__ == "__main__":
+    unittest.main()
