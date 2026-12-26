@@ -179,13 +179,14 @@ rewrite a branch tip, delete a tag or touch the version and history rules.
 2. Drain periodic runs. Confirm both tips contain the same workflows,
    rulesets and Dependabot configuration. Fast-forward `develop` to `main`
    if `main` is ahead and `develop` has no commits of its own.
-3. Create `Protect develop` from the `policy plan` output before any
-   promotion. The repository deletes merged head branches, and `develop` is
-   the head of every promotion, so its deletion rule must be active.
-   Confirm that a PR delivers every required context first.
-4. Change the default branch. Retarget only open PRs carrying ordinary work.
-   Push to or reopen each one and check its fresh runs. Leave promotion
-   and maintenance PRs on their targets.
+3. Change the default branch. Retarget only open PRs carrying ordinary work.
+   Confirm that each move sets Required requested CI to pending. Then push to
+   or reopen the PR and check its fresh runs. Leave promotion and maintenance
+   PRs on their targets.
+4. Create `Protect develop` from the `policy plan` output once a PR into
+   `develop` has delivered every required context. The repository deletes
+   merged head branches, and `develop` is the head of every promotion, so
+   its deletion rule must be active before the first one.
 5. Require `Release candidate validated (main)` on `main` only after an open
    promotion PR shows that context from the release controller. Set
    `QUALIFICATION_STAGE` to `plan`, check the plan, then use `full`. A full
@@ -198,7 +199,7 @@ rewrite a branch tip, delete a tag or touch the version and history rules.
 To restore the previous state, stop merges and drain periodic runs. Compare
 `policy rollback --before "$before"` with the live rules. Restore `main` as
 the default, then restore the changed rulesets, unset `QUALIFICATION_STAGE`
-and return the bases of the PRs moved in step 4. Remove a ruleset only if
+and return the bases of the PRs moved in step 3. Remove a ruleset only if
 the snapshot does not contain it. Keep `develop` and its commits. Repeat the
 delivery checks before merging again. A prior run keeps its original
 revision, so start a fresh run on the active default.
