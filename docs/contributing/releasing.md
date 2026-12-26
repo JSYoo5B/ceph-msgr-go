@@ -9,8 +9,8 @@ case by case. A broken release needs a new version.
 
 ## Check branch eligibility offline
 
-This policy models the promotion workflow. It does not switch the default
-branch, enforce live rules or authorize publication. Use short branch names
+These commands model the promotion workflow. They change no branch, enforce
+no live rules and authorize no publication. Use short branch names
 from the PR and the exact head repository full name. The base repository
 is always this project.
 
@@ -141,7 +141,7 @@ printf '%s\n' 'package consumer' "import \"$module/client/control\"" 'var Dial =
 go build .
 ```
 
-## Review branch protection before cutover
+## Review branch protection
 
 The read-only policy commands derive branch rules from the current
 `main.json` template and `publication-policy.json`. Supply every approved
@@ -163,11 +163,45 @@ promotions to main. Main can contain merge commits absent from develop,
 so strict freshness there would force a backmerge. Maintenance branches
 require strict freshness. Development requires no release check.
 Readiness checks delivery, not approval. After an independently authorized
-cutover verify both the named rulesets and effective branch rules.
+change verify both the named rulesets and effective branch rules.
 If delivery fails, stop merges, compare the rollback diff with the saved
 snapshot and restore the affected rules, default and PR bases under
 maintainer control. Recheck delivery before resuming. Never remove
 history or version protections or rewrite branch tips to roll back.
+
+## Switch or restore the default branch
+
+A maintainer applies these steps under separate authorization. They never
+rewrite a branch tip, delete a tag or touch the version and history rules.
+
+1. Record the default, branch tips, open PRs with their bases, variables,
+   releases and tags privately. Save the `policy snapshot` output with them.
+2. Drain periodic runs. Confirm both tips contain the same workflows,
+   rulesets and Dependabot configuration. Fast-forward `develop` to `main`
+   if `main` is ahead and `develop` has no commits of its own.
+3. Create `Protect develop` from the `policy plan` output before any
+   promotion. The repository deletes merged head branches, and `develop` is
+   the head of every promotion, so its deletion rule must be active.
+   Confirm that a PR delivers every required context first.
+4. Change the default branch. Retarget only open PRs carrying ordinary work.
+   Push to or reopen each one and check its fresh runs. Leave promotion
+   and maintenance PRs on their targets.
+5. Require `Release candidate validated (main)` on `main` only after an open
+   promotion PR shows that context from the release controller. Set
+   `QUALIFICATION_STAGE` to `plan`, check the plan, then use `full`. A full
+   candidate run defers scheduled coverage while it is active. Until this
+   rule is active, a maintainer checks promotion eligibility by hand.
+6. Run `policy verify`. Check a requested CI run, the revision of the next
+   scheduled periodic run and its history record, and the base of the next
+   Dependabot PR.
+
+To restore the previous state, stop merges and drain periodic runs. Compare
+`policy rollback --before "$before"` with the live rules. Restore `main` as
+the default, then restore the changed rulesets, unset `QUALIFICATION_STAGE`
+and return the bases of the PRs moved in step 4. Remove a ruleset only if
+the snapshot does not contain it. Keep `develop` and its commits. Repeat the
+delivery checks before merging again. A prior run keeps its original
+revision, so start a fresh run on the active default.
 
 ## Rehearse on a disposable target
 
@@ -205,7 +239,7 @@ history or version protections or rewrite branch tips to roll back.
    on amd64 and arm64. It creates no publication check. Run
    `python3 -m unittest discover -s tools -p test_publication_trial.py`
    to inject missing evidence and stale outcomes without deleting proof.
-5. On a mismatch or missing proof, stop cutover, retain run links, fix
+5. On a mismatch or missing proof, stop the rollout, retain run links, fix
    routing or evidence and rerun the entire affected trial. Restore both
    trial variables, remove only the temporary rule and trial refs, and
    compare rules, refs, tag list and releases with the snapshot. Record

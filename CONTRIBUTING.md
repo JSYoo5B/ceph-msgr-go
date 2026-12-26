@@ -7,6 +7,19 @@
 | Native test | Follow [Adding a native test](.github/scenarios/README.md#adding-a-native-test) and verify the result against a disposable cluster. |
 | CI failure | Start with the failed job's first error, run ID, attempt and commit. Check the job artifacts and reproduce its phase below. See [missing PR checks](.github/scenarios/README.md#required-pull-request-checks) and [native CI requests](.github/scenarios/README.md#requesting-native-ci). |
 
+## Where changes go
+
+`develop` is the default branch and takes all ordinary work, including fork
+contributions and dependency updates. Branch from its tip and open the pull
+request against it. `main` holds published and release candidate revisions.
+It accepts only a promotion from this repository's `develop`. A compatible
+patch for a published line goes to its registered `support/0.MINOR` branch.
+See [branch eligibility](docs/contributing/releasing.md#check-branch-eligibility-offline).
+
+Merge commits are the only merge method for `develop` and `main`. If a pull
+request targets the wrong branch, change its base and follow the
+[retarget steps](#branch-and-checkout-selection) to get fresh checks.
+
 ## Pull request checks
 
 Run from a clean Git checkout on Linux amd64 with Bash, Python 3.12+, Git,
@@ -85,21 +98,21 @@ Required requested CI as a commit status shared by open PRs on the same head.
 
 ### Default branch automation
 
-The repository default is `main` before cutover and `develop` afterwards.
-The publication target stays `main`. Only a promotion uses it for the
-next feature release. See [release eligibility](docs/contributing/releasing.md).
+These consumers follow the repository default, `develop`. The publication
+target stays `main`. See [release eligibility](docs/contributing/releasing.md).
 
-| Consumer | Controller before → after | Revision examined or tested |
+| Consumer | Controller | Revision examined or tested |
 | --- | --- | --- |
-| Dependabot (daily Go modules, weekly Actions) | `main` → `develop` configuration | The same default branch for manifests and update PR targets. Neither entry sets `target-branch`. |
-| ARM64 advisory schedule (Wednesday 03:41 UTC) | `main` → `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
-| Tentacle patch discovery | Dispatch ref, normally `main` → `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
-| Diagnostics proof | Dispatch ref, normally `main` → `develop` | Probe, reference build and archive checks at the selected event SHA. |
-| Structural review evidence | PR test merge on either default | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
-| Structural review comment | `workflow_run` default SHA, `main` → `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
+| Dependabot (daily Go modules, weekly Actions) | `develop` configuration | The same default branch for manifests and update PR targets. Neither entry sets `target-branch`. |
+| Periodic coverage (daily 03:17 UTC) | `develop` | Default tip at the scheduled event. |
+| ARM64 advisory schedule (Wednesday 03:41 UTC) | `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
+| Tentacle patch discovery | Dispatch ref, normally `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
+| Diagnostics proof | Dispatch ref, normally `develop` | Probe, reference build and archive checks at the selected event SHA. |
+| Structural review evidence | PR test merge | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
+| Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
 
 For the [manual checks](.github/scenarios/README.md), omit `--ref` to
-follow the default. Use `--ref main` after cutover only to examine the
+follow the default. Use `--ref main` only to examine the
 production revision deliberately. The workflow must exist on the default
 and the selected ref. Compare the run's head SHA with both controller and
 tested SHAs in the scenario result (`controller_sha` and `commit`). An explicit dispatch stays on its
@@ -117,13 +130,9 @@ Older artifacts without a target branch cannot be published. If only
 the associated target commit changed, the publisher verifies the archive
 and digests and withdraws an older report without reposting stale data.
 
-Before switching either way, check both tips for the workflows, collector,
-publisher and Dependabot configuration above. To roll back, restore
-`main` as the repository default and resume manual runs there. Keep one
-ARM64 cron and one Dependabot entry per ecosystem. Do not add parallel
-schedules or replay in-flight runs. Check the next scheduled run's branch
-and SHA, the next update PR targets and a fresh eligible PR's evidence
-and comment runs. A prior run retains its original revision.
+Keep one ARM64 cron and one Dependabot entry per ecosystem. Do not add
+parallel schedules. Maintainers change or restore the default with the
+[branch switch runbook](docs/contributing/releasing.md#switch-or-restore-the-default-branch).
 
 ### Checking the main ruleset
 

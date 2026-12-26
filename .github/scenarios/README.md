@@ -4,7 +4,7 @@
 the cluster-free checks. This guide covers native selection, execution and review.
 
 Every pull request gets the `Native baseline` check in `native-baseline.yml`.
-The main ruleset requires this check. Both the change plan and the baseline
+The `develop` and `main` rulesets require this check. Both the change plan and the baseline
 batch on the pull request's test merge must succeed.
 
 The baseline is `mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap`.
@@ -455,19 +455,18 @@ One command per comment, on its own line, with at most 20 selectors
 (`arch:arm64` counts as one; see "Runner architectures"). Only
 owners, members and collaborators are accepted; quoted and fenced lines are
 ignored. `group:checks` selects the five check suites. Dispatch manually only on
-the default branch. Use the repository default for `--ref` (currently
-`main`). This selects the trusted controller. With no PR, the controller
+the default branch. Use the repository default, `develop`, for `--ref`.
+This selects the trusted controller. With no PR, the controller
 resolves the tip of `develop` at admission unless you specify `branch=main`.
-An unavailable branch fails the request. Until `develop` exists, select
-`main` explicitly. A PR number selects its current head and base branch,
+An unavailable branch fails the request. A PR number selects its current head and base branch,
 just like a comment. Supplying both inputs is refused. The summary records
 the target and exact tested commit.
 
 ```sh
-gh workflow run ci-command.yml --ref main \
+gh workflow run ci-command.yml --ref develop \
   -f selectors='mon-ping.aes.ip4.crc.host.t-monping'
-gh workflow run ci-command.yml --ref main -f branch=main -f selectors=unit
-gh workflow run ci-command.yml --ref main \
+gh workflow run ci-command.yml --ref develop -f branch=main -f selectors=unit
+gh workflow run ci-command.yml --ref develop \
   -f pull_request=123 -f selectors='unit fixture-tools'
 ```
 
@@ -482,16 +481,15 @@ Eight of 21 slots go to the least observed rows, with random tie breaking.
 The remaining 13 are drawn uniformly without replacement from the rest.
 An absent history branch starts all counts at zero. Read errors stop planning.
 
-The source follows the repository default from `main` to `develop`. Other
-defaults and non-default refs are ineligible. Plan and History check the
+The source follows the repository default, `develop`. A default other than
+`develop` or `main` and any non-default ref are ineligible. Plan and History check the
 current default again before writing because a rerun retains its event.
 Read-only recovery still uses the original run ID and commit. An old-source
 rerun cannot publish observations after the switch.
 
-For cutover or rollback, first drain periodic runs and make sure both
-branches contain these guards. Change the repository default to `develop`
-for cutover or back to `main` for rollback. Check the next scheduled run's
-ref and commit. Keep the same protected `scenario-history` branch, plans,
+Before [changing the default](../../docs/contributing/releasing.md#switch-or-restore-the-default-branch),
+drain periodic runs and make sure both branches contain these guards.
+Check the next scheduled run's ref and commit. Keep the same protected `scenario-history` branch, plans,
 attempt files and counters. Never reset or copy the history. Start a fresh
 run on the active branch if an old writer was refused.
 
@@ -582,8 +580,8 @@ linked to that PR, target and head after the change. An old rerun keeps
 its original creation time. A missing PR association or a creation time
 in the same second as the change cannot establish freshness.
 A maintainer can refresh a head after a missed event or a shared PR closes
-with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
-(substitute the full head SHA). The main ruleset requires this status,
+with `gh workflow run requested-ci-gate.yml --ref develop -f sha=<full-sha>`
+(substitute the full head SHA). The `develop` and `main` rulesets require this status,
 including on Dependabot PRs with no requested selections.
 
 ### Long rows
@@ -1026,7 +1024,7 @@ Copy `tools/ceph_releases.json` beside `tools/native_env.py` from the same
 trusted checkout. Job and artifact IDs retain the explicit release component.
 
 Automatic baseline and ARM64 checks on pull requests use the event base SHA
-(main for a PR targeting main) for change classification, planning, the
+(`develop` for ordinary work) for change classification, planning, the
 native result gate and the final verdict. The test merge supplies scenario
 declarations and executable tests. Changes to planner and gate scripts take
 effect after landing on the target branch. Scheduled ARM64 checks use their
@@ -1095,7 +1093,7 @@ uses scoped tokens. A caller's `cache-mode: read` allows restores and
 prevents saves throughout the called workflow, including arbitrary commands.
 A disallowed save logs a notice and continues. The request queue and both
 test calls apply this cap. Their reusable jobs inherit it. The separate
-periodic jobs run only on main and pass the workflow's own commit to the
+periodic jobs run only on the default branch and pass the workflow's own commit to the
 same runners with the default cache grant. The policy tests in
 `tools/quality/workflowcheck` follow calls and reject grant escalation.
 
