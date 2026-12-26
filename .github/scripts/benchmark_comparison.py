@@ -152,31 +152,36 @@ def separated(unit, base, head):
     if max(base) >= min(head) and max(head) >= min(base):
         return False
     before, after = median(base), median(head)
-    return abs(after - before) >= (0.05 if unit in TIMES else 0.01) * before
+    # A live heap delta can be negative.
+    return abs(after - before) >= (0.05 if unit in TIMES else 0.01) * abs(before)
 
 
 def compare(samples):
-    """The changed metrics, the number of paired benchmarks and the unpaired names."""
-    rows, paired, unpaired = [], 0, {"base": [], "head": []}
+    """The changed metrics, the number of compared benchmarks, the names found
+    on one side alone and the metrics without a sample from every run."""
+    rows, paired, unpaired, incomplete = [], 0, {"base": [], "head": []}, []
     for package, sides in sorted(samples.items()):
         base, head = sides.get("base", {}), sides.get("head", {})
         for side, own, other in (("base", base, head), ("head", head, base)):
             unpaired[side] += ["%s %s" % (package, name) for name in sorted(own.keys() - other.keys())]
         for name in sorted(base.keys() & head.keys()):
-            paired += 1
-            for unit in sorted(base[name].keys() & head[name].keys()):
+            units = base[name].keys() | head[name].keys()
+            complete = {unit for unit in units if all(len(side[name].get(unit, ())) == ROUNDS for side in (base, head))}
+            incomplete += ["%s %s %s" % (package, name, unit) for unit in sorted(units - complete)]
+            paired += bool(complete)
+            for unit in sorted(complete):
                 if separated(unit, base[name][unit], head[name][unit]):
                     rows.append({"package": package, "benchmark": name, "metric": unit,
                                  "base": median(base[name][unit]), "head": median(head[name][unit])})
-    return rows, paired, unpaired
+    return rows, paired, unpaired, incomplete
 
 
 def number(value):
-    return "{:,.0f}".format(value) if value >= 1000 else "{:.4g}".format(value)
+    return "{:,.0f}".format(value) if abs(value) >= 1000 else "{:.4g}".format(value)
 
 
 def relative(row):
-    return (row["head"] - row["base"]) / row["base"] if row["base"] else float("inf")
+    return (row["head"] - row["base"]) / abs(row["base"]) if row["base"] else float("inf")
 
 
 def shown(row):
@@ -219,7 +224,7 @@ def listed(names):
     return shown + (" and %d more" % (len(names) - NAME_LIMIT) if len(names) > NAME_LIMIT else "")
 
 
-def render(rows, paired, unpaired, failed, retested, packages):
+def render(rows, paired, unpaired, incomplete, failed, retested, packages):
     """The visible report and its collapsed details."""
     higher = sum(row["head"] > row["base"] for row in rows)
     lines = ["Compared %d benchmarks in %d affected packages, %d alternating runs of %d iterations a side. "
@@ -227,6 +232,8 @@ def render(rows, paired, unpaired, failed, retested, packages):
                  paired, len(packages), ROUNDS, ITERATIONS, higher, len(rows) - higher), ""]
     if failed:
         lines += ["Not compared because the benchmarks failed: %s." % listed(["%s (%s)" % pair for pair in failed]), ""]
+    if incomplete:
+        lines += ["Not compared because some runs gave no sample: %s." % listed(incomplete), ""]
     changed = sorted({row["package"] for row in rows} & set(retested))
     if changed:
         lines += ["Test files changed too in %s. A difference there can come from the benchmark itself." % listed(changed), ""]
@@ -268,13 +275,13 @@ def collect(base, head, output):
             return None
         print("Measuring %s." % ", ".join(sorted(binaries)), flush=True)
         samples, failed = collect_samples(clock, sources, binaries)
-    rows, paired, unpaired = compare(samples)
+    rows, paired, unpaired, incomplete = compare(samples)
     (output/"comparison.json").write_text(json.dumps(
         {"rounds": ROUNDS, "iterations": ITERATIONS, "changed": rows, "samples": samples,
-         "failed": failed}, sort_keys=True, indent=1) + "\n", encoding="utf-8")
+         "incomplete": incomplete, "failed": failed}, sort_keys=True, indent=1) + "\n", encoding="utf-8")
     retested = [name for name in packages["base"].keys() & packages["head"].keys()
                 if packages["base"][name] != packages["head"][name]]
-    return *render(rows, paired, unpaired, failed, retested, sorted(binaries)), "complete"
+    return *render(rows, paired, unpaired, incomplete, failed, retested, sorted(binaries)), "complete"
 
 
 def main():

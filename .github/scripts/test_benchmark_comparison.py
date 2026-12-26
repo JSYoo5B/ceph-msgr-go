@@ -23,19 +23,37 @@ class RuleTests(unittest.TestCase):
                 ("cpu-ns/op", [100, 101], [102, 103], False), ("B/op", [100, 101], [102, 103], True),
                 ("B/op", [4194592, 4194595], [4194600, 4194603], False), ("allocs/op", [2, 2], [3, 3], True),
                 ("allocs/op", [2, 2], [2, 2], False), ("allocs/op", [0, 0], [1, 1], True),
-                ("allocs/op", [1, 1], [0, 0], True), ("allocs/op", [0, 0], [0, 0], False)):
+                ("allocs/op", [1, 1], [0, 0], True), ("allocs/op", [0, 0], [0, 0], False),
+                # Live heap deltas are signed.
+                ("released-B", [-10000, -10000], [-9999, -9999], False), ("released-B", [-10000, -10000], [-9000, -9000], True),
+                ("released-B", [-9000, -9000], [-10000, -10000], True), ("released-B", [-10, -10], [10, 10], True)):
             with self.subTest(unit=unit, base=base, head=head):
                 self.assertEqual(comparison.separated(unit, base, head), want)
 
+    def test_a_change_from_a_negative_value_keeps_its_direction(self):
+        self.assertEqual(comparison.shown({"base": -10000, "head": -9000}), "-10,000 → -9,000 (+10.0%)")
+        self.assertEqual(comparison.shown({"base": -9000, "head": -10000}), "-9,000 → -10,000 (-11.1%)")
+
+    def test_a_metric_needs_a_sample_from_every_run_of_both_sides(self):
+        full, short = [1] * comparison.ROUNDS, [1] * (comparison.ROUNDS - 1)
+        rows, paired, unpaired, incomplete = comparison.compare({"wire": {
+            "base": {"BenchmarkOnce": {"ns/op": [100]}, "BenchmarkPart": {"B/op": full, "peak-B": full}},
+            "head": {"BenchmarkOnce": {"ns/op": [130]}, "BenchmarkPart": {"B/op": full, "peak-B": [9 * n for n in short], "new-B": full}}}})
+        self.assertEqual((rows, paired, unpaired), ([], 1, {"base": [], "head": []}))
+        self.assertEqual(incomplete, ["wire BenchmarkOnce ns/op", "wire BenchmarkPart new-B", "wire BenchmarkPart peak-B"])
+        text, _ = comparison.render(rows, paired, unpaired, incomplete, [], [], ["wire"])
+        self.assertIn("Compared 1 benchmarks", text)
+        self.assertIn("Not compared because some runs gave no sample: wire BenchmarkOnce ns/op, wire", text)
+
     def test_unpaired_benchmarks_are_named_and_never_compared(self):
-        same = {"allocs/op": [1, 1]}
-        rows, paired, unpaired = comparison.compare({
+        same, more = {"allocs/op": [1] * comparison.ROUNDS}, {"allocs/op": [3] * comparison.ROUNDS}
+        rows, paired, unpaired, incomplete = comparison.compare({
             "client/osd": {"base": {"BenchmarkOld": same, "BenchmarkBoth": same},
-                           "head": {"BenchmarkNew": same, "BenchmarkBoth": {"allocs/op": [3, 3], "peak-B": [1, 1]}}},
+                           "head": {"BenchmarkNew": same, "BenchmarkBoth": more}},
             "client/new": {"head": {"BenchmarkFirst": same}}})
         self.assertEqual(rows, [{"package": "client/osd", "benchmark": "BenchmarkBoth", "metric": "allocs/op", "base": 1, "head": 3}])
-        self.assertEqual((paired, unpaired), (1, {"base": ["client/osd BenchmarkOld"],
-                                                  "head": ["client/new BenchmarkFirst", "client/osd BenchmarkNew"]}))
+        self.assertEqual((paired, unpaired, incomplete), (1, {
+            "base": ["client/osd BenchmarkOld"], "head": ["client/new BenchmarkFirst", "client/osd BenchmarkNew"]}, []))
 
     def test_sides_alternate_and_a_failed_package_is_not_compared(self):
         calls = []
@@ -89,7 +107,7 @@ class RuleTests(unittest.TestCase):
 
         rows = [row("Slow", "ns/op", 100, 900), row("Small|x", "allocs/op", 0, 2), row("Big", "B/op", 2000000, 3000000),
                 row("Big", "allocs/op", 4, 3), row("Big", "cpu-ns/op", 10, 20), row("Fast", "ns/op", 200, 100, "message")]
-        text, details = comparison.render(rows, 7, {"base": [], "head": ["client/osd BenchmarkNew"]}, [("wire", "head")],
+        text, details = comparison.render(rows, 7, {"base": [], "head": ["client/osd BenchmarkNew"]}, [], [("wire", "head")],
                                           ["client/osd", "client/mds"], ["client/osd", "message", "wire"])
         self.assertIn("Compared 7 benchmarks in 3 affected packages", text)
         self.assertIn("4 metrics are higher in head and 2 lower", text)
@@ -102,7 +120,7 @@ class RuleTests(unittest.TestCase):
             "| client/osd | Slow |  |  | 100 → 900 (+800.0%) |  |",
             "| message | Fast |  |  | 200 → 100 (-50.0%) |  |"])
         self.assertIn("Benchmarks only in head: client/osd BenchmarkNew.", details)
-        self.assertNotIn("|", comparison.render([], 7, {"base": [], "head": []}, [], [], ["wire"])[0])
+        self.assertNotIn("|", comparison.render([], 7, {"base": [], "head": []}, [], [], [], ["wire"])[0])
 
     def test_one_package_cannot_crowd_out_another(self):
         rows = [{"package": "internal/transport", "benchmark": "Benchmark%d" % n, "metric": "B/op", "base": 1, "head": 9}
