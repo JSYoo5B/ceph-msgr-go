@@ -70,8 +70,8 @@ All PR targets run the full set and the native baseline, including for
 documentation changes. ARM64 selection checks platform-sensitive changes
 independently. Both native workflows use the event base's tools.
 
-Basic CI, Code quality, PR native, ARM64, extended native and structural
-collection start on open, synchronize and reopen. Editing a title or body
+Basic CI, Code quality, PR native, ARM64, extended native, structural
+collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
 distinguishes text edits from base changes for the default-branch gate
@@ -110,6 +110,8 @@ target stays `main`. See [release eligibility](docs/contributing/releasing.md).
 | Diagnostics proof | Dispatch ref, normally `develop` | Probe, reference build and archive checks at the selected event SHA. |
 | Structural review evidence | PR test merge | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
 | Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
+| Benchmark comparison evidence | PR test merge | As for the structural review evidence. |
+| Benchmark comparison comment | `workflow_run` default SHA on `develop` | As for the structural review comment, with a comment of its own. |
 
 For the [manual checks](.github/scenarios/README.md), omit `--ref` to
 follow the default. Use `--ref main` only to examine the
@@ -118,8 +120,8 @@ and the selected ref. Compare the run's head SHA with both controller and
 tested SHAs in the scenario result (`controller_sha` and `commit`). An explicit dispatch stays on its
 selected revision even if the default changes.
 
-The structural report is advisory. Collection has read access only.
-Only the trusted publisher has comment write access. It requires one
+The structural and benchmark reports are advisory. Collection has read access
+only. Only the trusted publisher has comment write access. It requires one
 GitHub PR association, including for forks with a source named `main`.
 An unlinked fork gets no comment. Check the evidence run directly.
 The publisher checks the source repository, branch, head and target
@@ -172,6 +174,16 @@ and build constraints. The report separates integration and development
 modules. The Basic CI tools step logs a one-iteration report and fails
 for missing, wholly skipped or failed product packages. Compare like cases
 across repeated runs without timing gates.
+
+A pull request that changes library code also gets a benchmark comparison
+comment if it changes the benchmark binary of any package. Only those packages
+are measured, merge base against head on one runner. The comment lists what
+differs beyond the noise and never gates the merge. A later head that affects
+no benchmark removes it. Use the same tool for two local commits:
+
+```sh
+python3 .github/scripts/benchmark_comparison.py --base BASE_SHA --head HEAD_SHA --output ../comparison
+```
 
 ```sh
 jq '.packages.message.measurements[] | [.name, ."ns/op", ."B/op", ."allocs/op"]' ../before.json ../after.json
