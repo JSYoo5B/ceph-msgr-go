@@ -332,8 +332,8 @@ def set_pool(root, metadata, fsid, field, value):
 
 
 def current(out, metadata, fsid):
-    view = omap.read_json(out / (NAME + "-status.json"))
-    status = omap.read_json(out / (token_name(view.get("token"), "status") + ".json"))
+    view = omap.read_status(out / (NAME + "-status.json"))
+    status = omap.read_status(out / (token_name(view.get("token"), "status") + ".json"))
     if (any(status.get(k) != view.get(k) for k in ("token", "object", "ownership", "fsid", "source_commit"))
             or status.get("schema_version") != 1 or status.get("source_commit") != xattr.SOURCE_COMMIT
             or status.get("fsid") != fsid or type(status.get("ready")) is not bool
@@ -349,7 +349,7 @@ def current(out, metadata, fsid):
 
 
 def publish(out, status):
-    held = omap.read_json(out / (NAME + "-status.json"))
+    held = omap.read_status(out / (NAME + "-status.json"))
     if any(held.get(k) != status.get(k) for k in ("token", "ownership", "fsid", "object")):
         raise ValueError("backoff worker lost its current fixture scope")
     # The token file is authoritative and written last, after the common view.
