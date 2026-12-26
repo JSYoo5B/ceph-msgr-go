@@ -6,6 +6,7 @@ cover the object without gap or overlap, each with a gateway-attributed WRITE
 reception of its size, and the DELETE phase removes the head and enqueues
 every tail for garbage collection after the PUT.
 """
+import functools
 import hashlib
 import struct
 
@@ -22,6 +23,13 @@ def large_payload(size):
     return bytes(out[:size])
 
 
+@functools.lru_cache(maxsize=None)
+def large_payload_sha256(size):
+    """The hex SHA-256 of large_payload(size), computed once per size: a
+    payload of several MiB is hundreds of thousands of digests."""
+    return hashlib.sha256(large_payload(size)).hexdigest()
+
+
 def check(line, gate):
     """(problems, summary fields) of the one receipt line."""
     receipt, problems = gate.json_receipt(line, MARKER)
@@ -34,8 +42,7 @@ def check_receipt(receipt, gate, size=MULTISTRIPE_SIZE):
     problems = []
     if receipt.get("bytes") != size:
         problems.append("receipt object size is not %d" % size)
-    expected = hashlib.sha256(large_payload(size)).hexdigest()
-    if receipt.get("sha256") != expected:
+    if receipt.get("sha256") != large_payload_sha256(size):
         problems.append("receipt payload hash differs from the deterministic input")
     problems.extend(gate.release_problems(receipt))
     stripes = receipt.get("stripes")

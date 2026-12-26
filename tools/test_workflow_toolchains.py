@@ -9,6 +9,7 @@ the last setup-go before it installs (every matrix value), and compares.
 """
 import ast
 import fnmatch
+import functools
 import itertools
 import re
 import unittest
@@ -59,21 +60,32 @@ def installed(version):
     return int(major), int(minor), float("inf") if patch in (None, "x") else int(patch)
 
 
+@functools.lru_cache(maxsize=None)
+def direct_imports(name):
+    """The top-level module names the tools module `name` imports (parsed, not
+    grepped), or None when tools has no such module. Each file is parsed once:
+    the closures of the whole suite share most of their modules, and every
+    workflow step that runs the suite asks for all of them again."""
+    path = TOOLS / (name + ".py")
+    if not path.is_file():
+        return None
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            found.add(node.module.split(".")[0])
+    return frozenset(found)
+
+
 def local_imports(name, seen=None):
-    """The tools modules `name` imports, transitively (parsed, not grepped)."""
+    """The tools modules `name` imports, transitively, and `name` itself."""
     seen = set() if seen is None else seen
-    if name in seen or not (TOOLS / (name + ".py")).is_file():
+    if name in seen or direct_imports(name) is None:
         return seen
     seen.add(name)
-    tree = ast.parse((TOOLS / (name + ".py")).read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        names = []
-        if isinstance(node, ast.Import):
-            names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            names = [node.module]
-        for imported in names:
-            local_imports(imported.split(".")[0], seen)
+    for imported in direct_imports(name):
+        local_imports(imported, seen)
     return seen
 
 

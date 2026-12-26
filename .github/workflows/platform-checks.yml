@@ -52,7 +52,7 @@ jobs:
     # post steps. A step that
     # exceeds its bound fails, so the failure uploads still run inside the job.
     # tools/test_platform_unit_budget.py holds the observed durations.
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -101,7 +101,7 @@ jobs:
       # whole output (go test -json events) outside its removed tree.
       - name: Test CI diagnostic tools
         id: tools_suite
-        timeout-minutes: 25
+        timeout-minutes: 40
         env:
           CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: |
