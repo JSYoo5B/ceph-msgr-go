@@ -37,7 +37,7 @@ import unittest
 from unittest import mock
 import zipfile
 
-import publish_structural_review as reporter
+import publish_pr_report as reporter
 
 REPO = "owner/repository"
 BASE, HEAD = "a"*40, "b"*40
