@@ -44,10 +44,14 @@ ITERATIONS = 64
 LIMIT_SECONDS = 900
 NAME_LIMIT = 25
 PACKAGE_ROWS = 5
-# These open 64 connections an iteration, and their heap figures do not depend
-# on the count. At the common count the repeated runs exhaust the local ports.
-CONNECTING = {"messenger": "^BenchmarkIdleSessionMemory$"}
-CONNECTING_ITERATIONS = 4
+# These report the live heap of their last iteration, so each runs one
+# iteration in a process of its own. The idle sessions also open 64 connections
+# an iteration, which at the common count exhausts the local ports.
+SINGLE = {"messenger": ("BenchmarkIdleSessionMemory", "BenchmarkLinkRetention")}
+# Its contract rules out thresholds because of GC noise.
+UNSUITABLE = {"client/osd": "BenchmarkObjectReplyLive"}
+# Its contract gives ns/op no meaning.
+UNTIMED = "BenchmarkIdleSessionMemory"
 DECLARED = re.compile(r"(?m)^func Benchmark\w*\(\w+ \*testing\.B\)")
 TIMES = ("ns/op", "cpu-ns/op")
 # MB/s restates ns/op for a fixed payload.
@@ -95,20 +99,23 @@ def build(clock, source, package, binary):
 
 def measure(clock, source, package, binary):
     """One sample of every benchmark in the package, or None if the run failed."""
-    passes = [(".", benchmarks.SKIP, ITERATIONS)]
-    if package in CONNECTING:
-        passes = [(".", benchmarks.SKIP + "|" + CONNECTING[package], ITERATIONS),
-                  (CONNECTING[package], benchmarks.SKIP, CONNECTING_ITERATIONS)]
+    single = SINGLE.get(package, ())
+    apart = single + ((UNSUITABLE[package],) if package in UNSUITABLE else ())
+    skip = "|".join([benchmarks.SKIP, *("^%s$" % name for name in apart)])
     rows = []
-    for pattern, skip, iterations in passes:
+    for pattern, iterations in [(".", ITERATIONS), *(("^%s$" % name, 1) for name in single)]:
         try:
-            text = run(clock, str(binary), "-test.run=^$", "-test.bench=" + pattern, "-test.skip=" + skip, "-test.benchmem",
+            text = run(clock, str(binary), "-test.run=^$", "-test.bench=" + pattern,
+                       "-test.skip=" + (skip if pattern == "." else benchmarks.SKIP), "-test.benchmem",
                        "-test.count=1", "-test.timeout=90s", "-test.benchtime=%dx" % iterations,
                        cwd=source / package, GOMAXPROCS="2")
         except subprocess.CalledProcessError as err:
             print("The benchmarks of %s failed:\n%s" % (package, err.stdout), flush=True)
             return None
         rows += [found for line in text.splitlines() if (found := benchmarks.measurement(line))]
+    for row in rows:
+        if row["name"].removesuffix("-2") == UNTIMED:
+            del row["ns/op"]
     return rows
 
 
@@ -228,8 +235,10 @@ def render(rows, paired, unpaired, failed, retested, packages):
     details = ["A filled cell needs separate sample ranges and medians at least 5% apart for times or 1% for other metrics. "
                "Values are medians, merge base → head. Repeat a time difference on an idle host before attributing it to the change.", "",
                "Affected packages, whose benchmark binaries differ: %s." % listed(packages), ""]
-    for package in sorted(CONNECTING.keys() & set(packages)):
-        details += ["%s in %s runs %d iterations." % (CONNECTING[package].strip("^$"), package, CONNECTING_ITERATIONS), ""]
+    for package in sorted(SINGLE.keys() & set(packages)):
+        details += ["%s in %s run one iteration, each in a process of its own." % (" and ".join(SINGLE[package]), package), ""]
+    for package in sorted(UNSUITABLE.keys() & set(packages)):
+        details += ["%s in %s is not measured, because GC noise makes it unsuitable for thresholds." % (UNSUITABLE[package], package), ""]
     for side, text in (("head", "Benchmarks only in head"), ("base", "Benchmarks only in the merge base")):
         if unpaired[side]:
             details += ["%s: %s." % (text, listed(unpaired[side])), ""]

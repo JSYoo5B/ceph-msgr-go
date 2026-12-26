@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -52,16 +53,35 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(samples, {"a": {side: {"BenchmarkX": {"ns/op": [5.0] * comparison.ROUNDS}} for side in ("base", "head")}})
         self.assertEqual(failed, [("b", "head")])
 
-    def test_connecting_benchmarks_run_once_at_a_lower_count(self):
-        for package, pattern in comparison.CONNECTING.items():
-            with mock.patch.object(comparison, "run", return_value="PASS\n") as run:
-                self.assertEqual(comparison.measure(None, Path("source"), package, Path("binary")), [])
-            passes = [dict(arg.split("=", 1) for arg in call.args[2:] if "=" in arg) for call in run.call_args_list]
-            self.assertEqual([(p["-test.bench"], p["-test.benchtime"], pattern in p["-test.skip"]) for p in passes],
-                             [(".", "%dx" % comparison.ITERATIONS, True),
-                              (pattern, "%dx" % comparison.CONNECTING_ITERATIONS, False)])
-            declared = "\n".join(path.read_text() for path in (ROOT / package).glob("*_test.go"))
-            self.assertIn("func %s(b *testing.B)" % pattern.strip("^$"), declared)
+    def test_measurement_contracts_of_the_benchmarks_are_kept(self):
+        lines = {"BenchmarkIdleSessionMemory": "BenchmarkIdleSessionMemory-2 1 9 ns/op 5 idle-B/session 8 B/op 1 allocs/op\n"}
+
+        def run(_, binary, *args, **options):
+            flags = dict(arg.split("=", 1) for arg in args if "=" in arg)
+            calls.append((flags["-test.bench"], flags["-test.benchtime"], flags["-test.skip"].split("|")[1:]))
+            return lines.get(flags["-test.bench"].strip("^$"), "PASS\n")
+
+        common = "%dx" % comparison.ITERATIONS
+        for package, want in (
+                ("wire", [(".", common, [])]), ("client/osd", [(".", common, ["^BenchmarkObjectReplyLive$"])]),
+                ("messenger", [(".", common, ["^BenchmarkIdleSessionMemory$", "^BenchmarkLinkRetention$"]),
+                               ("^BenchmarkIdleSessionMemory$", "1x", []), ("^BenchmarkLinkRetention$", "1x", [])])):
+            calls = []
+            with self.subTest(package=package), mock.patch.object(comparison, "run", side_effect=run):
+                rows = comparison.measure(None, Path("source"), package, Path("binary"))
+                self.assertEqual(calls, want)
+        self.assertEqual(rows, [{"name": "BenchmarkIdleSessionMemory-2", "iterations": 1, "idle-B/session": 5, "B/op": 8, "allocs/op": 1}])
+
+    def test_every_benchmark_that_asks_for_one_iteration_leaves_the_common_run(self):
+        apart = {(package, name) for package, names in comparison.SINGLE.items() for name in names} | set(comparison.UNSUITABLE.items())
+        declared, asking = set(), set()
+        for name in subprocess.check_output(["git", "ls-files", "*_test.go"], cwd=ROOT, text=True).split():
+            for comment, benchmark in re.findall(r"(?m)((?:^//.*\n)*)^func (Benchmark\w*)\(", (ROOT / name).read_text(encoding="utf-8")):
+                declared.add((Path(name).parent.as_posix(), benchmark))
+                if "-benchtime=1x" in comment:
+                    asking.add((Path(name).parent.as_posix(), benchmark))
+        self.assertLessEqual(asking, apart)
+        self.assertLessEqual(apart, declared)
 
     def test_report_ranks_increases_and_exact_metrics_first(self):
         def row(name, metric, base, head, package="client/osd"):
