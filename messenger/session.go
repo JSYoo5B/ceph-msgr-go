@@ -145,7 +145,8 @@ func (r *request) releaseUnstarted() {
 }
 
 // Config controls one session's writes, keepalives, reply matching and recovery.
-// WriteTimeout defaults to ten seconds per frame. Zero keepalive interval
+// WriteTimeout defaults to ten seconds per write, which carries one frame or
+// several small frames that were already queued. Zero keepalive interval
 // and timeout select 15 and 45 seconds respectively.
 type Config struct {
 	// OnMessage receives messages outside Replies. An error ends the session.
@@ -232,6 +233,9 @@ type Session struct {
 	retained    map[uint64]*payload.Lease
 	resumeState ResumeState
 	resumes     atomic.Uint64
+	// deferred is a request a write loop took from the queue but did not start
+	// because its transport failed. The next generation's loop takes it first.
+	deferred *request
 	// beforeStartLock, when set (tests only), runs on the writer after it
 	// has taken a queued request's Done channel and before it takes mu for
 	// the start decision.
@@ -289,6 +293,7 @@ func (s *Session) startLoopsLocked(t *Transport, resend []retransmission) {
 	epoch := s.epoch
 	s.wg.Add(3)
 	loops.Add(3)
+	t.reader.Buffer()
 	go s.readLoop(t, epoch, stop, loops)
 	go s.writeLoop(t, epoch, stop, loops, resend)
 	go s.keepaliveLoop(epoch, stop, loops)
@@ -793,20 +798,39 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	// Write is synchronous, so one acknowledgement buffer serves the loop.
 	var ack [8]byte
 	ackFrame := transport.Frame{Tag: transport.Ack, Segments: [][]byte{ack[:]}}
+	out := &outbound{session: s, transport: t}
+	if r := s.deferred; r != nil {
+		s.deferred = nil
+		if err := s.writeRequest(out, r); err != nil {
+			s.fault(epoch, err)
+			return
+		}
+	}
 	for {
 		var err error
-		select {
-		case <-s.done:
-			return
-		case <-stop:
-			return
-		case f := <-s.controls:
-			err = s.writeFrame(t, f)
-		case <-s.ack:
-			binary.LittleEndian.PutUint64(ack[:], s.received.Load())
-			err = s.writeFrame(t, ackFrame)
-		case r := <-s.queue:
-			err = s.writeRequest(t, r)
+		if !s.more() {
+			err = out.flush()
+		}
+		if err == nil {
+			select {
+			case <-s.done:
+				_ = out.flush() // Every started write reports its outcome.
+				return
+			case <-stop:
+				_ = out.flush()
+				return
+			case f := <-s.controls:
+				err = out.control(f)
+			case <-s.ack:
+				binary.LittleEndian.PutUint64(ack[:], s.received.Load())
+				err = out.control(ackFrame)
+			case r := <-s.queue:
+				if err = out.makeRoom(r); err != nil {
+					s.deferred = r
+				} else {
+					err = s.writeRequest(out, r)
+				}
+			}
 		}
 		if err != nil {
 			s.fault(epoch, err)
@@ -815,7 +839,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	}
 }
 
-func (s *Session) writeRequest(t *Transport, r *request) error {
+func (s *Session) writeRequest(out *outbound, r *request) error {
 	s.mu.Lock()
 	// A Call borrows its caller's reference under mu until abandonment.
 	// A control transfers the queue's reference directly to this writer.
@@ -825,7 +849,8 @@ func (s *Session) writeRequest(t *Transport, r *request) error {
 	} else {
 		lease.Hold()
 	}
-	defer lease.Release()
+	// Once the write starts, out returns the reference with its outcome.
+	defer func() { lease.Release() }()
 	id, ctx, m := r.message.Transaction, r.ctx, r.message
 	valid := s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
 	cause := s.err
@@ -885,15 +910,15 @@ func (s *Session) writeRequest(t *Transport, r *request) error {
 		r.unsent(cause, ctx)
 		return nil
 	}
-	if err := s.startLocked(t, r, &m); err != nil {
+	if err := s.startLocked(out.transport, r, &m); err != nil {
 		s.failLocked(err, r)
 		r.unsent(err, ctx)
 		return nil
 	}
 	s.mu.Unlock()
-	err := s.writeFrame(t, transport.MessageFrame(m))
-	r.written(err)
-	return err
+	owed := owedWrite{request: r, lease: lease}
+	lease = nil
+	return out.write(transport.MessageFrame(m), m.FrameSize(), owed)
 }
 
 func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup) {
