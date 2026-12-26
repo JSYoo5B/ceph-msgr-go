@@ -808,7 +808,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	}
 	for {
 		var err error
-		if !s.more() {
+		if out.taken >= maxTaken || !s.more() {
 			err = out.flush()
 		}
 		if err == nil {
@@ -831,6 +831,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 					err = s.writeRequest(out, r)
 				}
 			}
+			out.taken++
 		}
 		if err != nil {
 			s.fault(epoch, err)

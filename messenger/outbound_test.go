@@ -129,6 +129,43 @@ func TestQueuedSmallFramesShareOneWrite(t *testing.T) {
 	}
 }
 
+// TestSkippedMessagesDoNotDelayHeldFrames keeps the queue full of messages that
+// BeforeWrite refuses. They add nothing to the joined write, which must still
+// carry the accepted message and the keepalive answer out.
+func TestSkippedMessagesDoNotDelayHeldFrames(t *testing.T) {
+	const refused = 99
+	var s *stalledSession
+	queue := func() error {
+		_, err := s.queueDelivery(context.Background(), message.Message{Type: refused})
+		return err
+	}
+	s = stallSession(t, Config{BeforeWrite: func(m message.Message) error {
+		if m.Type != refused {
+			return nil
+		}
+		return errors.Join(ErrLimitExceeded, queue()) // The write loop just freed this slot.
+	}})
+	held := s.deliver(t, context.Background(), []byte("held"))
+	if err := s.control(transport.Frame{Tag: transport.KeepaliveAck, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue(); err != nil {
+		t.Fatal(err)
+	}
+	s.releaseFirst(t)
+	seen := map[transport.Tag]bool{}
+	for len(seen) < 2 {
+		f, err := s.reader.Read()
+		if err != nil {
+			t.Fatal("held frames did not leave", seen, err)
+		}
+		seen[f.Tag] = true
+	}
+	if err := <-held.delivered; err != nil || !seen[transport.Message] || !seen[transport.KeepaliveAck] {
+		t.Fatal("held frames", seen, err)
+	}
+}
+
 // TestJoinedWriteFailureIsUnknownForEveryStartedMessage breaks the connection
 // inside a joined write. Every message in it is uncertain. A call canceled
 // during the write keeps its payload charge to the end of that write. The large

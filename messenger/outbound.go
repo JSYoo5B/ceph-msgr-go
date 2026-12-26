@@ -9,16 +9,22 @@ import (
 
 // outbound writes one transport generation's frames for its write loop. A
 // frame goes out at once unless more work is already queued. Small frames are
-// then held and share one write. The loop flushes before it blocks, so holding
-// never delays a frame for work that has yet to arrive.
+// then held and share one write. The loop flushes before it blocks and after
+// maxTaken items, so holding never delays a frame for work that has yet to
+// arrive or for an endless supply of it.
 type outbound struct {
 	session   *Session
 	transport *Transport
 	holding   bool
+	taken     int // items the loop took since the last flush
 	// owed lists the held frames whose request or lease needs the outcome of
 	// the shared write.
 	owed []owedWrite
 }
+
+// maxTaken bounds the items taken between flushes. The joined size alone is no
+// bound, because canceled and refused requests add no bytes.
+const maxTaken = 32
 
 type owedWrite struct {
 	request *request // nil for a control frame
@@ -92,6 +98,7 @@ func (o *outbound) makeRoom(r *request) error {
 
 // flush writes the held frames and settles each of them with the result.
 func (o *outbound) flush() error {
+	o.taken = 0
 	if !o.holding {
 		return nil
 	}
