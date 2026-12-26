@@ -7,11 +7,11 @@ ROOT = Path(__file__).resolve().parents[1] / "workflows"
 
 class CheckEvents(unittest.TestCase):
     def test_reopen_repeats_collection_and_both_plans(self):
-        for workflow in ("ci", "code", "structural-collect"):
+        for workflow in ("ci", "code", "structural-collect", "benchmark-collect"):
             source = (ROOT / (workflow + ".yml")).read_text()
             with self.subTest(workflow=workflow):
                 self.assertIn("on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n", source)
-                if workflow != "structural-collect":
+                if not workflow.endswith("-collect"):
                     self.assertIn("  changes:\n    uses: ./.github/workflows/change-plan.yml", source)
 
     def test_checks_run_even_if_change_planning_fails(self):
@@ -33,7 +33,7 @@ class CheckEvents(unittest.TestCase):
         self.assertIn("  cancel-in-progress: true", source)
 
     def test_no_edit_run_or_edit_queue(self):
-        for workflow in ("ci", "code", "native-baseline", "native-arm64", "native-extended", "structural-collect"):
+        for workflow in ("ci", "code", "native-baseline", "native-arm64", "native-extended", "structural-collect", "benchmark-collect"):
             with self.subTest(workflow=workflow):
                 source = (ROOT / (workflow + ".yml")).read_text()
                 group = source.split("concurrency:\n  group: ", 1)[1].splitlines()[0]
