@@ -303,8 +303,8 @@ def set_pool(root, metadata, fsid, field, value):
 
 
 def current(out, metadata, fsid, ownership, name):
-    view = omap.read_json(out / (NAME + "-status.json"))
-    status = omap.read_json(out / (token_name(view.get("token"), "status") + ".json"))
+    view = omap.read_status(out / (NAME + "-status.json"))
+    status = omap.read_status(out / (token_name(view.get("token"), "status") + ".json"))
     if (any(view.get(k) != status.get(k) for k in ("token", "object", "ownership", "fsid", "source_commit"))
             or status.get("schema_version") != 1 or status.get("source_commit") != xattr.SOURCE_COMMIT
             or status.get("fsid") != fsid or status.get("ownership") != ownership or status.get("object") != name
@@ -315,7 +315,7 @@ def current(out, metadata, fsid, ownership, name):
 
 
 def publish(out, status):
-    view = omap.read_json(out / (NAME + "-status.json"))
+    view = omap.read_status(out / (NAME + "-status.json"))
     if any(view.get(k) != status.get(k) for k in ("token", "ownership", "fsid", "object")):
         raise ValueError("split worker no longer owns current scope")
     omap.publish(out, NAME + "-status", status)
@@ -422,8 +422,8 @@ def run(action, root, out):
         if action == "start":
             prior = None
             if (out / (NAME + "-status.json")).exists():
-                view = omap.read_json(out / (NAME + "-status.json"))
-                prior = omap.read_json(out / (token_name(view.get("token"), "status") + ".json"))
+                view = omap.read_status(out / (NAME + "-status.json"))
+                prior = omap.read_status(out / (token_name(view.get("token"), "status") + ".json"))
                 if (prior != view or not prior.get("done") or not prior.get("restored") or prior.get("error")):
                     raise ValueError("prior split scope is active, failed or unrestored")
             archive_previous_stale(out, prior, metadata)

@@ -69,11 +69,11 @@ def validate_scope(status, metadata):
 
 
 def current_scope(out, metadata, expected=None):
-    current = validate_scope(omap.read_json(out / (NAME + "-status.json")), metadata)
+    current = validate_scope(omap.read_status(out / (NAME + "-status.json")), metadata)
     identity = ("token", "ownership", "object")
     if expected is not None and any(current[k] != expected[k] for k in identity):
         raise ValueError("watcher scope changed during stop")
-    status = validate_scope(omap.read_json(out / (scope_name(current["token"], "status") + ".json")), metadata)
+    status = validate_scope(omap.read_status(out / (scope_name(current["token"], "status") + ".json")), metadata)
     if any(status[k] != current[k] for k in identity):
         raise ValueError("watcher current scope differs from its token receipt")
     return status
@@ -81,7 +81,7 @@ def current_scope(out, metadata, expected=None):
 
 def publish_status(out, status):
     # Token files retain every scope. The common file is only the current view.
-    current = omap.read_json(out / (NAME + "-status.json"))
+    current = omap.read_status(out / (NAME + "-status.json"))
     if current.get("token") != status["token"] or current.get("ownership") != status["ownership"]:
         raise ValueError("watcher worker no longer owns the current scope")
     # Publish the token receipt last: completed token status is the handoff
