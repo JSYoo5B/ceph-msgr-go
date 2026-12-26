@@ -385,7 +385,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	policy := ceph.MessengerPolicy{Monitors: []ceph.MessengerConnectionMode{monMode}, Managers: []ceph.MessengerConnectionMode{mgrMode}, OSDs: []ceph.MessengerConnectionMode{mode}}
 	clusterConfig := ceph.ClusterConfig{}.WithMonitorCount(3)
 	networkConfig := ceph.NetworkConfig{}.WithMessengerMode(ceph.MessengerV2Only).WithMessengerPolicy(policy)
-	opts := []testcontainers.ContainerCustomizer{ceph.WithStartupTimeout(fixtureStartupTimeout), ceph.WithAuth(ceph.AuthConfig{KeyType: ceph.CephxCipher(p.keyType), ServiceCipher: ceph.CephxCipher(p.serviceCipher), MonTicketTTL: authTTL, ServiceTicketTTL: ttl}), ceph.WithConfigFile(cfgPath)}
+	opts := []testcontainers.ContainerCustomizer{ceph.WithStartupTimeout(fixtureStartupTimeout), ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CephxCipher(p.keyType), ServiceCipher: ceph.CephxCipher(p.serviceCipher), MonTicketTTL: authTTL, ServiceTicketTTL: ttl}), ceph.WithConfigFile(cfgPath)}
 	if p.mgrCount == "0" {
 		clusterConfig = clusterConfig.WithNoInitialManagers()
 	} else {
