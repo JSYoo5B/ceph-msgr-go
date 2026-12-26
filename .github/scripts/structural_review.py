@@ -420,17 +420,21 @@ def classify_main(args):
     return 0
 
 
-def seal(output, schema, title, args, status, texts, names, facts):
-    """Write the report texts and bind every file to its run and revisions."""
+def seal(output, schema, title, args, status, texts, names, facts, environment=None):
+    """Write the report texts and bind every file to its run and revisions.
+
+    environment holds what the measurement set for Go beyond this process.
+    """
     text, details = texts
+    env = {**os.environ, **(environment or {})}
     (output/"summary.md").write_text(text, encoding="utf-8")
     (output/"details.md").write_text(details, encoding="utf-8")
     receipt = {"schema": schema, "base": args.base, "head": args.head, "target_base": args.target_base, "status": status,
                "target_ref": os.environ.get("GITHUB_BASE_REF", ""),
                "run_id": int(os.environ.get("GITHUB_RUN_ID", "0")), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
                "analysis_sha": git("rev-parse", "HEAD").decode().strip(),
-               "go_version": subprocess.check_output(["go", "version"]).decode().strip(),
-               "go_environment": json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED"])),
+               "go_version": subprocess.check_output(["go", "version"], env=env).decode().strip(),
+               "go_environment": json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED"], env=env)),
                **facts, "files": {}}
     for name in names:
         path = output / name

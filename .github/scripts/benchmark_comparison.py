@@ -293,7 +293,8 @@ def main():
     text, details, status = report
     elapsed = round(time.monotonic() - started, 3)
     details += "\nThe comparison took %.0f s, builds included.\n" % elapsed
-    review.seal(output, SCHEMA, "Benchmark comparison", args, status, (text, details), OUTPUTS, {"elapsed_seconds": elapsed})
+    review.seal(output, SCHEMA, "Benchmark comparison", args, status, (text, details), OUTPUTS, {"elapsed_seconds": elapsed},
+                ENVIRONMENT)
     # The workflow uploads only a report that exists.
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:

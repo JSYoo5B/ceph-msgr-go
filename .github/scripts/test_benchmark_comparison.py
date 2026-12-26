@@ -99,7 +99,7 @@ class RevisionTests(unittest.TestCase):
     def test_measures_only_packages_whose_benchmark_binary_changed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "repository"
-            env = dict(os.environ, GITHUB_BASE_REF="develop", GITHUB_OUTPUT=str(Path(directory) / "outputs"), GITHUB_STEP_SUMMARY="",
+            env = dict(os.environ, GITHUB_BASE_REF="develop", CGO_ENABLED="1", GITHUB_OUTPUT=str(Path(directory) / "outputs"), GITHUB_STEP_SUMMARY="",
                        GIT_AUTHOR_NAME="Quality test", GIT_AUTHOR_EMAIL="quality@example.invalid",
                        GIT_COMMITTER_NAME="Quality test", GIT_COMMITTER_EMAIL="quality@example.invalid")
             Path(env["GITHUB_OUTPUT"]).touch()
@@ -142,6 +142,8 @@ class RevisionTests(unittest.TestCase):
             receipt = json.loads((output / "receipt.json").read_text())
             self.assertEqual((receipt["schema"], receipt["status"], receipt["target_ref"]), (BENCHMARK.schema, "complete", "develop"))
             self.assertEqual((receipt["base"], receipt["head"]), (comment, head))
+            # The receipt describes the measured build, not the calling shell.
+            self.assertEqual(receipt["go_environment"]["CGO_ENABLED"], comparison.ENVIRONMENT["CGO_ENABLED"])
             result = json.loads((output / "comparison.json").read_text())
             self.assertEqual(list(result["samples"]), ["client/changed"])
             self.assertIn("B/op", [row["metric"] for row in result["changed"] if row["head"] > row["base"]])
