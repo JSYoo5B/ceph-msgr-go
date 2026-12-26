@@ -315,6 +315,25 @@ class UpmapOracleTests(unittest.TestCase):
         self.assertIn("lease expired", final["first_error"])
         self.assertTrue(final["cleanup"]["errors"])
 
+    def test_guard_finishes_after_transiently_missing_ownership_journal(self):
+        self.action("prepare")
+        state = oracle.load_owned(self.out)
+        state["last_action"] = 0
+        (self.out / (oracle.NAME + "-owned.json")).unlink()
+
+        def restore_journal(delay):
+            self.assertEqual(delay, 0.05)
+            oracle.save(self.out, state)
+
+        with patch.object(oracle.time, "sleep", side_effect=restore_journal) as wait:
+            oracle.guard(self.root, self.out)
+        wait.assert_called_once()
+        receipt = oracle.omap.read_json(self.out / (oracle.NAME + "-guard-result.json"))
+        self.assertEqual(receipt["token"], state["token"])
+        self.assertTrue(receipt["automatic_cleanup"])
+        self.assertTrue(receipt["result"]["cleanup"]["objects_removed"])
+        self.assertTrue(oracle.load_owned(self.out)["finished"])
+
     def test_guard_does_not_expire_a_newly_refreshed_action_lease(self):
         self.action("prepare")
         before = copy.deepcopy(self.model.mutations)

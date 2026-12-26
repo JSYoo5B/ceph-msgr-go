@@ -66,6 +66,34 @@ class NotifyOracleTests(unittest.TestCase):
             with self.subTest(token=token), self.assertRaises(ValueError):
                 oracle.token_name(token, "status")
 
+    def test_status_reappears_during_replacement(self):
+        status = scope()
+        view = oracle.NAME + "-status"
+        scoped = oracle.token_name(status["token"], "status")
+        for missing in (view, scoped):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                oracle.omap.publish(out, scoped if missing == view else view, status)
+                with patch("time.sleep", side_effect=lambda _: oracle.omap.publish(out, missing, status)) as wait:
+                    self.assertEqual(oracle.current(out, METADATA), status)
+                    wait.assert_called_once()
+
+    def test_missing_scoped_status_fails_after_bounded_wait(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("time.sleep") as wait:
+            out = Path(tmp)
+            oracle.omap.publish(out, oracle.NAME + "-status", scope())
+            with self.assertRaises(FileNotFoundError):
+                oracle.current(out, METADATA)
+            self.assertEqual(wait.call_count, 5)
+
+    def test_invalid_status_is_not_retried(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("time.sleep") as wait:
+            out = Path(tmp)
+            (out / (oracle.NAME + "-status.json")).write_text("{")
+            with self.assertRaises(ValueError):
+                oracle.current(out, METADATA)
+            wait.assert_not_called()
+
     def test_worker_rejects_foreign_identity_before_connecting(self):
         status = scope()
         with tempfile.TemporaryDirectory() as tmp, patch.object(oracle.xattr, "Native") as native:
