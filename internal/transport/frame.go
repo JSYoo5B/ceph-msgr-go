@@ -120,12 +120,16 @@ type Writer struct {
 	// scratch keeps the last small on-wire frame. The output must not retain
 	// it after Write, as io.Writer requires.
 	scratch []byte
+	joined  joinedFrames
 }
 
 // assemble returns n bytes for one on-wire frame, valid until the next frame.
-// Up to maxFrameScratch bytes may hold earlier content. Larger storage is new
-// and zero.
+// Joined storage and up to maxFrameScratch bytes may hold earlier content.
+// Larger storage is new and zero.
 func (w *Writer) assemble(n int) []byte {
+	if w.joined.active {
+		return w.joined.next(n)
+	}
 	if n > maxFrameScratch {
 		return make([]byte, n)
 	}
@@ -263,42 +267,21 @@ func parsePreamble(p []byte, limit uint32) (Frame, [4]uint32, byte, error) {
 	return f, sizes, flags, nil
 }
 
-// Write sends one bounded frame synchronously. A stream failure is terminal.
+// Write sends one bounded frame synchronously, after any held frames. A stream
+// failure is terminal.
 func (w *Writer) Write(f Frame) error {
 	if w.err != nil {
 		return w.err
 	}
-	if f.Tag < Hello || f.Tag > CompressionDone || len(f.Segments) < 1 || len(f.Segments) > 4 {
-		return message.ErrFrame
-	}
-	n := trailingSegments(f.Segments)
-	segs := f.Segments[:n]
-	var flags byte
-	total := segmentsTotal(segs)
-	if err := w.CheckSize(total); err != nil {
+	if err := w.Flush(); err != nil {
 		return err
 	}
-	// Compression runs before CRC and encryption (Ceph asm_compress). It is
-	// only enabled on CRC-mode connections for now, so w.crypto is nil here.
-	if w.comp != CompAlgNone && w.crypto == nil && total >= uint64(w.compMin) {
-		compressed, err := compressSegments(w.comp, segs)
-		if err != nil {
-			return err
-		}
-		// A frame that does not shrink goes uncompressed: the flag is per
-		// frame, so a peer reads both kinds on one connection.
-		if segmentsTotal(compressed) < total {
-			segs, flags = compressed, FrameEarlyDataCompressed
-		}
-	}
-	err := buildPreamble(&w.preamble, f.Tag, segs, f.Alignment, w.limit, flags)
+	segs, err := w.prepare(f)
 	if err != nil {
 		return err
 	} // Nothing has been transmitted or sealed.
 	var out []byte
-	if w.crypto != nil {
-		out, err = w.secureFrame(w.preamble[:], segs)
-	} else if n > 1 && len(segs[n-1]) >= 256<<10 {
+	if n := len(segs); w.crypto == nil && n > 1 && len(segs[n-1]) >= 256<<10 {
 		// Keep small frames in one write. For bulk data the synchronous
 		// writer can borrow the last segment until the epilogue is sent.
 		prefix := segs[:n-1]
@@ -308,10 +291,7 @@ func (w *Writer) Write(f Frame) error {
 		}
 		out = crcEpilogue(out[:0], segs)
 	} else {
-		out = crcPrefix(w.assemble(crcFrameSize(segs))[:0], w.preamble[:], segs)
-		if n > 1 {
-			out = crcEpilogue(out, segs)
-		}
+		out, err = w.encode(segs)
 	}
 
 	if err == nil {
@@ -321,6 +301,46 @@ func (w *Writer) Write(f Frame) error {
 		w.err = err
 	} // Nonces/partial writes cannot be rolled back.
 	return err
+}
+
+// prepare validates f, compresses its segments if that helps and builds the
+// preamble. It returns the segments to put on the wire.
+func (w *Writer) prepare(f Frame) ([][]byte, error) {
+	if f.Tag < Hello || f.Tag > CompressionDone || len(f.Segments) < 1 || len(f.Segments) > 4 {
+		return nil, message.ErrFrame
+	}
+	segs := f.Segments[:trailingSegments(f.Segments)]
+	var flags byte
+	total := segmentsTotal(segs)
+	if err := w.CheckSize(total); err != nil {
+		return nil, err
+	}
+	// Compression runs before CRC and encryption (Ceph asm_compress). It is
+	// only enabled on CRC-mode connections for now, so w.crypto is nil here.
+	if w.comp != CompAlgNone && w.crypto == nil && total >= uint64(w.compMin) {
+		compressed, err := compressSegments(w.comp, segs)
+		if err != nil {
+			return nil, err
+		}
+		// A frame that does not shrink goes uncompressed: the flag is per
+		// frame, so a peer reads both kinds on one connection.
+		if segmentsTotal(compressed) < total {
+			segs, flags = compressed, FrameEarlyDataCompressed
+		}
+	}
+	return segs, buildPreamble(&w.preamble, f.Tag, segs, f.Alignment, w.limit, flags)
+}
+
+// encode assembles the prepared frame in one piece.
+func (w *Writer) encode(segs [][]byte) ([]byte, error) {
+	if w.crypto != nil {
+		return w.secureFrame(w.preamble[:], segs)
+	}
+	out := crcPrefix(w.assemble(crcFrameSize(segs))[:0], w.preamble[:], segs)
+	if len(segs) > 1 {
+		out = crcEpilogue(out, segs)
+	}
+	return out, nil
 }
 
 // crcFrameSize is the on-wire size of a CRC frame, with room for the first

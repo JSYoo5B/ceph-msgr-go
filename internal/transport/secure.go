@@ -124,7 +124,7 @@ func (w *Writer) secureFrame(p []byte, segs [][]byte) ([]byte, error) {
 		return nil, wire.ErrLimit
 	}
 	out := w.assemble(int(total))
-	if total <= maxFrameScratch {
+	if w.joined.active || total <= maxFrameScratch {
 		clear(out) // Padding is zero on the wire even in reused storage.
 	}
 	copy(out, p)
