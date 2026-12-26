@@ -62,9 +62,13 @@ carries a catalog file again (.github/scenarios/catalog.d or catalog.json) is
 refused by the planner, so the rows cannot move back into a shared file.
 
 The test needs git and the Go toolchain of the fixture module, as the other
-tools tests do. It runs no cluster. Every merged tree is validated in the same
-directory, so the Go build cache serves the unchanged packages.
+tools tests do. It runs no cluster. Cases A to C run one after another in one
+clone of the branches, so the Go build cache serves the unchanged packages
+between them. Case D runs beside them in a clone of its own. Both sides are
+mostly one busy process at a time and take about equally long, so the proof
+takes the time of the longer side instead of the sum.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -74,6 +78,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 
@@ -570,6 +575,9 @@ def readme_patterns(text=None, section=SECTION):
 @unittest.skipIf(os.environ.get(NESTED) == "1", "running inside the merge proof's own merged tree")
 @unittest.skipIf(bool(os.environ.get(ELSEWHERE)), "the Basic CI job %s runs the merge proof" % os.environ.get(ELSEWHERE))
 class MergeProofTest(unittest.TestCase):
+    # The two long parts of the proof, once a test asked for either (`part`).
+    pool, parts = None, None
+
     @classmethod
     def setUpClass(cls):
         if shutil.which("git") is None or shutil.which("go") is None:
@@ -595,7 +603,32 @@ class MergeProofTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        # No nested run may still use the tree that is removed.
+        if cls.pool is not None:
+            cls.pool.shutdown(wait=True)
         remove_tree(cls.scratch)
+
+    @classmethod
+    def clone(cls, name):
+        """A repository of its own with every branch of cls.repo."""
+        repo = Repository(cls.scratch / name)
+        repo.path.mkdir()
+        repo.git("init", "-q")
+        repo.git("fetch", "-q", str(cls.repo.path), "+refs/heads/*:refs/heads/*")
+        return repo
+
+    def part(self, name):
+        """Finish one of the two long parts and raise its failure here.
+
+        The first call starts both, each in its own clone, so the order of
+        the tests does not matter and each part fails only its own test. The
+        first caller's duration covers most of the time of both."""
+        cls = type(self)
+        if cls.parts is None:
+            cls.pool = ThreadPoolExecutor(max_workers=2)
+            cls.parts = {"pairs": cls.pool.submit(lambda: self.compose_pairs(cls.clone("pairs"))),
+                         "whole": cls.pool.submit(lambda: self.compose_whole(cls.clone("whole")))}
+        cls.parts[name].result()
 
     @classmethod
     def author_branch(cls, author, branch=None):
@@ -613,9 +646,8 @@ class MergeProofTest(unittest.TestCase):
     def changed(self, branch):
         return set(self.repo.git("diff", "--name-only", "base", branch).stdout.split())
 
-    def merge(self, ours, theirs):
+    def merge(self, repo, ours, theirs):
         """Require a clean merge commit of the independently registered rows."""
-        repo = self.repo
         tips = [repo.git("rev-parse", "--verify", branch + "^{commit}").stdout.strip() for branch in (ours, theirs)]
         repo.git("checkout", "-q", "-f", ours)
         result = repo.git("merge", "--no-ff", "--no-edit", theirs, check=False)
@@ -626,10 +658,10 @@ class MergeProofTest(unittest.TestCase):
         self.assertEqual(repo.git("status", "--porcelain", "--untracked-files=no").stdout, "")
         return unmerged
 
-    def validate(self, authors):
+    def validate(self, repo, authors):
         """Run the validators of the merged tree in it and check they saw the
         added rows, tests and capabilities."""
-        repo, python = self.repo, sys.executable
+        python = sys.executable
         case = "-".join(author.name.lower() for author in authors)
         added = [author.id for author in authors] + [author.checkpoint_id for author in authors]
         listed = repo.run(python, "tools/scenario_plan.py", "list").stdout.split()
@@ -759,26 +791,29 @@ class MergeProofTest(unittest.TestCase):
                                  set(), "%s and %s edit a shared file" % (first, second))
 
     def test_merges_compose_and_validate(self):
-        # Case A and Case B run in this order in one test so that both merged
-        # trees are validated in one directory and share the build cache.
-        self.repo.git("checkout", "-q", "-f", "base")
-
-        # Case A: different areas, no textual conflict in any file.
-        self.assertEqual(self.merge(self.branches["osd"], self.branches["mds"]), set(), "two branches of different areas conflict")
-        self.validate([AUTHORS["osd"], AUTHORS["mds"]])
-
-        # Case B: two additions to one area must also merge cleanly.
-        self.same_area("rbda", "rbdb")
-        # Case C: two controls of the four-OSD erasure topology in one area.
-        self.same_area("eca", "ecb")
+        """Cases A to C: two branches in one tree, and its own validators."""
+        self.part("pairs")
 
     def test_every_branch_composes_and_passes_the_whole_tools_suite(self):
         """Case D: all branches in one tree, and every tools test in it."""
-        repo = self.repo
+        self.part("whole")
+
+    def compose_pairs(self, repo):
+        # Case A: different areas, no textual conflict in any file.
+        self.assertEqual(self.merge(repo, self.branches["osd"], self.branches["mds"]), set(),
+                         "two branches of different areas conflict")
+        self.validate(repo, [AUTHORS["osd"], AUTHORS["mds"]])
+
+        # Case B: two additions to one area must also merge cleanly.
+        self.same_area(repo, "rbda", "rbdb")
+        # Case C: two controls of the four-OSD erasure topology in one area.
+        self.same_area(repo, "eca", "ecb")
+
+    def compose_whole(self, repo):
         keys = list(AUTHORS)
         repo.git("checkout", "-q", "-f", "-B", "all", self.branches[keys[0]])
         for key in keys[1:]:
-            self.merge("all", self.branches[key])
+            self.merge(repo, "all", self.branches[key])
         env = dict(repo.env, GOWORK="off", **{NESTED: "1"})
         env.pop(EVIDENCE, None)
         nested_python("all-tools-suite", [sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"],
@@ -788,14 +823,37 @@ class MergeProofTest(unittest.TestCase):
         nested_go("all-fixture", ["-mod=readonly", "-count=1", "./..."], repo.path / "integration" / "fixture", env, repo.path)
         self.assertEqual(repo.git("status", "--porcelain", "--untracked-files=no").stdout, "")
 
-    def same_area(self, first, second):
+    def same_area(self, repo, first, second):
         ours, theirs = AUTHORS[first], AUTHORS[second]
         self.assertNotEqual(ours.paths()["test"], theirs.paths()["test"])
-        self.merge(self.branches[first], self.branches[second])
+        self.merge(repo, self.branches[first], self.branches[second])
         for author in (ours, theirs):
-            self.assertIn(author.declaration(), self.repo.read(author.paths()["test"]))
-            self.assertIn("//scenario:covers %s\n" % author.path, self.repo.read(author.paths()["test"]))
-        self.validate([ours, theirs])
+            self.assertIn(author.declaration(), repo.read(author.paths()["test"]))
+            self.assertIn("//scenario:covers %s\n" % author.path, repo.read(author.paths()["test"]))
+        self.validate(repo, [ours, theirs])
+
+
+class ProofPartsTest(unittest.TestCase):
+    def test_the_long_parts_overlap_and_fail_only_their_own_test(self):
+        # Each part reaches the barrier only while the other one is running.
+        both = threading.Barrier(2, timeout=60)
+
+        class Parts(MergeProofTest):
+            pool, parts = None, None  # not those of a proof that already ran
+            clone = classmethod(lambda cls, name: name)
+
+            def compose_pairs(self, repo):
+                both.wait()
+                raise AssertionError("refused in " + repo)
+
+            def compose_whole(self, repo):
+                both.wait()
+
+        proof = Parts("test_merges_compose_and_validate")
+        self.addCleanup(lambda: Parts.pool.shutdown(wait=True))
+        proof.test_every_branch_composes_and_passes_the_whole_tools_suite()
+        with self.assertRaisesRegex(AssertionError, "^refused in pairs$"):
+            proof.test_merges_compose_and_validate()
 
 
 class NestedRunReportTest(unittest.TestCase):
