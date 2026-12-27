@@ -471,6 +471,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 		}
 		type step struct {
 			Program string   `json:"program"`
+			Tail    []string `json:"log_tail"`
 			Exit    *int     `json:"exit"`
 			Timeout *float64 `json:"timeout"`
 		}
@@ -491,6 +492,9 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 		fake.mu.Lock()
 		var steps []string
 		for _, s := range receipt.Steps {
+			if len(s.Tail) > 0 {
+				t.Logf("stock %s %s diagnostics: %v", peer.kind, s.Program, s.Tail)
+			}
 			switch {
 			case s.Exit != nil:
 				steps = append(steps, fmt.Sprintf("%s exit %d", s.Program, *s.Exit))

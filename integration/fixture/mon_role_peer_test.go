@@ -2,7 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -71,6 +75,82 @@ print(json.dumps([valid_request(r) for r in json.loads(sys.argv[1])]))
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("input %v: valid=%t, want %t", inputs[i], got[i], want[i])
+		}
+	}
+}
+
+// TestMonRoleClientDiagnostics runs the worker and its Python child without
+// Ceph. A successful df must not replace evidence from an earlier failure.
+func TestMonRoleClientDiagnostics(t *testing.T) {
+	const harness = `
+import json, pathlib, subprocess, sys
+pathlib.Path('input.json').write_text(json.dumps({
+    'address':'v2:192.0.2.1:3300/1', 'id':'peer1', 'key':'A'*32,
+    'fsid':'11493119-1be6-493d-bef4-a35a32564bb6'}))
+real_run = subprocess.run
+def invoke(argv, **kwargs):
+    if argv[0] == 'python3':
+        return real_run(argv, **kwargs)
+    assert argv[0] in ('ceph', 'rados')
+    with open(argv[argv.index('--log-file') + 1], 'a') as f:
+        print('2026-01-01 private', 'mon_command(health)' if argv[0] == 'ceph' else 'statfs(2)', file=f)
+    return subprocess.CompletedProcess(argv, 0, b'{"pools":[], "total_objects":317}')
+subprocess.run = invoke
+`
+	const binding = `
+import faulthandler, os, sys
+class Rados:
+    def __init__(self, **kwargs):
+        assert faulthandler.is_enabled()
+        print('private ' + kwargs['conf']['keyring'], flush=True)
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        pass
+    def ping_monitor(self, ident):
+        if os.getenv('STOP_AT_PING') == '1':
+            print('Fatal Python error: Segmentation fault', flush=True)
+            faulthandler.dump_traceback(file=sys.stdout)
+            os._exit(17)
+        return 'fixture-pong'
+    def mon_command(self, *args, **kwargs):
+        return 0, b'fixture-version', ''
+    def create_pool(self, pool):
+        pass
+`
+	for _, stop := range []string{"0", "1"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "rados.py"), []byte(binding), 0600); err != nil {
+			t.Fatal(err)
+		}
+		worker := strings.Replace(monRolePeerWorker, "/out/mon-role-peer-input.json", "input.json", 1)
+		cmd := exec.Command("python3", "-c", harness+worker, "client", "10")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "STOP_AT_PING="+stop, "PYTHONPATH="+dir)
+		raw, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("worker: %v: %s", err, raw)
+		}
+		var receipt struct {
+			Steps []struct {
+				Exit int
+				Tail []string `json:"log_tail"`
+			}
+			Tail []string `json:"log_tail"`
+		}
+		if err := json.Unmarshal(raw, &receipt); err != nil || len(receipt.Steps) != 3 ||
+			!slices.Equal(receipt.Steps[0].Tail, []string{"mon_command"}) || !slices.Equal(receipt.Steps[2].Tail, []string{"statfs"}) || len(receipt.Tail) != 0 {
+			t.Fatalf("client logs: %v: %s", err, raw)
+		}
+		python := receipt.Steps[1]
+		want := []string{"librados import", "librados init", "librados connect", "librados ping_monitor"}
+		if stop == "1" {
+			if python.Exit != 17 || len(python.Tail) != 6 || !slices.Equal(python.Tail[:4], want) ||
+				python.Tail[4] != "Fatal Python error: Segmentation fault" || !strings.HasPrefix(python.Tail[5], "  File \"<string>\", line ") {
+				t.Fatalf("interrupted ping: %s", raw)
+			}
+		} else if python.Exit != 0 || !slices.Equal(python.Tail, append(want, "librados mon_command", "librados create_pool", "librados shutdown", "librados done")) {
+			t.Fatalf("completed client: %s", raw)
 		}
 	}
 }
