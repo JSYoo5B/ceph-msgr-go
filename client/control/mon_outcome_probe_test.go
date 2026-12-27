@@ -84,3 +84,54 @@ func TestMonOutcomeIdentityReceiptReadableAcrossFixtureUIDs(t *testing.T) {
 		t.Fatal("identity receipt lost original submission or unknown outcome", err)
 	}
 }
+
+func TestMonOutcomeProbeTracksJoinedTellFrames(t *testing.T) {
+	read := command.TellCommand([16]byte{1}, []string{string(monTellGetCommand().JSON)}, nil)
+	read.Transaction, read.Sequence = 1, 2
+	tell := tellFrame(t, read)
+	var buf bytes.Buffer
+	if err := transport.NewWriter(&buf, 128<<10).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+		t.Fatal(err)
+	}
+	ack := buf.Bytes()
+	t.Run("truncated suffix", func(t *testing.T) {
+		probe := &monOutcomeWrites{}
+		probe.enabled.Store(true)
+		conn := &monOutcomeConn{Conn: monOutcomeSink{}, record: probe}
+		_, _ = conn.Write(bytes.Join([][]byte{ack, tell, ack[:10]}, nil))
+		if writes, err := probe.matching(read.Front, nil); err == nil || len(writes) != 0 {
+			t.Fatal("malformed write supplied trustworthy evidence", writes, err)
+		}
+	})
+	for _, tc := range []struct {
+		name    string
+		frames  [][]byte
+		count   int
+		partial bool
+	}{
+		{"ack first", [][]byte{ack, tell}, 1, false},
+		{"ack last", [][]byte{tell, ack}, 1, false},
+		{"duplicate", [][]byte{ack, tell, tell}, 2, false},
+		{"partial", [][]byte{ack, tell}, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probe := &monOutcomeWrites{}
+			probe.enabled.Store(true)
+			conn := &monOutcomeConn{Conn: monOutcomeSink{partial: tc.partial}, record: probe, connection: 4, peer: "mon.b"}
+			n, _ := conn.Write(bytes.Join(tc.frames, nil))
+			writes, err := probe.matching(read.Front, nil)
+			if err != nil || len(writes) != tc.count {
+				t.Fatal("joined Tell observations", writes, err)
+			}
+			want := len(tell)
+			if tc.partial {
+				want = n - len(ack)
+			}
+			for _, w := range writes {
+				if w.Written != want || w.Complete == tc.partial || w.Transaction != 1 || w.Sequence != 2 || w.Connection != 4 || w.Peer != "mon.b" {
+					t.Fatal("joined Tell identity or completion", w)
+				}
+			}
+		})
+	}
+}
