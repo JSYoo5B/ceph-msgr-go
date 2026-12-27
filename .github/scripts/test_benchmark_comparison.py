@@ -185,7 +185,7 @@ class RevisionTests(unittest.TestCase):
             result = json.loads((output / "comparison.json").read_text())
             self.assertEqual(list(result["samples"]), ["client/changed"])
             self.assertIn("B/op", [row["metric"] for row in result["changed"] if row["head"] > row["base"]])
-            self.assertRegex((output / "summary.md").read_text(), r"\| client/changed \| Work \| .* \| 64 → ")
+            self.assertRegex((output / "summary.md").read_text(encoding="utf-8"), r"\| client/changed \| Work \| .* \| 64 → ")
 
 
 if __name__ == "__main__":
