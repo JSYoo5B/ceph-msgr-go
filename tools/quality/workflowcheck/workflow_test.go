@@ -214,9 +214,10 @@ func cacheProblems(files map[string]workflow) []string {
 				access = grant
 			}
 			check := func(ref string) bool {
-				// Only automatic PR callers select their base. Those calls are
+				// Only automatic PR callers select their base, and a promotion's
+				// qualification keeps its own revision. The automatic calls are
 				// read-only. Writable periodic calls resolve to own.
-				const automatic = "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}"
+				const automatic = "${{ github.event_name == 'pull_request' && !inputs.release_retry && github.event.pull_request.base.sha || github.workflow_sha }}"
 				automaticGate := name == "./.github/workflows/native-scenarios.yml" && ref == automatic
 				other := ref != "" && ref != own && !automaticGate && (ref != input || selected)
 				if other && access&save != 0 {
