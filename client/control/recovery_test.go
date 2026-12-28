@@ -63,14 +63,20 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 func testRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	options.ConnectTimeout = 100 * time.Millisecond
-	started, release := make(chan struct{}), make(chan struct{})
+	started := make(chan struct{})
 	var mutations atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		// The peer withholds the reply but keeps reading. If it stopped, an
+		// ACK write could reach its deadline together with the retirement.
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: func(m message.Message) clienttest.Action {
+			if strings.Contains(string(m.Front), "mutation") {
+				return clienttest.Ignore
+			}
+			return clienttest.ControlScript(m)
+		}, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if strings.Contains(string(m.Front), "mutation") && mutations.Add(1) == 1 {
 				close(started)
-				<-release
 			}
 		}})
 		return client, ctx.Err()
@@ -82,7 +88,6 @@ func testRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
-	defer close(release)
 	done := make(chan error, 1)
 	go func() {
 		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
