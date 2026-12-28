@@ -297,6 +297,18 @@ digest, current PR, native verdict and every expanded platform and native
 job. An interrupted run can leave an unfinished check. Run a fresh
 qualification before merging. A manual run cannot refresh this check.
 
+GitHub lists that check on the test merge, not among the PR's checks. To
+follow a run from the PR, open `Release qualification progress (main)`
+(or the registered target). [qualification-progress.yml](../workflows/qualification-progress.yml)
+posts it on the PR head when the controller starts and ends and refreshes it
+about every 15 minutes in between, subject to GitHub's schedule delays. It names the test
+merge, run and attempt, counts the native and platform jobs by state, and
+links each failed job with its scenario ID as soon as a refresh sees it.
+Skipped, cancelled and missing jobs are listed apart and never count as passed.
+Each attempt has its own check. A newer run or attempt closes an unfinished
+older one, which can no longer be updated. The check is a report. No ruleset
+or verifier reads it, and only `Release candidate validated` admits a merge.
+
 The PR summary retains `promotion-<run>-<attempt>` for 90 days.
 `receipt.json` binds the execution, merge tree, ordered parents, plan
 and coverage to the SHA-256 of canonical `jobs.json`. The check summary
@@ -454,8 +466,8 @@ would share a name also show their scenario IDs.
 The name is for reading. The job's `Scenario` step is titled with the exact
 scenario ID and prints every row of a sequence, and the job summary repeats
 them. Use those IDs to request or replay a row. A qualification plan freezes
-its names as `names` in each batch, where the verifiers
-find each job.
+its names as `names` in each batch, where the verifiers and the
+[PR report](#automatic-qualification) find each job.
 
 ```
 /ci run [arch:arm64] <scenario-id | group:<group> | unit | fixture-tools | race | fuzz | windows-ceph | all> ...

@@ -611,8 +611,10 @@ class ServerError(Exception):
     pass
 
 
-def api(path, data=None):
+def api(path, data=None, method=None):
     command = ["gh", "api", "repos/%s/%s" % (REPOSITORY, path)]
+    if method:
+        command += ["--method", method]
     if data is not None:
         command += ["--input", "-"]
     result = subprocess.run(command, input=None if data is None else json.dumps(data),
