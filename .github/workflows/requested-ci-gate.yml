@@ -7,7 +7,7 @@ name: Requested CI gate
 on:
   delete:
   workflow_run:
-    workflows: [Basic CI, Code quality, PR native, Release matrix, PR target]
+    workflows: [Basic CI, Code checks, PR checks, Release matrix, PR target]
     types: [requested, completed]
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ permissions: {}
 
 jobs:
   evaluate:
-    name: Update requested CI status
+    name: Update status
     if: >-
       (github.event_name == 'delete' && github.event.ref_type == 'branch') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&

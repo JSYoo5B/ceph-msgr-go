@@ -117,8 +117,7 @@ class QueueWorkflowTest(unittest.TestCase):
 
     def test_reusable_native_workflows_cannot_serialize_runs(self):
         root = Path(__file__).resolve().parents[1] / ".github/workflows"
-        for name in ("native-scenarios.yml", "platform-checks.yml", "automated-native.yml",
-                     "automated-native-verdict.yml"):
+        for name in ("native-scenarios.yml", "platform-checks.yml"):
             source = (root / name).read_text()
             lint.check_native_jobs(name, source)
             for group in ("concurrency: {group: shared}", "'concurrency': shared", "concurrency:\n  group: shared"):
@@ -130,9 +129,9 @@ class QueueWorkflowTest(unittest.TestCase):
         callers = {
             "ci-command-request": ("run", "checks"),
             "diagnostics-proof": ("proof",),
-            "native-arm64": ("plan", "native", "verdict"),
-            "native-baseline": ("plan", "native", "verdict"),
-            "native-extended": ("plan", "native", "verdict"),
+            "native-arm64": ("native",),
+            "native-baseline": ("native",),
+            "native-extended": ("native",),
             "patch-discovery": ("observe",),
             "periodic": ("ceph", "checks"),
             "release": ("native", "platform"),

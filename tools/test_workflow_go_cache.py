@@ -8,7 +8,7 @@ files the first one had restored, and a job that ran `go install` before a
 cached installation did the same: tar failed with `Cannot open: File exists`
 and exit code 2, the action logged only a warning and the job went on
 without that cache (Basic CI 46115279523 and 46112041149, periodic
-46260501378, Code quality 46863801834). Its post step then saved the job's
+46260501378, Code checks 46863801834). Its post step then saved the job's
 caches on every event: a pull request into its own merge-ref scope, which no
 other pull request can read, and a `/ci run` request (issue_comment or
 dispatch, which run in the default branch's scope) caches built from the
@@ -535,7 +535,7 @@ OLD_BASIC = """jobs:
           go-version: '1.25.0'
       - run: go test ./...
 """
-# Code quality's vulnerability job before this test: the scanner install
+# Code checks's vulnerability job before this test: the scanner install
 # filled the module cache before the cached installation restored over it.
 OLD_VULNERABILITIES = """jobs:
   vulnerabilities:

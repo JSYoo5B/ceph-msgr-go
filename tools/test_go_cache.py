@@ -41,7 +41,7 @@ def commit(root, message):
 
 class OutputsTest(unittest.TestCase):
     def test_a_dependency_family_keeps_its_key_across_revisions(self):
-        # Every family outside REVISION_FAMILIES (Code quality, platform
+        # Every family outside REVISION_FAMILIES (Code checks, platform
         # checks) keeps the key it had before revision families existed.
         values = go_cache.outputs("tooling", LINUX, GO_ENV, "0123", REV)
         self.assertEqual(values["path"], "/home/runner/go/pkg/mod\n/home/runner/.cache/go-build")

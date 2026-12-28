@@ -104,7 +104,7 @@ def setting(part):
     return part.replace("-", " ")
 
 
-def describe(job, arch=True):
+def describe(job):
     """Return the test one planned job runs and its settings, in order."""
     scenario = job["scenario"]
     details = []
@@ -117,7 +117,7 @@ def describe(job, arch=True):
     group, parts = parts[0], parts[1:]
     first = [part for part in parts if part.startswith(("ceph-", "release-"))]
     details += map(setting, first)
-    if arch and job.get("arch", "amd64") != "amd64":
+    if job.get("arch", "amd64") != "amd64":
         details.append(job["arch"].upper())
     details.append(transport(set(parts)))
     details += [setting(part) for part in parts if part not in TRANSPORT and part not in first and (
@@ -131,13 +131,13 @@ def area(job):
     return {"osd": "OSD", "rbd": "RBD", "rgw": "RGW", "mds": "CephFS", "cephfs": "CephFS"}.get(group, "MON and MGR")
 
 
-def batch_names(jobs, arch=True, title=None):
+def batch_names(jobs, title=None):
     """Name the jobs of one batch in order: the test, then what sets it apart.
 
     Only jobs of the same test need settings, and only those that differ.
     title is the name of the calling job, which the test need not repeat.
     """
-    described = [describe(job, arch) for job in jobs]
+    described = [describe(job) for job in jobs]
     siblings = collections.defaultdict(list)
     for test, details in described:
         siblings[test].append(details)
@@ -145,7 +145,10 @@ def batch_names(jobs, arch=True, title=None):
     for job, (test, details) in zip(jobs, described):
         shared = set.intersection(*map(set, siblings[test]))
         details = [item for item in details if item not in shared]
-        name = test.removeprefix(title).lstrip() if title and (test + " ").startswith(title + " ") else test
+        name = test
+        for group in (title, title.replace(" and ", "\u2013")) if title else ():
+            if (test + " ").startswith(group + " "):
+                name = test[len(group):].lstrip()
         # Rows without a selector run the fixture's own suite.
         if not name or name[0] == "+":
             name = ("Default suite " + name).strip()
@@ -159,4 +162,4 @@ def batch_names(jobs, arch=True, title=None):
 
 def call_name(batch):
     """The name of the job that calls native-scenarios.yml for a batch."""
-    return batch.get("title") or ("Native %d" % batch["batch"] if batch["batch"] else "Native")
+    return batch.get("title") or ("Tests %d" % (batch["batch"] + 1) if batch["batch"] else "Tests")

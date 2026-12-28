@@ -43,16 +43,27 @@ jobs:
         run: python3 tools/automatic_native.py changes >> "$GITHUB_OUTPUT"
 
   plan:
-    name: Native
+    name: Plan
     needs: changes
     if: needs.changes.outputs.selected == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     cache-mode: read
-    uses: ./.github/workflows/automated-native.yml
-    with:
-      selection: arm64
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        uses: ./.github/actions/native-plan
+        with:
+          selection: arm64
 
   native:
-    name: Native
+    name: Tests
     needs: plan
     if: needs.plan.outputs.matrix != '{}'
     cache-mode: read
@@ -64,12 +75,18 @@ jobs:
       retention_days: '30'
 
   verdict:
-    name: Native
+    name: Verdict
     needs: [plan, native]
     if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     cache-mode: read
-    uses: ./.github/workflows/automated-native-verdict.yml
-    with:
-      releases: ${{ needs.plan.outputs.releases }}
-      plan_result: ${{ needs.plan.result }}
-      native_result: ${{ needs.native.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-verdict
+        with:
+          releases: ${{ needs.plan.outputs.releases }}
+          plan_result: ${{ needs.plan.result }}
+          native_result: ${{ needs.native.result }}

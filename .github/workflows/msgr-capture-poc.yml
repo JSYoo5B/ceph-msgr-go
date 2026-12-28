@@ -65,7 +65,7 @@ jobs:
           go -C tools/msgrcap/providercap build -mod=readonly -o /dev/null .
 
   live:
-    name: Live MON capture (${{ matrix.mode }})
+    name: Live MON (${{ matrix.mode }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

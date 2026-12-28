@@ -59,20 +59,20 @@ jobs:
         id: list
         run: |
           set -euo pipefail
-          tests=$(python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import rgw_native_gate; print(json.dumps(list(rgw_native_gate.TESTS)))' .trusted-gate/tools)
+          tests=$(python3 -c 'import json, re, sys; sys.path.insert(0, sys.argv[1]); import rgw_native_gate; print(json.dumps([dict(test=t, name=re.sub("([a-z])([A-Z])", r"\1 \2", t.removeprefix("TestRGWNative").removesuffix("Integration"))) for t in rgw_native_gate.TESTS]))' .trusted-gate/tools)
           test "$tests" != "[]"
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
   native:
     cache-mode: read
-    name: ${{ matrix.test }}
+    name: ${{ matrix.name }}
     needs: checkpoints
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        test: ${{ fromJSON(needs.checkpoints.outputs.tests) }}
+        include: ${{ fromJSON(needs.checkpoints.outputs.tests) }}
     steps:
       # Copy the result gate from the workflow's own revision before the
       # tested checkout and its test code exist. This is a development run of

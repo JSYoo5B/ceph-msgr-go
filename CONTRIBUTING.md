@@ -43,7 +43,7 @@ fixture job. A local `tools` run already includes it.
 | Fixture build and unit checks without a cluster | `fixture-build`, `fixture`, `merge-proof` |
 | Quality tooling tests | `tooling` vets and tests both capture modules and runs the quality module and the Actions scripts' tests. |
 | Lint (module) | `lint .`, `lint integration/fixture`, `lint tools/quality` |
-| Vulnerabilities (scan ID) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code quality](.github/workflows/code.yml). |
+| Vulnerabilities (scan ID) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code checks](.github/workflows/code.yml). |
 
 The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
@@ -53,7 +53,7 @@ Only pull request runs supply the job contexts in the table.
 
 ### Branch and checkout selection
 
-Basic CI and Code quality use the same job names on each route. The full
+Basic CI and Code checks use the same job names on each route. The full
 set is the build, fixture and tooling jobs above, all three lint modules
 and every vulnerability scan in [the context list](.github/rulesets/main.json).
 Branch eligibility for publication is a [separate decision](docs/contributing/releasing.md).
@@ -71,8 +71,8 @@ also run the native baseline. PRs into `main` and `support/*` run the release
 matrix instead, which contains it. ARM64 selection checks platform-sensitive changes
 independently. Both native workflows use the event base's tools.
 
-A PR into `main` starts Basic CI, Code quality and the release matrix. On any
-other PR, Basic CI, Code quality, PR native, ARM64, extended native, structural
+A PR into `main` starts Basic CI, Code checks and the release matrix. On any
+other PR, Basic CI, Code checks, PR checks, ARM64, extended native, structural
 collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
@@ -148,7 +148,7 @@ Before updating the existing ruleset, run
 `python3 .github/scripts/main_rules.py ready` and confirm every open pull
 request receives every context, including Dependabot updates. For each head,
 match the reported run, attempt, job and result to the latest pull request
-run of Basic CI, Code quality or PR native, respectively
+run of Basic CI, Code checks or PR checks, respectively
 from `ci.yml`, `code.yml` or `native-baseline.yml`. A job from another
 workflow cannot fill a gap. The separate Required requested CI entry
 shows the latest commit status ID, state and description. Its publisher

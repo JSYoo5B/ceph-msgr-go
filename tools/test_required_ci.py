@@ -473,7 +473,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("github.event_name == 'delete' && github.event.ref_type == 'branch'", refresh)
         self.assertIn("DELETED_BRANCH: ${{ github.event.ref }}", refresh)
         self.assertNotIn("pull_request_target", refresh)
-        self.assertIn("workflows: [Basic CI, Code quality, PR native, Release matrix, PR target]", refresh)
+        self.assertIn("workflows: [Basic CI, Code checks, PR checks, Release matrix, PR target]", refresh)
         self.assertIn("types: [requested, completed]", refresh)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", refresh)

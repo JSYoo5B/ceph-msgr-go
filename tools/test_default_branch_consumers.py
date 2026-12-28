@@ -22,12 +22,14 @@ class DefaultBranchTests(unittest.TestCase):
         arm = workflow("native-arm64")
         self.assertEqual(arm.count("- cron:"), 1)
         self.assertIn("  schedule:\n    - cron:", arm)
-        automatic = dict(jobs(workflow("automated-native")))
-        for job in (dict(jobs(arm))["changes"], automatic["plan"]):
-            self.assertIn("actions/checkout@", job)
-            self.assertNotRegex(job, r"(?m)^ +ref:")
-            self.assertIn("if: github.event_name == 'pull_request'", job)
-        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', automatic["plan"])
+        action = (GITHUB / "actions/native-plan/action.yml").read_text()
+        for job in ("changes", "plan"):
+            body = dict(jobs(arm))[job]
+            self.assertIn("actions/checkout@", body)
+            self.assertNotRegex(body, r"(?m)^ +ref:")
+        for source in (dict(jobs(arm))["changes"], action):
+            self.assertIn("if: github.event_name == 'pull_request'", source)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', action)
         self.assertIn("ref: ${{ github.sha }}", dict(jobs(arm))["native"])
 
     def test_manual_probes_inherit_the_dispatch_commit(self):

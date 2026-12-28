@@ -16,6 +16,7 @@ from test_workflow_toolchains import jobs
 
 ROOT = scenario_plan.ROOT
 WORKFLOWS = ROOT / ".github/workflows"
+ACTIONS = WORKFLOWS.parent / "actions"
 
 
 class AutomaticNativeTests(unittest.TestCase):
@@ -87,12 +88,12 @@ class AutomaticNativeTests(unittest.TestCase):
             self.assertIn("github.event.pull_request.number", source)
             self.assertIn("types: [opened, synchronize, reopened]", source)
             workflow = dict(jobs(source))
-            self.assertIn("uses: ./.github/workflows/automated-native.yml", workflow["plan"])
+            self.assertIn("uses: ./.github/actions/native-plan\n", workflow["plan"])
             self.assertIn("selection: " + selection, workflow["plan"])
             self.assertIn("uses: ./.github/workflows/native-scenarios.yml", workflow["native"])
-            self.assertIn("name: Native\n", workflow["native"])
+            self.assertIn("name: Tests\n", workflow["native"])
             self.assertIn("ref: ${{ github.sha }}", workflow["native"])
-            self.assertIn("uses: ./.github/workflows/automated-native-verdict.yml", workflow["verdict"])
+            self.assertIn("uses: ./.github/actions/native-verdict\n", workflow["verdict"])
             self.assertIn("if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'",
                           workflow["verdict"])
             for call in ("plan", "native", "verdict"):
@@ -101,21 +102,20 @@ class AutomaticNativeTests(unittest.TestCase):
         self.assertIn("schedule:", arm)
         self.assertIn("tools/automatic_native.py changes", arm)
         self.assertIn("needs.changes.outputs.selected == 'true'", arm)
-        workflow = dict(jobs((WORKFLOWS / "automated-native.yml").read_text()))
-        self.assertIn("tools/automatic_native.py", workflow["plan"])
-        self.assertEqual(set(workflow), {"plan"})
-        self.assertIn("tools/native_verdict.py", (WORKFLOWS / "automated-native-verdict.yml").read_text())
+        self.assertIn("tools/automatic_native.py", (ACTIONS / "native-plan/action.yml").read_text())
+        self.assertIn("python3 .trusted-verdict/tools/native_verdict.py", (ACTIONS / "native-verdict/action.yml").read_text())
         self.assertIn("native_test_results.py", (WORKFLOWS / "native-scenarios.yml").read_text())
 
     def test_pr_planners_and_verdict_use_the_event_base(self):
-        for name, command in (("native-arm64", "automatic_native.py changes"),
-                              ("automated-native", "automatic_native.py ")):
-            source = (WORKFLOWS / (name + ".yml")).read_text()
+        for name in ("native-baseline", "native-extended", "native-arm64"):
+            self.assertIn("fetch-depth: 0", dict(jobs((WORKFLOWS / (name + ".yml")).read_text()))["plan"])
+        for path, command in ((WORKFLOWS / "native-arm64.yml", "automatic_native.py changes"),
+                              (ACTIONS / "native-plan/action.yml", "automatic_native.py ")):
+            source = path.read_text()
             before = source[:source.index(command)]
-            self.assertIn("fetch-depth: 0", before)
             self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", before)
             self.assertIn('git restore --source="$BASE_SHA" --worktree -- tools', before)
-        verdict = dict(jobs((WORKFLOWS / "automated-native-verdict.yml").read_text()))["verdict"]
+        verdict = (ACTIONS / "native-verdict/action.yml").read_text()
         self.assertIn("ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}", verdict)
 
     def test_platform_inputs_include_new_files_and_modules(self):

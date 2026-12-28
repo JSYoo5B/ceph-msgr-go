@@ -20,12 +20,12 @@ Its exact test selector makes a missing or skipped test fail.
 
 The baseline and the advisory [ARM64 checks](#runner-architectures) run in
 separate workflows so one cannot supply results for the other.
-Both keep the plan of `automated-native.yml` for 30 days, run the
+Both keep the plan of the `native-plan` action for 30 days, run the
 standard native test gate and check every result against the plan and
-commit with `tools/native_verdict.py` in `automated-native-verdict.yml`.
+commit with `tools/native_verdict.py` in the `native-verdict` action.
 After a base change, follow the [retarget procedure](#required-pull-request-checks)
 to start fresh runs.
-Basic CI and Code quality keep their cluster-free checks.
+Basic CI and Code checks keep their cluster-free checks.
 Request other native coverage with `/ci run`.
 
 ## Adding a native test
@@ -164,7 +164,7 @@ image's source label and daemon version against the tag. Copy the file to
 the release definition tests and the fixture tests. Add the selected
 source's submodule commits to `tools/native_builder.py` before encoding.
 Keep previous receipts and their digests intact. When the definitions change,
-review the complete file and set `approved` in `automated-native.yml` to its
+review the complete file and set `approved` in the `native-plan` action to its
 SHA-256 (`shasum -a 256 tools/ceph_releases.json`). Automatic PR checks use
 the base tools with that verified data for planning, execution and verdict.
 
@@ -261,7 +261,8 @@ A promotion or maintenance PR runs the matrix itself, on the `pull_request`
 event. Every native and platform job is therefore one of the PR's checks, with
 its state and log. Native checks are named `<area> / <test>`, for example
 `OSD / Commands`. Settings follow in parentheses only if another check of the
-same test differs in them. All areas start together and share 20 runners.
+same test differs in them. No level of a check name repeats a word of another.
+All areas start together and share 20 runners.
 A new commit cancels the PR's previous run. A title or body edit starts nothing.
 
 The last job is the verdict, `Release candidate validated (main)` or
@@ -546,8 +547,8 @@ Manual scenario dispatches and advisory runs never change a requirement.
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI, Code quality,
-PR native or the release matrix is requested for a PR.
+The gate runs from the default branch when Basic CI, Code checks,
+PR checks or the release matrix is requested for a PR.
 If no open PR still uses the signaled head, the gate logs that result
 and leaves the status unchanged. A manual refresh requires an open PR.
 A failed lookup still triggers the error status on either path.

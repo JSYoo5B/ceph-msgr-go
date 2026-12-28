@@ -12,7 +12,7 @@ permissions: {}
 
 jobs:
   signal:
-    name: Target branch changed
+    name: Branch changed
     if: github.event.changes.base.ref.from
     runs-on: ubuntu-24.04
     timeout-minutes: 1

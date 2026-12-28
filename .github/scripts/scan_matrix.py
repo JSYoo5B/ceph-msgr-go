@@ -1,4 +1,4 @@
-"""Run the literal Code quality scan matrix locally with the same Go lines."""
+"""Run the literal Code checks scan matrix locally with the same Go lines."""
 import os
 from pathlib import Path
 import re

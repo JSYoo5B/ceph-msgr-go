@@ -250,16 +250,16 @@ def run_preserve_tools(script, root, **variables):
 
 class WorkflowTests(unittest.TestCase):
     def test_pr_release_transition_uses_only_approved_data_with_base_tools(self):
-        automatic = (WORKFLOW.parent / "automated-native.yml").read_text()
+        automatic = (WORKFLOW.parents[1] / "actions/native-plan/action.yml").read_text()
         self.assertIn("git show HEAD:tools/ceph_releases.json", automatic)
-        self.assertIn("releases: ${{ steps.planner.outputs.releases }}", automatic)
+        self.assertIn("value: ${{ steps.planner.outputs.releases }}", automatic)
         for caller in ("native-baseline", "native-extended", "native-arm64"):
             source = (WORKFLOW.parent / (caller + ".yml")).read_text()
             self.assertIn("      pr_releases: ${{ needs.plan.outputs.releases }}", source)
-            self.assertIn("      releases: ${{ needs.plan.outputs.releases }}", source)
+            self.assertIn("          releases: ${{ needs.plan.outputs.releases }}", source)
         self.assertIn("PR_RELEASES: ${{ inputs.releases }}",
-                      (WORKFLOW.parent / "automated-native-verdict.yml").read_text())
-        planner = textwrap.dedent(automatic.split("<<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+                      (WORKFLOW.parents[1] / "actions/native-verdict/action.yml").read_text())
+        planner = textwrap.dedent(automatic.split("<<'PY'\n", 1)[1].split("\n        PY", 1)[0])
         workflow = WORKFLOW.read_text()
         self.assertIn("github.event_name == 'pull_request' && inputs.pr_releases || ''", workflow)
         step = workflow.split("id: preserve_tools", 1)[1]

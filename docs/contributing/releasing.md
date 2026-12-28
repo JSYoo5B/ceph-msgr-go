@@ -84,7 +84,7 @@ The verifier reads the current tip, tag refs and matching drafts.
 Pin any existing draft to the exact commit. It requires the merge to have the
 tree and parents that the promotion tested, reconstructs coverage and checks
 every job against the receipt, which is kept for 90 days. Basic CI and Code
-quality must have passed on the same PR. If the target moved before the merge,
+checks must have passed on the same PR. If the target moved before the merge,
 promote again. A changed attempt or missing evidence fails verification.
 
 The command prints an `Investigate` line for each job that passed only on a

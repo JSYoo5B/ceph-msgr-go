@@ -616,10 +616,11 @@ class TransportTests(unittest.TestCase):
         document = {"batches": plan.batches([{"scenario": "osd.a.t-write"}, {"scenario": "osd.b.t-write"},
                                               {"scenario": "osd.c.t-read"}], limit=2)}
         matrix = self.workflow_matrix(json.dumps(document))
+        self.assertEqual([batch.pop("title") for batch in matrix["batches"]], ["Tests", "Tests 2"])
         self.assertEqual([batch.pop("names") for batch in matrix["batches"]], [["OSD write (a)", "OSD write (b)"], ["OSD read"]])
         self.assertEqual(matrix, document)
-        for workflow in ("automated-native", "periodic", "ci-command-request"):
-            self.assertIn("python3 .github/scripts/native_matrix.py", (WORKFLOWS / (workflow + ".yml")).read_text())
+        for path in ("actions/native-plan/action.yml", "workflows/periodic.yml", "workflows/ci-command-request.yml"):
+            self.assertIn("python3 .github/scripts/native_matrix.py", (WORKFLOWS.parent / path).read_text())
 
     def test_large_selections_fit_their_transports(self):
         for selectors in LARGE_SELECTIONS:

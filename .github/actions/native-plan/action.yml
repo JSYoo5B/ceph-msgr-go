@@ -1,0 +1,59 @@
+name: Plan the native checks of a pull request
+description: Freeze the selected rows on the event commit with the event base's tools. Needs a full checkout.
+inputs:
+  selection:
+    description: baseline, extended or arm64
+    required: true
+outputs:
+  matrix:
+    description: The dispatched plan with display names, or {} without a selection
+    value: ${{ steps.plan.outputs.matrix }}
+  releases:
+    description: Changed release definitions approved for this pull request
+    value: ${{ steps.planner.outputs.releases }}
+runs:
+  using: composite
+  steps:
+    # Keep HEAD and the scenario declarations at the merge commit. Replace
+    # the entire planner package, including imports and PR-only additions.
+    - name: Load planner from the event base
+      id: planner
+      if: github.event_name == 'pull_request'
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      shell: bash
+      run: |
+        git restore --source="$BASE_SHA" --worktree -- tools
+        # Only the reviewed data file may differ from the base planner.
+        git show HEAD:tools/ceph_releases.json > "$RUNNER_TEMP/candidate.json"
+        python3 -I - "$RUNNER_TEMP/candidate.json" >> "$GITHUB_OUTPUT" <<'PY'
+        import hashlib, json, sys
+        from pathlib import Path
+
+        approved = "e1f16e3e5a59e1497fb59025746eb24d16c79e113be0b4efba633f586a0f5d6b"
+        pins = Path("tools/ceph_releases.json")
+        candidate = Path(sys.argv[1]).read_bytes()
+        if candidate != pins.read_bytes():
+            if hashlib.sha256(candidate).hexdigest() != approved:
+                sys.exit("Review the changed Ceph pins and update the approved SHA-256")
+            pins.write_bytes(candidate)
+            print("releases=" + json.dumps(json.loads(candidate), separators=(",", ":")))
+        PY
+    - name: Freeze one batch on the event commit
+      id: plan
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        SELECTION: ${{ inputs.selection }}
+      shell: bash
+      run: |
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        python3 tools/automatic_native.py "$SELECTION" > "$RUNNER_TEMP/native-plan.json"
+        python3 .github/scripts/native_matrix.py < "$RUNNER_TEMP/native-plan.json" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: native-plan-${{ github.run_id }}
+        path: ${{ runner.temp }}/native-plan.json
+        retention-days: 30
+        overwrite: true
+        if-no-files-found: error
