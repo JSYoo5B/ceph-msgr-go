@@ -1,6 +1,10 @@
 """Automatic native checks must neither broaden the baseline nor bypass its verdict."""
 import copy
-from itertools import combinations, product
+from itertools import product
+import json
+from pathlib import Path
+import sys
+import tempfile
 import textwrap
 import unittest
 from unittest.mock import patch
@@ -16,7 +20,6 @@ from test_workflow_toolchains import jobs
 
 ROOT = scenario_plan.ROOT
 WORKFLOWS = ROOT / ".github/workflows"
-ACTIONS = WORKFLOWS.parent / "actions"
 
 
 class AutomaticNativeTests(unittest.TestCase):
@@ -59,64 +62,59 @@ class AutomaticNativeTests(unittest.TestCase):
                     self.assertEqual(automatic.build(selection, self.rows), first)
             self.assertEqual(set(first["batches"][0]), {"batch", "include"})
 
-    def test_baseline_aggregate_truth_table(self):
-        text = (WORKFLOWS / "native-baseline.yml").read_text()
-        self.assertIn("pull_request:", text)
-        self.assertNotIn("paths:", text)
-        workflow = dict(jobs(text))
-        job = workflow["baseline"]
-        for required in ("name: Native baseline", "needs: [plan, native, verdict]", "if: always()",
-                         "needs.plan.result", "needs.native.result", "needs.verdict.result"):
-            self.assertIn(required, job)
-        script = textwrap.dedent(job.split("run: |\n", 1)[1])
-        bash = posix_bash.resolve()
-        statuses = ("success", "skipped", "cancelled", "failure")
-        names = ("PLAN", "NATIVE", "VERDICT")
-        # Every pair, with the other successful.
-        cases = {("success",) * 3} | {
-            tuple(dict({i: a, j: b}).get(k, "success") for k in range(3))
-            for i, j in combinations(range(3), 2) for a, b in product(statuses, repeat=2)}
-        for values in sorted(cases):
-            accepted = values == ("success",) * 3
-            self.assertEqual(bash.run(script, dict(zip(names, values))).returncode == 0, accepted, values)
-
-    def test_shared_gate_and_arm_triggers(self):
-        for name, selection in (("native-baseline", "baseline"), ("native-arm64", "arm64"),
-                                ("native-extended", "extended")):
-            source = (WORKFLOWS / (name + ".yml")).read_text()
-            self.assertIn("cancel-in-progress: true", source)
-            self.assertIn("github.event.pull_request.number", source)
-            self.assertIn("types: [opened, synchronize, reopened]", source)
-            workflow = dict(jobs(source))
-            self.assertIn("uses: ./.github/actions/native-plan\n", workflow["plan"])
-            self.assertIn("selection: " + selection, workflow["plan"])
-            self.assertIn("uses: ./.github/workflows/native-scenarios.yml", workflow["native"])
-            self.assertIn("name: Tests\n", workflow["native"])
-            self.assertIn("ref: ${{ github.sha }}", workflow["native"])
-            self.assertIn("uses: ./.github/actions/native-verdict\n", workflow["verdict"])
-            self.assertIn("if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'",
-                          workflow["verdict"])
-            for call in ("plan", "native", "verdict"):
-                self.assertIn("cache-mode: read", workflow[call])
-        arm = (WORKFLOWS / "native-arm64.yml").read_text()
-        self.assertIn("schedule:", arm)
-        self.assertIn("tools/automatic_native.py changes", arm)
-        self.assertIn("needs.changes.outputs.selected == 'true'", arm)
-        self.assertIn("tools/automatic_native.py", (ACTIONS / "native-plan/action.yml").read_text())
-        self.assertIn("python3 .trusted-verdict/tools/native_verdict.py", (ACTIONS / "native-verdict/action.yml").read_text())
+    def test_one_workflow_runs_every_group(self):
+        source = (WORKFLOWS / "native-baseline.yml").read_text()
+        self.assertIn("types: [opened, synchronize, reopened]", source)
+        self.assertIn("  schedule:\n    - cron:", source)
+        self.assertNotIn("paths:", source)
+        self.assertIn("cancel-in-progress: true", source)
+        workflow = dict(jobs(source))
+        self.assertEqual(set(workflow), {"plan", "baseline", "extended", "arm64", "required"})
+        for group in ("baseline", "extended", "arm64"):
+            for line in ("needs: plan", f"if: needs.plan.outputs.{group} != ''", "cache-mode: read", "ref: ${{ github.sha }}",
+                         "uses: ./.github/workflows/native-scenarios.yml", f"matrix: ${{{{ needs.plan.outputs.{group} }}}}",
+                         "pr_releases: ${{ needs.plan.outputs.releases }}"):
+                self.assertIn(line + "\n", workflow[group])
         self.assertIn("native_test_results.py", (WORKFLOWS / "native-scenarios.yml").read_text())
 
-    def test_pr_planners_and_verdict_use_the_event_base(self):
-        for name in ("native-baseline", "native-extended", "native-arm64"):
-            self.assertIn("fetch-depth: 0", dict(jobs((WORKFLOWS / (name + ".yml")).read_text()))["plan"])
-        for path, command in ((WORKFLOWS / "native-arm64.yml", "automatic_native.py changes"),
-                              (ACTIONS / "native-plan/action.yml", "automatic_native.py ")):
-            source = path.read_text()
-            before = source[:source.index(command)]
-            self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", before)
-            self.assertIn('git restore --source="$BASE_SHA" --worktree -- tools', before)
-        verdict = (ACTIONS / "native-verdict/action.yml").read_text()
-        self.assertIn("ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}", verdict)
+    def test_only_the_baseline_is_required(self):
+        job = dict(jobs((WORKFLOWS / "native-baseline.yml").read_text()))["required"]
+        for line in ("name: Native baseline", "needs: [plan, baseline]", "if: always() && github.event_name == 'pull_request'"):
+            self.assertIn(line + "\n", job)
+        script = job.split("run: ")[1]
+        for plan, baseline in product(("success", "skipped", "cancelled", "failure"), repeat=2):
+            self.assertEqual(posix_bash.resolve().run(script, dict(PLAN=plan, BASELINE=baseline)).returncode == 0,
+                             plan == baseline == "success", (plan, baseline))
+
+    def test_selection_gives_each_group_its_own_batch(self):
+        plan = dict(jobs((WORKFLOWS / "native-baseline.yml").read_text()))["plan"]
+        script = textwrap.dedent(plan.split("id: select\n")[1].split("run: |\n")[1]).replace(
+            'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"\n', "")
+        for event, selected, expected in (("pull_request", "true", {"baseline": 0, "extended": 1, "arm64": 2}),
+                                          ("pull_request", "false", {"baseline": 0, "extended": 1}),
+                                          ("schedule", "true", {"arm64": 2})):
+            with self.subTest(event=event, selected=selected), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory) / "out"
+                fake = ('python3() { if test "$1" = tools/automatic_native.py; then '
+                        'if test "$2" = changes; then echo selected=%s; return; fi; '
+                        '"$TEST_PYTHON" -c \'import sys; sys.path.insert(0, "tools"); import automatic_native as a, json, scenario_plan as s; '
+                        'print(json.dumps(a.build(sys.argv[1], s.load_catalog(), tuple(a.EXTENDED.values()) if sys.argv[1] == "extended" else ())))\' "$2"; '
+                        'else "$TEST_PYTHON" "$@"; fi; }\n' % selected)
+                done = posix_bash.resolve().run("set -eo pipefail\n" + fake + script, dict(
+                    GITHUB_EVENT_NAME=event, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(out), TEST_PYTHON=sys.executable), cwd=ROOT)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                groups = dict(line.split("=", 1) for line in out.read_text().splitlines())
+                self.assertEqual({name: json.loads(value)["batch"] for name, value in groups.items()}, expected)
+                for value in groups.values():
+                    batch = json.loads(value)
+                    self.assertEqual(len(batch["names"]), len(batch["include"]))
+
+    def test_pr_planner_uses_the_event_base(self):
+        plan = dict(jobs((WORKFLOWS / "native-baseline.yml").read_text()))["plan"]
+        before = plan[:plan.index("tools/automatic_native.py")]
+        self.assertIn("fetch-depth: 0", before)
+        self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", before)
+        self.assertIn('git restore --source="$BASE_SHA" --worktree -- tools', before)
 
     def test_platform_inputs_include_new_files_and_modules(self):
         for directory in ("integration/fixture", "tools", ".github/workflows", ".github/actions", "internal/testcluster"):

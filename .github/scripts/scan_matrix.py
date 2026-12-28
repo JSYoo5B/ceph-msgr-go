@@ -12,7 +12,7 @@ def scans(source):
     matrix = source.split("\n  vulnerabilities:\n", 1)[1].split("\n        include:\n", 1)[1].split("\n    steps:", 1)[0]
     rows = []
     for line in matrix.splitlines():
-        match = re.fullmatch(r"          (- |  )(module|id|target|go|policy): (\S+)", line)
+        match = re.fullmatch(r"          (- |  )(module|id|name|target|go|policy): ('[^']+'|\S+)", line)
         if not match:
             raise ValueError("unexpected scan entry: " + line)
         marker, key, value = match.groups()
@@ -21,7 +21,7 @@ def scans(source):
         if not rows or key in rows[-1]:
             raise ValueError("unexpected scan field: " + line)
         rows[-1][key] = value.strip("'")
-    if not rows or any(not {"module", "id", "go", "target"} <= row.keys() for row in rows):
+    if not rows or any(not {"module", "id", "name", "go", "target"} <= row.keys() for row in rows):
         raise ValueError("incomplete vulnerability matrix")
     return rows
 

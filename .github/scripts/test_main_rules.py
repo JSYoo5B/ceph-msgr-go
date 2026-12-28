@@ -1,5 +1,4 @@
 """The rollout compares policy, and requires PR-originated contexts."""
-import ast
 import copy
 import io
 import json
@@ -83,18 +82,18 @@ class MainRules(unittest.TestCase):
         code = scan_matrix.WORKFLOW.read_text()
         lint = code.split("  lint:\n", 1)[1].split("  tooling:\n", 1)[0]
         self.assertNotIn("continue-on-error", lint)
-        self.assertIn("name: Lint (${{ matrix.module }})", lint)
+        self.assertIn("name: Lint (${{ matrix.name }})", lint)
         self.assertIn('run: bash tools/check.sh lint "${{ matrix.module }}"', lint)
-        self.assertIn("name: Vulnerabilities (${{ matrix.id }})", code)
+        self.assertIn("name: Vulnerabilities (${{ matrix.name }})", code)
         self.assertIn("name: Quality tooling tests", code)
-        modules = ast.literal_eval(re.search(r"(?m)^        module: (\[.*\])$", lint)[1])
+        modules = re.findall(r"(?m)^          - {module: \S+, name: (.+)}$", lint)
         expected = {"Build, lint and unit tests", "Fixture build and unit checks without a cluster", "Quality tooling tests"}
         expected.update({"Native baseline", "Required requested CI"})
         workflows = main_rules.DEFINITION.parents[1] / "workflows"
         self.assertIn("    name: Native baseline\n", (workflows / "native-baseline.yml").read_text())
         self.assertIn("context='Required requested CI'", (workflows / "requested-ci-gate.yml").read_text())
         expected.update("Lint (%s)" % m for m in modules)
-        expected.update("Vulnerabilities (%s)" % r["id"] for r in scan_matrix.scans(code))
+        expected.update("Vulnerabilities (%s)" % r["name"] for r in scan_matrix.scans(code))
         self.assertEqual(main_rules.checks(self.rules), expected)
         pr = next(r for r in self.rules if r["type"] == "pull_request")
         self.assertEqual(pr["parameters"]["allowed_merge_methods"], ["merge"])
@@ -125,7 +124,7 @@ class Delivery(unittest.TestCase):
                 dict(self.run, id=145, head_sha="b"*40)]
         jobs = [{"jobs": []}, {"jobs": [self.job]}]
         with patch.object(main_rules, "pages", side_effect=[[{"workflow_runs": runs}], jobs]) as pages:
-            evidence = main_rules.delivery(self.pr, {self.job["name"], "Lint (.)"})
+            evidence = main_rules.delivery(self.pr, {self.job["name"], "Lint (library)"})
             pages.assert_called_with("actions/runs/141/attempts/3/jobs?per_page=100")
         self.assertEqual(set(evidence), {self.job["name"]})
         for value in ("141", "3", "751", "success"):

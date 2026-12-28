@@ -48,16 +48,6 @@ class DisplayNames(unittest.TestCase):
         pair = [self.jobs["mds-role" + kind + "mdsrolestockclient"] for kind in (CRC, SECURE)]
         self.assertEqual(display.batch_names(pair), ["MDS role stock client (CRC IPv4 container)", "MDS role stock client"])
 
-    def test_automatic_arm64_checks_state_the_architecture_once(self):
-        plan = automatic_native.build("arm64", self.catalog["scenarios"])
-        jobs = plan["batches"][0]["include"]
-        self.assertEqual(display.batch_names(jobs),
-                         ["CephFS +2 tests", "MON\u2013MGR", "OSD"])
-        source = (ROOT / ".github/workflows/native-arm64.yml").read_text()
-        # GitHub joins the workflow, the calling job and the called job.
-        self.assertEqual(re.findall(r"(?m)^(?:    )?name: (.+)$", source),
-                         ["ARM64", "Changed paths", "Plan", "Tests", "Verdict"])
-
     def test_every_qualification_job_keeps_its_scenario(self):
         plan = release.build("a" * 40, self.catalog, "qualify")
         jobs = release.native_jobs(plan)
@@ -132,12 +122,11 @@ class FullNames(unittest.TestCase):
                     # A test about the OSD maps of a MON, or a count of OSDs, says more than the group.
                     group = re.findall(r"\w+", batch["title"].replace(" and ", " "))
                     self.assertNotEqual(re.findall(r"\w+", name)[:len(group)], group)
-        for title, source in (("PR checks", "native-baseline"), ("Extended native", "native-extended"), ("ARM64", "native-arm64")):
-            self.assertIn(f"name: {title}\n", (ROOT / f".github/workflows/{source}.yml").read_text())
-            requested = tuple(automatic_native.EXTENDED.values()) if source == "native-extended" else ()
-            jobs = automatic_native.build(source.removeprefix("native-"), catalog["scenarios"], requested)["batches"][0]["include"]
-            for name in display.batch_names(jobs, title="Tests"):
-                self.check(title, "Tests", name.replace(" tests", ""))
+        for group, title in (("baseline", "Baseline"), ("extended", "Extended"), ("arm64", "ARM64")):
+            requested = tuple(automatic_native.EXTENDED.values()) if group == "extended" else ()
+            jobs = automatic_native.build(group, catalog["scenarios"], requested)["batches"][0]["include"]
+            for name in display.batch_names(jobs):
+                self.check("PR checks", title, name)
 
 
 if __name__ == "__main__":

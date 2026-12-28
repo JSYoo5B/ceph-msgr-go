@@ -22,8 +22,6 @@ updates:
       - "/.github/actions/go-cache-restore"
       - "/.github/actions/go-cache-save"
       - "/.github/actions/golangci-lint"
-      - "/.github/actions/native-plan"
-      - "/.github/actions/native-verdict"
     schedule:
       interval: weekly
     groups:

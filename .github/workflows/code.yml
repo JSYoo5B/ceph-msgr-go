@@ -28,13 +28,16 @@ env:
 
 jobs:
   lint:
-    name: Lint (${{ matrix.module }})
+    name: Lint (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        module: ['.', 'integration/fixture', 'tools/quality']
+        include:
+          - {module: '.', name: library}
+          - {module: 'integration/fixture', name: test fixture}
+          - {module: 'tools/quality', name: quality tools}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,7 +103,7 @@ jobs:
           key: ${{ steps.go_cache.outputs.key }}
 
   vulnerabilities:
-    name: Vulnerabilities (${{ matrix.id }})
+    name: Vulnerabilities (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -109,43 +112,53 @@ jobs:
         include:
           - module: '.'
             id: product-minimum
+            name: 'library, oldest Go'
             go: '1.25.x'
             policy: compatibility
             target: linux/amd64
           - module: '.'
             id: product-current
+            name: 'library, Linux'
             go: '1.27.x'
             target: linux/amd64
           - module: '.'
             id: product-linux-arm64
+            name: 'library, Linux ARM64'
             go: '1.27.x'
             target: linux/arm64
           - module: '.'
             id: product-windows-amd64
+            name: 'library, Windows'
             go: '1.27.x'
             target: windows/amd64
           - module: '.'
             id: product-darwin-arm64
+            name: 'library, macOS'
             go: '1.27.x'
             target: darwin/arm64
           - module: integration/fixture
             id: fixture-minimum
+            name: 'test fixture, oldest Go'
             go: '1.26.x'
             target: linux/amd64
           - module: integration/fixture
             id: fixture-current
+            name: 'test fixture'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/quality
             id: quality
+            name: 'quality tools'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/msgrcap
             id: msgrcap
+            name: 'packet capture'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/msgrcap/providercap
             id: providercap
+            name: 'capture driver'
             go: '1.27.x'
             target: linux/amd64
     steps:

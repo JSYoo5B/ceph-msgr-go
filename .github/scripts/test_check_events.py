@@ -43,7 +43,7 @@ class CheckEvents(unittest.TestCase):
         self.assertIn("  cancel-in-progress: true", source)
 
     def test_no_edit_run_or_edit_queue(self):
-        for workflow in ("ci", "code", "native-baseline", "native-arm64", "native-extended", "structural-collect", "benchmark-collect"):
+        for workflow in ("ci", "code", "native-baseline", "structural-collect", "benchmark-collect"):
             with self.subTest(workflow=workflow):
                 source = (ROOT / (workflow + ".yml")).read_text()
                 group = source.split("concurrency:\n  group: ", 1)[1].splitlines()[0]

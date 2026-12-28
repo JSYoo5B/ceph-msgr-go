@@ -110,7 +110,7 @@ class QueueWorkflowTest(unittest.TestCase):
         self.assertIn("max-parallel: ${{ inputs.max_parallel }}", (root / "native-scenarios.yml").read_text())
         for workflow in ("ci-command-request", "periodic"):
             self.assertIn("max-parallel: 1", (root / (workflow + ".yml")).read_text())
-        for workflow in ("native-baseline", "native-arm64", "native-extended"):
+        for workflow in ("native-baseline",):
             source = (root / (workflow + ".yml")).read_text()
             self.assertIn("github.event.pull_request.number", source)
             self.assertIn("cancel-in-progress: true", source)
@@ -129,9 +129,7 @@ class QueueWorkflowTest(unittest.TestCase):
         callers = {
             "ci-command-request": ("run", "checks"),
             "diagnostics-proof": ("proof",),
-            "native-arm64": ("native",),
-            "native-baseline": ("native",),
-            "native-extended": ("native",),
+            "native-baseline": ("baseline", "extended", "arm64"),
             "patch-discovery": ("observe",),
             "periodic": ("ceph", "checks"),
             "release": ("native", "platform"),

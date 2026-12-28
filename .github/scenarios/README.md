@@ -18,11 +18,10 @@ Cold bootstrap covers MON ticket renewal, cancellation before sending,
 MGR activation, service registration and acknowledged close without an OSD.
 Its exact test selector makes a missing or skipped test fail.
 
-The baseline and the advisory [ARM64 checks](#runner-architectures) run in
-separate workflows so one cannot supply results for the other.
-Both keep the plan of the `native-plan` action for 30 days, run the
-standard native test gate and check every result against the plan and
-commit with `tools/native_verdict.py` in the `native-verdict` action.
+`native-baseline.yml` runs all native tests of a PR in three groups. Baseline is
+required. Extended and [ARM64](#runner-architectures) are advisory and depend on
+the changed files. Each job runs the standard native test gate, so a missing or
+skipped test fails it.
 After a base change, follow the [retarget procedure](#required-pull-request-checks)
 to start fresh runs.
 Basic CI and Code checks keep their cluster-free checks.
@@ -164,7 +163,7 @@ image's source label and daemon version against the tag. Copy the file to
 the release definition tests and the fixture tests. Add the selected
 source's submodule commits to `tools/native_builder.py` before encoding.
 Keep previous receipts and their digests intact. When the definitions change,
-review the complete file and set `approved` in the `native-plan` action to its
+review the complete file and set `approved` in `native-baseline.yml` to its
 SHA-256 (`shasum -a 256 tools/ceph_releases.json`). Automatic PR checks use
 the base tools with that verified data for planning, execution and verdict.
 
@@ -919,7 +918,7 @@ Adopt a patch in a separate decision and pull request.
 
 ### Runner architectures
 
-`native-arm64.yml` runs the three Linux arm64 rows below every Wednesday
+The ARM64 group of `native-baseline.yml` runs the three rows below every Wednesday
 at 03:41 UTC and on pull requests into `develop` with platform-sensitive changes.
 The result is advisory and stays separate from release qualification.
 The selection in `tools/automatic_native.py` reads the full Git diff,
@@ -1184,7 +1183,7 @@ A status refresh cannot substitute for those checks.
 
 ### Extended PR checks
 
-The separate Extended native workflow runs on the test merges of PRs into `develop`.
+The Extended group runs on the test merges of PRs into `develop`.
 The event base's `tools/automatic_native.py` pins one ID per area in
 `EXTENDED`. Its plan summary names each ID and the first matching reason.
 Basic CI group suggestions and manual requests remain independent.

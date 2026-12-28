@@ -42,8 +42,8 @@ fixture job. A local `tools` run already includes it.
 | Build, lint and unit tests | `tools` runs Python tests and validates scenarios. Run `format`, `build` (including vet and the dependency policy), `unit`, `race`, `cluster-free`, `fuzz` (inventory) and `workflows` with `GOTOOLCHAIN=go1.25.0`. |
 | Fixture build and unit checks without a cluster | `fixture-build`, `fixture`, `merge-proof` |
 | Quality tooling tests | `tooling` vets and tests both capture modules and runs the quality module and the Actions scripts' tests. |
-| Lint (module) | `lint .`, `lint integration/fixture`, `lint tools/quality` |
-| Vulnerabilities (scan ID) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code checks](.github/workflows/code.yml). |
+| Lint (library, test fixture, quality tools) | `lint .`, `lint integration/fixture`, `lint tools/quality` |
+| Vulnerabilities (module and platform) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code checks](.github/workflows/code.yml). |
 
 The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
@@ -68,11 +68,11 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 
 All PRs run the full set, including for documentation changes. PRs into `develop`
 also run the native baseline. PRs into `main` and `support/*` run the release
-matrix instead, which contains it. ARM64 selection checks platform-sensitive changes
-independently. Both native workflows use the event base's tools.
+matrix instead, which contains it. The ARM64 selection checks platform-sensitive changes
+independently. The native plan uses the event base's tools.
 
 A PR into `main` starts Basic CI, Code checks and the release matrix. On any
-other PR, Basic CI, Code checks, PR checks, ARM64, extended native, structural
+other PR, Basic CI, Code checks, PR checks, structural
 collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
