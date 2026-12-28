@@ -17,6 +17,7 @@ class Trial(unittest.TestCase):
     def test_retarget_edit_push_and_changed_head(self):
         source = events.Events()
         source.setUp()
+        source.env["GITHUB_WORKFLOW_SHA"] = events.CONTROLLER
         source.pr["base"]["ref"] = trial.TARGET
         source.env.update(GITHUB_EVENT_NAME="workflow_run", GITHUB_RUN_ATTEMPT="1")
         head = source.pr["head"]["sha"]
@@ -78,6 +79,7 @@ class Trial(unittest.TestCase):
     def test_signal_filter_and_corrected_head(self):
         source = events.Events()
         source.setUp()
+        source.env["GITHUB_WORKFLOW_SHA"] = events.CONTROLLER
         source.pr["base"]["ref"] = trial.TARGET
         source.env.update(GITHUB_EVENT_NAME="workflow_run")
         workflow = (trial.release.planner.ROOT / trial.WORKFLOW).read_text()

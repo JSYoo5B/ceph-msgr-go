@@ -2,17 +2,16 @@ name: Qualification and replay
 run-name: >-
   ${{ inputs.mode ||
       (vars.QUALIFICATION_STAGE == 'full' && github.event_name == 'push' && github.ref_protected && !github.event.deleted && 'publication') ||
-      (vars.QUALIFICATION_STAGE == 'full' && github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
-       (contains(github.event.workflow_run.display_title, ' support/0.') ||
-        (github.event.workflow_run.head_branch == 'develop' &&
-         github.event.workflow_run.head_repository.full_name == github.repository)) &&
-       format('candidate {0}', github.event.workflow_run.display_title)) || github.event_name }} ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+      (github.event_name == 'pull_request' &&
+       format('candidate {0} {1} {2}', github.event.action, github.base_ref, github.event.number)) ||
+      github.event_name }} ${{ inputs.sha || github.event.pull_request.head.sha || github.sha }}
 
 on:
-  workflow_run:
-    workflows: [PR target]
-    types: [completed]
+  # The matrix of a promotion runs on its PR, so every job is one of the PR's
+  # checks. After a retarget, push a commit or reopen the PR.
+  pull_request:
+    branches: [main, 'support/0.*']
+    types: [opened, synchronize, reopened]
   push:
     branches: [main, 'support/0.*']
   workflow_dispatch:
@@ -38,8 +37,11 @@ on:
 permissions:
   contents: read
 
-# Independent runs cannot evict one another. Recheck the PR before accepting
-# the frozen plan, including when an old attempt finishes after a retarget.
+# A new commit replaces the previous run of its PR. No other run is cancelled.
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   QUALIFICATION_STAGE: ${{ vars.QUALIFICATION_STAGE }}
   QUALIFICATION_SUPPORT: ${{ vars.QUALIFICATION_SUPPORT }}
@@ -50,20 +52,16 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       ((vars.QUALIFICATION_STAGE == 'plan' || vars.QUALIFICATION_STAGE == 'full') &&
        ((github.event_name == 'push' && github.ref_protected && !github.event.deleted) ||
-        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
-         github.event.workflow_run.path == '.github/workflows/pr-target.yml' &&
-         github.event.workflow_run.run_attempt == 1 &&
-         !startsWith(github.event.workflow_run.display_title, 'text ') &&
-         (contains(github.event.workflow_run.display_title, ' support/0.') ||
-          (contains(github.event.workflow_run.display_title, ' main ') &&
-           github.event.workflow_run.head_branch == 'develop' &&
-           github.event.workflow_run.head_repository.full_name == github.repository)))))
+        (github.event_name == 'pull_request' &&
+         (github.base_ref != 'main' ||
+          (github.head_ref == 'develop' &&
+           github.event.pull_request.head.repo.full_name == github.repository)))))
     permissions:
       actions: read
       checks: read
       contents: read
       pull-requests: read
-    name: Plan ${{ inputs.sha || github.event.workflow_run.id || github.sha }}
+    name: Plan ${{ inputs.sha || github.sha }}
     runs-on: ubuntu-24.04
     cache-mode: read
     timeout-minutes: 15
@@ -81,7 +79,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Select the exact candidate from the trusted event
+      - name: Select the exact candidate from the event
         id: route
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,11 +87,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.route.outputs.sha }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           path: candidate
           persist-credentials: false
           fetch-depth: 0
-      - name: Bind the trusted plan to the selected Git objects
+      - name: Bind the plan to the selected Git objects
         id: plan
         working-directory: candidate
         shell: bash
@@ -152,10 +149,17 @@ jobs:
       matrix: ${{ needs.plan.outputs.checks }}
       ref: ${{ needs.plan.outputs.sha }}
 
+  # On a PR this is the check that the target branch requires. It also runs, and
+  # fails, without a plan, because GitHub accepts a skipped required check.
   summary:
-    name: ${{ needs.plan.outputs.mode == 'qualify' && 'Qualification' || 'Observation' }} ${{ needs.plan.outputs.sha }} attempt ${{ github.run_attempt }}
-    needs: [plan, native, platform, candidate]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.stage == 'full'
+    name: >-
+      ${{ github.event_name == 'pull_request' && format('Release candidate validated ({0})', github.base_ref) ||
+          format('{0} {1} attempt {2}', needs.plan.outputs.mode == 'qualify' && 'Qualification' || 'Observation',
+                 needs.plan.outputs.sha, github.run_attempt) }}
+    needs: [plan, native, platform]
+    if: >-
+      always() && (github.event_name == 'pull_request' ||
+                   (needs.plan.result == 'success' && needs.plan.outputs.stage == 'full'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -163,7 +167,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: write
-      checks: write
+      checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,7 +205,7 @@ jobs:
           RELEASE_EXECUTION: ${{ steps.current.outputs.execution }}
           REVISION: ${{ needs.plan.outputs.sha }}
           MODE: ${{ needs.plan.outputs.mode }}
-          GH_TOKEN: ${{ github.event_name != 'workflow_run' && needs.plan.outputs.mode == 'qualify' && github.token || '' }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && needs.plan.outputs.mode == 'qualify' && github.token || '' }}
         shell: bash
         run: |
           python3 tools/release.py verdict --mode "$MODE" --sha "$REVISION" --run "$GITHUB_RUN_ID" \
@@ -243,37 +247,3 @@ jobs:
           path: ${{ runner.temp }}/promotion/
           if-no-files-found: error
           retention-days: 90
-      - name: Complete the publication check
-        if: always() && needs.candidate.result == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHECK_ID: ${{ needs.candidate.outputs.check_id }}
-          PLANNED_EVENT: ${{ needs.plan.outputs.execution }}
-          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
-          OUTCOME: ${{ job.status }}
-        run: python3 tools/candidate_check.py "$OUTCOME"
-
-  candidate:
-    name: Open publication check
-    needs: plan
-    if: github.event_name == 'workflow_run' && needs.plan.outputs.stage == 'full'
-    permissions:
-      actions: write
-      checks: write
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      check_id: ${{ steps.open.outputs.check_id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - id: open
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PLANNED_EVENT: ${{ needs.plan.outputs.execution }}
-          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
-        run: python3 tools/candidate_check.py open >> "$GITHUB_OUTPUT"

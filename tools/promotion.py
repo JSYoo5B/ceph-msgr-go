@@ -9,6 +9,8 @@ import candidate_check
 import release
 from release import fingerprint, require
 
+EVIDENCE = "Promotion evidence"
+
 
 def commit(get, sha):
     data = get("git/commits/" + release.full_sha(sha))
@@ -41,7 +43,7 @@ def executions(plan, attempt, jobs, get):
             if not row or index >= row["attempt"] or job["conclusion"] in ("success", "skipped"):
                 continue
             require(job["run_id"] == int(run) and job["run_attempt"] == index
-                    and job["head_sha"] == plan["execution"]["controller"]
+                    and job["head_sha"] == release.run_head(plan["execution"])
                     and job["status"] == "completed" and job["conclusion"], "foreign failed attempt")
             row.setdefault("workflow_failure", dict(id=job["id"], attempt=index, verdict=job["conclusion"]))
     return evidence
@@ -113,7 +115,7 @@ def native(folder, evidence, event, job, index):
 def record(plan, attempt, root, get):
     event = plan["execution"]
     revision = commit(get, event["tested"])
-    if event["event"] == "workflow_run":
+    if event["event"] == "pull_request":
         require(revision["parents"] == [event["base"], event["head"]], "wrong merge parents")
     jobs = candidate_check.matrix_jobs(plan, attempt, get)
     rows = executions(plan, attempt, jobs, get)
@@ -147,4 +149,8 @@ if __name__ == "__main__":
     root = Path(os.environ["RUNNER_TEMP"])
     plan = json.loads((root/"plan/plan.json").read_text())
     require(fingerprint(plan) == os.environ["PLAN_DIGEST"], "wrong plan")
-    save(root/"promotion", *record(plan, int(os.environ["GITHUB_RUN_ATTEMPT"]), root/"results", release.api))
+    receipt, rows = record(plan, int(os.environ["GITHUB_RUN_ATTEMPT"]), root/"results", release.api)
+    save(root/"promotion", receipt, rows)
+    # Test jobs of the same run could replace an artifact. Only this job can
+    # annotate its own check, so a later reader compares the receipt with it.
+    print(f"::notice title={EVIDENCE}::{fingerprint(receipt)}")

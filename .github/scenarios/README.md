@@ -235,9 +235,8 @@ variable `QUALIFICATION_STAGE` unset until the trusted workflow is installed.
 Use the [branch policy](../../docs/contributing/releasing.md#check-branch-eligibility-offline).
 Set `QUALIFICATION_SUPPORT` to space-separated registered maintenance
 branches only. The default list is empty. Before registering a branch,
-account for fork PRs into that branch. At the full stage a workflow
-request can trigger the entire matrix without waiting for the signal
-job to run or pass.
+account for fork PRs into that branch. At the full stage each of them runs
+the entire matrix.
 
 1. Set the stage to `plan` after verifying protection of each publication
    branch. Open, reopen or synchronize a promotion or maintenance PR, or
@@ -250,72 +249,48 @@ job to run or pass.
    against `before` and `after`. This stage runs no test matrix.
 2. Set the stage to `full` for independent trial runs. Compare the native
    and platform coverage with a full plan even for documentation changes.
-   Exercise a retarget and overlapping updates. The controller checks the
-   current PR and resolves the target branch again at verdict time.
-   Discard the run if the tip, target, head or test merge changed. If GitHub
-   is computing the merge, the controller retries four times over 15 seconds
-   and rechecks both refs each time. If no matching merge is available,
-   resolve any conflict and reopen
-   or push to get a fresh event. Each push keeps its own exact revision.
+   Push twice in succession and check that the second run cancels the first.
+   After a retarget, push or reopen to get a run for the new target.
+   If GitHub cannot create the test merge, resolve the conflict first.
+   Each push keeps its own exact revision.
 3. Unset the stage to stop new automatic plans. Neither stage changes a
    ruleset, authorizes a release or replaces the manual evidence command.
    Verify full results before considering any separate enforcement change.
 
-The default branch listens for the completion of
-[PR target](../workflows/pr-target.yml). This separate `pull_request`
-workflow needs no permissions or checkout. Its run name suggests the
-activity, target and PR number. A `requested` event still carries the PR
-title in place of that name. Rerunning a signal starts no controller job. A title or body edit signals `text` and
-starts no controller job. The controllers share no cancellation group. After validating the live
-PR, the check publisher requests cancellation of older active release
-controllers for that PR with a different head. The verdict still
-rechecks the live refs if cancellation races with completion.
+A promotion or maintenance PR runs the matrix itself, on the `pull_request`
+event. Every native and platform job is therefore one of the PR's checks, with
+its state and log. The native batches run one after another. GitHub lists the
+jobs of a batch once it starts, so the number of checks grows during the run.
+A new commit cancels the PR's previous run. A title or body edit starts nothing.
 
-Treat the signal as untrusted. The release controller checks the source
-workflow path and event, then matches the run's head repository, branch
-and SHA and the proposed target against the live PR at planning and
-verdict. It also checks the PR association when GitHub supplies one.
-The plan records the signal run ID separately from the controller run ID.
-No artifact, job output or success from the signal selects a commit.
-Pushes use the protected publication workflow revision. The controller
-reads candidate declarations as Git objects. Candidate checkout is
-explicitly enabled for the pinned merge only in planning and isolated
-read-only test jobs. Test jobs inherit no secrets, persist no credentials
-and cannot save shared caches. The separate summary checks out only the
-controller. It treats result artifacts as data and withholds the issue
-token from PR verdicts.
+The last job is the verdict, `Release candidate validated (main)` or
+`Release candidate validated (support/0.1)` (substitute the registered target).
+It passes only after matching the plan digest, the native verdict and every
+expanded platform and native job. Without a plan, for example on a PR from
+another branch into `main`, it fails instead of being skipped. Require this
+context with integration ID 15368 in the target ruleset. A manual run has
+another name and cannot satisfy it.
 
-The full PR controller opens `Release candidate validated (main)` or
-`Release candidate validated (support/0.1)` (substitute the registered
-target) on the exact test merge. Inspect the merge commit's check runs
-for that literal name, GitHub Actions app ID 15368 and the controller
-run link. Pin the context and integration ID in the target ruleset.
-The app ID identifies Actions, so also review the trusted workflow and
-its token grants. Keep all basic and requested checks independent.
-The controller completes its own check ID only after matching the plan
-digest, current PR, native verdict and every expanded platform and native
-job. An interrupted run can leave an unfinished check. Run a fresh
-qualification before merging. A manual run cannot refresh this check.
+The workflow, tools and catalog come from the PR's test merge, like those of the
+other PR checks. Review changes to them in the PR. The plan records the merge's
+two parents as target tip and head. The PR's recorded base SHA can lag behind the
+branch. Test jobs inherit no secrets, persist no credentials, have read-only
+permissions and cannot save shared caches. The verdict job treats result
+artifacts as data and withholds the issue token from PR verdicts. If the target
+branch moves after the run, the publication push finds different parents and
+runs its own full matrix.
 
-GitHub lists that check on the test merge, not among the PR's checks. To
-follow a run from the PR, open `Release qualification progress (main)`
-(or the registered target). [qualification-progress.yml](../workflows/qualification-progress.yml)
-posts it on the PR head when the controller starts and ends and refreshes it
-about every 15 minutes in between, subject to GitHub's schedule delays. It names the test
-merge, run and attempt, counts the native and platform jobs by state, and
-links each failed job with its scenario ID as soon as a refresh sees it.
-Skipped, cancelled and missing jobs are listed apart and never count as passed.
-If the plan of a finished run is missing, expired (PR plans are kept for 30
-days) or not the published one, the check fails and says so.
-Each attempt has its own check. The current run is the newest one for the PR's
-present head and target. Unfinished checks of any other run or an earlier
-attempt are closed and can no longer be updated. The check is a report. No ruleset
-or verifier reads it, and only `Release candidate validated` admits a merge.
+[PR target](../workflows/pr-target.yml) is a separate signal for the
+[requested CI gate](#required-pull-request-checks) and the publication
+rehearsal. It needs no permissions or checkout. Its run name gives the
+activity, target and PR number, and a title or body edit signals `text`. A
+`requested` event still carries the PR title in place of that name. Treat the
+signal as untrusted. No artifact, job output or success from it selects a commit.
 
 The PR summary retains `promotion-<run>-<attempt>` for 90 days.
 `receipt.json` binds the execution, merge tree, ordered parents, plan
-and coverage to the SHA-256 of canonical `jobs.json`. The check summary
-contains the receipt digest. Job IDs are from the latest listing.
+and coverage to the SHA-256 of canonical `jobs.json`. An annotation
+of the verdict job contains the receipt digest. Job IDs are from the latest listing.
 Start times identify carried jobs across attempts of the same plan.
 The receipt also keeps the first failed workflow attempt per job, even
 when it ended before recording a native result. The pre-tag summary
@@ -327,8 +302,8 @@ and job conclusions. Raw failure logs stay in separate artifacts.
 
 A full protected push computes fresh coverage before comparing the
 unique merged PR, ordered parents, both trees and its latest matching
-candidate among the most recent 100 signal controllers. The decision
-checks the GitHub artifact digest, check summary, execution windows and
+candidate among the 100 most recent PR runs of the release workflow. The decision
+checks the GitHub artifact digest, verdict annotation, execution windows and
 complete job listing. Missing data or a failed comparison dispatches
 the full matrix. The push summary verifies reuse again before accepting
 two skipped suites. If evidence changes after dispatch, rerun all jobs.

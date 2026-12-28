@@ -108,12 +108,12 @@ jobs:
             echo "::error::the matrix is not one batch of a plan (batch '$BATCH')"
             exit 1
           fi
-      # Automatic PR checks use the event base. Other controllers supply
-      # their own workflow revision, even when testing a requested head.
+      # Automatic PR checks use the event base. A promotion and the other
+      # controllers supply their own workflow revision, even when testing a requested head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: trusted_checkout
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}
+          ref: ${{ github.event_name == 'pull_request' && !inputs.release_retry && github.event.pull_request.base.sha || github.workflow_sha }}
           path: .trusted-native
           persist-credentials: false
       - name: Preserve the trusted test result gate

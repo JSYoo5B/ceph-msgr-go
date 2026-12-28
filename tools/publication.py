@@ -50,7 +50,7 @@ def validate(plan, receipt, rows, run, get):
     attempt = run["run_attempt"]
     require(receipt["version"] == 1 and receipt["repository"] == release.REPOSITORY
             and receipt["workflow"] == run["path"] and event["run_id"] == str(run["id"])
-            and event["controller"] == run["head_sha"] and receipt["attempt"] == attempt
+            and release.run_head(event) == run["head_sha"] and receipt["attempt"] == attempt
             and 1 <= receipt["plan_attempt"] <= attempt and event["mode"] == "qualify"
             and event["stage"] == "full" and event["event"] == run["event"]
             and receipt["coverage"] == plan["coverage_sha256"] and fingerprint(rows) == receipt["jobs_digest"],
@@ -106,7 +106,7 @@ def resolve(plan, get=release.api, download=archive, *, pinned=None):
 
     if pinned is None:
         # Bound discovery at push time. A miss costs a fresh matrix.
-        runs = get("actions/workflows/release.yml/runs?event=workflow_run&per_page=100")["workflow_runs"]
+        runs = get("actions/workflows/release.yml/runs?event=pull_request&per_page=100")["workflow_runs"]
         candidates = [r for r in runs if matches_pr(r)]
         require(candidates, "no recent matching candidate")
         run = max(candidates, key=lambda r: r["id"])
@@ -117,7 +117,7 @@ def resolve(plan, get=release.api, download=archive, *, pinned=None):
         run = get(f"actions/runs/{number}")
         require(run["id"] == number and run["run_attempt"] == pinned["attempt"] and matches_pr(run),
                 "different promotion")
-    successful(run, "workflow_run")
+    successful(run, "pull_request")
     number, attempt = run["id"], run["run_attempt"]
     receipt, rows = download(number, f"promotion-{number}-{attempt}", ["receipt.json", "jobs.json"], get)
     source = receipt["execution"]
@@ -125,17 +125,17 @@ def resolve(plan, get=release.api, download=archive, *, pinned=None):
             (pr["number"], target, head, event["base"]), "different candidate")
     require(actual == promotion.commit(get, source["tested"]) ==
             dict(tree=receipt["tree"], parents=receipt["parents"]), "different tested merge")
-    fields = candidate_check.identity(source, receipt["plan_digest"])
-    checks = get(f"commits/{source['tested']}/check-runs?per_page=100")["check_runs"]
-    matching = [c for c in checks if c["name"] == fields["name"]]
-    require(len(matching) == 1, "missing or ambiguous check")
-    check, = matching
-    require(check["app"]["id"] == 15368 and check["conclusion"] == "success"
-            and all(check[k] == v for k, v in fields.items())
-            and check["output"]["summary"] == fingerprint(receipt), "unverified receipt")
+    name = candidate_check.context(source)
+    matching = [job for job in release.jobs(get, f"actions/runs/{number}/attempts/{attempt}") if job["name"] == name]
+    require(len(matching) == 1 and matching[0]["conclusion"] == "success" and matching[0]["head_sha"] == head,
+            "missing or ambiguous check")
+    # A job and its check run share an ID.
+    notes = [note["message"] for note in get(f"check-runs/{int(matching[0]['id'])}/annotations?per_page=100")
+             if note["title"] == promotion.EVIDENCE]
+    require(notes == [fingerprint(receipt)], "unverified receipt")
     validate(plan, receipt, rows, run, get)
     latest = get(f"actions/runs/{number}")
-    successful(latest, "workflow_run")
+    successful(latest, "pull_request")
     require(latest["run_attempt"] == attempt and latest["id"] == number, "candidate changed")
     return receipt, rows
 

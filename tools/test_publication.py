@@ -27,14 +27,15 @@ class Publication(unittest.TestCase):
         repo = dict(full_name=release.REPOSITORY)
         self.pulls = [dict(merged_at="now", number=8, merge_commit_sha=self.push, base=dict(ref="main", repo=repo),
                            head=dict(ref="develop", sha=event["head"], repo=repo))]
-        self.run = dict(id=42, repository=repo, event="workflow_run", path=release.WORKFLOW,
-                        conclusion="success", status="completed", head_sha=event["controller"], run_attempt=1,
+        self.run = dict(id=42, repository=repo, event="pull_request", path=release.WORKFLOW,
+                        conclusion="success", status="completed", head_sha=event["head"], run_attempt=1,
                         display_title="candidate opened main 8 " + event["head"])
         with tempfile.TemporaryDirectory() as tmp:
             results(self.plan, Path(tmp)/"results")
             self.receipt, self.rows = promotion.record(self.plan, 1, Path(tmp)/"results", self.get)
-        self.check = dict(candidate_check.identity(event, self.receipt["plan_digest"]), app=dict(id=15368),
-                          conclusion="success", output=dict(summary=release.fingerprint(self.receipt)))
+        self.check = dict(self.jobs[0], id=900, name=candidate_check.context(event))
+        self.jobs.append(self.check)
+        self.note = dict(title=promotion.EVIDENCE, message=release.fingerprint(self.receipt))
         self.plan = dict(self.plan, sha=self.push, execution=dict(event, event="push", tested=self.push,
                          controller=self.push, head=self.push, run_id="72"))
 
@@ -44,8 +45,8 @@ class Publication(unittest.TestCase):
             return dict(self.tested if sha == self.merge else self.commit, sha=sha)
         if "/pulls?" in path:
             return self.pulls
-        if "/check-runs?" in path:
-            return dict(check_runs=[self.check])
+        if path.startswith("check-runs/900/annotations?"):
+            return [dict(title="Other", message="note"), self.note]
         if "/runs?" in path:
             return dict(workflow_runs=[self.run])
         if "/jobs?" in path:
@@ -63,13 +64,14 @@ class Publication(unittest.TestCase):
         for obj, key, change in (
                 (self.run, "run_attempt", 2), (self.run, "conclusion", "cancelled"),
                 (self.tested, "tree", dict(sha="1"*40)), (self.commit, "parents", self.commit["parents"][::-1]),
-                (self.commit, "parents", self.commit["parents"][:1]), (self.check, "app", dict(id=1)),
+                (self.commit, "parents", self.commit["parents"][:1]), (self.check, "conclusion", "failure"),
+                (self.check, "name", "other"), (self.note, "message", "0"*64), (self.note, "title", "Other"),
                 (self.plan["execution"], "base", "1"*40), (self.plan, "coverage_sha256", "wrong"),
                 (self.jobs[0], "conclusion", "failure"), (self.receipt, "tree", "altered"),
                 (next(iter(self.rows.values())), "verdict", "failure")):
             with self.subTest(key=key), patch.dict(obj, {key: change}):
                 self.assertFalse(publication.decision(self.plan, self.lookup)[0])
-        self.jobs.pop()
+        self.jobs.pop(0)
         with self.assertRaisesRegex(ValueError, "incomplete"):
             self.lookup(self.plan)
         self.pulls *= 2

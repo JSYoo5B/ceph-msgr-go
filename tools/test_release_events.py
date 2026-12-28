@@ -1,5 +1,4 @@
 """Exercise trusted automatic qualification without dispatching a live run."""
-import copy
 import json
 import os
 import re
@@ -9,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
 
+import candidate_check
+import periodic
 import release
 from test_native_verdict import evaluate, truthy
 
@@ -25,7 +26,7 @@ class Events(unittest.TestCase):
                        head=dict(ref="develop", sha=HEAD, repo=repo),
                        base=dict(ref="main", sha=BASE, repo=repo))
         self.env = dict(GITHUB_REPOSITORY=release.REPOSITORY, GITHUB_RUN_ID="42",
-                        GITHUB_WORKFLOW_SHA=CONTROLLER, GITHUB_REF="refs/heads/main",
+                        GITHUB_WORKFLOW_SHA=MERGE, GITHUB_SHA=MERGE, GITHUB_REF="refs/heads/main",
                         QUALIFICATION_STAGE="full", QUALIFICATION_SUPPORT="support/0.1")
 
     def tip(self, sha=BASE):
@@ -42,19 +43,16 @@ class Events(unittest.TestCase):
                    run_attempt=1)
         return dict(action="completed", workflow_run=run)
 
-    def select(self, action="opened", changes=None, current=None, tip=None):
-        data = self.signal(action, changes)
-        get = Mock(side_effect=[current or self.pr, tip or self.tip()])
-        selected = release.select_event("workflow_run", data, self.env, get)
-        self.assertEqual(get.call_args_list, [call("pulls/%d" % self.pr["number"]),
-                                             call("git/ref/heads/" + self.pr["base"]["ref"])])
+    def select(self, action="opened", parents=(BASE, HEAD)):
+        get = Mock(return_value=dict(sha=MERGE, parents=[dict(sha=sha) for sha in parents]))
+        selected = release.select_event("pull_request", dict(action=action, pull_request=self.pr), self.env, get)
+        self.assertEqual(get.call_args_list, [call("git/commits/" + MERGE)])
         return selected
 
     def test_promotion_and_maintenance(self):
         for action in ("opened", "reopened", "synchronize"):
             event = self.select(action)
-            self.assertEqual(event, dict(event="workflow_run", controller=CONTROLLER,
-                                         run_id="42", signal_run=17, pull=8, action=action, target="main",
+            self.assertEqual(event, dict(event="pull_request", controller=MERGE, run_id="42", pull=8, action=action, target="main",
                                          base=BASE, head=HEAD, tested=MERGE, mode="qualify", stage="full"))
             for parents in ([BASE, HEAD], [HEAD, BASE], [BASE], [CONTROLLER, HEAD]):
                 with patch("subprocess.check_output", return_value=" ".join(parents)):
@@ -68,73 +66,38 @@ class Events(unittest.TestCase):
             self.select()
         self.pr["base"]["ref"] = "support/0.1"
         self.pr["head"]["ref"] = "fix/patch"
-        changes = dict(base=dict(ref={"from": "develop"}))
-        self.assertEqual(self.select("edited", changes)["target"], "support/0.1")
+        self.assertEqual(self.select()["target"], "support/0.1")
         self.env["QUALIFICATION_SUPPORT"] = ""
         with self.assertRaises(ValueError):
-            self.select("edited", changes)
+            self.select()
 
-    @patch("release.time.sleep")
-    def test_stale_webhook_and_computing_merge(self, sleep):
-        stale = dict(self.pr, merge_commit_sha=HEAD, mergeable=None)
-        for action in ("synchronize", "edited"):
-            payload = self.signal(action, dict(base=dict(ref={"from": "develop"})))
-            get = Mock(side_effect=[stale, self.pr, self.tip()])
-            selected = release.select_event("workflow_run", payload, self.env, get)
-            self.assertEqual(selected["tested"], MERGE)
-            self.assertEqual(get.call_count, 3)
-        self.assertEqual(sleep.call_count, 2)
-        for value, count in ((False, 1), (None, 5)):
-            get = Mock(return_value=dict(stale, mergeable=value))
-            with self.assertRaisesRegex(ValueError, "unavailable"):
-                release.select_event("workflow_run", payload, self.env, get)
-            self.assertEqual(get.call_count, count)
-        changed = dict(self.pr, head=dict(self.pr["head"], sha=BASE))
-        with self.assertRaisesRegex(ValueError, "superseded"):
-            release.select_event("workflow_run", payload, self.env, Mock(side_effect=[stale, changed]))
+    def test_merged_target_tip_supersedes_stale_pr_metadata(self):
+        event = self.select(parents=("e" * 40, HEAD))
+        self.assertEqual((event["base"], event["head"], event["tested"]), ("e" * 40, HEAD, MERGE))
+        # GitHub records the PR head, not the test merge, for the run and its jobs.
+        self.assertEqual(release.run_head(event), HEAD)
+        self.assertEqual(release.run_head(dict(event, event="push")), MERGE)
 
-    def test_branch_tip_supersedes_stale_pr_metadata_on_both_targets(self):
-        tip = "e" * 40
-        for target, source in (("main", "develop"), ("support/0.1", "fix/topic")):
-            self.pr["base"]["ref"] = target
-            self.pr["head"]["ref"] = source
-            for action in ("opened", "reopened", "synchronize", "edited"):
-                for live_base in (BASE, tip):
-                    with self.subTest(target=target, action=action, live_base=live_base):
-                        current = copy.deepcopy(self.pr)
-                        current["base"]["sha"] = live_base
-                        event = self.select(action, dict(base=dict(ref={"from": "other"})),
-                                            current=current, tip=self.tip(tip))
-                        self.assertEqual((event["base"], event["head"], event["tested"]), (tip, HEAD, MERGE))
-                        with patch("subprocess.check_output", return_value=f"{tip} {HEAD}"):
-                            release.bind_execution(event, MERGE, "qualify")
-                        with patch("subprocess.check_output", return_value=f"{BASE} {HEAD}"):
-                            with self.assertRaisesRegex(ValueError, "parents"):
-                                release.bind_execution(event, MERGE, "qualify")
-
-    def test_invalid_tip_and_target_movement_at_verdict(self):
-        for response in (self.tip("0" * 40), self.tip("main"), dict(self.tip(), ref="refs/heads/other"),
-                         dict(self.tip(), object=dict(type="tag", sha=BASE))):
-            with self.assertRaises(ValueError):
-                self.select(tip=response)
-        first = self.select("synchronize")
-        moved = self.select("synchronize", tip=self.tip("e" * 40))
-        with tempfile.TemporaryDirectory() as temp:
-            plan = Path(temp) / "plan.json"
-            plan.write_text(json.dumps(dict(execution=first, sha=MERGE, mode="qualify")))
-            with patch.dict(os.environ, RELEASE_EXECUTION=json.dumps(moved)), self.assertRaisesRegex(
-                    ValueError, "obsolete"):
-                release.verdict(SimpleNamespace(sha=MERGE, mode="qualify", run=42, plan=plan))
+    def test_only_the_events_own_test_merge_is_a_candidate(self):
+        for parents in ((HEAD, BASE), (BASE,), (BASE, HEAD, BASE), (BASE, CONTROLLER)):
+            with self.subTest(parents=parents), self.assertRaisesRegex(ValueError, "parents"):
+                self.select(parents=parents)
+        for change in (dict(GITHUB_WORKFLOW_SHA=HEAD), dict(GITHUB_SHA=HEAD), dict(QUALIFICATION_STAGE="")):
+            with self.subTest(change=change), patch.dict(self.env, change), self.assertRaises(ValueError):
+                self.select()
+        for action in ("edited", "closed", "labeled"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "unsupported event"):
+                self.select(action)
+        for path, value in (("head.ref", "topic"), ("base.ref", "develop")):
+            owner, key = path.split(".")
+            with self.subTest(path=path), patch.dict(self.pr[owner], {key: value}), self.assertRaises(ValueError):
+                self.select()
 
     def test_overlapping_updates_and_unrelated_pr(self):
-        for path, value in (("head.sha", BASE), ("head.ref", "topic"), ("base.ref", "develop"),
-                            ("state", "closed"), ("number", 9)):
-            current = copy.deepcopy(self.pr)
-            owner, _, key = path.rpartition(".")
-            (current[owner] if owner else current)[key] = value
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                self.select(current=current)
-        self.assertNotIn("concurrency:", WORKFLOW)
+        # A new commit replaces the run of its PR and nothing else.
+        group = re.search(r"(?m)^concurrency:\n  group: release-\$\{\{ (.*) \}\}\n  cancel-in-progress: true\n", WORKFLOW)[1]
+        for payload, expected in ((dict(pull_request=dict(number=8)), 8), ({}, 42)):
+            self.assertEqual(evaluate(group, dict(github=dict(event=payload, run_id=42))), expected)
         first = self.select()
         self.pr["number"] = 9
         second = self.select()
@@ -147,7 +110,7 @@ class Events(unittest.TestCase):
                 release.verdict(SimpleNamespace(sha=MERGE, mode="qualify", run=42, plan=plan))
 
     def test_publication_uses_exact_protected_push(self):
-        self.env.update(GITHUB_REF_PROTECTED="true", GITHUB_SHA=CONTROLLER)
+        self.env.update(GITHUB_REF_PROTECTED="true", GITHUB_SHA=CONTROLLER, GITHUB_WORKFLOW_SHA=CONTROLLER)
         for target in ("main", "support/0.1"):
             self.env["GITHUB_REF"] = "refs/heads/" + target
             payload = dict(ref=self.env["GITHUB_REF"], before=BASE, after=CONTROLLER, deleted=False)
@@ -177,17 +140,16 @@ class Events(unittest.TestCase):
                     edit = field in ("title", "body", "base")
                     event = self.signal("edited" if edit else field, {field: dict(ref={"from": "develop"})})
                     github = dict(event_name="workflow_run", event=event, repository=release.REPOSITORY)
-                    context = dict(github=github, vars=dict(QUALIFICATION_STAGE=stage))
-                    self.assertEqual(truthy(evaluate(gate, context)), field == "base")
-                    self.assertEqual(truthy(evaluate(condition, context)),
-                                     eligible and bool(stage) and field not in ("title", "body"))
+                    self.assertEqual(truthy(evaluate(gate, dict(github=github))), field == "base")
                     event["workflow_run"]["event"] = "push"
-                    self.assertFalse(truthy(evaluate(condition, context)))
-                    self.assertFalse(truthy(evaluate(gate, context)))
+                    self.assertFalse(truthy(evaluate(gate, dict(github=github))))
+                if target == "develop":
+                    continue  # The event's branch filter excludes it.
+                github = dict(event_name="pull_request", base_ref=target, head_ref=source, repository=release.REPOSITORY,
+                              event=dict(pull_request=self.pr))
+                context = dict(github=github, vars=dict(QUALIFICATION_STAGE=stage))
+                self.assertEqual(truthy(evaluate(condition, context)), eligible and bool(stage))
         self.pr["base"]["ref"], self.pr["head"]["ref"] = "main", "develop"
-        for field in ("title", "body"):
-            with self.assertRaises(ValueError):
-                self.select("edited", {field: {"from": "previous"}})
         self.env["QUALIFICATION_STAGE"] = "plan"
         self.assertEqual(self.select()["stage"], "plan")
         for mode in ("qualify", "rehearse", "replay"):
@@ -206,57 +168,61 @@ class Events(unittest.TestCase):
             github = dict(event_name="workflow_run", event=event)
             with self.subTest(action=action, title=title):
                 self.assertEqual(truthy(evaluate(gate, dict(github=github))), expected)
-                if not expected:
-                    with self.assertRaisesRegex(ValueError, "unsupported event"):
-                        release.select_event("workflow_run", event, self.env, None)
-        condition = WORKFLOW.split("    if: >-\n", 1)[1].split("    permissions:", 1)[0].strip()
-        for attempt in (1, 2):
-            event = self.signal("opened")
-            event["workflow_run"]["run_attempt"] = attempt
-            github = dict(event_name="workflow_run", event=event, repository=release.REPOSITORY)
-            self.assertEqual(truthy(evaluate(condition, dict(github=github, vars=dict(QUALIFICATION_STAGE="full")))),
-                             attempt == 1)
         seen = set()
         for path in (release.planner.ROOT / ".github/workflows").glob("*.yml"):
             source = path.read_text(encoding="utf-8")
-            # The release controller's own runs have their final name once they start.
             if "workflow_run.display_title" in source and re.search(r"workflows: \[.*PR target", source):
                 seen.add(path.stem)
                 with self.subTest(path=path.name):
                     self.assertRegex(source, r"types: \[(requested, )?completed\]")
-        self.assertEqual(seen, {"release", "publication-trial", "requested-ci-gate"})
+        self.assertEqual(seen, {"publication-trial", "requested-ci-gate"})
 
-    def test_untrusted_signal_cannot_choose_a_revision(self):
-        data = self.signal("opened")
-        for change in (dict(path="other"), dict(event="push"), dict(display_title="text main 8"),
-                       dict(display_title="opened main 9"), dict(head_sha=BASE),
-                       dict(head_repository=dict(full_name="other/fork")), dict(head_branch="topic"),
-                       dict(repository=dict(full_name="elsewhere/repo"))):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                release.select_event("workflow_run", dict(data, workflow_run=data["workflow_run"] | change),
-                                     self.env, Mock(return_value=self.pr))
-        self.pr["base"]["ref"], self.pr["head"]["ref"] = "support/0.1", "topic"
-        self.pr["head"]["repo"] = dict(full_name="other/fork")
-        data = self.signal("opened")
-        data["workflow_run"]["pull_requests"] = []
-        selected = release.select_event("workflow_run", data, self.env, Mock(side_effect=[self.pr, self.tip()]))
-        self.assertEqual(selected["tested"], MERGE)
-        data["workflow_run"]["head_sha"] = BASE
-        with self.assertRaisesRegex(ValueError, "superseded"):
-            release.select_event("workflow_run", data, self.env, Mock(return_value=self.pr))
+    def test_promotion_shows_its_matrix_and_one_required_check(self):
+        self.assertIn("  pull_request:\n    branches: [main, 'support/0.*']\n    types: [opened, synchronize, reopened]\n", WORKFLOW)
+        self.assertNotIn("workflow_run", WORKFLOW)
+        summary = WORKFLOW.split("\n  summary:\n")[1]
+        name = " ".join(summary.split("    name: >-\n")[1].split("    needs:")[0].split())[4:-3]
+        condition = " ".join(summary.split("    if: >-\n")[1].split("    runs-on:")[0].split())
+        event = self.select()
+        for kind, result, stage, runs in (
+                ("pull_request", "success", "full", True), ("pull_request", "success", "plan", True),
+                # GitHub accepts a skipped required check, so this one must run and fail.
+                ("pull_request", "skipped", "", True), ("pull_request", "failure", "", True),
+                ("push", "success", "full", True), ("push", "success", "plan", False), ("push", "skipped", "", False)):
+            context = dict(github=dict(event_name=kind, base_ref="main", run_attempt=2),
+                           needs=dict(plan=dict(result=result, outputs=dict(stage=stage, mode="qualify", sha=MERGE))))
+            with self.subTest(kind=kind, result=result, stage=stage):
+                self.assertEqual(truthy(evaluate(condition, context)), runs)
+                self.assertEqual(evaluate(name, context), candidate_check.context(event) if kind == "pull_request"
+                                 else f"Qualification {MERGE} attempt 2")
+        self.assertIn("types: [completed]", (release.planner.ROOT / ".github/workflows/publication-trial.yml").read_text())
+
+    def test_run_name_identifies_the_candidate(self):
+        name = " ".join(WORKFLOW.split("run-name: >-\n")[1].split("\non:")[0].split())
+        github = dict(event_name="pull_request", base_ref="main", ref_protected=False, sha=MERGE,
+                      event=dict(action="synchronize", number=8, pull_request=self.pr))
+        title = re.sub(r"\$\{\{ (.*?) \}\}", lambda part: str(evaluate(
+            part[1], dict(github=github, inputs={}, vars=dict(QUALIFICATION_STAGE="full")))), name)
+        self.assertEqual(periodic.candidate_run(dict(event="pull_request", display_title=title)).groups(), ("main", "8", HEAD))
 
     def test_read_only_candidate_jobs_and_complete_plan(self):
         self.assertIn("types: [opened, reopened, synchronize, edited]", SIGNAL)
         self.assertIn("permissions: {}", SIGNAL)
         self.assertNotIn("uses:", SIGNAL)
         self.assertNotIn("pull_request_target", WORKFLOW)
-        self.assertIn("workflow_run:\n    workflows: [PR target]\n    types: [completed]", WORKFLOW)
-        self.assertIn("github.event_name != 'workflow_run' && needs.plan.outputs.mode", WORKFLOW)
-        for name in ("release", "native-scenarios", "platform-checks"):
+        self.assertIn("github.event_name != 'pull_request' && needs.plan.outputs.mode", WORKFLOW)
+        # The base of a promotion is the last release, whose tools do not fit this plan.
+        native = release.planner.NATIVE_WORKFLOW.read_text()
+        trusted = re.search(r"ref: \$\{\{ (.*) \}\}\n          path: \.trusted-native", native)[1]
+        for retry, revision in ((True, MERGE), (False, BASE)):
+            context = dict(github=dict(event_name="pull_request", workflow_sha=MERGE, event=dict(pull_request=self.pr)),
+                           inputs=dict(release_retry=retry))
+            self.assertEqual(evaluate(trusted, context), revision)
+        for name in ("native-scenarios", "platform-checks"):
             source = (release.planner.ROOT / f".github/workflows/{name}.yml").read_text()
             candidates = re.findall(r"          ref: (.*)\n          allow-unsafe-pr-checkout: (.*)", source)
             self.assertTrue(candidates)
-            ref = "steps.route.outputs.sha" if name == "release" else "inputs.ref"
+            ref = "inputs.ref"
             for revision, opt_in in candidates:
                 self.assertEqual(revision, "${{ " + ref + " }}")
                 self.assertEqual(opt_in, "${{ github.event_name == 'workflow_run' }}")

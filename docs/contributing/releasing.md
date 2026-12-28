@@ -188,7 +188,7 @@ rewrite a branch tip, delete a tag or touch the version and history rules.
    merged head branches, and `develop` is the head of every promotion, so
    its deletion rule must be active before the first one.
 5. Require `Release candidate validated (main)` on `main` only after an open
-   promotion PR shows that context from the release controller. Set
+   promotion PR shows that context as the last job of its release run. Set
    `QUALIFICATION_STAGE` to `plan`, check the plan, then use `full`. A full
    candidate run defers scheduled coverage while it is active. Until this
    rule is active, a maintainer checks promotion eligibility by hand.
