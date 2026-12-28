@@ -21,7 +21,8 @@ class CheckEvents(unittest.TestCase):
             for job in jobs:
                 with self.subTest(job=job):
                     body = source.split("\n  " + job + ":\n", 1)[1].split("\n\n", 1)[0]
-                    self.assertIn("    needs: changes\n", body)
+                    needs = "[changes, lint-source]" if job == "lint" else "changes"
+                    self.assertIn("    needs: " + needs + "\n", body)
                     self.assertIn("    if: ${{ !cancelled() }}\n", body)
                     self.assertNotIn("needs.changes.outputs", body)
 
