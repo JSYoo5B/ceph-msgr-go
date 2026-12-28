@@ -71,19 +71,27 @@ def frozen(run, jobs, get, download):
 
     Test jobs run candidate code in the same run and could replace an artifact.
     Only the controller can write the plan digest to the check on the test merge.
+    Raise Unavailable if the plan is lost or is not the published one.
     """
     for name in ("Plan ", "Open publication check"):
         if not any(job["name"].startswith(name) and job["conclusion"] == "success" for job in jobs):
             return None, None
     plan, = download(run["id"], f"qualification-plan-{run['id']}", ["plan.json"], get)
-    event = plan["execution"]
     target, pull, head = periodic.candidate_run(run).groups()
-    require((event["target"], str(event["pull"]), event["head"], event["run_id"], event["controller"], plan["sha"])
-            == (target, pull, head, str(run["id"]), run["head_sha"], event["tested"]), "plan of another candidate")
-    fields = candidate_check.identity(event, release.fingerprint(plan))
+    try:
+        event = plan["execution"]
+        same = ((event["target"], str(event["pull"]), event["head"], event["run_id"], event["controller"], plan["sha"])
+                == (target, pull, head, str(run["id"]), run["head_sha"], event["tested"]))
+        fields = candidate_check.identity(event, release.fingerprint(plan))
+        release.full_sha(event["tested"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise publication.Unavailable("malformed plan") from error
+    if not same:
+        raise publication.Unavailable("plan of another candidate")
     matching = [check for check in checks(event["tested"], fields["name"], get)
                 if check["external_id"] == fields["external_id"]]
-    require(matching, "plan differs from the published digest")
+    if not matching:
+        raise publication.Unavailable("plan differs from the published digest")
     return plan, max(matching, key=lambda check: check["id"])
 
 
@@ -129,8 +137,11 @@ def bullets(rows, footer):
     return "\n".join(lines)
 
 
-def report(run, jobs, plan, verdict, now):
-    """Render one attempt as check fields. A finished run alone gets a conclusion."""
+def report(run, jobs, plan, verdict, now, problem=None):
+    """Render one attempt as check fields. A finished run alone gets a conclusion.
+
+    A problem says why the plan of a finished run cannot be used.
+    """
     number, attempt = run["id"], run["run_attempt"]
     link = f"[run {number}, attempt {attempt}]({WEB}/actions/runs/{number}/attempts/{attempt})"
     target, _, head = periodic.candidate_run(run).groups()
@@ -138,6 +149,10 @@ def report(run, jobs, plan, verdict, now):
     done = run["status"] == "completed"
     if done:
         fields.update(status="completed", conclusion="cancelled" if run["conclusion"] == "cancelled" else "failure")
+    if problem:
+        return dict(fields, output=dict(title="Qualification evidence is unavailable", summary=(
+            f"Release qualification in {link} for `{head}` ended with `{run['conclusion']}`, but its plan cannot be "
+            f"used: {problem}. Its results cannot be matched to a candidate, so none of them counts as passed here.")))
     if plan is None:
         # Without the published digest nothing identifies the tested merge.
         return dict(fields, output=dict(title="No candidate was planned" if done else "Planning the candidate",
@@ -218,8 +233,16 @@ def update(run, newest, live, get, download, send, now):
     if not current and run["status"] == "completed" and live["state"] != "open":
         return False  # Nobody is waiting for a first report on a closed PR.
     jobs = release.jobs(get, f"actions/runs/{own[0]}/attempts/{own[1]}")
-    plan, verdict = frozen(run, jobs, get, download)
-    fields = report(run, jobs, plan, verdict, now or datetime.now(timezone.utc))
+    plan = verdict = problem = None
+    try:
+        plan, verdict = frozen(run, jobs, get, download)
+    except publication.Unavailable as error:
+        # A running attempt keeps the last verified report. Other errors can
+        # pass, so they leave the check for the next call.
+        if run["status"] != "completed":
+            raise
+        problem = str(error)
+    fields = report(run, jobs, plan, verdict, now or datetime.now(timezone.utc), problem)
     if current:
         send(f"check-runs/{current[0]['id']}", fields, "PATCH")
     else:

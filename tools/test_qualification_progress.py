@@ -1,12 +1,17 @@
 """Replay recorded job states through the publisher without writing to GitHub."""
 from datetime import datetime, timezone
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
+import subprocess
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import candidate_check
+import publication
 import qualification_progress as progress
 import release
 from test_candidate_check import fixture
@@ -33,6 +38,8 @@ class Progress(unittest.TestCase):
         self.checks = [verdict]
         self.sent = []
         self.pull = "open"
+        self.download = lambda *args: [self.plan]
+        self.artifacts = []
         self.live = {8: ("main", self.event["head"])}
 
     def run_record(self, **changes):
@@ -41,6 +48,8 @@ class Progress(unittest.TestCase):
                          display_title=f"candidate opened main 8 {self.event['head']}"), **changes)
 
     def get(self, path):
+        if "/artifacts?" in path:
+            return dict(total_count=len(self.artifacts), artifacts=self.artifacts)
         if "/jobs?" in path:
             attempt, page = int(path.split("/")[4]), int(path.split("&page=")[1])
             jobs = [dict(job, run_attempt=attempt) for job in self.controller + self.jobs[attempt]
@@ -64,7 +73,7 @@ class Progress(unittest.TestCase):
     def publish(self):
         self.sent = []
         with patch("builtins.print"):
-            return progress.publish(self.runs, self.get, lambda *args: [self.plan], self.send, NOW)
+            return progress.publish(self.runs, self.get, self.download, self.send, NOW)
 
     def shown(self):
         return [check for check in self.checks if check["head_sha"] == self.event["head"]]
@@ -234,6 +243,80 @@ class Progress(unittest.TestCase):
             self.publish()
         check, = self.shown()
         self.assertEqual((check["external_id"], check["status"], check["conclusion"]), ("42:2", "completed", "success"))
+
+    def store(self, blob):
+        """Serve these bytes as the run's plan artifact through the real reader."""
+        def download(*args):
+            with patch("subprocess.check_output", return_value=blob):
+                return publication.archive(*args)
+        self.download = download
+        self.artifacts = [dict(id=5, name="qualification-plan-42", expired=False,
+                               digest="sha256:" + hashlib.sha256(blob).hexdigest())]
+
+    def test_completed_retry_without_its_plan_gets_a_final_report(self):
+        def packed(content, name="plan.json"):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as file:
+                file.writestr(name, content)
+            return data.getvalue()
+
+        def altered(**changes):
+            return packed(json.dumps(dict(self.plan, execution=dict(self.event, **changes))))
+        for reason, spoil in {
+                "expired evidence": lambda: self.artifacts[0].update(expired=True),
+                "missing or duplicate evidence": lambda: self.artifacts.clear(),
+                "unexpected evidence layout": lambda: self.store(packed("{}", "other.json")),
+                "unreadable evidence": lambda: self.store(b"not a zip"),
+                "malformed plan": lambda: self.store(packed("[]")),
+                "plan of another candidate": lambda: self.store(altered(pull=9)),
+                "plan differs from the published digest": lambda: self.store(altered(base="1" * 40))}.items():
+            with self.subTest(reason=reason):
+                self.setUp()
+                self.jobs[2] = self.jobs[1]
+                self.store(packed(json.dumps(self.plan)))
+                self.runs[42] = self.run_record(run_attempt=2)
+                self.publish()
+                check, = self.shown()
+                known = dict(check["output"])
+                spoil()
+                # The last verified state stays while the retry runs.
+                with self.assertRaisesRegex(ValueError, "unreported runs 42"):
+                    self.publish()
+                self.assertEqual((check["status"], check["output"]), ("in_progress", known))
+                # Even a successful run does not count without its plan.
+                for conclusion, expected in (("failure", "failure"), ("success", "failure"), ("cancelled", "cancelled")):
+                    check.update(status="in_progress", conclusion=None)
+                    self.runs[42] = self.run_record(run_attempt=2, status="completed", conclusion=conclusion)
+                    self.publish()
+                    self.assertEqual((check["status"], check["conclusion"], check["external_id"]),
+                                     ("completed", expected, "42:2"))
+                    self.assertEqual(check["output"]["title"], "Qualification evidence is unavailable")
+                    for text in (reason, "run 42, attempt 2", "/actions/runs/42/attempts/2", f"`{conclusion}`"):
+                        self.assertIn(text, check["output"]["summary"])
+                    self.assertNotIn(self.sha, check["output"]["summary"])
+                self.publish()
+                self.assertEqual(self.sent, [])
+
+    def test_transient_errors_leave_a_finished_run_for_the_next_call(self):
+        self.publish()
+        check, = self.shown()
+        self.runs[42] = self.run_record(status="completed", conclusion="success")
+        self.verdict.update(status="completed", conclusion="success")
+        blob = b"cut"
+        for error in (release.ServerError("HTTP 502"), ValueError("HTTP 403"), subprocess.TimeoutExpired("gh", 90),
+                      subprocess.CalledProcessError(1, "gh"), None):
+            def download(*args):
+                if error:
+                    raise error
+                with patch("subprocess.check_output", return_value=blob):
+                    return publication.archive(*args)
+            self.artifacts = [dict(id=5, name="qualification-plan-42", expired=False, digest="sha256:other")]
+            self.download = download
+            with self.assertRaisesRegex(ValueError, "unreported runs 42"):
+                self.publish()
+            self.assertEqual((check["status"], self.sent), ("in_progress", []))
+        self.download = lambda *args: [self.plan]
+        self.assertEqual(self.finish()[0], "success")
 
     def test_untrusted_plans_and_foreign_checks(self):
         self.verdict["external_id"] = "42:8:" + "0" * 64
