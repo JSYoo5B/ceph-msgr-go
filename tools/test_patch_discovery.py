@@ -39,6 +39,9 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual({key: value for key, value in job.items() if key not in {"scenario", "release", "image"}},
                              original)
             self.assertEqual(native_env.environment(job)["CEPH_MSGR_TEST_IMAGE"], job["image"])
+        self.assertEqual(len(set(result["names"])), len(jobs))
+        for name, job in zip(result["names"], jobs):
+            self.assertIn("Ceph " + job["release"], name)
         workflow = (WORKFLOWS / "patch-discovery.yml").read_text()
         self.assertIn("campaign: discovery", workflow)
         self.assertIn("uses: ./.github/workflows/native-scenarios.yml", workflow)

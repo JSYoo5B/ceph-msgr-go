@@ -25,6 +25,7 @@ import windows_interop
 
 sys.path.append(str(planner.ROOT / ".github/scripts"))
 import main_rules
+import native_job_names
 
 
 REPOSITORY = "JSYoo5B/ceph-msgr-go"
@@ -268,6 +269,10 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
             batches = planner.batches(planner.matrix(arm)["include"])
         batches.append({"batch": len(batches), "include": planner.on_architecture(
             planner.matrix(arm), "arm64")["include"]})
+    # Freeze the names the jobs will display, so that every reader of the plan
+    # finds a job by the same name, whatever a later revision would call it.
+    for batch in batches:
+        batch["names"] = native_job_names.batch_names(batch["include"])
     plan = dict(sha=sha, mode=mode, plan_attempt=plan_attempt, batches=batches, fixed=fixed,
                 batch_ids=list(range(len(batches))))
     if mode == "representative":
@@ -577,6 +582,20 @@ def platform_names(text):
     return {"Platform / " + name for check in platform_checks(text).values() for name in check["jobs"]}
 
 
+def native_jobs(plan):
+    """Map each planned native job's full name to (batch number, index, matrix entry)."""
+    found = {}
+    for batch in plan["batches"]:
+        # Plans frozen before display names existed ran under their scenario IDs.
+        names = batch.get("names") or [job["scenario"] for job in batch["include"]]
+        require(len(names) == len(batch["include"]), "incomplete job names")
+        for index, (name, job) in enumerate(zip(names, batch["include"])):
+            name = "Native (%d) / %s" % (batch["batch"], name)
+            require(name not in found, "ambiguous job name " + name)
+            found[name] = (batch["batch"], index, job)
+    return found
+
+
 def expected_names(plan, attempt, platform):
     # The trusted controller determines whether allocation was mandatory.
     names = platform_names(platform)
@@ -585,17 +604,17 @@ def expected_names(plan, attempt, platform):
         names.update("Native (%d) / capacity / allocate" % batch["batch"] for batch in plan["batches"])
     return names | {
         "Plan " + plan["sha"], "Qualification %s attempt %d" % (plan["sha"], attempt),
-    } | {
-        "Native (%d) / %s" % (batch["batch"], job["scenario"])
-         for batch in plan["batches"] for job in batch["include"]}
+    } | native_jobs(plan).keys()
 
 
 class ServerError(Exception):
     pass
 
 
-def api(path, data=None):
+def api(path, data=None, method=None):
     command = ["gh", "api", "repos/%s/%s" % (REPOSITORY, path)]
+    if method:
+        command += ["--method", method]
     if data is not None:
         command += ["--input", "-"]
     result = subprocess.run(command, input=None if data is None else json.dumps(data),

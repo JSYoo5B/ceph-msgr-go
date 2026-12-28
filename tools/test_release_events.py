@@ -216,11 +216,15 @@ class Events(unittest.TestCase):
             github = dict(event_name="workflow_run", event=event, repository=release.REPOSITORY)
             self.assertEqual(truthy(evaluate(condition, dict(github=github, vars=dict(QUALIFICATION_STAGE="full")))),
                              attempt == 1)
+        seen = set()
         for path in (release.planner.ROOT / ".github/workflows").glob("*.yml"):
             source = path.read_text(encoding="utf-8")
-            if "workflow_run.display_title" in source:
+            # The release controller's own runs have their final name once they start.
+            if "workflow_run.display_title" in source and re.search(r"workflows: \[.*PR target", source):
+                seen.add(path.stem)
                 with self.subTest(path=path.name):
                     self.assertRegex(source, r"types: \[(requested, )?completed\]")
+        self.assertEqual(seen, {"release", "publication-trial", "requested-ci-gate"})
 
     def test_untrusted_signal_cannot_choose_a_revision(self):
         data = self.signal("opened")

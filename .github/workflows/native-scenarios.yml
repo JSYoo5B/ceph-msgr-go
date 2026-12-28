@@ -59,8 +59,9 @@ defaults:
 
 jobs:
   ceph:
-    # Campaign evidence expects the exact ID. A sequence uses its first row's ID.
-    name: ${{ inputs.campaign && matrix.scenario || fromJSON(inputs.matrix).names[strategy.job-index] || matrix.scenario }}${{ !inputs.campaign && matrix.sequence_rows && format(' ({0} rows)', matrix.sequence_rows) || '' }}
+    # The planned batch supplies display names (.github/scripts/native_job_names.py).
+    # The first step and the summary show the exact scenario IDs.
+    name: ${{ fromJSON(inputs.matrix).names[strategy.job-index] || matrix.scenario }}
     # An architecture request's jobs carry the planner's arch
     # (scenario_plan.py ARCHITECTURES); only the labels listed here are
     # honored, every other job keeps ubuntu-24.04
@@ -91,6 +92,11 @@ jobs:
       - name: Start the job budget clock
         id: job_clock
         run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Scenario ${{ matrix.scenario }}
+        id: scenario_rows
+        env:
+          SCENARIOS: ${{ matrix.scenarios || matrix.scenario }}
+        run: printf '%s\n' $SCENARIOS
       - name: Bind the job to its planned batch
         id: bind_batch
         env:
@@ -608,6 +614,7 @@ jobs:
           # Keep only the status of each step, never its outputs.
           PREPARATION: |
             job_clock ${{ steps.job_clock.outcome }} ${{ steps.job_clock.conclusion }}
+            scenario_rows ${{ steps.scenario_rows.outcome }} ${{ steps.scenario_rows.conclusion }}
             bind_batch ${{ steps.bind_batch.outcome }} ${{ steps.bind_batch.conclusion }}
             trusted_checkout ${{ steps.trusted_checkout.outcome }} ${{ steps.trusted_checkout.conclusion }}
             preserve_tools ${{ steps.preserve_tools.outcome }} ${{ steps.preserve_tools.conclusion }}

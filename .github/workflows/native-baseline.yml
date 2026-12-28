@@ -17,16 +17,40 @@ jobs:
     cache-mode: read
     uses: ./.github/workflows/change-plan.yml
 
-  native:
+  plan:
+    name: Plan
     needs: changes
     cache-mode: read
     uses: ./.github/workflows/automated-native.yml
     with:
       selection: baseline
 
+  native:
+    name: Native
+    needs: plan
+    if: needs.plan.outputs.matrix != '{}'
+    cache-mode: read
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[0]) }}
+      ref: ${{ github.sha }}
+      pr_releases: ${{ needs.plan.outputs.releases }}
+      retention_days: '30'
+
+  verdict:
+    name: Verdict
+    needs: [plan, native]
+    if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'
+    cache-mode: read
+    uses: ./.github/workflows/automated-native-verdict.yml
+    with:
+      releases: ${{ needs.plan.outputs.releases }}
+      plan_result: ${{ needs.plan.result }}
+      native_result: ${{ needs.native.result }}
+
   baseline:
     name: Native baseline
-    needs: [changes, native]
+    needs: [changes, plan, native, verdict]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -34,9 +58,11 @@ jobs:
       - name: Require successful change planning and native execution
         env:
           CLASSIFICATION: ${{ needs.changes.result }}
+          PLAN: ${{ needs.plan.result }}
           NATIVE: ${{ needs.native.result }}
+          VERDICT: ${{ needs.verdict.result }}
         run: |
-          case "$CLASSIFICATION/$NATIVE" in
-            success/success) echo 'Baseline accepted.' ;;
-            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$NATIVE"; exit 1 ;;
+          case "$CLASSIFICATION/$PLAN/$NATIVE/$VERDICT" in
+            success/success/success/success) echo 'Baseline accepted.' ;;
+            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$PLAN/$NATIVE/$VERDICT"; exit 1 ;;
           esac

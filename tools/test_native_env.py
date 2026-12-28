@@ -253,8 +253,12 @@ class WorkflowTests(unittest.TestCase):
         automatic = (WORKFLOW.parent / "automated-native.yml").read_text()
         self.assertIn("git show HEAD:tools/ceph_releases.json", automatic)
         self.assertIn("releases: ${{ steps.planner.outputs.releases }}", automatic)
-        self.assertIn("pr_releases: ${{ needs.plan.outputs.releases }}", automatic)
-        self.assertIn("PR_RELEASES: ${{ needs.plan.outputs.releases }}", automatic)
+        for caller in ("native-baseline", "native-extended", "native-arm64"):
+            source = (WORKFLOW.parent / (caller + ".yml")).read_text()
+            self.assertIn("      pr_releases: ${{ needs.plan.outputs.releases }}", source)
+            self.assertIn("      releases: ${{ needs.plan.outputs.releases }}", source)
+        self.assertIn("PR_RELEASES: ${{ inputs.releases }}",
+                      (WORKFLOW.parent / "automated-native-verdict.yml").read_text())
         planner = textwrap.dedent(automatic.split("<<'PY'\n", 1)[1].split("\n          PY", 1)[0])
         workflow = WORKFLOW.read_text()
         self.assertIn("github.event_name == 'pull_request' && inputs.pr_releases || ''", workflow)

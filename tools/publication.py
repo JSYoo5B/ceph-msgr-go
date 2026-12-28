@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import zipfile
+import zlib
 
 import candidate_check
 import periodic
@@ -15,18 +16,27 @@ import release
 from release import fingerprint, require
 
 
+class Unavailable(ValueError):
+    """Evidence that reading again cannot recover, unlike a failed request."""
+
+
 def archive(run, name, files, get):
     listing = get(f"actions/runs/{run}/artifacts?name={name}&per_page=100")
-    require(listing["total_count"] == 1, "missing or duplicate evidence")
+    if listing["total_count"] != 1:
+        raise Unavailable("missing or duplicate evidence")
     artifact, = listing["artifacts"]
-    require(not artifact["expired"] and artifact["name"] == name, "expired evidence")
+    if artifact["expired"] or artifact["name"] != name:
+        raise Unavailable("expired evidence")
     blob = subprocess.check_output(["gh", "api", f"repos/{release.REPOSITORY}/actions/artifacts/{int(artifact['id'])}/zip"],
                                    timeout=90)
     require("sha256:" + hashlib.sha256(blob).hexdigest() == artifact["digest"], "artifact digest mismatch")
-    with zipfile.ZipFile(io.BytesIO(blob)) as data:
-        require(sorted(data.namelist()) == sorted(files) and sum(f.file_size for f in data.infolist()) < 16_000_000,
-                "unexpected evidence layout")
-        return [json.loads(data.read(name)) for name in files]
+    try:
+        with zipfile.ZipFile(io.BytesIO(blob)) as data:
+            if sorted(data.namelist()) != sorted(files) or sum(f.file_size for f in data.infolist()) >= 16_000_000:
+                raise Unavailable("unexpected evidence layout")
+            return [json.loads(data.read(name)) for name in files]
+    except (json.JSONDecodeError, UnicodeDecodeError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
+        raise Unavailable("unreadable evidence") from error
 
 
 def successful(run, event, workflow=release.WORKFLOW):
@@ -51,14 +61,14 @@ def validate(plan, receipt, rows, run, get):
     jobs = candidate_check.matrix_jobs(original, attempt, get)
     expected = promotion.executions(original, attempt, jobs, get)
     require(rows.keys() == expected.keys(), "incomplete evidence")
-    native = {f"Native ({batch['batch']}) / {job['scenario']}": (batch["batch"], i, job)
-              for batch in plan["batches"] for i, job in enumerate(batch["include"])}
+    native = release.native_jobs(plan)
     for name, fields in expected.items():
         row = rows[name]
         require(all(row.get(key) == value for key, value in fields.items())
                 and fields.get("workflow_failure") == row.get("workflow_failure"), "job or execution mismatch")
         if name in native:
             batch, index, job = native[name]
+            require(row["scenario"] == job["scenario"], "different scenario")
             if "workflow_failure" in fields:
                 require(row["failure_evidence"]["native_cleanup"] in
                         ("verified", "leaked", "inconclusive", "unobserved"), "missing failure cleanup")

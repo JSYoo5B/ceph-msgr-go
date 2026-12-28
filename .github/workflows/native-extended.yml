@@ -12,8 +12,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  native:
+  plan:
+    name: Plan
     cache-mode: read
     uses: ./.github/workflows/automated-native.yml
     with:
       selection: extended
+
+  native:
+    name: Native
+    needs: plan
+    if: needs.plan.outputs.matrix != '{}'
+    cache-mode: read
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[0]) }}
+      ref: ${{ github.sha }}
+      pr_releases: ${{ needs.plan.outputs.releases }}
+      retention_days: '30'
+
+  verdict:
+    name: Verdict
+    needs: [plan, native]
+    if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'
+    cache-mode: read
+    uses: ./.github/workflows/automated-native-verdict.yml
+    with:
+      releases: ${{ needs.plan.outputs.releases }}
+      plan_result: ${{ needs.plan.result }}
+      native_result: ${{ needs.native.result }}

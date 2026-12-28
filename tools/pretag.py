@@ -99,6 +99,9 @@ def verify(args, plan, get=release.api, download=publication.archive):
 
 def investigations(rows):
     for name, row in rows.items():
+        # Replay needs the exact scenario behind the display name.
+        if "scenario" in row:
+            name += " [" + row["scenario"] + "]"
         if failure := row.get("workflow_failure"):
             cleanup = row.get("failure_evidence", {}).get("native_cleanup", "not recorded")
             print("Investigate", name, "attempt", failure["attempt"], "job", failure["id"],
