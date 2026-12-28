@@ -697,11 +697,3 @@ jobs:
           path: ${{ runner.temp }}/scenario-result/
           if-no-files-found: error
           retention-days: ${{ fromJSON(inputs.retention_days) }}
-      - name: Preserve compact native qualification record
-        if: always() && inputs.release_retry
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-qualification-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/qualification-record.json
-          if-no-files-found: error
-          retention-days: 90

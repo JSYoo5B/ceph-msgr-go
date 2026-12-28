@@ -198,7 +198,7 @@ def sha256(path):
 
 
 def qualification_record(root, result):
-    """Freeze the compact record separately from the ordinary result upload."""
+    """Freeze the hashes of the result, logs and reports beside the result."""
     paths = ("ceph-tests.log", "scenario-result/result.json", "scenario-result/tests.json",
              "scenario-result/cleanup-inventory.json", "scenario-result/evidence-collection.json",
              "ceph-diagnostics/fixture-manifest.json", "release-retry.json",
@@ -209,7 +209,7 @@ def qualification_record(root, result):
     retry = root / "release-retry.json"
     if retry.is_file():
         receipt["retry"] = json.loads(retry.read_text())
-    (root / "qualification-record.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    (root / "scenario-result" / "qualification-record.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 def record(env, directory):

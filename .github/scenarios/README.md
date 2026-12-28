@@ -659,13 +659,20 @@ The dispatched native plan and scenario results stay for 30 days,
 covering the failed-job re-run window.
 The failed diagnostics and reviewed success bundles have separate,
 shorter lifetimes of 14 and 7 days respectively.
-Each qualifying native job also keeps a compact
-`native-qualification-<run>-<attempt>-<batch>-<index>` record for 90 days.
+A qualifying run keeps its `scenario-*` artifacts for 90 days instead.
+Each also holds a compact `qualification-record.json`.
 It includes the tested and controller commits, image, phases, cleanup,
 retry details and SHA-256 hashes of available logs and reports.
 A missing hash means the corresponding file was unavailable.
 An expired artifact is no longer verifiable evidence.
 The permanent summary belongs in the GitHub Release notes.
+
+`actions/download-artifact` lists at most 1000 artifacts of a run and drops
+the rest without a warning, so a job uploads one result artifact.
+Artifacts of earlier attempts count too. The release plan refuses to repeat
+all jobs of a run whose artifacts would not fit. Repeat only the failed jobs,
+or push a new commit for a new run. The verdict compares the downloaded
+results with the run's full artifact list and names a missing one.
 
 To check failed-test retention, run `gh workflow run diagnostics-proof.yml`
 on the [repository default](../../CONTRIBUTING.md#default-branch-automation).
@@ -1105,8 +1112,8 @@ source. Basic CI's fixture job can save new outputs under that revision.
 After a save, a separate job prunes older entries.
 A requested revision restores the newest entry
 with its own go.mod and go.sum, or else the newest of the family, and
-compiles only what differs. A default-branch push or a manual
-dispatch on the default branch can rebuild a lost entry.
+compiles only what differs. The schedule or a manual dispatch on the
+default branch can rebuild a lost entry.
 Each native job's summary reports, apart from its test time, the
 module archives and build outputs its restore provided and what it
 downloaded and compiled itself.

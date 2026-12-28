@@ -212,7 +212,7 @@ class VerdictTests(unittest.TestCase):
 
 
 def artifact_templates(text):
-    return re.findall(r"^        uses: actions/upload-artifact@[^\n]+\n        with:\n          name: ((?:scenario|ceph-diagnostics|native-success|native-qualification|first-failure)-\$\{\{ github\.run_id \}\}.*)$", text, re.M)
+    return re.findall(r"^        uses: actions/upload-artifact@[^\n]+\n        with:\n          name: ((?:scenario|ceph-diagnostics|native-success|first-failure)-\$\{\{ github\.run_id \}\}.*)$", text, re.M)
 
 
 def render(template, batch, index, scenario):
@@ -236,7 +236,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_artifact_names_are_distinct_across_batches(self):
         templates = artifact_templates(self.native)
-        self.assertEqual(len(templates), 5)
+        self.assertEqual(len(templates), 4)
         document = full_plan()
         for template in templates:
             names = [render(template, chunk["batch"], index, job["scenario"])
