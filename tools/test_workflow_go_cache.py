@@ -535,7 +535,7 @@ OLD_BASIC = """jobs:
           go-version: '1.25.0'
       - run: go test ./...
 """
-# Code checks's vulnerability job before this test: the scanner install
+# The vulnerability job of Code checks before this test: the scanner install
 # filled the module cache before the cached installation restored over it.
 OLD_VULNERABILITIES = """jobs:
   vulnerabilities:

@@ -165,7 +165,7 @@ source's submodule commits to `tools/native_builder.py` before encoding.
 Keep previous receipts and their digests intact. When the definitions change,
 review the complete file and set `approved` in `native-baseline.yml` to its
 SHA-256 (`shasum -a 256 tools/ceph_releases.json`). Automatic PR checks use
-the base tools with that verified data for planning, execution and verdict.
+the base tools with that verified data for planning and execution.
 
 Every other controller takes the image from its own definitions. It refuses
 native rows of a revision that pins another version, commit or image for
