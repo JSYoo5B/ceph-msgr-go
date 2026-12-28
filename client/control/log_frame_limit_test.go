@@ -31,11 +31,7 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 			source := c.core.Mon
 			c.core.Mu.Unlock()
 			if gate != nil {
-				gate.Armed.Store(true)
-				c.core.Mu.Lock()
-				c.core.Signal()
-				c.core.Mu.Unlock()
-				clienttest.AwaitCleanup(t, ctx, gate.Entered)
+				pauseWatchWorker(t, ctx, c, gate)
 			}
 			finished := make(chan error, 1)
 			go func() {
