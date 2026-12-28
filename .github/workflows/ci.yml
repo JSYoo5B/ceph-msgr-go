@@ -1,4 +1,7 @@
 name: Basic CI
+# The pre-tag check finds the runs of a promotion by this name. GitHub drops
+# the link between a run and its PR after the merge.
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} into {1}', github.event.number, github.base_ref) || github.event_name }}
 
 on:
   pull_request:

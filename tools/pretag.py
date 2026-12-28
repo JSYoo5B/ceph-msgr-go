@@ -33,7 +33,7 @@ def destination(args, get):
         page += 1
 
 
-def code_checks(args, head, get):
+def code_checks(args, pull, head, get):
     rules = json.loads(release.main_rules.DEFINITION.read_text())["rules"]
     links = []
     for workflow in ("ci.yml", "code.yml"):
@@ -41,7 +41,8 @@ def code_checks(args, head, get):
         names = {n for n in release.main_rules.checks(rules) if release.main_rules.workflow(n) == path}
         runs = get(f"actions/workflows/{workflow}/runs?event=pull_request&head_sha={head}&per_page=100")
         run = max((r for r in runs["workflow_runs"] if r["head_sha"] == head and r["path"] == path
-                   and r["event"] == "pull_request"), key=lambda r: r["id"], default=None)
+                   and r["event"] == "pull_request"
+                   and r["display_title"] == f"PR {pull} into {args.target}"), key=lambda r: r["id"], default=None)
         require(run and names, "missing code checks")
         publication.successful(run, "pull_request", path)
         link = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}"
@@ -61,8 +62,9 @@ def require_jobs(jobs, run, names):
 
 def verify(args, plan, get=release.api, download=publication.archive):
     destination(args, get)
-    head, _, rows = publication.resolve(plan, args.target, args.sha, args.run, args.attempt, get, download)
-    links = [f"actions/runs/{args.run}/attempts/{args.attempt}"] + code_checks(args, head, get)
+    head, receipt, rows = publication.resolve(plan, args.target, args.sha, args.run, args.attempt, get, download)
+    links = [f"actions/runs/{args.run}/attempts/{args.attempt}"] + code_checks(
+        args, receipt["execution"]["pull"], head, get)
     destination(args, get)
     return links, rows
 

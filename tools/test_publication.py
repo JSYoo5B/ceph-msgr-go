@@ -12,6 +12,7 @@ import promotion
 import publication
 import release
 from test_candidate_check import fixture, results
+from test_native_verdict import evaluate
 
 
 class Publication(unittest.TestCase):
@@ -88,7 +89,7 @@ class Publication(unittest.TestCase):
         runs, jobs = {}, {}
         for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
             path = ".github/workflows/" + workflow
-            runs[workflow] = dict(self.run, id=number, path=path)
+            runs[workflow] = dict(self.run, id=number, path=path, display_title="PR 8 into main")
             jobs[number] = [dict(run_id=number, run_attempt=1, name=name, status="completed", head_sha=head,
                                  conclusion="success")
                             for name in release.main_rules.checks(rules) if release.main_rules.workflow(name) == path]
@@ -112,8 +113,17 @@ class Publication(unittest.TestCase):
             return pretag.verify(args, self.plan, get, lambda *_: (self.receipt, self.rows))
         links, rows = verify()
         self.assertEqual((len(links), rows), (3, self.rows))
-        with patch.dict(runs["ci.yml"], event="workflow_dispatch"), self.assertRaisesRegex(ValueError, "missing code checks"):
-            verify()
+        # Another PR can offer the same commit, and the API links neither run to its PR.
+        for change in (dict(event="workflow_dispatch"), dict(display_title="PR 9 into main"),
+                       dict(display_title="PR 8 into develop"), dict(display_title="PR 88 into main")):
+            with self.subTest(change=change), patch.dict(runs["ci.yml"], change), \
+                    self.assertRaisesRegex(ValueError, "missing code checks"):
+                verify()
+        for workflow in runs:
+            source = (release.planner.ROOT / ".github/workflows" / workflow).read_text()
+            name = source.split("run-name: ${{ ")[1].split(" }}\n")[0]
+            github = dict(event_name="pull_request", base_ref="main", event=dict(number=8))
+            self.assertEqual(evaluate(name, dict(github=github)), runs[workflow]["display_title"])
         jobs[73].pop()
         with self.assertRaisesRegex(ValueError, "missing or unsuccessful"):
             verify()
