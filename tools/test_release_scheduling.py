@@ -14,7 +14,7 @@ from test_native_verdict import evaluate, job_condition, job_slice, truthy
 class Scheduling(unittest.TestCase):
     def test_old_and_queued_automatic_runs(self):
         for kind, title in (("pull_request", "candidate synchronize main 8"),
-                            ("workflow_run", "candidate edited support/0.1 8"), ("push", "publication"),
+                            ("workflow_run", "candidate edited support/0.1 8"),
                             ("workflow_dispatch", "qualify")):
             for status in ("requested", "waiting", "pending", "queued", "in_progress", "completed"):
                 run = dict(event=kind, id=7, run_attempt=3, status=status, path=release.WORKFLOW,

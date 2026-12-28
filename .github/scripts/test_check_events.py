@@ -54,10 +54,10 @@ class CheckEvents(unittest.TestCase):
                 self.assertNotIn("-edit-", group)
                 self.assertIn("cancel-in-progress: true", source)
 
-    def test_maintained_pushes_and_pr_checkout(self):
+    def test_one_push_and_pr_checkout(self):
         for workflow in ("ci", "code"):
             source = (ROOT / (workflow + ".yml")).read_text()
             with self.subTest(workflow=workflow):
-                self.assertIn("  push:\n    branches: [develop, main, 'support/*']\n", source)
+                self.assertIn("  push:\n    branches: [develop]\n", source)
                 # Default checkout uses the event SHA. Only pruning uses the workflow revision.
                 self.assertNotIn("ref:", source.split("  go-cache-prune:\n")[0])

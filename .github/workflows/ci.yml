@@ -21,7 +21,7 @@ on:
         default: ''
         type: string
   push:
-    branches: [develop, main, 'support/*']
+    branches: [develop]
   schedule:
     - cron: '41 4 * * 1'
 

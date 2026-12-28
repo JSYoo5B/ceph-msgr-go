@@ -247,14 +247,12 @@ the entire matrix.
    Verify that the merge parents are the target branch tip resolved at
    planning and the event head, in that order. The PR's recorded base SHA
    can lag behind the branch. Only the test merge SHA is tested.
-   For a protected publication push, check the previous and pushed commits
-   against `before` and `after`. This stage runs no test matrix.
+   This stage runs no test matrix.
 2. Set the stage to `full` for independent trial runs. Compare the native
    and platform coverage with a full plan even for documentation changes.
    Push twice in succession and check that the second run cancels the first.
    After a retarget, push or reopen to get a run for the new target.
    If GitHub cannot create the test merge, resolve the conflict first.
-   Each push keeps its own exact revision.
 3. Unset the stage to stop new automatic plans. Neither stage changes a
    ruleset, authorizes a release or replaces the manual evidence command.
    Verify full results before considering any separate enforcement change.
@@ -279,9 +277,9 @@ other PR checks. Review changes to them in the PR. The plan records the merge's
 two parents as target tip and head. The PR's recorded base SHA can lag behind the
 branch. Test jobs inherit no secrets, persist no credentials, have read-only
 permissions and cannot save shared caches. The verdict job treats result
-artifacts as data and withholds the issue token from PR verdicts. If the target
-branch moves after the run, the publication push finds different parents and
-runs its own full matrix.
+artifacts as data and withholds the issue token from PR verdicts. The
+merge starts no further checks. The [pre-tag command](../../docs/contributing/releasing.md#dry-run-before-tagging)
+requires it to have the tree and parents that this run tested.
 
 [PR target](../workflows/pr-target.yml) is a separate signal for the
 [requested CI gate](#required-pull-request-checks). It runs only when a PR is
@@ -302,15 +300,6 @@ Missing early cleanup evidence is marked unobserved.
 Native entries include observed image and Go versions, cleanup and
 recovered parent names. Platform entries use the declared toolchains
 and job conclusions. Raw failure logs stay in separate artifacts.
-
-A full protected push computes fresh coverage before comparing the
-unique merged PR, ordered parents, both trees and its latest matching
-candidate among the 100 most recent PR runs of the release workflow. The decision
-checks the GitHub artifact digest, verdict annotation, execution windows and
-complete job listing. Missing data or a failed comparison dispatches
-the full matrix. The push summary verifies reuse again before accepting
-two skipped suites. If evidence changes after dispatch, rerun all jobs.
-The push artifact records either the source receipt digest or fresh jobs.
 
 ### Manual qualification and observations
 

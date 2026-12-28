@@ -169,7 +169,7 @@ def triggers(text):
 
 def every_maintained_push(text):
     block = triggers(text).get("push")
-    if block is None or not re.search(r"(?m)^\s+branches: \[develop, main, 'support/\*'\]\s*$", block):
+    if block is None or not re.search(r"(?m)^\s+branches: \[develop\]\s*$", block):
         return False
     return not re.search(r"(?m)^\s+(?:paths|paths-ignore|branches-ignore|tags|tags-ignore):", block)
 
@@ -499,7 +499,7 @@ READER = ("jobs:\n  native:\n    steps:\n      - uses: actions/checkout@v\n"
           + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + PRODUCT)
 # A revision family as Basic CI writes it: every push, the saved key, and
 # the prune job that keeps one entry.
-PUSH = "  push:\n    branches: [develop, main, 'support/*']\n"
+PUSH = "  push:\n    branches: [develop]\n"
 PUSHED = "on:\n  pull_request:\n" + PUSH + "  schedule:\n    - cron: '41 4 * * 1'\n"
 PRUNE = """  prune:
     needs: [basic]

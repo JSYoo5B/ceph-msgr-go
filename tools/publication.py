@@ -1,11 +1,8 @@
-"""Evaluate an exact publication push with read-only GitHub access."""
+"""Verify a published merge against its promotion's release matrix, with read-only GitHub access."""
 import hashlib
 import io
 import json
-import os
-from pathlib import Path
 import subprocess
-import sys
 import zipfile
 import zlib
 
@@ -86,11 +83,11 @@ def validate(plan, receipt, rows, run, get):
                     and row["cleanup"] == "job conclusion", "platform evidence mismatch")
 
 
-def resolve(plan, get=release.api, download=archive, *, pinned=None):
-    event = plan["execution"]
-    require(event["event"] == "push" and event["stage"] == "full" and event["mode"] == "qualify",
-            "not a publication push")
-    sha, target = event["tested"], event["target"]
+def resolve(plan, target, sha, number, attempt, get=release.api, download=archive):
+    """Return the PR head, receipt and rows of the promotion that a merge commit published.
+
+    The merge must have the tree and parents that the PR's release matrix tested.
+    """
     actual = promotion.commit(get, sha)
     pulls = get(f"commits/{sha}/pulls?per_page=100")
     matches = [p for p in pulls if p["merged_at"] and p["merge_commit_sha"] == sha
@@ -98,31 +95,17 @@ def resolve(plan, get=release.api, download=archive, *, pinned=None):
     require(len(pulls) < 100 and len(matches) == 1, "no unique merged PR")
     pr, = matches
     head = pr["head"]["sha"]
-    require(actual["parents"] == [event["base"], head], "push parent mismatch")
+    require(len(actual["parents"]) == 2 and actual["parents"][1] == head, "merge parent mismatch")
     release.main_rules.classify_pr(target, pr["head"]["ref"], pr["head"]["repo"]["full_name"], [target])
-    def matches_pr(run):
-        match = periodic.candidate_run(run)
-        return match and match.groups() == (target, str(pr["number"]), head)
-
-    if pinned is None:
-        # Bound discovery at push time. A miss costs a fresh matrix.
-        runs = get("actions/workflows/release.yml/runs?event=pull_request&per_page=100")["workflow_runs"]
-        candidates = [r for r in runs if matches_pr(r)]
-        require(candidates, "no recent matching candidate")
-        run = max(candidates, key=lambda r: r["id"])
-    else:
-        # The publication already selected a run. Its latest attempt
-        # must still be the one whose digest the push verified.
-        number = int(pinned["source"])
-        run = get(f"actions/runs/{number}")
-        require(run["id"] == number and run["run_attempt"] == pinned["attempt"] and matches_pr(run),
-                "different promotion")
+    run = get(f"actions/runs/{number}")
+    match = periodic.candidate_run(run)
+    require(run["id"] == number and run["run_attempt"] == attempt and match
+            and match.groups() == (target, str(pr["number"]), head), "different promotion")
     successful(run, "pull_request")
-    number, attempt = run["id"], run["run_attempt"]
     receipt, rows = download(number, f"promotion-{number}-{attempt}", ["receipt.json", "jobs.json"], get)
     source = receipt["execution"]
     require((source["pull"], source["target"], source["head"], source["base"]) ==
-            (pr["number"], target, head, event["base"]), "different candidate")
+            (pr["number"], target, head, actual["parents"][0]), "different candidate")
     require(actual == promotion.commit(get, source["tested"]) ==
             dict(tree=receipt["tree"], parents=receipt["parents"]), "different tested merge")
     name = candidate_check.context(source)
@@ -137,39 +120,4 @@ def resolve(plan, get=release.api, download=archive, *, pinned=None):
     latest = get(f"actions/runs/{number}")
     successful(latest, "pull_request")
     require(latest["run_attempt"] == attempt and latest["id"] == number, "candidate changed")
-    return receipt, rows
-
-
-def decision(plan, lookup=resolve):
-    try:
-        receipt, _ = lookup(plan)
-        return fingerprint(receipt), f"Equivalent promotion run {receipt['execution']['run_id']} attempt {receipt['attempt']}"
-    except Exception as error:
-        # API, transport and schema failures are all cache misses. Do not
-        # copy exception text from untrusted JSON into the step summary.
-        reason = str(error) if type(error) is ValueError and str(error) in (
-            "different tested merge", "push parent mismatch", "no unique merged PR", "no recent matching candidate",
-            "expired evidence", "receipt identity or digest mismatch", "unverified receipt") else type(error).__name__
-        return "", "Full qualification required. " + reason
-
-
-def main():
-    root = Path(os.environ["RUNNER_TEMP"])
-    if sys.argv[1:] == ["verify"]:
-        plan = json.loads((root/"plan/plan.json").read_text())
-        require(fingerprint(plan) == os.environ["PLAN_DIGEST"] and
-                plan["execution"] == json.loads(os.environ["RELEASE_EXECUTION"]), "push changed")
-        receipt, _ = resolve(plan)
-        require(fingerprint(receipt) == os.environ["REUSE"], "reuse changed")
-        promotion.save(root/"promotion", dict(execution=plan["execution"], reuse=fingerprint(receipt),
-                       source=receipt["execution"]["run_id"], attempt=receipt["attempt"]), {})
-        return
-    plan = json.loads((root/"plan.json").read_text())
-    digest, message = decision(plan)
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-        print(message, file=out)
-    print("reuse=" + digest)
-
-
-if __name__ == "__main__":
-    main()
+    return head, receipt, rows

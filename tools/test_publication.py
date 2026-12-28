@@ -2,13 +2,11 @@ import copy
 import json
 from types import SimpleNamespace
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import candidate_check
-import posix_bash
 import pretag
 import promotion
 import publication
@@ -36,8 +34,7 @@ class Publication(unittest.TestCase):
         self.check = dict(self.jobs[0], id=900, name=candidate_check.context(event))
         self.jobs.append(self.check)
         self.note = dict(title=promotion.EVIDENCE, message=release.fingerprint(self.receipt))
-        self.plan = dict(self.plan, sha=self.push, execution=dict(event, event="push", tested=self.push,
-                         controller=self.push, head=self.push, run_id="72"))
+        self.plan = {key: value for key, value in self.plan.items() if key != "execution"} | dict(sha=self.push)
 
     def get(self, path):
         if path.startswith("git/commits/"):
@@ -56,100 +53,68 @@ class Publication(unittest.TestCase):
             return dict(id=42, run_attempt=1, run_started_at="2026-01-01T01:00:00Z")
         return self.run
 
-    def lookup(self, plan):
-        return publication.resolve(plan, self.get, lambda *args: (self.receipt, self.rows))
+    def lookup(self, get=None, download=None, target="main", number=42, attempt=1):
+        return publication.resolve(self.plan, target, self.push, number, attempt, get or self.get,
+                                   download or (lambda *args: (self.receipt, self.rows)))
 
-    def test_equivalence_or_full_fallback(self):
-        self.assertEqual(publication.decision(self.plan, self.lookup)[0], release.fingerprint(self.receipt))
+    def test_only_the_tested_merge_is_accepted(self):
+        self.assertEqual(self.lookup(), (self.pulls[0]["head"]["sha"], self.receipt, self.rows))
         for obj, key, change in (
-                (self.run, "run_attempt", 2), (self.run, "conclusion", "cancelled"),
+                (self.run, "run_attempt", 2), (self.run, "conclusion", "cancelled"), (self.run, "event", "push"),
+                (self.run, "display_title", "other"), (self.run, "id", 43),
                 (self.tested, "tree", dict(sha="1"*40)), (self.commit, "parents", self.commit["parents"][::-1]),
-                (self.commit, "parents", self.commit["parents"][:1]), (self.check, "conclusion", "failure"),
+                (self.commit, "parents", self.commit["parents"][:1]),
+                (self.commit, "parents", [dict(sha="1"*40), self.commit["parents"][1]]),
+                (self.check, "conclusion", "failure"),
                 (self.check, "name", "other"), (self.note, "message", "0"*64), (self.note, "title", "Other"),
-                (self.plan["execution"], "base", "1"*40), (self.plan, "coverage_sha256", "wrong"),
+                (self.plan, "coverage_sha256", "wrong"),
                 (self.jobs[0], "conclusion", "failure"), (self.receipt, "tree", "altered"),
                 (next(iter(self.rows.values())), "verdict", "failure")):
-            with self.subTest(key=key), patch.dict(obj, {key: change}):
-                self.assertFalse(publication.decision(self.plan, self.lookup)[0])
+            with self.subTest(key=key, change=change), patch.dict(obj, {key: change}), self.assertRaises(ValueError):
+                self.lookup()
         self.jobs.pop(0)
         with self.assertRaisesRegex(ValueError, "incomplete"):
-            self.lookup(self.plan)
+            self.lookup()
         self.pulls *= 2
         with self.assertRaisesRegex(ValueError, "unique"):
-            self.lookup(self.plan)
-        self.pulls.clear()
-        with self.assertRaisesRegex(ValueError, "unique"):
-            self.lookup(self.plan)
-        self.assertFalse(publication.decision(self.plan, lambda _: 1/0)[0])
+            self.lookup()
         with self.assertRaisesRegex(ValueError, "expired"):
             publication.archive(42, "x", [], lambda _: dict(total_count=1, artifacts=[dict(expired=True)]))
 
-    def test_push_gate(self):
-        source = (release.planner.ROOT/release.WORKFLOW).read_text()
-        gate = source.split("Require successful dispatch and every requested suite")[1].split("run: |")[1].split("\n\n")[0]
-        bash = posix_bash.resolve()
-        for reuse, native, platform, ok in (("verified", "skipped", "skipped", True), ("", "skipped", "skipped", False),
-                                            ("", "success", "success", True), ("", "success", "cancelled", False),
-                                            ("verified", "failure", "skipped", False)):
-            env = dict(GITHUB_EVENT_NAME="push", PLAN="success", MODE="qualify", REUSE=reuse,
-                       NATIVE=native, PLATFORM=platform)
-            self.assertEqual(bash.run(gate, env).returncode == 0, ok)
-
-    def test_pretag_rechecks_reuse_and_fresh_evidence(self):
-        args = SimpleNamespace(run=72, attempt=1, target="main", sha=self.push, version="v0.2.0")
-        run = dict(self.run, id=72, event="push", head_sha=self.push, head_branch="main",
-                   display_title="publication " + self.push)
+    def test_pretag_reads_the_promotion_and_its_code_checks(self):
+        args = SimpleNamespace(run=42, attempt=1, target="main", sha=self.push, version="v0.2.0")
+        head = self.pulls[0]["head"]["sha"]
         rules = json.loads(release.main_rules.DEFINITION.read_text())["rules"]
-        jobs = {72: []}
-        def job(number, name):
-            return dict(run_id=number, run_attempt=1, name=name, status="completed",
-                        head_sha=self.push, conclusion="success")
-        jobs[72] = [job(72, "Plan " + self.push), job(72, f"Qualification {self.push} attempt 1")]
+        runs, jobs = {}, {}
         for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
-            jobs[number] = [job(number, name) for name in release.main_rules.checks(rules)
-                            if release.main_rules.workflow(name) == ".github/workflows/" + workflow]
+            path = ".github/workflows/" + workflow
+            runs[workflow] = dict(self.run, id=number, event="push", head_branch="develop", path=path)
+            jobs[number] = [dict(run_id=number, run_attempt=1, name=name, status="completed", head_sha=head,
+                                 conclusion="success")
+                            for name in release.main_rules.checks(rules) if release.main_rules.workflow(name) == path]
 
         def get(path):
             if path == "branches/main":
                 return dict(name="main", protected=True, commit=dict(sha=self.push))
             if path.startswith(("git/matching-refs/", "releases?")):
                 return []
-            for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
-                if path.startswith("actions/workflows/" + workflow + "/"):
-                    return dict(workflow_runs=[dict(run, id=number, path=".github/workflows/" + workflow)])
-            if path.startswith("actions/workflows/release.yml/runs?"):
-                return dict(workflow_runs=[dict(self.run, id=n, display_title="unrelated") for n in range(43, 143)])
-            if path == "actions/runs/72":
-                return run
-            if path == "actions/runs/72/attempts/1":
-                return dict(id=72, run_attempt=1, run_started_at="2026-01-01T01:00:00Z")
+            for workflow, run in runs.items():
+                if path.startswith(f"actions/workflows/{workflow}/"):
+                    self.assertIn(f"event=push&head_sha={head}&", path)
+                    return dict(workflow_runs=[run])
             if "/jobs?" in path and path.split("/")[2] != "42":
                 records = jobs[int(path.split("/")[2])]
                 start = (int(path.split("=")[-1])-1)*100
                 return dict(total_count=len(records), jobs=records[start:start+100])
             return self.get(path)
 
-        source = dict(execution=self.plan["execution"], reuse=release.fingerprint(self.receipt), source="42", attempt=1)
-        evidence = [source, {}]
-        def download(number, name, files, api):
-            if number == 42:
-                return self.receipt, self.rows
-            return [self.plan] if name.startswith("qualification-plan-") else evidence
-
-        with self.assertRaisesRegex(ValueError, "no recent matching candidate"):
-            publication.resolve(self.plan, get, download)
-        links, rows = pretag.verify(args, self.plan, get, download)
-        for change in (dict(run_attempt=2), dict(display_title="other"), dict(id=43)):
-            with patch.dict(self.run, change), self.assertRaisesRegex(ValueError, "different promotion"):
-                pretag.verify(args, self.plan, get, download)
-        self.assertEqual(len(links), 4)
-        self.assertEqual(rows, self.rows)
-        with patch.dict(source, reuse="wrong"), self.assertRaisesRegex(ValueError, "different promotion"):
-            pretag.verify(args, self.plan, get, download)
-        jobs[72].extend(dict(row, run_id=72, head_sha=self.push) for row in self.jobs)
-        evidence[:] = [dict(self.receipt, execution=self.plan["execution"], plan_digest=release.fingerprint(self.plan)),
-                       self.rows]
-        self.assertEqual(len(pretag.verify(args, self.plan, get, download)[0]), 3)
+        def verify():
+            return pretag.verify(args, self.plan, get, lambda *_: (self.receipt, self.rows))
+        links, rows = verify()
+        self.assertEqual((len(links), rows), (3, self.rows))
+        # A run of another branch on the same commit is not the develop push.
+        with patch.dict(runs["ci.yml"], head_branch="main"), self.assertRaisesRegex(ValueError, "missing code checks"):
+            verify()
         jobs[73].pop()
         with self.assertRaisesRegex(ValueError, "missing or unsuccessful"):
-            pretag.verify(args, self.plan, get, download)
+            verify()

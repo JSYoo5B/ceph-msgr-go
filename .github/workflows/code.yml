@@ -11,7 +11,7 @@ on:
   # the weekly schedule refresh it with the latest toolchain patches.
   workflow_dispatch:
   push:
-    branches: [develop, main, 'support/*']
+    branches: [develop]
   schedule:
     - cron: '17 5 * * 1'
 

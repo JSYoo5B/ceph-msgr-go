@@ -333,18 +333,6 @@ def select_event(event, payload, env, get):
     stage = env["QUALIFICATION_STAGE"]
     require(stage in ("plan", "full"), "automatic qualification disabled")
     registered = env.get("QUALIFICATION_SUPPORT", "").split()
-    if event == "push":
-        require(env["GITHUB_REF_PROTECTED"] == "true" and not payload["deleted"]
-                and payload["ref"] == env["GITHUB_REF"] and payload["ref"].startswith("refs/heads/"),
-                "expected protected branch push")
-        target = payload["ref"].removeprefix("refs/heads/")
-        if target != "main":
-            main_rules.require_support(target, registered)
-        sha = full_sha(payload["after"])
-        require(controller == sha == env["GITHUB_SHA"], "wrong publication revision")
-        return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
-                    mode="qualify", stage=stage)
-
     require(event == "pull_request" and payload["action"] in ("opened", "reopened", "synchronize"), "unsupported event")
     pr = payload["pull_request"]
     number, repository, target, source, branch, head = pull_identity(pr)

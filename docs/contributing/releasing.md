@@ -71,9 +71,9 @@ for any changed commit, including a different publication merge.
 
 ## Dry run before tagging
 
-For the automatic publication path use a clean checkout of the protected
-push SHA, authenticated read access to Actions, checks and release drafts,
-and the push run ID and latest attempt. Use the appropriate command.
+Use a clean checkout of the merge commit, authenticated read access to Actions,
+checks and release drafts, and the ID and latest attempt of the promotion PR's
+release matrix. The merge itself starts no checks. Use the appropriate command.
 
 ```sh
 python3 tools/release.py evidence --target main --version v0.2.0 --sha "$candidate" --run "$run" --attempt "$attempt"
@@ -81,16 +81,15 @@ python3 tools/release.py evidence --target support/0.1 --registered support/0.1 
 ```
 
 The verifier reads the current tip, tag refs and matching drafts.
-Pin any existing draft to the exact commit. It checks the push's
-qualification and both push code workflows, reconstructs coverage and
-checks fresh job evidence or verifies promotion reuse again. The push plan
-and receipt request 90 days of retention. Rechecking a reused promotion
-looks up the recorded run directly, even after it leaves the discovery
-window. A changed attempt or missing evidence fails verification. Copy the
+Pin any existing draft to the exact commit. It requires the merge to have the
+tree and parents that the promotion tested, reconstructs coverage and checks
+every job against the receipt, which is kept for 90 days. Basic CI and Code
+quality must have passed on the promoted commit: on the push to `develop`, or on
+the PR for a patch. If the target moved before the merge, promote again. A changed attempt or missing evidence fails verification. Copy the
 summary and investigation links into the notes. Review all recovered
 failures, verify the tag rules separately and repeat after any change.
 Neither this command nor the workflow writes a tag or publishes notes.
-Manual qualification evidence alone cannot certify a publication push.
+Manual qualification evidence alone cannot certify a publication.
 
 ## Publish the checked commit
 

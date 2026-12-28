@@ -65,7 +65,8 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | `develop` into `main` | None. The push to `develop` checked the same commit | None |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
 | First push or reopen after retarget | New target's test merge | Full set |
-| Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
+| Push to `develop` | Pushed tip | Full set |
+| Push to `main` or `support/*` | None. The PR tested the same tree | None |
 
 PRs into `develop` and `support/*` run the full set, including for
 documentation changes. PRs into `develop` also run the native baseline. A promotion offers the
