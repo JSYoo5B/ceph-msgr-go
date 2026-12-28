@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +17,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	ctdiagnostics "github.com/JSYoo5B/ceph-testcontainers-go/ceph/diagnostics"
+	"github.com/moby/moby/client"
+	"github.com/testcontainers/testcontainers-go"
 )
 
 // managerAuthRejectionText is the explicit native MonClient refusal that a
@@ -29,6 +34,10 @@ const managerAuthRejectionText = "monclient(hunting): handle_auth_bad_method fai
 // MON since that process started.
 const managerRefusalLogBytes = 32 << 20
 
+// monitorRefusalLogBytes bounds the Docker log stream of one MON that
+// completeMonitorRefusals reads since the MGR's process start.
+const monitorRefusalLogBytes = 256 << 20
+
 // nativeManagerRefusal reads one owned MGR's latest-process MonClient -13
 // line and the global IDs whose reclaim the owned MONs refused for its
 // entity since that process started, through
@@ -39,7 +48,87 @@ func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph
 	if err != nil {
 		return managerRefusal{}, err
 	}
+	if observed.Status == ctdiagnostics.LogComplete && (scanAlways || len(observed.Refusals) != 0) {
+		docker, err := testcontainers.NewDockerClientWithOpts(ctx)
+		if err != nil {
+			return managerRefusal{}, err
+		}
+		defer func() { _ = docker.Close() }()
+		err = completeMonitorRefusals(ctx, observed, func(ctx context.Context, id string, since time.Time) (io.ReadCloser, error) {
+			return docker.ContainerLogs(ctx, id, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true,
+				Since: since.UTC().Format(time.RFC3339Nano)})
+		})
+		if err != nil {
+			return managerRefusal{}, err
+		}
+	}
 	return interpretManagerRefusals(observed, scanAlways)
+}
+
+// completeMonitorRefusals reads each truncated MON window again, to its end.
+// A MON logs every command it receives in one line, so a test that sends an
+// oversized command leaves a line that CollectManagerRefusals cuts, or a
+// window beyond its bound. The window stays the provider's: the entries that
+// Docker recorded at or after LogSource.Since. The time that a daemon prints
+// in a line is coarser and precedes its delivery, so it cannot replace the
+// Docker time. open returns the multiplexed log of a container since a time,
+// with Docker timestamps.
+func completeMonitorRefusals(ctx context.Context, observed *ctdiagnostics.ManagerRefusals, open func(ctx context.Context, id string, since time.Time) (io.ReadCloser, error)) error {
+	for i := range observed.Monitors {
+		mon := &observed.Monitors[i]
+		if mon.Status != ctdiagnostics.LogTruncated {
+			continue
+		}
+		if mon.Since.IsZero() || !mon.Since.Equal(observed.Start.Time) {
+			return fmt.Errorf("mon.%s log window does not begin at the native mgr.%s process start", mon.Name, observed.Name)
+		}
+		var refusals []ctdiagnostics.MonitorRefusal
+		err := scanContainerLog(ctx, func(ctx context.Context) (io.ReadCloser, error) {
+			return open(ctx, mon.ContainerID, mon.Since)
+		}, monitorRefusalLogBytes, func(r io.Reader) (err error) {
+			refusals, err = scanMonitorReclaims(r, "mgr."+observed.Name, mon.Since)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("mon.%s complete log for native mgr.%s refusal attribution: %w", mon.Name, observed.Name, err)
+		}
+		mon.Refusals, mon.Status = refusals, ctdiagnostics.LogComplete
+	}
+	return nil
+}
+
+// monitorReclaimLine matches a MON line that refused a global_id reclaim
+// (CephxServiceHandler.cc:111-143).
+var monitorReclaimLine = regexp.MustCompile(`^\S+ [0-9a-f]+ +-?\d+ cephx server (\S+):\s+attempt to reclaim global_id (\d+) (without presenting ticket|using bad ticket|using mismatching ticket)\r*$`)
+
+// scanMonitorReclaims returns the reclaims of entity that a MON refused in
+// the entries that Docker recorded at or after since. r is a multiplexed
+// Docker log with timestamps. It fails unless it reads r to its end and
+// every line has a Docker time.
+func scanMonitorReclaims(r io.Reader, entity string, since time.Time) ([]ctdiagnostics.MonitorRefusal, error) {
+	var refusals []ctdiagnostics.MonitorRefusal
+	err := scanDockerLogLines(r, func(line []byte, cut bool) error {
+		stamp, text, _ := bytes.Cut(line, []byte(" "))
+		at, err := time.Parse(time.RFC3339Nano, string(stamp))
+		if err != nil {
+			return errors.New("a log line has no Docker time")
+		}
+		// A refusal is short, so a cut line is none.
+		m := monitorReclaimLine.FindSubmatch(text)
+		if cut || at.Before(since) || m == nil || string(m[1]) != entity {
+			return nil
+		}
+		id, err := strconv.ParseUint(string(m[2]), 10, 64)
+		if err != nil {
+			return err
+		}
+		refusals = append(refusals, ctdiagnostics.MonitorRefusal{Reason: string(m[3]), GlobalID: id})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return refusals, nil
 }
 
 // interpretManagerRefusals keeps the latest exact MonClient -13 line of the

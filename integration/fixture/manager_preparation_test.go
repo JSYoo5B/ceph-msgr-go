@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -395,6 +398,134 @@ func TestInterpretManagerRefusalsKeepsLatestExactLineAndReclaimedIDs(t *testing.
 	} {
 		if got, err := interpretManagerRefusals(tc.observed, tc.scanAlways); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatal(name, "incomplete refusal evidence accepted", got, err)
+		}
+	}
+}
+
+// dockerLogFrame is one frame of a multiplexed Docker log.
+func dockerLogFrame(stream byte, text string) string {
+	return string(binary.BigEndian.AppendUint32([]byte{stream, 0, 0, 0}, uint32(len(text)))) + text
+}
+
+// failOnceReader returns err from its first read and then EOF.
+type failOnceReader struct{ err error }
+
+func (r *failOnceReader) Read([]byte) (int, error) {
+	err := r.err
+	r.err = io.EOF
+	return 0, err
+}
+
+func TestTruncatedMonitorRefusalsAreReadFromTheCompleteLog(t *testing.T) {
+	const (
+		start    = "2026-12-27T03:18:40.100+0000 7f663f410100  0 ceph version 20.2.6 (9303734) tentacle (stable), process ceph-mgr, pid 1"
+		rejected = "2026-12-27T03:18:41.000+0000 7f663f410100  0 monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
+	)
+	since := time.Date(2026, 12, 27, 3, 18, 40, 100_900_000, time.UTC)
+	// Docker records an entry at its own time, not at the one it prints.
+	entry := func(docker time.Duration, printed, text string) string {
+		return dockerLogFrame(2, since.Add(docker).Format(time.RFC3339Nano)+" 2026-12-27T03:18:"+printed+"+0000 7a1b2c3d4e5f  0 "+text)
+	}
+	reclaim := func(entity, id string) string {
+		return "cephx server " + entity + ":  attempt to reclaim global_id " + id + " using bad ticket\n"
+	}
+	// A command may quote a refusal. Docker splits a long line into frames
+	// with a time each, and stdout may come between them.
+	command := entry(time.Millisecond, "40.101", "mon.a@0(leader) e3 handle_command mon_command({"+strings.Repeat(" ", 16<<10)) +
+		dockerLogFrame(1, since.Add(time.Millisecond).Format(time.RFC3339Nano)+" stdout\n") +
+		strings.Repeat(entry(time.Millisecond, "40.101", strings.Repeat(" ", 16<<10)), 16) +
+		entry(time.Millisecond, "40.101", reclaim("mgr.b", "500"))
+	log := entry(-800*time.Microsecond, "40.100", reclaim("mgr.b", "100")) + // same printed time as the start, before it
+		entry(-time.Nanosecond, "40.200", reclaim("mgr.b", "101")) + // printed after the start, recorded before it
+		entry(0, "40.100", reclaim("mgr.b", "200")) +
+		command +
+		entry(2*time.Millisecond, "39.900", reclaim("mgr.b", "201")) + // recorded late
+		entry(3*time.Millisecond, "40.950", reclaim("mgr.a", "300"))
+
+	observe := func() *ctdiagnostics.ManagerRefusals {
+		source := func(name string, status ctdiagnostics.LogStatus) ctdiagnostics.LogSource {
+			return ctdiagnostics.LogSource{Role: "mon", Name: name, ContainerID: "id-" + name, Since: since, Status: status}
+		}
+		return &ctdiagnostics.ManagerRefusals{
+			LogSource: ctdiagnostics.LogSource{Role: "mgr", Name: "b", Since: since, Status: ctdiagnostics.LogComplete},
+			Start:     ctdiagnostics.LogLine{Time: since, Text: start}, Refusals: []ctdiagnostics.LogLine{{Text: rejected}},
+			Monitors: []ctdiagnostics.MonitorRefusals{
+				{LogSource: source("a", ctdiagnostics.LogTruncated)},
+				{LogSource: source("c", ctdiagnostics.LogComplete), Refusals: []ctdiagnostics.MonitorRefusal{{GlobalID: 400}}},
+			},
+		}
+	}
+	complete := func(observed *ctdiagnostics.ManagerRefusals, r io.Reader) error {
+		return completeMonitorRefusals(t.Context(), observed, func(_ context.Context, id string, from time.Time) (io.ReadCloser, error) {
+			// Only the truncated MON is read again, in the provider's window.
+			if id != "id-a" || !from.Equal(since) {
+				t.Fatal("unexpected log read", id, from)
+			}
+			return io.NopCloser(r), nil
+		})
+	}
+	observed := observe()
+	if err := complete(observed, strings.NewReader(log)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := interpretManagerRefusals(observed, false); err != nil || got.Line != rejected || !reflect.DeepEqual(got.Refused, []uint64{200, 201, 400}) {
+		t.Fatal("refusals of the process window", got, err)
+	}
+
+	// Evidence that is not read to its end, or whose window is unknown, stays
+	// incomplete. The read error comes once, after the last bytes or together
+	// with them; the latter fill an exact-count read at a whole frame or header.
+	oversized := dockerLogFrame(2, since.Format(time.RFC3339Nano)+" "+strings.Repeat("x", 100_000)+"\n")
+	for name, log := range map[string]string{
+		"short line":            log + entry(0, "40.990", "cephx server mgr.b:"),
+		"short frame":           log + entry(0, "40.990", reclaim("mgr.b", "600"))[:60],
+		"oversized line":        log + oversized[:70_000],
+		"header":                log + "\x02\x00",
+		"no byte":               "",
+		"whole frame":           log,
+		"whole oversized frame": log + oversized,
+		"whole header":          log + oversized[:8],
+		"empty frame":           log + dockerLogFrame(2, ""),
+	} {
+		for delivery, wrap := range map[string]func(io.Reader) io.Reader{
+			"after": func(r io.Reader) io.Reader { return r },
+			"with":  iotest.DataErrReader,
+		} {
+			observed := observe()
+			if err := complete(observed, wrap(io.MultiReader(strings.NewReader(log), &failOnceReader{err: io.ErrUnexpectedEOF}))); !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Error("read failure", delivery, name, err)
+			}
+			if observed.Monitors[0].Status != ctdiagnostics.LogTruncated {
+				t.Error("the window is no longer truncated after a read failure", delivery, name)
+			}
+			if _, err := interpretManagerRefusals(observed, false); err == nil || !strings.Contains(err.Error(), "mon.a") {
+				t.Error("incomplete refusal evidence accepted after a read failure", delivery, name, err)
+			}
+		}
+	}
+	for name, log := range map[string]string{
+		"cut frame":      log[:len(log)-1],
+		"no Docker time": log + dockerLogFrame(2, reclaim("mgr.b", "600")),
+		"daemon error":   log + dockerLogFrame(3, "error from the log driver"),
+	} {
+		if observed := observe(); complete(observed, strings.NewReader(log)) == nil || observed.Monitors[0].Status != ctdiagnostics.LogTruncated {
+			t.Error("accepted a log with", name)
+		}
+	}
+	// The first entry alone ends at a frame, but the log does not end there.
+	bound := int64(len(entry(-800*time.Microsecond, "40.100", reclaim("mgr.b", "100"))))
+	err := scanContainerLog(t.Context(), containerLogFrom(&containerLogFake{Reader: strings.NewReader(log)}), bound, func(r io.Reader) error {
+		_, err := scanMonitorReclaims(r, "mgr.b", since)
+		return err
+	})
+	if !errors.Is(err, errContainerLogExceedsBound) {
+		t.Error("log beyond its bound", err)
+	}
+	for _, at := range []time.Time{{}, since.Add(-time.Second)} {
+		observed := observe()
+		observed.Monitors[0].Since = at
+		if complete(observed, strings.NewReader(log)) == nil {
+			t.Error("accepted a window from", at)
 		}
 	}
 }

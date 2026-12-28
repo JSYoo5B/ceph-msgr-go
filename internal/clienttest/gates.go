@@ -70,6 +70,28 @@ func (g *LoopGate) Err() error {
 	return g.Context.Err()
 }
 
+// Pause arms g and calls wake every millisecond until the worker is paused at
+// its next Err call, and fails the test when ctx ends first. One wake is not
+// enough for a running worker: it can pass Err while g is still disarmed and
+// only then start waiting for the state change that wake already published.
+// Before the worker starts, store Armed instead.
+func (g *LoopGate) Pause(t *testing.T, ctx context.Context, wake func()) {
+	t.Helper()
+	g.Armed.Store(true)
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		wake()
+		select {
+		case <-g.Entered:
+			return
+		case <-ctx.Done():
+			t.Fatal("worker did not reach its gate", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
 // Unblock releases a paused Err call, and every later one; it is idempotent.
 func (g *LoopGate) Unblock() { g.once.Do(func() { close(g.Release) }) }
 

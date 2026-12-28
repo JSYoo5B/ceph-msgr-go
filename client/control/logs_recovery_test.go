@@ -406,15 +406,7 @@ func TestLogWatchRestoredMonitorReregistersWhenWorkerMissedCandidate(t *testing.
 	entry := logTestRawEntry("accepted before failed candidate")
 	p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
 	logTestBarrier(t, ctx, c) // Initial registration has left the writer too.
-	gate.Armed.Store(true)
-	c.core.Mu.Lock()
-	c.core.Signal()
-	c.core.Mu.Unlock()
-	select {
-	case <-gate.Entered:
-	case <-ctx.Done():
-		t.Fatal("log worker did not reach the controlled admission boundary", ctx.Err())
-	}
+	pauseWatchWorker(t, ctx, c, gate)
 	operation := context.WithValue(ctx, logTestOwnerKey{}, owner)
 	if err := c.core.ConnectMonitor(operation); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("candidate did not fail its explicit release admission", err)

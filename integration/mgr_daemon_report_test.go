@@ -232,6 +232,29 @@ func monSessionsOf(t *testing.T, ctx context.Context, admin *control.Client, gid
 	return out
 }
 
+// waitMonAdmitsClient waits until the restarted MON name authenticates a new
+// client. Quorum membership is not enough: a MON hands out global IDs only
+// from a range that it obtains through Paxos after the election, and until then
+// it closes the connection of a client that has none during authentication
+// (determined from ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc
+// handle_auth_request and AuthMonitor.cc _assign_global_id).
+// Only a connection that ended before the command was sent is tried again.
+func waitMonAdmitsClient(t *testing.T, ctx context.Context, admin *control.Client, name string) {
+	t.Helper()
+	waitFor(t, ctx, "MON "+name+" to authenticate a new client", func() bool {
+		result, err := admin.MonTellTo(ctx, name, ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)})
+		var unknown *messenger.OutcomeUnknownError
+		if err != nil && ctx.Err() == nil && !errors.As(err, &unknown) && messenger.RetryableSetupError(err) {
+			t.Logf("MON %s in quorum refused a new client: %v", name, err)
+			return false
+		}
+		if err != nil || result.Code != 0 {
+			t.Fatalf("MON %s version: code %d %q %v", name, result.Code, result.Message, err)
+		}
+		return true
+	})
+}
+
 // monDebug sets one MON's own debug_mon through a daemon-local tell and
 // returns the previous value.
 func monDebug(t *testing.T, ctx context.Context, admin *control.Client, mon, value string) string {
@@ -611,6 +634,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	waitFor(t, ctx, "MON quorum restored", func() bool {
 		return slices.Contains(fixtureQuorum(t, ctx, admin, false).Names, monA)
 	})
+	waitMonAdmitsClient(t, ctx, admin, monA)
 
 	// 5. Close both daemons; no MON keeps their sessions.
 	if err := beaconsA.close(); err != nil {
