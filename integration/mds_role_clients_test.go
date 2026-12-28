@@ -706,8 +706,9 @@ func countEvents(events []stockClientEvent, what string, op uint32) int {
 // 040755, two links (Client::fill_stat counts a directory of one link and
 // no subdirectories as 2), root ownership and the consumer's mtime and
 // ctime to the nanosecond; os.listdir and `ls -a` list nothing but . and ..; a lookup
-// of an absent name fails with ENOENT and mkdir with EROFS; `fusermount -u`
-// ends the instance after it closed its session. Beside every message the
+// of an absent name fails with ENOENT and mkdir with EROFS; an unmount
+// with the image's FUSE helper releases the mount and ends the instance after
+// it closed its session. Beside every message the
 // consumer logs the delivered identity: client.admin, the global ID (equal
 // to the instance's own admin-socket status id), the generation and the
 // address vector.
