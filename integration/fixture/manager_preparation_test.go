@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"reflect"
@@ -400,53 +401,115 @@ func TestInterpretManagerRefusalsKeepsLatestExactLineAndReclaimedIDs(t *testing.
 	}
 }
 
+// dockerLogFrame is one frame of a multiplexed Docker log.
+func dockerLogFrame(stream byte, text string) string {
+	return string(binary.BigEndian.AppendUint32([]byte{stream, 0, 0, 0}, uint32(len(text)))) + text
+}
+
+// failOnceReader returns err from its first read and then EOF.
+type failOnceReader struct{ err error }
+
+func (r *failOnceReader) Read([]byte) (int, error) {
+	err := r.err
+	r.err = io.EOF
+	return 0, err
+}
+
 func TestTruncatedMonitorRefusalsAreReadFromTheCompleteLog(t *testing.T) {
 	const (
 		start    = "2026-12-27T03:18:40.100+0000 7f663f410100  0 ceph version 20.2.6 (9303734) tentacle (stable), process ceph-mgr, pid 1"
 		rejected = "2026-12-27T03:18:41.000+0000 7f663f410100  0 monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
-		before   = "2026-12-27T03:18:39.999+0000 7a1b2c3d4e5f  0 cephx server mgr.b:  attempt to reclaim global_id 100 using bad ticket\n"
-		reclaim  = "2026-12-27T03:18:40.900+0000 7a1b2c3d4e5f  0 cephx server mgr.b:  attempt to reclaim global_id 200 using bad ticket\n"
-		other    = "2026-12-27T03:18:40.950+0000 7a1b2c3d4e5f  0 cephx server mgr.a:  attempt to reclaim global_id 300 using bad ticket\n"
 	)
-	// A command may quote a refusal; only the start of a line is judged.
-	command := "2026-12-27T03:18:40.500+0000 7a1b2c3d4e5f  0 mon.a@0(leader) e3 handle_command mon_command({\"prefix\":\"status\"}" +
-		strings.Repeat(" ", 256<<10) + strings.TrimSpace(reclaim) + " v 0)\n"
+	since := time.Date(2026, 12, 27, 3, 18, 40, 100_900_000, time.UTC)
+	// Docker records an entry at its own time, not at the one it prints.
+	entry := func(docker time.Duration, printed, text string) string {
+		return dockerLogFrame(2, since.Add(docker).Format(time.RFC3339Nano)+" 2026-12-27T03:18:"+printed+"+0000 7a1b2c3d4e5f  0 "+text)
+	}
+	reclaim := func(entity, id string) string {
+		return "cephx server " + entity + ":  attempt to reclaim global_id " + id + " using bad ticket\n"
+	}
+	// A command may quote a refusal. Docker splits a long line into frames
+	// with a time each, and stdout may come between them.
+	command := entry(time.Millisecond, "40.101", "mon.a@0(leader) e3 handle_command mon_command({"+strings.Repeat(" ", 16<<10)) +
+		dockerLogFrame(1, since.Add(time.Millisecond).Format(time.RFC3339Nano)+" stdout\n") +
+		strings.Repeat(entry(time.Millisecond, "40.101", strings.Repeat(" ", 16<<10)), 16) +
+		entry(time.Millisecond, "40.101", reclaim("mgr.b", "500"))
+	log := entry(-800*time.Microsecond, "40.100", reclaim("mgr.b", "100")) + // same printed time as the start, before it
+		entry(-time.Nanosecond, "40.200", reclaim("mgr.b", "101")) + // printed after the start, recorded before it
+		entry(0, "40.100", reclaim("mgr.b", "200")) +
+		command +
+		entry(2*time.Millisecond, "39.900", reclaim("mgr.b", "201")) + // recorded late
+		entry(3*time.Millisecond, "40.950", reclaim("mgr.a", "300"))
+
 	observe := func() *ctdiagnostics.ManagerRefusals {
 		source := func(name string, status ctdiagnostics.LogStatus) ctdiagnostics.LogSource {
-			return ctdiagnostics.LogSource{Role: "mon", Name: name, Status: status}
+			return ctdiagnostics.LogSource{Role: "mon", Name: name, ContainerID: "id-" + name, Since: since, Status: status}
 		}
 		return &ctdiagnostics.ManagerRefusals{
-			LogSource: ctdiagnostics.LogSource{Role: "mgr", Name: "b", Status: ctdiagnostics.LogComplete},
-			Start:     ctdiagnostics.LogLine{Text: start}, Refusals: []ctdiagnostics.LogLine{{Text: rejected}},
+			LogSource: ctdiagnostics.LogSource{Role: "mgr", Name: "b", Since: since, Status: ctdiagnostics.LogComplete},
+			Start:     ctdiagnostics.LogLine{Time: since, Text: start}, Refusals: []ctdiagnostics.LogLine{{Text: rejected}},
 			Monitors: []ctdiagnostics.MonitorRefusals{
 				{LogSource: source("a", ctdiagnostics.LogTruncated)},
 				{LogSource: source("c", ctdiagnostics.LogComplete), Refusals: []ctdiagnostics.MonitorRefusal{{GlobalID: 400}}},
 			},
 		}
 	}
-	// The complete log is read for the truncated MON alone.
-	from := func(log string, limit int64) func(string, func(io.Reader) error) error {
-		return func(name string, scan func(io.Reader) error) error {
-			if name != "a" {
-				t.Fatal("reread the complete window of mon." + name)
+	complete := func(observed *ctdiagnostics.ManagerRefusals, r io.Reader) error {
+		return completeMonitorRefusals(t.Context(), observed, func(_ context.Context, id string, from time.Time) (io.ReadCloser, error) {
+			// Only the truncated MON is read again, in the provider's window.
+			if id != "id-a" || !from.Equal(since) {
+				t.Fatal("unexpected log read", id, from)
 			}
-			return scanContainerLog(t.Context(), containerLogFrom(&containerLogFake{Reader: strings.NewReader(log)}), limit, scan)
-		}
+			return io.NopCloser(r), nil
+		})
 	}
-	log := before + command + reclaim + other
 	observed := observe()
-	if err := completeMonitorRefusals(observed, from(log, int64(len(log)))); err != nil {
+	if err := complete(observed, strings.NewReader(log)); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := interpretManagerRefusals(observed, false); err != nil || got.Line != rejected || !reflect.DeepEqual(got.Refused, []uint64{200, 400}) {
-		t.Fatal("refusals after an oversized command line", got, err)
+	if got, err := interpretManagerRefusals(observed, false); err != nil || got.Line != rejected || !reflect.DeepEqual(got.Refused, []uint64{200, 201, 400}) {
+		t.Fatal("refusals of the process window", got, err)
 	}
-	// A log beyond the bound leaves the evidence incomplete.
-	observed = observe()
-	if err := completeMonitorRefusals(observed, from(log, int64(len(log)-1))); !errors.Is(err, errContainerLogExceedsBound) {
-		t.Fatal("log beyond its bound", err)
+
+	// Evidence that is not read to its end, or whose window is unknown, stays
+	// incomplete.
+	for name, log := range map[string]string{
+		"short line":     log + entry(0, "40.990", "cephx server mgr.b:"),
+		"short frame":    log + entry(0, "40.990", reclaim("mgr.b", "600"))[:60],
+		"oversized line": log + dockerLogFrame(2, since.Format(time.RFC3339Nano)+" "+strings.Repeat("x", 100_000))[:70_000],
+		"header":         log + "\x02\x00",
+	} {
+		observed := observe()
+		if err := complete(observed, io.MultiReader(strings.NewReader(log), &failOnceReader{err: io.ErrClosedPipe})); !errors.Is(err, io.ErrClosedPipe) {
+			t.Error("read failure after a partial", name, err)
+		}
+		if _, err := interpretManagerRefusals(observed, false); err == nil || !strings.Contains(err.Error(), "mon.a") {
+			t.Error("incomplete refusal evidence accepted after a partial", name, err)
+		}
 	}
-	if _, err := interpretManagerRefusals(observed, false); err == nil || !strings.Contains(err.Error(), "mon.a") {
-		t.Fatal("incomplete refusal evidence accepted", err)
+	for name, log := range map[string]string{
+		"cut frame":      log[:len(log)-1],
+		"no Docker time": log + dockerLogFrame(2, reclaim("mgr.b", "600")),
+		"daemon error":   log + dockerLogFrame(3, "error from the log driver"),
+	} {
+		if observed := observe(); complete(observed, strings.NewReader(log)) == nil || observed.Monitors[0].Status != ctdiagnostics.LogTruncated {
+			t.Error("accepted a log with", name)
+		}
+	}
+	// The first entry alone ends at a frame, but the log does not end there.
+	bound := int64(len(entry(-800*time.Microsecond, "40.100", reclaim("mgr.b", "100"))))
+	err := scanContainerLog(t.Context(), containerLogFrom(&containerLogFake{Reader: strings.NewReader(log)}), bound, func(r io.Reader) error {
+		_, err := scanMonitorReclaims(r, "mgr.b", since)
+		return err
+	})
+	if !errors.Is(err, errContainerLogExceedsBound) {
+		t.Error("log beyond its bound", err)
+	}
+	for _, at := range []time.Time{{}, since.Add(-time.Second)} {
+		observed := observe()
+		observed.Monitors[0].Since = at
+		if complete(observed, strings.NewReader(log)) == nil {
+			t.Error("accepted a window from", at)
+		}
 	}
 }
