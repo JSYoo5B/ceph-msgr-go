@@ -102,6 +102,19 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	options := mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	var connection *mds.Connection
 	var session *mds.Session
+	// A failed case leaves its session open. The fixture verifies the
+	// namespace, and removes its private files, only once the MDS no longer
+	// lists that session.
+	t.Cleanup(func() {
+		if session == nil || session.Status().State != mds.SessionOpen {
+			return
+		}
+		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		if err := session.Close(closing); err != nil {
+			t.Error("close the split session of a failed case", err)
+		}
+	})
 	var agent *cephfsCapAgent
 	var epoch uint32
 	var dirIno uint64
