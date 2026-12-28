@@ -61,7 +61,7 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | Event | Tested checkout (event SHA) | Basic and quality jobs |
 | --- | --- | --- |
 | Work branch into `develop` | PR test merge | Full set |
-| `develop` into `main` | PR test merge | Full set |
+| `develop` into `main` | PR test merge | Full set, with [reusable lint](#lint-reuse-in-promotions) |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
 | First push or reopen after retarget | New target's test merge | Full set |
 | Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
@@ -95,6 +95,24 @@ jobs testing a different revision can restore caches only.
 Two more contexts cover [native CI](.github/scenarios/README.md).
 The Native baseline job runs on the pull request. The trusted gate posts
 Required requested CI as a commit status shared by open PRs on the same head.
+
+### Lint reuse in promotions
+
+A push to `develop` and an open promotion PR often check the same tree. The
+push always lints. Each promotion lint job waits in the concurrency group of
+the push's job for that module, without a runner, then passes on that job's
+result if all of these hold:
+
+- The PR test merge has the tree of the pushed commit.
+- The push run's latest attempt linted that module successfully and
+  preserved its receipt of the commit, tree, module and Go toolchain.
+- The `1.27.x` toolchain the promotion resolves is the one in the receipt.
+
+Otherwise the same job lints independently. The configuration, linter pin and
+workflow belong to the tree. The job summary, a notice and the
+`lint-<index>` artifact name the source run, attempt and job.
+[tools/lint_reuse.py](tools/lint_reuse.py) makes the decision. No other check
+is reused, and pushes and other PRs always lint.
 
 ### Default branch automation
 
