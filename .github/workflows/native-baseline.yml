@@ -12,14 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: Baseline
-    cache-mode: read
-    uses: ./.github/workflows/change-plan.yml
-
   plan:
-    name: Plan
-    needs: changes
+    name: Native
     cache-mode: read
     uses: ./.github/workflows/automated-native.yml
     with:
@@ -38,7 +32,7 @@ jobs:
       retention_days: '30'
 
   verdict:
-    name: Verdict
+    name: Native
     needs: [plan, native]
     if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'
     cache-mode: read
@@ -50,19 +44,18 @@ jobs:
 
   baseline:
     name: Native baseline
-    needs: [changes, plan, native, verdict]
+    needs: [plan, native, verdict]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require successful change planning and native execution
+      - name: Require a successful plan, test and verdict
         env:
-          CLASSIFICATION: ${{ needs.changes.result }}
           PLAN: ${{ needs.plan.result }}
           NATIVE: ${{ needs.native.result }}
           VERDICT: ${{ needs.verdict.result }}
         run: |
-          case "$CLASSIFICATION/$PLAN/$NATIVE/$VERDICT" in
-            success/success/success/success) echo 'Baseline accepted.' ;;
-            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$PLAN/$NATIVE/$VERDICT"; exit 1 ;;
+          case "$PLAN/$NATIVE/$VERDICT" in
+            success/success/success) echo 'Baseline accepted.' ;;
+            *) echo "::error::Unexpected baseline result $PLAN/$NATIVE/$VERDICT"; exit 1 ;;
           esac

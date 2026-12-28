@@ -128,7 +128,7 @@ class OSDRowsTest(ci_row_catalog.RowsTestCase):
         self.assert_forwarded("osd_cache_pools", "CEPH_MSGR_TEST_OSD_CACHE_POOLS", "0")
         for entry in self.entries:
             if entry["params"].get("osd_cache_pools") == "1":
-                self.assertTrue(native_job_names.label(dict(entry["params"], scenario=entry["id"])).startswith("OSD "), entry["id"])
+                self.assertTrue(native_job_names.describe(dict(entry["params"], scenario=entry["id"]))[0].startswith("OSD "), entry["id"])
         rows = [row for row in self.rows if row.get("osd_cache_pools") == "1"]
         common = {
             "stress": "", "osd": "1", "osd_store": "bluestore", "osd_replicas": "1",

@@ -1,4 +1,4 @@
-name: ARM64 advisory
+name: ARM64
 
 on:
   pull_request:
@@ -41,7 +41,7 @@ jobs:
         run: python3 tools/automatic_native.py changes >> "$GITHUB_OUTPUT"
 
   plan:
-    name: Plan
+    name: Native
     needs: changes
     if: needs.changes.outputs.selected == 'true'
     cache-mode: read
@@ -62,7 +62,7 @@ jobs:
       retention_days: '30'
 
   verdict:
-    name: Verdict
+    name: Native
     needs: [plan, native]
     if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'
     cache-mode: read

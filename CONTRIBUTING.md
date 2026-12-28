@@ -49,7 +49,8 @@ The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
 Every scan includes tests and checks symbol reachability. Each job preserves the
 scanner stream and [policy](AGENTS.md#quality-checks) report.
-Only pull request runs supply the job contexts in the table.
+Pull request runs supply the job contexts in the table. On a promotion, the push
+to `develop` supplies them.
 
 ### Branch and checkout selection
 
@@ -61,13 +62,15 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | Event | Tested checkout (event SHA) | Basic and quality jobs |
 | --- | --- | --- |
 | Work branch into `develop` | PR test merge | Full set |
-| `develop` into `main` | PR test merge | Full set, with [reusable lint](#lint-reuse-in-promotions) |
+| `develop` into `main` | None. The push to `develop` checked the same commit | None |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
 | First push or reopen after retarget | New target's test merge | Full set |
 | Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
 
-All PR targets run the full set and the native baseline, including for
-documentation changes. ARM64 selection checks platform-sensitive changes
+PRs into `develop` and `support/*` run the full set, including for
+documentation changes. All PRs run the native baseline. A promotion offers the
+tip of `develop`, whose push already reported these checks under the required
+names. The release matrix tests its merge with `main`. ARM64 selection checks platform-sensitive changes
 independently. Both native workflows use the event base's tools.
 
 Basic CI, Code quality, PR native, ARM64, extended native, structural
@@ -95,24 +98,6 @@ Two more contexts cover [native CI](.github/scenarios/README.md).
 The Native baseline job runs on the pull request. The trusted gate posts
 Required requested CI as a commit status shared by open PRs on the same head.
 
-### Lint reuse in promotions
-
-A push to `develop` and an open promotion PR often check the same tree. The
-push always lints. Each promotion lint job waits in the concurrency group of
-the push's job for that module, without a runner, then passes on that job's
-result if all of these hold:
-
-- The PR test merge has the tree of the pushed commit.
-- The push run's latest attempt linted that module successfully and
-  preserved its receipt of the commit, tree, module and Go toolchain.
-- The `1.27.x` toolchain the promotion resolves is the one in the receipt.
-
-Otherwise the same job lints independently. The configuration, linter pin and
-workflow belong to the tree. The job summary, a notice and the
-`lint-<index>` artifact name the source run, attempt and job.
-[tools/lint_reuse.py](tools/lint_reuse.py) makes the decision. No other check
-is reused, and pushes and other PRs always lint.
-
 ### Default branch automation
 
 These consumers follow the repository default, `develop`. The publication
@@ -122,7 +107,7 @@ target stays `main`. See [release eligibility](docs/contributing/releasing.md).
 | --- | --- | --- |
 | Dependabot (daily Go modules, weekly Actions) | `develop` configuration | The same default branch for manifests and update PR targets. Neither entry sets `target-branch`. |
 | Periodic coverage (daily 03:17 UTC) | `develop` | Default tip at the scheduled event. |
-| ARM64 advisory schedule (Wednesday 03:41 UTC) | `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
+| ARM64 schedule (Wednesday 03:41 UTC) | `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
 | Tentacle patch discovery | Dispatch ref, normally `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
 | Diagnostics proof | Dispatch ref, normally `develop` | Probe, reference build and archive checks at the selected event SHA. |
 | Structural review evidence | PR test merge | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |

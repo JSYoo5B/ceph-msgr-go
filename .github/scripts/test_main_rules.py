@@ -112,7 +112,7 @@ class MainRules(unittest.TestCase):
 
 class Delivery(unittest.TestCase):
     def setUp(self):
-        self.pr = {"number": 1, "base": {"ref": "main"}, "head": {"sha": "a"*40}}
+        self.pr = {"number": 1, "base": {"ref": "develop"}, "head": {"sha": "a"*40}}
         self.run = {"workflow_id": 8, "event": "pull_request", "head_sha": self.pr["head"]["sha"],
                     "id": 10, "run_attempt": 1, "pull_requests": [self.pr],
                     "path": ".github/workflows/code.yml"}
@@ -130,6 +130,13 @@ class Delivery(unittest.TestCase):
         self.assertEqual(set(evidence), {self.job["name"]})
         for value in ("141", "3", "751", "success"):
             self.assertIn(value, evidence[self.job["name"]])
+
+    def test_promotion_uses_the_push_that_checked_its_head(self):
+        pr = dict(self.pr, base={"ref": "main"})
+        pushed = dict(self.run, id=9, event="push", pull_requests=[])
+        for runs, found in (([pushed], True), ([self.run], False), ([dict(pushed, head_sha="b"*40)], False)):
+            with self.subTest(runs=runs), patch.object(main_rules, "pages", side_effect=[[{"workflow_runs": runs}], [{"jobs": [self.job]}]]):
+                self.assertEqual(self.job["name"] in main_rules.delivery(pr, {self.job["name"]}), found)
 
     def test_each_job_must_come_from_its_own_workflow(self):
         expected = main_rules.checks(json.loads(main_rules.DEFINITION.read_text())["rules"]) - {"Required requested CI"}

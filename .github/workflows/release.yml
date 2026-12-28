@@ -1,4 +1,4 @@
-name: Qualification and replay
+name: Release matrix
 run-name: >-
   ${{ inputs.mode ||
       (vars.QUALIFICATION_STAGE == 'full' && github.event_name == 'push' && github.ref_protected && !github.event.deleted && 'publication') ||
@@ -61,7 +61,7 @@ jobs:
       checks: read
       contents: read
       pull-requests: read
-    name: Plan ${{ inputs.sha || github.sha }}
+    name: ${{ github.event_name == 'pull_request' && 'Plan' || format('Plan {0}', inputs.sha || github.sha) }}
     runs-on: ubuntu-24.04
     cache-mode: read
     timeout-minutes: 15
@@ -121,20 +121,21 @@ jobs:
           overwrite: true
           retention-days: ${{ github.event_name == 'push' && 90 || 30 }}
 
+  # One call per area, all at once. The plan divides the runners among them.
   native:
-    name: Native
+    name: ${{ fromJSON(needs.plan.outputs.matrix).batches[matrix.batch].title }}
     needs: plan
     if: needs.plan.outputs.stage == 'full' && !needs.plan.outputs.reuse
     cache-mode: read
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         batch: ${{ fromJSON(needs.plan.outputs.matrix).batch_ids }}
     uses: ./.github/workflows/native-scenarios.yml
     with:
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
       ref: ${{ needs.plan.outputs.sha }}
+      max_parallel: ${{ fromJSON(needs.plan.outputs.matrix).batches[matrix.batch].max_parallel }}
       campaign: ${{ needs.plan.outputs.mode }}
       release_retry: ${{ needs.plan.outputs.mode == 'qualify' }}
       retention_days: '30'

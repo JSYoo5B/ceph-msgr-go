@@ -175,7 +175,7 @@ class Events(unittest.TestCase):
                 seen.add(path.stem)
                 with self.subTest(path=path.name):
                     self.assertRegex(source, r"types: \[(requested, )?completed\]")
-        self.assertEqual(seen, {"publication-trial", "requested-ci-gate"})
+        self.assertEqual(seen, {"requested-ci-gate"})
 
     def test_promotion_shows_its_matrix_and_one_required_check(self):
         self.assertIn("  pull_request:\n    branches: [main, 'support/0.*']\n    types: [opened, synchronize, reopened]\n", WORKFLOW)
@@ -195,7 +195,6 @@ class Events(unittest.TestCase):
                 self.assertEqual(truthy(evaluate(condition, context)), runs)
                 self.assertEqual(evaluate(name, context), candidate_check.context(event) if kind == "pull_request"
                                  else f"Qualification {MERGE} attempt 2")
-        self.assertIn("types: [completed]", (release.planner.ROOT / ".github/workflows/publication-trial.yml").read_text())
 
     def test_run_name_identifies_the_candidate(self):
         name = " ".join(WORKFLOW.split("run-name: >-\n")[1].split("\non:")[0].split())
@@ -206,7 +205,7 @@ class Events(unittest.TestCase):
         self.assertEqual(periodic.candidate_run(dict(event="pull_request", display_title=title)).groups(), ("main", "8", HEAD))
 
     def test_read_only_candidate_jobs_and_complete_plan(self):
-        self.assertIn("types: [opened, reopened, synchronize, edited]", SIGNAL)
+        self.assertIn("types: [edited]", SIGNAL)
         self.assertIn("permissions: {}", SIGNAL)
         self.assertNotIn("uses:", SIGNAL)
         self.assertNotIn("pull_request_target", WORKFLOW)
@@ -220,12 +219,8 @@ class Events(unittest.TestCase):
             self.assertEqual(evaluate(trusted, context), revision)
         for name in ("native-scenarios", "platform-checks"):
             source = (release.planner.ROOT / f".github/workflows/{name}.yml").read_text()
-            candidates = re.findall(r"          ref: (.*)\n          allow-unsafe-pr-checkout: (.*)", source)
-            self.assertTrue(candidates)
-            ref = "inputs.ref"
-            for revision, opt_in in candidates:
-                self.assertEqual(revision, "${{ " + ref + " }}")
-                self.assertEqual(opt_in, "${{ github.event_name == 'workflow_run' }}")
+            self.assertIn("          ref: ${{ inputs.ref }}\n", source)
+            self.assertNotIn("allow-unsafe-pr-checkout", source)
         self.assertIn("branches: [main, 'support/0.*']", WORKFLOW)
         self.assertNotIn("write", WORKFLOW.split("  summary:")[0].replace("overwrite", ""))
         self.assertNotIn("persist-credentials: true", WORKFLOW)

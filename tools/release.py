@@ -38,6 +38,8 @@ ARM64 = (
     "osd.aes256k.ip4.osd-store-bluestore",
     "mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7",
 )
+# The account runs 40 jobs at once. Leave 8 to other work and 12 to the platform checks.
+NATIVE_RUNNERS = 19
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
 IMAGE_SOURCES = {
     "windows": ("tools/native_env.py", "IMAGE"),
@@ -224,6 +226,19 @@ def representatives(sha, rows):
     return selections
 
 
+def area_batches(jobs):
+    """Batch the jobs by area. An area above the matrix limit continues in a second batch."""
+    areas = {}
+    for job in jobs:
+        areas.setdefault(native_job_names.area(job), []).append(job)
+    found = []
+    for title, members in areas.items():
+        for part in planner.batches(members):
+            name = title if part["batch"] == 0 else "%s %d" % (title, part["batch"] + 1)
+            found.append(dict(part, batch=len(found), title=name))
+    return found
+
+
 def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
     rows = catalog["scenarios"]
     problems = planner.validate_catalog(rows)
@@ -262,17 +277,22 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
         arm, _ = planner.select(rows, ARM64)
         if mode == "qualify":
             fixed = [entry["id"] for entry in catalog["fixed_jobs"]]
-            batches = planner.batches(planner.matrix(qualified_rows(catalog))["include"])
+            batches = area_batches(planner.matrix(qualified_rows(catalog))["include"])
         else:
             # select returns catalog order, independent of the selector order.
             arm, _ = planner.select(arm, [REHEARSAL_ROW])
             batches = planner.batches(planner.matrix(arm)["include"])
         batches.append({"batch": len(batches), "include": planner.on_architecture(
-            planner.matrix(arm), "arm64")["include"]})
+            planner.matrix(arm), "arm64")["include"], "title": "ARM64"})
+        for batch in batches:
+            total = sum(len(item["include"]) for item in batches)
+            batch["max_parallel"] = max(1, NATIVE_RUNNERS * len(batch["include"]) // total)
     # Freeze the names the jobs will display, so that every reader of the plan
     # finds a job by the same name, whatever a later revision would call it.
     for batch in batches:
-        batch["names"] = native_job_names.batch_names(batch["include"])
+        batch.setdefault("title", native_job_names.call_name(batch))
+        batch.setdefault("max_parallel", 6)
+        batch["names"] = native_job_names.batch_names(batch["include"], title=batch["title"])
     plan = dict(sha=sha, mode=mode, plan_attempt=plan_attempt, batches=batches, fixed=fixed,
                 batch_ids=list(range(len(batches))))
     if mode == "representative":
@@ -296,21 +316,6 @@ def pull_identity(pr):
     return (pr["number"], pr["base"]["repo"]["full_name"], pr["base"]["ref"],
             pr["head"]["repo"]["full_name"],
             pr["head"]["ref"], full_sha(pr["head"]["sha"]))
-
-
-def current_merge(identity, get):
-    number = identity[0]
-    # Wait only for computation of the merge for these exact refs.
-    for delay in (0, 1, 2, 4, 8):
-        if delay:
-            time.sleep(delay)
-        current = get(f"pulls/{number}")
-        require(current["state"] == "open" and pull_identity(current) == identity,
-                "superseded pull request")
-        if current["mergeable"] is not None:
-            break
-    require(current["mergeable"] is True, "test merge unavailable")
-    return current
 
 
 def select_event(event, payload, env, get):
@@ -581,19 +586,14 @@ def native_jobs(plan):
         names = batch.get("names") or [job["scenario"] for job in batch["include"]]
         require(len(names) == len(batch["include"]), "incomplete job names")
         for index, (name, job) in enumerate(zip(names, batch["include"])):
-            name = "Native (%d) / %s" % (batch["batch"], name)
+            name = "%s / %s" % (native_job_names.call_name(batch), name)
             require(name not in found, "ambiguous job name " + name)
             found[name] = (batch["batch"], index, job)
     return found
 
 
 def expected_names(plan, attempt, platform):
-    # The trusted controller determines whether allocation was mandatory.
-    names = platform_names(platform)
-    if "uses: ./.github/workflows/native-capacity.yml" in platform:
-        names.add("Platform / capacity / allocate")
-        names.update("Native (%d) / capacity / allocate" % batch["batch"] for batch in plan["batches"])
-    return names | {
+    return platform_names(platform) | {
         "Plan " + plan["sha"], "Qualification %s attempt %d" % (plan["sha"], attempt),
     } | native_jobs(plan).keys()
 

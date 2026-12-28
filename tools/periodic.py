@@ -89,7 +89,7 @@ def release_active(repo):
             # without queue markers, include matrix evidence from prior attempts.
             selection = "all" if run.get("run_attempt", 1) > 1 else "latest"
             jobs = f"{actions}/runs/{run['id']}/jobs?filter={selection}"
-            if any(job["conclusion"] != "skipped" and job["name"].startswith(("Native (", "Platform / "))
+            if any(job["conclusion"] != "skipped" and " / " in job["name"]
                    for job in pages(jobs, "jobs")):
                 return True
     return False

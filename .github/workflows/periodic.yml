@@ -153,7 +153,7 @@ jobs:
           echo "scenarios=$(python3 tools/periodic.py count < "$plan")" >> "$GITHUB_OUTPUT"
 
   ceph:
-    name: Native
+    name: ${{ matrix.batch == 0 && 'Native' || format('Native {0}', matrix.batch) }}
     needs: plan
     if: needs.plan.outputs.native == 'true'
     # One call per batch; one batch at a time keeps the run within one

@@ -107,8 +107,8 @@ class QueueWorkflowTest(unittest.TestCase):
                 for key in ("concurrency: shared", "'concurrency': {group: shared}", "concurrency:\n      group: shared"):
                     with self.subTest(workflow=name, job=job, key=key), self.assertRaisesRegex(ValueError, "runner"):
                         lint.check_native_jobs(name, source.replace(header, header + "    " + key + "\n"))
-        self.assertIn("max-parallel: 6", (root / "native-scenarios.yml").read_text())
-        for workflow in ("ci-command-request", "periodic", "release"):
+        self.assertIn("max-parallel: ${{ inputs.max_parallel }}", (root / "native-scenarios.yml").read_text())
+        for workflow in ("ci-command-request", "periodic"):
             self.assertIn("max-parallel: 1", (root / (workflow + ".yml")).read_text())
         for workflow in ("native-baseline", "native-arm64", "native-extended"):
             source = (root / (workflow + ".yml")).read_text()

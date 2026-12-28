@@ -254,7 +254,7 @@ jobs:
 
   run:
     cache-mode: read
-    name: Native
+    name: ${{ matrix.batch == 0 && 'Native' || format('Native {0}', matrix.batch) }}
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:

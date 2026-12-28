@@ -2,6 +2,9 @@ name: Basic CI
 
 on:
   pull_request:
+    # The push to develop already checks the commit a promotion offers, under
+    # the same names. The release matrix tests its merge with main.
+    branches-ignore: [main]
     types: [opened, synchronize, reopened]
   # Pull requests only restore Go caches. Default-branch runs can save
   # new entries. Dispatch on that branch to repair a lost entry, or let
@@ -42,13 +45,7 @@ env:
   GOWORK: 'off'
 
 jobs:
-  changes:
-    uses: ./.github/workflows/change-plan.yml
-    name: Basic
-
   basic:
-    needs: changes
-    if: ${{ !cancelled() }}
     name: Build, lint and unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -151,8 +148,6 @@ jobs:
           if-no-files-found: warn
 
   fixture-static:
-    needs: changes
-    if: ${{ !cancelled() }}
     name: Fixture build and unit checks without a cluster
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -1,4 +1,4 @@
-name: RGW native fixture run
+name: RGW native
 
 # Development-only runner for the dedicated native RGW fixture checkpoints in
 # integration/fixture (TestRGWNative*Integration). It is not the trusted

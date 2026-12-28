@@ -63,22 +63,20 @@ class AutomaticNativeTests(unittest.TestCase):
         self.assertIn("pull_request:", text)
         self.assertNotIn("paths:", text)
         workflow = dict(jobs(text))
-        self.assertIn("change-plan.yml", workflow["changes"])
-        self.assertIn("needs: changes", workflow["plan"])
         job = workflow["baseline"]
-        for required in ("name: Native baseline", "needs: [changes, plan, native, verdict]", "if: always()",
-                         "needs.changes.result", "needs.plan.result", "needs.native.result", "needs.verdict.result"):
+        for required in ("name: Native baseline", "needs: [plan, native, verdict]", "if: always()",
+                         "needs.plan.result", "needs.native.result", "needs.verdict.result"):
             self.assertIn(required, job)
         script = textwrap.dedent(job.split("run: |\n", 1)[1])
         bash = posix_bash.resolve()
         statuses = ("success", "skipped", "cancelled", "failure")
-        names = ("CLASSIFICATION", "PLAN", "NATIVE", "VERDICT")
-        # Every pair, with the other two successful.
-        cases = {("success",) * 4} | {
-            tuple(dict({i: a, j: b}).get(k, "success") for k in range(4))
-            for i, j in combinations(range(4), 2) for a, b in product(statuses, repeat=2)}
+        names = ("PLAN", "NATIVE", "VERDICT")
+        # Every pair, with the other successful.
+        cases = {("success",) * 3} | {
+            tuple(dict({i: a, j: b}).get(k, "success") for k in range(3))
+            for i, j in combinations(range(3), 2) for a, b in product(statuses, repeat=2)}
         for values in sorted(cases):
-            accepted = values == ("success",) * 4
+            accepted = values == ("success",) * 3
             self.assertEqual(bash.run(script, dict(zip(names, values))).returncode == 0, accepted, values)
 
     def test_shared_gate_and_arm_triggers(self):
@@ -111,7 +109,6 @@ class AutomaticNativeTests(unittest.TestCase):
 
     def test_pr_planners_and_verdict_use_the_event_base(self):
         for name, command in (("native-arm64", "automatic_native.py changes"),
-                              ("change-plan", "ci_change_plan.py --event"),
                               ("automated-native", "automatic_native.py ")):
             source = (WORKFLOWS / (name + ".yml")).read_text()
             before = source[:source.index(command)]

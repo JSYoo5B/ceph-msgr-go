@@ -4,7 +4,7 @@
 the cluster-free checks. This guide covers native selection, execution and review.
 
 Every pull request gets the `Native baseline` check in `native-baseline.yml`.
-The `develop` and `main` rulesets require this check. Both the change plan and the baseline
+The `develop` and `main` rulesets require this check. The baseline
 batch on the pull request's test merge must succeed.
 
 The baseline is `mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap`.
@@ -259,8 +259,9 @@ the entire matrix.
 
 A promotion or maintenance PR runs the matrix itself, on the `pull_request`
 event. Every native and platform job is therefore one of the PR's checks, with
-its state and log. The native batches run one after another. GitHub lists the
-jobs of a batch once it starts, so the number of checks grows during the run.
+its state and log. Native checks are named `<area> / <test>`, for example
+`OSD / Commands`. Settings follow in parentheses only if another check of the
+same test differs in them. All areas start together and share 20 runners.
 A new commit cancels the PR's previous run. A title or body edit starts nothing.
 
 The last job is the verdict, `Release candidate validated (main)` or
@@ -281,8 +282,8 @@ branch moves after the run, the publication push finds different parents and
 runs its own full matrix.
 
 [PR target](../workflows/pr-target.yml) is a separate signal for the
-[requested CI gate](#required-pull-request-checks) and the publication
-rehearsal. It needs no permissions or checkout. Its run name gives the
+[requested CI gate](#required-pull-request-checks). It runs only when a PR is
+edited and needs no permissions or checkout. Its run name gives the
 activity, target and PR number, and a title or body edit signals `text`. A
 `requested` event still carries the PR title in place of that name. Treat the
 signal as untrusted. No artifact, job output or success from it selects a commit.
@@ -1133,8 +1134,8 @@ rows of a revision that declares them.
 ## Required pull request checks
 
 See [the required checks and ruleset verification](../../CONTRIBUTING.md#pull-request-checks).
-Only runs from a pull request event count for job contexts, including
-Native baseline. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
+Job contexts come from pull request runs, including Native baseline. On a
+promotion, Basic CI and Code quality come from the push to `develop`. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
@@ -1193,7 +1194,7 @@ A status refresh cannot substitute for those checks.
 
 ### Extended PR checks
 
-The separate Extended native advisory workflow runs on PR test merges.
+The separate Extended native workflow runs on PR test merges.
 The event base's `tools/automatic_native.py` pins one ID per area in
 `EXTENDED`. Its plan summary names each ID and the first matching reason.
 Basic CI group suggestions and manual requests remain independent.

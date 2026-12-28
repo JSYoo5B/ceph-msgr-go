@@ -104,8 +104,8 @@ def setting(part):
     return part.replace("-", " ")
 
 
-def label(job, arch=True):
-    """Describe one planned job. Its scenario ID and selector are the only required inputs."""
+def describe(job, arch=True):
+    """Return the test one planned job runs and its settings, in order."""
     scenario = job["scenario"]
     details = []
     if match := re.match(r"discovery\.(\d+\.\d+\.\d+)\.", scenario):
@@ -120,21 +120,43 @@ def label(job, arch=True):
     if arch and job.get("arch", "amd64") != "amd64":
         details.append(job["arch"].upper())
     details.append(transport(set(parts)))
-    for part in parts:
-        if part in TRANSPORT or part in first or part in DEFAULTS and not (
-                part == "osd-store-bluestore" and group.startswith("osd")):
-            continue
-        details.append(setting(part))
-    name = purpose(group, test, job.get("test_run"))
-    # The test name can already state its workload.
-    details = [item for item in details if item and item not in name.split()]
-    name = " \u00b7 ".join([name] + details)
-    rows = job.get("sequence_rows")
-    return name + (" (%s rows)" % rows if rows else "")
+    details += [setting(part) for part in parts if part not in TRANSPORT and part not in first and (
+        part not in DEFAULTS or part == "osd-store-bluestore" and group.startswith("osd"))]
+    return purpose(group, test, job.get("test_run")), [item for item in details if item]
 
 
-def batch_names(jobs, arch=True):
-    """Name the jobs of one batch in order. Equal labels fall back to the scenario ID."""
-    names = [label(job, arch) for job in jobs]
+def area(job):
+    """Group a job by the part of Ceph its test covers."""
+    group = re.split(r"[-.]", job["scenario"])[0]
+    return {"osd": "OSD", "rbd": "RBD", "rgw": "RGW", "mds": "CephFS", "cephfs": "CephFS"}.get(group, "MON and MGR")
+
+
+def batch_names(jobs, arch=True, title=None):
+    """Name the jobs of one batch in order: the test, then what sets it apart.
+
+    Only jobs of the same test need settings, and only those that differ.
+    title is the name of the calling job, which the test need not repeat.
+    """
+    described = [describe(job, arch) for job in jobs]
+    siblings = collections.defaultdict(list)
+    for test, details in described:
+        siblings[test].append(details)
+    names = []
+    for job, (test, details) in zip(jobs, described):
+        shared = set.intersection(*map(set, siblings[test]))
+        details = [item for item in details if item not in shared]
+        name = test.removeprefix(title).lstrip() if title and (test + " ").startswith(title + " ") else test
+        # Rows without a selector run the fixture's own suite.
+        if not name or name[0] == "+":
+            name = ("Default suite " + name).strip()
+        name = name[0].upper() + name[1:]
+        if rows := job.get("sequence_rows"):
+            details = details + [rows + " rows"]
+        names.append(name + (" (%s)" % ", ".join(details) if details else ""))
     count = collections.Counter(names)
-    return [name if count[name] == 1 else name + " \u00b7 " + job["scenario"] for name, job in zip(names, jobs)]
+    return [name if count[name] == 1 else name + " " + job["scenario"] for name, job in zip(names, jobs)]
+
+
+def call_name(batch):
+    """The name of the job that calls native-scenarios.yml for a batch."""
+    return batch.get("title") or ("Native %d" % batch["batch"] if batch["batch"] else "Native")

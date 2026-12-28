@@ -37,6 +37,11 @@ on:
         description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include", optional "names"}
         required: true
         type: string
+      max_parallel:
+        description: Native jobs of this call that may run at once
+        required: false
+        type: number
+        default: 6
       ref:
         description: Exact commit to test; empty tests the calling event's own revision
         required: false
@@ -83,7 +88,7 @@ jobs:
       GOWORK: 'off'
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: ${{ inputs.max_parallel }}
       matrix:
         include: ${{ fromJSON(inputs.matrix).include }}
     steps:
@@ -170,7 +175,6 @@ jobs:
         id: checkout
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Bind execution to the requested commit
         id: bind_commit

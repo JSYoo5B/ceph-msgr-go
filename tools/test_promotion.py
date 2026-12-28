@@ -23,7 +23,7 @@ class Receipt(unittest.TestCase):
                 return dict(total_count=0, jobs=[])
             n = int(path.split("/")[-1])
             return dict(id=42, run_attempt=n, run_started_at=f"2026-01-01T0{n}:00:00Z")
-        jobs[-1].update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
+        next(job for job in jobs if job["name"].startswith("Platform")).update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
         with tempfile.TemporaryDirectory() as tmp, patch("candidate_check.matrix_jobs",
                 return_value={job["name"]: job for job in jobs}):
             root = Path(tmp)/"results"
@@ -70,7 +70,7 @@ class Receipt(unittest.TestCase):
             names = []
             for i, job in enumerate(plan["batches"][0]["include"][:2]):
                 name = job["scenario"]
-                label = "Native (0) / " + plan["batches"][0]["names"][i]
+                label = plan["batches"][0]["title"] + " / " + plan["batches"][0]["names"][i]
                 names.append(label)
                 previous.append(dict(mapped[label], conclusion="failure", id=900+i))
                 mapped[label].update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")

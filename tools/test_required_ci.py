@@ -228,7 +228,7 @@ class RequiredTests(unittest.TestCase):
     def test_retarget_without_requirements_holds_every_publisher_on_shared_head(self):
         gate.evaluate(self.api, HEAD)
         self.check("success")
-        self.api.pulls[1]["base"]["ref"] = "main"
+        self.api.pulls[1]["base"]["ref"] = "support/0.1"
         self.api.changes[1] = "2026-12-01T00:00:01Z"
         gate.evaluate(self.api, HEAD)
         self.check("pending")
@@ -237,10 +237,10 @@ class RequiredTests(unittest.TestCase):
             self.check("pending")
         paths = sorted(gate.REQUIRED_WORKFLOWS)
         run = dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
-                   pull_requests=[dict(number=1, base=dict(ref="main"))], path=paths[0])
+                   pull_requests=[dict(number=1, base=dict(ref="support/0.1"))], path=paths[0])
         self.api.runs = [dict(run, path=path) for path in paths[1:]]
         for change in (dict(created_at=self.api.changes[1]), dict(head_sha=NEW), dict(event="push"),
-                       dict(pull_requests=[]), dict(pull_requests=[dict(number=2, base=dict(ref="main"))]),
+                       dict(pull_requests=[]), dict(pull_requests=[dict(number=2, base=dict(ref="support/0.1"))]),
                        dict(pull_requests=[dict(number=1, base=dict(ref="develop"))])):
             self.api.runs.append(run | change)
             gate.evaluate(self.api, HEAD)
@@ -251,6 +251,17 @@ class RequiredTests(unittest.TestCase):
         self.api.changes[1] = "2026-12-01T00:00:03Z"
         gate.evaluate(self.api, HEAD)
         self.check("pending")
+
+    def test_retarget_to_main_needs_only_the_native_baseline(self):
+        # The push to develop checks the commit that a promotion offers.
+        self.api.pulls[1]["base"]["ref"] = "main"
+        self.api.changes[1] = "2026-12-01T00:00:01Z"
+        gate.evaluate(self.api, HEAD)
+        self.check("pending")
+        self.api.runs = [dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z", path=gate.BASELINE,
+                              pull_requests=[dict(number=1, base=dict(ref="main"))])]
+        gate.evaluate(self.api, HEAD)
+        self.check("success")
 
     def test_retarget_requires_fresh_attempt_even_on_shared_head(self):
         gate.apply(self.api, event(), "register")

@@ -1,4 +1,4 @@
-name: Messenger capture PoC
+name: Messenger capture
 
 # Development-only research workflow. It never gates the
 # product: tcpdump, libpcap and tshark run only on the runner, the analyzer is

@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   publish:
+    name: Post benchmark comparison
     cache-mode: read
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-24.04

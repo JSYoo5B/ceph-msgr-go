@@ -20,6 +20,7 @@ permissions: {}
 
 jobs:
   evaluate:
+    name: Update requested CI status
     if: >-
       (github.event_name == 'delete' && github.event.ref_type == 'branch') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&

@@ -15,6 +15,7 @@ from ci_command import MAX_SELECTORS, SELECTOR, SHA, check_pull, write_output
 
 CONTEXT = "Required requested CI"
 MARKER = "<!-- ceph-msgr-required-ci "
+BASELINE = ".github/workflows/native-baseline.yml"
 REQUIRED_WORKFLOWS = {".github/workflows/" + name + ".yml" for name in ("ci", "code", "native-baseline")}
 STATES = ("error", "failure", "pending", "success")
 
@@ -98,7 +99,8 @@ class GitHub:
         changed = self.last_retarget(number, base, sha)
         if not changed:
             return True
-        missing = REQUIRED_WORKFLOWS.copy()
+        # On a promotion, the push to develop supplies the other two.
+        missing = {BASELINE} if base == "main" else REQUIRED_WORKFLOWS.copy()
         page = 1
         while missing:
             # Reruns retain the original creation time. A matching name on

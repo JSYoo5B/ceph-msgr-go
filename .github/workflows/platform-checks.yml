@@ -39,6 +39,7 @@ jobs:
   # Go unit tests on Linux, macOS and Windows with Go 1.25 and 1.27, vet and the pure-Go dependency policy.
   unit:
     if: contains(fromJSON(inputs.matrix).fixed, 'unit')
+    name: Unit tests (${{ matrix.os }}, Go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +64,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Require the planned commit
         shell: bash
@@ -178,7 +178,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Require the planned commit
         shell: bash
@@ -228,6 +227,7 @@ jobs:
   # Race detector with actual Tentacle MON and MGR sessions.
   race:
     if: contains(fromJSON(inputs.matrix).fixed, 'race')
+    name: Race detector
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -237,7 +237,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Require the planned commit
         shell: bash
@@ -353,6 +352,7 @@ jobs:
   # Bounded fuzz runs of every registered compiled root-module fuzz target.
   fuzz:
     if: contains(fromJSON(inputs.matrix).fixed, 'fuzz')
+    name: Fuzzing
     runs-on: ubuntu-24.04
     # The job limit is the sum of the bounds of its two long steps (tools
     # suite with the merge proof; compiled discovery and every registered
@@ -370,7 +370,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Require the planned commit
         shell: bash
@@ -456,7 +455,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Require the planned commit
         shell: bash

@@ -10,6 +10,7 @@ import sys
 DEFINITION = Path(__file__).resolve().parents[1] / "rulesets/main.json"
 REPOSITORY = "JSYoo5B/ceph-msgr-go"
 REPO = f"repos/{REPOSITORY}/"
+CI, CODE = (".github/workflows/" + name + ".yml" for name in ("ci", "code"))
 SUPPORT = re.compile(r"support/0\.(0|[1-9][0-9]*)")
 STABLE = re.compile(r"v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
@@ -109,9 +110,9 @@ def workflow(name):
     if name == "Native baseline":
         return ".github/workflows/native-baseline.yml"
     if name in ("Build, lint and unit tests", "Fixture build and unit checks without a cluster"):
-        return ".github/workflows/ci.yml"
+        return CI
     if name == "Quality tooling tests" or name.startswith(("Lint (", "Vulnerabilities (")):
-        return ".github/workflows/code.yml"
+        return CODE
     if name.startswith("Release candidate validated ("):
         return ".github/workflows/release.yml"
     return None
@@ -121,14 +122,16 @@ def delivery(pr, expected):
     """Check PR jobs and the shared head status through their respective APIs."""
     sha = pr["head"]["sha"]
     sources = {name: workflow(name) for name in expected if name != REQUESTED}
+    # A promotion offers the develop tip, which its push has checked.
+    pushed = {CI, CODE} if pr["base"]["ref"] == "main" else set()
     runs = {}
-    for page in pages(f"actions/runs?event=pull_request&head_sha={sha}&per_page=100"):
+    for page in pages(f"actions/runs?head_sha={sha}&per_page=100"):
         for run in page["workflow_runs"]:
-            if run["head_sha"] != sha or run["event"] != "pull_request":
+            path = run["path"]
+            if (run["head_sha"] != sha or path not in sources.values()
+                    or run["event"] != ("push" if path in pushed else "pull_request")):
                 continue
-            if run["path"] not in sources.values():
-                continue
-            if any(link["number"] == pr["number"] and link["base"]["ref"] == pr["base"]["ref"]
+            if path in pushed or any(link["number"] == pr["number"] and link["base"]["ref"] == pr["base"]["ref"]
                    for link in run["pull_requests"]):
                 key = run["path"]
                 if key not in runs or run["id"] > runs[key]["id"]:

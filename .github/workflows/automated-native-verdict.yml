@@ -25,7 +25,7 @@ defaults:
 
 jobs:
   verdict:
-    name: Planned results
+    name: Verdict
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     cache-mode: read

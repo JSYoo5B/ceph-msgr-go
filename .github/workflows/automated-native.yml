@@ -27,7 +27,7 @@ defaults:
 
 jobs:
   plan:
-    name: Selection
+    name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     cache-mode: read
