@@ -340,35 +340,26 @@ def select_event(event, payload, env, get):
         return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
                     mode="qualify", stage=stage)
 
-    require(event == "workflow_run" and payload["action"] == "completed", "unsupported event")
-    run = payload["workflow_run"]
-    require(run["event"] == "pull_request" and run["path"] == ".github/workflows/pr-target.yml"
-            and run["repository"]["full_name"] == REPOSITORY, "unexpected signal")
-    # PR-controlled text can suggest a lookup, never supply the checkout.
-    # A fork can lack run associations. Check its exact source against the
-    # live PR too, and reject contradictory associations when present.
-    match = re.fullmatch(r"(opened|reopened|synchronize|edited) (main|support/0\.[0-9]+) ([1-9][0-9]*)",
-                         run["display_title"])
-    require(match, "not a candidate update")
-    action, target, number = match[1], match[2], int(match[3])
-    source, branch, head = run["head_repository"]["full_name"], run["head_branch"], full_sha(run["head_sha"])
-    identity = (number, REPOSITORY, target, source, branch, head)
-    require(not run["pull_requests"] or any(
-        pr["number"] == number and pr["base"]["ref"] == target and pr["head"]["sha"] == head
-        for pr in run["pull_requests"]), "wrong pull request")
-    execution["signal_run"] = run["id"]
+    require(event == "pull_request" and payload["action"] in ("opened", "reopened", "synchronize"), "unsupported event")
+    pr = payload["pull_request"]
+    number, repository, target, source, branch, head = pull_identity(pr)
+    require(repository == REPOSITORY, "unexpected target repository")
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
-    current = current_merge(identity, get)
-    sha = full_sha(current["merge_commit_sha"])
-    # The PR can retain an earlier base SHA after the branch moves.
-    # Only the test merge is checked out. Its first parent must be this tip.
-    tip = get(f"git/ref/heads/{target}")
-    require(tip["ref"] == f"refs/heads/{target}" and tip["object"]["type"] == "commit",
-            "unexpected publication ref")
-    base = full_sha(tip["object"]["sha"])
-    return dict(execution, action=action, pull=number, target=target, base=base, head=head,
+    # The event's test merge is what every job checks out. Its first parent is
+    # the target tip that was merged, which the PR's own base SHA can lag behind.
+    sha = full_sha(env["GITHUB_SHA"])
+    require(controller == sha, "wrong test merge")
+    merge = get(f"git/commits/{sha}")
+    parents = [full_sha(parent["sha"]) for parent in merge["parents"]]
+    require(merge["sha"] == sha and len(parents) == 2 and parents[1] == head, "wrong test merge parents")
+    return dict(execution, action=payload["action"], pull=number, target=target, base=parents[0], head=head,
                 tested=sha, mode="qualify", stage=stage)
+
+
+def run_head(execution):
+    """Return the head SHA that GitHub records for the run and its jobs."""
+    return execution["head"] if execution["event"] == "pull_request" else execution["controller"]
 
 
 def event_execution():
@@ -386,7 +377,7 @@ def bind_execution(execution, sha, mode):
     require(execution["tested"] == sha and execution["mode"] == mode, "wrong event candidate")
     if mode == "representative":
         require(execution["event"] == "workflow_dispatch", "representative requires manual dispatch")
-    if execution["event"] == "workflow_run":
+    if execution["event"] == "pull_request":
         parents = subprocess.check_output(["git", "show", "-s", "--format=%P", sha], text=True)
         require(parents.split() == [execution["base"], execution["head"]], "wrong test merge parents")
 
@@ -522,7 +513,7 @@ def evaluate(plan, results, sha, mode, run, attempt):
         job = plan["batches"][batch]["include"][index]
         require(match[5] == job["scenario"] == record["scenario"] and
                 job.get("arch", "amd64") == record["planned_arch"], "wrong scenario or architecture")
-        if (plan.get("execution", {}).get("event") == "workflow_run" and record.get("accepted") is True):
+        if (plan.get("execution", {}).get("event") == "pull_request" and record.get("accepted") is True):
             inventory = Path(source).with_name("cleanup-inventory.json")
             require(record["native_cleanup"] == "verified" and json.loads(inventory.read_text())["verdict"] == "verified",
                     "unverified candidate cleanup")
@@ -748,7 +739,7 @@ def verdict(args):
     if args.mode == "qualify":
         required = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         verify_coverage(plan, required)
-        if execution["event"] != "workflow_run":
+        if execution["event"] != "pull_request":
             report_recoveries(args.results, args.sha, args.run, args.attempt)
     else:
         print("Observations only. This run cannot qualify a candidate.")

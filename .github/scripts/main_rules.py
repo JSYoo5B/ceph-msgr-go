@@ -112,6 +112,8 @@ def workflow(name):
         return ".github/workflows/ci.yml"
     if name == "Quality tooling tests" or name.startswith(("Lint (", "Vulnerabilities (")):
         return ".github/workflows/code.yml"
+    if name.startswith("Release candidate validated ("):
+        return ".github/workflows/release.yml"
     return None
 
 
@@ -195,18 +197,6 @@ def verify_producers(target, model, registered):
     for pr in pulls:
         classify_pr(target, pr["head"]["ref"], pr["head"]["repo"]["full_name"], registered)
         expected = checks(model["rules"])
-        if target != "develop":
-            name = f"Release candidate validated ({target})"
-            expected.remove(name)
-            sha = pr["merge_commit_sha"]
-            rows = [c for page in pages(f"commits/{sha}/check-runs?per_page=100") for c in page["check_runs"]
-                    if c["name"] == name]
-            if (len(rows) != 1 or rows[0]["app"]["id"] != 15368 or rows[0]["head_sha"] != sha
-                    or not re.fullmatch(r"[0-9]+:" + str(pr["number"]) + r":[a-f0-9]{64}", rows[0]["external_id"] or "")):
-                raise ValueError("missing or foreign candidate producer on " + target)
-            run, = pages("actions/runs/" + rows[0]["external_id"].split(":")[0])
-            if run["event"] != "workflow_run" or run["path"] != ".github/workflows/release.yml":
-                raise ValueError("wrong candidate controller")
         missing = expected - delivery(pr, expected).keys()
         if missing:
             raise ValueError(f"missing producers for {target}: {sorted(missing)}")

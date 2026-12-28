@@ -67,7 +67,8 @@ def pages(url, key):
 
 
 def candidate_run(run):
-    if run["event"] == "workflow_run":
+    # Runs before the matrix moved to the PR have the event workflow_run.
+    if run["event"] in ("pull_request", "workflow_run"):
         return re.fullmatch(r"candidate (?:opened|reopened|synchronize|edited) (main|support/0\.[0-9]+) "
                             r"([1-9][0-9]*) ([a-f0-9]{40})", run.get("display_title", ""))
 

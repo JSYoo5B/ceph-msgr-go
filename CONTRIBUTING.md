@@ -74,8 +74,7 @@ Basic CI, Code quality, PR native, ARM64, extended native, structural
 collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
-distinguishes text edits from base changes for the default-branch gate
-and release planner. It supplies no check evidence. Basic CI keeps push,
+distinguishes text edits from base changes for the default-branch gate. It supplies no check evidence. Basic CI keeps push,
 schedule and manual dispatches separate.
 
 After a manual target change or an automatic move following deletion of a
@@ -126,7 +125,6 @@ target stays `main`. See [release eligibility](docs/contributing/releasing.md).
 | ARM64 advisory schedule (Wednesday 03:41 UTC) | `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
 | Tentacle patch discovery | Dispatch ref, normally `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
 | Diagnostics proof | Dispatch ref, normally `develop` | Probe, reference build and archive checks at the selected event SHA. |
-| Qualification progress (every 15 minutes, and each candidate run) | `develop` | No checkout of a candidate. The publisher reads the release controller's runs and plan as data and writes one advisory check on the PR head. |
 | Structural review evidence | PR test merge | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
 | Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
 | Benchmark comparison evidence | PR test merge | As for the structural review evidence. |

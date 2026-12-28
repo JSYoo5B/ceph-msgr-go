@@ -120,7 +120,7 @@ def main(command):
         require(env["NATIVE"] == "skipped" and source == env["REUSE"], "missing trial evidence")
     else:
         require(env["NATIVE"] == "success", "incomplete trial")
-        plan["execution"] = dict(event="workflow_run")
+        plan["execution"] = dict(event="pull_request")
         release.evaluate(plan, root/"results", trial["tested"], "rehearse", trial["run"], attempt)
     data = dict(trial, scope=scope, attempt=attempt, control=control, reuse=env["REUSE"], cleanup="verified")
     (root/"trial.json").write_bytes(release.canonical(data))
