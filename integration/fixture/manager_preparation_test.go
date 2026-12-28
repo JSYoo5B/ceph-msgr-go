@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -472,19 +473,34 @@ func TestTruncatedMonitorRefusalsAreReadFromTheCompleteLog(t *testing.T) {
 	}
 
 	// Evidence that is not read to its end, or whose window is unknown, stays
-	// incomplete.
+	// incomplete. The read error comes once, after the last bytes or together
+	// with them; the latter fill an exact-count read at a whole frame or header.
+	oversized := dockerLogFrame(2, since.Format(time.RFC3339Nano)+" "+strings.Repeat("x", 100_000)+"\n")
 	for name, log := range map[string]string{
-		"short line":     log + entry(0, "40.990", "cephx server mgr.b:"),
-		"short frame":    log + entry(0, "40.990", reclaim("mgr.b", "600"))[:60],
-		"oversized line": log + dockerLogFrame(2, since.Format(time.RFC3339Nano)+" "+strings.Repeat("x", 100_000))[:70_000],
-		"header":         log + "\x02\x00",
+		"short line":            log + entry(0, "40.990", "cephx server mgr.b:"),
+		"short frame":           log + entry(0, "40.990", reclaim("mgr.b", "600"))[:60],
+		"oversized line":        log + oversized[:70_000],
+		"header":                log + "\x02\x00",
+		"no byte":               "",
+		"whole frame":           log,
+		"whole oversized frame": log + oversized,
+		"whole header":          log + oversized[:8],
+		"empty frame":           log + dockerLogFrame(2, ""),
 	} {
-		observed := observe()
-		if err := complete(observed, io.MultiReader(strings.NewReader(log), &failOnceReader{err: io.ErrClosedPipe})); !errors.Is(err, io.ErrClosedPipe) {
-			t.Error("read failure after a partial", name, err)
-		}
-		if _, err := interpretManagerRefusals(observed, false); err == nil || !strings.Contains(err.Error(), "mon.a") {
-			t.Error("incomplete refusal evidence accepted after a partial", name, err)
+		for delivery, wrap := range map[string]func(io.Reader) io.Reader{
+			"after": func(r io.Reader) io.Reader { return r },
+			"with":  iotest.DataErrReader,
+		} {
+			observed := observe()
+			if err := complete(observed, wrap(io.MultiReader(strings.NewReader(log), &failOnceReader{err: io.ErrUnexpectedEOF}))); !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Error("read failure", delivery, name, err)
+			}
+			if observed.Monitors[0].Status != ctdiagnostics.LogTruncated {
+				t.Error("the window is no longer truncated after a read failure", delivery, name)
+			}
+			if _, err := interpretManagerRefusals(observed, false); err == nil || !strings.Contains(err.Error(), "mon.a") {
+				t.Error("incomplete refusal evidence accepted after a read failure", delivery, name, err)
+			}
 		}
 	}
 	for name, log := range map[string]string{

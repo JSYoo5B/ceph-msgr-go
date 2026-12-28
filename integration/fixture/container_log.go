@@ -33,6 +33,9 @@ var errContainerLogExceedsBound = errors.New("container log exceeds its bound")
 // with interpretation and bounds owned by read. The latest-process MGR
 // refusal read uses diagnostics.CollectManagerRefusals (nativeManagerRefusal)
 // and comes here only for the MON windows that it truncates.
+//
+// A read error stays: read gets it again from every later read, so an
+// exact-count read that dropped it cannot turn it into a clean end.
 func withContainerLog(ctx context.Context, open containerLogOpener, read func(io.Reader) error) (err error) {
 	logs, err := open(ctx)
 	if err != nil {
@@ -40,9 +43,24 @@ func withContainerLog(ctx context.Context, open containerLogOpener, read func(io
 	}
 	closeLog := sync.OnceValue(logs.Close)
 	stop := context.AfterFunc(ctx, func() { _ = closeLog() })
-	readErr := read(logs)
+	readErr := read(&stickyErrorReader{r: logs})
 	stop()
 	return errors.Join(readErr, ctx.Err(), closeLog())
+}
+
+// stickyErrorReader returns the first error of r, io.EOF included, from every
+// later read. io.ReadFull and io.CopyN drop an error that comes with the last
+// bytes they need, and an io.Reader need not repeat it.
+type stickyErrorReader struct {
+	r   io.Reader
+	err error
+}
+
+func (s *stickyErrorReader) Read(p []byte) (n int, err error) {
+	if s.err == nil {
+		n, s.err = s.r.Read(p)
+	}
+	return n, s.err
 }
 
 // scanContainerLog lets a streaming reader consume up to limit bytes.
@@ -73,7 +91,8 @@ const dockerLogLineBytes = 64 << 10
 // separately. Of a longer line it passes the first dockerLogLineBytes with
 // cut set, and reads and drops the rest. Any read error, and an end inside a
 // frame, fails the scan; stdcopy.StdCopy accepts the latter as a complete
-// log. visit must not retain line.
+// log. r must repeat its error, as the reader of withContainerLog does. visit
+// must not retain line.
 func scanDockerLogLines(r io.Reader, visit func(line []byte, cut bool) error) error {
 	var streams [2]dockerLogLine
 	var header [8]byte
