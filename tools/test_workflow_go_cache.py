@@ -28,7 +28,7 @@ The layout this test requires (tools/go_cache.py):
   located path, key and restore keys, before any other step;
 - a job saves them at most once, after that restore, with the same path and
   key, only from trusted default-branch code: the condition requires the
-  default branch, an event among push, schedule and manual dispatch, the
+  default branch, an event of schedule and manual dispatch, the
   tested checkout's HEAD being the event's commit (the located `revision`,
   so a `/ci run` request or a dispatch that tests another revision never
   writes) and no exact restore, and it never runs when the job failed or
@@ -84,7 +84,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 REF = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
-TRUSTED_EVENTS = {"push", "schedule", "workflow_dispatch"}
+TRUSTED_EVENTS = {"schedule", "workflow_dispatch"}
 BOUND = "steps.go_cache.outputs.revision == github.sha"
 RESTORED = "steps.go_cache_restore.outputs.cache-hit != 'true'"
 EVENTS = re.compile(r"\(?github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*\)?")
@@ -334,7 +334,7 @@ def job_problems(name, job_name, job):
             result.append("%s: the Go cache save does not save the located path under the located key" % where)
         events = save_events(condition)
         if events is None:
-            result.append("%s: the Go cache save is not limited to the default branch's own revision on push, "
+            result.append("%s: the Go cache save is not limited to the default branch's own revision on a "
                           "schedule or dispatch without an exact restore" % where)
         if re.search(r"\b(?:always|failure|cancelled)\(\)", condition) or field(step, "continue-on-error"):
             result.append("%s: the Go cache save runs or fails without the job's checks passing" % where)
@@ -459,7 +459,7 @@ RESTORE = """      - name: Restore the Go caches
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
 """
-TRUSTED = REF + " && (github.event_name == 'push' || github.event_name == 'schedule')"
+TRUSTED = REF + " && (github.event_name == 'schedule')"
 CONDITION = "%s && %s && %s" % (TRUSTED, BOUND, RESTORED)
 SAVE = """      - name: Save the Go caches from the default branch
         id: go_cache_save
@@ -676,14 +676,15 @@ class WorkflowGoCacheTest(unittest.TestCase):
                          ["ci.yml basic: the Go cache restore is not one restore of the located path, key and prefix"])
 
     def test_an_untrusted_or_unconditional_save_is_refused(self):
-        refused = ["ci.yml basic: the Go cache save is not limited to the default branch's own revision on push, "
+        refused = ["ci.yml basic: the Go cache save is not limited to the default branch's own revision on a "
                    "schedule or dispatch without an exact restore"]
-        events = "(github.event_name == 'push' || github.event_name == 'schedule')"
+        events = "(github.event_name == 'schedule')"
         for condition in (
                 # Any default-branch event, a pull request or a comment.
                 "%s && %s && %s" % (REF, BOUND, RESTORED),
                 "%s && github.event_name != 'pull_request' && %s && %s" % (REF, BOUND, RESTORED),
-                "%s && (github.event_name == 'push' || github.event_name == 'pull_request') && %s && %s"
+                "%s && (github.event_name == 'schedule' || github.event_name == 'push') && %s && %s" % (REF, BOUND, RESTORED),
+                "%s && (github.event_name == 'schedule' || github.event_name == 'pull_request') && %s && %s"
                 % (REF, BOUND, RESTORED),
                 "%s && (github.event_name == 'issue_comment') && %s && %s" % (REF, BOUND, RESTORED),
                 # Another branch.
@@ -712,8 +713,8 @@ class WorkflowGoCacheTest(unittest.TestCase):
     def test_an_unreachable_producer_is_refused(self):
         unreachable = "Go cache family basic: its writer ci.yml basic does not run on a schedule"
         self.assertEqual(problems({"ci.yml": REVISION.replace(WEEKLY, "")}), [unreachable])
-        pushed = REVISION.replace(TRUSTED, REF + " && (github.event_name == 'push')")
-        self.assertEqual(problems({"ci.yml": pushed}), [unreachable])
+        manual = REVISION.replace(TRUSTED, REF + " && (github.event_name == 'workflow_dispatch')")
+        self.assertEqual(problems({"ci.yml": manual}), [unreachable])
         # A dependency family that pull requests read needs the same producer.
         pulled = TRIGGERS.replace(WEEKLY, "") + BASIC
         self.assertEqual(problems({"code.yml": pulled}),

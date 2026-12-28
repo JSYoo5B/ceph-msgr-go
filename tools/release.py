@@ -40,6 +40,9 @@ ARM64 = (
 )
 # The account runs 40 jobs at once. Leave 8 to other work and 12 to the platform checks.
 NATIVE_RUNNERS = 19
+# One run can list 1000 artifacts. The reserve holds the diagnostics of failed and
+# retried tests, reviewed success evidence and the results of repeated jobs.
+ARTIFACT_LIMIT, ARTIFACT_RESERVE = 1000, 200
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
 IMAGE_SOURCES = {
     "windows": ("tools/native_env.py", "IMAGE"),
@@ -375,6 +378,14 @@ def bind_execution(execution, sha, mode):
         require(parents.split() == [execution["base"], execution["head"]], "wrong test merge parents")
 
 
+def require_artifact_room(plan, existing):
+    """actions/download-artifact silently drops results past its listing limit."""
+    planned = sum(len(batch["include"]) for batch in plan["batches"]) + len(plan["fixed"])
+    require(existing + planned <= ARTIFACT_LIMIT - ARTIFACT_RESERVE,
+            "%d artifacts of earlier attempts and %d planned jobs do not fit in one run. "
+            "Repeat only the failed jobs, or push a new commit." % (existing, planned))
+
+
 def plan_command(args):
     revision(args.sha, checkout=True)
     plan = build(args.sha, planner.load_catalog_document(args.sha), args.mode,
@@ -382,6 +393,7 @@ def plan_command(args):
     if os.getenv("RELEASE_EXECUTION"):
         plan["execution"] = json.loads(os.environ["RELEASE_EXECUTION"])
         bind_execution(plan["execution"], args.sha, args.mode)
+    require_artifact_room(plan, int(os.getenv("ARTIFACTS", "0")))
     planner.require_revision_pins(args.sha, [job for batch in plan["batches"] for job in batch["include"]])
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))

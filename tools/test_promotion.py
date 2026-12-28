@@ -88,7 +88,6 @@ class Receipt(unittest.TestCase):
                     compact(first)
                 else:
                     shutil.rmtree(first)
-                    shutil.rmtree(root.parent/"records"/"native-qualification-42-1-0-1")
             receipt, rows = promotion.record(plan, 2, root, get)
             for i, name in enumerate(names):
                 self.assertEqual(rows[name]["workflow_failure"], dict(id=900+i, attempt=1, verdict="failure"))
@@ -97,7 +96,7 @@ class Receipt(unittest.TestCase):
                 self.assertEqual(rows[name]["scenario"], plan["batches"][0]["include"][i]["scenario"])
             original = rows[names[0]]["failure_evidence"]
             self.assertEqual(original["native_cleanup"], "leaked")
-            self.assertEqual(original["qualification"], "native-qualification-42-1-0-0")
+            self.assertTrue(original["scenario"].startswith("scenario-42-1-0-0-"))
             self.assertEqual(len(original["evidence_digest"]), 64)
             self.assertEqual(rows[names[1]]["failure_evidence"], dict(native_cleanup="unobserved"))
             self.assertEqual(receipt["jobs_digest"], release.fingerprint(rows))

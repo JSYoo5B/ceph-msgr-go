@@ -32,9 +32,6 @@ def fixture():
 
 
 def compact(folder):
-    key = "-".join(folder.name.split("-")[1:5])
-    directory = folder.parent.parent/"records"/("native-qualification-" + key)
-    directory.mkdir(parents=True, exist_ok=True)
     row = json.loads((folder/"result.json").read_text())
     data = dict(result=row, sha256={})
     tests = dict(passed=True)
@@ -45,9 +42,11 @@ def compact(folder):
             data["sha256"]["first-failure/" + name] = "1"*64
     (folder/"tests.json").write_text(json.dumps(tests))
     for path in folder.iterdir():
+        if path.name == "qualification-record.json":
+            continue
         name = path.name if path.name == "release-retry.json" else "scenario-result/" + path.name
         data["sha256"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    (directory/"qualification-record.json").write_text(json.dumps(data))
+    (folder/"qualification-record.json").write_text(json.dumps(data))
 
 
 def results(plan, root):

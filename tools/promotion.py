@@ -10,6 +10,7 @@ import release
 from release import fingerprint, require
 
 EVIDENCE = "Promotion evidence"
+RECORD = "qualification-record.json"
 
 
 def commit(get, sha):
@@ -51,22 +52,17 @@ def executions(plan, attempt, jobs, get):
 
 def failed_native(root, event, batch, position, name, attempt):
     """Keep only identifiers, hashes and cleanup from the first failed attempt."""
-    key = f"{event['run_id']}-{attempt}-{batch}-{position}"
-    scenario = root/f"scenario-{key}-{name}"/"result.json"
-    evidence = root.parent/"records"/f"native-qualification-{key}"/"qualification-record.json"
+    scenario = root/f"scenario-{event['run_id']}-{attempt}-{batch}-{position}-{name}"/"result.json"
+    evidence = scenario.with_name(RECORD)
     details = dict(native_cleanup="unobserved")
-    result = None
     if scenario.is_file():
         result = json.loads(scenario.read_text())
         details.update(scenario=scenario.parent.name, result_digest=hashlib.sha256(scenario.read_bytes()).hexdigest())
-    if evidence.is_file():
-        compact = json.loads(evidence.read_text())
-        if result is not None:
+        if evidence.is_file():
+            compact = json.loads(evidence.read_text())
             require(result == compact["result"] and details["result_digest"] ==
                     compact["sha256"]["scenario-result/result.json"], "different failure evidence")
-        result = compact["result"]
-        details.update(qualification=evidence.parent.name, evidence_digest=fingerprint(compact))
-    if result is not None:
+            details["evidence_digest"] = fingerprint(compact)
         require(result["run_id"] == int(event["run_id"]) and result["run_attempt"] == attempt
                 and result["scenario"] == name and result["commit"] == event["tested"]
                 and result["controller_sha"] == event["controller"]
@@ -75,8 +71,8 @@ def failed_native(root, event, batch, position, name, attempt):
     return details
 
 
-def native(folder, evidence, event, job, index):
-    compact = json.loads((evidence/"qualification-record.json").read_text())
+def native(folder, event, job, index):
+    compact = json.loads((folder/RECORD).read_text())
     hashes = compact["sha256"]
     for key in ("result.json", "tests.json", "cleanup-inventory.json", "release-retry.json"):
         path = folder/key
@@ -123,8 +119,7 @@ def record(plan, attempt, root, get):
         row, scenario = rows[name], job["scenario"]
         index = row["attempt"]
         folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{scenario}"
-        evidence = root.parent/"records"/f"native-qualification-{event['run_id']}-{index}-{number}-{i}"
-        row.update(native(folder, evidence, event, job, index), scenario=scenario)
+        row.update(native(folder, event, job, index), scenario=scenario)
         if "workflow_failure" in row:
             row["failure_evidence"] = failed_native(root, event, number, i, scenario, row["workflow_failure"]["attempt"])
     for group, check in plan["coverage"]["platform"].items():
