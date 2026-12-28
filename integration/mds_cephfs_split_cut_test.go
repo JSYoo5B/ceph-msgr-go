@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"os"
 	"slices"
@@ -25,42 +25,92 @@ import (
 
 // The test cuts the connection between two split reconnect fragments.
 // The client's MDS dials go straight to the daemon, without the
-// recovery relay, so that every Messenger frame reaches the connection as one
-// write (transport.Writer writes each frame with one WriteFull). The cut is armed
-// for the next dial of the replacement's endpoint. On that connection the
-// first reconnect fragment passes only when the daemon connection accepted
-// every byte of it, and the next write is refused unsent and closes the
-// connection. The product then resumes its Messenger session on a new
-// connection. Nothing here changes frame contents.
+// recovery relay, so the cut sees the byte stream the Messenger writes. A
+// write is no unit of the protocol: the Messenger sends queued small frames
+// with one write, so one write may carry both fragments, and each may also
+// have its own. The cut therefore works on the end of the first
+// fragment's frame, a position in the stream, wherever the writes begin and
+// end. It is armed for the next dial of the replacement's endpoint. On that
+// connection every byte up to that position reaches the daemon connection,
+// no byte after it does, and the connection is closed: at once if the same
+// write holds more, or at the next write. The product then resumes its
+// Messenger session on a new connection. Nothing here changes frame contents.
 //
-// What identifies the two writes depends on the connection mode:
+// What locates the end of the first fragment depends on the connection mode:
 //
-//   - crc: frames are plaintext. Each write is decoded as exactly one
-//     Messenger frame (transport.Reader, CRCs checked, no byte left over) and, for
-//     a MESSAGE frame, as MClientReconnect (mds.DecodeReconnect). The passed
-//     write must be the first MClientReconnect, marked "more"; the refused
-//     write must be the MClientReconnect of the next message sequence. The
-//     inodes of both are kept, so the cell can compare them with the
-//     replacement's per-capability log.
-//   - secure: frames are encrypted and only write boundaries and lengths are
-//     observable. The passed write is the first one of at least
-//     splitCutFrameBytes and the refused write the next one, of at least
-//     splitCutMessageBytes. That it is the second fragment rests on the
-//     writer's one write per frame and on nothing else being queued then (no
-//     resubmission or cap flush in this recipe, keepalives an hour apart);
-//     the secure row does not observe it.
+//   - crc: frames are plaintext. Each write is decoded into its Messenger
+//     frames (transport.Reader, CRCs checked) and each MESSAGE frame as
+//     MClientReconnect (mds.DecodeReconnect). The passed frame must be the
+//     first MClientReconnect, marked "more"; the first withheld frame must be
+//     the MClientReconnect of the next message sequence.
+//   - secure: frames are encrypted and only lengths are observable. The test
+//     splits the same state under the same bound (planSplitCut) and takes
+//     each fragment's exact on-wire length from the secure frame codec. The
+//     first fragment is located only in a write of exactly its length or of
+//     exactly both lengths together, so a write with any other frame in it is
+//     never cut, and the check fails.
+//
+// Two observations that do not depend on that position confirm it in both
+// modes. The replacement's per-capability log must place the inodes of the
+// two fragments in its first two reconnect messages. And the first
+// message-sized write on the resumed connection must be the second
+// fragment alone: the client sends again exactly what the daemon's resume
+// answer did not acknowledge, so the daemon had received the first fragment
+// in full and nothing of the second as a message.
 
-// splitCutFrameBytes is the least size of a write the secure cut treats as
-// the first reconnect fragment: half the 8 KiB fragment bound of the recipe.
-const splitCutFrameBytes = 4 << 10
+// splitCutFragment is one planned fragment: its inodes and the length of its
+// frame on a secure connection.
+type splitCutFragment struct {
+	Bytes  int
+	Inodes []uint64
+}
 
-// splitCutMessageBytes is the least size of the refused write on the secure
-// row: larger than any control frame (ACK, keepalive), which carry at most a
-// few dozen payload bytes.
-const splitCutMessageBytes = 512
+// planSplitCut splits a reconnect state as the client does (capabilities in
+// inode order, as many as the message bound admits, realms in the last
+// message) and measures the secure frame of each fragment.
+func planSplitCut(caps []cephmds.CapReconnect, realms []cephmds.RealmReconnect, limit uint32) ([]splitCutFragment, error) {
+	caps = slices.Clone(caps)
+	slices.SortFunc(caps, func(a, b cephmds.CapReconnect) int { return cmp.Compare(a.Ino, b.Ino) })
+	var plan []splitCutFragment
+	for {
+		n, more := len(caps), false
+		m, err := mdsproto.EncodeReconnect(caps, realms, false)
+		for err == nil && m.FrameSize() > uint64(limit) {
+			// The realms alone may need another message.
+			if more {
+				n--
+			}
+			if more = true; n == 0 {
+				return nil, errors.New("a reconnect capability exceeds the message bound")
+			}
+			m, err = mdsproto.EncodeReconnect(caps[:n], nil, true)
+		}
+		if err != nil {
+			return nil, err
+		}
+		var frame bytes.Buffer
+		w := transport.NewWriter(&frame, 1<<20)
+		// The length does not depend on the key.
+		if err := w.EnableSecure(make([]byte, 16), make([]byte, 12)); err != nil {
+			return nil, err
+		}
+		if err := w.Write(transport.MessageFrame(m)); err != nil {
+			return nil, err
+		}
+		f := splitCutFragment{Bytes: frame.Len()}
+		for _, c := range caps[:n] {
+			f.Inodes = append(f.Inodes, c.Ino)
+		}
+		if plan = append(plan, f); !more {
+			return plan, nil
+		}
+		caps = caps[n:]
+	}
+}
 
-// splitCutFrame is the decoded witness of one write on the crc row.
+// splitCutFrame is one decoded frame on the crc row, Bytes long on the wire.
 type splitCutFrame struct {
+	Bytes    int
 	Tag      uint8
 	Type     uint16 `json:",omitempty"`
 	Sequence uint64 `json:",omitempty"`
@@ -69,14 +119,12 @@ type splitCutFrame struct {
 	Error    string `json:",omitempty"`
 }
 
-// splitCutWrite is one write on the cut connection: its length, the bytes
-// the daemon connection accepted (absent for the refused write) and, on the
-// crc row, its frame.
+// splitCutWrite is one write: its length, the bytes the daemon connection
+// accepted and, on the crc row, its frames. A write that is not a run of
+// whole frames (the banner) has one frame with an error.
 type splitCutWrite struct {
-	Bytes     int
-	Forwarded *int           `json:",omitempty"`
-	Frame     *splitCutFrame `json:",omitempty"`
-	Refused   bool           `json:",omitempty"`
+	Bytes, Forwarded int
+	Frames           []*splitCutFrame `json:",omitempty"`
 }
 
 // splitCutEvidence is the retained record of the cut.
@@ -84,14 +132,19 @@ type splitCutEvidence struct {
 	Endpoint string
 	// Mode is the connection mode, Witness "frame" (crc) or "length".
 	Mode, Witness string
-	// Writes are the writes on the cut connection in order; the last one is
-	// the refused write.
+	// Plan is the test's own split of the state.
+	Plan []splitCutFragment
+	// Writes are the writes on the cut connection in order, up to the cut.
 	Writes []splitCutWrite
-	// PassedFragmentBytes is the size of the fragment that passed in full,
-	// and RefusedBytes the size of the write refused at the cut.
-	PassedFragmentBytes, RefusedBytes int
-	// Passed and Refused are their frames on the crc row.
-	Passed, Refused *splitCutFrame `json:",omitempty"`
+	// PassedFragmentBytes is the length of the first fragment's frame, which
+	// passed in full. WithheldBytes counts the bytes of the write at the cut
+	// that were not forwarded, and SharedWrite tells that this write also
+	// held the first fragment.
+	PassedFragmentBytes, WithheldBytes int
+	SharedWrite                        bool
+	// Passed is the first fragment's frame and Withheld the first frame
+	// after the cut, on the crc row.
+	Passed, Withheld *splitCutFrame `json:",omitempty"`
 	// ShortWrite records a write the daemon connection did not accept in
 	// full, or that failed; the cut is then not evidence.
 	ShortWrite string `json:",omitempty"`
@@ -100,6 +153,9 @@ type splitCutEvidence struct {
 	// is the connection's Messenger resume count once the session opened.
 	DialsAfterCut int
 	Resumes       uint64
+	// Resent is the first message-sized write after the cut on a resumed
+	// connection (splitCut.resent).
+	Resent *splitCutWrite `json:",omitempty"`
 }
 
 // splitCut arms and records the cut.
@@ -120,11 +176,16 @@ func newSplitCut(record *splitCutEvidence, crc bool) *splitCut {
 	return &splitCut{record: record, crc: crc}
 }
 
-// arm makes the next dial of endpoint the cut connection.
-func (c *splitCut) arm(endpoint string) {
+// arm makes the next dial of endpoint the cut connection of the planned
+// fragments.
+func (c *splitCut) arm(endpoint string, plan []splitCutFragment) error {
+	if len(plan) < 2 {
+		return fmt.Errorf("the reconnect state has %d fragments; the cut needs two", len(plan))
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.armed, c.record.Endpoint = endpoint, endpoint
+	c.armed, c.record.Endpoint, c.record.Plan = endpoint, endpoint, plan
+	return nil
 }
 
 // wrap returns the connection of one dial of address.
@@ -135,26 +196,37 @@ func (c *splitCut) wrap(address string, conn net.Conn) net.Conn {
 		return conn
 	}
 	if c.used {
-		if c.cut {
-			c.record.DialsAfterCut++
+		if !c.cut {
+			return conn
 		}
-		return conn
+		c.record.DialsAfterCut++
+		return &splitCutResumed{Conn: conn, cut: c}
 	}
 	c.used = true
 	return &splitCutConn{Conn: conn, cut: c}
 }
 
-// decodeSplitCutFrame decodes one write as exactly one crc-mode frame and a
-// MESSAGE frame as MClientReconnect. Any other frame keeps its tag only.
-func decodeSplitCutFrame(p []byte) *splitCutFrame {
+// decodeSplitCutFrames decodes p as a run of whole crc-mode frames.
+func decodeSplitCutFrames(p []byte) []*splitCutFrame {
 	input := bytes.NewReader(p)
-	f, err := transport.NewReader(input, 1<<20).Read()
-	if err == nil && input.Len() != 0 {
-		err = fmt.Errorf("%d bytes after the frame", input.Len())
+	reader := transport.NewReader(input, 1<<20)
+	var frames []*splitCutFrame
+	for input.Len() != 0 {
+		before := input.Len()
+		f, err := reader.Read()
+		if err != nil {
+			return []*splitCutFrame{{Bytes: len(p), Error: "not whole crc-mode frames: " + err.Error()}}
+		}
+		out := decodeSplitCutFrame(f)
+		out.Bytes = before - input.Len()
+		frames = append(frames, out)
 	}
-	if err != nil {
-		return &splitCutFrame{Error: "not one crc-mode frame: " + err.Error()}
-	}
+	return frames
+}
+
+// decodeSplitCutFrame describes f and decodes a MESSAGE frame as
+// MClientReconnect. Any other frame keeps its tag only.
+func decodeSplitCutFrame(f transport.Frame) *splitCutFrame {
 	out := &splitCutFrame{Tag: uint8(f.Tag)}
 	if f.Tag != transport.Message {
 		return out
@@ -185,9 +257,9 @@ func (f *splitCutFrame) reconnect() bool {
 	return f != nil && f.Error == "" && f.Tag == uint8(transport.Message) && f.Type == ceph.ClientReconnectMessage
 }
 
-// check requires a completed cut between the first fragment, accepted in
-// full, and the next write, identified as the next fragment by the mode's
-// witness, and a resumed connection.
+// check requires a completed cut after the first fragment, accepted in full,
+// the second fragment as what the cut withheld, and a resumed connection that
+// carried the second fragment and not the first.
 func (c *splitCut) check(resumes uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -198,32 +270,44 @@ func (c *splitCut) check(resumes uint64) error {
 		return errors.New("the reconnect connection was not cut between fragments")
 	case r.ShortWrite != "":
 		return fmt.Errorf("a write on the cut connection was not accepted in full: %s", r.ShortWrite)
-	case c.crc && (!r.Passed.reconnect() || !r.Passed.More || len(r.Passed.Inodes) == 0):
-		return fmt.Errorf("the write that passed is not a nonfinal MClientReconnect: %+v", r.Passed)
-	case c.crc && (!r.Refused.reconnect() || r.Refused.Sequence != r.Passed.Sequence+1 || len(r.Refused.Inodes) == 0):
-		return fmt.Errorf("the refused write is not the next MClientReconnect after sequence %d: %+v", r.Passed.Sequence, r.Refused)
-	case !c.crc && (r.PassedFragmentBytes < splitCutFrameBytes || r.RefusedBytes < splitCutMessageBytes):
-		return fmt.Errorf("the cut did not fall between two fragment-sized writes: passed %d, refused %d bytes", r.PassedFragmentBytes, r.RefusedBytes)
+	case c.crc && (!r.Passed.More || len(r.Passed.Inodes) == 0):
+		return fmt.Errorf("the frame that passed is not a nonfinal MClientReconnect: %+v", r.Passed)
+	case c.crc && (!r.Withheld.reconnect() || r.Withheld.Sequence != r.Passed.Sequence+1 || len(r.Withheld.Inodes) == 0):
+		return fmt.Errorf("the withheld frame is not the next MClientReconnect after sequence %d: %+v", r.Passed.Sequence, r.Withheld)
+	case !c.crc && r.WithheldBytes != r.Plan[1].Bytes:
+		return fmt.Errorf("the cut withheld %d bytes after the first fragment, the second fragment has %d", r.WithheldBytes, r.Plan[1].Bytes)
 	case r.DialsAfterCut == 0 || resumes == 0:
 		return fmt.Errorf("the cut connection was not resumed: %d dials after the cut, %d resumes", r.DialsAfterCut, resumes)
+	case r.Resent == nil:
+		return errors.New("the resumed connection carried no reconnect fragment")
+	case c.crc && (len(r.Resent.Frames) != 1 || r.Resent.Frames[0].Sequence != r.Withheld.Sequence || !slices.Equal(r.Resent.Frames[0].Inodes, r.Withheld.Inodes)):
+		return fmt.Errorf("the resumed connection did not start with the withheld fragment of sequence %d alone: %+v", r.Withheld.Sequence, r.Resent.Frames)
+	case !c.crc && r.Resent.Bytes != r.Plan[1].Bytes:
+		return fmt.Errorf("the resumed connection sent %d bytes first, the second fragment has %d and the first %d", r.Resent.Bytes, r.Plan[1].Bytes, r.Plan[0].Bytes)
 	}
 	return nil
 }
 
-// checkFragments compares, on the crc row, the inodes of the passed and the
-// refused fragment with the first two fragments of the replacement's
+// checkFragments compares the inodes of the first two fragments, decoded on
+// the crc row and planned on the secure row, with the replacement's
 // per-capability log: the fragment the cut withheld is the one the MDS
 // handled second, and each exactly once.
 func (c *splitCut) checkFragments(fragments []splitReconnectFragment) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.crc {
-		return nil
-	}
 	r := c.record
-	if len(fragments) < 2 || r.Passed == nil || r.Refused == nil || !slices.Equal(r.Passed.Inodes, fragments[0].Inodes) || !slices.Equal(r.Refused.Inodes, fragments[1].Inodes) ||
-		fragments[1].More != r.Refused.More {
-		return fmt.Errorf("the cut fragments differ from the fragments the replacement handled: passed %+v refused %+v log %+v", r.Passed, r.Refused, fragments)
+	if len(r.Plan) < 2 || len(fragments) != len(r.Plan) {
+		return fmt.Errorf("the replacement handled %d fragments, planned %d", len(fragments), len(r.Plan))
+	}
+	passed, withheld := r.Plan[0].Inodes, r.Plan[1].Inodes
+	if c.crc {
+		if r.Passed == nil || r.Withheld == nil || r.Withheld.More != fragments[1].More {
+			return fmt.Errorf("the cut fragments differ from the fragments the replacement handled: passed %+v withheld %+v log %+v", r.Passed, r.Withheld, fragments)
+		}
+		passed, withheld = r.Passed.Inodes, r.Withheld.Inodes
+	}
+	if !slices.Equal(passed, fragments[0].Inodes) || !slices.Equal(withheld, fragments[1].Inodes) {
+		return fmt.Errorf("the cut fragments differ from the fragments the replacement handled: passed %v withheld %v log %+v", passed, withheld, fragments)
 	}
 	return nil
 }
@@ -235,6 +319,28 @@ type splitCutConn struct {
 	passed bool
 }
 
+// fragmentEnd returns the position in p after the first fragment's frame, or
+// zero if p does not hold it.
+func (c *splitCut) fragmentEnd(p []byte, frames []*splitCutFrame) int {
+	r := c.record
+	if !c.crc {
+		if first := r.Plan[0].Bytes; len(p) == first || len(p) == first+r.Plan[1].Bytes {
+			r.PassedFragmentBytes = first
+			return first
+		}
+		return 0
+	}
+	end := 0
+	for _, f := range frames {
+		end += f.Bytes
+		if f.reconnect() {
+			r.Passed, r.PassedFragmentBytes = f, f.Bytes
+			return end
+		}
+	}
+	return 0
+}
+
 func (c *splitCutConn) Write(p []byte) (int, error) {
 	c.cut.mu.Lock()
 	defer c.cut.mu.Unlock()
@@ -244,35 +350,73 @@ func (c *splitCutConn) Write(p []byte) (int, error) {
 	}
 	w := splitCutWrite{Bytes: len(p)}
 	if c.cut.crc {
-		w.Frame = decodeSplitCutFrame(p)
+		w.Frames = decodeSplitCutFrames(p)
 	}
+	pass := len(p)
 	if c.passed {
-		// The write after the first fragment, whatever it is, is refused
-		// unsent; check decides whether it was the second fragment.
-		w.Refused = true
-		r.Writes = append(r.Writes, w)
-		c.cut.cut, r.RefusedBytes, r.Refused, r.CutAt = true, len(p), w.Frame, time.Now()
-		_ = c.Close()
-		return 0, errors.New("test cut of the split reconnect connection between fragments")
+		pass = 0
+	} else if end := c.cut.fragmentEnd(p, w.Frames); end != 0 {
+		c.passed, pass, r.SharedWrite = true, end, end < len(p)
 	}
-	n, err := c.Conn.Write(p)
-	w.Forwarded = &n
+	var err error
+	if pass != 0 {
+		w.Forwarded, err = c.Conn.Write(p[:pass])
+	}
 	r.Writes = append(r.Writes, w)
-	if n != len(p) || err != nil {
+	if w.Forwarded != pass || err != nil {
 		// A partly forwarded frame is never counted as the first fragment.
 		if r.ShortWrite == "" {
-			r.ShortWrite = fmt.Sprintf("write %d forwarded %d of %d bytes: %v", len(r.Writes)-1, n, len(p), err)
+			r.ShortWrite = fmt.Sprintf("write %d forwarded %d of %d bytes: %v", len(r.Writes)-1, w.Forwarded, pass, err)
 		}
-		return n, err
+		return w.Forwarded, err
 	}
-	fragment := len(p) >= splitCutFrameBytes
-	if c.cut.crc {
-		fragment = w.Frame.reconnect()
+	if pass == len(p) {
+		return pass, nil
 	}
-	if fragment {
-		c.passed, r.PassedFragmentBytes, r.Passed = true, len(p), w.Frame
+	// Whatever follows the first fragment stays unsent; check decides
+	// whether it was the second fragment.
+	c.cut.cut, r.WithheldBytes, r.CutAt = true, len(p)-pass, time.Now()
+	at := 0
+	for _, f := range w.Frames {
+		if at == pass {
+			r.Withheld = f
+			break
+		}
+		at += f.Bytes
+	}
+	_ = c.Close()
+	return pass, errors.New("test cut of the split reconnect connection between fragments")
+}
+
+// splitCutResumed is a connection dialed after the cut. It forwards every
+// write and records the first one that carries a message as large as a
+// reconnect fragment.
+type splitCutResumed struct {
+	net.Conn
+	cut *splitCut
+}
+
+func (c *splitCutResumed) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	c.cut.mu.Lock()
+	defer c.cut.mu.Unlock()
+	if r := c.cut.record; r.Resent == nil && c.cut.resent(p) {
+		r.Resent = &splitCutWrite{Bytes: len(p), Forwarded: n}
+		if c.cut.crc {
+			r.Resent.Frames = decodeSplitCutFrames(p)
+		}
 	}
 	return n, err
+}
+
+// resent reports whether a write after the cut carries a reconnect fragment:
+// a decoded one on the crc row, or on the secure row at least the length of
+// the smaller planned one, which no handshake frame reaches.
+func (c *splitCut) resent(p []byte) bool {
+	if c.crc {
+		return slices.ContainsFunc(decodeSplitCutFrames(p), (*splitCutFrame).reconnect)
+	}
+	return len(p) >= min(c.record.Plan[0].Bytes, c.record.Plan[1].Bytes)
 }
 
 // splitCutClient dials one client of the completion identity whose MDS dials
@@ -332,47 +476,57 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 	return c
 }
 
-// splitCutTestFrames are real crc-mode frames of a two-fragment reconnect and
-// a control frame.
-func splitCutTestFrames(t *testing.T) (first, second, other, control []byte) {
+// splitCutTestState is a reconnect state of two fragments under an 8 KiB
+// message bound.
+func splitCutTestState() []cephmds.CapReconnect {
+	var caps []cephmds.CapReconnect
+	for i := range 34 {
+		caps = append(caps, cephmds.CapReconnect{Ino: 0x10000000001 + uint64(i), Path: strings.Repeat("s", 225), PathBase: 0x10000000000})
+	}
+	return caps
+}
+
+// splitCutTestFrames are the frames of that state's two fragments, of a later
+// reconnect message and of an acknowledgement, in one connection mode.
+func splitCutTestFrames(t *testing.T, crc bool, plan []splitCutFragment) (first, second, other, control []byte) {
 	t.Helper()
-	frame := func(m message.Message) []byte {
+	frame := func(f transport.Frame) []byte {
 		var b bytes.Buffer
-		if err := transport.NewWriter(&b, 1<<20).Write(transport.MessageFrame(m)); err != nil {
+		w := transport.NewWriter(&b, 1<<20)
+		if !crc {
+			if err := w.EnableSecure(make([]byte, 16), make([]byte, 12)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Write(f); err != nil {
 			t.Fatal(err)
 		}
 		return b.Bytes()
 	}
-	var caps []cephmds.CapReconnect
-	for i := range 30 {
-		caps = append(caps, cephmds.CapReconnect{Ino: 0x10000000001 + uint64(i), Path: strings.Repeat("s", 225), PathBase: 0x10000000000})
-	}
+	caps := splitCutTestState()
 	reconnect := func(seq uint64, chunk []cephmds.CapReconnect, more bool) []byte {
 		m, err := mdsproto.EncodeReconnect(chunk, nil, more)
 		if err != nil {
 			t.Fatal(err)
 		}
 		m.Sequence = seq
-		return frame(m)
+		return frame(transport.MessageFrame(m))
 	}
-	first, second, other = reconnect(7, caps[:25], true), reconnect(8, caps[25:], false), reconnect(9, caps[25:], false)
-	var b bytes.Buffer
-	if err := transport.NewWriter(&b, 1<<20).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
-		t.Fatal(err)
-	}
-	return first, second, other, b.Bytes()
+	n := len(plan[0].Inodes)
+	return reconnect(7, caps[:n], true), reconnect(8, caps[n:], false), reconnect(9, caps[n+1:], false),
+		frame(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}})
 }
 
 // splitCutTestConn accepts at most limit bytes of each write.
 type splitCutTestConn struct {
 	net.Conn
 	limit   int
-	written int
+	written []byte
 }
 
 func (c *splitCutTestConn) Write(p []byte) (int, error) {
 	n := min(len(p), c.limit)
-	c.written += n
+	c.written = append(c.written, p[:n]...)
 	if n < len(p) {
 		return n, errors.New("short write")
 	}
@@ -381,90 +535,135 @@ func (c *splitCutTestConn) Write(p []byte) (int, error) {
 
 func (c *splitCutTestConn) Close() error { return nil }
 
-// TestCephFSSplitCutRefusesTheSecondFragment is a cluster-free check of the
-// cut: on the crc row the passed write must be the first MClientReconnect in
-// full and the refused write the next one; on the secure row the lengths
-// bound both. A short first write, a control write after the first fragment,
-// a refused write that is not the next fragment, an unused or unresumed cut
-// and inodes that differ from the replacement's log are refused.
-func TestCephFSSplitCutRefusesTheSecondFragment(t *testing.T) {
-	first, second, other, control := splitCutTestFrames(t)
-	if len(first) < splitCutFrameBytes || len(second) < splitCutMessageBytes || len(control) >= splitCutMessageBytes {
-		t.Fatal("test frames do not span the secure bounds", len(first), len(second), len(control))
+// TestCephFSSplitCutPlanMatchesTheClientSplit is a cluster-free check of
+// the test's own split: every fragment keeps to the bound, the next
+// capability would exceed it, and realms go with the last one.
+func TestCephFSSplitCutPlanMatchesTheClientSplit(t *testing.T) {
+	caps := splitCutTestState()
+	slices.Reverse(caps)
+	for _, limit := range []uint32{3 << 10, 8 << 10, 64 << 10} {
+		plan, err := planSplitCut(caps, []cephmds.RealmReconnect{{Ino: 1, Seq: 1}}, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var inodes []uint64
+		for i, f := range plan {
+			inodes = append(inodes, f.Inodes...)
+			// A secure frame adds at most 256 bytes to the message.
+			if f.Bytes > int(limit)+256 || i < len(plan)-1 && f.Bytes < int(limit)-300 {
+				t.Fatal("fragment does not fill its bound", limit, i, f.Bytes)
+			}
+		}
+		if len(inodes) != len(caps) || !slices.IsSorted(inodes) || (len(plan) == 1) != (limit == 64<<10) {
+			t.Fatal("the plan lost, repeated or misplaced a capability", limit, len(plan), inodes)
+		}
 	}
+	if _, err := planSplitCut(caps, nil, 100); err == nil {
+		t.Fatal("a capability beyond the bound was planned")
+	}
+}
+
+// TestCephFSSplitCutWithholdsTheSecondFragment is a cluster-free check of
+// the cut in both modes: the first fragment reaches the daemon connection in
+// full and the second not at all, whether they share one write or not. A
+// short first fragment, a frame between the two, a withheld frame that is
+// not the next fragment, an unused or unresumed cut, a resumed connection
+// that repeats the first fragment and inodes that differ from the
+// replacement's log are refused.
+func TestCephFSSplitCutWithholdsTheSecondFragment(t *testing.T) {
+	plan, err := planSplitCut(splitCutTestState(), nil, 8<<10)
+	if err != nil || len(plan) != 2 {
+		t.Fatal("test state does not have two fragments", len(plan), err)
+	}
+	join := func(frames ...[]byte) []byte { return slices.Concat(frames...) }
 	handshake := [][]byte{make([]byte, 26), make([]byte, 300)}
-	run := func(crc bool, limit int, writes ...[]byte) (*splitCut, *splitCutTestConn, []error) {
+	run := func(crc bool, limit int, resumed []byte, writes ...[]byte) (*splitCut, []byte, error) {
 		cut := newSplitCut(&splitCutEvidence{}, crc)
 		under := &splitCutTestConn{limit: limit}
 		if cut.wrap("e", under) != under {
 			t.Fatal("an unarmed dial was wrapped")
 		}
-		cut.arm("e")
+		if cut.arm("e", plan[:1]) == nil {
+			t.Fatal("a state of one fragment was armed")
+		}
+		if err := cut.arm("e", plan); err != nil {
+			t.Fatal(err)
+		}
 		conn := cut.wrap("e", under)
 		if conn == under || cut.wrap("other", under) != under {
 			t.Fatal("the armed dial was not wrapped, or another endpoint was")
 		}
-		var errs []error
-		for _, w := range writes {
-			_, err := conn.Write(w)
-			errs = append(errs, err)
+		var last error
+		for _, w := range append(slices.Clone(handshake), writes...) {
+			_, last = conn.Write(w)
 		}
-		if cut.wrap("e", under) != under {
-			t.Fatal("a dial after the cut was wrapped")
+		next := cut.wrap("e", &splitCutTestConn{limit: 1 << 30})
+		for _, w := range append(slices.Clone(handshake), resumed) {
+			if _, err := next.Write(w); err != nil {
+				t.Fatal("a write on the resumed connection failed", err)
+			}
 		}
-		return cut, under, errs
+		return cut, under.written[min(len(under.written), 326):], last
 	}
-	all := func(w ...[]byte) [][]byte { return append(slices.Clone(handshake), w...) }
 	for _, crc := range []bool{true, false} {
-		cut, under, errs := run(crc, 1<<30, all(first, second)...)
-		if err := cut.check(1); err != nil {
-			t.Fatal("a cut between the two fragments was refused", crc, err)
+		first, second, other, control := splitCutTestFrames(t, crc, plan)
+		if !crc && (len(first) != plan[0].Bytes || len(second) != plan[1].Bytes) {
+			t.Fatal("planned secure lengths differ", len(first), len(second), plan[0].Bytes, plan[1].Bytes)
 		}
-		if under.written != 26+300+len(first) || errs[len(errs)-1] == nil || errs[len(errs)-2] != nil || cut.record.RefusedBytes != len(second) || cut.record.PassedFragmentBytes != len(first) {
-			t.Fatal("the refused write reached the daemon or the record differs", crc, under.written, *cut.record)
+		for name, writes := range map[string][][]byte{
+			"one write each":   {first, second},
+			"one shared write": {join(first, second)},
+		} {
+			cut, sent, last := run(crc, 1<<30, second, writes...)
+			if err := cut.check(1); err != nil {
+				t.Fatal("a cut between the two fragments was refused:", name, crc, err)
+			}
+			r := cut.record
+			if !bytes.Equal(sent, first) || last == nil || r.WithheldBytes != len(second) || r.PassedFragmentBytes != len(first) || r.SharedWrite != (len(writes) == 1) {
+				t.Fatal("the daemon did not get exactly the first fragment, or the record differs:", name, crc, len(sent), *r)
+			}
+			if crc && (r.Passed.Sequence != 7 || r.Withheld.Sequence != 8 || r.Withheld.More) {
+				t.Fatal("the crc witness differs", *r.Passed, *r.Withheld)
+			}
+			log := []splitReconnectFragment{{More: true, Inodes: plan[0].Inodes}, {Inodes: plan[1].Inodes}}
+			if err := cut.checkFragments(log); err != nil {
+				t.Fatal(err)
+			}
+			if cut.checkFragments([]splitReconnectFragment{{More: true, Inodes: log[0].Inodes[1:]}, log[1]}) == nil || cut.checkFragments(log[:1]) == nil {
+				t.Fatal("inodes that differ from the replacement's log were accepted")
+			}
+			if cut.check(0) == nil {
+				t.Fatal("a cut without a resume was accepted", crc)
+			}
 		}
-		if cut.check(0) == nil {
-			t.Fatal("a cut without a resume was accepted", crc)
+		for name, tc := range map[string]struct {
+			limit   int
+			resumed []byte
+			writes  [][]byte
+		}{
+			"short first fragment":                   {2000, second, [][]byte{first, second}},
+			"short first fragment of a shared write": {2000, second, [][]byte{join(first, second)}},
+			"control write after the fragment":       {1 << 30, second, [][]byte{first, control, second}},
+			"control frame between the fragments":    {1 << 30, second, [][]byte{join(first, control, second)}},
+			"withheld frame is not the next one":     {1 << 30, second, [][]byte{first, other}},
+			"withheld frame is the first fragment":   {1 << 30, second, [][]byte{first, first}},
+			"final fragment first":                   {1 << 30, second, [][]byte{second, first}},
+			"no fragment at all":                     {1 << 30, second, [][]byte{control, control}},
+			"first fragment sent again":              {1 << 30, first, [][]byte{join(first, second)}},
+			"both fragments sent again":              {1 << 30, join(first, second), [][]byte{join(first, second)}},
+			"no fragment after the resume":           {1 << 30, control, [][]byte{join(first, second)}},
+		} {
+			cut, _, _ := run(crc, tc.limit, tc.resumed, tc.writes...)
+			if err := cut.check(1); err == nil {
+				t.Fatal("wrong cut accepted:", name, crc, *cut.record)
+			}
 		}
 	}
-	crcCut, _, _ := run(true, 1<<30, all(first, second)...)
-	if crcCut.record.Passed.Sequence != 7 || !crcCut.record.Passed.More || len(crcCut.record.Passed.Inodes) != 25 || crcCut.record.Refused.Sequence != 8 ||
-		crcCut.record.Refused.More || len(crcCut.record.Refused.Inodes) != 5 || crcCut.record.Witness != "frame" {
-		t.Fatal("the crc witness differs", *crcCut.record.Passed, *crcCut.record.Refused)
-	}
-	log := []splitReconnectFragment{{More: true, Inodes: crcCut.record.Passed.Inodes}, {Inodes: crcCut.record.Refused.Inodes}}
-	if err := crcCut.checkFragments(log); err != nil {
-		t.Fatal(err)
-	}
-	if crcCut.checkFragments([]splitReconnectFragment{{More: true, Inodes: log[0].Inodes[1:]}, log[1]}) == nil || crcCut.checkFragments(log[:1]) == nil {
-		t.Fatal("inodes that differ from the replacement's log were accepted")
-	}
-	for name, tc := range map[string]struct {
-		crc    bool
-		limit  int
-		writes [][]byte
-	}{
-		"crc: short first fragment":                 {true, 2000, all(first, second)},
-		"secure: short first fragment":              {false, 2000, all(first, second)},
-		"crc: control write after the fragment":     {true, 1 << 30, all(first, control, second)},
-		"secure: control write after the fragment":  {false, 1 << 30, all(first, control, second)},
-		"crc: refused write is not the next one":    {true, 1 << 30, all(first, other)},
-		"crc: refused write is the first fragment":  {true, 1 << 30, all(first, first)},
-		"crc: final fragment passed first":          {true, 1 << 30, all(second, first)},
-		"crc: no fragment at all":                   {true, 1 << 30, all(control, control)},
-		"secure: refused write below message bound": {false, 1 << 30, all(first, make([]byte, 100))},
-	} {
-		cut, _, _ := run(tc.crc, tc.limit, tc.writes...)
-		if err := cut.check(1); err == nil {
-			t.Fatal("wrong cut accepted:", name, *cut.record)
+	// Writes that are no whole frames never pass as a fragment on the crc row.
+	first, second, _, _ := splitCutTestFrames(t, true, plan)
+	for _, p := range [][]byte{make([]byte, plan[0].Bytes), join(first, second)[:len(first)+10]} {
+		if cut, _, _ := run(true, 1<<30, second, p); cut.record.Passed != nil || cut.cut {
+			t.Fatal("a write of no whole frames was cut on the crc row", *cut.record)
 		}
-	}
-	// A large write that is no frame never passes on the crc row.
-	junk, _, _ := run(true, 1<<30, all(make([]byte, 8000), control)...)
-	if junk.record.Passed != nil || junk.cut {
-		t.Fatal("a large write that is no MClientReconnect passed on the crc row", *junk.record)
-	}
-	if f := decodeSplitCutFrame(append(slices.Clone(first), 0)); f.Error == "" {
-		t.Fatal("a write with a byte after the frame decoded as one frame")
 	}
 }

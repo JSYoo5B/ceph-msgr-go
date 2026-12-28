@@ -51,10 +51,13 @@ import (
 //	             name "absent" and os.mkdir of "created" (each with its
 //	             value or its errno), and the instance's admin socket
 //	             `status` (its global ID and address)
-//	unmount <n>  `fusermount -u` the mount and wait up to 60 s for the
-//	             instance to exit (a graceful client unmount)
-//	kill <n>     SIGKILL the instance and lazily unmount its dead mount (a
-//	             client that vanishes without closing its session)
+//	unmount <n>  unmount with the image's FUSE helper (`fusermount3 -u`, or
+//	             `fusermount -u` where ceph-fuse is built on FUSE 2), wait up
+//	             to 60 s for the instance to exit (a graceful client unmount)
+//	             and confirm that /proc/mounts no longer lists the mount
+//	kill <n>     SIGKILL the instance, lazily unmount its dead mount (a
+//	             client that vanishes without closing its session) and
+//	             confirm the same
 //	log <n>      the session, request, reply and reset lines of the
 //	             instance's client log, bounded
 //	finish       kill what is still mounted, copy the last 256 KiB of each log to
@@ -138,6 +141,14 @@ print(json.dumps(out))
 // returns (client/Client.cc at the pinned tag).
 const mdsRoleFuseLogPattern = `handle_client_session|handle_client_reply|ms_handle_remote_reset|ms_handle_reset|send_reconnect|kick_requests|_closed_mds_session|_open_mds_session|renew_caps|Client::mount|unmount|rejected|mds_command|send_request `
 
+// mdsRoleFuseShell defines what the unmount and kill scripts share:
+// fuse_unmount runs the unmount helper of the FUSE version the image's
+// ceph-fuse package depends on, and unmounted reports whether /proc/mounts
+// lists no mount on a path.
+const mdsRoleFuseShell = `fuse_unmount() { if command -v fusermount3 > /dev/null; then fusermount3 "$@"; else fusermount "$@"; fi; }
+unmounted() { awk -v m="$1" '$2 == m {f=1} END {exit f}' /proc/mounts; }
+`
+
 func mdsRoleFusePaths(n int) (mount, socket, pid, log, out string) {
 	s := strconv.Itoa(n)
 	return "/mnt/cephfs-" + s, "/run/ceph-fuse-" + s + ".asok", "/run/ceph-fuse-" + s + ".pid", "/var/log/ceph/ceph-fuse-" + s + ".log", "/run/ceph-fuse-" + s + ".out"
@@ -204,7 +215,7 @@ func (c *fixtureCluster) controlMDSRoleFuse(ctx context.Context, out string, fie
 		}
 	case "unmount":
 		mount, _, pid, _, _ := mdsRoleFusePaths(r.Instance)
-		script := `fusermount -u "$1" || exit 3; p=$(cat "$2"); i=0; while kill -0 "$p" 2>/dev/null; do i=$((i+1)); [ $i -gt 120 ] && exit 4; sleep 0.5; done`
+		script := mdsRoleFuseShell + `fuse_unmount -u "$1" || exit 3; p=$(cat "$2"); i=0; while kill -0 "$p" 2>/dev/null; do i=$((i+1)); [ $i -gt 120 ] && exit 4; sleep 0.5; done; unmounted "$1" || exit 5`
 		r.Exit, r.Output, err = mdsRoleFuseExec(ctx, s.helper, 2*time.Minute, "sh", "-c", script, "sh", mount, pid)
 		if err == nil && r.Exit == 0 {
 			s.mounted[r.Instance] = false
@@ -345,7 +356,7 @@ done`
 
 func (c *fixtureCluster) mdsRoleFuseKill(ctx context.Context, s *mdsRoleFuseScope, n int) (int, string, error) {
 	mount, _, pid, _, _ := mdsRoleFusePaths(n)
-	script := `p=$(cat "$2") || exit 3; kill -9 "$p" || exit 4; i=0; while kill -0 "$p" 2>/dev/null; do i=$((i+1)); [ $i -gt 60 ] && exit 5; sleep 0.5; done; fusermount -uz "$1" || umount -l "$1" || exit 6`
+	script := mdsRoleFuseShell + `p=$(cat "$2") || exit 3; kill -9 "$p" || exit 4; i=0; while kill -0 "$p" 2>/dev/null; do i=$((i+1)); [ $i -gt 60 ] && exit 5; sleep 0.5; done; fuse_unmount -uz "$1" || umount -l "$1" || exit 6; unmounted "$1" || exit 7`
 	code, output, err := mdsRoleFuseExec(ctx, s.helper, 2*time.Minute, "sh", "-c", script, "sh", mount, pid)
 	if err == nil && code == 0 {
 		s.mounted[n] = false
