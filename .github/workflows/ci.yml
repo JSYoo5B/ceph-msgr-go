@@ -2,14 +2,10 @@ name: Basic CI
 
 on:
   pull_request:
-    # The push to develop already checks the commit a promotion offers, under
-    # the same names. The release matrix tests its merge with main.
-    branches-ignore: [main]
     types: [opened, synchronize, reopened]
-  # Pull requests only restore Go caches. Default-branch runs can save
-  # new entries. Dispatch on that branch to repair a lost entry, or let
-  # the weekly schedule refresh it with the latest toolchain patches.
-  # A newer push to the same branch can cancel a run before it saves.
+  # Each commit is checked once, on its PR. Pull requests only restore Go
+  # caches. The weekly schedule saves them with the latest toolchain patches.
+  # Dispatch on the default branch to repair a lost entry.
   workflow_dispatch:
     inputs:
       go_cache_namespace:
@@ -20,8 +16,6 @@ on:
         required: false
         default: ''
         type: string
-  push:
-    branches: [develop]
   schedule:
     - cron: '41 4 * * 1'
 
@@ -29,9 +23,9 @@ permissions:
   contents: read
 
 # Reopens share the pull request's group. Dispatches are independent,
-# including cache experiments, and cannot cancel a push or a schedule.
+# including cache experiments, and cannot cancel a schedule.
 concurrency:
-  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
+  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
   cancel-in-progress: true
 
 defaults:

@@ -49,8 +49,7 @@ The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
 Every scan includes tests and checks symbol reachability. Each job preserves the
 scanner stream and [policy](AGENTS.md#quality-checks) report.
-Pull request runs supply the job contexts in the table. On a promotion, the push
-to `develop` supplies them.
+Only pull request runs supply the job contexts in the table.
 
 ### Branch and checkout selection
 
@@ -62,25 +61,23 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | Event | Tested checkout (event SHA) | Basic and quality jobs |
 | --- | --- | --- |
 | Work branch into `develop` | PR test merge | Full set |
-| `develop` into `main` | None. The push to `develop` checked the same commit | None |
+| `develop` into `main` | PR test merge | Full set |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
 | First push or reopen after retarget | New target's test merge | Full set |
-| Push to `develop` | Pushed tip | Full set |
-| Push to `main` or `support/*` | None. The PR tested the same tree | None |
+| Push to any branch | None. Its PR ran the checks | None |
 
-PRs into `develop` and `support/*` run the full set, including for
-documentation changes. PRs into `develop` also run the native baseline. A promotion offers the
-tip of `develop`, whose push already reported these checks under the required
-names. The release matrix tests its merge with `main`. ARM64 selection checks platform-sensitive changes
+All PRs run the full set, including for documentation changes. PRs into `develop`
+also run the native baseline. PRs into `main` and `support/*` run the release
+matrix instead, which contains it. ARM64 selection checks platform-sensitive changes
 independently. Both native workflows use the event base's tools.
 
-A PR into `main` starts only the release matrix. On any other PR, Basic CI,
-Code quality, PR native, ARM64, extended native, structural
+A PR into `main` starts Basic CI, Code quality and the release matrix. On any
+other PR, Basic CI, Code quality, PR native, ARM64, extended native, structural
 collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
-distinguishes text edits from base changes for the default-branch gate. It supplies no check evidence. Basic CI keeps push,
-schedule and manual dispatches separate.
+distinguishes text edits from base changes for the default-branch gate. It supplies no check evidence. Basic CI keeps
+schedules and manual dispatches separate.
 
 After a manual target change or an automatic move following deletion of a
 stacked base, push a new commit or close and reopen a same-repository PR.
@@ -91,9 +88,9 @@ Required requested CI holds the shared head pending until the
 required workflows of that target have been requested for the new target, even if no
 reviewer requested any extra tests.
 
-Only a push, schedule or dispatch testing the repository default branch's
+Only a schedule or dispatch testing the repository default branch's
 own revision can publish shared Go caches. The verified linter archive also
-follows the default branch on those three events. Other branch pushes, PRs and
+follows the default branch on those two events. PRs and
 jobs testing a different revision can restore caches only.
 
 Two more contexts cover [native CI](.github/scenarios/README.md).

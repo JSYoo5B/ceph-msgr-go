@@ -99,11 +99,10 @@ class GitHub:
         changed = self.last_retarget(number, base, sha)
         if not changed:
             return True
-        # The release matrix replaces the native baseline on a release branch.
-        # On a promotion, the push to develop supplies the other two.
         missing = REQUIRED_WORKFLOWS.copy()
-        if base != "develop":
-            missing = {RELEASE} if base == "main" else missing - {BASELINE} | {RELEASE}
+        if base == "main" or base.startswith("support/"):
+            # The release matrix replaces the native baseline there.
+            missing = missing - {BASELINE} | {RELEASE}
         page = 1
         while missing:
             # Reruns retain the original creation time. A matching name on

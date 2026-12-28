@@ -34,18 +34,16 @@ def destination(args, get):
 
 
 def code_checks(args, head, get):
-    # The push to develop checked a promoted commit. A patch was checked on its PR.
-    event, branch = ("push", "develop") if args.target == "main" else ("pull_request", None)
     rules = json.loads(release.main_rules.DEFINITION.read_text())["rules"]
     links = []
     for workflow in ("ci.yml", "code.yml"):
         path = ".github/workflows/" + workflow
         names = {n for n in release.main_rules.checks(rules) if release.main_rules.workflow(n) == path}
-        runs = get(f"actions/workflows/{workflow}/runs?event={event}&head_sha={head}&per_page=100")
-        run = max((r for r in runs["workflow_runs"] if r["head_branch"] == (branch or r["head_branch"])
-                   and r["head_sha"] == head and r["path"] == path), key=lambda r: r["id"], default=None)
+        runs = get(f"actions/workflows/{workflow}/runs?event=pull_request&head_sha={head}&per_page=100")
+        run = max((r for r in runs["workflow_runs"] if r["head_sha"] == head and r["path"] == path
+                   and r["event"] == "pull_request"), key=lambda r: r["id"], default=None)
         require(run and names, "missing code checks")
-        publication.successful(run, event, path)
+        publication.successful(run, "pull_request", path)
         link = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}"
         require_jobs(release.jobs(get, link), run, names)
         links.append(link)

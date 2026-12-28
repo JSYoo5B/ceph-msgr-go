@@ -204,7 +204,7 @@ class RequiredTests(unittest.TestCase):
             self.check("pending")
             self.api.runs = [dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
                                   pull_requests=[dict(number=1, base=dict(ref="main"))], path=path)
-                             for path in [gate.RELEASE]]
+                             for path in gate.REQUIRED_WORKFLOWS - {gate.BASELINE} | {gate.RELEASE}]
             gate.apply(self.api, env, "evaluate")
             self.check("success")
             with patch.object(self.api, "open_pulls", side_effect=ValueError("interrupted")):
@@ -251,17 +251,6 @@ class RequiredTests(unittest.TestCase):
         self.api.changes[1] = "2026-12-01T00:00:03Z"
         gate.evaluate(self.api, HEAD)
         self.check("pending")
-
-    def test_retarget_to_main_needs_only_the_release_matrix(self):
-        # The push to develop checks the commit that a promotion offers.
-        self.api.pulls[1]["base"]["ref"] = "main"
-        self.api.changes[1] = "2026-12-01T00:00:01Z"
-        gate.evaluate(self.api, HEAD)
-        self.check("pending")
-        self.api.runs = [dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z", path=gate.RELEASE,
-                              pull_requests=[dict(number=1, base=dict(ref="main"))])]
-        gate.evaluate(self.api, HEAD)
-        self.check("success")
 
     def test_retarget_requires_fresh_attempt_even_on_shared_head(self):
         gate.apply(self.api, event(), "register")

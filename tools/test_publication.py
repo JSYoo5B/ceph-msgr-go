@@ -88,7 +88,7 @@ class Publication(unittest.TestCase):
         runs, jobs = {}, {}
         for number, workflow in enumerate(("ci.yml", "code.yml"), 73):
             path = ".github/workflows/" + workflow
-            runs[workflow] = dict(self.run, id=number, event="push", head_branch="develop", path=path)
+            runs[workflow] = dict(self.run, id=number, path=path)
             jobs[number] = [dict(run_id=number, run_attempt=1, name=name, status="completed", head_sha=head,
                                  conclusion="success")
                             for name in release.main_rules.checks(rules) if release.main_rules.workflow(name) == path]
@@ -100,7 +100,7 @@ class Publication(unittest.TestCase):
                 return []
             for workflow, run in runs.items():
                 if path.startswith(f"actions/workflows/{workflow}/"):
-                    self.assertIn(f"event=push&head_sha={head}&", path)
+                    self.assertIn(f"event=pull_request&head_sha={head}&", path)
                     return dict(workflow_runs=[run])
             if "/jobs?" in path and path.split("/")[2] != "42":
                 records = jobs[int(path.split("/")[2])]
@@ -112,8 +112,7 @@ class Publication(unittest.TestCase):
             return pretag.verify(args, self.plan, get, lambda *_: (self.receipt, self.rows))
         links, rows = verify()
         self.assertEqual((len(links), rows), (3, self.rows))
-        # A run of another branch on the same commit is not the develop push.
-        with patch.dict(runs["ci.yml"], head_branch="main"), self.assertRaisesRegex(ValueError, "missing code checks"):
+        with patch.dict(runs["ci.yml"], event="workflow_dispatch"), self.assertRaisesRegex(ValueError, "missing code checks"):
             verify()
         jobs[73].pop()
         with self.assertRaisesRegex(ValueError, "missing or unsuccessful"):

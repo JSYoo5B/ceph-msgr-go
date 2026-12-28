@@ -13,9 +13,8 @@ class CheckEvents(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 trigger = source.split("on:\n  pull_request:\n")[1].split("\n  workflow_dispatch:")[0]
                 self.assertIn("    types: [opened, synchronize, reopened]\n", trigger + "\n")
-                self.assertIn("    branches-ignore: [main]\n", trigger)
 
-    def test_a_promotion_starts_only_the_release_matrix(self):
+    def test_a_promotion_starts_its_checks_and_the_release_matrix(self):
         started = set()
         for path in ROOT.glob("*.yml"):
             if trigger := re.search(r"(?m)^  pull_request:\n((?:    .*\n)*)", path.read_text()):
@@ -23,7 +22,7 @@ class CheckEvents(unittest.TestCase):
                 if not ignored or "main" not in ignored[1].split(", "):
                     started.add(path.stem)
         # PR target only signals an edited base and tests nothing.
-        self.assertEqual(started, {"release", "pr-target"})
+        self.assertEqual(started, {"ci", "code", "release", "pr-target"})
         self.assertIn("  pull_request:\n    types: [edited]\n", (ROOT / "pr-target.yml").read_text())
 
     def test_checks_depend_on_no_other_job(self):
@@ -39,7 +38,7 @@ class CheckEvents(unittest.TestCase):
     def test_event_isolation_and_independent_manual_runs(self):
         source = (ROOT / "ci.yml").read_text()
         self.assertIn("concurrency:\n  group: basic-${{ github.event_name }}-"
-                      "${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}",
+                      "${{ github.event.pull_request.number || github.run_id }}",
                       source)
         self.assertIn("  cancel-in-progress: true", source)
 
@@ -54,10 +53,15 @@ class CheckEvents(unittest.TestCase):
                 self.assertNotIn("-edit-", group)
                 self.assertIn("cancel-in-progress: true", source)
 
-    def test_one_push_and_pr_checkout(self):
+    def test_no_push_starts_a_check(self):
+        # A commit is checked once, on its PR.
+        for path in ROOT.glob("*.yml"):
+            with self.subTest(workflow=path.stem):
+                self.assertNotRegex(path.read_text(), r"(?m)^  push:")
+
+    def test_pr_checkout(self):
         for workflow in ("ci", "code"):
             source = (ROOT / (workflow + ".yml")).read_text()
             with self.subTest(workflow=workflow):
-                self.assertIn("  push:\n    branches: [develop]\n", source)
                 # Default checkout uses the event SHA. Only pruning uses the workflow revision.
                 self.assertNotIn("ref:", source.split("  go-cache-prune:\n")[0])

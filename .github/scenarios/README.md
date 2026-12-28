@@ -366,8 +366,8 @@ refuses the retry. Platform checks never retry automatically.
 The original log, test report, diagnostics and cleanup inventory remain
 in `first-failure-<run>-<attempt>-<batch>-<index>`.
 A passing retry determines the test outcome, subject to the ordinary
-evidence and cleanup gates. For manual qualification and
-publication pushes the summary must also record a Bug issue for the
+evidence and cleanup gates. For manual qualification
+the summary must also record a Bug issue for the
 recovered job identifying every failed parent. For PR trials, inspect
 the retained failure and record the issue manually before relying on it. Investigate it
 independently. A repeat failure blocks qualification.
@@ -1092,7 +1092,7 @@ same runners with the default cache grant. The policy tests in
 
 A request runs in the default branch's cache scope, so its jobs only read
 Go module and build caches: every job restores them once, before any step
-runs Go, and only a default-branch push, schedule or manual dispatch that
+runs Go, and only a default-branch schedule or manual dispatch that
 tests the default branch's own commit saves them (`tools/go_cache.py`,
 checked by `tools/test_workflow_go_cache.py`). A requested revision never
 writes an entry another pull request would read. The cache locator itself
@@ -1102,7 +1102,6 @@ own go.mod and go.sum files.
 
 The fixture family the native jobs read follows the default branch's
 source. Basic CI's fixture job can save new outputs under that revision.
-A newer push to the same branch can cancel the run before it saves.
 After a save, a separate job prunes older entries.
 A requested revision restores the newest entry
 with its own go.mod and go.sum, or else the newest of the family, and
@@ -1125,8 +1124,7 @@ rows of a revision that declares them.
 ## Required pull request checks
 
 See [the required checks and ruleset verification](../../CONTRIBUTING.md#pull-request-checks).
-Job contexts come from pull request runs. On a
-promotion, Basic CI and Code quality come from the push to `develop`. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
+Job contexts come from pull request runs only. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 

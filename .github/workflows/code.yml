@@ -2,16 +2,11 @@ name: Code quality
 
 on:
   pull_request:
-    # The push to develop already checks the commit a promotion offers, under
-    # the same names. The release matrix tests its merge with main.
-    branches-ignore: [main]
     types: [opened, synchronize, reopened]
-  # Pull requests only restore Go caches. Default-branch runs can save
-  # new entries. Dispatch on that branch to repair a lost entry, or let
-  # the weekly schedule refresh it with the latest toolchain patches.
+  # Each commit is checked once, on its PR. Pull requests only restore Go
+  # caches. The weekly schedule saves them with the latest toolchain patches.
+  # Dispatch on the default branch to repair a lost entry.
   workflow_dispatch:
-  push:
-    branches: [develop]
   schedule:
     - cron: '17 5 * * 1'
 
@@ -30,7 +25,6 @@ env:
 
 jobs:
   lint:
-    # Trusted default-branch runs also write this job's Go caches.
     name: Lint (${{ matrix.module }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,7 +68,6 @@ jobs:
 
 
   tooling:
-    # Trusted default-branch runs also write this job's Go caches.
     name: Quality tooling tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10

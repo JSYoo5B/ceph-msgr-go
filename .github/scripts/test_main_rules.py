@@ -131,13 +131,6 @@ class Delivery(unittest.TestCase):
         for value in ("141", "3", "751", "success"):
             self.assertIn(value, evidence[self.job["name"]])
 
-    def test_promotion_uses_the_push_that_checked_its_head(self):
-        pr = dict(self.pr, base={"ref": "main"})
-        pushed = dict(self.run, id=9, event="push", pull_requests=[])
-        for runs, found in (([pushed], True), ([self.run], False), ([dict(pushed, head_sha="b"*40)], False)):
-            with self.subTest(runs=runs), patch.object(main_rules, "pages", side_effect=[[{"workflow_runs": runs}], [{"jobs": [self.job]}]]):
-                self.assertEqual(self.job["name"] in main_rules.delivery(pr, {self.job["name"]}), found)
-
     def test_each_job_must_come_from_its_own_workflow(self):
         expected = main_rules.checks(json.loads(main_rules.DEFINITION.read_text())["rules"]) - {"Required requested CI"}
         basic = {"Build, lint and unit tests", "Fixture build and unit checks without a cluster"}
