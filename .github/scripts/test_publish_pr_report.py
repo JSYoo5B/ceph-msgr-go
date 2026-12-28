@@ -686,7 +686,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertNotIn(report.kind, code)
                 self.assertNotIn(report.kind, rules)
                 self.assertIn("name: %s\n" % name, producer)
-                self.assertIn("on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n\npermissions:\n  contents: read\n", producer)
+                self.assertIn("on:\n  pull_request:\n    # Each change was checked on its own PR.\n    branches-ignore: [main]\n    types: [opened, synchronize, reopened]\n\npermissions:\n  contents: read\n", producer)
                 self.assertNotIn("write", producer)
                 self.assertNotIn("pull_request_target", producer)
                 self.assertIn("continue-on-error: true", producer)

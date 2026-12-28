@@ -15,7 +15,7 @@ from ci_command import MAX_SELECTORS, SELECTOR, SHA, check_pull, write_output
 
 CONTEXT = "Required requested CI"
 MARKER = "<!-- ceph-msgr-required-ci "
-BASELINE = ".github/workflows/native-baseline.yml"
+BASELINE, RELEASE = (".github/workflows/" + name + ".yml" for name in ("native-baseline", "release"))
 REQUIRED_WORKFLOWS = {".github/workflows/" + name + ".yml" for name in ("ci", "code", "native-baseline")}
 STATES = ("error", "failure", "pending", "success")
 
@@ -99,8 +99,11 @@ class GitHub:
         changed = self.last_retarget(number, base, sha)
         if not changed:
             return True
+        # The release matrix replaces the native baseline on a release branch.
         # On a promotion, the push to develop supplies the other two.
-        missing = {BASELINE} if base == "main" else REQUIRED_WORKFLOWS.copy()
+        missing = REQUIRED_WORKFLOWS.copy()
+        if base != "develop":
+            missing = {RELEASE} if base == "main" else missing - {BASELINE} | {RELEASE}
         page = 1
         while missing:
             # Reruns retain the original creation time. A matching name on

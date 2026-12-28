@@ -3,8 +3,10 @@
 [CONTRIBUTING.md](../../CONTRIBUTING.md#pull-request-checks) describes
 the cluster-free checks. This guide covers native selection, execution and review.
 
-Every pull request gets the `Native baseline` check in `native-baseline.yml`.
-The `develop` and `main` rulesets require this check. The baseline
+Every pull request into `develop` gets the `Native baseline` check in
+`native-baseline.yml`, and the `develop` ruleset requires it. A PR into `main` or a
+`support/*` branch runs the [release matrix](#automatic-qualification) instead,
+which contains the baseline, extended and ARM64 rows. The baseline
 batch on the pull request's test merge must succeed.
 
 The baseline is `mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap`.
@@ -555,8 +557,8 @@ Manual scenario dispatches and advisory runs never change a requirement.
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI, Code quality or
-PR native is requested for a PR.
+The gate runs from the default branch when Basic CI, Code quality,
+PR native or the release matrix is requested for a PR.
 If no open PR still uses the signaled head, the gate logs that result
 and leaves the status unchanged. A manual refresh requires an open PR.
 A failed lookup still triggers the error status on either path.
@@ -564,7 +566,7 @@ A manual base change runs PR target with `edited` in its run name. The gate
 reads that name when the signal completes, so the old status can remain for
 as long as the signal waits for a runner.
 The gate takes only the head SHA from the run and checks the live target
-history. PR target never counts as one of the three required runs.
+history. PR target never counts as one of the required runs.
 Like other PR workflows, the signal can be absent during conflicts, on
 branches missing the workflow or when fork approval is needed. In that
 case reject the old status and use the refresh below. Confirm the new
@@ -576,7 +578,7 @@ depend on delivery of an edit event for an automatic move. Title and
 body edits leave the shared status unchanged. Every publisher checks
 the latest successful manual or automatic base change on each PR
 sharing the head. Even without requested selections
-the status stays pending until all three workflows have fresh PR runs
+the status stays pending until the workflows of its target have fresh PR runs
 linked to that PR, target and head after the change. An old rerun keeps
 its original creation time. A missing PR association or a creation time
 in the same second as the change cannot establish freshness.
@@ -928,7 +930,7 @@ Adopt a patch in a separate decision and pull request.
 ### Runner architectures
 
 `native-arm64.yml` runs the three Linux arm64 rows below every Wednesday
-at 03:41 UTC and on pull requests with platform-sensitive changes.
+at 03:41 UTC and on pull requests into `develop` with platform-sensitive changes.
 The result is advisory and stays separate from release qualification.
 The selection in `tools/automatic_native.py` reads the full Git diff,
 including removed paths, and runs all three rows if comparison fails.
@@ -1134,7 +1136,7 @@ rows of a revision that declares them.
 ## Required pull request checks
 
 See [the required checks and ruleset verification](../../CONTRIBUTING.md#pull-request-checks).
-Job contexts come from pull request runs, including Native baseline. On a
+Job contexts come from pull request runs. On a
 promotion, Basic CI and Code quality come from the push to `develop`. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
@@ -1194,7 +1196,7 @@ A status refresh cannot substitute for those checks.
 
 ### Extended PR checks
 
-The separate Extended native workflow runs on PR test merges.
+The separate Extended native workflow runs on the test merges of PRs into `develop`.
 The event base's `tools/automatic_native.py` pins one ID per area in
 `EXTENDED`. Its plan summary names each ID and the first matching reason.
 Basic CI group suggestions and manual requests remain independent.

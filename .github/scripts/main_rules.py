@@ -164,6 +164,9 @@ def desired(target, registered):
     status, = [rule["parameters"] for rule in model["rules"] if rule["type"] == "required_status_checks"]
     status["strict_required_status_checks_policy"] = settings["strict"]
     if settings["candidate"]:
+        # The release matrix contains the baseline row.
+        status["required_status_checks"] = [
+            check for check in status["required_status_checks"] if check["context"] != "Native baseline"]
         status["required_status_checks"].append(dict(context=policy["candidate"].format(target=target),
                                                      integration_id=policy["integration_id"]))
     return model
@@ -268,19 +271,20 @@ def main():
             return 0
     except (ValueError, OSError) as error:
         parser.error(str(error))
-    rules = json.loads(DEFINITION.read_text())["rules"]
+    rules = desired("main", [])["rules"]
     if args.command == "verify":
         live = [r for page in pages("rules/branches/main") for r in page]
-        diff = list(difflib.unified_diff(normalized(rules), normalized(live), "main.json", "rules/branches/main", lineterm=""))
+        diff = list(difflib.unified_diff(normalized(rules), normalized(live), "desired", "rules/branches/main", lineterm=""))
         if diff:
             print("\n".join(diff))
             return 1
-        print("Effective rules match main.json")
+        print("Effective rules match the policy")
         return 0
     prs = [pr for page in pages("pulls?state=open&per_page=100") for pr in page]
     failures = 0
-    expected = checks(rules)
     for pr in prs:
+        base = pr["base"]["ref"]
+        expected = checks(desired(base, [base])["rules"])
         evidence = delivery(pr, expected)
         gaps = expected - evidence.keys()
         source = "Dependabot " if pr["user"]["login"] == "dependabot[bot]" else ""

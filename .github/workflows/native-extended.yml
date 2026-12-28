@@ -2,6 +2,8 @@ name: Extended native
 
 on:
   pull_request:
+    # The release matrix runs these rows on a PR into a release branch.
+    branches-ignore: [main, 'support/0.*']
     types: [opened, synchronize, reopened]
 
 permissions:

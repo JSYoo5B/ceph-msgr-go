@@ -13,6 +13,9 @@ class BranchRules(unittest.TestCase):
         for target, model in desired.items():
             extra = rules.checks(model["rules"]) - rules.checks(before["main"]["rules"])
             self.assertEqual(extra, set() if target == "develop" else {f"Release candidate validated ({target})"})
+            # The matrix contains the baseline row, so a release branch does not wait for it.
+            missing = rules.checks(before["main"]["rules"]) - rules.checks(model["rules"])
+            self.assertEqual(missing, set() if target == "develop" else {"Native baseline"})
             status = model["rules"][-1]["parameters"]
             self.assertEqual(status["strict_required_status_checks_policy"], target == support)
             self.assertEqual(model["rules"][:-1], before["main"]["rules"][:-1])

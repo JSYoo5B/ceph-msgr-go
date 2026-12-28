@@ -8,6 +8,8 @@ name: Structural review evidence
 # documentation and tools alone skip every later step and publish nothing new.
 on:
   pull_request:
+    # Each change was checked on its own PR.
+    branches-ignore: [main]
     types: [opened, synchronize, reopened]
 
 permissions:

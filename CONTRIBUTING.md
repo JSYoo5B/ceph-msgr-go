@@ -68,12 +68,13 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
 
 PRs into `develop` and `support/*` run the full set, including for
-documentation changes. All PRs run the native baseline. A promotion offers the
+documentation changes. PRs into `develop` also run the native baseline. A promotion offers the
 tip of `develop`, whose push already reported these checks under the required
 names. The release matrix tests its merge with `main`. ARM64 selection checks platform-sensitive changes
 independently. Both native workflows use the event base's tools.
 
-Basic CI, Code quality, PR native, ARM64, extended native, structural
+A PR into `main` starts only the release matrix. On any other PR, Basic CI,
+Code quality, PR native, ARM64, extended native, structural
 collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
@@ -85,8 +86,8 @@ stacked base, push a new commit or close and reopen a same-repository PR.
 For an unlinked fork, follow [fork PR recovery](.github/scenarios/README.md#fork-pr-recovery).
 Do not merge until the [fresh runs and status](.github/scenarios/README.md#required-pull-request-checks)
 cover the new target. The same head can still display old green checks.
-Required requested CI holds the shared head pending until all three
-required workflows have been requested for the new target, even if no
+Required requested CI holds the shared head pending until the
+required workflows of that target have been requested for the new target, even if no
 reviewer requested any extra tests.
 
 Only a push, schedule or dispatch testing the repository default branch's
@@ -95,7 +96,7 @@ follows the default branch on those three events. Other branch pushes, PRs and
 jobs testing a different revision can restore caches only.
 
 Two more contexts cover [native CI](.github/scenarios/README.md).
-The Native baseline job runs on the pull request. The trusted gate posts
+The Native baseline job runs on a pull request into `develop`. The trusted gate posts
 Required requested CI as a commit status shared by open PRs on the same head.
 
 ### Default branch automation
@@ -111,7 +112,7 @@ target stays `main`. See [release eligibility](docs/contributing/releasing.md).
 | Tentacle patch discovery | Dispatch ref, normally `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
 | Diagnostics proof | Dispatch ref, normally `develop` | Probe, reference build and archive checks at the selected event SHA. |
 | Structural review evidence | PR test merge | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
-| Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
+| Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. |
 | Benchmark comparison evidence | PR test merge | As for the structural review evidence. |
 | Benchmark comparison comment | `workflow_run` default SHA on `develop` | As for the structural review comment, with a comment of its own. |
 

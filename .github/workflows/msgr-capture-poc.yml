@@ -10,6 +10,8 @@ name: Messenger capture
 on:
   workflow_dispatch:
   pull_request:
+    # Each change was checked on its own PR.
+    branches-ignore: [main]
     paths:
       - 'tools/msgrcap/**'
       - '.github/workflows/msgr-capture-poc.yml'

@@ -7,6 +7,8 @@ name: Benchmark comparison evidence
 # difference nor a failed measurement gates anything.
 on:
   pull_request:
+    # Each change was checked on its own PR.
+    branches-ignore: [main]
     types: [opened, synchronize, reopened]
 
 permissions:

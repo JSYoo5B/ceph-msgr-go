@@ -1,5 +1,6 @@
 """Keep pull requests bound to the current target and isolate unrelated runs."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1] / "workflows"
@@ -12,8 +13,18 @@ class CheckEvents(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 trigger = source.split("on:\n  pull_request:\n")[1].split("\n  workflow_dispatch:")[0]
                 self.assertIn("    types: [opened, synchronize, reopened]\n", trigger + "\n")
-                # A promotion offers a commit that its push to develop checks.
-                self.assertEqual("    branches-ignore: [main]\n" in trigger, workflow in ("ci", "code"))
+                self.assertIn("    branches-ignore: [main]\n", trigger)
+
+    def test_a_promotion_starts_only_the_release_matrix(self):
+        started = set()
+        for path in ROOT.glob("*.yml"):
+            if trigger := re.search(r"(?m)^  pull_request:\n((?:    .*\n)*)", path.read_text()):
+                ignored = re.search(r"    branches-ignore: \[(.*)\]", trigger[1])
+                if not ignored or "main" not in ignored[1].split(", "):
+                    started.add(path.stem)
+        # PR target only signals an edited base and tests nothing.
+        self.assertEqual(started, {"release", "pr-target"})
+        self.assertIn("  pull_request:\n    types: [edited]\n", (ROOT / "pr-target.yml").read_text())
 
     def test_checks_depend_on_no_other_job(self):
         for workflow, jobs in (("ci", ("basic", "fixture-static")),
