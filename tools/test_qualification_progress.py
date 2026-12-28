@@ -33,6 +33,7 @@ class Progress(unittest.TestCase):
         self.checks = [verdict]
         self.sent = []
         self.pull = "open"
+        self.live = {8: ("main", self.event["head"])}
 
     def run_record(self, **changes):
         return dict(dict(id=42, run_attempt=1, status="in_progress", conclusion=None, event="workflow_run",
@@ -42,10 +43,12 @@ class Progress(unittest.TestCase):
     def get(self, path):
         if "/jobs?" in path:
             attempt, page = int(path.split("/")[4]), int(path.split("&page=")[1])
-            jobs = [dict(job, run_attempt=attempt) for job in self.controller + self.jobs[attempt]]
+            jobs = [dict(job, run_attempt=attempt) for job in self.controller + self.jobs[attempt]
+                    if path.startswith("actions/runs/42/")]
             return dict(total_count=len(jobs), jobs=jobs[(page - 1) * 100:page * 100])
-        if path == "pulls/8":
-            return dict(state=self.pull)
+        if path.startswith("pulls/"):
+            target, head = self.live[int(path.removeprefix("pulls/"))]
+            return dict(state=self.pull, base=dict(ref=target), head=dict(sha=head))
         sha = re.match(r"commits/([a-f0-9]{40})/check-runs\?", path)[1]
         found = [check for check in self.checks if check["head_sha"] == sha]
         return dict(total_count=len(found), check_runs=found)
@@ -164,6 +167,7 @@ class Progress(unittest.TestCase):
         # A newer run of the same PR takes over, on the same head or another.
         newer = self.run_record(id=43, display_title=f"candidate synchronize main 8 {'7' * 40}")
         self.runs = {42: self.run_record(run_attempt=2), 43: newer}
+        self.live = {8: ("main", "7" * 40), 9: ("main", self.event["head"])}
         self.jobs[1], self.controller = [], []
         self.assertEqual(self.publish(), [43])
         self.assertEqual((second["status"], second["conclusion"], second["output"]["title"]),
@@ -187,6 +191,49 @@ class Progress(unittest.TestCase):
         self.runs = {42: self.run_record()}
         self.publish()
         self.assertEqual(self.sent, [])
+
+    def test_late_signal_of_another_head_or_target_replaces_nothing(self):
+        for title in (f"candidate synchronize main 8 {'6' * 40}",
+                      f"candidate edited support/0.1 8 {self.event['head']}"):
+            with self.subTest(title=title):
+                self.setUp()
+                self.publish()
+                current, = self.shown()
+                # The controller of the late signal starts, then refuses to plan.
+                for state in (dict(status="queued"), dict(status="completed", conclusion="failure")):
+                    self.runs[43] = self.run_record(id=43, display_title=title, **state)
+                    self.assertEqual(self.publish(), [])
+                    self.assertEqual([call[:2] for call in self.sent], [("PATCH", f"check-runs/{current['id']}")])
+                self.assertEqual((current["status"], current["external_id"]), ("in_progress", "42:1"))
+                self.assertEqual(self.finish()[0], "success")
+
+    def test_moved_pull_request_closes_its_open_check(self):
+        self.publish()
+        check, = self.shown()
+        self.live[8] = ("main", "7" * 40)
+        self.publish()
+        self.assertEqual((check["conclusion"], check["output"]["title"]), ("cancelled", "Superseded"))
+        self.assertIn("7" * 40, check["output"]["summary"])
+        self.publish()
+        self.assertEqual(self.sent, [])
+
+    def test_retry_of_an_old_run_gets_its_result(self):
+        # A rerun keeps its creation date. GitHub allows it for 30 days.
+        def pages(url, key):
+            run = self.runs[42]
+            query = dict(part.split("=") for part in url.split("?")[1].split("&"))
+            if (query.get("status", run["status"]) in (run["status"], run["conclusion"])
+                    and run["created_at"] >= query.get("created", "").removeprefix("%3E%3D")):
+                yield run
+        self.jobs[2] = self.jobs[1]
+        for state in (dict(status="in_progress"), dict(status="completed", conclusion="success")):
+            self.runs = {42: self.run_record(run_attempt=2, created_at="2025-12-02T12:00:00Z", **state)}
+            if state["status"] == "completed":
+                self.verdict.update(state)
+            self.runs = progress.runs(pages, NOW)
+            self.publish()
+        check, = self.shown()
+        self.assertEqual((check["external_id"], check["status"], check["conclusion"]), ("42:2", "completed", "success"))
 
     def test_untrusted_plans_and_foreign_checks(self):
         self.verdict["external_id"] = "42:8:" + "0" * 64
@@ -236,8 +283,9 @@ class Progress(unittest.TestCase):
             urls.append(url)
             return [ours, *others]
         self.assertEqual(progress.runs(pages, NOW), {42: ours})
-        self.assertIn("&created=%3E%3D2025-12-29", urls[0])
-        self.assertEqual(len(urls), 6)
+        # Skipped controllers are numerous, and GitHub cuts a listing at 1000 runs.
+        self.assertNotIn("skipped", "".join(urls))
+        self.assertTrue(all("&status=" in url for url in urls))
 
     def test_reports_cannot_reach_the_gate(self):
         # Neither the release verifiers nor a ruleset can accept this check.

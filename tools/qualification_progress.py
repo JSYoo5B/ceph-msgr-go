@@ -3,7 +3,8 @@
 The controller's verdict lives on the test merge, where the PR does not list
 it. This publisher only reads that run and reports it in a check of its own.
 No ruleset requires the check and no release verifier reads it, so it cannot
-accept a candidate. It holds no state: every call looks at all recent runs.
+accept a candidate. It holds no state: every call looks at all runs that can
+still change, so a later call completes what a dropped one missed.
 """
 import collections
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,10 @@ import release
 from release import require
 
 ACTIVE = ("requested", "waiting", "pending", "queued", "in_progress")
+# Skipped controllers are numerous and GitHub cuts each listing at 1000 runs.
+FINISHED = ("success", "failure", "cancelled", "timed_out", "stale")
+# A rerun keeps its creation date. GitHub allows it for 30 days.
+WINDOW = timedelta(days=35)
 APP = 15368  # GitHub Actions
 STATES = ("failed", "passed", "cancelled", "skipped", "missing", "running", "waiting")
 ENDED = {"success": "passed", "cancelled": "cancelled", "skipped": "skipped"}
@@ -32,10 +37,12 @@ def context(target):
 
 
 def runs(pages=periodic.pages, now=None):
-    """Current and recent PR candidates by run ID, whatever else the workflow served."""
-    since = (now or datetime.now(timezone.utc)) - timedelta(days=3)
+    """PR candidates that run or could have been retried, by run ID."""
+    since = (now or datetime.now(timezone.utc)) - WINDOW
     base = f"repos/{release.REPOSITORY}/actions/workflows/release.yml/runs?event=workflow_run"
-    queries = [f"&created=%3E%3D{since:%Y-%m-%d}"] + ["&status=" + status for status in ACTIVE]
+    # Ask for finished runs last. A run that ends during the scan is then still found.
+    queries = ["&status=" + status for status in ACTIVE]
+    queries += [f"&status={status}&created=%3E%3D{since:%Y-%m-%d}" for status in FINISHED]
     found = {}
     for query in queries:
         for run in pages(base + query, "workflow_runs"):
@@ -180,15 +187,27 @@ def close(check, reason, send):
         title="Superseded", summary=f"{reason} This check no longer describes the current candidate.")), "PATCH")
 
 
-def update(run, newest, get, download, send, now):
-    """Write one run's check, or close it if a newer run took over. Return whether it is still planning."""
-    target, pull, head = periodic.candidate_run(run).groups()
+def current_run(numbers, found, live):
+    """Return the newest run for the PR's live target and head, if any.
+
+    Run IDs follow the order in which signals finished. A late signal of an
+    earlier head has a higher ID, but its controller refuses to plan.
+    """
+    source = (live["base"]["ref"], live["head"]["sha"])
+    return max((number for number in numbers
+                if periodic.candidate_run(found[number]).group(1, 3) == source), default=None)
+
+
+def update(run, newest, live, get, download, send, now):
+    """Write the current run's check, or close another run's. Return whether it is still planning."""
+    target, _, head = periodic.candidate_run(run).groups()
     own = (run["id"], run["run_attempt"])
     present = checks(head, context(target), get)
     if own[0] != newest:
         for check in present:
             if execution(check)[0] == own[0] and check["status"] != "completed":
-                close(check, f"Run {newest} replaced this candidate.", send)
+                close(check, f"Run {newest} replaced this candidate." if newest else
+                      f"The pull request moved to `{live['head']['sha']}` into `{live['base']['ref']}`.", send)
         return False
     # A check of a later run or attempt is never written from here, and a
     # finished attempt keeps its result.
@@ -196,7 +215,7 @@ def update(run, newest, get, download, send, now):
            for check in present):
         return False
     current = [check for check in present if execution(check) == own]
-    if not current and run["status"] == "completed" and get(f"pulls/{pull}")["state"] != "open":
+    if not current and run["status"] == "completed" and live["state"] != "open":
         return False  # Nobody is waiting for a first report on a closed PR.
     jobs = release.jobs(get, f"actions/runs/{own[0]}/attempts/{own[1]}")
     plan, verdict = frozen(run, jobs, get, download)
@@ -213,15 +232,17 @@ def update(run, newest, get, download, send, now):
 
 
 def publish(found, get=release.api, download=publication.archive, send=release.api, now=None):
-    """Update the newest run of each PR. Return the runs that are still planning."""
-    newest = {}
+    """Update the current run of each PR. Return the runs that are still planning."""
+    pulls = collections.defaultdict(list)
     for number, run in found.items():
-        pull = periodic.candidate_run(run)[2]
-        newest[pull] = max(number, newest.get(pull, 0))
-    planning, broken = [], []
+        pulls[periodic.candidate_run(run)[2]].append(number)
+    planning, broken, live = [], [], {}
     for number, run in sorted(found.items()):
+        pull = periodic.candidate_run(run)[2]
         try:
-            if update(run, newest[periodic.candidate_run(run)[2]], get, download, send, now):
+            if pull not in live:
+                live[pull] = get(f"pulls/{pull}")
+            if update(run, current_run(pulls[pull], found, live[pull]), live[pull], get, download, send, now):
                 planning.append(number)
         except (ValueError, KeyError, OSError, release.ServerError, subprocess.SubprocessError) as error:
             # One unreadable run must not hide the state of another PR.

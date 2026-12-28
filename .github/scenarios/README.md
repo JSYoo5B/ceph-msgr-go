@@ -305,8 +305,9 @@ about every 15 minutes in between, subject to GitHub's schedule delays. It names
 merge, run and attempt, counts the native and platform jobs by state, and
 links each failed job with its scenario ID as soon as a refresh sees it.
 Skipped, cancelled and missing jobs are listed apart and never count as passed.
-Each attempt has its own check. A newer run or attempt closes an unfinished
-older one, which can no longer be updated. The check is a report. No ruleset
+Each attempt has its own check. The current run is the newest one for the PR's
+present head and target. Unfinished checks of any other run or an earlier
+attempt are closed and can no longer be updated. The check is a report. No ruleset
 or verifier reads it, and only `Release candidate validated` admits a merge.
 
 The PR summary retains `promotion-<run>-<attempt>` for 90 days.
