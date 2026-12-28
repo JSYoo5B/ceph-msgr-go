@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -396,5 +397,56 @@ func TestInterpretManagerRefusalsKeepsLatestExactLineAndReclaimedIDs(t *testing.
 		if got, err := interpretManagerRefusals(tc.observed, tc.scanAlways); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatal(name, "incomplete refusal evidence accepted", got, err)
 		}
+	}
+}
+
+func TestTruncatedMonitorRefusalsAreReadFromTheCompleteLog(t *testing.T) {
+	const (
+		start    = "2026-12-27T03:18:40.100+0000 7f663f410100  0 ceph version 20.2.6 (9303734) tentacle (stable), process ceph-mgr, pid 1"
+		rejected = "2026-12-27T03:18:41.000+0000 7f663f410100  0 monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
+		before   = "2026-12-27T03:18:39.999+0000 7a1b2c3d4e5f  0 cephx server mgr.b:  attempt to reclaim global_id 100 using bad ticket\n"
+		reclaim  = "2026-12-27T03:18:40.900+0000 7a1b2c3d4e5f  0 cephx server mgr.b:  attempt to reclaim global_id 200 using bad ticket\n"
+		other    = "2026-12-27T03:18:40.950+0000 7a1b2c3d4e5f  0 cephx server mgr.a:  attempt to reclaim global_id 300 using bad ticket\n"
+	)
+	// A command may quote a refusal; only the start of a line is judged.
+	command := "2026-12-27T03:18:40.500+0000 7a1b2c3d4e5f  0 mon.a@0(leader) e3 handle_command mon_command({\"prefix\":\"status\"}" +
+		strings.Repeat(" ", 256<<10) + strings.TrimSpace(reclaim) + " v 0)\n"
+	observe := func() *ctdiagnostics.ManagerRefusals {
+		source := func(name string, status ctdiagnostics.LogStatus) ctdiagnostics.LogSource {
+			return ctdiagnostics.LogSource{Role: "mon", Name: name, Status: status}
+		}
+		return &ctdiagnostics.ManagerRefusals{
+			LogSource: ctdiagnostics.LogSource{Role: "mgr", Name: "b", Status: ctdiagnostics.LogComplete},
+			Start:     ctdiagnostics.LogLine{Text: start}, Refusals: []ctdiagnostics.LogLine{{Text: rejected}},
+			Monitors: []ctdiagnostics.MonitorRefusals{
+				{LogSource: source("a", ctdiagnostics.LogTruncated)},
+				{LogSource: source("c", ctdiagnostics.LogComplete), Refusals: []ctdiagnostics.MonitorRefusal{{GlobalID: 400}}},
+			},
+		}
+	}
+	// The complete log is read for the truncated MON alone.
+	from := func(log string, limit int64) func(string, func(io.Reader) error) error {
+		return func(name string, scan func(io.Reader) error) error {
+			if name != "a" {
+				t.Fatal("reread the complete window of mon." + name)
+			}
+			return scanContainerLog(t.Context(), containerLogFrom(&containerLogFake{Reader: strings.NewReader(log)}), limit, scan)
+		}
+	}
+	log := before + command + reclaim + other
+	observed := observe()
+	if err := completeMonitorRefusals(observed, from(log, int64(len(log)))); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := interpretManagerRefusals(observed, false); err != nil || got.Line != rejected || !reflect.DeepEqual(got.Refused, []uint64{200, 400}) {
+		t.Fatal("refusals after an oversized command line", got, err)
+	}
+	// A log beyond the bound leaves the evidence incomplete.
+	observed = observe()
+	if err := completeMonitorRefusals(observed, from(log, int64(len(log)-1))); !errors.Is(err, errContainerLogExceedsBound) {
+		t.Fatal("log beyond its bound", err)
+	}
+	if _, err := interpretManagerRefusals(observed, false); err == nil || !strings.Contains(err.Error(), "mon.a") {
+		t.Fatal("incomplete refusal evidence accepted", err)
 	}
 }
