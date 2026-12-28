@@ -376,8 +376,14 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		dials.allowMDS(next.Endpoint)
 		if cut != nil {
 			// The next dial of the replacement's endpoint carries the
-			// reconnect; its second large frame is refused unsent.
-			cut.arm(next.Endpoint)
+			// reconnect and ends after its first fragment.
+			plan, err := planSplitCut(caps, rs, frameLimit)
+			if err == nil {
+				err = cut.arm(next.Endpoint, plan)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		connection, err = mds.Open(ctx, client, target(*next))
 		if err != nil {
@@ -452,6 +458,8 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				if err := cut.checkFragments(held.Fragments); err != nil {
 					t.Fatal(err)
 				}
+				t.Logf("held-lock split: cut after the %d-byte first fragment (shared write %v), %d bytes withheld, %d bytes sent first after %d resume(s)",
+					held.Cut.PassedFragmentBytes, held.Cut.SharedWrite, held.Cut.WithheldBytes, held.Cut.Resent.Bytes, held.Cut.Resumes)
 			}
 			t.Logf("held-lock split: %d caps and %d unsplit bytes in %d fragments; native capability lines per fragment %v", len(caps), fullBytes, len(held.Fragments), perFragment)
 			for _, l := range held.Locks {
