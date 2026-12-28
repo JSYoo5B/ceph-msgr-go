@@ -79,7 +79,7 @@ def save(out, state):
 
 
 def load_owned(out):
-    state = omap.read_json(out / (NAME + "-owned.json"))
+    state = omap.read_status(out / (NAME + "-owned.json"))
     fsid, digest, _ = fixture_identity(out)
     pool, objects = names(state.get("token"))
     plan = state.get("plan", {})

@@ -45,12 +45,12 @@ def token_name(token, suffix):
 
 
 def current(out, metadata):
-    status = omap.read_json(out / (NAME + "-status.json"))
+    status = omap.read_status(out / (NAME + "-status.json"))
     if (not isinstance(status, dict) or status.get("schema_version") != 1
             or status.get("source_commit") != xattr.SOURCE_COMMIT
             or type(status.get("done")) is not bool):
         raise ValueError("invalid native notify scope receipt")
-    scoped = omap.read_json(out / (token_name(status.get("token"), "status") + ".json"))
+    scoped = omap.read_status(out / (token_name(status.get("token"), "status") + ".json"))
     if any(scoped.get(k) != status.get(k) for k in ("token", "input", "ownership", "object", "source_commit", "schema_version")):
         raise ValueError("native notify current/token receipts differ")
     if type(scoped.get("done")) is not bool or type(scoped.get("ready")) is not bool:
@@ -63,7 +63,7 @@ def current(out, metadata):
 
 
 def publish(out, status):
-    held = omap.read_json(out / (NAME + "-status.json"))
+    held = omap.read_status(out / (NAME + "-status.json"))
     if held.get("token") != status["token"] or held.get("ownership") != status["ownership"]:
         raise ValueError("native notify worker lost its scope")
     omap.publish(out, NAME + "-status", status)

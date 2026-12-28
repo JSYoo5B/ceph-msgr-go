@@ -15,6 +15,7 @@ from ci_command import MAX_SELECTORS, SELECTOR, SHA, check_pull, write_output
 
 CONTEXT = "Required requested CI"
 MARKER = "<!-- ceph-msgr-required-ci "
+BASELINE, RELEASE = (".github/workflows/" + name + ".yml" for name in ("native-baseline", "release"))
 REQUIRED_WORKFLOWS = {".github/workflows/" + name + ".yml" for name in ("ci", "code", "native-baseline")}
 STATES = ("error", "failure", "pending", "success")
 
@@ -99,6 +100,9 @@ class GitHub:
         if not changed:
             return True
         missing = REQUIRED_WORKFLOWS.copy()
+        if base == "main" or base.startswith("support/"):
+            # The release matrix replaces the native baseline there.
+            missing = missing - {BASELINE} | {RELEASE}
         page = 1
         while missing:
             # Reruns retain the original creation time. A matching name on

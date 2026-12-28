@@ -25,10 +25,9 @@ Lifecycle:
   code populates the entries every pull request reads.
 - Producer and recovery. Each family has one writing job, and a family that
   pull requests read, or that follows source revisions, is written by a
-  workflow triggered by each default-branch push without a path filter.
-  A newer push can cancel Basic CI before it saves. A later push, manual
-  dispatch or weekly schedule on the default branch can replace a lost
-  entry. A miss falls back to a cold build.
+  scheduled workflow. No push runs one, because each commit is checked on
+  its pull request. A manual dispatch on the default branch can replace a
+  lost entry. A miss falls back to a cold build.
 - Dependency families (every family not in REVISION_FAMILIES) key the entry
   by runner, toolchain and go.mod/go.sum contents; a writer saves only when
   that exact key is absent.

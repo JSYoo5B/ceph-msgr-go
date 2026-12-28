@@ -8,6 +8,7 @@ permissions:
 
 jobs:
   proof:
+    name: Tests
     uses: ./.github/workflows/native-scenarios.yml
     with:
       diagnostics_probe: true

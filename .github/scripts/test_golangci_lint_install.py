@@ -90,7 +90,7 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(save.startswith(
             "      if: steps.archive.outputs.cache-hit != 'true' && "
             "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && "
-            "(github.event_name == 'push' || github.event_name == 'schedule' || "
+            "(github.event_name == 'schedule' || "
             "github.event_name == 'workflow_dispatch')\n"
             "      uses: actions/cache/save@"))
 

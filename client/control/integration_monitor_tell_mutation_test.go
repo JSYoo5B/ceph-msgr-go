@@ -220,7 +220,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if writes.Load() != 1 {
+	if awaitPaddedWrites(t, ctx, &writes, 1) != 1 {
 		t.Fatal("initial Tell mutation was not written exactly once", writes.Load())
 	}
 	var submitted monOutcomeWrite

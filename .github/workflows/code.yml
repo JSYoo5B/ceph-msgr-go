@@ -1,14 +1,15 @@
-name: Code quality
+name: Code checks
+# The pre-tag check finds the runs of a promotion by this name. GitHub drops
+# the link between a run and its PR after the merge.
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} into {1}', github.event.number, github.base_ref) || github.event_name }}
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  # Pull requests only restore Go caches. Default-branch runs can save
-  # new entries. Dispatch on that branch to repair a lost entry, or let
-  # the weekly schedule refresh it with the latest toolchain patches.
+  # Each commit is checked once, on its PR. Pull requests only restore Go
+  # caches. The weekly schedule saves them with the latest toolchain patches.
+  # Dispatch on the default branch to repair a lost entry.
   workflow_dispatch:
-  push:
-    branches: [develop, main, 'support/*']
   schedule:
     - cron: '17 5 * * 1'
 
@@ -26,21 +27,17 @@ env:
   GOPROXY: 'https://proxy.golang.org|direct'
 
 jobs:
-  changes:
-    uses: ./.github/workflows/change-plan.yml
-    name: Quality
-
   lint:
-    needs: changes
-    # Trusted default-branch runs also write this job's Go caches.
-    if: ${{ !cancelled() }}
-    name: Lint (${{ matrix.module }})
+    name: Lint (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        module: ['.', 'integration/fixture', 'tools/quality']
+        include:
+          - {module: '.', name: library}
+          - {module: 'integration/fixture', name: test fixture}
+          - {module: 'tools/quality', name: quality tools}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,9 +74,6 @@ jobs:
 
 
   tooling:
-    needs: changes
-    # Trusted default-branch runs also write this job's Go caches.
-    if: ${{ !cancelled() }}
     name: Quality tooling tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -109,9 +103,7 @@ jobs:
           key: ${{ steps.go_cache.outputs.key }}
 
   vulnerabilities:
-    needs: changes
-    if: ${{ !cancelled() }}
-    name: Vulnerabilities (${{ matrix.id }})
+    name: Vulnerabilities (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -120,43 +112,53 @@ jobs:
         include:
           - module: '.'
             id: product-minimum
+            name: 'library, oldest Go'
             go: '1.25.x'
             policy: compatibility
             target: linux/amd64
           - module: '.'
             id: product-current
+            name: 'library, Linux'
             go: '1.27.x'
             target: linux/amd64
           - module: '.'
             id: product-linux-arm64
+            name: 'library, Linux ARM64'
             go: '1.27.x'
             target: linux/arm64
           - module: '.'
             id: product-windows-amd64
+            name: 'library, Windows'
             go: '1.27.x'
             target: windows/amd64
           - module: '.'
             id: product-darwin-arm64
+            name: 'library, macOS'
             go: '1.27.x'
             target: darwin/arm64
           - module: integration/fixture
             id: fixture-minimum
+            name: 'test fixture, oldest Go'
             go: '1.26.x'
             target: linux/amd64
           - module: integration/fixture
             id: fixture-current
+            name: 'test fixture'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/quality
             id: quality
+            name: 'quality tools'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/msgrcap
             id: msgrcap
+            name: 'packet capture'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/msgrcap/providercap
             id: providercap
+            name: 'capture driver'
             go: '1.27.x'
             target: linux/amd64
     steps:

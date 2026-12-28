@@ -3,9 +3,13 @@
 import json
 from pathlib import Path
 import re
+import sys
 
 import native_env
 import scenario_plan
+
+sys.path.append(str(scenario_plan.ROOT / ".github/scripts"))
+import native_job_names
 
 CONFIG = Path(__file__).resolve().parents[1] / ".github/scenarios/patches.json"
 SCOPE = "patch_discovery_not_support"
@@ -31,7 +35,7 @@ def plan(config, catalog):
         for row in rows:
             jobs.append(dict(row, image=image, release=release,
                              scenario="discovery.%s.%s" % (release, row["scenario"])))
-    batch = {"batch": 0, "include": jobs}
+    batch = {"batch": 0, "include": jobs, "names": native_job_names.batch_names(jobs)}
     return batch
 
 

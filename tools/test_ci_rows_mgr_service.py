@@ -4,9 +4,12 @@ Shared loading lives in ci_row_catalog; these tests check only the rows of
 the mgr_service opt-in.
 """
 import re
+import sys
 import unittest
 
 import ci_row_catalog
+
+sys.path.append(str(ci_row_catalog.ROOT / ".github/scripts"))
 import native_job_names
 
 
@@ -15,7 +18,7 @@ class MgrServiceRowsTest(ci_row_catalog.RowsTestCase):
         self.assert_forwarded("mgr_service", "CEPH_MSGR_TEST_MGR_SERVICE", "0")
         for entry in self.entries:
             if entry["params"].get("mgr_service") == "1":
-                self.assertTrue(native_job_names.label(entry["id"]).startswith("mgr-service "), entry["id"])
+                self.assertTrue(native_job_names.describe(dict(entry["params"], scenario=entry["id"]))[0].startswith("MGR service "), entry["id"])
         rows = [row for row in self.rows if row.get("mgr_service") == "1"]
         common = {
             "stress": "", "osd": "1", "osd_store": "memstore", "osd_replicas": "1",

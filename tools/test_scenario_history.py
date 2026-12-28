@@ -134,7 +134,8 @@ class HistoryTests(unittest.TestCase):
         single, = history.incoming(single_root, SOURCE, 17, 1, PLAN)
         self.assertEqual(single["tests"], {"api/TestRace": "SKIP"})
         (single_root / dest.name).rename(dest)
-        named_artifacts.collect(staging, self.root, "platform-history", 17)
+        with patch("subprocess.check_output", return_value="\n".join(path.name for path in staging.iterdir())):
+            named_artifacts.collect(staging, self.root, "platform-history", 17)
         race, windows = history.incoming(self.root, SOURCE, 17, 1, PLAN)
         self.assertEqual(race["tests"], {"api/TestRace": "SKIP"})
         self.assertEqual(windows["tests"], {suite + "/" + names[0]: "FAIL"})

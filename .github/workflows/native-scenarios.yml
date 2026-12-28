@@ -37,6 +37,11 @@ on:
         description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include", optional "names"}
         required: true
         type: string
+      max_parallel:
+        description: Native jobs of this call that may run at once
+        required: false
+        type: number
+        default: 6
       ref:
         description: Exact commit to test; empty tests the calling event's own revision
         required: false
@@ -59,8 +64,9 @@ defaults:
 
 jobs:
   ceph:
-    # Campaign evidence expects the exact ID. A sequence uses its first row's ID.
-    name: ${{ inputs.campaign && matrix.scenario || fromJSON(inputs.matrix).names[strategy.job-index] || matrix.scenario }}${{ !inputs.campaign && matrix.sequence_rows && format(' ({0} rows)', matrix.sequence_rows) || '' }}
+    # The planned batch supplies display names (.github/scripts/native_job_names.py).
+    # The first step and the summary show the exact scenario IDs.
+    name: ${{ fromJSON(inputs.matrix).names[strategy.job-index] || matrix.scenario }}
     # An architecture request's jobs carry the planner's arch
     # (scenario_plan.py ARCHITECTURES); only the labels listed here are
     # honored, every other job keeps ubuntu-24.04
@@ -82,7 +88,7 @@ jobs:
       GOWORK: 'off'
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: ${{ inputs.max_parallel }}
       matrix:
         include: ${{ fromJSON(inputs.matrix).include }}
     steps:
@@ -91,6 +97,11 @@ jobs:
       - name: Start the job budget clock
         id: job_clock
         run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Scenario ${{ matrix.scenario }}
+        id: scenario_rows
+        env:
+          SCENARIOS: ${{ matrix.scenarios || matrix.scenario }}
+        run: printf '%s\n' $SCENARIOS
       - name: Bind the job to its planned batch
         id: bind_batch
         env:
@@ -102,12 +113,12 @@ jobs:
             echo "::error::the matrix is not one batch of a plan (batch '$BATCH')"
             exit 1
           fi
-      # Automatic PR checks use the event base. Other controllers supply
-      # their own workflow revision, even when testing a requested head.
+      # Automatic PR checks use the event base. A promotion and the other
+      # controllers supply their own workflow revision, even when testing a requested head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: trusted_checkout
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}
+          ref: ${{ github.event_name == 'pull_request' && !inputs.release_retry && github.event.pull_request.base.sha || github.workflow_sha }}
           path: .trusted-native
           persist-credentials: false
       - name: Preserve the trusted test result gate
@@ -164,7 +175,6 @@ jobs:
         id: checkout
         with:
           ref: ${{ inputs.ref }}
-          allow-unsafe-pr-checkout: ${{ github.event_name == 'workflow_run' }}
           persist-credentials: false
       - name: Bind execution to the requested commit
         id: bind_commit
@@ -608,6 +618,7 @@ jobs:
           # Keep only the status of each step, never its outputs.
           PREPARATION: |
             job_clock ${{ steps.job_clock.outcome }} ${{ steps.job_clock.conclusion }}
+            scenario_rows ${{ steps.scenario_rows.outcome }} ${{ steps.scenario_rows.conclusion }}
             bind_batch ${{ steps.bind_batch.outcome }} ${{ steps.bind_batch.conclusion }}
             trusted_checkout ${{ steps.trusted_checkout.outcome }} ${{ steps.trusted_checkout.conclusion }}
             preserve_tools ${{ steps.preserve_tools.outcome }} ${{ steps.preserve_tools.conclusion }}
@@ -686,11 +697,3 @@ jobs:
           path: ${{ runner.temp }}/scenario-result/
           if-no-files-found: error
           retention-days: ${{ fromJSON(inputs.retention_days) }}
-      - name: Preserve compact native qualification record
-        if: always() && inputs.release_retry
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-qualification-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/qualification-record.json
-          if-no-files-found: error
-          retention-days: 90

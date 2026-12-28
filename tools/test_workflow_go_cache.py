@@ -8,7 +8,7 @@ files the first one had restored, and a job that ran `go install` before a
 cached installation did the same: tar failed with `Cannot open: File exists`
 and exit code 2, the action logged only a warning and the job went on
 without that cache (Basic CI 46115279523 and 46112041149, periodic
-46260501378, Code quality 46863801834). Its post step then saved the job's
+46260501378, Code checks 46863801834). Its post step then saved the job's
 caches on every event: a pull request into its own merge-ref scope, which no
 other pull request can read, and a `/ci run` request (issue_comment or
 dispatch, which run in the default branch's scope) caches built from the
@@ -28,7 +28,7 @@ The layout this test requires (tools/go_cache.py):
   located path, key and restore keys, before any other step;
 - a job saves them at most once, after that restore, with the same path and
   key, only from trusted default-branch code: the condition requires the
-  default branch, an event among push, schedule and manual dispatch, the
+  default branch, an event of schedule and manual dispatch, the
   tested checkout's HEAD being the event's commit (the located `revision`,
   so a `/ci run` request or a dispatch that tests another revision never
   writes) and no exact restore, and it never runs when the job failed or
@@ -37,9 +37,7 @@ The layout this test requires (tools/go_cache.py):
   written by some job;
 - the producer is reachable: a family that a pull request workflow reads,
   or that follows the tested revision (go_cache.REVISION_FAMILIES), is
-  written by a workflow triggered by each default-branch push without a
-  path filter. The save must allow that event even though the run can
-  be canceled before it saves;
+  written by a scheduled workflow, whose save allows that event;
 - a revision family's key changes with the revision; its writer reports the
   key it saved (`go_cache_saved`), and a job of its workflow with
   `actions: write` prunes the entries that key superseded. The step right
@@ -86,7 +84,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 REF = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
-TRUSTED_EVENTS = {"push", "schedule", "workflow_dispatch"}
+TRUSTED_EVENTS = {"schedule", "workflow_dispatch"}
 BOUND = "steps.go_cache.outputs.revision == github.sha"
 RESTORED = "steps.go_cache_restore.outputs.cache-hit != 'true'"
 EVENTS = re.compile(r"\(?github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*\)?")
@@ -167,11 +165,8 @@ def triggers(text):
     return dict(re.findall(r"(?ms)^  ([a-z_]+):[ \t]*\n?(.*?)(?=^  [a-z_]+:|\Z)", match.group(1)))
 
 
-def every_maintained_push(text):
-    block = triggers(text).get("push")
-    if block is None or not re.search(r"(?m)^\s+branches: \[develop, main, 'support/\*'\]\s*$", block):
-        return False
-    return not re.search(r"(?m)^\s+(?:paths|paths-ignore|branches-ignore|tags|tags-ignore):", block)
+def scheduled(text):
+    return "schedule" in triggers(text)
 
 
 def workflow_permissions(text):
@@ -339,7 +334,7 @@ def job_problems(name, job_name, job):
             result.append("%s: the Go cache save does not save the located path under the located key" % where)
         events = save_events(condition)
         if events is None:
-            result.append("%s: the Go cache save is not limited to the default branch's own revision on push, "
+            result.append("%s: the Go cache save is not limited to the default branch's own revision on a "
                           "schedule or dispatch without an exact restore" % where)
         if re.search(r"\b(?:always|failure|cancelled)\(\)", condition) or field(step, "continue-on-error"):
             result.append("%s: the Go cache save runs or fails without the job's checks passing" % where)
@@ -429,8 +424,8 @@ def problems(workflows):
         (name, job_name), events = written[0]
         text = workflows[name]
         if family in pull_request_families or family in go_cache.REVISION_FAMILIES:
-            if not every_maintained_push(text) or "push" not in events:
-                result.append("Go cache family %s: its writer %s does not allow every default-branch push"
+            if not scheduled(text) or "schedule" not in events:
+                result.append("Go cache family %s: its writer %s does not run on a schedule"
                               % (family, names[0]))
         if family in go_cache.REVISION_FAMILIES:
             result += prune_problems(name, text, job_name)
@@ -464,7 +459,7 @@ RESTORE = """      - name: Restore the Go caches
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
 """
-TRUSTED = REF + " && (github.event_name == 'push' || github.event_name == 'schedule')"
+TRUSTED = REF + " && (github.event_name == 'schedule')"
 CONDITION = "%s && %s && %s" % (TRUSTED, BOUND, RESTORED)
 SAVE = """      - name: Save the Go caches from the default branch
         id: go_cache_save
@@ -497,10 +492,10 @@ BASIC = ("jobs:\n  basic:\n    steps:\n      - uses: actions/checkout@v\n"
          + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + TOOLS + SETUP % "1.25.0" + PRODUCT + SAVE)
 READER = ("jobs:\n  native:\n    steps:\n      - uses: actions/checkout@v\n"
           + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + PRODUCT)
-# A revision family as Basic CI writes it: every push, the saved key, and
+# A revision family as Basic CI writes it: the weekly run, the saved key, and
 # the prune job that keeps one entry.
-PUSH = "  push:\n    branches: [develop, main, 'support/*']\n"
-PUSHED = "on:\n  pull_request:\n" + PUSH + "  schedule:\n    - cron: '41 4 * * 1'\n"
+WEEKLY = "  schedule:\n    - cron: '41 4 * * 1'\n"
+TRIGGERS = "on:\n  pull_request:\n" + WEEKLY
 PRUNE = """  prune:
     needs: [basic]
     if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.basic.outputs.go_cache_saved != '' }}
@@ -520,10 +515,10 @@ TRIM = """      - name: Trim old entries from the Go build cache
         if: %s
         run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
 """ % CONDITION
-REVISION = (PUSHED + "jobs:\n  basic:\n    outputs:\n      go_cache_saved: " + SAVED + "\n    steps:\n"
+REVISION = (TRIGGERS + "jobs:\n  basic:\n    outputs:\n      go_cache_saved: " + SAVED + "\n    steps:\n"
             "      - uses: actions/checkout@v\n"
             + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + TOOLS + PRODUCT + TRIM + SAVE + PRUNE)
-REVISION_READER = (PUSHED.replace(PUSH, "") + "jobs:\n  native:\n    steps:\n"
+REVISION_READER = (TRIGGERS.replace(WEEKLY, "") + "jobs:\n  native:\n    steps:\n"
                    "      - uses: actions/checkout@v\n" + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE
                    + "      - run: go -C integration/fixture test -c -o x.test .\n")
 OLD_BASIC = """jobs:
@@ -540,7 +535,7 @@ OLD_BASIC = """jobs:
           go-version: '1.25.0'
       - run: go test ./...
 """
-# Code quality's vulnerability job before this test: the scanner install
+# The vulnerability job of Code checks before this test: the scanner install
 # filled the module cache before the cached installation restored over it.
 OLD_VULNERABILITIES = """jobs:
   vulnerabilities:
@@ -557,8 +552,6 @@ OLD_VULNERABILITIES = """jobs:
             go.sum
             integration/fixture/go.sum
 """
-# Basic CI's triggers before issue 408: only dependency and workflow pushes.
-FILTERED = PUSHED.replace(PUSH, PUSH + "    paths:\n      - '**/go.mod'\n")
 
 
 class WorkflowGoCacheTest(unittest.TestCase):
@@ -598,8 +591,8 @@ class WorkflowGoCacheTest(unittest.TestCase):
             self.assertEqual(restored[reader], ("fixture", None))
         for writer in ("basic", "fixture-static"):
             self.assertEqual(prune_problems("ci.yml", workflows["ci.yml"], writer), [])
-        self.assertTrue(every_maintained_push(workflows["ci.yml"]))
-        self.assertTrue(every_maintained_push(workflows["code.yml"]))
+        self.assertTrue(scheduled(workflows["ci.yml"]))
+        self.assertTrue(scheduled(workflows["code.yml"]))
 
     def test_cache_readers_need_no_write_authority(self):
         # PRs (including forks) and selected revisions still reach restore.
@@ -638,8 +631,8 @@ class WorkflowGoCacheTest(unittest.TestCase):
         dispatch = ("  workflow_dispatch:\n    inputs:\n      go_cache_namespace:\n        type: string\n")
         group = ("concurrency:\n  group: basic-${{ github.ref }}${{ inputs.go_cache_namespace && "
                  "format('-{0}', inputs.go_cache_namespace) || '' }}\n")
-        on = PUSHED.replace("  schedule:", dispatch + "  schedule:")
-        good = on + group + REVISION[len(PUSHED):].replace(located, namespaced % NAMESPACE_INPUT)
+        on = TRIGGERS.replace("  schedule:", dispatch + "  schedule:")
+        good = on + group + REVISION[len(TRIGGERS):].replace(located, namespaced % NAMESPACE_INPUT)
         self.assertEqual(problems({"ci.yml": good}), [])
         self.assertEqual(problems({"ci.yml": good.replace(NAMESPACE_INPUT, "${{ github.head_ref }}")}),
                          ["ci.yml: GO_CACHE_NAMESPACE is ${{ github.head_ref }}, not the dispatch input "
@@ -683,14 +676,15 @@ class WorkflowGoCacheTest(unittest.TestCase):
                          ["ci.yml basic: the Go cache restore is not one restore of the located path, key and prefix"])
 
     def test_an_untrusted_or_unconditional_save_is_refused(self):
-        refused = ["ci.yml basic: the Go cache save is not limited to the default branch's own revision on push, "
+        refused = ["ci.yml basic: the Go cache save is not limited to the default branch's own revision on a "
                    "schedule or dispatch without an exact restore"]
-        events = "(github.event_name == 'push' || github.event_name == 'schedule')"
+        events = "(github.event_name == 'schedule')"
         for condition in (
                 # Any default-branch event, a pull request or a comment.
                 "%s && %s && %s" % (REF, BOUND, RESTORED),
                 "%s && github.event_name != 'pull_request' && %s && %s" % (REF, BOUND, RESTORED),
-                "%s && (github.event_name == 'push' || github.event_name == 'pull_request') && %s && %s"
+                "%s && (github.event_name == 'schedule' || github.event_name == 'push') && %s && %s" % (REF, BOUND, RESTORED),
+                "%s && (github.event_name == 'schedule' || github.event_name == 'pull_request') && %s && %s"
                 % (REF, BOUND, RESTORED),
                 "%s && (github.event_name == 'issue_comment') && %s && %s" % (REF, BOUND, RESTORED),
                 # Another branch.
@@ -717,17 +711,15 @@ class WorkflowGoCacheTest(unittest.TestCase):
         self.assertIn("ci.yml basic: saves Go caches it did not restore first", problems({"ci.yml": early}))
 
     def test_an_unreachable_producer_is_refused(self):
-        unreachable = "Go cache family basic: its writer ci.yml basic does not allow every default-branch push"
-        # The layout before issue 408: dependency and workflow pushes only.
-        self.assertEqual(problems({"ci.yml": REVISION.replace(PUSHED, FILTERED)}), [unreachable])
-        self.assertEqual(problems({"ci.yml": REVISION.replace(PUSH, "")}), [unreachable])
-        scheduled = REVISION.replace(TRUSTED, REF + " && (github.event_name == 'schedule')")
-        self.assertEqual(problems({"ci.yml": scheduled}), [unreachable])
+        unreachable = "Go cache family basic: its writer ci.yml basic does not run on a schedule"
+        self.assertEqual(problems({"ci.yml": REVISION.replace(WEEKLY, "")}), [unreachable])
+        manual = REVISION.replace(TRUSTED, REF + " && (github.event_name == 'workflow_dispatch')")
+        self.assertEqual(problems({"ci.yml": manual}), [unreachable])
         # A dependency family that pull requests read needs the same producer.
-        pulled = PUSHED.replace(PUSH, "") + BASIC
+        pulled = TRIGGERS.replace(WEEKLY, "") + BASIC
         self.assertEqual(problems({"code.yml": pulled}),
-                         ["Go cache family tooling: its writer code.yml basic does not allow every default-branch push"])
-        self.assertEqual(problems({"code.yml": PUSHED + BASIC}), [])
+                         ["Go cache family tooling: its writer code.yml basic does not run on a schedule"])
+        self.assertEqual(problems({"code.yml": TRIGGERS + BASIC}), [])
         # Platform families written by the schedule alone have no pull request reader.
         self.assertEqual(problems({"p.yml": "on:\n  workflow_call:\n" + BASIC}), [])
 

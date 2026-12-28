@@ -112,6 +112,8 @@ def workflow(name):
         return ".github/workflows/ci.yml"
     if name == "Quality tooling tests" or name.startswith(("Lint (", "Vulnerabilities (")):
         return ".github/workflows/code.yml"
+    if name.startswith("Release candidate validated ("):
+        return ".github/workflows/release.yml"
     return None
 
 
@@ -122,9 +124,7 @@ def delivery(pr, expected):
     runs = {}
     for page in pages(f"actions/runs?event=pull_request&head_sha={sha}&per_page=100"):
         for run in page["workflow_runs"]:
-            if run["head_sha"] != sha or run["event"] != "pull_request":
-                continue
-            if run["path"] not in sources.values():
+            if run["head_sha"] != sha or run["event"] != "pull_request" or run["path"] not in sources.values():
                 continue
             if any(link["number"] == pr["number"] and link["base"]["ref"] == pr["base"]["ref"]
                    for link in run["pull_requests"]):
@@ -159,6 +159,9 @@ def desired(target, registered):
     status, = [rule["parameters"] for rule in model["rules"] if rule["type"] == "required_status_checks"]
     status["strict_required_status_checks_policy"] = settings["strict"]
     if settings["candidate"]:
+        # The release matrix contains the baseline row.
+        status["required_status_checks"] = [
+            check for check in status["required_status_checks"] if check["context"] != "Native baseline"]
         status["required_status_checks"].append(dict(context=policy["candidate"].format(target=target),
                                                      integration_id=policy["integration_id"]))
     return model
@@ -195,18 +198,6 @@ def verify_producers(target, model, registered):
     for pr in pulls:
         classify_pr(target, pr["head"]["ref"], pr["head"]["repo"]["full_name"], registered)
         expected = checks(model["rules"])
-        if target != "develop":
-            name = f"Release candidate validated ({target})"
-            expected.remove(name)
-            sha = pr["merge_commit_sha"]
-            rows = [c for page in pages(f"commits/{sha}/check-runs?per_page=100") for c in page["check_runs"]
-                    if c["name"] == name]
-            if (len(rows) != 1 or rows[0]["app"]["id"] != 15368 or rows[0]["head_sha"] != sha
-                    or not re.fullmatch(r"[0-9]+:" + str(pr["number"]) + r":[a-f0-9]{64}", rows[0]["external_id"] or "")):
-                raise ValueError("missing or foreign candidate producer on " + target)
-            run, = pages("actions/runs/" + rows[0]["external_id"].split(":")[0])
-            if run["event"] != "workflow_run" or run["path"] != ".github/workflows/release.yml":
-                raise ValueError("wrong candidate controller")
         missing = expected - delivery(pr, expected).keys()
         if missing:
             raise ValueError(f"missing producers for {target}: {sorted(missing)}")
@@ -275,19 +266,23 @@ def main():
             return 0
     except (ValueError, OSError) as error:
         parser.error(str(error))
-    rules = json.loads(DEFINITION.read_text())["rules"]
+    rules = desired("main", [])["rules"]
     if args.command == "verify":
         live = [r for page in pages("rules/branches/main") for r in page]
-        diff = list(difflib.unified_diff(normalized(rules), normalized(live), "main.json", "rules/branches/main", lineterm=""))
+        diff = list(difflib.unified_diff(normalized(rules), normalized(live), "desired", "rules/branches/main", lineterm=""))
         if diff:
             print("\n".join(diff))
             return 1
-        print("Effective rules match main.json")
+        print("Effective rules match the policy")
         return 0
     prs = [pr for page in pages("pulls?state=open&per_page=100") for pr in page]
     failures = 0
-    expected = checks(rules)
     for pr in prs:
+        base = pr["base"]["ref"]
+        # A PR stacked on a work branch runs the checks of one into develop.
+        if base != "main" and not SUPPORT.fullmatch(base):
+            base = "develop"
+        expected = checks(desired(base, [base])["rules"])
         evidence = delivery(pr, expected)
         gaps = expected - evidence.keys()
         source = "Dependabot " if pr["user"]["login"] == "dependabot[bot]" else ""

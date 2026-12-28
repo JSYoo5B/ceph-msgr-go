@@ -18,7 +18,7 @@ def receipt(**changes):
                         "received_writes": 1, "received_write_bytes": size})
         offset += size
     value = {"image": IMAGE, "source": gate.SOURCE, "bytes": multi.MULTISTRIPE_SIZE,
-             "sha256": hashlib.sha256(multi.large_payload(multi.MULTISTRIPE_SIZE)).hexdigest(),
+             "sha256": multi.large_payload_sha256(multi.MULTISTRIPE_SIZE),
              "stripes": stripes, "head_sentinel": None, "gc_chains": 1, "gc_removed_tails": 1,
              "put_reception": [{"tid": 10}],
              "delete_head_remove": [{"tid": 20, "description": "osd_op(x [call rgw.obj_remove in=13b])"}],
@@ -99,6 +99,8 @@ class MultiStripeReceiptTest(unittest.TestCase):
         self.assertEqual(len(payload), 100)
         self.assertEqual(payload[:32], hashlib.sha256(b"ceph-msgr-go rgw multistripe v1:" + bytes(8)).digest())
         self.assertEqual(payload[32:64], hashlib.sha256(b"ceph-msgr-go rgw multistripe v1:" + bytes(7) + b"\x01").digest())
+        self.assertEqual(multi.large_payload_sha256(100), hashlib.sha256(payload).hexdigest())
+        self.assertNotEqual(multi.large_payload_sha256(101), multi.large_payload_sha256(100))
 
 
 if __name__ == "__main__":

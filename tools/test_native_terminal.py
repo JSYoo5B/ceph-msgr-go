@@ -249,7 +249,7 @@ class TerminalTests(unittest.TestCase):
         (self.root / "release-retry.json").write_text('{"passed_on_retry":true}')
         result = self.record(QUALIFICATION="true", PREPARATION="image_restore failure success",
                              PULLED_IMAGE_ID="image-id", CLEANUP_OUTCOME="success")
-        receipt = json.loads((self.root / "qualification-record.json").read_text())
+        receipt = json.loads((self.root / "scenario-result/qualification-record.json").read_text())
         self.assertTrue(result["accepted"])
         self.assertEqual(receipt["result"], result)
         self.assertEqual(receipt["result"]["image_id"], "image-id")
@@ -268,7 +268,9 @@ class TerminalTests(unittest.TestCase):
             self.assertIn("%s ${{ steps.%s.outcome }} ${{ steps.%s.conclusion }}" % (name, name, name), text)
         self.assertRegex(text, r"retention_days:\n(?: +.*\n){3} +default: '30'")
         self.assertIn("QUALIFICATION: ${{ inputs.release_retry }}", text)
-        self.assertIn("retention-days: 90", text.split("name: native-qualification-")[1])
+        # The record outlives an ordinary result for as long as release evidence.
+        release = (workflows / "release.yml").read_text()
+        self.assertIn("retention_days: ${{ needs.plan.outputs.mode == 'qualify' && '90' || '30' }}", release)
         for name in ("periodic", "ci-command-request"):
             plan = (workflows / (name + ".yml")).read_text().split("name: native-plan-")[1]
             self.assertIn("retention-days: 30", plan)

@@ -9,6 +9,9 @@ import candidate_check
 import release
 from release import fingerprint, require
 
+EVIDENCE = "Promotion evidence"
+RECORD = "qualification-record.json"
+
 
 def commit(get, sha):
     data = get("git/commits/" + release.full_sha(sha))
@@ -41,7 +44,7 @@ def executions(plan, attempt, jobs, get):
             if not row or index >= row["attempt"] or job["conclusion"] in ("success", "skipped"):
                 continue
             require(job["run_id"] == int(run) and job["run_attempt"] == index
-                    and job["head_sha"] == plan["execution"]["controller"]
+                    and job["head_sha"] == release.run_head(plan["execution"])
                     and job["status"] == "completed" and job["conclusion"], "foreign failed attempt")
             row.setdefault("workflow_failure", dict(id=job["id"], attempt=index, verdict=job["conclusion"]))
     return evidence
@@ -49,22 +52,17 @@ def executions(plan, attempt, jobs, get):
 
 def failed_native(root, event, batch, position, name, attempt):
     """Keep only identifiers, hashes and cleanup from the first failed attempt."""
-    key = f"{event['run_id']}-{attempt}-{batch}-{position}"
-    scenario = root/f"scenario-{key}-{name}"/"result.json"
-    evidence = root.parent/"records"/f"native-qualification-{key}"/"qualification-record.json"
+    scenario = root/f"scenario-{event['run_id']}-{attempt}-{batch}-{position}-{name}"/"result.json"
+    evidence = scenario.with_name(RECORD)
     details = dict(native_cleanup="unobserved")
-    result = None
     if scenario.is_file():
         result = json.loads(scenario.read_text())
         details.update(scenario=scenario.parent.name, result_digest=hashlib.sha256(scenario.read_bytes()).hexdigest())
-    if evidence.is_file():
-        compact = json.loads(evidence.read_text())
-        if result is not None:
+        if evidence.is_file():
+            compact = json.loads(evidence.read_text())
             require(result == compact["result"] and details["result_digest"] ==
                     compact["sha256"]["scenario-result/result.json"], "different failure evidence")
-        result = compact["result"]
-        details.update(qualification=evidence.parent.name, evidence_digest=fingerprint(compact))
-    if result is not None:
+            details["evidence_digest"] = fingerprint(compact)
         require(result["run_id"] == int(event["run_id"]) and result["run_attempt"] == attempt
                 and result["scenario"] == name and result["commit"] == event["tested"]
                 and result["controller_sha"] == event["controller"]
@@ -73,8 +71,8 @@ def failed_native(root, event, batch, position, name, attempt):
     return details
 
 
-def native(folder, evidence, event, job, index):
-    compact = json.loads((evidence/"qualification-record.json").read_text())
+def native(folder, event, job, index):
+    compact = json.loads((folder/RECORD).read_text())
     hashes = compact["sha256"]
     for key in ("result.json", "tests.json", "cleanup-inventory.json", "release-retry.json"):
         path = folder/key
@@ -113,20 +111,17 @@ def native(folder, evidence, event, job, index):
 def record(plan, attempt, root, get):
     event = plan["execution"]
     revision = commit(get, event["tested"])
-    if event["event"] == "workflow_run":
+    if event["event"] == "pull_request":
         require(revision["parents"] == [event["base"], event["head"]], "wrong merge parents")
     jobs = candidate_check.matrix_jobs(plan, attempt, get)
     rows = executions(plan, attempt, jobs, get)
-    for batch in plan["batches"]:
-        for i, job in enumerate(batch["include"]):
-            number, name = batch["batch"], job["scenario"]
-            row = rows[f"Native ({number}) / {name}"]
-            index = row["attempt"]
-            folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{name}"
-            evidence = root.parent/"records"/f"native-qualification-{event['run_id']}-{index}-{number}-{i}"
-            row.update(native(folder, evidence, event, job, index))
-            if "workflow_failure" in row:
-                row["failure_evidence"] = failed_native(root, event, number, i, name, row["workflow_failure"]["attempt"])
+    for name, (number, i, job) in release.native_jobs(plan).items():
+        row, scenario = rows[name], job["scenario"]
+        index = row["attempt"]
+        folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{scenario}"
+        row.update(native(folder, event, job, index), scenario=scenario)
+        if "workflow_failure" in row:
+            row["failure_evidence"] = failed_native(root, event, number, i, scenario, row["workflow_failure"]["attempt"])
     for group, check in plan["coverage"]["platform"].items():
         for name in check["jobs"]:
             row = rows["Platform / " + name]
@@ -149,4 +144,8 @@ if __name__ == "__main__":
     root = Path(os.environ["RUNNER_TEMP"])
     plan = json.loads((root/"plan/plan.json").read_text())
     require(fingerprint(plan) == os.environ["PLAN_DIGEST"], "wrong plan")
-    save(root/"promotion", *record(plan, int(os.environ["GITHUB_RUN_ATTEMPT"]), root/"results", release.api))
+    receipt, rows = record(plan, int(os.environ["GITHUB_RUN_ATTEMPT"]), root/"results", release.api)
+    save(root/"promotion", receipt, rows)
+    # Test jobs of the same run could replace an artifact. Only this job can
+    # annotate its own check, so a later reader compares the receipt with it.
+    print(f"::notice title={EVIDENCE}::{fingerprint(receipt)}")

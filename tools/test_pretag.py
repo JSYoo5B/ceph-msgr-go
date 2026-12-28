@@ -3,7 +3,6 @@ import unittest
 from unittest.mock import patch
 
 import pretag
-import release
 
 
 class PreTag(unittest.TestCase):
@@ -24,12 +23,8 @@ class PreTag(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tag already"):
                 pretag.destination(args, get)
 
-    def test_push_only(self):
-        run = dict(id=7, run_attempt=2, head_sha="a"*40, event="pull_request", path=release.WORKFLOW,
-                   repository=dict(full_name=release.REPOSITORY), status="completed", conclusion="success")
-        args = SimpleNamespace(run=7, attempt=2)
-        with patch("pretag.destination"), self.assertRaises(ValueError):
-            pretag.verify(args, {}, lambda _: run)
+    def test_required_jobs(self):
+        run = dict(id=7, run_attempt=2, head_sha="a"*40)
         job = dict(name="build", status="completed", conclusion="success", run_attempt=2,
                    run_id=7, head_sha=run["head_sha"])
         pretag.require_jobs([job], run, {"build"})

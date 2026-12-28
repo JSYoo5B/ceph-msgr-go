@@ -1,6 +1,5 @@
 """Fail-closed evidence joins for the combined RGW fault checkpoint."""
 import copy
-import hashlib
 import rgw_native_gate_multi_stripe as multi
 import json
 import unittest
@@ -12,7 +11,7 @@ from test_rgw_native_gate_multi_stripe import receipt as multistripe
 
 
 def receipt():
-    value = multistripe(bytes=12 << 20, sha256=hashlib.sha256(multi.large_payload(12 << 20)).hexdigest())
+    value = multistripe(bytes=12 << 20, sha256=multi.large_payload_sha256(12 << 20))
     value["stripes"][1].update(size=8 << 20, received_write_bytes=8 << 20)
     op = {"client": "client.21", "tid": 10, "object": "m_o1", "map_epoch": 4,
           "description": "osd_op(x [write 0~2097152])", "events": ["reached_pg"]}

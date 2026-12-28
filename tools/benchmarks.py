@@ -25,6 +25,10 @@ SCAFFOLD = {
 DECLARATIONS = {"ceph/" + area for area in ("command", "maps", "mds", "mgr", "mon")}
 
 
+# Runs one trace per process and needs an output directory of its own.
+SKIP = "^BenchmarkClientLoad$"
+
+
 def output(*command):
     return subprocess.check_output(command, text=True, timeout=120).strip()
 
@@ -49,6 +53,22 @@ def inventory():
         for pkg in output("go", "-C", module, "list", "-mod=readonly", "./...").splitlines():
             separate[pkg] = module + " development module"
     return product, separate
+
+
+def measurement(line):
+    """One benchmark result line as name, iterations and metrics by unit, else None."""
+    if not (line.startswith("Benchmark") and "ns/op" in line):
+        return None
+    name, count, *fields = line.split()
+    metrics = dict(zip(fields[1::2], map(float, fields[::2]), strict=True))
+    # Existing framing and ownership cases label the payload size.
+    if name.startswith(("BenchmarkLinkOwnership/", "BenchmarkMessageFrame/")):
+        size = {"empty": 0, "small": 117, "4MiB": 117 + (4 << 20)}.get(name.split("/")[1])
+        if size and metrics.get("ns/op"):
+            metrics["MB/s"] = size * 1000 / metrics["ns/op"]
+    if not {"ns/op", "B/op", "allocs/op"} <= metrics.keys():
+        return None
+    return dict(name=name, iterations=int(count), **metrics)
 
 
 def results(product, events):
@@ -76,16 +96,8 @@ def results(product, events):
         for line in "".join(chunks[package]).splitlines():
             if line.startswith("cpu:"):
                 row["cpu"] = line[4:].strip()
-            elif line.startswith("Benchmark") and "ns/op" in line:
-                name, count, *fields = line.split()
-                metrics = dict(zip(fields[1::2], map(float, fields[::2]), strict=True))
-                # Existing framing and ownership cases label the payload size.
-                if name.startswith(("BenchmarkLinkOwnership/", "BenchmarkMessageFrame/")):
-                    size = {"empty": 0, "small": 117, "4MiB": 117 + (4 << 20)}.get(name.split("/")[1])
-                    if size and metrics.get("ns/op"):
-                        metrics["MB/s"] = size * 1000 / metrics["ns/op"]
-                if {"ns/op", "B/op", "allocs/op"} <= metrics.keys():
-                    row["measurements"].append(dict(name=name, iterations=int(count), **metrics))
+            elif found := measurement(line):
+                row["measurements"].append(found)
         if package in passed and row["status"] != "failed":
             if row["measurements"]:
                 row["status"] = "measured"
@@ -106,7 +118,7 @@ def main():
     report.update(commit=output("git", "rev-parse", "HEAD"), GOMAXPROCS=2, excluded=separate,
                   dirty=bool(output("git", "status", "--porcelain")))
     run = subprocess.run(["go", "test", "-mod=readonly", "-json", "-run=^$", "-bench=.",
-                          "-skip=^BenchmarkClientLoad$", "-benchmem", "-count=1", "-p=1",
+                          "-skip=" + SKIP, "-benchmem", "-count=1", "-p=1",
                           "-timeout=90s", f"-benchtime={args.iterations}x", *product],
                          stdout=subprocess.PIPE, text=True, timeout=600)
     events = [json.loads(line) for line in run.stdout.splitlines()]

@@ -29,6 +29,19 @@ class DispatchTest(unittest.TestCase):
             report = self.report([job(), job(id=2, name=name), job(id=3, name=name + " extra")])
             self.assertEqual([j["state"] for j in report["jobs"]], ["observed", "out_of_scope", "unexpected"])
 
+    def test_display_names_and_frozen_names(self):
+        row = dict(scenario="mds.aes256k.ip4.t-suite-abcdef", test_run="^TestCephMDS(Sessions|Commands)Integration$")
+        actual = job(name="Tests / MDS sessions +1 test")
+        self.assertEqual(self.report([actual], plan(row))["planned"][0]["state"], "observed")
+        frozen = dict(batches=[dict(batch=0, include=[row], names=["Frozen"])])
+        for workflow, name, state in (("qualification", "Frozen", "observed"),
+                                      ("qualification", "MDS sessions +1 test", "missing"),
+                                      ("periodic", "Frozen", "observed")):
+            report = self.report([job(name="Tests / " + name)], frozen, workflow=workflow)
+            self.assertEqual(report["planned"][0]["state"], state)
+        frozen["batches"][0]["names"] = ["Frozen", "Extra"]
+        self.assertEqual(self.report([actual], frozen)["planned"][0]["state"], "malformed")
+
     def test_accounting(self):
         jobs = [job(), job(id=2), job(id=3, name="Plan"), None, job(id=True),
                 job(id=5, run_url="https://api.github.com/repos/other/client/actions/runs/7"),
@@ -42,7 +55,7 @@ class DispatchTest(unittest.TestCase):
 
     def test_ambiguous_release_and_repetition(self):
         row = dict(scenario=SID, arch="arm64")
-        actual = job(name="Native (0) / " + SID, labels=["ubuntu-24.04-arm"])
+        actual = job(name="Tests / " + SID, labels=["ubuntu-24.04-arm"])
         report = self.report([actual], plan(row, row), workflow="qualification")
         self.assertEqual([j["state"] for j in report["planned"] + report["jobs"]], ["ambiguous"] * 3)
         selection = dict(batches=[dict(batch=i, include=[row]) for i in range(2)])

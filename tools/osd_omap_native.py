@@ -33,6 +33,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 import uuid
 
 import osd_xattr_native as xattr
@@ -153,6 +154,17 @@ def read_json(path):
     if len(data) > MAX_INPUT:
         raise ValueError("OMAP JSON input exceeds 1 MiB")
     return json.loads(data)
+
+
+def read_status(path):
+    # A mounted directory may briefly hide a published status during
+    # replacement. Retry only the read, never the native operation.
+    for _ in range(5):
+        try:
+            return read_json(path)
+        except FileNotFoundError:
+            time.sleep(0.05)
+    return read_json(path)
 
 
 def publish(out, name, result):

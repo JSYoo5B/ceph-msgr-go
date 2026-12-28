@@ -1,4 +1,4 @@
-name: Messenger capture PoC
+name: Messenger capture
 
 # Development-only research workflow. It never gates the
 # product: tcpdump, libpcap and tshark run only on the runner, the analyzer is
@@ -10,6 +10,8 @@ name: Messenger capture PoC
 on:
   workflow_dispatch:
   pull_request:
+    # Each change was checked on its own PR.
+    branches-ignore: [main]
     paths:
       - 'tools/msgrcap/**'
       - '.github/workflows/msgr-capture-poc.yml'
@@ -30,9 +32,9 @@ env:
   CGO_ENABLED: '0'
   GOTOOLCHAIN: local
   GOWORK: 'off'
-  # Packet-capture contract 1 helper (ceph-testcontainers-images), pinned by
+  # Packet-capture contract 1 helper, pinned by
   # its image index digest; verify-image.sh checks the digest at the registry.
-  CAPTURE_IMAGE: 'ghcr.io/jsyoo5b/ceph-testcontainers-images:extension-capture-v1@sha256:183162a5642757f031b84a5db8c75a8bba29d5d91556206ee6e38f8f1008d21a'
+  CAPTURE_IMAGE: 'ghcr.io/jsyoo5b/ceph-testcontainers-capture:v1@sha256:8cfa82d140dac5ebdbd88425cac7881ba300fcb7b5f64b990ee4fc2310e484e7'
 
 jobs:
   unit:
@@ -63,7 +65,7 @@ jobs:
           go -C tools/msgrcap/providercap build -mod=readonly -o /dev/null .
 
   live:
-    name: Live MON capture (${{ matrix.mode }})
+    name: Live MON (${{ matrix.mode }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

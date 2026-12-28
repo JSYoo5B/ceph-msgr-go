@@ -113,15 +113,19 @@ func TestCephMDSCephFSHeldFlockSplitDenseIntegration(t *testing.T) {
 
 // TestCephMDSCephFSHeldFlockSplitCutIntegration is the one-lock split cell
 // with the reconnect's connection cut between fragments. The test's own dial
-// of the replacement passes the first reconnect fragment once the daemon
-// connection accepted all of it and refuses the next write unsent, closing
-// the connection (TestCephFSSplitCutRefusesTheSecondFragment). On the crc row both writes
+// of the replacement passes every byte up to the end of the first reconnect
+// fragment's frame, withholds everything after it and closes the connection,
+// whether or not the Messenger put both fragments in one write
+// (TestCephFSSplitCutWithholdsTheSecondFragment). On the crc row the frames
 // are decoded: the passed one is the first MClientReconnect, marked "more",
-// the refused one the MClientReconnect of the next sequence, and their
-// inodes must equal the first two fragments of the replacement's
-// per-capability log. On the secure row frames are encrypted, so only the
-// write lengths bound the two fragments. The Messenger session resumes on a
-// new connection (stateful reconnect, unacknowledged messages sent again),
+// the withheld one the MClientReconnect of the next sequence. On the secure
+// row frames are encrypted, so the fragments are located by the exact frame
+// lengths of the test's own split. On both rows the fragments' inodes must
+// equal the first two fragments of the replacement's per-capability log, and
+// the resumed connection must start with the second fragment alone, which
+// shows that the daemon had received the first one. The Messenger session
+// resumes on a new connection (stateful reconnect, unacknowledged messages
+// sent again),
 // and the MDS must handle every fragment exactly once: its handler and
 // per-capability log show the "(more)"/final sequence with every inode once,
 // the session opens, and the lock is restored and released as in the

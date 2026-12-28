@@ -39,7 +39,9 @@ import (
 // once the test's fake MON answered its command, and the daemons run until
 // the bound, since the fake MON never completes their boot. The receipt mon-role-peer-<kind>.json records the exits, the
 // bound and the last lines of the program's own log (debug_ms 1, debug_monc
-// 10). For the MGR the receipt also records debug_mgr 20 dispatch lines
+// 10). Client steps retain separate event lists. The Python step records only
+// fixed progress markers and fault locations in the inline script.
+// For the MGR the receipt also records debug_mgr 20 dispatch lines
 // to verify which keys the stock daemon applied before initialization.
 
 // monRolePeerInput is the worker's input check. The listener address is the
@@ -75,6 +77,7 @@ var monRoleMaps json.RawMessage
 
 const monRolePeerWorker = monRolePeerInput + `
 import atexit, base64, json, os, re, shutil, subprocess, sys, tempfile
+from collections import deque
 kind, bound = sys.argv[1], float(sys.argv[2])
 path = '/out/mon-role-peer-input.json'
 with open(path, 'rb') as f:
@@ -108,36 +111,75 @@ common = ['-c', '/dev/null', '-m', address, '--keyring', keyring,
           '--run-dir', work, '--admin-socket', os.path.join(work, 'asok'),
           '--log-file', os.path.join(work, 'log'), '--debug-ms', '1', '--debug-monc', '10']
 steps = []
-def run(argv, limit):
+def run(argv, limit, stdout=subprocess.DEVNULL):
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=limit)
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, timeout=limit)
         steps.append({'program': argv[0], 'exit': p.returncode})
         return p.returncode
     except subprocess.TimeoutExpired:
         steps.append({'program': argv[0], 'timeout': limit})
         return None
 if kind == 'client':
-    run(['ceph', '-n', name, '--connect-timeout', str(int(bound))] + common + ['health'], bound + 5)
-    # The fake service acknowledges creation without publishing a new
-    # map. Check only the operation result, never pool existence.
-    run(['python3', '-c', """
-import rados, sys
+    # debug_ms may include session cookies. Keep only bounded event names.
+    def client_events(path):
+        events = deque(maxlen=24)
+        markers = ('handle_config', 'handle_monmap', 'mon_subscribe(', 'mon_command(',
+                   'mon_command_ack(', 'getpoolstats(', 'getpoolstatsreply(', 'statfs(',
+                   'statfs_reply(', 'monclient: shutdown')
+        try:
+            with open(path, errors='replace') as f:
+                for line in f:
+                    if re.match(r'^[0-9]{4}-', line) and 'signal' not in line:
+                        events.extend(marker.rstrip('(') for marker in markers if marker in line)
+        except OSError:
+            pass
+        return list(events)
+    health_log = os.path.join(work, 'health.log')
+    health = common.copy()
+    health[health.index('--log-file') + 1] = health_log
+    run(['ceph', '-n', name, '--connect-timeout', str(int(bound))] + health + ['health'], bound + 5)
+    steps[-1]['log_tail'] = client_events(health_log)
+    # Keep each client program's evidence even when the next one succeeds.
+    with tempfile.TemporaryFile(dir=work) as trace:
+        run(['python3', '-c', """
+import faulthandler, sys
+faulthandler.enable(file=sys.stdout)
+def mark(stage):
+    print('librados ' + stage, flush=True)
+mark('import')
+import rados
 name, address, keyring, ident = sys.argv[1:]
-with rados.Rados(name=name, conffile='', conf={'mon_host':address, 'keyring':keyring,
-                 'rados_mon_op_timeout':'10', 'admin_socket':''}) as client:
+mark('init')
+cluster = rados.Rados(name=name, conffile='', conf={'mon_host':address, 'keyring':keyring,
+                      'rados_mon_op_timeout':'10', 'admin_socket':''})
+mark('connect')
+with cluster as client:
+    mark('ping_monitor')
     if client.ping_monitor(ident) != 'fixture-pong':
         raise SystemExit(2)
+    mark('mon_command')
     rc, data, _ = client.mon_command('{"prefix":"version"}', b'', target=ident)
     if rc or data != b'fixture-version':
         raise SystemExit(3)
+    mark('create_pool')
+    # The fake service acknowledges creation without publishing a new map.
     client.create_pool('fixture-pool')
-""", name, address, keyring, ident], bound)
+    mark('shutdown')
+mark('done')
+""", name, address, keyring, ident], bound, stdout=trace)
+        # Never export arbitrary stderr, exception text, or module paths.
+        trace.seek(0)
+        allowed = re.compile(rb'librados (?:import|init|connect|ping_monitor|mon_command|create_pool|shutdown|done)'
+                             rb'|Fatal Python error: (?:Segmentation fault|Aborted|Bus error|Illegal instruction|Floating point exception)'
+                             rb'|  File "<string>", line [0-9]{1,5} in <module>')
+        steps[-1]['log_tail'] = [line.decode('ascii') for line in trace.read(65536).splitlines()
+                                 if allowed.fullmatch(line)][:24]
     df = subprocess.run(['rados', '-n', name] + common + ['df', '--format=json'],
                         stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=bound)
     stats = json.loads(df.stdout) if df.returncode == 0 else {}
     if stats.get('pools') != [] or stats.get('total_objects') != 317:
         raise SystemExit('unexpected rados df result')
-    steps.append({'program':'rados', 'exit':df.returncode})
+    steps.append({'program':'rados', 'exit':df.returncode, 'log_tail':client_events(os.path.join(work, 'log'))})
 elif kind == 'osd':
     data = os.path.join(work, 'osd')
     os.mkdir(data, 0o700)
@@ -161,11 +203,11 @@ markers = {'mdsmap':'Updating MDS map to version 2 from ', 'log_ack':'handle_log
 observed = set()
 try:
     with open(os.path.join(work, 'log'), errors='replace') as f:
-        from collections import deque
         tail = deque(maxlen=40)
         for line in f:
             line = line.rstrip('\r\n')[:400]
-            tail.append(line)
+            if kind != 'client':
+                tail.append(line)
             if re.match(r'^[0-9]{4}-', line) and 'signal' not in line:
                 observed.update(k for k, marker in markers.items() if marker in line)
             if kind == 'mgr' and len(kv) < 64 and 'mgr ms_dispatch2 ' in line and any(

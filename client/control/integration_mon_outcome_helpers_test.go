@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
 	"path/filepath"
@@ -183,46 +182,84 @@ type monOutcomeConn struct {
 	gate       *monOutcomeGate
 }
 
-func (c *monOutcomeConn) Write(p []byte) (int, error) {
-	framed := len(p) >= 32 && p[0] == byte(transport.Message) && wire.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32])
-	var message message.Message
-	var parseErr error
-	var remaining int
-	if framed {
-		reader := bytes.NewReader(p)
-		var frame transport.Frame
-		if frame, parseErr = transport.NewReader(reader, 128<<10).Read(); parseErr == nil {
-			message, parseErr = transport.DecodeMessage(frame)
+// A single Write may carry several CRC frames, including an ACK before
+// the command. Keep frame offsets until the underlying write returns.
+type monOutcomeFrame struct {
+	monOutcomeWrite
+	start, end int
+}
+
+func (c *monOutcomeConn) commands(p []byte) ([]monOutcomeFrame, error) {
+	input := bytes.NewReader(p)
+	reader := transport.NewReader(input, 128<<10)
+	var commands []monOutcomeFrame
+	for input.Len() > 0 {
+		start := len(p) - input.Len()
+		frame, err := reader.Read()
+		if err != nil {
+			return nil, err
 		}
-		remaining = reader.Len()
+		if frame.Tag != transport.Message {
+			continue
+		}
+		m, err := transport.DecodeMessage(frame)
+		if err != nil {
+			return nil, err
+		}
+		switch m.Type {
+		case ceph.MonCommandMessage, ceph.MgrCommandMessage, ceph.TellCommandMessage:
+			commands = append(commands, monOutcomeFrame{
+				start: start, end: len(p) - input.Len(),
+				monOutcomeWrite: monOutcomeWrite{
+					Type: m.Type, Connection: c.connection, Peer: c.peer, Transaction: m.Transaction,
+					Sequence: m.Sequence, FrontSHA256: sha256.Sum256(m.Front),
+					DataSHA256: sha256.Sum256(m.Data), DataBytes: len(m.Data),
+				},
+			})
+		}
+	}
+	return commands, nil
+}
+
+func (c *monOutcomeConn) Write(p []byte) (int, error) {
+	framed := len(p) >= 32 && p[0] >= byte(transport.Message) && p[0] <= byte(transport.Ack) &&
+		wire.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32])
+	var commands []monOutcomeFrame
+	var parseErr error
+	if framed {
+		commands, parseErr = c.commands(p)
 	}
 	if g := c.gate; g != nil && c.peer == g.Peer && g.Arm != nil {
-		// Arm before the write so a reply cannot be delivered between the
-		// local write and the gate.
-		if (framed && parseErr == nil && remaining == 0 && message.Type == g.Type) || (!framed && g.FallbackBytes > 0 && len(p) >= g.FallbackBytes) {
+		// Arm before the write so a reply cannot race the gate.
+		for _, cmd := range commands {
+			if cmd.Type == g.Type {
+				g.Arm()
+				break
+			}
+		}
+		if !framed && g.FallbackBytes > 0 && len(p) >= g.FallbackBytes {
 			g.Arm()
 		}
 	}
 	n, err := c.Conn.Write(p)
-	if !c.record.enabled.Load() || !framed {
+	if !c.record.enabled.Load() || (parseErr == nil && len(commands) == 0) {
 		return n, err
 	}
 	c.record.mu.Lock()
 	defer c.record.mu.Unlock()
-	if parseErr != nil || remaining != 0 || len(c.record.writes) >= 64 {
-		c.record.err = errors.New("CRC command write did not decode as one bounded frame")
-		c.record.publish()
-		return n, err
+	if parseErr != nil {
+		c.record.err = fmt.Errorf("decode CRC command write: %w", parseErr)
+	} else if len(c.record.writes)+len(commands) > 64 {
+		c.record.err = errors.New("CRC command write count exceeds probe bound")
+	} else {
+		for _, cmd := range commands {
+			w := cmd.monOutcomeWrite
+			w.Written = max(0, min(n, cmd.end)-cmd.start)
+			w.Complete = n == len(p) && err == nil
+			c.record.writes = append(c.record.writes, w)
+		}
 	}
-	if message.Type == ceph.MonCommandMessage || message.Type == ceph.MgrCommandMessage || message.Type == ceph.TellCommandMessage {
-		c.record.writes = append(c.record.writes, monOutcomeWrite{
-			Type: message.Type, Connection: c.connection, Peer: c.peer, Transaction: message.Transaction,
-			Sequence: message.Sequence, FrontSHA256: sha256.Sum256(message.Front),
-			DataSHA256: sha256.Sum256(message.Data), DataBytes: len(message.Data),
-			Written: n, Complete: n == len(p) && err == nil,
-		})
-		c.record.publish()
-	}
+	c.record.publish()
 	return n, err
 }
 

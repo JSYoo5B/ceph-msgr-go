@@ -23,21 +23,26 @@ longest duration observed for it by HEADROOM. Before this check the job had
 one 15-minute limit for all of it, and macOS and Windows rows were cancelled
 at that limit after or during a passing tools suite.
 
-Observed durations come from the step timestamps of the jobs API for the
-unit rows of runs 46260501378 attempt 1, 46617509124 attempt 1 and
-46637055311 attempt 2:
+Observed durations come from the step timestamps of the jobs API for all
+unit rows of attempt 1 of runs 50653228907, 50714976615, 51033050630,
+51306997302 and 51915177015 (six rows each):
 
-- tools suite step: up to 889 s when it finished (macOS); the macOS 1.25.0
-  row of 46637055311/2 was still running at 906 s, when the job limit
-  cancelled it, so 906 s is a lower bound of the worst case;
-- product unit test step: 33 to 56 s on every OS;
-- every other step of a row together: at most 80 s (Windows checkout and the
-  first setup-go take up to 37 s, the post steps up to 16 s).
+- tools suite step: 486 to 672 s on Linux, 587 to 999 s on macOS and 944 to
+  1459 s on Windows when it finished; the Windows 1.27.x row of 51915177015
+  was still running at its 25-minute bound and was stopped after 1508 s, so
+  1508 s is a lower bound of the worst case;
+- product unit test step: 23 to 107 s;
+- every other step of a row together: 14 to 94 s.
+
+All of these runs predate the merge proof that runs its two long parts side
+by side and the tools tests that parse each module and hash each payload
+once. The bound keeps its margin over the longer suite until hosted rows of
+the shorter one replace these numbers.
 
 The suite grows with every registration and its duration varies by runner
-(434 to 906 s on macOS across these runs), so the margin is a ratio, not a
-fixed number of seconds. Raise a bound with new observations; do not lower
-HEADROOM to fit one.
+(944 to 1508 s for the same Windows row across these runs), so the margin is
+a ratio, not a fixed number of seconds. Raise a bound with new observations;
+do not lower HEADROOM to fit one.
 """
 import re
 import unittest
@@ -56,9 +61,9 @@ DEFERRING = ("CEPH_MSGR_MERGE_PROOF_JOB", "CEPH_MSGR_MERGE_PROOF_NESTED")
 
 # Longest observed seconds (see the module documentation) and the ratio each
 # bound must exceed them by.
-OBSERVED_TOOLS = 906
-OBSERVED_PRODUCT_TESTS = 56
-OBSERVED_OTHER_STEPS = 80
+OBSERVED_TOOLS = 1508
+OBSERVED_PRODUCT_TESTS = 107
+OBSERVED_OTHER_STEPS = 94
 HEADROOM = 1.5
 
 
@@ -192,8 +197,8 @@ OLD_UNIT = """jobs:
   fixture-tools:
     if: contains(fromJSON(inputs.matrix).fixed, 'fixture-tools')
 """
-BOUNDED_UNIT = OLD_UNIT.replace("    timeout-minutes: 15\n", "    timeout-minutes: 35\n").replace(
-    "      - name: Test CI diagnostic tools\n", "      - name: Test CI diagnostic tools\n        timeout-minutes: 25\n").replace(
+BOUNDED_UNIT = OLD_UNIT.replace("    timeout-minutes: 15\n", "    timeout-minutes: 50\n").replace(
+    "      - name: Test CI diagnostic tools\n", "      - name: Test CI diagnostic tools\n        timeout-minutes: 40\n").replace(
     "        id: unit_tests\n", "        id: unit_tests\n        timeout-minutes: 5\n")
 
 
@@ -206,17 +211,17 @@ class PlatformUnitBudgetTest(unittest.TestCase):
 
     def test_the_old_single_limit_is_refused(self):
         self.assertEqual(problems(OLD_UNIT), ["the tools suite step has no fixed timeout-minutes"])
-        raised = OLD_UNIT.replace("    timeout-minutes: 15\n", "    timeout-minutes: 35\n")
+        raised = OLD_UNIT.replace("    timeout-minutes: 15\n", "    timeout-minutes: 50\n")
         self.assertEqual(problems(raised), ["the tools suite step has no fixed timeout-minutes"])
 
     def test_a_short_bound_or_reserve_is_refused(self):
-        self.assertEqual(problems(BOUNDED_UNIT.replace("        timeout-minutes: 25\n", "        timeout-minutes: 15\n")),
-                         ["the tools suite step has 900 s, less than 1.5 x the observed 906 s"])
-        self.assertEqual(problems(BOUNDED_UNIT.replace("    timeout-minutes: 35\n", "    timeout-minutes: 31\n")),
-                         ["the reserve of the other steps has 60 s, less than 1.5 x the observed 80 s"])
+        self.assertEqual(problems(BOUNDED_UNIT.replace("        timeout-minutes: 40\n", "        timeout-minutes: 25\n")),
+                         ["the tools suite step has 1500 s, less than 1.5 x the observed 1508 s"])
+        self.assertEqual(problems(BOUNDED_UNIT.replace("    timeout-minutes: 50\n", "    timeout-minutes: 46\n")),
+                         ["the reserve of the other steps has 60 s, less than 1.5 x the observed 94 s"])
         self.assertEqual(problems(BOUNDED_UNIT.replace("        timeout-minutes: 5\n", "        timeout-minutes: 1\n")),
-                         ["the product unit test step has 60 s, less than 1.5 x the observed 56 s"])
-        expression = BOUNDED_UNIT.replace("    timeout-minutes: 35\n", "    timeout-minutes: ${{ matrix.minutes }}\n")
+                         ["the product unit test step has 60 s, less than 1.5 x the observed 107 s"])
+        expression = BOUNDED_UNIT.replace("    timeout-minutes: 50\n", "    timeout-minutes: ${{ matrix.minutes }}\n")
         self.assertEqual(problems(expression), ["the job has no fixed timeout-minutes"])
 
     def test_a_bound_on_another_step_is_refused(self):

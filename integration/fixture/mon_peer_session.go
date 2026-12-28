@@ -34,7 +34,12 @@ with tempfile.TemporaryDirectory() as w:
         f.write('[mon.]\n key = %s\n' % r['key'])
     os.mkdir(data)
     def setup(args):
-        subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20, check=True)
+        # A keyring parse error can quote the key in the daemon diagnostic.
+        try:
+            subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20, check=True)
+        except subprocess.CalledProcessError as e:
+            raise SystemExit('%s setup exit=%d' % (args[0], e.returncode)) from None
     setup(['monmaptool','--create','--enable-all-features','--set-min-mon-release','tentacle',
            '--fsid',r['fsid'],'--addv','a','[v2:127.0.0.1:%d/0]' % port,'--addv','b','['+r['address']+']',monmap])
     if r['id'] == 'quorum':

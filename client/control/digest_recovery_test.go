@@ -63,6 +63,17 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 	}
 }
 
+// pauseWatchWorker holds a running watch worker at its next cancellation
+// check, before it reads the client's MON state.
+func pauseWatchWorker(t *testing.T, ctx context.Context, c *Client, gate *clienttest.LoopGate) {
+	t.Helper()
+	gate.Pause(t, ctx, func() {
+		c.core.Mu.Lock()
+		c.core.Signal()
+		c.core.Mu.Unlock()
+	})
+}
+
 func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	owner := make(chan struct{})
 	c, ctx, peers := configTestFixture(t, func(index int, p *configTestPeer) {
@@ -85,11 +96,7 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	go stream.watch.run()
 	t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 	digestTestRegistration(t, ctx, p)
-	gate.Armed.Store(true)
-	c.core.Mu.Lock()
-	c.core.Signal()
-	c.core.Mu.Unlock()
-	clienttest.AwaitCleanup(t, ctx, gate.Entered)
+	pauseWatchWorker(t, ctx, c, gate)
 	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("candidate did not fail release admission", err)
 	}

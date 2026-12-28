@@ -52,55 +52,55 @@
             "integration_id": 15368
           },
           {
-            "context": "Lint (.)",
+            "context": "Lint (library)",
             "integration_id": 15368
           },
           {
-            "context": "Lint (integration/fixture)",
+            "context": "Lint (test fixture)",
             "integration_id": 15368
           },
           {
-            "context": "Lint (tools/quality)",
+            "context": "Lint (quality tools)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (product-minimum)",
+            "context": "Vulnerabilities (library, oldest Go)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (product-current)",
+            "context": "Vulnerabilities (library, Linux)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (product-linux-arm64)",
+            "context": "Vulnerabilities (library, Linux ARM64)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (product-windows-amd64)",
+            "context": "Vulnerabilities (library, Windows)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (product-darwin-arm64)",
+            "context": "Vulnerabilities (library, macOS)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (fixture-minimum)",
+            "context": "Vulnerabilities (test fixture, oldest Go)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (fixture-current)",
+            "context": "Vulnerabilities (test fixture)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (quality)",
+            "context": "Vulnerabilities (quality tools)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (msgrcap)",
+            "context": "Vulnerabilities (packet capture)",
             "integration_id": 15368
           },
           {
-            "context": "Vulnerabilities (providercap)",
+            "context": "Vulnerabilities (capture driver)",
             "integration_id": 15368
           },
           {

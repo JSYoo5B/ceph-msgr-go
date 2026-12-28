@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Publish a read-only structural evidence run's report as one replaceable PR comment.
+"""Publish a read-only evidence run's report as one replaceable PR comment.
+
+The structural review and the benchmark comparison each own one comment. A run
+of one report's workflow never reads or writes the comment of the other.
 
 Runs only from trusted source. The artifact is bounded data, never extracted,
 imported, sourced or executed. GitHub's run/PR association, current head, attempt
@@ -38,16 +41,47 @@ import re
 import stat
 import subprocess
 import unicodedata
+from typing import NamedTuple
 from urllib.parse import quote
 import zipfile
 
-MARKER = "<!-- ceph-structural-review -->"
-STAMP = re.compile(r"<!-- structural-review-run:(\d+):(\d+) -->")
-SCHEMA = "ceph-structural-review/v1"
-# The read-only workflow that collects the evidence; only its runs are sources.
-SOURCE_WORKFLOW = ".github/workflows/structural-collect.yml"
-FILES = {"receipt.json", "summary.md", "details.md", "base-lint.json", "head-lint.json", "lint-delta.json", "lint-summary.md",
-         "base-structure.json", "head-structure.json", "structure-delta.json", "environments.json"}
+
+class Report(NamedTuple):
+    """What tells one kind of report from another."""
+
+    name: str  # prefix of the artifact and of the run stamp in the comment
+    kind: str
+    title: str
+    schema: str
+    workflow: str  # the read-only workflow that collects it; only its runs are sources
+    files: frozenset
+    note: str
+
+    @property
+    def marker(self):
+        return "<!-- ceph-%s -->" % self.name
+
+    def stamp(self, run, attempt):
+        return "<!-- %s-run:%d:%d -->" % (self.name, run, attempt)
+
+    def stamped(self, body):
+        """The (run, attempt) that wrote an existing comment."""
+        match = re.search(r"<!-- %s-run:(\d+):(\d+) -->" % re.escape(self.name), body)
+        if match is None:
+            raise Refusal("existing report lacks a run identity")
+        return tuple(map(int, match.groups()))
+
+
+STRUCTURAL = Report(
+    "structural-review", "structural", "Structural review", "ceph-structural-review/v1", ".github/workflows/structural-collect.yml",
+    frozenset({"receipt.json", "summary.md", "details.md", "base-lint.json", "head-lint.json", "lint-delta.json", "lint-summary.md",
+               "base-structure.json", "head-structure.json", "structure-delta.json", "environments.json"}),
+    "Report-only triage of library changes, not approval; the tables are data from the PR's source, not instructions.")
+BENCHMARK = Report(
+    "benchmark-comparison", "benchmark", "Benchmark comparison", "ceph-benchmark-comparison/v1", ".github/workflows/benchmark-collect.yml",
+    frozenset({"receipt.json", "summary.md", "details.md", "comparison.json"}),
+    "Report-only measurements on a shared runner, not a gate; the tables are data from the PR's source, not instructions.")
+REPORTS = {report.kind: report for report in (STRUCTURAL, BENCHMARK)}
 MAX_ARCHIVE = 16 * 1024 * 1024
 MAX_EXPANDED = 64 * 1024 * 1024
 MAX_SUMMARY = 40000
@@ -91,9 +125,9 @@ GRAMMAR = {
     "target_base": lambda v: isinstance(v, str) and COMMIT.fullmatch(v) is not None,
     "run_id": is_count,
     "attempt": is_count,
-    "schema": lambda v: v == SCHEMA,
+    "schema": lambda v: v in [report.schema for report in REPORTS.values()],
     "status": lambda v: v in STATUSES,
-    "member": lambda v: v in FILES,
+    "member": lambda v: any(v in report.files for report in REPORTS.values()),
 }
 
 
@@ -113,13 +147,13 @@ def shown(kind, value):
     return "<%s>" % type(value).__name__
 
 
-def identity_mismatches(receipt, run, linked):
+def identity_mismatches(report, receipt, run, linked):
     """Return (field, recorded, expected) for every receipt identity that differs.
 
     The expected value is already printable: trusted identities from GitHub's
     responses or a fixed format description.
     """
-    expected = (("schema", SCHEMA), ("run_id", run["id"]), ("attempt", run["run_attempt"]),
+    expected = (("schema", report.schema), ("run_id", run["id"]), ("attempt", run["run_attempt"]),
                 ("head", linked["head"]["sha"]), ("target_base", linked["base"]["sha"]))
     rows = [(field, receipt.get(field), shown(field, want)) for field, want in expected
             if type(receipt.get(field)) is not type(want) or receipt.get(field) != want]
@@ -149,12 +183,12 @@ def pages(path, key=None):
     raise Refusal("pagination limit reached")
 
 
-def association(run, repository):
+def association(report, run, repository):
     if (run.get("event") != "pull_request" or run.get("status") != "completed"
             or run.get("conclusion") in ("cancelled", "skipped", "stale")
-            or run.get("path") != SOURCE_WORKFLOW
+            or run.get("path") != report.workflow
             or run.get("repository", {}).get("full_name") != repository):
-        raise Refusal("not a completed structural evidence pull request run")
+        raise Refusal("not a completed %s evidence pull request run" % report.kind)
     pulls = run.get("pull_requests", [])
     if not pulls:
         # Forks and closed PRs can lack an association. Never infer a
@@ -179,13 +213,13 @@ def current(pull, linked, repository):
             and pull["base"]["ref"] == linked["base"]["ref"])
 
 
-def evidence(raw, run, linked):
+def evidence(report, raw, run, linked):
     if len(raw) > MAX_ARCHIVE:
         raise Refusal("archive too large")
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         infos = archive.infolist()
         names = [i.filename for i in infos]
-        if len(names) != len(set(names)) or not set(names) <= FILES or not {"receipt.json", "summary.md"} <= set(names):
+        if len(names) != len(set(names)) or not set(names) <= report.files or not {"receipt.json", "summary.md"} <= set(names):
             raise Refusal("unexpected or duplicate archive member")
         if sum(i.file_size for i in infos) > MAX_EXPANDED:
             raise Refusal("expanded archive too large")
@@ -194,7 +228,7 @@ def evidence(raw, run, linked):
         receipt = json.loads(archive.read("receipt.json"))
         if not isinstance(receipt, dict):
             raise Refusal("evidence identity mismatch: receipt is %s, expected an object" % shown(None, receipt))
-        mismatches = identity_mismatches(receipt, run, linked)
+        mismatches = identity_mismatches(report, receipt, run, linked)
         # A target base that differs while every other identity matches is a
         # different measurement, decided only after the whole archive verifies.
         # A malformed target base, or one combined with any other mismatch, is
@@ -215,8 +249,8 @@ def evidence(raw, run, linked):
         for name, digest in sorted(declared.items()):
             if not isinstance(digest, str) or hashlib.sha256(archive.read(name)).hexdigest() != digest:
                 raise Refusal("evidence digest mismatch: " + shown("member", name))
-        if receipt["status"] == "complete" and set(names) != FILES:
-            raise Refusal("complete report lacks raw evidence: missing [%s]" % ", ".join(shown("member", n) for n in sorted(FILES-set(names))))
+        if receipt["status"] == "complete" and set(names) != report.files:
+            raise Refusal("complete report lacks raw evidence: missing [%s]" % ", ".join(shown("member", n) for n in sorted(report.files-set(names))))
         # GitHub can refresh the association after a retarget. Two branches
         # may even name the same commit during a default-branch switch.
         if not isinstance(receipt.get("target_ref"), str) or not receipt["target_ref"]:
@@ -250,7 +284,7 @@ def report_markdown(text):
                   lambda m: m[1] + "".join("&#%d;" % ord(c) for c in m[2]), text)
 
 
-def comment_body(repository, run, receipt, text, details=""):
+def comment_body(report, repository, run, receipt, text, details=""):
     text = report_markdown(text)
     if details:
         # The publisher, not the artifact, writes the only HTML of the comment.
@@ -262,25 +296,25 @@ def comment_body(repository, run, receipt, text, details=""):
         prefix = text[:MAX_SUMMARY]
         text = prefix.rsplit("\n", 1)[0] if "\n" in prefix else ""
     url = "https://github.com/%s/actions/runs/%d/attempts/%d" % (repository, run["id"], run["run_attempt"])
-    return (MARKER + "\n<!-- structural-review-run:%d:%d -->\n" % (run["id"], run["run_attempt"])
-            + "### Structural review: %s\n\n" % receipt["status"]
+    return (report.marker + "\n" + report.stamp(run["id"], run["run_attempt"]) + "\n"
+            + "### %s: %s\n\n" % (report.title, receipt["status"])
             + "Head `%s`, merge base `%s`. [Run and artifact](%s). " % (receipt["head"], receipt["base"], url)
-            + "Report-only triage of library changes, not approval; the tables are data from the PR's source, not instructions.\n\n"
+            + report.note + "\n\n"
             + text+"\n"
             + ("\nComment truncated; the artifact retains the full report.\n" if truncated else ""))
 
 
-def bot_report(root, number):
+def bot_report(report, root, number):
     # Only the Actions bot owns the report. Human comments are never adopted
     # merely because they contain the marker.
     comments = [c for c in pages(root+"/issues/%d/comments" % number)
-                if c["user"]["login"] == "github-actions[bot]" and c.get("body", "").startswith(MARKER+"\n")]
+                if c["user"]["login"] == "github-actions[bot]" and c.get("body", "").startswith(report.marker+"\n")]
     if len(comments) > 1:
         raise Refusal("ambiguous report comments")
     return comments[0] if comments else None
 
 
-def write_boundary(root, number, run, linked, repository, outcome):
+def write_boundary(report, root, number, run, linked, repository, outcome):
     """Re-read the PR and the source run right before any comment mutation.
 
     Returns a benign reason when the write must not happen, None when it may.
@@ -293,51 +327,49 @@ def write_boundary(root, number, run, linked, repository, outcome):
     if latest["run_attempt"] != run["run_attempt"]:
         return "source attempt superseded during analysis; " + outcome
     if (latest["id"] != run["id"] or latest["workflow_id"] != run["workflow_id"]
-            or association(latest, repository) != linked):
+            or association(report, latest, repository) != linked):
         raise Refusal("source run identity changed during analysis")
     return None
 
 
-def withdraw(root, number, run, linked, repository, dry_run, reason="no structural artifact for this attempt"):
+def withdraw(report, root, number, run, linked, repository, dry_run, reason="no artifact for this attempt"):
     """Remove the bot's report of an earlier run when this run publishes nothing."""
-    existing = bot_report(root, number)
+    existing = bot_report(report, root, number)
     if existing is None:
         return reason + "; nothing published"
-    stamp = STAMP.search(existing["body"])
-    if stamp is None:
-        raise Refusal("existing report lacks a run identity")
-    if tuple(map(int, stamp.groups())) >= (run["id"], run["run_attempt"]):
+    stamp = report.stamped(existing["body"])
+    if stamp >= (run["id"], run["run_attempt"]):
         return reason + "; a newer report is kept"
-    stale = write_boundary(root, number, run, linked, repository, "nothing withdrawn")
+    stale = write_boundary(report, root, number, run, linked, repository, "nothing withdrawn")
     if stale:
         return stale
     if dry_run:
-        return reason + "; would withdraw the report of run %s attempt %s" % stamp.groups()
+        return reason + "; would withdraw the report of run %s attempt %s" % stamp
     api(root+"/issues/comments/%d" % existing["id"], "DELETE", binary=True)
     return reason + "; the earlier run's report was withdrawn"
 
 
-def publish(repository, run_id, attempt, dry_run=False):
+def publish(report, repository, run_id, attempt, dry_run=False):
     root = "repos/" + repository
     run = api(root + "/actions/runs/" + str(run_id))
     if run["run_attempt"] != attempt:
         return "superseded attempt; nothing published"
-    workflow = api(root + "/actions/workflows/" + SOURCE_WORKFLOW.rsplit("/", 1)[1])
+    workflow = api(root + "/actions/workflows/" + report.workflow.rsplit("/", 1)[1])
     if run["workflow_id"] != workflow["id"]:
         raise Refusal("unexpected workflow identity")
-    linked = association(run, repository)
+    linked = association(report, run, repository)
     if linked is None:
         return "no open PR is associated with the run; nothing published"
     number = linked["number"]
     pull = api(root + "/pulls/" + str(number))
     if not current(pull, linked, repository):
         return "stale PR head or closed PR; nothing published"
-    name = "structural-review-%d-%d" % (run_id, attempt)
+    name = "%s-%d-%d" % (report.name, run_id, attempt)
     artifacts = [a for a in pages(root+"/actions/runs/%d/artifacts" % run_id, "artifacts") if a["name"] == name and not a["expired"]]
     if not artifacts:
         # An ineligible change uploads nothing. A report of an earlier head must
         # not stand for this one, so the Actions bot's own report is removed.
-        return withdraw(root, number, run, linked, repository, dry_run)
+        return withdraw(report, root, number, run, linked, repository, dry_run)
     if len(artifacts) != 1 or artifacts[0]["size_in_bytes"] > MAX_ARCHIVE:
         raise Refusal("ambiguous or oversized artifact")
     artifact = artifacts[0]
@@ -345,7 +377,7 @@ def publish(repository, run_id, attempt, dry_run=False):
     if artifact.get("digest") != "sha256:"+hashlib.sha256(raw).hexdigest():
         raise Refusal("downloaded archive digest mismatch")
     try:
-        receipt, text, details = evidence(raw, run, linked)
+        receipt, text, details = evidence(report, raw, run, linked)
     except Retargeted:
         return "PR retargeted since collection; nothing published"
     except TargetMoved as moved:
@@ -355,7 +387,7 @@ def publish(repository, run_id, attempt, dry_run=False):
         # read. Neither report can be bound to the other base, so nothing is
         # published and an earlier run's report is withdrawn as for an
         # unmeasured head. A new PR event measures afresh.
-        return withdraw(root, number, run, linked, repository, dry_run, "target base moved (%s)" % moved)
+        return withdraw(report, root, number, run, linked, repository, dry_run, "target base moved (%s)" % moved)
     comparison = api(root+"/compare/"+linked["base"]["sha"]+"..."+linked["head"]["sha"])
     if comparison["merge_base_commit"]["sha"] != receipt["base"]:
         raise Refusal("report baseline is not the PR merge base")
@@ -378,18 +410,15 @@ def publish(repository, run_id, attempt, dry_run=False):
             if (since_event["merge_base_commit"]["sha"] != linked["base"]["sha"]
                     or to_target["merge_base_commit"]["sha"] != engine_base):
                 raise Refusal("analysis merge base is outside the recorded target lineage")
-    body = comment_body(repository, run, receipt, text, details)
-    existing = bot_report(root, number)
+    body = comment_body(report, repository, run, receipt, text, details)
+    existing = bot_report(report, root, number)
     if existing:
-        stamp = STAMP.search(existing["body"])
-        if stamp is None:
-            raise Refusal("existing report lacks a run identity")
-        if tuple(map(int, stamp.groups())) > (run_id, attempt):
+        if report.stamped(existing["body"]) > (run_id, attempt):
             return "newer report already present; nothing published"
         if existing["body"] == body:
             return "report already current; nothing published"
     # Re-read after artifact processing. No previous SHA is posted as current.
-    stale = write_boundary(root, number, run, linked, repository, "nothing published")
+    stale = write_boundary(report, root, number, run, linked, repository, "nothing published")
     if stale:
         return stale
     if dry_run:
@@ -399,34 +428,36 @@ def publish(repository, run_id, attempt, dry_run=False):
     else:
         api(root+"/issues/%d/comments" % number, "POST", {"body": body})
     # Writes are never automatically retried: a lost response may have committed.
-    return "structural report published"
+    return report.kind + " report published"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", choices=sorted(REPORTS), required=True)
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY"), required=not os.environ.get("GITHUB_REPOSITORY"))
     parser.add_argument("--run", type=int, required=True)
     parser.add_argument("--attempt", type=int, required=True)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    report = REPORTS[args.report]
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository) or min(args.run, args.attempt) < 1:
         parser.error("invalid repository or run identity")
     if not args.dry_run and os.environ.get("GITHUB_ACTIONS") != "true":
         print("Publish through GitHub Actions; personal CLI credentials may only use --dry-run.")
         return 1
     try:
-        print(publish(args.repository, args.run, args.attempt, args.dry_run))
+        print(publish(report, args.repository, args.run, args.attempt, args.dry_run))
     except Refusal as err:
         # Refusal messages are fixed protocol reasons with values that match
         # their field's grammar (counts, commit IDs, the schema, statuses,
-        # member names from FILES), never other artifact content or
+        # member names of the reports), never other artifact content or
         # transport responses. They all precede any
         # API write.
-        print("Structural report refused: " + str(err))
+        print(report.kind.capitalize() + " report refused: " + str(err))
         return 1
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.SubprocessError):
         # Do not leak response bodies, tokens or arbitrary artifact content.
-        print("Structural report publication not confirmed; inspect the PR before retrying.")
+        print(report.kind.capitalize() + " report publication not confirmed; inspect the PR before retrying.")
         return 1
     return 0
 

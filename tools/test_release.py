@@ -3,6 +3,8 @@ from contextlib import redirect_stderr, redirect_stdout
 import copy
 import io
 import json
+import re
+import shutil
 import os
 from pathlib import Path
 import subprocess
@@ -116,12 +118,7 @@ class Planning(unittest.TestCase):
                 release.validate_scope(altered, self.catalog)
         platform = release.planner.CHECKS_WORKFLOW.read_text()
         expected = release.expected_names(plan, 1, platform)
-        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 12 + 2)
-        legacy = platform + "\n  capacity:\n    uses: ./.github/workflows/native-capacity.yml\n"
-        allocations = {"Platform / capacity / allocate"} | {
-            f"Native ({batch['batch']}) / capacity / allocate" for batch in plan["batches"]}
-        self.assertTrue(expected.isdisjoint(allocations))
-        self.assertEqual(release.expected_names(plan, 1, legacy), expected | allocations)
+        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 10 + 2)
 
     def test_each_dimension_requires_exact_membership(self):
         plan = release.build(SHA, self.catalog, "qualify")
@@ -354,11 +351,51 @@ class Planning(unittest.TestCase):
                 else:
                     for batch in range(count):
                         write(staging, batch, result(row))
-                listing = f"qualification-plan-7\nscenario-7-1-0-0-{row}\n"
+                listing = "".join(f"scenario-7-1-{batch}-0-{row}\n" for batch in range(count)) + "qualification-plan-7\n"
                 with mock.patch("subprocess.check_output", return_value=listing) as lookup:
                     named_artifacts.collect(staging, results, "scenario", 7)
-                    self.assertEqual(lookup.call_count, int(count == 1))
+                    self.assertEqual(lookup.call_count, 1)
                 release.evaluate(plan, results, SHA, "replay", 7, 1)
+
+    def test_a_truncated_download_names_its_cause(self):
+        names = ["scenario-7-1-0-%d-a" % i for i in range(3)]
+        with tempfile.TemporaryDirectory() as temp:
+            staging = Path(temp) / "scenario"
+            for present in ([], names[:2], names):
+                shutil.rmtree(staging, ignore_errors=True)
+                for name in present:
+                    (staging / name).mkdir(parents=True)
+                results = Path(temp) / ("results-%d" % len(present))
+                with self.subTest(present=len(present)), \
+                        mock.patch("subprocess.check_output", return_value="\n".join(names + ["other"])):
+                    if present == names:
+                        named_artifacts.collect(staging, results, "scenario", 7)
+                        self.assertEqual(sorted(path.name for path in results.iterdir()), names)
+                        continue
+                    with self.assertRaisesRegex(ValueError, "incomplete artifact download: %d of 3 .* lists at most 1000"
+                                                % (3 - len(present))):
+                        named_artifacts.collect(staging, results, "scenario", 7)
+
+    def test_a_full_matrix_uploads_one_result_per_job_and_fits_in_one_run(self):
+        native = (release.planner.ROOT / ".github/workflows/native-scenarios.yml").read_text()
+        steps = [step for step in native.split("\n      - ") if "uses: actions/upload-artifact@" in step]
+        # Uploads that every passing qualification job makes. The others need a
+        # failure, a retry or a row with reviewed success evidence.
+        certain = [step for step in steps
+                   if re.search(r"if: always\(\)(?: && inputs\.release_retry)?$", step, re.M)]
+        self.assertEqual(len(certain), 1)
+        self.assertIn("name: scenario-", certain[0])
+        plan = release.build(SHA, self.catalog, "qualify")
+        jobs = sum(len(batch["include"]) for batch in plan["batches"]) + len(plan["fixed"])
+        release.require_artifact_room(plan, 0)
+        room = release.ARTIFACT_LIMIT - release.ARTIFACT_RESERVE - jobs
+        release.require_artifact_room(plan, room)
+        # Repeating the whole run would add a second full set.
+        for existing in (room + 1, jobs):
+            with self.assertRaisesRegex(ValueError, "Repeat only the failed jobs, or push a new commit"):
+                release.require_artifact_room(plan, existing)
+        workflow = (release.planner.ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("ARTIFACTS: ${{ steps.route.outputs.artifacts }}", workflow)
 
     def test_flat_download_needs_one_matching_artifact(self):
         with tempfile.TemporaryDirectory() as temp:

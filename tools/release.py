@@ -25,6 +25,7 @@ import windows_interop
 
 sys.path.append(str(planner.ROOT / ".github/scripts"))
 import main_rules
+import native_job_names
 
 
 REPOSITORY = "JSYoo5B/ceph-msgr-go"
@@ -37,6 +38,11 @@ ARM64 = (
     "osd.aes256k.ip4.osd-store-bluestore",
     "mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7",
 )
+# The account runs 40 jobs at once. Leave 8 to other work and 12 to the platform checks.
+NATIVE_RUNNERS = 19
+# One run can list 1000 artifacts. The reserve holds the diagnostics of failed and
+# retried tests, reviewed success evidence and the results of repeated jobs.
+ARTIFACT_LIMIT, ARTIFACT_RESERVE = 1000, 200
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
 IMAGE_SOURCES = {
     "windows": ("tools/native_env.py", "IMAGE"),
@@ -223,6 +229,19 @@ def representatives(sha, rows):
     return selections
 
 
+def area_batches(jobs):
+    """Batch the jobs by area. An area above the matrix limit continues in a second batch."""
+    areas = {}
+    for job in jobs:
+        areas.setdefault(native_job_names.area(job), []).append(job)
+    found = []
+    for title, members in areas.items():
+        for part in planner.batches(members):
+            name = title if part["batch"] == 0 else "%s %d" % (title, part["batch"] + 1)
+            found.append(dict(part, batch=len(found), title=name))
+    return found
+
+
 def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
     rows = catalog["scenarios"]
     problems = planner.validate_catalog(rows)
@@ -261,13 +280,22 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
         arm, _ = planner.select(rows, ARM64)
         if mode == "qualify":
             fixed = [entry["id"] for entry in catalog["fixed_jobs"]]
-            batches = planner.batches(planner.matrix(qualified_rows(catalog))["include"])
+            batches = area_batches(planner.matrix(qualified_rows(catalog))["include"])
         else:
             # select returns catalog order, independent of the selector order.
             arm, _ = planner.select(arm, [REHEARSAL_ROW])
             batches = planner.batches(planner.matrix(arm)["include"])
         batches.append({"batch": len(batches), "include": planner.on_architecture(
-            planner.matrix(arm), "arm64")["include"]})
+            planner.matrix(arm), "arm64")["include"], "title": "ARM64"})
+        for batch in batches:
+            total = sum(len(item["include"]) for item in batches)
+            batch["max_parallel"] = max(1, NATIVE_RUNNERS * len(batch["include"]) // total)
+    # Freeze the names the jobs will display, so that every reader of the plan
+    # finds a job by the same name, whatever a later revision would call it.
+    for batch in batches:
+        batch.setdefault("title", native_job_names.call_name(batch))
+        batch.setdefault("max_parallel", 6)
+        batch["names"] = native_job_names.batch_names(batch["include"], title=batch["title"])
     plan = dict(sha=sha, mode=mode, plan_attempt=plan_attempt, batches=batches, fixed=fixed,
                 batch_ids=list(range(len(batches))))
     if mode == "representative":
@@ -293,21 +321,6 @@ def pull_identity(pr):
             pr["head"]["ref"], full_sha(pr["head"]["sha"]))
 
 
-def current_merge(identity, get):
-    number = identity[0]
-    # Wait only for computation of the merge for these exact refs.
-    for delay in (0, 1, 2, 4, 8):
-        if delay:
-            time.sleep(delay)
-        current = get(f"pulls/{number}")
-        require(current["state"] == "open" and pull_identity(current) == identity,
-                "superseded pull request")
-        if current["mergeable"] is not None:
-            break
-    require(current["mergeable"] is True, "test merge unavailable")
-    return current
-
-
 def select_event(event, payload, env, get):
     """Select only immutable revisions. A live lookup may veto an obsolete PR."""
     require(env["GITHUB_REPOSITORY"] == REPOSITORY, "unexpected repository")
@@ -323,47 +336,26 @@ def select_event(event, payload, env, get):
     stage = env["QUALIFICATION_STAGE"]
     require(stage in ("plan", "full"), "automatic qualification disabled")
     registered = env.get("QUALIFICATION_SUPPORT", "").split()
-    if event == "push":
-        require(env["GITHUB_REF_PROTECTED"] == "true" and not payload["deleted"]
-                and payload["ref"] == env["GITHUB_REF"] and payload["ref"].startswith("refs/heads/"),
-                "expected protected branch push")
-        target = payload["ref"].removeprefix("refs/heads/")
-        if target != "main":
-            main_rules.require_support(target, registered)
-        sha = full_sha(payload["after"])
-        require(controller == sha == env["GITHUB_SHA"], "wrong publication revision")
-        return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
-                    mode="qualify", stage=stage)
-
-    require(event == "workflow_run" and payload["action"] == "completed", "unsupported event")
-    run = payload["workflow_run"]
-    require(run["event"] == "pull_request" and run["path"] == ".github/workflows/pr-target.yml"
-            and run["repository"]["full_name"] == REPOSITORY, "unexpected signal")
-    # PR-controlled text can suggest a lookup, never supply the checkout.
-    # A fork can lack run associations. Check its exact source against the
-    # live PR too, and reject contradictory associations when present.
-    match = re.fullmatch(r"(opened|reopened|synchronize|edited) (main|support/0\.[0-9]+) ([1-9][0-9]*)",
-                         run["display_title"])
-    require(match, "not a candidate update")
-    action, target, number = match[1], match[2], int(match[3])
-    source, branch, head = run["head_repository"]["full_name"], run["head_branch"], full_sha(run["head_sha"])
-    identity = (number, REPOSITORY, target, source, branch, head)
-    require(not run["pull_requests"] or any(
-        pr["number"] == number and pr["base"]["ref"] == target and pr["head"]["sha"] == head
-        for pr in run["pull_requests"]), "wrong pull request")
-    execution["signal_run"] = run["id"]
+    require(event == "pull_request" and payload["action"] in ("opened", "reopened", "synchronize"), "unsupported event")
+    pr = payload["pull_request"]
+    number, repository, target, source, branch, head = pull_identity(pr)
+    require(repository == REPOSITORY, "unexpected target repository")
     kind = main_rules.classify_pr(target, branch, source, registered)
     require(kind in ("promotion", "maintenance"), "not a publication target")
-    current = current_merge(identity, get)
-    sha = full_sha(current["merge_commit_sha"])
-    # The PR can retain an earlier base SHA after the branch moves.
-    # Only the test merge is checked out. Its first parent must be this tip.
-    tip = get(f"git/ref/heads/{target}")
-    require(tip["ref"] == f"refs/heads/{target}" and tip["object"]["type"] == "commit",
-            "unexpected publication ref")
-    base = full_sha(tip["object"]["sha"])
-    return dict(execution, action=action, pull=number, target=target, base=base, head=head,
+    # The event's test merge is what every job checks out. Its first parent is
+    # the target tip that was merged, which the PR's own base SHA can lag behind.
+    sha = full_sha(env["GITHUB_SHA"])
+    require(controller == sha, "wrong test merge")
+    merge = get(f"git/commits/{sha}")
+    parents = [full_sha(parent["sha"]) for parent in merge["parents"]]
+    require(merge["sha"] == sha and len(parents) == 2 and parents[1] == head, "wrong test merge parents")
+    return dict(execution, action=payload["action"], pull=number, target=target, base=parents[0], head=head,
                 tested=sha, mode="qualify", stage=stage)
+
+
+def run_head(execution):
+    """Return the head SHA that GitHub records for the run and its jobs."""
+    return execution["head"] if execution["event"] == "pull_request" else execution["controller"]
 
 
 def event_execution():
@@ -381,9 +373,17 @@ def bind_execution(execution, sha, mode):
     require(execution["tested"] == sha and execution["mode"] == mode, "wrong event candidate")
     if mode == "representative":
         require(execution["event"] == "workflow_dispatch", "representative requires manual dispatch")
-    if execution["event"] == "workflow_run":
+    if execution["event"] == "pull_request":
         parents = subprocess.check_output(["git", "show", "-s", "--format=%P", sha], text=True)
         require(parents.split() == [execution["base"], execution["head"]], "wrong test merge parents")
+
+
+def require_artifact_room(plan, existing):
+    """actions/download-artifact silently drops results past its listing limit."""
+    planned = sum(len(batch["include"]) for batch in plan["batches"]) + len(plan["fixed"])
+    require(existing + planned <= ARTIFACT_LIMIT - ARTIFACT_RESERVE,
+            "%d artifacts of earlier attempts and %d planned jobs do not fit in one run. "
+            "Repeat only the failed jobs, or push a new commit." % (existing, planned))
 
 
 def plan_command(args):
@@ -393,6 +393,7 @@ def plan_command(args):
     if os.getenv("RELEASE_EXECUTION"):
         plan["execution"] = json.loads(os.environ["RELEASE_EXECUTION"])
         bind_execution(plan["execution"], args.sha, args.mode)
+    require_artifact_room(plan, int(os.getenv("ARTIFACTS", "0")))
     planner.require_revision_pins(args.sha, [job for batch in plan["batches"] for job in batch["include"]])
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
@@ -517,7 +518,7 @@ def evaluate(plan, results, sha, mode, run, attempt):
         job = plan["batches"][batch]["include"][index]
         require(match[5] == job["scenario"] == record["scenario"] and
                 job.get("arch", "amd64") == record["planned_arch"], "wrong scenario or architecture")
-        if (plan.get("execution", {}).get("event") == "workflow_run" and record.get("accepted") is True):
+        if (plan.get("execution", {}).get("event") == "pull_request" and record.get("accepted") is True):
             inventory = Path(source).with_name("cleanup-inventory.json")
             require(record["native_cleanup"] == "verified" and json.loads(inventory.read_text())["verdict"] == "verified",
                     "unverified candidate cleanup")
@@ -554,14 +555,17 @@ def platform_checks(text):
         if check in ("unit", "fixture-tools"):
             require(runner == "${{ matrix.os }}", "unexpected platform runner")
             systems = re.search(r"(?m)^        os: \[(.+)\]$", body)[1].split(", ")
-            require(sorted(system.split("-")[0] for system in systems) == ["macos", "ubuntu", "windows"],
+            # Basic CI covers the Linux fixture tools and Linux with the minimum Go.
+            linux = ["ubuntu"] if check == "unit" else []
+            require(sorted(system.split("-")[0] for system in systems) == ["macos", *linux, "windows"],
                     "platform OS matrix incomplete")
             if check == "unit":
                 versions = re.search(r"(?m)^        go: \[(.+)\]$", body)[1].replace("'", "").split(", ")
                 require(len(versions) == len(set(versions)) == 2, "unit toolchain matrix incomplete")
-                template = display[1] if display else "unit (${{ matrix.os }}, ${{ matrix.go }})"
+                excluded, = re.findall(r"(?m)^          - {os: (\S+), go: '(\S+)'}$", body)
+                template = display[1]
                 labels = [template.replace("${{ matrix.os }}", system).replace("${{ matrix.go }}", go)
-                          for system in systems for go in versions]
+                          for system in systems for go in versions if (system, go) != excluded]
             else:
                 labels = [display[1].replace("${{ matrix.os }}", system) for system in systems]
         else:
@@ -577,25 +581,34 @@ def platform_names(text):
     return {"Platform / " + name for check in platform_checks(text).values() for name in check["jobs"]}
 
 
+def native_jobs(plan):
+    """Map each planned native job's full name to (batch number, index, matrix entry)."""
+    found = {}
+    for batch in plan["batches"]:
+        # Plans frozen before display names existed ran under their scenario IDs.
+        names = batch.get("names") or [job["scenario"] for job in batch["include"]]
+        require(len(names) == len(batch["include"]), "incomplete job names")
+        for index, (name, job) in enumerate(zip(names, batch["include"])):
+            name = "%s / %s" % (native_job_names.call_name(batch), name)
+            require(name not in found, "ambiguous job name " + name)
+            found[name] = (batch["batch"], index, job)
+    return found
+
+
 def expected_names(plan, attempt, platform):
-    # The trusted controller determines whether allocation was mandatory.
-    names = platform_names(platform)
-    if "uses: ./.github/workflows/native-capacity.yml" in platform:
-        names.add("Platform / capacity / allocate")
-        names.update("Native (%d) / capacity / allocate" % batch["batch"] for batch in plan["batches"])
-    return names | {
+    return platform_names(platform) | {
         "Plan " + plan["sha"], "Qualification %s attempt %d" % (plan["sha"], attempt),
-    } | {
-        "Native (%d) / %s" % (batch["batch"], job["scenario"])
-         for batch in plan["batches"] for job in batch["include"]}
+    } | native_jobs(plan).keys()
 
 
 class ServerError(Exception):
     pass
 
 
-def api(path, data=None):
+def api(path, data=None, method=None):
     command = ["gh", "api", "repos/%s/%s" % (REPOSITORY, path)]
+    if method:
+        command += ["--method", method]
     if data is not None:
         command += ["--input", "-"]
     result = subprocess.run(command, input=None if data is None else json.dumps(data),
@@ -729,7 +742,7 @@ def verdict(args):
     if args.mode == "qualify":
         required = coverage(plan, planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
         verify_coverage(plan, required)
-        if execution["event"] != "workflow_run":
+        if execution["event"] != "pull_request":
             report_recoveries(args.results, args.sha, args.run, args.attempt)
     else:
         print("Observations only. This run cannot qualify a candidate.")

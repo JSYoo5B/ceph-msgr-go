@@ -23,7 +23,7 @@ class Receipt(unittest.TestCase):
                 return dict(total_count=0, jobs=[])
             n = int(path.split("/")[-1])
             return dict(id=42, run_attempt=n, run_started_at=f"2026-01-01T0{n}:00:00Z")
-        jobs[-1].update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
+        next(job for job in jobs if job["name"].startswith("Platform")).update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
         with tempfile.TemporaryDirectory() as tmp, patch("candidate_check.matrix_jobs",
                 return_value={job["name"]: job for job in jobs}):
             root = Path(tmp)/"results"
@@ -70,7 +70,7 @@ class Receipt(unittest.TestCase):
             names = []
             for i, job in enumerate(plan["batches"][0]["include"][:2]):
                 name = job["scenario"]
-                label = f"Native (0) / {name}"
+                label = plan["batches"][0]["title"] + " / " + plan["batches"][0]["names"][i]
                 names.append(label)
                 previous.append(dict(mapped[label], conclusion="failure", id=900+i))
                 mapped[label].update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
@@ -88,20 +88,20 @@ class Receipt(unittest.TestCase):
                     compact(first)
                 else:
                     shutil.rmtree(first)
-                    shutil.rmtree(root.parent/"records"/"native-qualification-42-1-0-1")
             receipt, rows = promotion.record(plan, 2, root, get)
             for i, name in enumerate(names):
                 self.assertEqual(rows[name]["workflow_failure"], dict(id=900+i, attempt=1, verdict="failure"))
                 self.assertEqual(rows[name]["attempt"], 2)
                 self.assertEqual(rows[name]["native_cleanup"], "verified")
+                self.assertEqual(rows[name]["scenario"], plan["batches"][0]["include"][i]["scenario"])
             original = rows[names[0]]["failure_evidence"]
             self.assertEqual(original["native_cleanup"], "leaked")
-            self.assertEqual(original["qualification"], "native-qualification-42-1-0-0")
+            self.assertTrue(original["scenario"].startswith("scenario-42-1-0-0-"))
             self.assertEqual(len(original["evidence_digest"]), 64)
             self.assertEqual(rows[names[1]]["failure_evidence"], dict(native_cleanup="unobserved"))
             self.assertEqual(receipt["jobs_digest"], release.fingerprint(rows))
             with patch("builtins.print") as output:
                 pretag.investigations(rows)
                 for i, name in enumerate(names):
-                    output.assert_any_call("Investigate", name, "attempt", 1, "job", 900+i,
+                    output.assert_any_call("Investigate", f"{name} [{rows[name]['scenario']}]", "attempt", 1, "job", 900+i,
                                            "failure", "cleanup", ("leaked", "unobserved")[i])

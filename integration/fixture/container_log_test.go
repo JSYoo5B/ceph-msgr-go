@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 type containerLogFake struct {
@@ -72,5 +73,32 @@ func TestContainerLogClosesStreamWhenContextEnds(t *testing.T) {
 	cancel()
 	if err := <-result; err == nil {
 		t.Fatal("canceled collection returned a complete log")
+	}
+}
+
+func TestContainerLogKeepsReadErrorDeliveredWithData(t *testing.T) {
+	// Each scan reads exactly the five bytes that come with the error.
+	for name, scan := range map[string]func(io.Reader) error{
+		"ReadFull": func(r io.Reader) error { _, err := io.ReadFull(r, make([]byte, 5)); return err },
+		"CopyN":    func(r io.Reader) error { _, err := io.CopyN(io.Discard, r, 5); return err },
+	} {
+		stream := func() *containerLogFake {
+			return &containerLogFake{Reader: iotest.DataErrReader(io.MultiReader(strings.NewReader("12345"), &failOnceReader{err: io.ErrUnexpectedEOF}))}
+		}
+		// The log ends at its bound.
+		if err := scanContainerLog(t.Context(), containerLogFrom(stream()), 5, scan); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Error(name, "dropped the error at the bound", err)
+		}
+		// The next read reports it.
+		err := withContainerLog(t.Context(), containerLogFrom(stream()), func(r io.Reader) error {
+			if err := scan(r); err != nil {
+				t.Error(name, "exact read", err)
+			}
+			_, err := r.Read(make([]byte, 1))
+			return err
+		})
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Error(name, "dropped the error before the next read", err)
+		}
 	}
 }

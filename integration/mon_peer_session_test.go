@@ -280,18 +280,60 @@ func verifyMonQueue(t *testing.T, ctx context.Context, p *mon.Peer, dropped <-ch
 	}
 }
 
-func startStockMon(t *testing.T, ctx context.Context, dir, name string, self ceph.Address, mode messenger.ConnectionMode) (ceph.Key, func()) {
-	t.Helper()
-	kind, modeName := cephx.AES256K, "secure"
-	if mode == messenger.CRCMode {
-		kind, modeName = cephx.AES, "crc"
+func TestStockMonSessionInput(t *testing.T) {
+	for _, tc := range []struct {
+		mode, profile string
+		want          uint16
+	}{
+		{"secure", "aes", cephx.AES},
+		{"secure", "aes256k", cephx.AES256K},
+		{"crc", "aes", cephx.AES},
+	} {
+		t.Run(tc.mode+"/"+tc.profile, func(t *testing.T) {
+			t.Setenv("CEPH_MSGR_TEST_KEY_TYPE", tc.profile)
+			t.Setenv("CEPH_MSGR_TEST_CONNECTION_MODE", tc.mode)
+			self := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:21100")}
+			key, data := stockMonSessionInput(t, "first", self, integrationConnectionMode(t))
+			var request struct{ Key, Mode string }
+			if json.Unmarshal(data, &request) != nil || request.Mode != tc.mode {
+				t.Fatal("invalid stock MON session request")
+			}
+			parsed, err := ceph.ParseKey(request.Key)
+			if err != nil || parsed.Type() != tc.want || key.Type() != tc.want {
+				t.Fatal("MON peer keys do not match the fixture key type")
+			}
+		})
 	}
-	key, encoded := monRoleKey(t, uint16(kind))
+}
+
+func stockMonSessionInput(t *testing.T, name string, self ceph.Address, mode messenger.ConnectionMode) (ceph.Key, []byte) {
+	t.Helper()
+	// Secure sessions also run on releases that only accept AES keys.
+	var kind uint16
+	switch nativeProfile().KeyType {
+	case "aes":
+		kind = cephx.AES
+	case "aes256k":
+		kind = cephx.AES256K
+	default:
+		t.Fatal("MON peer requires an explicit aes or aes256k key type")
+	}
+	modeName := "secure"
+	if mode == messenger.CRCMode {
+		modeName = "crc"
+	}
+	key, encoded := monRoleKey(t, kind)
 	const fsid = "fc17292f-49d2-47cc-abed-c318007c8014"
 	data, err := json.Marshal(map[string]string{"address": fmt.Sprintf("v2:%s/0", self.Endpoint), "key": encoded, "fsid": fsid, "id": name, "mode": modeName})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return key, data
+}
+
+func startStockMon(t *testing.T, ctx context.Context, dir, name string, self ceph.Address, mode messenger.ConnectionMode) (ceph.Key, func()) {
+	t.Helper()
+	key, data := stockMonSessionInput(t, name, self, mode)
 	done := make(chan error, 1)
 	go func() {
 		done <- testcluster.RequestControlInput(ctx, dir, "mon-session", "mon-session-completed", []testcluster.ControlInput{{Name: "mon-session-input.json", Data: data, Private: true}})

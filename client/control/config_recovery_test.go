@@ -9,7 +9,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -146,27 +145,32 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 	})
 	p := configTestNextPeer(t, ctx, peers)
 	base, cancel := context.WithCancel(ctx)
-	gate := &clienttest.LoopGate{Context: base, Entered: make(chan struct{}), Release: make(chan struct{})}
-	stream := newConfigStream(c, gate, cancel, uint64(c.options.MaxFrameSize))
+	stream := newConfigStream(c, base, cancel, uint64(c.options.MaxFrameSize))
+	// Keep the worker inside its first registration until the old MON is
+	// restored. The peer can observe both requests, but the worker cannot
+	// sample the candidate or reset its own source.
+	restoredMON := make(chan struct{})
+	stream.watch.register = func(ctx context.Context, mon *messenger.Session, identity string) error {
+		if err := stream.registerSource(ctx, mon, identity); err != nil {
+			return err
+		}
+		select {
+		case <-restoredMON:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	c.core.Mu.Lock()
 	c.monWatches().config = stream
 	c.core.WG.Add(1)
 	old := c.core.Mon
 	c.core.Mu.Unlock()
 	go stream.watch.run()
-	t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("before rejected candidate", "old full value"))
 	logTestBarrier(t, ctx, c)
-	gate.Armed.Store(true)
-	c.core.Mu.Lock()
-	c.core.Signal()
-	c.core.Mu.Unlock()
-	select {
-	case <-gate.Entered:
-	case <-ctx.Done():
-		t.Fatal("worker did not reach controlled boundary", ctx.Err())
-	}
 	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("candidate did not fail release admission", err)
 	}
@@ -176,7 +180,7 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 	if !restored || old.Err() != nil {
 		t.Fatal("candidate did not restore old authenticated MON", restored, old.Err())
 	}
-	gate.Unblock()
+	close(restoredMON)
 	p.registration(t, ctx, c.options.Identity) // Includes a new GetConfig on this same session.
 	p.send(t, ctx, configTestMessage("after restored source", "fresh full map"))
 	logTestBarrier(t, ctx, c)
