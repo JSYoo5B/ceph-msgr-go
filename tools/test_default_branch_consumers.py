@@ -41,6 +41,6 @@ class DefaultBranchTests(unittest.TestCase):
         native = workflow("native-scenarios")
         ref = re.search(r"(?m)^      ref:\n(?:        .*\n)+", native)[0]
         self.assertIn("default: ''", ref)
-        self.assertIn("ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}", native)
+        self.assertIn("ref: ${{ github.event_name == 'pull_request' && !inputs.release_retry && github.event.pull_request.base.sha || github.workflow_sha }}", native)
         self.assertIn("ref: ${{ inputs.ref }}", native)
         self.assertIn('TESTED_SHA: ${{ inputs.ref || github.sha }}\n        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"', native)
