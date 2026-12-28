@@ -116,7 +116,7 @@ class Planning(unittest.TestCase):
                 release.validate_scope(altered, self.catalog)
         platform = release.planner.CHECKS_WORKFLOW.read_text()
         expected = release.expected_names(plan, 1, platform)
-        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 12 + 2)
+        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 10 + 2)
 
     def test_each_dimension_requires_exact_membership(self):
         plan = release.build(SHA, self.catalog, "qualify")

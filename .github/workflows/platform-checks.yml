@@ -45,6 +45,9 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
         go: ['1.25.0', '1.27.x']
+        # Basic CI runs these tests on Linux with Go 1.25.0.
+        exclude:
+          - {os: ubuntu-24.04, go: '1.25.0'}
     runs-on: ${{ matrix.os }}
     # The job limit is the sum of the bounds of its two long steps (tools
     # suite, product unit tests) and a reserve for every other step: checkout,
@@ -167,7 +170,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        # Basic CI runs these tests on Linux.
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -354,14 +358,10 @@ jobs:
     if: contains(fromJSON(inputs.matrix).fixed, 'fuzz')
     name: Fuzzing
     runs-on: ubuntu-24.04
-    # The job limit is the sum of the bounds of its two long steps (tools
-    # suite with the merge proof; compiled discovery and every registered
-    # target at 20 s each) and a reserve for every other step: checkout,
-    # setup-go, the Go cache restore and the scheduled save, the uploads and
-    # the post steps. A step that
-    # exceeds its bound fails, so the evidence uploads still run inside the
-    # job. tools/test_platform_fuzz_budget.py holds the observed durations.
-    timeout-minutes: 45
+    # The job limit is the bound of the fuzz runner (compiled discovery and
+    # every registered target at 20 s each) and a reserve for the other steps.
+    # tools/test_platform_fuzz_budget.py holds the observed durations.
+    timeout-minutes: 25
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -398,21 +398,6 @@ jobs:
         uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
           family: platform-fuzz
-      - name: Test development crash metadata selection
-        id: tools_suite
-        timeout-minutes: 20
-        env:
-          CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
-        run: python3 -m unittest discover -s tools -p 'test_*.py'
-      - name: Preserve failed merge proof runs
-        if: failure() && steps.tools_suite.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: merge-proof-fuzz
-          path: ${{ runner.temp }}/merge-proof/
-          retention-days: 14
-          if-no-files-found: warn
-          compression-level: 9
       - name: Run every registered compiled fuzz target
         timeout-minutes: 20
         run: python3 tools/fuzz_targets.py run --output "$RUNNER_TEMP/fuzz-results"

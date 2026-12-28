@@ -84,9 +84,14 @@ The verifier reads the current tip, tag refs and matching drafts.
 Pin any existing draft to the exact commit. It requires the merge to have the
 tree and parents that the promotion tested, reconstructs coverage and checks
 every job against the receipt, which is kept for 90 days. Basic CI and Code
-quality must have passed on the same PR. If the target moved before the merge, promote again. A changed attempt or missing evidence fails verification. Copy the
-summary and investigation links into the notes. Review all recovered
-failures, verify the tag rules separately and repeat after any change.
+quality must have passed on the same PR. If the target moved before the merge,
+promote again. A changed attempt or missing evidence fails verification.
+
+The command prints an `Investigate` line for each job that passed only on a
+retry. The promotion files no issue for them. Before tagging, open each retained
+failure and file a Bug issue that names the job and every failed parent. Copy the
+summary and issue links into the notes. Verify the tag rules separately and
+repeat after any change.
 Neither this command nor the workflow writes a tag or publishes notes.
 Manual qualification evidence alone cannot certify a publication.
 

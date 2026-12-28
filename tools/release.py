@@ -543,14 +543,17 @@ def platform_checks(text):
         if check in ("unit", "fixture-tools"):
             require(runner == "${{ matrix.os }}", "unexpected platform runner")
             systems = re.search(r"(?m)^        os: \[(.+)\]$", body)[1].split(", ")
-            require(sorted(system.split("-")[0] for system in systems) == ["macos", "ubuntu", "windows"],
+            # Basic CI covers the Linux fixture tools and Linux with the minimum Go.
+            linux = ["ubuntu"] if check == "unit" else []
+            require(sorted(system.split("-")[0] for system in systems) == ["macos", *linux, "windows"],
                     "platform OS matrix incomplete")
             if check == "unit":
                 versions = re.search(r"(?m)^        go: \[(.+)\]$", body)[1].replace("'", "").split(", ")
                 require(len(versions) == len(set(versions)) == 2, "unit toolchain matrix incomplete")
-                template = display[1] if display else "unit (${{ matrix.os }}, ${{ matrix.go }})"
+                excluded, = re.findall(r"(?m)^          - {os: (\S+), go: '(\S+)'}$", body)
+                template = display[1]
                 labels = [template.replace("${{ matrix.os }}", system).replace("${{ matrix.go }}", go)
-                          for system in systems for go in versions]
+                          for system in systems for go in versions if (system, go) != excluded]
             else:
                 labels = [display[1].replace("${{ matrix.os }}", system) for system in systems]
         else:

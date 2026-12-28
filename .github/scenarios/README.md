@@ -366,11 +366,11 @@ refuses the retry. Platform checks never retry automatically.
 The original log, test report, diagnostics and cleanup inventory remain
 in `first-failure-<run>-<attempt>-<batch>-<index>`.
 A passing retry determines the test outcome, subject to the ordinary
-evidence and cleanup gates. For manual qualification
-the summary must also record a Bug issue for the
-recovered job identifying every failed parent. For PR trials, inspect
-the retained failure and record the issue manually before relying on it. Investigate it
-independently. A repeat failure blocks qualification.
+evidence and cleanup gates. A manual qualification records a Bug issue for each
+recovered job, naming every failed parent. A promotion PR records none. Before
+tagging, inspect each retained failure and
+[file its Bug issue by hand](../../docs/contributing/releasing.md#dry-run-before-tagging).
+Investigate it independently. A repeat failure blocks qualification.
 An environment failure requires replacement evidence on the same candidate.
 Cancel a run with a confirmed blocking defect and qualify the corrected
 candidate afresh. A documented known issue cannot turn a failed job green.
