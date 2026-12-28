@@ -284,6 +284,9 @@ def main():
     failures = 0
     for pr in prs:
         base = pr["base"]["ref"]
+        # A PR stacked on a work branch runs the checks of one into develop.
+        if base != "main" and not SUPPORT.fullmatch(base):
+            base = "develop"
         expected = checks(desired(base, [base])["rules"])
         evidence = delivery(pr, expected)
         gaps = expected - evidence.keys()

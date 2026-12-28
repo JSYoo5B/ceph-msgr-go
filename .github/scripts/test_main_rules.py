@@ -184,6 +184,20 @@ class Delivery(unittest.TestCase):
         with patch.object(main_rules, "pages", side_effect=[runs, statuses]):
             self.assertEqual(main_rules.delivery(self.pr, {"Native baseline", "Required requested CI"}), {})
 
+    def test_ready_expects_the_checks_of_each_target(self):
+        for base, baseline, candidate in (("develop", True, None), ("fix/other-topic", True, None),
+                                          ("main", False, "main"), ("support/0.1", False, "support/0.1")):
+            pr = dict(self.pr, base={"ref": base}, user={"login": "someone"})
+            seen = []
+            with self.subTest(base=base), patch("sys.argv", ["main_rules.py", "ready"]), \
+                    patch.object(main_rules, "pages", return_value=[[pr]]), \
+                    patch.object(main_rules, "delivery", side_effect=lambda pr, names: seen.append(names) or dict.fromkeys(names, "")), \
+                    patch("sys.stdout", new_callable=io.StringIO):
+                self.assertEqual(main_rules.main(), 0)
+                self.assertEqual("Native baseline" in seen[0], baseline)
+                self.assertEqual({name for name in seen[0] if name.startswith("Release candidate")},
+                                 {f"Release candidate validated ({candidate})"} if candidate else set())
+
     def test_ready_reports_dependabot_delivery_separately_from_success(self):
         pr = dict(self.pr, user={"login": "dependabot[bot]"})
         evidence = {"Required requested CI": "status 891 pending Recording required CI"}
