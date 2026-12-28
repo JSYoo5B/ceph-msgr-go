@@ -117,16 +117,14 @@ def record(plan, attempt, root, get):
         require(revision["parents"] == [event["base"], event["head"]], "wrong merge parents")
     jobs = candidate_check.matrix_jobs(plan, attempt, get)
     rows = executions(plan, attempt, jobs, get)
-    for batch in plan["batches"]:
-        for i, job in enumerate(batch["include"]):
-            number, name = batch["batch"], job["scenario"]
-            row = rows[f"Native ({number}) / {name}"]
-            index = row["attempt"]
-            folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{name}"
-            evidence = root.parent/"records"/f"native-qualification-{event['run_id']}-{index}-{number}-{i}"
-            row.update(native(folder, evidence, event, job, index))
-            if "workflow_failure" in row:
-                row["failure_evidence"] = failed_native(root, event, number, i, name, row["workflow_failure"]["attempt"])
+    for name, (number, i, job) in release.native_jobs(plan).items():
+        row, scenario = rows[name], job["scenario"]
+        index = row["attempt"]
+        folder = root / f"scenario-{event['run_id']}-{index}-{number}-{i}-{scenario}"
+        evidence = root.parent/"records"/f"native-qualification-{event['run_id']}-{index}-{number}-{i}"
+        row.update(native(folder, evidence, event, job, index), scenario=scenario)
+        if "workflow_failure" in row:
+            row["failure_evidence"] = failed_native(root, event, number, i, scenario, row["workflow_failure"]["attempt"])
     for group, check in plan["coverage"]["platform"].items():
         for name in check["jobs"]:
             row = rows["Platform / " + name]

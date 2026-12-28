@@ -28,7 +28,7 @@ class DefaultBranchTests(unittest.TestCase):
             self.assertNotRegex(job, r"(?m)^ +ref:")
             self.assertIn("if: github.event_name == 'pull_request'", job)
         self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', automatic["plan"])
-        self.assertIn("ref: ${{ github.sha }}", automatic["ceph"])
+        self.assertIn("ref: ${{ github.sha }}", dict(jobs(arm))["native"])
 
     def test_manual_probes_inherit_the_dispatch_commit(self):
         for name in ("patch-discovery", "diagnostics-proof"):

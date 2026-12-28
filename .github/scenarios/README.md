@@ -18,9 +18,9 @@ Its exact test selector makes a missing or skipped test fail.
 
 The baseline and the advisory [ARM64 checks](#runner-architectures) run in
 separate workflows so one cannot supply results for the other.
-Both use `automated-native.yml` to keep the plan for 30 days, run the
+Both keep the plan of `automated-native.yml` for 30 days, run the
 standard native test gate and check every result against the plan and
-commit with `tools/native_verdict.py`.
+commit with `tools/native_verdict.py` in `automated-native-verdict.yml`.
 After a base change, follow the [retarget procedure](#required-pull-request-checks)
 to start fresh runs.
 Basic CI and Code quality keep their cluster-free checks.
@@ -338,6 +338,7 @@ Choose one dispatch at a time.
 Only `qualify` accepts a release candidate, which must be reachable from
 the dispatch commit on main. Run `evidence` with authenticated GitHub CLI,
 the controller checkout and the candidate Git objects available locally.
+The expected job names come from that checkout.
 It compares the workflow, event, run, latest attempt, candidate and complete
 job set with the API. GitHub lists carried successes in the latest attempt
 when only failed jobs run again. The verifier requires that listing to be
@@ -441,11 +442,20 @@ and its sampling counters.
 
 ## Requesting native CI
 
-Native job names start with the zero-based job index within the batch,
-matching the artifact index, followed by the test or profile. A fixture
-sequence shows its first test and row count. The job summary lists the
-full scenario IDs. Qualification, replay and discovery keep exact IDs in
-job names for evidence matching.
+Every native job is named by `.github/scripts/native_job_names.py`: the test
+first, then the settings that set the row apart, such as
+`CephFS held flock split cut · CRC IPv4 host`. A name omits the settings most
+rows share: AES256k secure mode over IPv4 in a container, BlueStore outside OSD
+rows, one OSD and the legacy PG profile. `CRC` implies an AES key unless the
+name says otherwise. `+2 tests` counts the further tests of a suite, and a
+fixture sequence shows its first test and row count. Two rows of a batch that
+would share a name also show their scenario IDs.
+
+The name is for reading. The job's `Scenario` step is titled with the exact
+scenario ID and prints every row of a sequence, and the job summary repeats
+them. Use those IDs to request or replay a row. A qualification plan freezes
+its names as `names` in each batch, where the verifiers
+find each job.
 
 ```
 /ci run [arch:arm64] <scenario-id | group:<group> | unit | fixture-tools | race | fuzz | windows-ceph | all> ...
@@ -726,7 +736,8 @@ REST jobs listing **for one attempt**. Combine all pages into one jobs
 array. Keep `id`, `name`, `run_url`, `run_id`, `run_attempt`, `labels`,
 `created_at` and `started_at`.
 Do not combine listings from different attempts. For a qualification
-plan use `--workflow qualification` to match its full scenario names.
+plan use `--workflow qualification` to match the names frozen in the plan,
+or the scenario IDs of an older plan without names.
 
 This reduced example keeps the first three positions from periodic run
 51033050630, attempt 1, and only one job. Repository and IDs are synthetic.

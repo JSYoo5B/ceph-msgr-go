@@ -5,11 +5,14 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import sys
 
-import native_job_names
 import periodic_plan
 import scenario_history
 import scenario_plan
+
+sys.path.append(str(scenario_plan.ROOT / ".github/scripts"))
+import native_job_names
 
 
 RUNNERS = {"ubuntu-24.04": "amd64", "ubuntu-24.04-arm": "arm64"}
@@ -23,6 +26,18 @@ def profile(value):
     return isinstance(value, str) and re.fullmatch(scenario_history.PROFILE, value)
 
 
+def previous_label(scenario):
+    """The label of periodic runs whose native jobs were listed under "ceph"."""
+    profile, _, test = scenario.partition(".t-")
+    group = profile.partition(".")[0]
+    part = profile.partition(".suite-part-")[2]
+    if not test:
+        return group + " " + part if part else profile
+    if group in ("osd-cache-pools", "mgr-service"):
+        return group + " " + test.removeprefix(group.replace("-", ""))
+    return group + " " + test if test.startswith("suite-") else test
+
+
 def entries(plan, workflow):
     batches = plan["batches"]
     if not isinstance(batches, list):
@@ -33,8 +48,13 @@ def entries(plan, workflow):
             continue
         jobs = batch["include"]
         ids = [job.get("scenario") if isinstance(job, dict) else None for job in jobs]
-        # Invalid rows must not shift later indexes in compact job names.
-        names = native_job_names.batch_names([sid if profile(sid) else "invalid" for sid in ids])
+        # Invalid rows must not shift later names. Qualification plans freeze
+        # their names, or predate them and ran under their scenario IDs.
+        names = batch.get("names") or (ids if workflow == "qualification" else native_job_names.batch_names(
+            [job if profile(sid) else dict(scenario="invalid") for job, sid in zip(jobs, ids)]))
+        if not isinstance(names, list) or len(names) != len(jobs):
+            yield {"batch": number, "state": "malformed"}
+            continue
         for index, (job, sid) in enumerate(zip(jobs, ids)):
             entry = dict(batch=number, index=index, state="malformed")
             if (type(batch.get("batch")) is not int or batch["batch"] != number or not profile(sid)
@@ -48,12 +68,10 @@ def entries(plan, workflow):
                     or job.get("sequence_rows") != size):
                 yield entry
                 continue
-            if workflow == "qualification":
-                name = f"Native ({number}) / {sid}"
-            else:
-                suffix = f" ({size} rows)" if size else ""
-                name = f"ceph ({number}) / {names[sid]}{suffix}"
-            yield dict(entry, name=name, profiles=rows, arch=job.get("arch", "amd64"), state="missing")
+            suffix = f" ({size} rows)" if size else ""
+            yield dict(entry, name=f"Native ({number}) / {names[index]}", profiles=rows,
+                       previous_name=f"ceph ({number}) / {index} {previous_label(sid)}{suffix}",
+                       arch=job.get("arch", "amd64"), state="missing")
 
 
 def execution_attempt(job):
@@ -148,6 +166,7 @@ def reconcile(repository, run, attempt, plan, jobs, history=(), workflow="period
     for index, entry in enumerate(planned):
         if "name" in entry:
             by_name[entry["name"]].append(index)
+            by_name[entry.pop("previous_name")].append(index)
     ids = Counter(j["id"] for j in actual if positive(j.get("id")))
     candidates = defaultdict(list)
     for pos, job in enumerate(actual):

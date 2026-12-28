@@ -7,12 +7,14 @@ profile rows. The four-OSD erasure rows are checked in
 test_ci_rows_osd_erasure.
 """
 import re
+import sys
 import unittest
 
 import ci_row_catalog
-import native_job_names
 from ci_row_catalog import ROOT
 
+sys.path.append(str(ci_row_catalog.ROOT / ".github/scripts"))
+import native_job_names
 
 SET_CHUNK_SELECTOR = "^TestCephOSDSetChunkNativeIntegration$"
 SET_CHUNK_GO_SELECTOR = "^TestCephOSDSetChunkGoIntegration$"
@@ -126,7 +128,7 @@ class OSDRowsTest(ci_row_catalog.RowsTestCase):
         self.assert_forwarded("osd_cache_pools", "CEPH_MSGR_TEST_OSD_CACHE_POOLS", "0")
         for entry in self.entries:
             if entry["params"].get("osd_cache_pools") == "1":
-                self.assertTrue(native_job_names.label(entry["id"]).startswith("osd-cache-pools "), entry["id"])
+                self.assertTrue(native_job_names.label(dict(entry["params"], scenario=entry["id"])).startswith("OSD "), entry["id"])
         rows = [row for row in self.rows if row.get("osd_cache_pools") == "1"]
         common = {
             "stress": "", "osd": "1", "osd_store": "bluestore", "osd_replicas": "1",

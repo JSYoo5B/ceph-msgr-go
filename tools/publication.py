@@ -51,14 +51,14 @@ def validate(plan, receipt, rows, run, get):
     jobs = candidate_check.matrix_jobs(original, attempt, get)
     expected = promotion.executions(original, attempt, jobs, get)
     require(rows.keys() == expected.keys(), "incomplete evidence")
-    native = {f"Native ({batch['batch']}) / {job['scenario']}": (batch["batch"], i, job)
-              for batch in plan["batches"] for i, job in enumerate(batch["include"])}
+    native = release.native_jobs(plan)
     for name, fields in expected.items():
         row = rows[name]
         require(all(row.get(key) == value for key, value in fields.items())
                 and fields.get("workflow_failure") == row.get("workflow_failure"), "job or execution mismatch")
         if name in native:
             batch, index, job = native[name]
+            require(row["scenario"] == job["scenario"], "different scenario")
             if "workflow_failure" in fields:
                 require(row["failure_evidence"]["native_cleanup"] in
                         ("verified", "leaked", "inconclusive", "unobserved"), "missing failure cleanup")

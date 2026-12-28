@@ -70,7 +70,7 @@ class Receipt(unittest.TestCase):
             names = []
             for i, job in enumerate(plan["batches"][0]["include"][:2]):
                 name = job["scenario"]
-                label = f"Native (0) / {name}"
+                label = "Native (0) / " + plan["batches"][0]["names"][i]
                 names.append(label)
                 previous.append(dict(mapped[label], conclusion="failure", id=900+i))
                 mapped[label].update(started_at="2026-01-01T02:01:00Z", completed_at="2026-01-01T02:02:00Z")
@@ -94,6 +94,7 @@ class Receipt(unittest.TestCase):
                 self.assertEqual(rows[name]["workflow_failure"], dict(id=900+i, attempt=1, verdict="failure"))
                 self.assertEqual(rows[name]["attempt"], 2)
                 self.assertEqual(rows[name]["native_cleanup"], "verified")
+                self.assertEqual(rows[name]["scenario"], plan["batches"][0]["include"][i]["scenario"])
             original = rows[names[0]]["failure_evidence"]
             self.assertEqual(original["native_cleanup"], "leaked")
             self.assertEqual(original["qualification"], "native-qualification-42-1-0-0")
@@ -103,5 +104,5 @@ class Receipt(unittest.TestCase):
             with patch("builtins.print") as output:
                 pretag.investigations(rows)
                 for i, name in enumerate(names):
-                    output.assert_any_call("Investigate", name, "attempt", 1, "job", 900+i,
+                    output.assert_any_call("Investigate", f"{name} [{rows[name]['scenario']}]", "attempt", 1, "job", 900+i,
                                            "failure", "cleanup", ("leaked", "unobserved")[i])

@@ -616,7 +616,7 @@ class TransportTests(unittest.TestCase):
         document = {"batches": plan.batches([{"scenario": "osd.a.t-write"}, {"scenario": "osd.b.t-write"},
                                               {"scenario": "osd.c.t-read"}], limit=2)}
         matrix = self.workflow_matrix(json.dumps(document))
-        self.assertEqual([batch.pop("names") for batch in matrix["batches"]], [["0 write", "1 write"], ["0 read"]])
+        self.assertEqual([batch.pop("names") for batch in matrix["batches"]], [["OSD write \u00b7 a", "OSD write \u00b7 b"], ["OSD read \u00b7 c"]])
         self.assertEqual(matrix, document)
         for workflow in ("automated-native", "periodic", "ci-command-request"):
             self.assertIn("python3 .github/scripts/native_matrix.py", (WORKFLOWS / (workflow + ".yml")).read_text())
