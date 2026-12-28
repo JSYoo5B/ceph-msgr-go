@@ -109,20 +109,11 @@ class Events(unittest.TestCase):
                     ValueError, "obsolete"):
                 release.verdict(SimpleNamespace(sha=MERGE, mode="qualify", run=42, plan=plan))
 
-    def test_publication_uses_exact_protected_push(self):
-        self.env.update(GITHUB_REF_PROTECTED="true", GITHUB_SHA=CONTROLLER, GITHUB_WORKFLOW_SHA=CONTROLLER)
-        for target in ("main", "support/0.1"):
-            self.env["GITHUB_REF"] = "refs/heads/" + target
-            payload = dict(ref=self.env["GITHUB_REF"], before=BASE, after=CONTROLLER, deleted=False)
-            event = release.select_event("push", payload, self.env, None)
-            self.assertEqual((event["tested"], event["base"], event["target"]), (CONTROLLER, BASE, target))
-            for change in (dict(after=HEAD), dict(deleted=True), dict(ref="refs/heads/develop")):
-                with self.assertRaises(ValueError):
-                    release.select_event("push", payload | change, self.env, None)
-            for change in (dict(GITHUB_REF_PROTECTED="false"), dict(QUALIFICATION_STAGE=""),
-                           dict(GITHUB_WORKFLOW_SHA=HEAD)):
-                with self.assertRaises(ValueError):
-                    release.select_event("push", payload, self.env | change, None)
+    def test_a_push_starts_no_matrix(self):
+        # The promotion tested the tree and parents of the merge that main receives.
+        self.assertNotIn("  push:", WORKFLOW)
+        with self.assertRaisesRegex(ValueError, "unsupported event"):
+            release.select_event("push", dict(action="opened"), self.env, None)
 
     def test_stages_and_text_edits(self):
         condition = WORKFLOW.split("    if: >-\n", 1)[1].split("    permissions:", 1)[0].strip()
@@ -175,7 +166,7 @@ class Events(unittest.TestCase):
                 seen.add(path.stem)
                 with self.subTest(path=path.name):
                     self.assertRegex(source, r"types: \[(requested, )?completed\]")
-        self.assertEqual(seen, {"publication-trial", "requested-ci-gate"})
+        self.assertEqual(seen, {"requested-ci-gate"})
 
     def test_promotion_shows_its_matrix_and_one_required_check(self):
         self.assertIn("  pull_request:\n    branches: [main, 'support/0.*']\n    types: [opened, synchronize, reopened]\n", WORKFLOW)
@@ -188,14 +179,13 @@ class Events(unittest.TestCase):
                 ("pull_request", "success", "full", True), ("pull_request", "success", "plan", True),
                 # GitHub accepts a skipped required check, so this one must run and fail.
                 ("pull_request", "skipped", "", True), ("pull_request", "failure", "", True),
-                ("push", "success", "full", True), ("push", "success", "plan", False), ("push", "skipped", "", False)):
+                ("workflow_dispatch", "success", "full", True), ("workflow_dispatch", "failure", "", False)):
             context = dict(github=dict(event_name=kind, base_ref="main", run_attempt=2),
                            needs=dict(plan=dict(result=result, outputs=dict(stage=stage, mode="qualify", sha=MERGE))))
             with self.subTest(kind=kind, result=result, stage=stage):
                 self.assertEqual(truthy(evaluate(condition, context)), runs)
                 self.assertEqual(evaluate(name, context), candidate_check.context(event) if kind == "pull_request"
                                  else f"Qualification {MERGE} attempt 2")
-        self.assertIn("types: [completed]", (release.planner.ROOT / ".github/workflows/publication-trial.yml").read_text())
 
     def test_run_name_identifies_the_candidate(self):
         name = " ".join(WORKFLOW.split("run-name: >-\n")[1].split("\non:")[0].split())
@@ -206,7 +196,7 @@ class Events(unittest.TestCase):
         self.assertEqual(periodic.candidate_run(dict(event="pull_request", display_title=title)).groups(), ("main", "8", HEAD))
 
     def test_read_only_candidate_jobs_and_complete_plan(self):
-        self.assertIn("types: [opened, reopened, synchronize, edited]", SIGNAL)
+        self.assertIn("types: [edited]", SIGNAL)
         self.assertIn("permissions: {}", SIGNAL)
         self.assertNotIn("uses:", SIGNAL)
         self.assertNotIn("pull_request_target", WORKFLOW)
@@ -220,12 +210,8 @@ class Events(unittest.TestCase):
             self.assertEqual(evaluate(trusted, context), revision)
         for name in ("native-scenarios", "platform-checks"):
             source = (release.planner.ROOT / f".github/workflows/{name}.yml").read_text()
-            candidates = re.findall(r"          ref: (.*)\n          allow-unsafe-pr-checkout: (.*)", source)
-            self.assertTrue(candidates)
-            ref = "inputs.ref"
-            for revision, opt_in in candidates:
-                self.assertEqual(revision, "${{ " + ref + " }}")
-                self.assertEqual(opt_in, "${{ github.event_name == 'workflow_run' }}")
+            self.assertIn("          ref: ${{ inputs.ref }}\n", source)
+            self.assertNotIn("allow-unsafe-pr-checkout", source)
         self.assertIn("branches: [main, 'support/0.*']", WORKFLOW)
         self.assertNotIn("write", WORKFLOW.split("  summary:")[0].replace("overwrite", ""))
         self.assertNotIn("persist-credentials: true", WORKFLOW)

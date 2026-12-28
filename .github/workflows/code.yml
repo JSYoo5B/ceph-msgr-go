@@ -1,14 +1,15 @@
-name: Code quality
+name: Code checks
+# The pre-tag check finds the runs of a promotion by this name. GitHub drops
+# the link between a run and its PR after the merge.
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} into {1}', github.event.number, github.base_ref) || github.event_name }}
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  # Pull requests only restore Go caches. Default-branch runs can save
-  # new entries. Dispatch on that branch to repair a lost entry, or let
-  # the weekly schedule refresh it with the latest toolchain patches.
+  # Each commit is checked once, on its PR. Pull requests only restore Go
+  # caches. The weekly schedule saves them with the latest toolchain patches.
+  # Dispatch on the default branch to repair a lost entry.
   workflow_dispatch:
-  push:
-    branches: [develop, main, 'support/*']
   schedule:
     - cron: '17 5 * * 1'
 
@@ -26,95 +27,35 @@ env:
   GOPROXY: 'https://proxy.golang.org|direct'
 
 jobs:
-  changes:
-    uses: ./.github/workflows/change-plan.yml
-    name: Quality
-
-  # A promotion PR finds the develop push that lints the same tree. Without
-  # one, or on any failure here, its lint jobs run independently.
-  lint-source:
-    if: >-
-      ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'develop'
-      && github.event.pull_request.head.repo.full_name == github.repository }}
-    name: Find the push lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      run: ${{ steps.source.outputs.run }}
-      go: ${{ steps.source.outputs.go }}
-      attempt: ${{ github.run_attempt }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The toolchain a lint started now would use.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.x'
-          check-latest: true
-          cache: false
-      - name: Find the develop push of this tree
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/lint_reuse.py locate
-
   lint:
-    needs: [changes, lint-source]
-    # Trusted default-branch runs also write this job's Go caches.
-    if: ${{ !cancelled() }}
-    name: Lint (${{ matrix.module }})
+    name: Lint (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: read
-    # A promotion that found its push run queues behind that run's job for
-    # the same module without holding a runner. Other runs share no group.
-    concurrency:
-      group: lint-${{ needs.lint-source.outputs.run || github.run_id }}-${{ matrix.module }}
-      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
-        module: ['.', 'integration/fixture', 'tools/quality']
+        include:
+          - {module: '.', name: library}
+          - {module: 'integration/fixture', name: test fixture}
+          - {module: 'tools/quality', name: quality tools}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the push lint of this tree
-        id: reuse
-        # Rerunning only this job keeps outputs from an earlier attempt.
-        if: needs.lint-source.outputs.run != '' && needs.lint-source.outputs.attempt == github.run_attempt
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ needs.lint-source.outputs.run }}
-          SOURCE_GO: ${{ needs.lint-source.outputs.go }}
-        run: python3 tools/lint_reuse.py verify "${{ matrix.module }}" --run "$SOURCE_RUN" --go "$SOURCE_GO"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.reuse.outputs.reused != 'true'
         with:
           go-version: '1.27.x'
           check-latest: true
           cache: false
       - name: Restore the Go caches
         id: go_cache
-        if: steps.reuse.outputs.reused != 'true'
         uses: ./.github/actions/go-cache-restore
         with:
           family: lint-${{ strategy.job-index }}
       - name: Install the verified linter
-        if: steps.reuse.outputs.reused != 'true'
         uses: ./.github/actions/golangci-lint
       - name: Lint module
-        if: steps.reuse.outputs.reused != 'true'
         run: bash tools/check.sh lint "${{ matrix.module }}"
-      - name: Record the linted tree and toolchain
-        if: steps.reuse.outputs.reused != 'true'
-        run: python3 tools/lint_reuse.py record "${{ matrix.module }}"
       - name: Save the Go caches from the default branch
         id: go_cache_save
         if: steps.go_cache.outputs.writable == 'true'
@@ -127,17 +68,12 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lint-${{ strategy.job-index }}
-          path: |
-            ${{ runner.temp }}/lint.json
-            ${{ runner.temp }}/receipt.json
+          path: ${{ runner.temp }}/lint.json
           retention-days: 7
           if-no-files-found: warn
 
 
   tooling:
-    needs: changes
-    # Trusted default-branch runs also write this job's Go caches.
-    if: ${{ !cancelled() }}
     name: Quality tooling tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -167,9 +103,7 @@ jobs:
           key: ${{ steps.go_cache.outputs.key }}
 
   vulnerabilities:
-    needs: changes
-    if: ${{ !cancelled() }}
-    name: Vulnerabilities (${{ matrix.id }})
+    name: Vulnerabilities (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -178,43 +112,53 @@ jobs:
         include:
           - module: '.'
             id: product-minimum
+            name: 'library, oldest Go'
             go: '1.25.x'
             policy: compatibility
             target: linux/amd64
           - module: '.'
             id: product-current
+            name: 'library, Linux'
             go: '1.27.x'
             target: linux/amd64
           - module: '.'
             id: product-linux-arm64
+            name: 'library, Linux ARM64'
             go: '1.27.x'
             target: linux/arm64
           - module: '.'
             id: product-windows-amd64
+            name: 'library, Windows'
             go: '1.27.x'
             target: windows/amd64
           - module: '.'
             id: product-darwin-arm64
+            name: 'library, macOS'
             go: '1.27.x'
             target: darwin/arm64
           - module: integration/fixture
             id: fixture-minimum
+            name: 'test fixture, oldest Go'
             go: '1.26.x'
             target: linux/amd64
           - module: integration/fixture
             id: fixture-current
+            name: 'test fixture'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/quality
             id: quality
+            name: 'quality tools'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/msgrcap
             id: msgrcap
+            name: 'packet capture'
             go: '1.27.x'
             target: linux/amd64
           - module: tools/msgrcap/providercap
             id: providercap
+            name: 'capture driver'
             go: '1.27.x'
             target: linux/amd64
     steps:

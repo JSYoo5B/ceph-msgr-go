@@ -1,4 +1,4 @@
-name: Messenger capture PoC
+name: Messenger capture
 
 # Development-only research workflow. It never gates the
 # product: tcpdump, libpcap and tshark run only on the runner, the analyzer is
@@ -10,6 +10,8 @@ name: Messenger capture PoC
 on:
   workflow_dispatch:
   pull_request:
+    # Each change was checked on its own PR.
+    branches-ignore: [main]
     paths:
       - 'tools/msgrcap/**'
       - '.github/workflows/msgr-capture-poc.yml'
@@ -63,7 +65,7 @@ jobs:
           go -C tools/msgrcap/providercap build -mod=readonly -o /dev/null .
 
   live:
-    name: Live MON capture (${{ matrix.mode }})
+    name: Live MON (${{ matrix.mode }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

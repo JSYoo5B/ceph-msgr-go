@@ -254,7 +254,7 @@ jobs:
 
   run:
     cache-mode: read
-    name: Native
+    name: ${{ fromJSON(needs.request.outputs.matrix).batches[matrix.batch].title }}
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:

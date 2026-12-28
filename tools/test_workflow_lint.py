@@ -107,18 +107,17 @@ class QueueWorkflowTest(unittest.TestCase):
                 for key in ("concurrency: shared", "'concurrency': {group: shared}", "concurrency:\n      group: shared"):
                     with self.subTest(workflow=name, job=job, key=key), self.assertRaisesRegex(ValueError, "runner"):
                         lint.check_native_jobs(name, source.replace(header, header + "    " + key + "\n"))
-        self.assertIn("max-parallel: 6", (root / "native-scenarios.yml").read_text())
-        for workflow in ("ci-command-request", "periodic", "release"):
+        self.assertIn("max-parallel: ${{ inputs.max_parallel }}", (root / "native-scenarios.yml").read_text())
+        for workflow in ("ci-command-request", "periodic"):
             self.assertIn("max-parallel: 1", (root / (workflow + ".yml")).read_text())
-        for workflow in ("native-baseline", "native-arm64", "native-extended"):
+        for workflow in ("native-baseline",):
             source = (root / (workflow + ".yml")).read_text()
             self.assertIn("github.event.pull_request.number", source)
             self.assertIn("cancel-in-progress: true", source)
 
     def test_reusable_native_workflows_cannot_serialize_runs(self):
         root = Path(__file__).resolve().parents[1] / ".github/workflows"
-        for name in ("native-scenarios.yml", "platform-checks.yml", "automated-native.yml",
-                     "automated-native-verdict.yml"):
+        for name in ("native-scenarios.yml", "platform-checks.yml"):
             source = (root / name).read_text()
             lint.check_native_jobs(name, source)
             for group in ("concurrency: {group: shared}", "'concurrency': shared", "concurrency:\n  group: shared"):
@@ -130,9 +129,7 @@ class QueueWorkflowTest(unittest.TestCase):
         callers = {
             "ci-command-request": ("run", "checks"),
             "diagnostics-proof": ("proof",),
-            "native-arm64": ("plan", "native", "verdict"),
-            "native-baseline": ("plan", "native", "verdict"),
-            "native-extended": ("plan", "native", "verdict"),
+            "native-baseline": ("baseline", "extended", "arm64"),
             "patch-discovery": ("observe",),
             "periodic": ("ceph", "checks"),
             "release": ("native", "platform"),

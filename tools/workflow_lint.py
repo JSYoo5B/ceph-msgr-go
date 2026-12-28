@@ -27,8 +27,7 @@ QUEUES = {
     "requested-ci-gate.yml": {"evaluate": PUBLISH},
 }
 WORKFLOW_CONCURRENCY = re.compile(r"""^['"]?concurrency['"]?\s*:""")
-NATIVE_WORKFLOWS = {"native-scenarios.yml", "platform-checks.yml", "automated-native.yml",
-                    "automated-native-verdict.yml"}
+NATIVE_WORKFLOWS = {"native-scenarios.yml", "platform-checks.yml"}
 LOCAL_CALL = re.compile(r"""^ +['"]?uses['"]?\s*:\s*['"]?\./\.github/workflows/([\w.-]+)['"]?\s*(?:#.*)?$""")
 NATIVE_JOBS = {
     "native-scenarios.yml": ("ceph",),

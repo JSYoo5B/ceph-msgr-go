@@ -38,6 +38,8 @@ ARM64 = (
     "osd.aes256k.ip4.osd-store-bluestore",
     "mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7",
 )
+# The account runs 40 jobs at once. Leave 8 to other work and 12 to the platform checks.
+NATIVE_RUNNERS = 19
 MAX_REPETITIONS, MAX_JOBS, MAX_MINUTES = 10, 100, 3000
 IMAGE_SOURCES = {
     "windows": ("tools/native_env.py", "IMAGE"),
@@ -224,6 +226,19 @@ def representatives(sha, rows):
     return selections
 
 
+def area_batches(jobs):
+    """Batch the jobs by area. An area above the matrix limit continues in a second batch."""
+    areas = {}
+    for job in jobs:
+        areas.setdefault(native_job_names.area(job), []).append(job)
+    found = []
+    for title, members in areas.items():
+        for part in planner.batches(members):
+            name = title if part["batch"] == 0 else "%s %d" % (title, part["batch"] + 1)
+            found.append(dict(part, batch=len(found), title=name))
+    return found
+
+
 def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
     rows = catalog["scenarios"]
     problems = planner.validate_catalog(rows)
@@ -262,17 +277,22 @@ def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
         arm, _ = planner.select(rows, ARM64)
         if mode == "qualify":
             fixed = [entry["id"] for entry in catalog["fixed_jobs"]]
-            batches = planner.batches(planner.matrix(qualified_rows(catalog))["include"])
+            batches = area_batches(planner.matrix(qualified_rows(catalog))["include"])
         else:
             # select returns catalog order, independent of the selector order.
             arm, _ = planner.select(arm, [REHEARSAL_ROW])
             batches = planner.batches(planner.matrix(arm)["include"])
         batches.append({"batch": len(batches), "include": planner.on_architecture(
-            planner.matrix(arm), "arm64")["include"]})
+            planner.matrix(arm), "arm64")["include"], "title": "ARM64"})
+        for batch in batches:
+            total = sum(len(item["include"]) for item in batches)
+            batch["max_parallel"] = max(1, NATIVE_RUNNERS * len(batch["include"]) // total)
     # Freeze the names the jobs will display, so that every reader of the plan
     # finds a job by the same name, whatever a later revision would call it.
     for batch in batches:
-        batch["names"] = native_job_names.batch_names(batch["include"])
+        batch.setdefault("title", native_job_names.call_name(batch))
+        batch.setdefault("max_parallel", 6)
+        batch["names"] = native_job_names.batch_names(batch["include"], title=batch["title"])
     plan = dict(sha=sha, mode=mode, plan_attempt=plan_attempt, batches=batches, fixed=fixed,
                 batch_ids=list(range(len(batches))))
     if mode == "representative":
@@ -298,21 +318,6 @@ def pull_identity(pr):
             pr["head"]["ref"], full_sha(pr["head"]["sha"]))
 
 
-def current_merge(identity, get):
-    number = identity[0]
-    # Wait only for computation of the merge for these exact refs.
-    for delay in (0, 1, 2, 4, 8):
-        if delay:
-            time.sleep(delay)
-        current = get(f"pulls/{number}")
-        require(current["state"] == "open" and pull_identity(current) == identity,
-                "superseded pull request")
-        if current["mergeable"] is not None:
-            break
-    require(current["mergeable"] is True, "test merge unavailable")
-    return current
-
-
 def select_event(event, payload, env, get):
     """Select only immutable revisions. A live lookup may veto an obsolete PR."""
     require(env["GITHUB_REPOSITORY"] == REPOSITORY, "unexpected repository")
@@ -328,18 +333,6 @@ def select_event(event, payload, env, get):
     stage = env["QUALIFICATION_STAGE"]
     require(stage in ("plan", "full"), "automatic qualification disabled")
     registered = env.get("QUALIFICATION_SUPPORT", "").split()
-    if event == "push":
-        require(env["GITHUB_REF_PROTECTED"] == "true" and not payload["deleted"]
-                and payload["ref"] == env["GITHUB_REF"] and payload["ref"].startswith("refs/heads/"),
-                "expected protected branch push")
-        target = payload["ref"].removeprefix("refs/heads/")
-        if target != "main":
-            main_rules.require_support(target, registered)
-        sha = full_sha(payload["after"])
-        require(controller == sha == env["GITHUB_SHA"], "wrong publication revision")
-        return dict(execution, target=target, base=payload["before"], head=sha, tested=sha,
-                    mode="qualify", stage=stage)
-
     require(event == "pull_request" and payload["action"] in ("opened", "reopened", "synchronize"), "unsupported event")
     pr = payload["pull_request"]
     number, repository, target, source, branch, head = pull_identity(pr)
@@ -550,14 +543,17 @@ def platform_checks(text):
         if check in ("unit", "fixture-tools"):
             require(runner == "${{ matrix.os }}", "unexpected platform runner")
             systems = re.search(r"(?m)^        os: \[(.+)\]$", body)[1].split(", ")
-            require(sorted(system.split("-")[0] for system in systems) == ["macos", "ubuntu", "windows"],
+            # Basic CI covers the Linux fixture tools and Linux with the minimum Go.
+            linux = ["ubuntu"] if check == "unit" else []
+            require(sorted(system.split("-")[0] for system in systems) == ["macos", *linux, "windows"],
                     "platform OS matrix incomplete")
             if check == "unit":
                 versions = re.search(r"(?m)^        go: \[(.+)\]$", body)[1].replace("'", "").split(", ")
                 require(len(versions) == len(set(versions)) == 2, "unit toolchain matrix incomplete")
-                template = display[1] if display else "unit (${{ matrix.os }}, ${{ matrix.go }})"
+                excluded, = re.findall(r"(?m)^          - {os: (\S+), go: '(\S+)'}$", body)
+                template = display[1]
                 labels = [template.replace("${{ matrix.os }}", system).replace("${{ matrix.go }}", go)
-                          for system in systems for go in versions]
+                          for system in systems for go in versions if (system, go) != excluded]
             else:
                 labels = [display[1].replace("${{ matrix.os }}", system) for system in systems]
         else:
@@ -581,19 +577,14 @@ def native_jobs(plan):
         names = batch.get("names") or [job["scenario"] for job in batch["include"]]
         require(len(names) == len(batch["include"]), "incomplete job names")
         for index, (name, job) in enumerate(zip(names, batch["include"])):
-            name = "Native (%d) / %s" % (batch["batch"], name)
+            name = "%s / %s" % (native_job_names.call_name(batch), name)
             require(name not in found, "ambiguous job name " + name)
             found[name] = (batch["batch"], index, job)
     return found
 
 
 def expected_names(plan, attempt, platform):
-    # The trusted controller determines whether allocation was mandatory.
-    names = platform_names(platform)
-    if "uses: ./.github/workflows/native-capacity.yml" in platform:
-        names.add("Platform / capacity / allocate")
-        names.update("Native (%d) / capacity / allocate" % batch["batch"] for batch in plan["batches"])
-    return names | {
+    return platform_names(platform) | {
         "Plan " + plan["sha"], "Qualification %s attempt %d" % (plan["sha"], attempt),
     } | native_jobs(plan).keys()
 

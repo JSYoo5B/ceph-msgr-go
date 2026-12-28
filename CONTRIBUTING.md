@@ -42,8 +42,8 @@ fixture job. A local `tools` run already includes it.
 | Build, lint and unit tests | `tools` runs Python tests and validates scenarios. Run `format`, `build` (including vet and the dependency policy), `unit`, `race`, `cluster-free`, `fuzz` (inventory) and `workflows` with `GOTOOLCHAIN=go1.25.0`. |
 | Fixture build and unit checks without a cluster | `fixture-build`, `fixture`, `merge-proof` |
 | Quality tooling tests | `tooling` vets and tests both capture modules and runs the quality module and the Actions scripts' tests. |
-| Lint (module) | `lint .`, `lint integration/fixture`, `lint tools/quality` |
-| Vulnerabilities (scan ID) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code quality](.github/workflows/code.yml). |
+| Lint (library, test fixture, quality tools) | `lint .`, `lint integration/fixture`, `lint tools/quality` |
+| Vulnerabilities (module and platform) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code checks](.github/workflows/code.yml). |
 
 The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
@@ -53,7 +53,7 @@ Only pull request runs supply the job contexts in the table.
 
 ### Branch and checkout selection
 
-Basic CI and Code quality use the same job names on each route. The full
+Basic CI and Code checks use the same job names on each route. The full
 set is the build, fixture and tooling jobs above, all three lint modules
 and every vulnerability scan in [the context list](.github/rulesets/main.json).
 Branch eligibility for publication is a [separate decision](docs/contributing/releasing.md).
@@ -61,57 +61,41 @@ Branch eligibility for publication is a [separate decision](docs/contributing/re
 | Event | Tested checkout (event SHA) | Basic and quality jobs |
 | --- | --- | --- |
 | Work branch into `develop` | PR test merge | Full set |
-| `develop` into `main` | PR test merge | Full set, with [reusable lint](#lint-reuse-in-promotions) |
+| `develop` into `main` | PR test merge | Full set |
 | Work branch into `support/0.MINOR` | PR test merge | Full set |
 | First push or reopen after retarget | New target's test merge | Full set |
-| Push to `develop`, `main` or `support/*` | Pushed tip | Full set |
+| Push to any branch | None. Its PR ran the checks | None |
 
-All PR targets run the full set and the native baseline, including for
-documentation changes. ARM64 selection checks platform-sensitive changes
-independently. Both native workflows use the event base's tools.
+All PRs run the full set, including for documentation changes. PRs into `develop`
+also run the native baseline. PRs into `main` and `support/*` run the release
+matrix instead, which contains it. The ARM64 selection checks platform-sensitive changes
+independently. The native plan uses the event base's tools.
 
-Basic CI, Code quality, PR native, ARM64, extended native, structural
+A PR into `main` starts Basic CI, Code checks and the release matrix. On any
+other PR, Basic CI, Code checks, PR checks, structural
 collection and benchmark collection start on open, synchronize and reopen. Editing a title or body
 starts none of them and preserves their results. A separate
 [PR target signal](.github/scenarios/README.md#automatic-qualification)
-distinguishes text edits from base changes for the default-branch gate. It supplies no check evidence. Basic CI keeps push,
-schedule and manual dispatches separate.
+distinguishes text edits from base changes for the default-branch gate. It supplies no check evidence. Basic CI keeps
+schedules and manual dispatches separate.
 
 After a manual target change or an automatic move following deletion of a
 stacked base, push a new commit or close and reopen a same-repository PR.
 For an unlinked fork, follow [fork PR recovery](.github/scenarios/README.md#fork-pr-recovery).
 Do not merge until the [fresh runs and status](.github/scenarios/README.md#required-pull-request-checks)
 cover the new target. The same head can still display old green checks.
-Required requested CI holds the shared head pending until all three
-required workflows have been requested for the new target, even if no
+Required requested CI holds the shared head pending until the
+required workflows of that target have been requested for the new target, even if no
 reviewer requested any extra tests.
 
-Only a push, schedule or dispatch testing the repository default branch's
+Only a schedule or dispatch testing the repository default branch's
 own revision can publish shared Go caches. The verified linter archive also
-follows the default branch on those three events. Other branch pushes, PRs and
+follows the default branch on those two events. PRs and
 jobs testing a different revision can restore caches only.
 
 Two more contexts cover [native CI](.github/scenarios/README.md).
-The Native baseline job runs on the pull request. The trusted gate posts
+The Native baseline job runs on a pull request into `develop`. The trusted gate posts
 Required requested CI as a commit status shared by open PRs on the same head.
-
-### Lint reuse in promotions
-
-A push to `develop` and an open promotion PR often check the same tree. The
-push always lints. Each promotion lint job waits in the concurrency group of
-the push's job for that module, without a runner, then passes on that job's
-result if all of these hold:
-
-- The PR test merge has the tree of the pushed commit.
-- The push run's latest attempt linted that module successfully and
-  preserved its receipt of the commit, tree, module and Go toolchain.
-- The `1.27.x` toolchain the promotion resolves is the one in the receipt.
-
-Otherwise the same job lints independently. The configuration, linter pin and
-workflow belong to the tree. The job summary, a notice and the
-`lint-<index>` artifact name the source run, attempt and job.
-[tools/lint_reuse.py](tools/lint_reuse.py) makes the decision. No other check
-is reused, and pushes and other PRs always lint.
 
 ### Default branch automation
 
@@ -122,11 +106,11 @@ target stays `main`. See [release eligibility](docs/contributing/releasing.md).
 | --- | --- | --- |
 | Dependabot (daily Go modules, weekly Actions) | `develop` configuration | The same default branch for manifests and update PR targets. Neither entry sets `target-branch`. |
 | Periodic coverage (daily 03:17 UTC) | `develop` | Default tip at the scheduled event. |
-| ARM64 advisory schedule (Wednesday 03:41 UTC) | `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
+| ARM64 schedule (Wednesday 03:41 UTC) | `develop` | Default tip at the scheduled event. Selection is unconditional and the plan and native jobs use that SHA. PR routing remains as above. |
 | Tentacle patch discovery | Dispatch ref, normally `develop` | Plan, image list and native tests at the selected event SHA. Observations never change the support pin. |
 | Diagnostics proof | Dispatch ref, normally `develop` | Probe, reference build and archive checks at the selected event SHA. |
 | Structural review evidence | PR test merge | Tools from the merge measure the merge base against the PR head. The receipt records the event target branch and tip separately. |
-| Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. This applies even to a promotion targeting `main`. |
+| Structural review comment | `workflow_run` default SHA on `develop` | No PR checkout. The publisher reads the completed run and its artifact as data. |
 | Benchmark comparison evidence | PR test merge | As for the structural review evidence. |
 | Benchmark comparison comment | `workflow_run` default SHA on `develop` | As for the structural review comment, with a comment of its own. |
 
@@ -164,7 +148,7 @@ Before updating the existing ruleset, run
 `python3 .github/scripts/main_rules.py ready` and confirm every open pull
 request receives every context, including Dependabot updates. For each head,
 match the reported run, attempt, job and result to the latest pull request
-run of Basic CI, Code quality or PR native, respectively
+run of Basic CI, Code checks or PR checks, respectively
 from `ci.yml`, `code.yml` or `native-baseline.yml`. A job from another
 workflow cannot fill a gap. The separate Required requested CI entry
 shows the latest commit status ID, state and description. Its publisher

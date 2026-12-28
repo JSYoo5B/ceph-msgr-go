@@ -82,14 +82,13 @@ def release_active(repo):
         for run in pages(url, "workflow_runs"):
             if run.get("status") == "completed":
                 continue
-            if (run["event"] == "workflow_dispatch" or candidate_run(run) or
-                    (run["event"] == "push" and re.fullmatch(r"publication [a-f0-9]{40}", run.get("display_title", "")))):
+            if run["event"] == "workflow_dispatch" or candidate_run(run):
                 return True
             # A queued rerun can have no current jobs yet. For controllers
             # without queue markers, include matrix evidence from prior attempts.
             selection = "all" if run.get("run_attempt", 1) > 1 else "latest"
             jobs = f"{actions}/runs/{run['id']}/jobs?filter={selection}"
-            if any(job["conclusion"] != "skipped" and job["name"].startswith(("Native (", "Platform / "))
+            if any(job["conclusion"] != "skipped" and " / " in job["name"]
                    for job in pages(jobs, "jobs")):
                 return True
     return False

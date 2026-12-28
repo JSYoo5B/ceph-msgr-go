@@ -1,68 +1,131 @@
-name: PR native
+name: PR checks
 
+# The native tests of a pull request. The baseline always runs and is required.
+# The changed files select the extended and ARM64 tests, which are advisory.
 on:
   pull_request:
+    # The release matrix runs these rows on a PR into a release branch.
+    branches-ignore: [main, 'support/0.*']
     types: [opened, synchronize, reopened]
+  # ARM64 only.
+  schedule:
+    - cron: '41 3 * * 3'
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
-  group: native-baseline-${{ github.event.pull_request.number }}
+  group: native-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: Baseline
-    cache-mode: read
-    uses: ./.github/workflows/change-plan.yml
-
   plan:
     name: Plan
-    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     cache-mode: read
-    uses: ./.github/workflows/automated-native.yml
-    with:
-      selection: baseline
+    outputs:
+      baseline: ${{ steps.select.outputs.baseline }}
+      extended: ${{ steps.select.outputs.extended }}
+      arm64: ${{ steps.select.outputs.arm64 }}
+      releases: ${{ steps.planner.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Keep HEAD and the scenario declarations at the merge commit. Replace
+      # the entire planner package, including imports and PR-only additions.
+      - name: Load planner from the event base
+        id: planner
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git restore --source="$BASE_SHA" --worktree -- tools
+          # Only the reviewed data file may differ from the base planner.
+          git show HEAD:tools/ceph_releases.json > "$RUNNER_TEMP/candidate.json"
+          python3 -I - "$RUNNER_TEMP/candidate.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
 
-  native:
-    name: Native
+          approved = "e1f16e3e5a59e1497fb59025746eb24d16c79e113be0b4efba633f586a0f5d6b"
+          pins = Path("tools/ceph_releases.json")
+          candidate = Path(sys.argv[1]).read_bytes()
+          if candidate != pins.read_bytes():
+              if hashlib.sha256(candidate).hexdigest() != approved:
+                  sys.exit("Review the changed Ceph pins and update the approved SHA-256")
+              pins.write_bytes(candidate)
+              print("releases=" + json.dumps(json.loads(candidate), separators=(",", ":")))
+          PY
+      - name: Select the tests of each group on the event commit
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # The groups share a run, so each needs its own batch number.
+          group() {
+            python3 tools/automatic_native.py "$1" > "$RUNNER_TEMP/$1.json"
+            python3 .github/scripts/native_matrix.py "$1" "$2" < "$RUNNER_TEMP/$1.json" >> "$GITHUB_OUTPUT"
+          }
+          if test "$GITHUB_EVENT_NAME" = pull_request; then
+            group baseline 0
+            group extended 1
+          fi
+          selected=$(python3 tools/automatic_native.py changes)
+          if test "$selected" = selected=true; then group arm64 2; fi
+
+  baseline:
+    name: Baseline
     needs: plan
-    if: needs.plan.outputs.matrix != '{}'
+    if: needs.plan.outputs.baseline != ''
     cache-mode: read
     uses: ./.github/workflows/native-scenarios.yml
     with:
-      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[0]) }}
+      matrix: ${{ needs.plan.outputs.baseline }}
       ref: ${{ github.sha }}
       pr_releases: ${{ needs.plan.outputs.releases }}
       retention_days: '30'
 
-  verdict:
-    name: Verdict
-    needs: [plan, native]
-    if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.matrix != '{}'
+  extended:
+    name: Extended
+    needs: plan
+    if: needs.plan.outputs.extended != ''
     cache-mode: read
-    uses: ./.github/workflows/automated-native-verdict.yml
+    uses: ./.github/workflows/native-scenarios.yml
     with:
-      releases: ${{ needs.plan.outputs.releases }}
-      plan_result: ${{ needs.plan.result }}
-      native_result: ${{ needs.native.result }}
+      matrix: ${{ needs.plan.outputs.extended }}
+      ref: ${{ github.sha }}
+      pr_releases: ${{ needs.plan.outputs.releases }}
+      retention_days: '30'
 
-  baseline:
+  arm64:
+    name: ARM64
+    needs: plan
+    if: needs.plan.outputs.arm64 != ''
+    cache-mode: read
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      matrix: ${{ needs.plan.outputs.arm64 }}
+      ref: ${{ github.sha }}
+      pr_releases: ${{ needs.plan.outputs.releases }}
+      retention_days: '30'
+
+  required:
     name: Native baseline
-    needs: [changes, plan, native, verdict]
-    if: always()
+    needs: [plan, baseline]
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require successful change planning and native execution
+      - name: Require the plan and the baseline
         env:
-          CLASSIFICATION: ${{ needs.changes.result }}
           PLAN: ${{ needs.plan.result }}
-          NATIVE: ${{ needs.native.result }}
-          VERDICT: ${{ needs.verdict.result }}
-        run: |
-          case "$CLASSIFICATION/$PLAN/$NATIVE/$VERDICT" in
-            success/success/success/success) echo 'Baseline accepted.' ;;
-            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$PLAN/$NATIVE/$VERDICT"; exit 1 ;;
-          esac
+          BASELINE: ${{ needs.baseline.result }}
+        run: test "$PLAN/$BASELINE" = success/success

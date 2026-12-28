@@ -612,14 +612,14 @@ class TransportTests(unittest.TestCase):
         return json.loads(line.removeprefix("matrix="))
 
     def test_display_names_restart_each_batch_without_changing_jobs(self):
-        self.assertEqual(self.workflow_matrix("{}"), {})
         document = {"batches": plan.batches([{"scenario": "osd.a.t-write"}, {"scenario": "osd.b.t-write"},
                                               {"scenario": "osd.c.t-read"}], limit=2)}
         matrix = self.workflow_matrix(json.dumps(document))
-        self.assertEqual([batch.pop("names") for batch in matrix["batches"]], [["OSD write \u00b7 a", "OSD write \u00b7 b"], ["OSD read \u00b7 c"]])
+        self.assertEqual([batch.pop("title") for batch in matrix["batches"]], ["Tests", "Tests 2"])
+        self.assertEqual([batch.pop("names") for batch in matrix["batches"]], [["OSD write (a)", "OSD write (b)"], ["OSD read"]])
         self.assertEqual(matrix, document)
-        for workflow in ("automated-native", "periodic", "ci-command-request"):
-            self.assertIn("python3 .github/scripts/native_matrix.py", (WORKFLOWS / (workflow + ".yml")).read_text())
+        for path in ("workflows/native-baseline.yml", "workflows/periodic.yml", "workflows/ci-command-request.yml"):
+            self.assertIn("python3 .github/scripts/native_matrix.py", (WORKFLOWS.parent / path).read_text())
 
     def test_large_selections_fit_their_transports(self):
         for selectors in LARGE_SELECTIONS:

@@ -1,5 +1,4 @@
 import json
-import math
 import os
 import re
 from pathlib import Path
@@ -15,7 +14,7 @@ from test_native_verdict import evaluate, job_condition, job_slice, truthy
 class Scheduling(unittest.TestCase):
     def test_old_and_queued_automatic_runs(self):
         for kind, title in (("pull_request", "candidate synchronize main 8"),
-                            ("workflow_run", "candidate edited support/0.1 8"), ("push", "publication"),
+                            ("workflow_run", "candidate edited support/0.1 8"),
                             ("workflow_dispatch", "qualify")):
             for status in ("requested", "waiting", "pending", "queued", "in_progress", "completed"):
                 run = dict(event=kind, id=7, run_attempt=3, status=status, path=release.WORKFLOW,
@@ -30,7 +29,7 @@ class Scheduling(unittest.TestCase):
         for event in ("workflow_run", "push"):
             for status in ("queued", "in_progress"):
                 run = dict(event=event, id=2, run_attempt=3, status=status, created_at="2020-01-01T00:00:00Z")
-                matrix = dict(name="Native (0) / row", conclusion="failure", run_attempt=1)
+                matrix = dict(name="OSD / row", conclusion="failure", run_attempt=1)
 
                 def response(command, timeout):
                     url = command[-1]
@@ -73,26 +72,16 @@ class Scheduling(unittest.TestCase):
         workflow = (release.planner.ROOT/release.WORKFLOW).read_text()
         self.assertIn("github.event_name }} ${{ inputs.sha", workflow)
         plan = release.build("a"*40, release.planner.load_catalog_document(), "qualify")
-        sizes = [len(batch["include"]) for batch in plan["batches"]]
-        self.assertIn("max-parallel: 1\n", job_slice(workflow, "native"))
-        self.assertIn("max-parallel: 6\n", release.planner.NATIVE_WORKFLOW.read_text())
+        self.assertIn("max-parallel: ${{ inputs.max_parallel }}\n", release.planner.NATIVE_WORKFLOW.read_text())
         self.assertNotIn("concurrency:", release.planner.NATIVE_WORKFLOW.read_text())
-        waves = sum(math.ceil(n/6) for n in sizes)
-        print("Native batch sizes", sizes, "serial job intervals", sum(sizes), "six-wide waves", waves)
-        self.assertLess(waves, sum(sizes))
+        # All areas run at once, so their shares add up.
+        self.assertNotIn("max-parallel", job_slice(workflow, "native"))
+        native = sum(batch["max_parallel"] for batch in plan["batches"])
         # Planning and summary bracket the matrices.
         self.assertCountEqual(re.findall(r"^  ([a-z-]+):$", workflow.split("\njobs:\n")[1], re.M),
                               ["plan", "native", "platform", "summary"])
         self.assertIn("needs: [plan, native, platform]", job_slice(workflow, "summary"))
         platform = len(release.platform_names(release.planner.CHECKS_WORKFLOW.read_text()))
-        peak = max(min(6, size) for size in sizes) + platform
-        print("Platform jobs", platform, "peak demand", peak, "remaining of 40", 40 - peak)
+        peak = native + platform
+        print("Platform jobs", platform, "native", native, "remaining of 40", 40 - peak)
         self.assertGreaterEqual(40 - peak, 8)
-        # Equal-duration first wave. Account for peers already running,
-        # without assigning slots or assuming a particular GitHub queue order.
-        for runs, peers, started, spare, waiting in ((2, 0, 12, 28, 0), (7, 0, 40, 0, 2), (7, 8, 32, 0, 10)):
-            demand = runs * min(6, sizes[0])
-            admitted = min(demand, 40 - peers)
-            observed = admitted, 40 - peers - admitted, demand - admitted
-            print("Runs", runs, "occupied by peers", peers, "started/free/waiting", observed)
-            self.assertEqual(observed, (started, spare, waiting))

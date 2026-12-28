@@ -204,7 +204,7 @@ class RequiredTests(unittest.TestCase):
             self.check("pending")
             self.api.runs = [dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
                                   pull_requests=[dict(number=1, base=dict(ref="main"))], path=path)
-                             for path in gate.REQUIRED_WORKFLOWS]
+                             for path in gate.REQUIRED_WORKFLOWS - {gate.BASELINE} | {gate.RELEASE}]
             gate.apply(self.api, env, "evaluate")
             self.check("success")
             with patch.object(self.api, "open_pulls", side_effect=ValueError("interrupted")):
@@ -228,19 +228,19 @@ class RequiredTests(unittest.TestCase):
     def test_retarget_without_requirements_holds_every_publisher_on_shared_head(self):
         gate.evaluate(self.api, HEAD)
         self.check("success")
-        self.api.pulls[1]["base"]["ref"] = "main"
+        self.api.pulls[1]["base"]["ref"] = "support/0.1"
         self.api.changes[1] = "2026-12-01T00:00:01Z"
         gate.evaluate(self.api, HEAD)
         self.check("pending")
         for phase in ("register", "result"):
             gate.apply(self.api, event(NUMBER="2"), phase)
             self.check("pending")
-        paths = sorted(gate.REQUIRED_WORKFLOWS)
+        paths = sorted(gate.REQUIRED_WORKFLOWS - {gate.BASELINE} | {gate.RELEASE})
         run = dict(head_sha=HEAD, event="pull_request", created_at="2026-12-01T00:00:02Z",
-                   pull_requests=[dict(number=1, base=dict(ref="main"))], path=paths[0])
+                   pull_requests=[dict(number=1, base=dict(ref="support/0.1"))], path=paths[0])
         self.api.runs = [dict(run, path=path) for path in paths[1:]]
         for change in (dict(created_at=self.api.changes[1]), dict(head_sha=NEW), dict(event="push"),
-                       dict(pull_requests=[]), dict(pull_requests=[dict(number=2, base=dict(ref="main"))]),
+                       dict(pull_requests=[]), dict(pull_requests=[dict(number=2, base=dict(ref="support/0.1"))]),
                        dict(pull_requests=[dict(number=1, base=dict(ref="develop"))])):
             self.api.runs.append(run | change)
             gate.evaluate(self.api, HEAD)
@@ -473,7 +473,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("github.event_name == 'delete' && github.event.ref_type == 'branch'", refresh)
         self.assertIn("DELETED_BRANCH: ${{ github.event.ref }}", refresh)
         self.assertNotIn("pull_request_target", refresh)
-        self.assertIn("workflows: [Basic CI, Code quality, PR native, PR target]", refresh)
+        self.assertIn("workflows: [Basic CI, Code checks, PR checks, Release matrix, PR target]", refresh)
         self.assertIn("types: [requested, completed]", refresh)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", refresh)

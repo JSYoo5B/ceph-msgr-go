@@ -19,11 +19,11 @@ def matrix_jobs(plan, attempt, get):
             and info["head_sha"] == release.run_head(event) and info["run_attempt"] == attempt,
             "wrong controller or attempt")
     expected = release.expected_names(plan, attempt, release.planner.CHECKS_WORKFLOW.read_text())
-    expected = {name for name in expected if name.startswith(("Native (", "Platform / "))}
+    expected = {name for name in expected if " / " in name}
     seen = {}
     for job in release.jobs(get, f"{path}/attempts/{attempt}"):
         name = job["name"]
-        if not name.startswith(("Native", "Platform")):
+        if " / " not in name:
             continue
         require(name not in seen and job["run_id"] == run and job["run_attempt"] == attempt
                 and job["head_sha"] == release.run_head(event) and job["status"] == "completed"

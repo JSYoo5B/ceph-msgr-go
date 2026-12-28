@@ -94,7 +94,7 @@ class CheckVulnsTests(unittest.TestCase):
     def test_workflow_limits_compatibility_policy_to_product_minimum(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/code.yml").read_text()
         self.assertEqual(workflow.count("policy: compatibility"), 1)
-        self.assertIn("id: product-minimum\n            go: '1.25.x'\n            policy: compatibility", workflow)
+        self.assertIn("id: product-minimum\n            name: 'library, oldest Go'\n            go: '1.25.x'\n            policy: compatibility", workflow)
         self.assertIn("matrix.policy || 'security'", workflow)
         scan = workflow.split("      - name: Scan module and apply reachability policy", 1)[1]
         self.assertNotIn("continue-on-error", scan)

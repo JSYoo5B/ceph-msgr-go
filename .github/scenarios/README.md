@@ -3,8 +3,10 @@
 [CONTRIBUTING.md](../../CONTRIBUTING.md#pull-request-checks) describes
 the cluster-free checks. This guide covers native selection, execution and review.
 
-Every pull request gets the `Native baseline` check in `native-baseline.yml`.
-The `develop` and `main` rulesets require this check. Both the change plan and the baseline
+Every pull request into `develop` gets the `Native baseline` check in
+`native-baseline.yml`, and the `develop` ruleset requires it. A PR into `main` or a
+`support/*` branch runs the [release matrix](#automatic-qualification) instead,
+which contains the baseline, extended and ARM64 rows. The baseline
 batch on the pull request's test merge must succeed.
 
 The baseline is `mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap`.
@@ -16,14 +18,13 @@ Cold bootstrap covers MON ticket renewal, cancellation before sending,
 MGR activation, service registration and acknowledged close without an OSD.
 Its exact test selector makes a missing or skipped test fail.
 
-The baseline and the advisory [ARM64 checks](#runner-architectures) run in
-separate workflows so one cannot supply results for the other.
-Both keep the plan of `automated-native.yml` for 30 days, run the
-standard native test gate and check every result against the plan and
-commit with `tools/native_verdict.py` in `automated-native-verdict.yml`.
+`native-baseline.yml` runs all native tests of a PR in three groups. Baseline is
+required. Extended and [ARM64](#runner-architectures) are advisory and depend on
+the changed files. Each job runs the standard native test gate, so a missing or
+skipped test fails it.
 After a base change, follow the [retarget procedure](#required-pull-request-checks)
 to start fresh runs.
-Basic CI and Code quality keep their cluster-free checks.
+Basic CI and Code checks keep their cluster-free checks.
 Request other native coverage with `/ci run`.
 
 ## Adding a native test
@@ -162,9 +163,9 @@ image's source label and daemon version against the tag. Copy the file to
 the release definition tests and the fixture tests. Add the selected
 source's submodule commits to `tools/native_builder.py` before encoding.
 Keep previous receipts and their digests intact. When the definitions change,
-review the complete file and set `approved` in `automated-native.yml` to its
+review the complete file and set `approved` in `native-baseline.yml` to its
 SHA-256 (`shasum -a 256 tools/ceph_releases.json`). Automatic PR checks use
-the base tools with that verified data for planning, execution and verdict.
+the base tools with that verified data for planning and execution.
 
 Every other controller takes the image from its own definitions. It refuses
 native rows of a revision that pins another version, commit or image for
@@ -245,22 +246,22 @@ the entire matrix.
    Verify that the merge parents are the target branch tip resolved at
    planning and the event head, in that order. The PR's recorded base SHA
    can lag behind the branch. Only the test merge SHA is tested.
-   For a protected publication push, check the previous and pushed commits
-   against `before` and `after`. This stage runs no test matrix.
+   This stage runs no test matrix.
 2. Set the stage to `full` for independent trial runs. Compare the native
    and platform coverage with a full plan even for documentation changes.
    Push twice in succession and check that the second run cancels the first.
    After a retarget, push or reopen to get a run for the new target.
    If GitHub cannot create the test merge, resolve the conflict first.
-   Each push keeps its own exact revision.
 3. Unset the stage to stop new automatic plans. Neither stage changes a
    ruleset, authorizes a release or replaces the manual evidence command.
    Verify full results before considering any separate enforcement change.
 
 A promotion or maintenance PR runs the matrix itself, on the `pull_request`
 event. Every native and platform job is therefore one of the PR's checks, with
-its state and log. The native batches run one after another. GitHub lists the
-jobs of a batch once it starts, so the number of checks grows during the run.
+its state and log. Native checks are named `<area> / <test>`, for example
+`OSD / Commands`. Settings follow in parentheses only if another check of the
+same test differs in them. No level of a check name repeats a word of another.
+All areas start together and share 20 runners.
 A new commit cancels the PR's previous run. A title or body edit starts nothing.
 
 The last job is the verdict, `Release candidate validated (main)` or
@@ -276,13 +277,13 @@ other PR checks. Review changes to them in the PR. The plan records the merge's
 two parents as target tip and head. The PR's recorded base SHA can lag behind the
 branch. Test jobs inherit no secrets, persist no credentials, have read-only
 permissions and cannot save shared caches. The verdict job treats result
-artifacts as data and withholds the issue token from PR verdicts. If the target
-branch moves after the run, the publication push finds different parents and
-runs its own full matrix.
+artifacts as data and withholds the issue token from PR verdicts. The
+merge starts no further checks. The [pre-tag command](../../docs/contributing/releasing.md#dry-run-before-tagging)
+requires it to have the tree and parents that this run tested.
 
 [PR target](../workflows/pr-target.yml) is a separate signal for the
-[requested CI gate](#required-pull-request-checks) and the publication
-rehearsal. It needs no permissions or checkout. Its run name gives the
+[requested CI gate](#required-pull-request-checks). It runs only when a PR is
+edited and needs no permissions or checkout. Its run name gives the
 activity, target and PR number, and a title or body edit signals `text`. A
 `requested` event still carries the PR title in place of that name. Treat the
 signal as untrusted. No artifact, job output or success from it selects a commit.
@@ -299,15 +300,6 @@ Missing early cleanup evidence is marked unobserved.
 Native entries include observed image and Go versions, cleanup and
 recovered parent names. Platform entries use the declared toolchains
 and job conclusions. Raw failure logs stay in separate artifacts.
-
-A full protected push computes fresh coverage before comparing the
-unique merged PR, ordered parents, both trees and its latest matching
-candidate among the 100 most recent PR runs of the release workflow. The decision
-checks the GitHub artifact digest, verdict annotation, execution windows and
-complete job listing. Missing data or a failed comparison dispatches
-the full matrix. The push summary verifies reuse again before accepting
-two skipped suites. If evidence changes after dispatch, rerun all jobs.
-The push artifact records either the source receipt digest or fresh jobs.
 
 ### Manual qualification and observations
 
@@ -374,11 +366,11 @@ refuses the retry. Platform checks never retry automatically.
 The original log, test report, diagnostics and cleanup inventory remain
 in `first-failure-<run>-<attempt>-<batch>-<index>`.
 A passing retry determines the test outcome, subject to the ordinary
-evidence and cleanup gates. For manual qualification and
-publication pushes the summary must also record a Bug issue for the
-recovered job identifying every failed parent. For PR trials, inspect
-the retained failure and record the issue manually before relying on it. Investigate it
-independently. A repeat failure blocks qualification.
+evidence and cleanup gates. A manual qualification records a Bug issue for each
+recovered job, naming every failed parent. A promotion PR records none. Before
+tagging, inspect each retained failure and
+[file its Bug issue by hand](../../docs/contributing/releasing.md#dry-run-before-tagging).
+Investigate it independently. A repeat failure blocks qualification.
 An environment failure requires replacement evidence on the same candidate.
 Cancel a run with a confirmed blocking defect and qualify the corrected
 candidate afresh. A documented known issue cannot turn a failed job green.
@@ -554,8 +546,8 @@ Manual scenario dispatches and advisory runs never change a requirement.
    means a result may be missing. Retry the selection. An unreadable or
    edited bot record fails the gate. Investigate it before retrying.
 
-The gate runs from the default branch when Basic CI, Code quality or
-PR native is requested for a PR.
+The gate runs from the default branch when Basic CI, Code checks,
+PR checks or the release matrix is requested for a PR.
 If no open PR still uses the signaled head, the gate logs that result
 and leaves the status unchanged. A manual refresh requires an open PR.
 A failed lookup still triggers the error status on either path.
@@ -563,7 +555,7 @@ A manual base change runs PR target with `edited` in its run name. The gate
 reads that name when the signal completes, so the old status can remain for
 as long as the signal waits for a runner.
 The gate takes only the head SHA from the run and checks the live target
-history. PR target never counts as one of the three required runs.
+history. PR target never counts as one of the required runs.
 Like other PR workflows, the signal can be absent during conflicts, on
 branches missing the workflow or when fork approval is needed. In that
 case reject the old status and use the refresh below. Confirm the new
@@ -575,7 +567,7 @@ depend on delivery of an edit event for an automatic move. Title and
 body edits leave the shared status unchanged. Every publisher checks
 the latest successful manual or automatic base change on each PR
 sharing the head. Even without requested selections
-the status stays pending until all three workflows have fresh PR runs
+the status stays pending until the workflows of its target have fresh PR runs
 linked to that PR, target and head after the change. An old rerun keeps
 its original creation time. A missing PR association or a creation time
 in the same second as the change cannot establish freshness.
@@ -926,8 +918,8 @@ Adopt a patch in a separate decision and pull request.
 
 ### Runner architectures
 
-`native-arm64.yml` runs the three Linux arm64 rows below every Wednesday
-at 03:41 UTC and on pull requests with platform-sensitive changes.
+The ARM64 group of `native-baseline.yml` runs the three rows below every Wednesday
+at 03:41 UTC and on pull requests into `develop` with platform-sensitive changes.
 The result is advisory and stays separate from release qualification.
 The selection in `tools/automatic_native.py` reads the full Git diff,
 including removed paths, and runs all three rows if comparison fails.
@@ -1100,7 +1092,7 @@ same runners with the default cache grant. The policy tests in
 
 A request runs in the default branch's cache scope, so its jobs only read
 Go module and build caches: every job restores them once, before any step
-runs Go, and only a default-branch push, schedule or manual dispatch that
+runs Go, and only a default-branch schedule or manual dispatch that
 tests the default branch's own commit saves them (`tools/go_cache.py`,
 checked by `tools/test_workflow_go_cache.py`). A requested revision never
 writes an entry another pull request would read. The cache locator itself
@@ -1110,7 +1102,6 @@ own go.mod and go.sum files.
 
 The fixture family the native jobs read follows the default branch's
 source. Basic CI's fixture job can save new outputs under that revision.
-A newer push to the same branch can cancel the run before it saves.
 After a save, a separate job prunes older entries.
 A requested revision restores the newest entry
 with its own go.mod and go.sum, or else the newest of the family, and
@@ -1133,8 +1124,7 @@ rows of a revision that declares them.
 ## Required pull request checks
 
 See [the required checks and ruleset verification](../../CONTRIBUTING.md#pull-request-checks).
-Only runs from a pull request event count for job contexts, including
-Native baseline. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
+Job contexts come from pull request runs only. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
 A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
@@ -1193,7 +1183,7 @@ A status refresh cannot substitute for those checks.
 
 ### Extended PR checks
 
-The separate Extended native advisory workflow runs on PR test merges.
+The Extended group runs on the test merges of PRs into `develop`.
 The event base's `tools/automatic_native.py` pins one ID per area in
 `EXTENDED`. Its plan summary names each ID and the first matching reason.
 Basic CI group suggestions and manual requests remain independent.

@@ -69,7 +69,7 @@ def entries(plan, workflow):
                 yield entry
                 continue
             suffix = f" ({size} rows)" if size else ""
-            yield dict(entry, name=f"Native ({number}) / {names[index]}", profiles=rows,
+            yield dict(entry, name=f"{native_job_names.call_name(batch)} / {names[index]}", profiles=rows,
                        previous_name=f"ceph ({number}) / {index} {previous_label(sid)}{suffix}",
                        arch=job.get("arch", "amd64"), state="missing")
 

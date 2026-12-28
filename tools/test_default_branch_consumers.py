@@ -19,16 +19,15 @@ class DefaultBranchTests(unittest.TestCase):
         self.assertNotIn("target-branch:", config)
 
     def test_arm_schedule_plans_and_runs_the_event_commit(self):
-        arm = workflow("native-arm64")
+        arm = workflow("native-baseline")
         self.assertEqual(arm.count("- cron:"), 1)
         self.assertIn("  schedule:\n    - cron:", arm)
-        automatic = dict(jobs(workflow("automated-native")))
-        for job in (dict(jobs(arm))["changes"], automatic["plan"]):
-            self.assertIn("actions/checkout@", job)
-            self.assertNotRegex(job, r"(?m)^ +ref:")
-            self.assertIn("if: github.event_name == 'pull_request'", job)
-        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', automatic["plan"])
-        self.assertIn("ref: ${{ github.sha }}", dict(jobs(arm))["native"])
+        plan = dict(jobs(arm))["plan"]
+        self.assertIn("actions/checkout@", plan)
+        self.assertNotRegex(plan, r"(?m)^ +ref:")
+        self.assertIn("if: github.event_name == 'pull_request'", plan)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', plan)
+        self.assertIn("ref: ${{ github.sha }}", dict(jobs(arm))["arm64"])
 
     def test_manual_probes_inherit_the_dispatch_commit(self):
         for name in ("patch-discovery", "diagnostics-proof"):

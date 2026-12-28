@@ -116,12 +116,7 @@ class Planning(unittest.TestCase):
                 release.validate_scope(altered, self.catalog)
         platform = release.planner.CHECKS_WORKFLOW.read_text()
         expected = release.expected_names(plan, 1, platform)
-        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 12 + 2)
-        legacy = platform + "\n  capacity:\n    uses: ./.github/workflows/native-capacity.yml\n"
-        allocations = {"Platform / capacity / allocate"} | {
-            f"Native ({batch['batch']}) / capacity / allocate" for batch in plan["batches"]}
-        self.assertTrue(expected.isdisjoint(allocations))
-        self.assertEqual(release.expected_names(plan, 1, legacy), expected | allocations)
+        self.assertEqual(len(expected), len(release.qualified_rows(self.catalog)) + 3 + 10 + 2)
 
     def test_each_dimension_requires_exact_membership(self):
         plan = release.build(SHA, self.catalog, "qualify")

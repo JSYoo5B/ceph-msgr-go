@@ -27,7 +27,7 @@ def fixture():
     names = release.expected_names(plan, 1, platform)
     jobs = [dict(name=name, id=i, run_id=42, run_attempt=1, status="completed", conclusion="success",
                  head_sha=event["head"], started_at="2026-01-01T01:01:00Z", completed_at="2026-01-01T01:02:00Z")
-            for i, name in enumerate(sorted(names)) if name.startswith(("Native", "Platform"))]
+            for i, name in enumerate(sorted(names)) if " / " in name]
     return plan, jobs
 
 

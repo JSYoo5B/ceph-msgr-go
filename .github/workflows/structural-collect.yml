@@ -2,12 +2,14 @@ name: Structural review evidence
 
 # Report-only and read-only, in a workflow of its own so that the report starts
 # with the pull request event and is published when this run ends, without
-# waiting for Code quality. It is never a required check, and neither a metric
+# waiting for Code checks. It is never a required check, and neither a metric
 # value nor a collection failure gates anything. Only a change to library code
 # is measured: the classifier runs first, and tests, repository-only helpers,
 # documentation and tools alone skip every later step and publish nothing new.
 on:
   pull_request:
+    # Each change was checked on its own PR.
+    branches-ignore: [main]
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -50,7 +52,7 @@ jobs:
           go-version: '1.27.x'
           check-latest: true
           cache: false
-      # Use the same pinned linter as the Code quality lint step.
+      # Use the same pinned linter as the Code checks lint step.
       - name: Install the pinned linter
         if: steps.scope.outputs.eligible == 'true'
         uses: ./.github/actions/golangci-lint
