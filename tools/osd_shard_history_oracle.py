@@ -141,7 +141,8 @@ def info_fields(document, spg):
     if document["pgid"] != spg:
         raise HistoryError("offline info is for %r, not %s" % (str(document["pgid"])[:40], spg))
     shard, records, epoch = (document.get(name) for name in ("shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch"))
-    if "s" in spg and not {"shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch"} & set(document):
+    if (native_env.ORACLE_RELEASE["number"] < 20 and "s" in spg
+            and not {"shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch"} & set(document)):
         shard, records, epoch = spg.rpartition("s")[2], [], "0"  # before Tentacle only the PG ID names the shard
     if not isinstance(shard, str) or not re.fullmatch(r"0|[1-9][0-9]{0,2}", shard) or int(shard) >= MAX_SHARD_ID:
         raise HistoryError("offline info has no shard ID")

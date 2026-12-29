@@ -18,10 +18,10 @@ class Selection(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.found = tests.find_cases()
-        cls.cases, cls.only_in_suites = cls.found
+        cls.cases, cls.others = cls.found
 
-    def select(self, *words):
-        return set(tests.select(words, *self.found))
+    def select(self, *words, **options):
+        return set(tests.select(words, *self.found, **options))
 
     def changed(self, *paths):
         return set(tests.select_changed(paths, *self.found))
@@ -52,10 +52,22 @@ class Selection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no test matches 'TestNothing"):
             self.select("smoke", "TestNothing*")
 
-    def test_a_test_that_only_runs_in_suites_names_them(self):
-        name, path = next(iter(self.only_in_suites.items()))
-        with self.assertRaisesRegex(ValueError, "runs in the suites of " + tests.area_of(path)):
-            self.select(name)
+    def test_a_name_reaches_the_cases_that_run_a_test_without_its_own(self):
+        named = self.select("TestCephNamedManagerTellIntegration")
+        self.assertTrue(named)
+        for name in named:
+            self.assertRegex("TestCephNamedManagerTellIntegration", self.cases[name].words["run"])
+        self.assertEqual({self.cases[name].test for name in self.select("TestCephRBDCloneIntegration")}, {"TestCephRBDBaseIntegration"})
+        name = next(name for name, other in self.others.items() if tests.area_of(other.path) == "osd")
+        self.assertEqual(self.select(name), {name for name in self.area("osd") if self.cases[name].suite})
+        self.assertEqual(self.select("TestCephOSD*") & self.select(name), self.select(name))
+
+    def test_a_test_that_would_skip_is_refused(self):
+        # Its case runs on Reef, and passes without this test.
+        self.assertTrue(self.select("TestCephRBDCloneIntegration", release="19.2.8"))
+        with self.assertRaisesRegex(ValueError, "TestCephRBDCloneIntegration needs a later release than 18.2.7"):
+            self.select("TestCephRBDCloneIntegration", release="18.2.7")
+        self.assertTrue(self.select("TestCephRBD*", release="18.2.7"))
 
     def test_documents_run_nothing(self):
         self.assertEqual(self.changed("README.md", "docs/a/b.md", "LICENSE"), set())
@@ -71,7 +83,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.changed(path), own | self.select("smoke"))
 
     def test_a_file_whose_tests_only_run_in_suites_runs_those(self):
-        path = next(path for path in self.only_in_suites.values() if tests.area_of(path) == "osd"
+        path = next(path for path, _ in self.others.values() if tests.area_of(path) == "osd"
                     and not any(case.path == path for case in self.cases.values()))
         suites = {name for name in self.area("osd") if self.cases[name].suite}
         self.assertEqual(self.changed(path), suites | self.select("smoke"))
@@ -79,7 +91,7 @@ class Selection(unittest.TestCase):
     def test_a_test_runs_where_another_file_names_it(self):
         # "run=" of a mon file runs it, and its area mgr has no suite.
         path = "integration/named_mgr_test.go"
-        self.assertEqual(self.only_in_suites["TestCephNamedManagerTellIntegration"], path)
+        self.assertEqual(self.others["TestCephNamedManagerTellIntegration"].path, path)
         named = self.changed(path) - self.select("smoke")
         self.assertTrue(named)
         for name in named:
@@ -88,7 +100,7 @@ class Selection(unittest.TestCase):
     def test_a_file_with_both_kinds_of_tests_runs_both(self):
         path = "integration/osd_erasure_failover_test.go"
         own = {case.name for case in self.cases.values() if case.path == path and not case.manual}
-        others = {case.name for test, place in self.only_in_suites.items() if place == path
+        others = {case.name for test, (place, _) in self.others.items() if place == path
                   for case in tests.cases_running(test, path, self.cases)}
         self.assertTrue(own and others - own)
         self.assertEqual(self.changed(path), own | others | self.select("smoke"))
@@ -191,8 +203,8 @@ class Jobs(unittest.TestCase):
             tests.matrix([("x", [tests.job(["TestA"], "x", "20.2.6")] * 257)])
 
     def test_every_supported_release_fits_one_run(self):
-        cases, only_in_suites = tests.find_cases()
-        jobs = tests.plan(tests.select(["all"], cases, only_in_suites), cases, tests.RELEASES)
+        cases, others = tests.find_cases()
+        jobs = tests.plan(dict.fromkeys(tests.RELEASES, tests.select(["all"], cases, others)), cases)
         self.assertEqual({job["release"] for job in jobs}, set(tests.RELEASES))
         self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z ]+ \((secure|crc)\)", job["name"])])
         self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
@@ -209,10 +221,12 @@ class Declarations(unittest.TestCase):
             return tests.find_cases()
 
     def test_each_line_is_one_case(self):
-        cases, only_in_suites = self.find("// TestCephXIntegration does x.\n//\n//ceph:cluster\n//ceph:suite osd=1\n"
-                                          "func TestCephXIntegration(t *testing.T) {\n}\n\nfunc TestCephYIntegration(t *testing.T) {\n}\n")
+        cases, others = self.find("// TestCephXIntegration does x.\n//\n//ceph:cluster\n//ceph:suite osd=1\n"
+                                  "func TestCephXIntegration(t *testing.T) {\n}\n\nfunc TestCephYIntegration(t *testing.T) { y(t) }\n\n"
+                                  "func TestCephZIntegration(t *testing.T) {\n\tsetup()\n\n\ttestcluster.NeedsCeph(t, 20)\n}\n")
         self.assertEqual(list(cases), ["TestCephXIntegration", "TestCephXIntegration suite osd=1"])
-        self.assertEqual(only_in_suites, {"TestCephYIntegration": "integration/osd_x_test.go"})
+        self.assertEqual(others, {"TestCephYIntegration": ("integration/osd_x_test.go", tests.OLDEST),
+                                  "TestCephZIntegration": ("integration/osd_x_test.go", 20)})
 
     def test_a_wrong_line_is_refused(self):
         test = "func TestCephXIntegration(t *testing.T) {\n"

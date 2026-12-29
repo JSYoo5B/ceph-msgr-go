@@ -341,13 +341,16 @@ func primaryActivate(t *testing.T, ctx context.Context, peer *osd.ClusterPeer, p
 	}
 	le := binary.LittleEndian
 	// pg_info_t 34/26 has three versions and a legacy hobject after
-	// pg_t. Skip the variable pg_stat_t to reach pg_history_t 10/4, or
-	// Umbrella's 11/4, which adds only fields at its end.
+	// pg_t. Skip the variable pg_stat_t to reach pg_history_t.
 	if len(info) < 104 || int(binary.LittleEndian.Uint32(info[100:])) > len(info)-104 || !bytes.Equal(info[59:65], []byte{4, 3, 33, 0, 0, 0}) {
 		t.Fatal("unexpected empty PG prefix")
 	}
 	start := 98 + len(primaryStats(info))
-	if start+106+8 > len(info) || !bytes.Equal(info[start:start+6], []byte{10, 4, 100, 0, 0, 0}) && !bytes.Equal(info[start:start+6], []byte{11, 4, 148, 0, 0, 0}) {
+	header := []byte{10, 4, 100, 0, 0, 0}
+	if testcluster.RunsCeph(21) { // it adds fields at the end
+		header = []byte{11, 4, 148, 0, 0, 0}
+	}
+	if start+106+8 > len(info) || !bytes.Equal(info[start:start+6], header) {
 		t.Fatal("unexpected PG history")
 	}
 	history := info[start : start+6+int(le.Uint32(info[start+2:]))]

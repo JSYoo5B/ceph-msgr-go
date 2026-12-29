@@ -77,9 +77,13 @@ per line:
 
 - A selection is `smoke`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
   `rgw`), a test name or a name pattern. Patterns also reach manual tests, such
-  as the 60-minute soak runs.
-- `on` takes any published patch of Ceph 18.2 (from 18.2.4) to 21.2, several of
-  them, or `all` for the supported releases. Without it the default release runs.
+  as the 60-minute soak runs. The name of a test that only runs with others
+  chooses every cluster that runs it.
+- A command starts its line. Text in a code block, indented text and quotes are
+  examples and do nothing.
+- `on` takes any published patch of Ceph 18.2 (from 18.2.5) to 21.2 except
+  19.2.0, several of them, or `all` for the supported releases. Without it the
+  default release runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
   Naming a release on which a selection has no test is such a mistake: `rgw`
   needs Squid, so name the releases instead of `all`.
@@ -106,8 +110,9 @@ GitHub keeps this status on the commit. Open pull requests with the same newest
 commit therefore share it, and each waits for what any of them requires.
 
 What is required is read from the comments themselves, in order. There is no
-other record, so deleting or editing a command changes what is required, and the
-status follows. An edit starts no tests: use `/ci retry` for what it added.
+other record, so deleting a command takes back what it changed, and the status
+follows. Do not edit a command. `Required requested CI` fails while there is an
+edited one: delete it and write a new comment.
 
 ## Reading a failing run
 
@@ -161,8 +166,8 @@ default release. Quincy is not included because the clients refuse it (see
 Any other patch that the Ceph registry has published for these releases can be
 named in a command or a manual run, and Periodic visits all of them. The
 registry's tags are the catalogue. This repository keeps none. Only 18.2.0 to
-18.2.2 are left out, because their images cannot run the fixture's scripts
-([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
+18.2.4 and 19.2.0 are left out, because their images lack programs that the
+fixture runs in them ([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
 
 A case that needs a later release says so with `since` in its
 [declaration](testing.md#declaring-the-cluster) and does not run on earlier ones.

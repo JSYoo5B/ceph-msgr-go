@@ -146,7 +146,7 @@ class Rules(unittest.TestCase):
         self.assertNotIn("\nconcurrency:", WORKFLOWS["ci-command.yml"])
         self.assertIn("ci_command.py start --head-directory head", jobs(WORKFLOWS["ci-command-run.yml"])["start"])
 
-    def test_the_gate_follows_an_edited_or_deleted_command(self):
+    def test_the_gate_follows_every_change_of_a_command(self):
         text = WORKFLOWS["ci-command.yml"]
         self.assertIn("    types: [created, edited, deleted]\n", text)
         parts = jobs(text)
@@ -154,6 +154,7 @@ class Rules(unittest.TestCase):
         self.assertIn("contains(github.event.changes.body.from, '/ci ')", parts["edit"])  # the last command was removed
         self.assertIn("ci_command.py gate --pull", parts["edit"])
         self.assertIn("github.event.action == 'created'", parts["accept"])
+        self.assertRegex(parts["accept"], r"- if: failure\(\)\n(?: +.*\n)+? +run: python3 .*ci_command.py gate --pull")
 
     def test_only_develop_is_promoted_to_main(self):
         # In Plan, before the note: without them the required result fails, and

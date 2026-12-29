@@ -525,6 +525,23 @@ class ErasureWidthTest(unittest.TestCase):
         self.assertEqual(oracle.ec_nonprimary_shards(4, True), {1, 2, 3})
         self.assertEqual(oracle.ec_nonprimary_shards(2, False), set())
 
+    def test_only_releases_before_tentacle_may_not_know_the_optimization(self):
+        class Unknown(FakeErasureRados):
+            def mon(self, cluster, command, *rest):
+                if command["prefix"] == "osd pool get" and command["var"] == "allow_ec_optimizations":
+                    return -22, b""
+                return super().mon(cluster, command, *rest)
+
+        releases = oracle.native_env.RELEASES
+        for family in ("reef", "squid"):
+            with self.subTest(family), patch.object(oracle.native_env, "ORACLE_RELEASE", releases[family]):
+                self.assertFalse(create(Unknown(), width="k2m2", plugin="isa")["ec_optimized"])
+                with self.assertRaises(RuntimeError):
+                    create(Unknown(), width="k2m2", plugin="isa", optimized=True)
+        for family in ("tentacle", "umbrella"):
+            with self.subTest(family), patch.object(oracle.native_env, "ORACLE_RELEASE", releases[family]), self.assertRaises(RuntimeError):
+                create(Unknown(), width="k2m2", plugin="isa")
+
     def test_optimized_k2m2_nonprimary_differences_fail(self):
         for value in ("{}", "{2}", "{1,2}"):
             with self.subTest(value=value), self.assertRaises(RuntimeError):

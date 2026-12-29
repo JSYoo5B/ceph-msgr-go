@@ -61,8 +61,9 @@ DECLARED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="ut
 IMAGES = {release["version"]: release["image"] for name, release in sorted(
     DECLARED["releases"].items(), key=lambda item: (item[0] != DECLARED["reference"], -item[1]["number"]))}
 RELEASES = tuple(IMAGES)
-# The fixture runs Python scripts that these images are too old for (issue 967).
-TOO_OLD = ("18.2.0", "18.2.1", "18.2.2")
+# These images have no ceph-dencoder, and the first three no Python 3.7. The
+# fixture needs both (issue 967).
+TOO_OLD = ("18.2.0", "18.2.1", "18.2.2", "18.2.4", "19.2.0")
 OLDEST = min(release["number"] for release in DECLARED["releases"].values())
 
 # The packages of native tests.
@@ -122,9 +123,14 @@ def is_native(name):
     return re.fullmatch(r"Test(Ceph|RGWNative)\w*Integration", name) is not None
 
 
+# A test without a //ceph: line: it runs in the clusters of others, and skips
+# before the release that its testcluster.NeedsCeph names.
+Other = collections.namedtuple("Other", "path since")
+
+
 def find_cases():
-    """({name: Case}, {test: path} of the tests that only run in a suite)"""
-    cases, only_in_suites = {}, {}
+    """({name: Case}, {test: Other})"""
+    cases, others = {}, {}
     for path in (path for package in PACKAGES for path in sorted((ROOT / package).glob("*_test.go"))):
         source, path = path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix()
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
@@ -137,14 +143,16 @@ def find_cases():
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case
             if is_native(name) and not found:
-                only_in_suites[name] = path
-    return cases, only_in_suites
+                needs = re.search(r"^func %s\(.*\{\n(?:(?!\}).*\n)*?\t(?:testcluster\.)?NeedsCeph\(\w+, (\d+)\)" % name, source, re.MULTILINE)
+                others[name] = Other(path, int(needs[1]) if needs else OLDEST)
+    return cases, others
 
 
 # --- What to run -----------------------------------------------------------
 
-def select(words, cases, only_in_suites):
-    """{case name: why} for a selection. An unknown word is an error."""
+def select(words, cases, others, release=RELEASES[0]):
+    """{case name: why} for a selection. An unknown word is an error. A name also
+    chooses the cases that run a test without its own, if the release can."""
     chosen = {}
     for word in words:
         if word == "smoke":
@@ -153,9 +161,11 @@ def select(words, cases, only_in_suites):
             found = [name for name, case in cases.items() if not case.manual]
         elif word.startswith("Test"):
             found = [name for name, case in cases.items() if name == word or fnmatch.fnmatchcase(case.test, word)]
-            if not found and fnmatch.filter(only_in_suites, word):
-                raise ValueError("%s has no //ceph:cluster line; it runs in the suites of %s" % (
-                    word, area_of(only_in_suites[fnmatch.filter(only_in_suites, word)[0]])))
+            named = {test: other for test, other in others.items() if fnmatch.fnmatchcase(test, word)}
+            found += [case.name for test, other in named.items() if other.since <= major(release)
+                      for case in cases_running(test, other.path, cases)]
+            if named and not found:
+                raise ValueError("%s needs a later release than %s" % (word, release))
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
         if not found:
@@ -176,7 +186,7 @@ def cases_running(test, path, cases):
         or [case for case in cases.values() if case.suite and case.area == area_of(path)]
 
 
-def select_changed(paths, cases, only_in_suites):
+def select_changed(paths, cases, others):
     """{case name: why} for a pull request that changes these paths.
 
     A file of native tests runs its own cases, and those of other files for its
@@ -184,12 +194,12 @@ def select_changed(paths, cases, only_in_suites):
     """
     if all(is_document(path) for path in paths):
         return {}
-    chosen = select(["smoke"], cases, only_in_suites)
+    chosen = select(["smoke"], cases, others)
     for path in paths:
         if is_document(path) or re.match(r"\.|Makefile|docs/|tools/(quality|msgrcap)/|tools/(test_.*|.*_native_encoder\..*)", path):
             continue  # tooling and text: smoke shows that the tooling still works
         found = [case for case in cases.values() if case.path == path]
-        found += [case for test, place in only_in_suites.items() if place == path for case in cases_running(test, path, cases)]
+        found += [case for test, other in others.items() if other.path == path for case in cases_running(test, path, cases)]
         if not found and path.endswith("_test.go") and (str(Path(path).parent) not in PACKAGES[:-1]):
             continue  # Code checks run it
         for case in found or [case for case in cases.values() if case.area == area_of(path)]:
@@ -272,9 +282,9 @@ def file_name(text):
     return re.sub(r'["<>|*?:/\\]+', "_", text)
 
 
-def plan(chosen, cases, releases, runner=RUNNER):
-    """The matrix that runs these cases on every release."""
-    return matrix((release, split(chosen, cases, release, runner)) for release in releases)
+def plan(chosen, cases, runner=RUNNER):
+    """The matrix that runs the chosen cases of each release."""
+    return matrix((release, split(names, cases, release, runner)) for release, names in chosen.items())
 
 
 # --- Running one job -------------------------------------------------------
@@ -492,14 +502,14 @@ def main(argv=None):
     child.add_argument("--release", default=RELEASES[0])
     commands.add_parser("cases", help="print every case, and the cases of the other tests, as JSON for the tests of the fixture")
     args = parser.parse_args(argv)
-    cases, only_in_suites = find_cases()
+    cases, others = find_cases()
     if args.command == "job":
         return 1 if run(json.loads(args.json), cases, args.output) else 0
     if args.command == "cases":
         print(json.dumps({"cases": [{"name": case.name, "test": case.test, "since": case.since,
                                      "env": case_environment(case, RELEASES[0])} for case in cases.values()],
-                          "others": {test: [case.name for case in cases_running(test, path, cases)]
-                                     for test, path in only_in_suites.items()}}))
+                          "others": {test: [case.name for case in cases_running(test, other.path, cases)]
+                                     for test, other in others.items()}}))
         return 0
     if args.command == "env":
         if args.case not in cases:
@@ -507,25 +517,26 @@ def main(argv=None):
         for name, value in case_environment(cases[args.case], args.release).items():
             print("export %s='%s'" % (name, value))
         return 0
+    releases = [r for value in args.release or RELEASES[:1] for r in (RELEASES if value == "all" else (value,))]
     try:
         if args.command != "run" and args.changed:
-            chosen = select_changed(changed_paths(args.changed), cases, only_in_suites)
+            chosen = dict.fromkeys(releases, select_changed(changed_paths(args.changed), cases, others))
         else:
-            chosen = select(args.words, cases, only_in_suites)
+            chosen = {release: select(args.words, cases, others, release) for release in releases}
     except ValueError as error:
         parser.error(str(error))
-    releases = [r for value in args.release or RELEASES[:1] for r in (RELEASES if value == "all" else (value,))]
     if args.command == "list":
+        chosen = chosen[releases[0]]
         for name in sorted(chosen, key=lambda name: (cases[name].area, name)):
             print("%-4s %s   (%s)" % (cases[name].area, name, chosen[name]))
         print("%d tests" % len(chosen))
         return 0
     if args.command == "run":
-        if not chosen:
+        if not args.words:
             parser.error("name the tests to run")
-        jobs = [job(names, "%d tests" % len(names), release) for release in releases if (names := runnable(chosen, cases, release))]
+        jobs = [job(names, "%d tests" % len(names), release) for release in releases if (names := runnable(chosen[release], cases, release))]
         return 1 if not jobs or any([run(entry, cases) for entry in jobs]) else 0
-    write_output("jobs", json.dumps(plan(chosen, cases, releases, args.runner)))
+    write_output("jobs", json.dumps(plan(chosen, cases, args.runner)))
     return 0
 
 

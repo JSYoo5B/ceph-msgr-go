@@ -47,6 +47,12 @@ func FixtureRelease(t testing.TB) CephRelease {
 	return r
 }
 
+// RunsCeph reports whether the fixture's cluster runs this release or a later one.
+func RunsCeph(number uint8) bool {
+	r, err := readRelease()
+	return err == nil && r.Number >= number
+}
+
 // NeedsCeph skips a test that a suite selects on a cluster older than this
 // release. A test with a cluster of its own declares since=<release> instead.
 func NeedsCeph(t testing.TB, number uint8) {

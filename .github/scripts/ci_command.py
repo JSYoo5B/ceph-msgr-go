@@ -19,8 +19,10 @@ that is the newest when their turn comes.
 There is no ledger. What a pull request requires is read from its comments,
 oldest first: require adds items and drop removes them. What passed is read from
 the statuses of its newest commit, so a push invalidates every result, and of
-several runs of one item only the last one started counts. A command
-that was refused carries a "confused" reaction of the bot and does not count.
+several runs of one item only the last one started counts. The reaction of the
+bot tells what it said to a comment: a refused one is "confused" and does not
+count, and only one with "eyes" can drop something. Commands are not edited: an
+edited one closes the gate until it is deleted.
 """
 import argparse
 import json
@@ -55,13 +57,27 @@ def api(path, method="GET", **fields):
 
 # --- The commands ----------------------------------------------------------
 
+def command_lines(body):
+    """The lines that are commands: they start with /ci and are no example. Text
+    in a code fence, indented text and quotes are."""
+    lines, fence = [], ""
+    for line in body.replace("\r", "\n").split("\n"):
+        marker = re.match(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)", line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        elif marker:
+            fence = marker[1]
+        elif re.match(r"/ci(\s|$)", line):
+            lines.append(line.strip())
+    return lines
+
+
 def parse(body):
     """[(verb, [item])] of a comment. Raises ValueError with the reason."""
     commands = []
-    for line in body.splitlines():
+    for line in command_lines(body):
         words = line.split()
-        if words[:1] != ["/ci"]:
-            continue
         verb, rest = (words[1:2] or [""])[0], words[2:]
         if verb not in VERBS:
             raise ValueError("use one of: /ci " + ", /ci ".join(VERBS))
@@ -91,34 +107,50 @@ def change(required, commands):
     return after, unknown
 
 
-def requirements(comments, refused):
-    """The items that these comments require, oldest comment first."""
-    required = []
+def requirements(comments):
+    """(the items that these comments require, oldest comment first, whether a
+    command was edited). Only accept() knows whether a comment is right, so a
+    drop waits for its answer. What a comment required before an edit is lost."""
+    required, changed = [], False
     for comment in comments:
-        if comment["author_association"] not in TRUSTED or comment["user"]["type"] == "Bot":
+        if comment["author_association"] not in TRUSTED or comment["user"]["type"] == "Bot" or answered(comment, "confused"):
+            continue
+        if edited(comment) and (command_lines(comment["body"]) or answered(comment, "eyes")):
+            changed = True
             continue
         try:
             commands = parse(comment["body"])
         except ValueError:
             continue
-        if not commands or refused(comment):
-            continue
-        after, unknown = change(required, commands)
-        if unknown:  # not refused yet, or edited since: it still requires, but drops nothing
-            after, _ = change(required, [command for command in commands if command[0] != "drop"])
-        required = after
-    return required
+        if any(verb == "drop" for verb, _ in commands) and not answered(comment, "eyes"):
+            commands = [command for command in commands if command[0] != "drop"]
+        required, _ = change(required, commands)
+    return required, changed
 
 
-def refused(comment):
-    """Whether the bot refused this comment. Anyone can react, so check who did."""
-    return comment["reactions"]["confused"] > 0 and any(
-        reaction["user"]["login"] == BOT
-        for reaction in api("issues/comments/%d/reactions?content=confused" % comment["id"]))
+def answered(comment, reaction):
+    """Whether the bot gave this answer. Anyone can react, so check who did."""
+    return comment["reactions"][reaction] > 0 and any(
+        given["user"]["login"] == BOT
+        for given in api("issues/comments/%d/reactions?content=%s" % (comment["id"], reaction)))
 
 
-def verdict(required, states):
+def edited(comment):
+    return comment["updated_at"] != comment["created_at"] and last_edit(comment) is not None
+
+
+def last_edit(comment):
+    """When the text of a comment changed. Hiding one also moves its updated_at."""
+    reply = subprocess.run(["gh", "api", "graphql", "-f", "id=" + comment["node_id"], "-f",
+                            "query=query($id: ID!) { node(id: $id) { ... on IssueComment { lastEditedAt } } }"],
+                           check=True, text=True, stdout=subprocess.PIPE).stdout
+    return json.loads(reply)["data"]["node"]["lastEditedAt"]
+
+
+def verdict(required, states, changed=False):
     """(state, description) of the gate, from the state of each item."""
+    if changed:
+        return "failure", "A /ci comment was edited: delete it and write a new one"
     if not required:
         return "success", "Nothing is required"
     waiting = [item for item in required if states.get(item) != "success"]
@@ -159,17 +191,18 @@ def item_states(sha):
             if status.startswith(REQUIRE)}
 
 
-def required_items(number, before=None):
-    """What the comments of a pull request require, or those before one of them."""
+def required_by(number, before=None):
+    """The requirements() of a pull request, or of its comments before one."""
     return requirements([comment for comment in api("issues/%d/comments?per_page=100" % number)
-                         if before is None or comment["id"] < before["id"]], refused)
+                         if before is None or comment["id"] < before["id"]])
 
 
 def required_on(sha, number):
-    """What this pull request requires, and every other open one with the same
-    head: a status belongs to the commit, so they share the gate."""
+    """The requirements() of this pull request and every other open one with the
+    same head: a status belongs to the commit, so they share the gate."""
     same = {pull["number"] for pull in api("pulls?state=open&per_page=100") if pull["head"]["sha"] == sha}
-    return list(dict.fromkeys(item for each in sorted(same | {number}) for item in required_items(each)))
+    read = [required_by(each) for each in sorted(same | {number})]
+    return list(dict.fromkeys(item for required, _ in read for item in required)), any(changed for _, changed in read)
 
 
 def publish_gate(number):
@@ -177,7 +210,8 @@ def publish_gate(number):
     published = None
     while True:
         sha = api("pulls/%d" % number)["head"]["sha"]
-        current = (sha, *verdict(required_on(sha, number), item_states(sha)))
+        required, changed = required_on(sha, number)
+        current = (sha, *verdict(required, item_states(sha), changed))
         if current == published:
             return
         set_status(sha, GATE, *current[1:], url=pull_url(number))
@@ -205,14 +239,14 @@ def planned(comment, number, sha):
     """({item: commit status}, matrix) of a comment on this commit. Raises
     ValueError with the reason if any part of it is wrong."""
     commands = parse(comment["body"])
-    required, unknown = change(required_items(number, before=comment), commands)
+    required, unknown = change(required_by(number, before=comment)[0], commands)
     if unknown:
         raise ValueError("not required, so there is nothing to retry or drop: " + ", ".join(unknown))
     wanted = asked(commands)
     if ("retry", []) in commands:
         states = item_states(sha)
         wanted.update({item: REQUIRE + item for item in required if states.get(item) != "success"})
-    groups, (found, only_in_suites), published = [], tests.find_cases(), None
+    groups, (found, others), published = [], tests.find_cases(), None
     for item in wanted:
         word, release = item.split(" on ")
         if release not in tests.RELEASES:
@@ -220,7 +254,7 @@ def planned(comment, number, sha):
             if release not in published:
                 raise ValueError("the tests cannot run on Ceph %s: %s" % (
                     release, "issue 967" if release in tests.TOO_OLD else "no image is published"))
-        groups.append((item, tests.split(tests.select([word], found, only_in_suites), found, release)))
+        groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
         if not groups[-1][1]:
             raise ValueError("%s needs a later release than %s" % (word, release))
     return wanted, tests.matrix(groups)
@@ -238,6 +272,8 @@ def accept(event, head_directory):
             return
         if comment["author_association"] not in TRUSTED:
             raise ValueError("only collaborators can start CI")
+        if pull["state"] != "open":
+            raise ValueError("this pull request is closed")
         if (pull["head"]["repo"] or {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
             raise ValueError("this pull request comes from a fork, whose code gets no /ci run")
         wanted, _ = planned(comment, number, sha)
@@ -266,7 +302,7 @@ def start(event, head_directory):
         for status in asked(parse(comment["body"])).values():
             set_status(sha, status, "error", str(error)[:140])
         api("issues/%d/comments" % number, "POST", body="`%s` did not start on %s: %s." % (
-            "; ".join(line.strip() for line in comment["body"].splitlines() if line.split()[:1] == ["/ci"]), sha, error))
+            "; ".join(command_lines(comment["body"])), sha, error))
         publish_gate(number)
         sys.exit("did not start: %s" % error)
     for status in wanted.values():

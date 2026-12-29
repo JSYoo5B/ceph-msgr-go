@@ -167,8 +167,8 @@ def rules_command(mode, line):
 
 def release_jobs():
     """The jobs of a pull request to main or support/X.Y, from the files here."""
-    cases, only_in_suites = tests.find_cases()
-    return [job["title"] for job in tests.plan(tests.select(["all"], cases, only_in_suites), cases, tests.RELEASES)]
+    cases, others = tests.find_cases()
+    return [job["title"] for job in tests.plan(dict.fromkeys(tests.RELEASES, tests.select(["all"], cases, others)), cases)]
 
 
 def checked_out_tree():

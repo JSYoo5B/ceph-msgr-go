@@ -329,10 +329,10 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		{name: "writefull-then-omap-set-absent", object: absent, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1},
 	}
 	for i, tc := range cases {
+		if optimized && strings.Contains(tc.name, "omap") && testcluster.RunsCeph(21) {
+			continue // Umbrella stores the OMAP of an optimized pool
+		}
 		t.Run(tc.name, func(t *testing.T) {
-			if optimized && strings.Contains(tc.name, "omap") && testcluster.FixtureRelease(t).Number > 20 {
-				t.Skip("Umbrella stores the OMAP of an optimized pool")
-			}
 			target := route
 			if tc.object == absent {
 				target = gone

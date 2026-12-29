@@ -41,7 +41,8 @@ jobs:
           HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
         run: python3 .github/scripts/ci_command.py push --head "$HEAD"
 
-  # What is required is the text of the comments, so the gate follows it.
+  # What is required is read from the comments, so a deleted one no longer
+  # counts. An edited command closes the gate.
   edit:
     name: Changed comment
     if: >-
@@ -90,6 +91,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/ci_command.py accept --head-directory head
+      # What the comment requires counts even if it could not be answered.
+      - if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+        run: python3 .github/scripts/ci_command.py gate --pull "$PULL"
 
   # The commands of one pull request run one after another. A waiting one takes
   # the newest commit when its turn comes, so a push does not lose it. GitHub

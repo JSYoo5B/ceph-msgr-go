@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1204,8 +1203,10 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.mu.Lock()
 	startEvent := len(peers.events)
 	peers.mu.Unlock()
-	// The words between the rank and the sequence number depend on the release.
-	pong := regexp.MustCompile(`applying [\d+]+ updates for rank=1\b.* with sequence number (\d+)$`)
+	updates := "0"
+	if testcluster.RunsCeph(21) { // it counts two kinds of metrics
+		updates = "0+0"
+	}
 	var ping, beat bool
 	var applied []string
 	for round := 0; !ping || !beat; round++ {
@@ -1225,7 +1226,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 				continue
 			}
 			for _, line := range r.Log {
-				if v, m := event.Content.RankPing, pong.FindStringSubmatch(line); !ping && v != nil && m != nil && m[1] == strconv.FormatUint(v.Sequence, 10) {
+				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying %s updates for rank=1 with sequence number %d", updates, v.Sequence)) {
 					ping = true
 					t.Log("stock:", line)
 				}

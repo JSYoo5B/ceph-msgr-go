@@ -15,7 +15,7 @@ class GitHub:
     """The part of the API that the script uses. Commands go to pull request 7."""
 
     def __init__(self, sha=OLD):
-        self.sha, self.repository = sha, "o/r"
+        self.sha, self.repository, self.pull_state = sha, "o/r", "open"
         self.comments, self.reactions, self.statuses, self.jobs, self.runs = [], {}, [], {}, []
         self.cancelled = []
         self.others = {}  # number: (head, comments) of more open pull requests
@@ -23,12 +23,16 @@ class GitHub:
 
     def comment(self, body, association="OWNER", user="User"):
         self.comments.append({"id": len(self.comments) + 1, "body": body, "author_association": association,
-                              "user": {"type": user}, "reactions": {"confused": 0}})
+                              "user": {"type": user}, "reactions": {"confused": 0, "eyes": 0},
+                              "created_at": "1", "updated_at": "1", "lastEditedAt": None})
         return self.comments[-1]
 
-    def react(self, comment, login=ci.BOT):
-        self.reactions.setdefault(comment["id"], []).append({"user": {"login": login}, "content": "confused"})
-        comment["reactions"]["confused"] += 1
+    def edit(self, comment, body):
+        comment.update(body=body, updated_at="2", lastEditedAt="2")
+
+    def react(self, comment, content, login=ci.BOT):
+        self.reactions.setdefault(comment["id"], []).append({"user": {"login": login}, "content": content})
+        comment["reactions"][content] += 1
 
     def __call__(self, path, method="GET", **fields):
         path, _, query = path.partition("?")
@@ -45,11 +49,11 @@ class GitHub:
             if parts[0] == "issues" and parts[1].isdigit() and int(parts[1]) in self.others:
                 return self.others[int(parts[1])][1]
             if parts[0] == "pulls":
-                return {"head": {"sha": self.sha, "repo": {"full_name": self.repository}}}
+                return {"state": self.pull_state, "head": {"sha": self.sha, "repo": {"full_name": self.repository}}}
             if path == "issues/7/comments":
                 return list(self.comments)
             if path.endswith("/reactions"):
-                return self.reactions.get(int(parts[2]), [])
+                return [given for given in self.reactions.get(int(parts[2]), []) if query == "content=" + given["content"]]
             if path.endswith("/statuses"):
                 return [status for status in reversed(self.statuses) if status["sha"] == parts[1]]
             if path.endswith("/runs"):
@@ -59,8 +63,7 @@ class GitHub:
         elif path == "issues/7/comments":
             return self.comment(fields["body"], "NONE", "Bot") and None
         elif path.endswith("/reactions"):
-            comment = self.comments[int(parts[2]) - 1]
-            return self.react(comment) if fields["content"] == "confused" else None
+            return self.react(self.comments[int(parts[2]) - 1], fields["content"])
         elif path.endswith("/cancel"):
             return self.cancelled.append(int(parts[2]))
         raise AssertionError((method, path))
@@ -77,6 +80,7 @@ class Case(unittest.TestCase):
     def setUp(self):
         self.github, self.outputs, self.events, self.planned = GitHub(), {}, {}, {}
         for patch in (mock.patch.object(ci, "api", self.github),
+                      mock.patch.object(ci, "last_edit", lambda comment: comment["lastEditedAt"]),
                       mock.patch.object(ci, "checked_out", lambda directory: self.github.sha),
                       mock.patch.object(ci, "all_jobs", lambda run: self.github.jobs_of(int(run))),
                       mock.patch.object(ci.tests, "write_output", self.outputs.__setitem__),
@@ -135,6 +139,20 @@ class Parse(unittest.TestCase):
 
     def test_other_text_is_no_command(self):
         self.assertEqual(ci.parse("we use /ci run rgw here\n`/ci run rgw`\n/cirun"), [])
+
+    def test_examples_are_no_commands(self):
+        for body in ("```\n/ci drop rgw\n```", "```sh\n/ci drop rgw\n```", "~~~\n/ci drop rgw\n~~~", "- so:\n  ```\n/ci drop rgw\n  ```",
+                     "    /ci drop rgw", "\t/ci drop rgw", " /ci drop rgw", "> /ci drop rgw"):
+            with self.subTest(body):
+                self.assertEqual(ci.parse(body), [])
+                self.assertEqual(ci.parse(body + "\n\n/ci run rgw on 18.2.8"), [("run", ["rgw on 18.2.8"])])
+
+    def test_only_its_own_kind_of_fence_ends_an_example(self):
+        for inside in ("~~~", "``", "```", "````sh"):
+            with self.subTest(inside):
+                self.assertEqual(ci.command_lines("````\n%s\n/ci drop rgw\n`````\n/ci retry" % inside), ["/ci retry"])
+        self.assertEqual(ci.command_lines("```\n/ci drop rgw\n\n/ci retry"), [], "GitHub shows the rest as code")
+        self.assertEqual(ci.command_lines("```a``` is code\n/ci retry\r\n/ci run rgw\r\n"), ["/ci retry", "/ci run rgw"])
 
     def test_incomplete_commands_are_refused(self):
         for body in ("/ci", "/ci test rgw", "/ci run", "/ci run rgw on", "/ci retry on 18.2.8", "/ci drop"):
@@ -220,7 +238,7 @@ class Gate(Case):
         # A commit has one status of a name, whichever pull request it is for.
         item, other = "rgw on " + DEFAULT, "rbd on " + DEFAULT
         wants = {"id": 0, "body": "/ci require rbd", "author_association": "OWNER", "user": {"type": "User"},
-                 "reactions": {"confused": 0}}
+                 "reactions": {"confused": 0, "eyes": 0}, "created_at": "1", "updated_at": "1"}
         for newest_first in (True, False):
             for same_head in (True, False):
                 with self.subTest(newest_first=newest_first, same_head=same_head):
@@ -309,7 +327,7 @@ class Queue(Case):
 
 
 class Changed(Case):
-    """The gate follows the text of the comments."""
+    """Commands are deleted, not edited."""
 
     def test_deleting_a_drop_restores_the_requirement(self):
         self.say("/ci require rgw")
@@ -320,29 +338,57 @@ class Changed(Case):
         ci.main(["gate", "--pull", "7"])
         self.assertEqual(self.github.state(), "failure")
 
-    def test_editing_the_last_command_away_ends_the_requirement(self):
+    def test_an_edited_command_closes_the_gate_until_it_is_deleted(self):
         self.say("/ci require rgw")
-        self.github.comments[0]["body"] = "never mind"
+        self.finish({"rgw on " + DEFAULT: ["failure"]})
+        self.say("/ci run rbd")
+        for body in ("/ci drop rgw", "/ci drop rgw\n/ci run typo", "/ci run rbd on 19.2.8", "/ci typo", "never mind"):
+            with self.subTest(body):
+                self.github.edit(self.github.comments[1], body)
+                ci.main(["gate", "--pull", "7"])
+                self.assertEqual(self.github.state(), "failure")
+                self.assertIn("delete it and write a new one", self.github.statuses[-1]["description"])
+                self.assertEqual(ci.required_by(7), (["rgw on " + DEFAULT], True))
+        self.finish({"rgw on " + DEFAULT: ["success"]}, run=1)
+        self.assertEqual(self.github.state(), "failure")
+        del self.github.comments[1]
         ci.main(["gate", "--pull", "7"])
         self.assertEqual(self.github.state(), "success")
 
-    def test_a_drop_that_is_wrong_since_an_edit_drops_nothing(self):
-        self.say("/ci require rgw rbd")
-        self.say("/ci drop rgw\n/ci require mds")
-        self.github.comments[-1]["body"] = "/ci drop rgw typo\n/ci require mds"
-        self.assertEqual(ci.required_items(7), [name + " on " + DEFAULT for name in ("rgw", "rbd", "mds")])
+    def test_a_command_that_an_edit_adds_closes_the_gate(self):
+        self.say("some text")
+        self.github.edit(self.github.comments[0], "other text")
+        ci.main(["gate", "--pull", "7"])
+        self.assertEqual(self.github.state(), "success")
+        self.github.edit(self.github.comments[0], "/ci require rgw")
+        ci.main(["gate", "--pull", "7"])
+        self.assertEqual(self.github.state(), "failure")
+
+    def test_an_edit_does_not_revive_a_refused_command(self):
+        self.say("/ci require rgw")
+        self.say("/ci drop typo")
+        self.github.edit(self.github.comments[1], "/ci drop rgw")
+        self.assertEqual(ci.required_by(7), (["rgw on " + DEFAULT], False))
+
+    def test_a_hidden_command_still_counts(self):
+        self.say("/ci require rgw")
+        self.say("/ci drop rgw")
+        for comment in self.github.comments:
+            comment["updated_at"] = "2"
+        self.assertEqual(ci.required_by(7), ([], False))
 
 
 class Refusal(Case):
     def refused(self, body, reason, **options):
         self.assertEqual(self.say(body, **options), [])
         self.assertIn(reason, self.github.comments[-1]["body"])
-        self.assertEqual(ci.required_items(7), [])
+        self.assertEqual(ci.required_by(7), ([], False))
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
         self.refused("/ci require rbd on 18.2.8 18.2.99", "Ceph 18.2.99: no image is published")
         self.refused("/ci run mon on 18.2.0", "Ceph 18.2.0: issue 967")
+        self.refused("/ci run mon on 19.2.0", "Ceph 19.2.0: issue 967")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "needs a later release than 18.2.8")
@@ -350,35 +396,54 @@ class Refusal(Case):
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")
+        self.github.pull_state = "closed"
+        self.refused("/ci require rgw", "closed")
+        self.github.pull_state = "open"
         self.github.repository = "fork/r"
         self.refused("/ci require rgw", "fork")
 
     def test_a_drop_is_taken_whole_or_not_at_all(self):
         self.say("/ci require osd")
         self.finish({"osd on " + DEFAULT: ["failure"]})
-        for body in ("/ci drop osd typo", "/ci drop osd\n/ci drop typo", "/ci drop osd on all", "/ci drop osd\n/ci drop osd"):
+        for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
+                             "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
+                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.99": "no image is published",
+                             "/ci drop osd\n/ci run rgw on 18.2.7": "needs a later release"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet
-                self.assertEqual(ci.required_items(7), ["osd on " + DEFAULT])
+                self.assertEqual(ci.required_by(7), (["osd on " + DEFAULT], False))
                 del self.github.comments[-1]
                 self.assertEqual(self.say(body), [])
-                self.assertIn("nothing to retry or drop", self.github.comments[-1]["body"])
-                self.assertEqual((ci.required_items(7), self.github.state()), (["osd on " + DEFAULT], "failure"))
+                self.assertIn(reason, self.github.comments[-1]["body"])
+                self.assertEqual((ci.required_by(7), self.github.state()), ((["osd on " + DEFAULT], False), "failure"))
+
+    def test_an_example_of_a_drop_drops_nothing(self):
+        self.say("/ci require osd")
+        self.finish({"osd on " + DEFAULT: ["failure"]})
+        for body in ("```\n/ci drop osd\n```", "    /ci drop osd", "> /ci drop osd"):
+            self.assertEqual(self.say(body), [])
+            ci.publish_gate(7)
+            self.assertEqual((ci.required_by(7), self.github.state()), ((["osd on " + DEFAULT], False), "failure"))
 
     def test_a_requirement_whose_test_is_gone_can_be_dropped(self):
         self.github.comment("/ci require TestCephDeletedIntegration")
         ci.publish_gate(7)
         self.assertEqual(self.github.state(), "pending")
         self.say("/ci drop TestCephDeletedIntegration")
-        self.assertEqual((ci.required_items(7), self.github.state()), ([], "success"))
+        self.assertEqual((ci.required_by(7), self.github.state()), (([], False), "success"))
 
     def test_retry_needs_a_requirement(self):
         self.refused("/ci retry rgw", "not required")
 
     def test_nobody_else_can_mark_a_command_as_refused(self):
         self.say("/ci require rgw")
-        self.github.react(self.github.comments[0], login="someone")
-        self.assertEqual(ci.required_items(7), ["rgw on " + DEFAULT])
+        self.github.react(self.github.comments[0], "confused", login="someone")
+        self.assertEqual(ci.required_by(7), (["rgw on " + DEFAULT], False))
+
+    def test_nobody_else_can_accept_a_drop(self):
+        self.say("/ci require rgw")
+        self.github.react(self.github.comment("/ci drop rgw\n/ci run typo"), "eyes", login="someone")
+        self.assertEqual(ci.required_by(7), (["rgw on " + DEFAULT], False))
 
     def test_a_comment_without_a_command_changes_nothing(self):
         self.assertEqual(self.say("what does /ci do?"), [])
