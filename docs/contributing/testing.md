@@ -108,7 +108,9 @@ size.
    using a native encoder. Keep earlier vectors and their provenance.
 4. Add the version to `RELEASES` in `.github/scripts/tests.py` and to the choices of
    `.github/workflows/tests.yml`.
-5. Run `make test python`, then `/ci run all on <version>` in the pull request.
+5. Run `make test python`, then start the Tests workflow on the branch with `all` and
+   the new version. `/ci` knows the version only after the merge, because it reads
+   `RELEASES` from the default branch.
 
 ## Other platforms
 
