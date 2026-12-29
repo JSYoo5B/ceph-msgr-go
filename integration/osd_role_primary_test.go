@@ -341,17 +341,18 @@ func primaryActivate(t *testing.T, ctx context.Context, peer *osd.ClusterPeer, p
 	}
 	le := binary.LittleEndian
 	// pg_info_t 34/26 has three versions and a legacy hobject after
-	// pg_t. Skip the variable pg_stat_t to reach pg_history_t 10/4.
+	// pg_t. Skip the variable pg_stat_t to reach pg_history_t, 10/4 or, on
+	// Umbrella, 11/4 with more fields at the end.
 	if len(info) < 104 || int(binary.LittleEndian.Uint32(info[100:])) > len(info)-104 || !bytes.Equal(info[59:65], []byte{4, 3, 33, 0, 0, 0}) {
 		t.Fatal("unexpected empty PG prefix")
 	}
 	start := 98 + len(primaryStats(info))
-	if start+106+8 > len(info) || !bytes.Equal(info[start:start+6], []byte{10, 4, 100, 0, 0, 0}) {
+	if start+106+8 > len(info) || !bytes.Equal(info[start:start+6], []byte{10, 4, 100, 0, 0, 0}) && !bytes.Equal(info[start:start+6], []byte{11, 4, 148, 0, 0, 0}) {
 		t.Fatal("unexpected PG history")
 	}
 	history := info[start : start+6+int(le.Uint32(info[start+2:]))]
 	// Set creation, interval, up-set and primary epochs for this fresh PG.
-	for _, i := range []int{6, 22, 26, 30, len(history) - 12} {
+	for _, i := range []int{6, 22, 26, 30, 94} {
 		le.PutUint32(history[i:], epoch)
 	}
 	le.PutUint32(info[start+len(history)+4:], epoch)
@@ -545,11 +546,16 @@ func primaryReadStripe(t *testing.T, ctx context.Context, peers []*osd.ClusterPe
 			if a == nil {
 				continue
 			}
+			result := primaryECResult(head, 4096)
+			if a.Op.Version == 3 { // Umbrella appends three OMAP maps, empty for a version 3 read
+				result = append(result, make([]byte, 12)...)
+			}
 			if m.Generation != generation || a.MinEpoch != epoch || a.MapEpoch < epoch ||
 				a.PG != (cephosd.SPGID{PG: pg, Shard: 0}) || a.Op.From != (ceph.PGShard{OSD: p.Acting[i+1], Shard: int8(i + 1)}) ||
-				a.Op.TID != 22 || a.Op.Version != 2 || !bytes.Equal(a.Op.Rest, primaryECResult(head, 4096)) || len(a.Data) != 4096 {
+				a.Op.TID != 22 || a.Op.Version != 2 && a.Op.Version != 3 || !bytes.Equal(a.Op.Rest, result) || len(a.Data) != 4096 {
 				t.Fatalf("read %+v bytes %d", a.Op, len(a.Data))
 			}
+			t.Log("EC read reply structure version", a.Op.Version)
 			chunks = append(chunks, a.Data)
 			break
 		}
