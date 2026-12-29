@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -20,8 +19,8 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-// The checkpoints run in a child process that gets the release and the key
-// type of the run (runRGWNative).
+// The checkpoints run in a child process that gets the release of the run
+// (runRGWNative).
 var (
 	rgwNativeRelease = func() cephRelease {
 		release, err := cephReleases.selectRelease(os.Getenv(cephEnv))
@@ -31,7 +30,6 @@ var (
 		return release
 	}()
 	rgwNativeImage = rgwNativeRelease.Image
-	rgwNativeKey   = cmp.Or(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"), "aes256k")
 )
 
 // rgwNativeSource is the selected release as its daemons report it.
@@ -57,7 +55,7 @@ func rgwNativeSource(t *testing.T, version string) cephRelease {
 // sent OMAPSETVALS. No PUT is replayed after the restart. Large objects,
 // multipart, multisite, compression and other profiles are not covered.
 //
-//ceph:cluster rgw_native=1 since=19
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
 func TestRGWNativeCheckpointIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
@@ -240,7 +238,7 @@ func TestRGWNativeCheckpointIntegration(t *testing.T) {
 	if err := user.Remove(ctx); err != nil {
 		t.Fatal("remove owned user:", err)
 	}
-	t.Logf("RGW_NATIVE_CHECKPOINT image=%s source=%s mode=secure key=%s bytes=%d sha256=%s native_index_shard=%s mapped_endpoint_changed=%t before=%+v after=%+v put_reception=%+v delete_reception=%+v object_index_user_cleanup=confirmed", rgwNativeImage, source.Commit, rgwNativeKey, len(payload), rgwNativeHash(payload), before, endpointChanged, generation, afterGeneration, putReceipt, deleteReceipt)
+	t.Logf("RGW_NATIVE_CHECKPOINT image=%s source=%s mode=secure key=aes256k bytes=%d sha256=%s native_index_shard=%s mapped_endpoint_changed=%t before=%+v after=%+v put_reception=%+v delete_reception=%+v object_index_user_cleanup=confirmed", rgwNativeImage, source.Commit, len(payload), rgwNativeHash(payload), before, endpointChanged, generation, afterGeneration, putReceipt, deleteReceipt)
 }
 
 func rgwNativeExec(t *testing.T, parent context.Context, container testcontainers.Container, argv ...string) []byte {

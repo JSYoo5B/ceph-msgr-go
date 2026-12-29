@@ -413,9 +413,7 @@ def mode_create(rados, cluster, request, out):
     overwrites = None
     if erasure:
         code, text = rados.mon(cluster, {"prefix": "osd pool get", "pool": name, "var": "allow_ec_optimizations", "format": "json"})
-        # Releases before Tentacle do not know the variable and optimize nothing.
-        unknown = native_env.ORACLE_RELEASE["number"] < 20 and code == -errno.EINVAL and not optimized
-        if not unknown and (code < 0 or json.loads(text).get("allow_ec_optimizations") is not optimized):
+        if code < 0 or json.loads(text).get("allow_ec_optimizations") is not optimized:
             raise RuntimeError("native pool EC optimization state differs: %d %s" % (code, text))
         code, text = rados.mon(cluster, {"prefix": "osd pool get", "pool": name, "var": "allow_ec_overwrites", "format": "json"})
         overwrites = json.loads(text).get("allow_ec_overwrites") if code == 0 else None

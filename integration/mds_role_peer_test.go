@@ -774,8 +774,8 @@ func (r *mdsRoleRank) close() {
 // ceph/ceph/blob/v20.2.4/src/mds/MDSMap.cc (state_transition_valid).
 //
 //spec:live MDS daemon peer and client sessions
-//ceph:cluster osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMDSRolePeerIntegration(t *testing.T) {
@@ -1203,30 +1203,24 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.mu.Lock()
 	startEvent := len(peers.events)
 	peers.mu.Unlock()
-	updates := "0"
-	if testcluster.RunsCeph(21) { // it counts two kinds of metrics
-		updates = "0+0"
-	}
 	var ping, beat bool
-	var applied []string
 	for round := 0; !ping || !beat; round++ {
 		select {
 		case <-serviceCtx.Done():
-			t.Fatalf("stock responses: ping %t heartbeat %t; applied %q", ping, beat, applied)
+			t.Fatalf("stock responses: ping %t heartbeat %t", ping, beat)
 		case <-time.After(time.Second):
 		}
 		r := mdsRolePeer(t, ctx, controlDir, fmt.Sprintf("mds-peer-service-log-%d", round), "log")
 		if r.Error != "" {
 			t.Fatal(r.Error)
 		}
-		applied = slices.DeleteFunc(slices.Clone(r.Log), func(line string) bool { return !strings.Contains(line, "updates for rank=") })
 		peers.mu.Lock()
 		for _, event := range peers.events[startEvent:] {
 			if event.Content == nil || event.Verdict != mdsPeerFresh {
 				continue
 			}
 			for _, line := range r.Log {
-				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying %s updates for rank=1 with sequence number %d", updates, v.Sequence)) {
+				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying 0 updates for rank=1 with sequence number %d", v.Sequence)) {
 					ping = true
 					t.Log("stock:", line)
 				}

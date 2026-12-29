@@ -868,8 +868,8 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // dump_osd_perf_stats).
 //
 //spec:live OSD daemon control and heartbeat
-//ceph:cluster osd=1 capabilities=osd-role-control since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-control since=20
+//ceph:cluster osd=1 capabilities=osd-role-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRoleControlIntegration(t *testing.T) {

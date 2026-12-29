@@ -83,7 +83,7 @@ func (c copyErasureSnapshotCell) label() string {
 // Not verified: a trimmed clone, snapshots of other widths and plugins, and
 // pool snapshots.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2CopyFromSnapshotSourceIntegration(t *testing.T) {
 	ctx, pools, recovery, facts := copyErasureChunkFixture(t, 2400*time.Second, erasureK2M2, true)
@@ -282,7 +282,7 @@ func copyErasureToErasureAnswer(source string, copiedUser uint64) (int32, uint64
 // Other plugins and unoptimized
 // pools remain outside these cells.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration(t *testing.T) {
 	runCopyErasureToErasure(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-erasure-to-erasure-results.json")

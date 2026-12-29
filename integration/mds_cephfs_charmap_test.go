@@ -180,8 +180,8 @@ type charmapReply struct {
 // a rename onto an existing entry, alternate names longer than the MDS
 // limit, and multiple ranks (TestCephMDSCephFSRanksIntegration).
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap since=19
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap since=19
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {

@@ -307,7 +307,7 @@ func copyFromShardObservation(copyKey, sourceKey []pgHistoryLocation, want copyF
 		return copyFromShardHistory{}, fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || !ordinaryWrite(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
+	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
 		entry.Object != want.object || entry.Version != want.version {
 		return copyFromShardHistory{}, fmt.Errorf("the copy's identity is not the successful modify of %s at %s: %+v", want.object, want.version, entry)
 	}
@@ -588,7 +588,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2CopyFromHistoryIntegration is erasureCopyFromHistoryScenario on optimized isa
 // k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2CopyFromHistoryIntegration(t *testing.T) {
 	erasureCopyFromHistoryScenario(t, erasureK2M2)
@@ -597,7 +597,7 @@ func TestCephOSDErasureOptimizedK2M2CopyFromHistoryIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK3M1CopyFromHistoryIntegration is erasureCopyFromHistoryScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1CopyFromHistoryIntegration(t *testing.T) {
 	erasureCopyFromHistoryScenario(t, erasureK3M1)
@@ -606,7 +606,7 @@ func TestCephOSDErasureOptimizedK3M1CopyFromHistoryIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2CopyFromHistoryIntegration is erasureCopyFromHistoryScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2CopyFromHistoryIntegration(t *testing.T) {
 	erasureCopyFromHistoryScenario(t, erasureK4M2)

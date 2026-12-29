@@ -96,7 +96,7 @@ func dupRestartBoot(before, after osdMapState) error {
 // The receipts are published only after those cleanup verdicts. No default
 // retention bound, crash durability, or request replay after reboot is claimed.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 	requireDupHistory(t, &erasureK2M2)

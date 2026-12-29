@@ -1250,7 +1250,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		}
 		record.NativeActions = append(record.NativeActions, rbdNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID, ElapsedMS: result.ElapsedMS, StderrBytes: len(result.Process.Stderr)})
 		// librbd logs failed lock, object-map and notify steps at error level.
-		if len(rbdNativeErrors(result.Process.Stderr)) != 0 {
+		if len(result.Process.Stderr) != 0 {
 			record.NativeStderr[action] = string(result.Process.Stderr)
 			t.Fatalf("native RBD lock %s logged errors: %q", action, result.Process.Stderr)
 		}

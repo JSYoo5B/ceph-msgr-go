@@ -34,7 +34,7 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 		ceph.WithClusterConfig(ceph.ClusterConfig{}.WithMonitorCount(1).WithManagerCount(managers).WithOSDCount(1).WithPoolDefaults(1, 1)),
 		ceph.WithOSDStorage(ceph.OSDStorage{}.WithObjectStore(ceph.OSDBlueStore)),
 		ceph.WithNetworkConfig(ceph.NetworkConfig{}.WithMessengerMode(ceph.MessengerV2Secure)),
-		ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CephxCipher(rgwNativeKey), ServiceCipher: ceph.CephxCipher(rgwNativeKey)}),
+		ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CipherAES256K, ServiceCipher: ceph.CipherAES256K}),
 		ceph.WithConfigFile(config), rgw.WithGateways(rgw.Config{SkipUserCreation: true}))
 	if cluster != nil {
 		t.Cleanup(func() {

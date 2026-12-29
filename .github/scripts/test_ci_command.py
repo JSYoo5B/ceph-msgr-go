@@ -85,7 +85,6 @@ class Case(unittest.TestCase):
                       mock.patch.object(ci, "checked_out", lambda directory: self.github.sha),
                       mock.patch.object(ci, "all_jobs", lambda run: self.github.jobs_of(int(run))),
                       mock.patch.object(ci.tests, "write_output", self.outputs.__setitem__),
-                      mock.patch.object(ci.tests, "published_releases", lambda: ["18.2.8", *ci.tests.RELEASES]),
                       mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": "https://g", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "0"}),
                       mock.patch("builtins.print")):
             patch.start()
@@ -143,8 +142,8 @@ def started(job, action, body, before=None, pull_request=True):
 
 class Parse(unittest.TestCase):
     def test_words_and_releases_make_items(self):
-        self.assertEqual(ci.parse("text\n/ci run rgw TestA* on 18.2.8 19.2.8\n"), [("run", [
-            "rgw on 18.2.8", "rgw on 19.2.8", "TestA* on 18.2.8", "TestA* on 19.2.8"])])
+        self.assertEqual(ci.parse("text\n/ci run rgw TestA* on 20.2.6 20.2.4\n"), [("run", [
+            "rgw on 20.2.6", "rgw on 20.2.4", "TestA* on 20.2.6", "TestA* on 20.2.4"])])
         self.assertEqual(ci.parse("/ci require rgw on all"), [("require", ["rgw on " + r for r in ci.tests.RELEASES])])
         self.assertEqual(ci.parse("/ci retry"), [("retry", [])])
 
@@ -156,7 +155,7 @@ class Parse(unittest.TestCase):
                      "    /ci drop rgw", "\t/ci drop rgw", " /ci drop rgw", "> /ci drop rgw"):
             with self.subTest(body):
                 self.assertEqual(ci.parse(body), [])
-                self.assertEqual(ci.parse(body + "\n\n/ci run rgw on 18.2.8"), [("run", ["rgw on 18.2.8"])])
+                self.assertEqual(ci.parse(body + "\n\n/ci run rgw on 20.2.4"), [("run", ["rgw on 20.2.4"])])
 
     def test_only_its_own_kind_of_fence_ends_an_example(self):
         for inside in ("~~~", "``", "```", "````sh"):
@@ -166,7 +165,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(ci.command_lines("```a``` is code\n/ci retry\r\n/ci run rgw\r\n"), ["/ci retry", "/ci run rgw"])
 
     def test_incomplete_commands_are_refused(self):
-        for body in ("/ci", "/ci test rgw", "/ci run", "/ci run rgw on", "/ci retry on 18.2.8", "/ci drop"):
+        for body in ("/ci", "/ci test rgw", "/ci run", "/ci run rgw on", "/ci retry on 20.2.4", "/ci drop"):
             with self.subTest(body), self.assertRaises(ValueError):
                 ci.parse(body)
 
@@ -227,11 +226,11 @@ class Gate(Case):
             with self.subTest(conclusions):
                 self.github = GitHub()
                 with mock.patch.object(ci, "api", self.github), mock.patch.object(ci, "all_jobs", self.github.jobs_of):
-                    self.say("/ci require rbd on 18.2.8")
+                    self.say("/ci require rbd on 20.2.4")
                     self.assertEqual(self.github.state(), "pending")
-                    self.finish({"rbd on 18.2.8": conclusions})
+                    self.finish({"rbd on 20.2.4": conclusions})
                     self.assertEqual(self.github.state(), "failure")
-                    self.finish({"rbd on 18.2.8": ["success", "success"]})
+                    self.finish({"rbd on 20.2.4": ["success", "success"]})
                     self.assertEqual(self.github.state(), "success")
 
     def test_a_push_keeps_the_requirement_and_drops_the_result(self):
@@ -353,7 +352,7 @@ class Changed(Case):
         self.say("/ci require rgw")
         self.finish({"rgw on " + DEFAULT: ["failure"]})
         self.say("/ci run rbd")
-        for body in ("/ci drop rgw", "/ci drop rgw\n/ci run typo", "/ci run rbd on 19.2.8", "/ci typo", "never mind"):
+        for body in ("/ci drop rgw", "/ci drop rgw\n/ci run typo", "/ci run rbd on 20.2.4", "/ci typo", "never mind"):
             with self.subTest(body):
                 self.github.edit(self.github.comments[1], body)
                 ci.main(["gate", "--pull", "7"])
@@ -410,12 +409,12 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 18.2.8 18.2.99", "Ceph 18.2.99 cannot be chosen")
-        self.refused("/ci run mon on 19.2.1", "Ceph 19.2.1 cannot be chosen, only 18.2.7, 19.2.8, 20.2.6, 21.2.2 and later")
+        self.refused("/ci require rbd on 20.2.4 19.2.8", "the tests run on Ceph 20.2.6 and 20.2.4, not on 19.2.8")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
-        self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "TestCephMonRoleIntegration has no test that runs on 18.2.8")
-        self.refused("/ci require rgw on all", "rgw has no test that runs on 18.2.7")
+        # Without its C++ client it skips, and the suites that run it pass.
+        self.refused("/ci require TestCephOSDSparseReadIntegration on all", "TestCephOSDSparseReadIntegration has no test that runs on 20.2.4")
+        self.assertTrue(self.say("/ci require TestCephOSDSparseReadIntegration"))
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")
@@ -430,8 +429,8 @@ class Refusal(Case):
         self.finish({"osd on " + DEFAULT: ["failure"]})
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
-                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.99": "cannot be chosen",
-                             "/ci drop osd\n/ci run rgw on 18.2.7": "has no test that runs on 18.2.7"}.items():
+                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.7": "not on 18.2.7",
+                             "/ci drop osd\n/ci run TestCephOSDSparseReadIntegration on 20.2.4": "has no test that runs on 20.2.4"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet
                 self.assertEqual(ci.required_by(7), (["osd on " + DEFAULT], False))
@@ -515,14 +514,14 @@ class Superseded(Case):
 class Commands(Case):
     def test_accept_and_start_read_the_event_file(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json") as event:
-            json.dump({"comment": self.github.comment("/ci run TestCephMapWaitI* on 19.2.8"), "issue": {"number": 7}}, event)
+            json.dump({"comment": self.github.comment("/ci run TestCephMapWaitI* on 20.2.4"), "issue": {"number": 7}}, event)
             event.flush()
             with mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": event.name}):
                 ci.main(["accept", "--head-directory", str(ci.tests.ROOT)])
                 self.assertEqual(self.outputs, {"accepted": "true"})
                 ci.main(["start", "--head-directory", str(ci.tests.ROOT)])
         self.assertEqual([(job["title"], job["cases"]) for job in json.loads(self.outputs["jobs"])],
-                         [("TestCephMapWaitI* on 19.2.8 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
+                         [("TestCephMapWaitI* on 20.2.4 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
                                                              if case.test == "TestCephMapWaitIntegration"])])
         self.assertEqual(self.outputs["sha"], OLD)
 

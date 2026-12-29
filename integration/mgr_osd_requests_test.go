@@ -24,7 +24,7 @@ import (
 // delivery at the PG in the OSD log, without asserting recovery starts.
 // See Ceph v20.2.4 src/osd/PeeringState.h and PeeringState.cc.
 //
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
 //scenario:covers Daemon-to-daemon
 func TestCephMgrOSDRequestsIntegration(t *testing.T) {
 	dir := stockFixture(t, true)

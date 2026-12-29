@@ -689,7 +689,7 @@ func erasureSubWriteHoldScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2SubWriteHoldIntegration is erasureSubWriteHoldScenario on optimized isa
 // k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2SubWriteHoldIntegration(t *testing.T) {
 	erasureSubWriteHoldScenario(t, erasureK2M2)
@@ -698,7 +698,7 @@ func TestCephOSDErasureOptimizedK2M2SubWriteHoldIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK3M1SubWriteHoldIntegration is erasureSubWriteHoldScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1SubWriteHoldIntegration(t *testing.T) {
 	erasureSubWriteHoldScenario(t, erasureK3M1)
@@ -707,7 +707,7 @@ func TestCephOSDErasureOptimizedK3M1SubWriteHoldIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2SubWriteHoldIntegration is erasureSubWriteHoldScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2SubWriteHoldIntegration(t *testing.T) {
 	erasureSubWriteHoldScenario(t, erasureK4M2)
@@ -784,7 +784,7 @@ func erasureSubWriteShardLostScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2SubWriteShardLostIntegration is erasureSubWriteShardLostScenario on optimized isa
 // k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2SubWriteShardLostIntegration(t *testing.T) {
 	erasureSubWriteShardLostScenario(t, erasureK2M2)
@@ -793,7 +793,7 @@ func TestCephOSDErasureOptimizedK2M2SubWriteShardLostIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK3M1SubWriteShardLostIntegration is erasureSubWriteShardLostScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1SubWriteShardLostIntegration(t *testing.T) {
 	erasureSubWriteShardLostScenario(t, erasureK3M1)
@@ -802,7 +802,7 @@ func TestCephOSDErasureOptimizedK3M1SubWriteShardLostIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2SubWriteShardLostIntegration is erasureSubWriteShardLostScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2SubWriteShardLostIntegration(t *testing.T) {
 	erasureSubWriteShardLostScenario(t, erasureK4M2)
@@ -987,7 +987,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2SubWriteRollbackIntegration is erasureSubWriteRollbackScenario on optimized isa
 // k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2SubWriteRollbackIntegration(t *testing.T) {
 	erasureSubWriteRollbackScenario(t, erasureK2M2)
@@ -996,7 +996,7 @@ func TestCephOSDErasureOptimizedK2M2SubWriteRollbackIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2SubWriteRollbackIntegration is erasureSubWriteRollbackScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2SubWriteRollbackIntegration(t *testing.T) {
 	erasureSubWriteRollbackScenario(t, erasureK4M2)

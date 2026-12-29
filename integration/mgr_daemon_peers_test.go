@@ -87,7 +87,7 @@ func managerPeerEvents(t *testing.T, ctx context.Context, l presence.Listener) <
 // against native maps, an MDS metric report after configuration and the
 // binary response to a command routed by the stock MON.
 //
-//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
 //scenario:covers Daemon-to-daemon
 //scenario:covers CLIENT to MON/MGR
 func TestCephMgrDaemonPeersIntegration(t *testing.T) {

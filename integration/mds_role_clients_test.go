@@ -734,8 +734,8 @@ func countEvents(events []stockClientEvent, what string, op uint32) int {
 // is removed.
 //
 //spec:live MDS daemon peer and client sessions
-//ceph:cluster osd=1 capabilities=mds-role-control,mds-role-fuse,mgr-daemon-control,mgr-peer-mds since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mds-role-control,mds-role-fuse,mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mds-role-control,mds-role-fuse,mgr-daemon-control,mgr-peer-mds
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mds-role-control,mds-role-fuse,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMDSRoleStockClientIntegration(t *testing.T) {

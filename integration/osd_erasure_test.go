@@ -11,7 +11,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"testing"
@@ -42,10 +41,7 @@ func TestCephOSDErasureIntegration(t *testing.T) { erasureScenario(t, erasureK2M
 // placement still names the primary and its shard, so the same cases apply.
 //
 //scenario:covers CLIENT to OSD
-func TestCephOSDErasureOptimizedIntegration(t *testing.T) {
-	testcluster.NeedsCeph(t, 20)
-	erasureScenario(t, erasureK2M1, true, "")
-}
+func TestCephOSDErasureOptimizedIntegration(t *testing.T) { erasureScenario(t, erasureK2M1, true, "") }
 
 // The same cases on a pool whose k=2,m=1 profile names the jerasure plugin
 // instead of Tentacle's default isa: the encoding is inside the OSDs, so the
@@ -69,7 +65,7 @@ func TestCephOSDErasureK2M2Integration(t *testing.T) { erasureScenario(t, erasur
 // the native map must report nonprimary shard {1} for size 4, and the native
 // primary must hold a primary-eligible shard before any Go I/O.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2Integration(t *testing.T) {
 	erasureScenario(t, erasureK2M2, true, "isa")
@@ -82,7 +78,7 @@ func TestCephOSDErasureOptimizedK2M2Integration(t *testing.T) {
 // native profile must name jerasure, and the requests and observations are
 // those of the isa pool.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2JerasureIntegration(t *testing.T) {
 	erasureScenario(t, erasureK2M2, true, "jerasure")
@@ -92,7 +88,7 @@ func TestCephOSDErasureOptimizedK2M2JerasureIntegration(t *testing.T) {
 // 3 and nonprimary shards {1,2}, the first width with more than one shard
 // that may not lead, all read back from the native map before any Go I/O.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1Integration(t *testing.T) {
 	erasureScenario(t, erasureK3M1, true, "isa")
@@ -102,7 +98,7 @@ func TestCephOSDErasureOptimizedK3M1Integration(t *testing.T) {
 // pool, size 6, min_size 5 (k + min(1, m-1)) and nonprimary shards
 // {1,2,3}, all read back from the native map before any Go I/O.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2Integration(t *testing.T) {
 	erasureScenario(t, erasureK4M2, true, "isa")
@@ -248,20 +244,17 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		}
 	})
 
-	if !optimized || !testcluster.RunsCeph(21) { // Umbrella stores the OMAP of an optimized pool
-		t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
-			_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
-			var server *osd.Error
-			var unknown *messenger.OutcomeUnknownError
-			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -95 {
-				t.Fatal("OMAP write on an EC pool was not the known refusal -EOPNOTSUPP", err)
-			}
-		})
-	}
+	t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
+		_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -95 {
+			t.Fatal("OMAP write on an EC pool was not the known refusal -EOPNOTSUPP", err)
+		}
+	})
 
 	if hash {
 		t.Run("the OSD requires the primary's shard", func(t *testing.T) {
-			testcluster.NeedsCeph(t, 20) // an earlier pg query does not name the shard
 			for name, edit := range map[string]func(*osd.Request){
 				"NO_SHARD":    func(r *osd.Request) { r.Placement.Erasure, r.Placement.Shard = false, 0 },
 				"other shard": func(r *osd.Request) { r.Placement.Shard = controlShard },

@@ -38,7 +38,7 @@ import (
 // applied does the test, as the caller, resubmit the same operations under
 // the original identity to the replacement primary.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2InFlightMutationIntegration(t *testing.T) {
 	erasureInFlightScenario(t, erasureK2M2, true, "isa", false)
@@ -53,7 +53,7 @@ func TestCephOSDErasureOptimizedK2M2InFlightMutationIntegration(t *testing.T) {
 // verified: PG-log retention bounds, requests held inside the dying OSD, other
 // EC widths and a signed refusal across the epoch change.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2AppliedResubmitIntegration(t *testing.T) {
 	erasureInFlightScenario(t, erasureK2M2, true, "isa", true)
@@ -64,7 +64,7 @@ func TestCephOSDErasureOptimizedK2M2AppliedResubmitIntegration(t *testing.T) {
 // primary-first pg_temp, so the explicit resubmission of the unapplied
 // phase travels with primary-first numbering for two nonprimary shards.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1InFlightMutationIntegration(t *testing.T) {
 	erasureInFlightScenario(t, erasureK3M1, true, "isa", false)
@@ -73,7 +73,7 @@ func TestCephOSDErasureOptimizedK3M1InFlightMutationIntegration(t *testing.T) {
 // The same two in-flight phases on the optimized isa k=4,m=2 pool over six
 // OSDs, where the replacement primary leads on parity shard 4.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2InFlightMutationIntegration(t *testing.T) {
 	erasureInFlightScenario(t, erasureK4M2, true, "isa", false)

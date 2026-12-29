@@ -49,12 +49,12 @@ func TestReleaseIsReadFromItsImage(t *testing.T) {
 	if err != nil || local.Version != "18.2.9-3-gabc" || local.Image != "localhost/ceph:mine" {
 		t.Fatal(local, err)
 	}
-	// Umbrella also names the build type.
-	umbrella, err := cephReleases.selectRelease("21.2.0")
+	// Some patches also name the build type.
+	tentacle, err := cephReleases.selectRelease("20.2.4")
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, err := umbrella.named("ceph version 21.2.0 ("+commit+") umbrella (dev - RelWithDebInfo)", umbrella.Image)
+	built, err := tentacle.named("ceph version 20.2.4 ("+commit+") tentacle (stable - RelWithDebInfo)\n", tentacle.Image)
 	if err != nil || built.Commit != commit {
 		t.Fatal(built, err)
 	}

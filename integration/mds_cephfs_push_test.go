@@ -219,7 +219,6 @@ func pushArrivals(s cephfsAgentSnapshot, from int) []pushArrival {
 //
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSPushIntegration(t *testing.T) {
-	testcluster.NeedsCeph(t, 19) // Reef issues Fs on the directory instead of a dentry lease
 	if nativeProfile().MDSCephFS != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS=1 for owned native CephFS push acceptance")
 	}

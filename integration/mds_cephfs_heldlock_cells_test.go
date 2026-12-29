@@ -147,8 +147,8 @@ func TestCephMDSCephFSInterruptedFlockRecoveryIntegration(t *testing.T) {
 // the records still held. Not covered: a merge or split made after the
 // restart and ranges of one owner on several inodes.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges since=20
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSFcntlMergedRangeRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, fcntlRangeHeldLocks)

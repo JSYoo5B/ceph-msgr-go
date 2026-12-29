@@ -365,7 +365,7 @@ func runCopyErasureLossHistory(t *testing.T, pair erasureCopyPair, name string, 
 // logs is not established. The same captures run on the other pairs and
 // for copies from a clone.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-loss-history-results.json", false)
@@ -381,7 +381,7 @@ func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration(t
 // every log that holds the copy holds it once with none of the source
 // requests (copyLossJudge).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedCopyFromSnapshotLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-snapshot-loss-history-results.json", true)

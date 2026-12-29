@@ -44,8 +44,8 @@ var fcntlHeldLocks = heldFlockRecipe{Name: "fcntl-ranges-and-flock", Results: "m
 // ceph_setlk. Not covered: merged or split ranges of one owner, waiting or
 // interrupted FCNTL locks, several clients and ranges in a split reconnect.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl since=20
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSFcntlRangeRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, fcntlHeldLocks)

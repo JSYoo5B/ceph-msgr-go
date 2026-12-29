@@ -77,8 +77,8 @@ def daemon_version(pin):
 
 
 def reports_release(version, pin):
-    """Whether a daemon's version line names exactly this build. Umbrella adds
-    the build type to the release type: ``(stable - RelWithDebInfo)``."""
+    """Whether a daemon's version line names exactly this build. Some
+    patches, such as 20.2.4, add the build type: ``(stable - RelWithDebInfo)``."""
     return bool(re.fullmatch(re.escape("ceph version {version} ({commit}) {family} ".format(**pin))
                              + r"\(\w+(?: - \w+)?\)", version.strip()))
 

@@ -23,8 +23,8 @@ import (
 // release and a new clean scrub stamp on the stock primary in the same
 // acting set. No object checksums, preemption or repair are exercised.
 //
-//ceph:cluster osd=1 capabilities=osd-role-peering since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20
+//ceph:cluster osd=1 capabilities=osd-role-peering
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRoleScrubIntegration(t *testing.T) {

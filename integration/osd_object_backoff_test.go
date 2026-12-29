@@ -235,8 +235,8 @@ func objectBackoffHeldDegraded(op objectBackoffOp, client string) bool {
 // several simultaneous object BLOCKs, EC pools, three-replica reply-v8, and a
 // durable Y write while the replica is paused.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=19
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=19
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDObjectBackoffFailoverIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() || !nativeProfile().blueStore("3") {

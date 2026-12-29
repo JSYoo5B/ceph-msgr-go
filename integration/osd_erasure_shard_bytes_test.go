@@ -460,7 +460,7 @@ func erasureShardBytesRecoveryScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2ShardBytesRecoveryIntegration is erasureShardBytesRecoveryScenario on optimized isa
 // k=2,m=2 (four OSDs; nonprimary shard {1}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2ShardBytesRecoveryIntegration(t *testing.T) {
 	erasureShardBytesRecoveryScenario(t, erasureK2M2)
@@ -469,7 +469,7 @@ func TestCephOSDErasureOptimizedK2M2ShardBytesRecoveryIntegration(t *testing.T) 
 // TestCephOSDErasureOptimizedK3M1ShardBytesRecoveryIntegration is erasureShardBytesRecoveryScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ShardBytesRecoveryIntegration(t *testing.T) {
 	erasureShardBytesRecoveryScenario(t, erasureK3M1)
@@ -478,7 +478,7 @@ func TestCephOSDErasureOptimizedK3M1ShardBytesRecoveryIntegration(t *testing.T) 
 // TestCephOSDErasureOptimizedK4M2ShardBytesRecoveryIntegration is erasureShardBytesRecoveryScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2ShardBytesRecoveryIntegration(t *testing.T) {
 	erasureShardBytesRecoveryScenario(t, erasureK4M2)

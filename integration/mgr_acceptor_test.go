@@ -201,8 +201,8 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 // a MGR follow ms_mon_cluster_mode), ceph/ceph/blob/v20.2.4/src/messages/MMgrOpen.h.
 //
 //spec:live MGR acceptor
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrAcceptorIntegration(t *testing.T) {

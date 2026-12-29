@@ -144,7 +144,7 @@ func TestSnapLifecycleClones(t *testing.T) {
 // (TestCephOSDReadCompoundLaterErrorIntegration).
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	// The owned pool takes the selected profile's HASHPSPOOL policy (the

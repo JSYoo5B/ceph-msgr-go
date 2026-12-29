@@ -27,7 +27,7 @@ Run `make pre-push` before you push. It needs no Docker. The
 stages and prerequisites.
 
 A pull request also runs the native tests that its changed files name, on the
-default Ceph release. A comment such as `/ci run osd on 19.2.8` runs others, and
+default Ceph release. A comment such as `/ci run osd on 20.2.4` runs others, and
 `/ci require` makes them block the merge. See
 [Continuous integration](docs/contributing/ci.md).
 

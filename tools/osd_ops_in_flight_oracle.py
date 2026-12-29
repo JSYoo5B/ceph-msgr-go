@@ -42,14 +42,11 @@ import base64
 import hashlib
 import re
 
-import native_env
 import osd_pg_history_oracle as history
 
 MAX_OPS_BYTES = 256 << 10
 MAX_OPS = 512
 OP_KEYS = {"description", "initiated_at", "age", "duration", "continuous", "type_data"}
-if native_env.ORACLE_RELEASE["number"] < 19:
-    OP_KEYS -= {"continuous"}
 CLIENT_INFO_KEYS = {"client", "client_addr", "tid"}
 EVENT_KEYS = {"event", "time", "duration"}
 # A client op: identity, spg_t, the rest, and the epoch at the end.

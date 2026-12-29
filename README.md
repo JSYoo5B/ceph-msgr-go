@@ -173,7 +173,7 @@ that passed is not a claim about another, and the axes are not supported in
 every combination. The
 [final platform and profile matrix](https://github.com/JSYoo5B/ceph-msgr-go/issues/363#issuecomment-7425642216)
 names the tested sources, profiles and runs behind this table. Each release
-candidate runs [every native test on every supported release](docs/contributing/ci.md#release-pull-requests)
+candidate runs [every native test on Ceph 20.2.6 and 20.2.4](docs/contributing/ci.md#release-pull-requests)
 on its exact commit. Earlier results do not qualify that commit.
 
 | Product platform | Evidence | Boundary |

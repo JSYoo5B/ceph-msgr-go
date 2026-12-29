@@ -406,10 +406,10 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 // sender and applied range, and reports the resulting epoch.
 //
 //spec:live OSD daemon peering and replication messages
-//ceph:cluster osd=1 capabilities=osd-role-peering since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults since=20
+//ceph:cluster osd=1 capabilities=osd-role-peering
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults
+//ceph:cluster key_type=aes connection_mode=crc osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRolePeeringIntegration(t *testing.T) {

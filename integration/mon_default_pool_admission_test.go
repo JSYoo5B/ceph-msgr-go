@@ -27,8 +27,8 @@ import (
 // features. CRUSH is legacy here; TestCephMonRoleIntegration observes the
 // tunables bits.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets since=20
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX

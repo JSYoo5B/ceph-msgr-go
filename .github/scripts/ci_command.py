@@ -2,7 +2,7 @@
 """The /ci comments of a pull request and the merge gate they control.
 
   /ci run osd                          run it; the result is only information
-  /ci require TestCephOSD* on 18.2.7   run it, and block the merge until it passes
+  /ci require TestCephOSD* on 20.2.4   run it, and block the merge until it passes
   /ci retry osd                        run it again on the newest commit
   /ci retry                            run every required one that has not passed
   /ci drop osd                         stop requiring it
@@ -246,17 +246,12 @@ def planned(comment, number, sha):
     if ("retry", []) in commands:
         states = item_states(sha)
         wanted.update({item: REQUIRE + item for item in required if states.get(item) != "success"})
-    groups, (found, others), published = [], tests.find_cases(), None
+    groups, (found, others) = [], tests.find_cases()
     for item in wanted:
         word, release = item.split(" on ")
         if release not in tests.RELEASES:
-            published = published or tests.published_releases()
-            if release not in published:
-                raise ValueError("Ceph %s cannot be chosen, only %s and later published patches of these" % (
-                    release, ", ".join(sorted(tests.RELEASES))))
+            raise ValueError("the tests run on Ceph %s, not on %s" % (" and ".join(tests.RELEASES), release))
         groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
-        if not groups[-1][1]:
-            raise ValueError("%s has no test that runs on %s" % (word, release))
     return wanted, tests.matrix(groups)
 
 

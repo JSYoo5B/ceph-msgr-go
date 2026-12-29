@@ -107,7 +107,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	// headOnly requires a listing with no clone and the given snapset seq.
 	headOnly := func(t *testing.T, what string, l snapCLIListing, seq uint64, size uint64) {
 		t.Helper()
-		if !matchesNativeSnapSequence(t, l.Seq, seq) || len(l.Clones) != 1 || !l.Clones[0].ID.Head || l.Clones[0].Size != size || len(l.Clones[0].Overlaps) != 0 {
+		if l.Seq != int64(seq) || len(l.Clones) != 1 || !l.Clones[0].ID.Head || l.Clones[0].Size != size || len(l.Clones[0].Overlaps) != 0 {
 			t.Fatalf("%s: native listsnaps differs from head-only seq %d size %d: %+v", what, seq, size, l)
 		}
 	}
@@ -153,7 +153,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 		t.Fatalf("native truncated head and untruncated clone differ from the source-derived model: clone=%+v head=%+v", ci, hi)
 	}
 	sl := receipt.Source.listing(t)
-	if !matchesNativeSnapSequence(t, sl.Seq, s1) || len(sl.Clones) != 2 || sl.Clones[0].ID.Head || sl.Clones[0].ID.ID != s1 || len(sl.Clones[0].Snapshots) != 1 || sl.Clones[0].Snapshots[0].ID != s1 ||
+	if sl.Seq != int64(s1) || len(sl.Clones) != 2 || sl.Clones[0].ID.Head || sl.Clones[0].ID.ID != s1 || len(sl.Clones[0].Snapshots) != 1 || sl.Clones[0].Snapshots[0].ID != s1 ||
 		sl.Clones[0].Size != uint64(len(baseline)) || len(sl.Clones[0].Overlaps) != 1 || sl.Clones[0].Overlaps[0].Start != 0 || sl.Clones[0].Overlaps[0].Length != sourceSize ||
 		!sl.Clones[1].ID.Head || sl.Clones[1].Size != sourceSize {
 		t.Fatalf("native source listsnaps differs: %s", receipt.Source.JSON)
@@ -409,7 +409,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 				accepted(t, "newer", entry.Reply, err, dst, op.CopyFrom, code, route)
 				copied(t, "newer", entry.After.Read, clone.state, 0, 0, entry.Reply)
 				l := entry.After.List.listing(t)
-				if !matchesNativeSnapSequence(t, l.Seq, s2) || len(l.Clones) != 2 || l.Clones[0].ID.Head || l.Clones[0].ID.ID != s2 || len(l.Clones[0].Snapshots) != 1 || l.Clones[0].Snapshots[0].ID != s2 ||
+				if l.Seq != int64(s2) || len(l.Clones) != 2 || l.Clones[0].ID.Head || l.Clones[0].ID.ID != s2 || len(l.Clones[0].Snapshots) != 1 || l.Clones[0].Snapshots[0].ID != s2 ||
 					l.Clones[0].Size != uint64(len(label)) || len(l.Clones[0].Overlaps) != 0 || !l.Clones[1].ID.Head || l.Clones[1].Size != uint64(len(baseline)) {
 					t.Fatalf("newer: native destination listsnaps differs: %s", entry.After.List.JSON)
 				}

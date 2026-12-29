@@ -525,8 +525,8 @@ type completionSnapEvidence struct {
 // MKNOD and SYMLINK conversions, a lost OPEN|O_CREAT reply, async directory
 // operations and multi-snapshot cap snaps.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 since=19
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 since=19
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	runCephFSCompletion(t, false)
@@ -569,7 +569,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		payloadErr != nil || len(payload) != 5000 || oracle.DataPoolName != fsName+"-data" || oracle.DataPool < 0 ||
 		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce ||
 		oracle.BaselineConfig["ms_blackhole_client"] != "false" || oracle.BaselineConfig["mds_early_reply"] != "true" || oracle.BaselineConfig["mds_log_pause"] != "false" ||
-		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" && testcluster.FixtureRelease(t).Number >= 19 {
+		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}

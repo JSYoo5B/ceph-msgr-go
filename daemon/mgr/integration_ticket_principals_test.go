@@ -248,9 +248,9 @@ func stockPresent(ctx context.Context, admin *control.Client, d wipeMgrDump, add
 // addresses), ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in
 // (auth_service_ticket_ttl is a runtime option).
 //
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
+//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrTicketPrincipalsIntegration(t *testing.T) {

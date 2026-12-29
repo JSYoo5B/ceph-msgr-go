@@ -35,8 +35,8 @@ import (
 // proposed transaction, without committing anything on the Go side.
 //
 //spec:live MON daemon role
-//ceph:cluster since=20
-//ceph:cluster key_type=aes connection_mode=crc since=20
+//ceph:cluster
+//ceph:cluster key_type=aes connection_mode=crc
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
 func TestCephMonPeerSessionIntegration(t *testing.T) {

@@ -62,7 +62,7 @@ func primaryAdmitted(t *testing.T, ctx context.Context, controlDir string) bool 
 //spec:live OSD daemon control and heartbeat
 //spec:live OSD daemon client operation traffic
 //spec:live OSD daemon peering and replication messages
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-primary since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-primary
 //scenario:covers Messenger/CephX
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
@@ -324,9 +324,7 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 	if err != nil || !slices.Equal(placement.Acting, acting) {
 		t.Fatal(placement, err)
 	}
-	if !testcluster.RunsCeph(21) { // issue 971: the reply of an Umbrella shard is refused
-		primaryReadStripe(t, ctx, replicas, placement, epoch, payload)
-	}
+	primaryReadStripe(t, ctx, replicas, placement, epoch, payload)
 	primaryLoss(t, ctx, admin, replicas[1], placement, epoch)
 }
 
@@ -343,21 +341,17 @@ func primaryActivate(t *testing.T, ctx context.Context, peer *osd.ClusterPeer, p
 	}
 	le := binary.LittleEndian
 	// pg_info_t 34/26 has three versions and a legacy hobject after
-	// pg_t. Skip the variable pg_stat_t to reach pg_history_t.
+	// pg_t. Skip the variable pg_stat_t to reach pg_history_t 10/4.
 	if len(info) < 104 || int(binary.LittleEndian.Uint32(info[100:])) > len(info)-104 || !bytes.Equal(info[59:65], []byte{4, 3, 33, 0, 0, 0}) {
 		t.Fatal("unexpected empty PG prefix")
 	}
 	start := 98 + len(primaryStats(info))
-	header := []byte{10, 4, 100, 0, 0, 0}
-	if testcluster.RunsCeph(21) { // it adds fields at the end
-		header = []byte{11, 4, 148, 0, 0, 0}
-	}
-	if start+106+8 > len(info) || !bytes.Equal(info[start:start+6], header) {
+	if start+106+8 > len(info) || !bytes.Equal(info[start:start+6], []byte{10, 4, 100, 0, 0, 0}) {
 		t.Fatal("unexpected PG history")
 	}
 	history := info[start : start+6+int(le.Uint32(info[start+2:]))]
 	// Set creation, interval, up-set and primary epochs for this fresh PG.
-	for _, i := range []int{6, 22, 26, 30, 94} {
+	for _, i := range []int{6, 22, 26, 30, len(history) - 12} {
 		le.PutUint32(history[i:], epoch)
 	}
 	le.PutUint32(info[start+len(history)+4:], epoch)

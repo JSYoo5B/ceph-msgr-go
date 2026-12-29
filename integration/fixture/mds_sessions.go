@@ -507,22 +507,6 @@ func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNati
 	if err != nil {
 		return nil, nil, err
 	}
-	var names []string
-	if c.mdsSessions != nil {
-		names = append(names, "mds-fresh-", "mds-sessions-foreign-")
-	}
-	if c.mdsCephFS != nil {
-		names = append(names, "mds-cephfs-", "mds-cephfs-native-", "mds-cephfs-recovery-", "mds-cephfs-push-native-")
-	}
-	for i := range names {
-		names[i] += c.mdsFresh.token
-	}
-	err = nameMDSSessions(sessions, func(filter string) ([]byte, error) {
-		return c.mdsSessionsDaemon(ctx, "session", "ls", filter, "--format", "json")
-	}, names...)
-	if err != nil {
-		return nil, nil, err
-	}
 	return sessions, json.RawMessage(data), nil
 }
 
@@ -1175,21 +1159,14 @@ var _ = collectDiagnosticFiles(
 	"mds-sessions-results.json",
 )
 
-// nameMDSSessions fills the auth names that an MDS before 19.2.8 does not
-// print: 18.2.7 src/mds/SessionMap.cc only accepts them as a filter. Bind the
-// full listing to a second, server-filtered observation by GID and address.
-// Never infer ownership from client metadata.
-func nameMDSSessions(sessions []mdsSessionsNative, list func(filter string) ([]byte, error), names ...string) error {
-	unnamed := map[uint64]bool{}
-	for _, entry := range sessions {
-		if entry.AuthID == "" && entry.AuthType == "" {
-			unnamed[entry.ID] = true
-		}
-	}
-	if len(unnamed) == 0 {
+// v18.2.7 src/mds/SessionMap.cc accepts the auth_name filter but does
+// not print that field. Bind the full listing to a second, server-filtered
+// observation by GID and address. Never infer ownership from client metadata.
+func bindReefSessionNames(sessions []mdsSessionsNative, prefix, token string, list func(string) ([]byte, error)) error {
+	if len(sessions) == 0 {
 		return nil
 	}
-	for _, name := range names {
+	for _, name := range []string{prefix + token, prefix + "native-" + token} {
 		data, err := list("auth_name=" + name)
 		if err != nil {
 			return err
@@ -1201,11 +1178,11 @@ func nameMDSSessions(sessions []mdsSessionsNative, list func(filter string) ([]b
 		for _, match := range filtered {
 			for i := range sessions {
 				entry := &sessions[i]
-				if !unnamed[entry.ID] || entry.ID != match.ID || entry.Address != match.Address {
+				if entry.ID != match.ID || entry.Address != match.Address {
 					continue
 				}
-				if entry.AuthID != "" {
-					return errors.New("one MDS session has two auth names")
+				if entry.AuthID != "" || entry.AuthType != "" {
+					return errors.New("ambiguous Reef MDS session identity")
 				}
 				entry.AuthID, entry.AuthType = name, match.EntityType
 			}

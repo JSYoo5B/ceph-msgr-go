@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,7 +19,6 @@ import (
 type declaredCluster struct {
 	ID     string
 	Test   string
-	Since  int
 	Params map[string]string
 }
 
@@ -48,7 +46,6 @@ var readDeclarations = sync.OnceValues(func() (declarations, error) {
 	var printed struct {
 		Cases []struct {
 			Name, Test string
-			Since      int
 			Env        map[string]string
 		}
 		Others map[string][]string
@@ -62,7 +59,7 @@ var readDeclarations = sync.OnceValues(func() (declarations, error) {
 		for name, value := range c.Env {
 			params[strings.ToLower(strings.TrimPrefix(name, profileInputPrefix))] = value
 		}
-		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Since: c.Since, Params: params})
+		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Params: params})
 	}
 	return declarations{clusters, printed.Others}, nil
 })
@@ -240,51 +237,6 @@ func TestAChangedTestRunsItself(t *testing.T) {
 	for test, clusters := range read.Others {
 		if !slices.ContainsFunc(clusters, func(id string) bool { return selected[id] != nil && selected[id].MatchString(test) }) {
 			t.Errorf("a change of %s runs %d clusters, and none selects it", test, len(clusters))
-		}
-	}
-}
-
-var (
-	nativeTestBody = regexp.MustCompile(`(?ms)^func (Test\w+Integration)\(\w+ \*testing\.T\) \{\n(.*?)^\}`)
-	neededCeph     = regexp.MustCompile(`(?m)^\t(?:testcluster\.)?NeedsCeph\(t, (\d+)\)`)
-)
-
-// A cluster is declared since the first release on which one of its tests runs.
-// Before that every test skips, which tests.py reports as a failure.
-func TestEveryClusterHasATestOnItsFirstRelease(t *testing.T) {
-	first := map[string]int{} // 0 for a test that runs on every release
-	for pkg, tests := range nativeTests(t) {
-		for _, test := range tests {
-			first[test] = 0
-		}
-		files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pkg), "*_test.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range files {
-			source, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, match := range nativeTestBody.FindAllSubmatch(source, -1) {
-				if needed := neededCeph.FindSubmatch(match[2]); needed != nil {
-					first[string(match[1])], _ = strconv.Atoi(string(needed[1]))
-				}
-			}
-		}
-	}
-	for _, cluster := range declaredClusters(t) {
-		p, err := cluster.profile()
-		if err != nil {
-			continue // TestEveryDeclaredClusterIsAdmitted reports it
-		}
-		run := regexp.MustCompile(p.testRun)
-		runs := false
-		for test, release := range first {
-			runs = runs || release <= cluster.Since && run.MatchString(test)
-		}
-		if !runs {
-			t.Errorf("%s: every test skips on Ceph %d, declare a later since=", cluster.ID, cluster.Since)
 		}
 	}
 }

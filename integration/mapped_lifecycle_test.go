@@ -56,7 +56,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	}
 	checkMapped := func(stage string, state control.State) {
 		t.Helper()
-		if state.Closed || state.FSID.String() != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < testcluster.FixtureRelease(t).Number || state.Manager.MapEpoch == 0 {
+		if state.Closed || state.FSID.String() != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
 			t.Fatal(stage, "lost authenticated cluster/client identity", state)
 		}
 		mappedOracleEndpoints(t, stage+" MON", state.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")

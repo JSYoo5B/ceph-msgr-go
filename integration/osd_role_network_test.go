@@ -25,7 +25,7 @@ import (
 //
 //spec:live OSD daemon control and heartbeat
 //spec:live OSD daemon peering and replication messages
-//ceph:cluster ip_family=6 osd=1 capabilities=osd-role-network,osd-role-peering since=20
+//ceph:cluster ip_family=6 osd=1 capabilities=osd-role-network,osd-role-peering
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
 func TestCephOSDRoleNetworkIntegration(t *testing.T) {

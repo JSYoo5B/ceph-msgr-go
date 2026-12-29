@@ -1188,7 +1188,6 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 
 	var cmapIno uint64
 	if !leaf("charmap_directory_on_rank_one", func(t *testing.T) {
-		testcluster.NeedsCeph(t, 19)
 		cp := plan.Charmap
 		wire := ranksCharmapWireNames[cp.Entry]
 		want := cephmds.Charmap{CaseSensitive: false, Normalization: cp.Normalization, Encoding: "utf8"}
@@ -1675,11 +1674,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	t.Run("cleanup_restore_pins_unlink_release_close", func(t *testing.T) {
 		begin := time.Now()
 		defer func() { caseTimes["cleanup_restore_pins_unlink_release_close"] = time.Since(begin).Milliseconds() }()
-		directories := []string{plan.Forward, plan.Migrate}
-		if cmapIno != 0 { // Reef has no charmap
-			directories = append(directories, plan.Charmap.Dir)
-		}
-		for _, target := range directories {
+		for _, target := range []string{plan.Forward, plan.Migrate, plan.Charmap.Dir} {
 			r := native(t, "pin-restore", target)
 			facts["pin_restore_"+target] = r.Pin
 			if r.Pin.Value != "-1" {
@@ -1704,9 +1699,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		for _, name := range plan.MigrateFiles {
 			unlink(1, migIno, name)
 		}
-		for _, name := range directories {
-			rmdir(0, dirIno, name)
-		}
+		rmdir(0, dirIno, plan.Forward)
+		rmdir(0, dirIno, plan.Migrate)
+		rmdir(0, dirIno, plan.Charmap.Dir)
 		rmdir(0, 1, plan.Directory)
 		st := native(t, "stat", "dir").Native.Stat
 		if st.Exists || st.Errno != 2 {

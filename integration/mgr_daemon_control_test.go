@@ -446,7 +446,7 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc (HELLO target address).
 //
 //spec:live MGR daemon MON channel
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrDaemonControlIntegration(t *testing.T) {

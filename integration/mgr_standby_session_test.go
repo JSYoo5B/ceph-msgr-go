@@ -26,7 +26,7 @@ import (
 // and src/mon/MgrMonitor.cc.
 //
 //spec:live MGR daemon messages
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrStandbySessionIntegration(t *testing.T) {

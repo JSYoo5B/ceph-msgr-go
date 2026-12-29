@@ -82,8 +82,8 @@ func lifetimeStock(t *testing.T, ctx context.Context, controlDir string, admin *
 // (_rotate_secret, get_service_secret and the ticket TTL cap),
 // ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc (_check_auth_rotating).
 //
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrTicketLifetimeIntegration(t *testing.T) {

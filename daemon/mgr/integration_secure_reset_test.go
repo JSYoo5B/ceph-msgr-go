@@ -496,8 +496,8 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 // handle_session_reset, reset_session).
 //
 //spec:live MGR acceptor
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {

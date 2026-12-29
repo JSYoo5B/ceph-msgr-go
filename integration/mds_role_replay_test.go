@@ -194,7 +194,7 @@ func (r *mdsNativeRun) history(id int32) func(...string) string {
 //
 //spec:live MDS daemon MON/MGR control
 //spec:live MDS daemon object traffic
-//ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMDSRoleReplayIntegration(t *testing.T) {

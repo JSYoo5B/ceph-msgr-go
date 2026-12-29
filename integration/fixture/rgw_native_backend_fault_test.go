@@ -43,7 +43,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // reissued. Daemons stop gracefully: a killed OSD, a partition and a fault
 // during a multi-stripe or multipart upload are not covered.
 //
-//ceph:cluster rgw_native=1 since=19
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
 func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
@@ -447,7 +447,7 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		hashes[key] = rgwNativeHash(payloads[key])
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": rgwNativeKey,
+		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": "aes256k",
 		"bytes": len(payloads[keys[0]]), "sha256": hashes, "gateway_generation": generation,
 		"before_fault": map[string]any{"put_reception": beforeReceipt, "last_tids": lastTIDs},
 		"osd": map[string]any{

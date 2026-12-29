@@ -87,7 +87,7 @@ func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected
 // mutation failover and MemStore restart durability.
 //
 //scenario:covers CLIENT to OSD
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
 func TestCephOSDRequestV9Integration(t *testing.T) {
 	if nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {
 		t.Skip("requires explicit request-v9/reply-v8 fixture")

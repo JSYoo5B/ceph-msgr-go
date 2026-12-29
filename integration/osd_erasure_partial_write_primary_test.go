@@ -485,7 +485,7 @@ func erasurePartialWritePrimaryReplacementScenario(t *testing.T, width erasureWi
 // TestCephOSDErasureOptimizedK2M2PartialWritePrimaryReplacementShardHistoryIntegration is erasurePartialWritePrimaryReplacementScenario on optimized isa
 // k=2,m=2 (four OSDs; nonprimary shard {1}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-pg-interval,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-pg-interval,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2PartialWritePrimaryReplacementShardHistoryIntegration(t *testing.T) {
 	erasurePartialWritePrimaryReplacementScenario(t, erasureK2M2)
@@ -494,7 +494,7 @@ func TestCephOSDErasureOptimizedK2M2PartialWritePrimaryReplacementShardHistoryIn
 // TestCephOSDErasureOptimizedK3M1PartialWritePrimaryReplacementShardHistoryIntegration is erasurePartialWritePrimaryReplacementScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-pg-interval,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-pg-interval,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1PartialWritePrimaryReplacementShardHistoryIntegration(t *testing.T) {
 	erasurePartialWritePrimaryReplacementScenario(t, erasureK3M1)
@@ -503,7 +503,7 @@ func TestCephOSDErasureOptimizedK3M1PartialWritePrimaryReplacementShardHistoryIn
 // TestCephOSDErasureOptimizedK4M2PartialWritePrimaryReplacementShardHistoryIntegration is erasurePartialWritePrimaryReplacementScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-pg-interval,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-pg-interval,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2PartialWritePrimaryReplacementShardHistoryIntegration(t *testing.T) {
 	erasurePartialWritePrimaryReplacementScenario(t, erasureK4M2)

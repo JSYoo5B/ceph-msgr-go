@@ -48,7 +48,7 @@ import (
 // pool, and osd_read_ec_check_for_errors, which turns a recovered error into
 // a failed read.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing.T) {
 	r := startECEpochRun(t, erasureK2M2, 6*time.Minute)

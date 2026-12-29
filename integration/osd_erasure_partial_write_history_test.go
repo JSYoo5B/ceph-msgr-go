@@ -248,7 +248,7 @@ func writeEntry(locations []pgHistoryLocation, object, version string) (int, err
 		return 0, fmt.Errorf("the identity occurs %d times; want one ordinary entry: %+v", len(locations), locations)
 	}
 	entry := locations[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || !ordinaryWrite(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
+	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
 		entry.Object != object || entry.Version != version {
 		return 0, fmt.Errorf("the identity is not the successful modify of %s at %s: %+v", object, version, entry)
 	}
@@ -654,7 +654,7 @@ func erasurePartialWriteShardHistoryScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2PartialWriteShardHistoryIntegration is erasurePartialWriteShardHistoryScenario on optimized isa
 // k=2,m=2 (four OSDs; nonprimary shard {1}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2PartialWriteShardHistoryIntegration(t *testing.T) {
 	erasurePartialWriteShardHistoryScenario(t, erasureK2M2)
@@ -663,7 +663,7 @@ func TestCephOSDErasureOptimizedK2M2PartialWriteShardHistoryIntegration(t *testi
 // TestCephOSDErasureOptimizedK3M1PartialWriteShardHistoryIntegration is erasurePartialWriteShardHistoryScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1PartialWriteShardHistoryIntegration(t *testing.T) {
 	erasurePartialWriteShardHistoryScenario(t, erasureK3M1)
@@ -672,7 +672,7 @@ func TestCephOSDErasureOptimizedK3M1PartialWriteShardHistoryIntegration(t *testi
 // TestCephOSDErasureOptimizedK4M2PartialWriteShardHistoryIntegration is erasurePartialWriteShardHistoryScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2PartialWriteShardHistoryIntegration(t *testing.T) {
 	erasurePartialWriteShardHistoryScenario(t, erasureK4M2)

@@ -293,14 +293,13 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc.
 //
 //spec:live MON daemon role
-//ceph:cluster since=19
-//ceph:cluster ip_family=6 since=19
-//ceph:cluster key_type=aes connection_mode=crc ip_family=6 since=19
-//ceph:cluster key_type=aes connection_mode=crc since=19
+//ceph:cluster
+//ceph:cluster ip_family=6
+//ceph:cluster key_type=aes connection_mode=crc ip_family=6
+//ceph:cluster key_type=aes connection_mode=crc
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
 func TestCephMonRoleIntegration(t *testing.T) {
-	testcluster.NeedsCeph(t, 19)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
 		t.Skip("requires the disposable fixture")

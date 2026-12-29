@@ -44,7 +44,7 @@ func TestRGWNativeRouteAdmitsOnlyOneCheckpointName(t *testing.T) {
 		"fault unit test":   {"CEPH_MSGR_TEST_RUN": "^TestRGWNativeFaultMapParsers$"},
 		"fault prefix":      {"CEPH_MSGR_TEST_RUN": "^TestRGWNativeBackendFault"},
 		"OSD fixture":       {"CEPH_MSGR_TEST_OSD": "1"},
-		"mixed keys":        {"CEPH_MSGR_TEST_KEY_TYPE": "aes", "CEPH_MSGR_TEST_SERVICE_CIPHER": "aes256k"},
+		"legacy key":        {"CEPH_MSGR_TEST_KEY_TYPE": "aes", "CEPH_MSGR_TEST_SERVICE_CIPHER": "aes"},
 		"CRC mode":          {"CEPH_MSGR_TEST_CONNECTION_MODE": "crc"},
 		"IPv6":              {"CEPH_MSGR_TEST_IP_FAMILY": "6"},
 		"host runtime":      {"CEPH_MSGR_TEST_RUNTIME": "host"},

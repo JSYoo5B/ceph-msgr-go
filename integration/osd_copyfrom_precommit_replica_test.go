@@ -66,8 +66,8 @@ type copyPrecommitReplicaLoss struct {
 // not cover replicas that had not committed, EC, snapshots, pinned versions,
 // or shard-by-shard persisted log history.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromPrecommitReplicaLossIntegration(t *testing.T) {
 	requireHashedCopyPools(t)

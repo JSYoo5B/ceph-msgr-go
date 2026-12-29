@@ -669,8 +669,8 @@ type osdClientResult struct {
 //
 //spec:live OSD daemon client operation traffic
 //spec:live OSD daemon outgoing object operations
-//ceph:cluster osd=1 capabilities=osd-role-client-traffic since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-client-traffic since=20
+//ceph:cluster osd=1 capabilities=osd-role-client-traffic
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-client-traffic
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {

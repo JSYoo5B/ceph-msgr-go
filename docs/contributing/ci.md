@@ -35,7 +35,7 @@ python3 .github/scripts/tests.py list --changed origin/develop
 ```
 
 A pull request to `develop` uses the default release, the first of the
-[supported releases](#supported-releases). The changed paths decide:
+[tested releases](#tested-releases). The changed paths decide:
 
 | Changed path | Tests |
 | --- | --- |
@@ -50,8 +50,8 @@ The area is the first word of the path that names one, the file name first, so
 imports or calls. If a change can break another area, say so with
 [`/ci run`](#asking-for-more-tests). Manual tests never run by themselves.
 
-Pull requests to `main` and `support/*` run every area on every supported
-release (see [Release pull requests](#release-pull-requests)).
+Pull requests to `main` and `support/*` run every area on every tested release
+(see [Release pull requests](#release-pull-requests)).
 
 A new push cancels the runs of the previous commit.
 
@@ -68,8 +68,8 @@ per line:
 
 ```text
 /ci run osd                          run it; the result is only information
-/ci require TestCephOSD* on 18.2.7   run it, and block the merge until it passes
-/ci run smoke on all                 run it on every supported release
+/ci require TestCephOSD* on 20.2.4   run it, and block the merge until it passes
+/ci run smoke on all                 run it on every tested release
 /ci retry osd                        run it again on the newest commit
 /ci retry                            run every required one that has not passed
 /ci drop osd                         stop requiring it
@@ -81,11 +81,12 @@ per line:
   chooses every cluster that runs it.
 - A command starts its line. Text in a code block, indented text and quotes are
   examples and do nothing.
-- `on` takes supported releases, later published patches of them, or `all` for the
-  supported ones. Without it the default release runs.
+- `on` takes `20.2.6`, `20.2.4`, both, or `all`. Without it the default release,
+  20.2.6, runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
-  Naming a release on which a selection has no test is such a mistake: `rgw`
-  needs Squid, so name the releases instead of `all`.
+  Naming a release on which a selection has no test is such a mistake. That is the
+  case for the five tests that compare with a C++ client, which is built for the
+  default release only.
 - The same holds for `/ci drop` and `/ci retry` of something that is not required.
   What is required can be dropped even if its test no longer exists.
 - Each selection and release has its own commit status that links to its run:
@@ -134,7 +135,7 @@ Open the failed job. Its annotation names the case, and the job summary shows
 the end of the output and the command that runs it again:
 
 ```sh
-python3 .github/scripts/tests.py run 'TestCephMapWaitIntegration key_type=aes' --release 19.2.8
+python3 .github/scripts/tests.py run 'TestCephMapWaitIntegration key_type=aes' --release 20.2.4
 ```
 
 | Message | Meaning |
@@ -153,46 +154,27 @@ Each job saves an artifact with its own name, such as
 time of every case, and one directory per case with the logs and observations
 that the fixture kept.
 
-## Releases and clusters
+## Tested releases
 
-### Supported releases
+Native tests run on two patches of Tentacle: 20.2.6, the default and the reference
+of [SPEC.md](../../SPEC.md#reference-and-release-admission), and 20.2.4. Nothing else
+can be chosen, in a command, by hand or on your machine. `RELEASES` in
+`.github/scripts/tests.py` names them.
 
-`tools/ceph_releases.json` lists the supported releases: one pinned patch each of
-Reef (18.2), Squid (19.2), Tentacle (20.2) and Umbrella (21.2). Its `reference` is the
-default release. Quincy is not included because the clients refuse it (see
-[Release admission](../../SPEC.md#reference-and-release-admission)).
-
-A later patch of these releases can be named in a command as soon as the Ceph
-registry has it, and Periodic visits it too. The registry's tags are the catalogue.
-This repository keeps none. Earlier patches are not supported and some tests fail
-on them ([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
-
-A case that cannot run on every release says so with `since` or `until` in its
-[declaration](testing.md#declaring-the-cluster) and does not run on the others.
-Reef has no `aes256k` keys, so its clusters use `aes`.
-
-### How many clusters run
-
-A test can declare several clusters that differ in key type, connection mode,
-address family, client runtime or object store:
-
-- The default release runs all of them, and so does a test that is chosen by name.
-- Any other choice on another release runs one cluster of each size, so each
-  release costs about as much as the size of its tests.
-- Periodic runs all of them on every patch over time.
+The library supports more releases than CI tests. Reef, Squid and Umbrella have only
+the evidence that SPEC.md records. They are added one after another
+([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ## Periodic runs
 
-Periodic runs six jobs a day, one after another, so it uses one runner at a time.
-It covers every patch that can be chosen and every automatic case. That is far
-more than a day allows, so each day it takes what has run least:
+Periodic runs one job a day for each tested release, one after another, so it uses
+one runner at a time. It covers every automatic case. That is far more than a day
+allows, so each job takes the cases with the fewest runs on its release, then those
+with the fewest runs anywhere, until an hour of tests is planned. The remaining ties
+are broken by a shuffle that depends on the date.
 
-1. The six patches with the fewest runs per case are chosen.
-2. For each, the cases with the fewest runs on that patch are chosen, then those
-   with the fewest runs anywhere, until an hour of tests is planned.
-3. The remaining ties are broken by a shuffle that depends on the date.
-
-New patches and tests have run zero times, so they come first by themselves.
+New tests have run zero times, so they come first by themselves. With more than six
+releases, the six with the fewest runs per case get the jobs of a day.
 
 The branch `scenario-history` holds the counts in `periodic.json` and
 [the same numbers as a table](https://github.com/JSYoo5B/ceph-msgr-go/blob/scenario-history/README.md).
@@ -202,7 +184,7 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-supported release, about 130 jobs. Its required check is `Release tests` instead
+tested release, 90 jobs. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 

@@ -71,12 +71,11 @@ class Record(unittest.TestCase):
 
     def test_the_commands_read_and_write_the_ledger(self):
         with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.object(periodic.tests, "published_releases", return_value=list(RELEASES)), \
                 mock.patch.object(periodic.tests, "write_output") as write:
             ledger, table = Path(directory, "periodic.json"), Path(directory, "README.md")
             periodic.main(["plan", "--ledger", str(ledger)])
             jobs = json.loads(write.call_args[0][1])
-            self.assertEqual({job["release"] for job in jobs}, set(RELEASES))
+            self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))

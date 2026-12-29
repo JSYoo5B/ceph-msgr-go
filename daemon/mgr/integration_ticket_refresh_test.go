@@ -357,9 +357,9 @@ var errWindowMissed = errors.New("window missed")
 // ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc (_check_auth_rotating).
 //
 //spec:live MGR acceptor
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
+//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {

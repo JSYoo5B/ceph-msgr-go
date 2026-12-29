@@ -65,7 +65,7 @@ import (
 // object-hash profile, on which the client names no placement and so cannot
 // refuse the doubled shapes.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 	width := erasureK2M2

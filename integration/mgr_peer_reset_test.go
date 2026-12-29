@@ -392,9 +392,9 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //
 //spec:live MGR acceptor
 //spec:reference MGR acceptor
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrPeerResetIntegration(t *testing.T) {

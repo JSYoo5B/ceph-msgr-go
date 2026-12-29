@@ -78,8 +78,8 @@ func splitCutHeldLocks() *splitHeldFlock {
 // Not covered: FCNTL ranges in the final fragment or on several inodes of a
 // split.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split since=20
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSHeldFcntlSplitReconnectIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {

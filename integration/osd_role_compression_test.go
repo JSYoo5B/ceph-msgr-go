@@ -26,7 +26,7 @@ import (
 // share and its transport acknowledgement in the same generation.
 //
 //spec:live Compression
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRoleCompressionIntegration(t *testing.T) {

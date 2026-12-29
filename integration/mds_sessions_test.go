@@ -38,20 +38,6 @@ import (
 const mdsSessionNativeSupportedHex = "ffffff0000000000"
 const mdsSessionNativeMetricHex = "ffff000000000000"
 
-// mdsSessionNativeSupported is what the MDS of the selected release supports.
-// Reef knows bits 0-21.
-func mdsSessionNativeSupported(t *testing.T) []byte {
-	t.Helper()
-	supported, err := hex.DecodeString(mdsSessionNativeSupportedHex)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if testcluster.FixtureRelease(t).Number < 19 {
-		supported[2] = 0x3f
-	}
-	return supported
-}
-
 type nativeMDSSessionsMap struct {
 	Epoch     uint32            `json:"mdsmap_epoch"`
 	Refuse    bool              `json:"refuse_client_session"`
@@ -500,7 +486,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 	var sA, sB *mds.Session
 	metaA, metaB := metadata(""), metadata("-b")
-	supported := mdsSessionNativeSupported(t)
+	supported, _ := hex.DecodeString(mdsSessionNativeSupportedHex)
 	metric, _ := hex.DecodeString(mdsSessionNativeMetricHex)
 	if testcluster.FixtureRelease(t).Family == "umbrella" {
 		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS
@@ -811,10 +797,6 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			{name: "R-cephfs-profile", configure: func(o *control.Options) { o.EnableCephFS = true }},
 			{name: "S-charmap-opt-in", configure: func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true }},
 		}
-		if testcluster.FixtureRelease(t).Number < 19 {
-			// Reef knows neither CHARMAP nor the last withheld feature.
-			profiles, withheld = profiles[:2], withheld[:len(withheld)-1]
-		}
 		for i := range profiles {
 			p := &profiles[i]
 			p.client, p.conn, _ = newClient(t, ctx, p.name[:1], identity, freshKey, p.configure)
@@ -1033,7 +1015,6 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
 	if !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T, ctx context.Context) {
-		testcluster.NeedsCeph(t, 19)
 		on, err := nativeControl.request(ctx, "require-charmap-on")
 		if err != nil || on.Map.Required["feature_22"] != "charmap" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("charmap requirement was not applied", err)
@@ -1343,13 +1324,8 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 		}
 		// Two of them (O and P) belong to the CHARMAP admission leaf and three
-		// (Q, R and S) to the withheld-feature refusals. O, P and S need
-		// CHARMAP, which Reef does not have.
-		want := 20
-		if testcluster.FixtureRelease(t).Number < 19 {
-			want -= 3
-		}
-		if len(dialRecords) != want {
+		// (Q, R and S) to the withheld-feature refusals.
+		if len(dialRecords) != 20 {
 			t.Fatal("unexpected number of session clients", len(dialRecords))
 		}
 	})

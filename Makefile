@@ -51,7 +51,7 @@ pre-push: check lint python actionlint
 
 # Native tests start real clusters with Docker. TESTS takes the words of
 # tests.py: smoke, all, an area such as osd, or test names such as 'TestCephMap*'.
-#   make integration TESTS=osd RELEASE=19.2.8
+#   make integration TESTS=osd RELEASE=20.2.4
 TESTS ?= smoke
 RELEASE ?=
 integration:

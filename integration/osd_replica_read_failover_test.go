@@ -27,9 +27,6 @@ import (
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
-	// Before Tentacle a replica does not serve an object until a later write in
-	// its PG.
-	testcluster.NeedsCeph(t, 20)
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}

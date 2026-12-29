@@ -4,7 +4,7 @@
 The ledger, periodic.json on the scenario-history branch, counts how often each
 patch has run each case of tests.py:
 
-  {"18.2.7": {"TestCephMapWaitIntegration key_type=aes": {
+  {"20.2.4": {"TestCephMapWaitIntegration key_type=aes": {
       "runs": 2, "last": "2026-12-29", "result": "pass", "seconds": 95}}}
 
 plan always takes what has run least: first the patch, then its cases, until the
@@ -97,8 +97,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     ledger = json.loads(args.ledger.read_text(encoding="utf-8")) if args.ledger.is_file() else {}
     cases, _ = tests.find_cases()
-    automatic = {name: name for name, case in cases.items() if not case.manual}
-    names = {release: tests.runnable(automatic, cases, release) for release in tests.published_releases()}
+    automatic = [name for name, case in cases.items() if not case.manual]
+    names = dict.fromkeys(tests.RELEASES, automatic)
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     if args.command == "plan":
         planned = plan(ledger, names, today)

@@ -3,7 +3,7 @@ name: Tests
 # Native tests with real Ceph.
 #
 #   pull request to develop          what the change needs, on the default release
-#   pull request to main, support/*  every test and supported release
+#   pull request to main, support/*  every test on every tested release
 #   weekly                           the smoke tests on ARM64
 #   manual                           any selection
 #
@@ -22,8 +22,8 @@ on:
         description: smoke, all, an area (mon, mgr, osd, mds, rbd, rgw) or test name patterns
         default: smoke
       release:
-        description: Ceph release such as 19.2.8, or all supported ones
-        default: '20.2.6'
+        type: choice
+        options: ['20.2.6', '20.2.4', all]
       runner:
         type: choice
         options: [ubuntu-24.04, ubuntu-24.04-arm]

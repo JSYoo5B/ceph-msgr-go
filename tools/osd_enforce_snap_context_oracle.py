@@ -86,9 +86,7 @@ def observe(rados, cluster, root, request):
     if result.returncode != 0 or len(result.stdout) > 64 << 10 or len(result.stderr) > 16 << 10:
         raise RuntimeError("bounded native LISTSNAPS failed")
     listing = json.loads(result.stdout)
-    # The rados tool of Reef omits seq.
-    seq = None if native_env.ORACLE_RELEASE["family"] == "reef" else request["snap_id"]
-    if listing.get("name") != name or listing.get("seq") != seq:
+    if listing.get("name") != name or listing.get("seq") != request["snap_id"]:
         raise ValueError("native clone listing identity differs")
     states["list_snaps"] = listing
     states["list_snaps_raw"] = base64.b64encode(result.stdout).decode()

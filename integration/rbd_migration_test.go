@@ -532,8 +532,8 @@ type rbdMigrationEvidence struct {
 // rbd_trash's omap through librados (pybind/rbd/rbd.pyx migration_status and
 // TrashIterator).
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration since=20
-//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration
 //scenario:covers RBD underlying I/O
 func TestCephRBDMigrationIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

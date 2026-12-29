@@ -284,24 +284,6 @@ class SnapshotTest(unittest.TestCase):
         self.assertTrue(shard["complete"], shard["failures"])
         self.assertEqual((shard["partial_writes_last_complete"], shard["partial_writes_last_complete_epoch"]),
                          ([{"shard": 1, "from": "28'2", "to": "28'3"}, {"shard": 3, "from": "28'3", "to": "28'3"}], 28))
-        def before_tentacle(d):
-            for name in ("shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch"):
-                d.pop(name)
-        capture = Capture()
-        capture.set_file(1, "info", edited(before_tentacle))
-        replicated = {"pgid": "3.7", "last_update": "1'1", "last_complete": "1'1", "log_tail": "0'0"}
-        for family in ("reef", "squid"):
-            with self.subTest(family), patch.object(shard_history.native_env, "ORACLE_RELEASE", shard_history.native_env.RELEASES[family]):
-                shard = capture.snapshot()["shards"][1]
-                self.assertTrue(shard["complete"], shard["failures"])
-                self.assertEqual((shard["partial_writes_last_complete"], shard["partial_writes_last_complete_epoch"]), ([], 0))
-                with self.assertRaisesRegex(shard_history.HistoryError, "no shard ID"):  # nothing names one
-                    shard_history.info_fields(replicated, "3.7")
-        for family in ("tentacle", "umbrella"):
-            with self.subTest(family), patch.object(shard_history.native_env, "ORACLE_RELEASE", shard_history.native_env.RELEASES[family]):
-                shard = capture.snapshot()["shards"][1]
-                self.assertFalse(shard["complete"])
-                self.assertIn("no shard ID", str(shard["failures"]))
         cases = {
             "no shard": edited(lambda d: d.pop("shard")),
             "numeric shard": edited(lambda d: d.update(shard=1)),

@@ -379,7 +379,7 @@ func TestReefSessionFilterOwnership(t *testing.T) {
 	} {
 		got := slices.Clone(rows)
 		got[0].ID, got[0].Address = test.id, test.address
-		err := nameMDSSessions(got, func(filter string) ([]byte, error) {
+		err := bindReefSessionNames(got, "data-", "owned", func(filter string) ([]byte, error) {
 			switch filter {
 			case "auth_name=data-owned":
 				return data, nil
@@ -389,12 +389,12 @@ func TestReefSessionFilterOwnership(t *testing.T) {
 				t.Fatal(filter)
 				return nil, nil
 			}
-		}, "data-owned", "data-native-owned")
+		})
 		if err != nil || got[0].AuthID != test.want {
 			t.Fatal(test, got, err)
 		}
 	}
-	if err := nameMDSSessions(rows, func(string) ([]byte, error) { return data, nil }, "data-owned", "data-native-owned"); err == nil {
+	if err := bindReefSessionNames(rows, "data-", "owned", func(string) ([]byte, error) { return data, nil }); err == nil {
 		t.Fatal("same session matched two auth names")
 	}
 }

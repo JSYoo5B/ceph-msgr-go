@@ -61,11 +61,10 @@ def check_request(request):
 
 
 def template(type_name, run=subprocess.run):
-    """The dencoder's encoding of a default-constructed type_name, its first
-    test value. Without a selected value the Umbrella dencoder aborts."""
+    """The pinned dencoder's encoding of a default-constructed type_name."""
     with tempfile.TemporaryDirectory(prefix="ceph-msgr-osdpeering-") as work:
         path = pathlib.Path(work) / "encoded"
-        proc = run(["ceph-dencoder", "type", type_name, "select_test", "1", "encode", "export", str(path)],
+        proc = run(["ceph-dencoder", "type", type_name, "encode", "export", str(path)],
                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         if proc.returncode != 0:
             raise RuntimeError("ceph-dencoder %s failed: %s" % (type_name, proc.stderr.decode(errors="replace")[-256:]))

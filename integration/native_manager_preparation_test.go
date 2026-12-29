@@ -19,11 +19,10 @@ import (
 // TestCephNativeManagerPreparationIntegration checks native manager readiness
 // and standby state on the isolated preparation fixture before client traffic.
 //
-//ceph:suite key_type=aes service_cipher=aes256k native_mgr_preparation=1 since=19
+//ceph:suite key_type=aes service_cipher=aes256k native_mgr_preparation=1
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 func TestCephNativeManagerPreparationIntegration(t *testing.T) {
-	testcluster.NeedsCeph(t, 19)
 	if nativeProfile().NativeMGRPreparation != "1" {
 		t.Skip("requires the isolated opt-in native MGR preparation acceptance fixture")
 	}

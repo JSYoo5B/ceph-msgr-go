@@ -996,10 +996,10 @@ func (c *fixtureCluster) mdsCephFSCompletionSessions(ctx context.Context, gids .
 		return nil, nil, err
 	}
 	sessions, err := parseMDSSessionsList(data)
-	if err == nil {
-		err = nameMDSSessions(sessions, func(filter string) ([]byte, error) {
+	if err == nil && c.profile.release().Family == "reef" {
+		err = bindReefSessionNames(sessions, "mds-cephfs-completion-", c.mdsFresh.token, func(filter string) ([]byte, error) {
 			return c.mdsCephFSCompletionAsok(ctx, 15*time.Second, "session", "ls", filter)
-		}, "mds-cephfs-completion-"+c.mdsFresh.token, "mds-cephfs-completion-native-"+c.mdsFresh.token)
+		})
 	}
 	if err != nil {
 		return nil, nil, err

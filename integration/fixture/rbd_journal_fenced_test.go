@@ -127,7 +127,6 @@ type fakeRBDJournalFence struct {
 	epoch   uint32
 	pg      []uint32
 	added   []string
-	fetched []string
 	refuse  bool
 	ignored bool
 }
@@ -144,10 +143,6 @@ func (f *fakeRBDJournalFence) ops() rbdJournalFenceOps {
 				f.blocks = append(f.blocks, mdsSessionsBlock{Address: address, Until: "later"})
 				f.epoch++
 			}
-			return nil
-		},
-		fetch: func(_ context.Context, pgid string) error {
-			f.fetched = append(f.fetched, pgid)
 			return nil
 		},
 		held: rbdJournalHeldOps{
@@ -178,13 +173,6 @@ func testRBDJournalFenceAddress(t *testing.T) {
 	if err != nil || !slices.Equal(f.added, []string{"10.0.0.11:0/7"}) || !slices.Equal(r.Commands, []string{"osd blocklist add 10.0.0.11:0/7"}) || len(r.BlocklistBefore) != 0 ||
 		len(r.Blocklist) != 1 || r.Epoch != 31 || r.PGEpoch != 31 || r.Polls != 3 || len(r.Ops) != 1 || r.Ops[0].OSD != 0 {
 		t.Fatal("fence differs", r, err)
-	}
-	if !slices.Equal(f.fetched, []string{"3.0", "3.0"}) {
-		t.Fatal("the primary was not made to fetch the map while it had an older one", f.fetched)
-	}
-	f = &fakeRBDJournalFence{epoch: 30, pg: []uint32{31, 30, 31}}
-	if r, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", []string{"4.1"}, f.ops()); err != nil || len(r.Also) != 1 || !slices.Equal(f.fetched, []string{"4.1"}) {
-		t.Fatal("the other PG was not made to fetch the map", r, f.fetched, err)
 	}
 	for name, f := range map[string]*fakeRBDJournalFence{
 		"blocklisted before":   {blocks: []mdsSessionsBlock{{Address: "10.0.0.11:0/7"}}, epoch: 30, pg: []uint32{31}},

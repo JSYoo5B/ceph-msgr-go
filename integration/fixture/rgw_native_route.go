@@ -75,21 +75,17 @@ func rgwNativeListed(ctx context.Context, dir, name string) error {
 // one exact checkpoint name, no capability or sequence, and every other input at
 // the value the checkpoint itself uses (its cluster is fixed by
 // rgwNativeStartFixture: the image of the selected release, secure Messenger
-// v2, keys and service tickets of one type, IPv4, one MON/BlueStore OSD, one or two MGRs and one
+// v2, aes256k keys and service tickets, IPv4, one MON/BlueStore OSD, one or two MGRs and one
 // gateway). An input the checkpoint would ignore is refused rather than shown
 // in the job's name without effect.
 func rgwNativeProfileProblem(p profile) error {
 	if _, ok := rgwNativeTarget(p.testRun); !ok {
 		return fmt.Errorf("%s=1 requires CEPH_MSGR_TEST_RUN to be exactly ^Name$ of one checkpoint %s, not %q", rgwNativeEnv, rgwNativeCheckpoint, p.testRun)
 	}
-	key := "aes256k"
-	if p.keyType == "aes" {
-		key = "aes" // a patch without aes256k keys
-	}
 	defaults := []struct{ name, value, want string }{
 		{"CEPH_MSGR_TEST_IMAGE", p.image, p.release().Image},
-		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, key},
-		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, key},
+		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, "aes256k"},
+		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, "aes256k"},
 		{"CEPH_MSGR_TEST_CONNECTION_MODE", p.connectionMode, "secure"},
 		{"CEPH_MSGR_TEST_IP_FAMILY", p.ipFamily, "4"},
 		{"CEPH_MSGR_TEST_RUNTIME", p.runtime, "container"},
@@ -158,7 +154,7 @@ func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writ
 	}
 	cmd := exec.CommandContext(ctx, "go", rgwNativeArguments(name)...)
 	cmd.Dir = dir
-	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", cephEnv: p.release().Version, "CEPH_MSGR_TEST_KEY_TYPE": p.keyType, "GOWORK": "off"}, true)
+	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", cephEnv: p.release().Version, "GOWORK": "off"}, true)
 	cmd.Stderr = os.Stderr
 	output, err := cmd.StdoutPipe()
 	if err != nil {

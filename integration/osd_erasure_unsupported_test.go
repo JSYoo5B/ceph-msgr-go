@@ -10,11 +10,9 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -243,7 +241,7 @@ func erasureOwnedPool(t *testing.T, ctx context.Context, width erasureWidth, opt
 // the client refuses for an erasure-coded placement in their own contracts;
 // other plugins; a degraded PG.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK2M2, true)
@@ -252,7 +250,7 @@ func TestCephOSDErasureOptimizedK2M2UnsupportedOperationsIntegration(t *testing.
 // The same operations and refusals on an optimized isa k=3,m=1 pool, whose
 // primary shares the PG with two shards that may not lead.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK3M1, true)
@@ -261,7 +259,7 @@ func TestCephOSDErasureOptimizedK3M1UnsupportedOperationsIntegration(t *testing.
 // The same operations and refusals on an optimized isa k=4,m=2 pool over the
 // six-OSD topology.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK4M2, true)
@@ -329,9 +327,6 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		{name: "writefull-then-omap-set-absent", object: absent, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1},
 	}
 	for i, tc := range cases {
-		if optimized && strings.Contains(tc.name, "omap") && testcluster.RunsCeph(21) {
-			continue // Umbrella stores the OMAP of an optimized pool
-		}
 		t.Run(tc.name, func(t *testing.T) {
 			target := route
 			if tc.object == absent {

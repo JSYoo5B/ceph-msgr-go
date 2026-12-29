@@ -166,7 +166,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // issues).
 //
 //spec:live MDS daemon object traffic
-//ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {

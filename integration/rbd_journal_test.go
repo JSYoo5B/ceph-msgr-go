@@ -1009,7 +1009,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			t.Fatal("native RBD journal receipt differs", action, result.Error)
 		}
 		// librbd and the journaler log failed steps at error level.
-		if len(rbdNativeErrors(result.Process.Stderr)) != 0 {
+		if len(result.Process.Stderr) != 0 {
 			t.Fatalf("native RBD journal %s logged errors: %q", action, result.Process.Stderr)
 		}
 		for _, cli := range []*nativeRBDJournalCLI{n.Info, n.Status, n.Inspect} {

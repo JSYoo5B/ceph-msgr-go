@@ -36,7 +36,7 @@ const (
 // not by gateway attribution, because radosgw-admin removes tails as its own
 // client. Multipart and faults during the upload are not covered.
 //
-//ceph:cluster rgw_native=1 since=19
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
 func TestRGWNativeMultiStripeIntegration(t *testing.T) {
 	rgwNativeMultiStripeScenario(t, false)
@@ -308,7 +308,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 		sentinel = &manifest.Sentinel.OID
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": rgwNativeKey,
+		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": "aes256k",
 		"bytes": len(payload), "sha256": payloadHash, "stripes": layout, "head_sentinel": sentinel,
 		"native_index_shard": shard, "gc_chains": tagCount,
 		"put_reception": putReceipt, "delete_head_remove": removeReceipt, "delete_gc_enqueue": enqueueReceipt,

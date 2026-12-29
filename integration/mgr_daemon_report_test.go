@@ -351,8 +351,8 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 // ceph/ceph/blob/v20.2.4/src/mon/Session.h (the `sessions` dump).
 //
 //spec:live MGR daemon MON channel
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
 //scenario:covers Daemon-to-daemon
 func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	controlDir := stockFixture(t, false)

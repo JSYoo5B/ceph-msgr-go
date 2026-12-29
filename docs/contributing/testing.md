@@ -35,9 +35,9 @@ which needs pull access to `quay.io/ceph/ceph`:
 
 ```sh
 make integration TESTS=smoke
-make integration TESTS='TestCephMapWait*' RELEASE=19.2.8
+make integration TESTS='TestCephMapWait*' RELEASE=20.2.4
 python3 .github/scripts/tests.py list osd
-python3 .github/scripts/tests.py run osd --release 21.2.2
+python3 .github/scripts/tests.py run osd --release 20.2.4
 ```
 
 `tests.py --help` explains the words of a selection. Every case starts a cluster of
@@ -63,12 +63,7 @@ func TestCephOSDNameIntegration(t *testing.T) {
   of those cases.
 - A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
   fixture owns the defaults, so write only what differs.
-- `since=19` names the first Ceph release that can run the case. A test that runs
-  in a suite, and a subtest, calls `testcluster.NeedsCeph(t, 19)` instead.
-  `until=20` names the last release, for one that a later release breaks. Name the
-  issue beside it.
-  `needs=auth_epoch` leaves out the older patches of a release whose MON has no
-  authentication epoch. `manual=1` keeps a long run out of every choice except its own name.
+- `manual=1` keeps a long run out of every choice except its own name.
   `osd_native_clients=1` compares the Go client with C++ clients that are built
   from the Ceph source.
 - `//scenario:covers <Path>` names a path of the environment scope table in
@@ -111,7 +106,9 @@ size.
 2. Copy the file to `integration/fixture/ceph_releases.json`.
 3. Add the submodule commits of that source to `tools/native_builder.py` before
    using a native encoder. Keep earlier vectors and their provenance.
-4. Run `make test python`, then `/ci run all on <version>` in the pull request.
+4. Add the version to `RELEASES` in `.github/scripts/tests.py` and to the choices of
+   `.github/workflows/tests.yml`.
+5. Run `make test python`, then `/ci run all on <version>` in the pull request.
 
 ## Other platforms
 

@@ -54,7 +54,7 @@ import (
 // verified: FAILOK and daemon faults during a compound.
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	fixture := osdFixture
@@ -92,10 +92,6 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	wrong := bytes.Clone(data[4:8])
 	wrong[1] ^= 0xff
 	long := bytes.Repeat([]byte{'x'}, 101)
-	compared := int32(1)
-	if squidOmapValues(t) {
-		compared = 0
-	}
 	cases := []struct {
 		name    string
 		head    readCompoundModel
@@ -104,7 +100,7 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 		failing int
 	}{
 		{"every-read-kind-succeeds", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcXattrs(), rcCmpXattr("a", osd.XattrEqual, []byte("alpha")),
-			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, compared, -1},
+			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, 1, -1},
 		{"cmpxattr-false-after-read-stat", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcRead(16, 16)}, -125, 2},
 		{"assert-lower-after-xattrs-read", model, []readCompoundOp{rcXattrs(), rcRead(8, 24), rcAssert(v - 1), rcStat()}, -34, 2},
 		{"assert-higher-after-xattrs", model, []readCompoundOp{rcXattrs(), rcAssert(v + 1), rcRead(0, 8)}, -75, 1},
