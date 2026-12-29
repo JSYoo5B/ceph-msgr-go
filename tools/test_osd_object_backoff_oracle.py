@@ -78,18 +78,21 @@ class ObjectBackoffOracleTests(unittest.TestCase):
 
     def test_parse_native_objecter_log(self):
         name = ABSENT
-        text = "\n".join([
-            "2026-10-16T01:00:00.100+0000 ffff 15 client.4500.objecter _send_op 1 to 2.3 on osd.1",
-            "2026-10-16T01:00:00.200+0000 ffff 10 client.4500.objecter handle_osd_backoff osd_backoff(2.3 block id 1 "
-            "[2:c0000000:::%s:head,2:c0000000:::%s:head) e45)" % (name, name),
-            "2026-10-16T01:00:06.000+0000 ffff 10 client.4500.objecter handle_osd_backoff osd_backoff(2.3 unblock id 1 "
-            "[2:c0000000:::%s:head,2:c0000000:::%s:head) e45)" % (name, name),
-            "2026-10-16T01:00:06.001+0000 ffff 15 client.4500.objecter _send_op 1 to 2.3 on osd.1",
-            "unrelated line"])
-        parsed = oracle.parse_log(text, name)
-        self.assertEqual([b["op"] for b in parsed["backoffs"]], ["block", "unblock"])
-        self.assertTrue(all(b["single_object"] and b["begin_has_object"] and b["epoch"] == 45 for b in parsed["backoffs"]))
-        self.assertEqual([(s["tid"], s["osd"]) for s in parsed["sends"]], [(1, 1), (1, 1)])
+        for release, version in (("reef", " v1"), ("squid and later", "")):
+            text = "\n".join([
+                "2026-10-16T01:00:00.100+0000 ffff 15 client.4500.objecter _send_op 1 to 2.3 on osd.1",
+                "2026-10-16T01:00:00.200+0000 ffff 10 client.4500.objecter handle_osd_backoff osd_backoff(2.3 block id 1 "
+                "[2:c0000000:::%s:head,2:c0000000:::%s:head) e45)%s" % (name, name, version),
+                "2026-10-16T01:00:06.000+0000 ffff 10 client.4500.objecter handle_osd_backoff osd_backoff(2.3 unblock id 1 "
+                "[2:c0000000:::%s:head,2:c0000000:::%s:head) e45)%s" % (name, name, version),
+                "2026-10-16T01:00:06.001+0000 ffff 15 client.4500.objecter _send_op 1 to 2.3 on osd.1",
+                "unrelated line"])
+            with self.subTest(release=release):
+                parsed = oracle.parse_log(text, name)
+                self.assertEqual([b["op"] for b in parsed["backoffs"]], ["block", "unblock"])
+                self.assertTrue(all(b["single_object"] and b["begin_has_object"] and b["epoch"] == 45
+                                    for b in parsed["backoffs"]))
+                self.assertEqual([(s["tid"], s["osd"]) for s in parsed["sends"]], [(1, 1), (1, 1)])
 
     def test_ack_history_matches_only_object_bounds(self):
         bounds = "[2:c0000000:::%s:head,2:c0000000:::%s:head)" % (ABSENT, ABSENT)

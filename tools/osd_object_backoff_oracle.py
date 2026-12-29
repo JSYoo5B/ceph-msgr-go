@@ -67,9 +67,10 @@ NATIVE_SECONDS = 360
 ACTIONS = ("prepare", "config", "wait-osd", "put", "wait-degraded", "native-start", "native-finish",
            "native-stat", "ops", "ack-history", "restore")
 
+# Reef prints the header version of the message after it, later releases do not.
 BACKOFF_LINE = re.compile(
     r"^(\S+ \S+) .*handle_osd_backoff osd_backoff\(([0-9]+\.[0-9a-f]+(?:s[0-9]+)?) (block|unblock|ack-block) "
-    r"id ([0-9]+) \[([^,\]]*),([^,\)]*)\) e([0-9]+)\)\s*$")
+    r"id ([0-9]+) \[([^,\]]*),([^,\)]*)\) e([0-9]+)\)(?: v[0-9]+)?\s*$")
 SEND_LINE = re.compile(r"^(\S+ \S+) .*_send_op ([0-9]+) to ([0-9]+\.[0-9a-f]+) on osd\.([0-9]+)\s*$")
 HELD_LINE = re.compile(r"^(\S+ \S+) .*_send_op backoff ([0-9]+\.[0-9a-f]+) id ([0-9]+) on .*$")
 
