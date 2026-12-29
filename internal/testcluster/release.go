@@ -47,6 +47,21 @@ func FixtureRelease(t testing.TB) CephRelease {
 	return r
 }
 
+// NeedsCeph skips a test that others start, such as one in a suite, on a cluster
+// older than this release. It is the first statement of the test, with the reason
+// beside it. .github/scripts/tests.py reads it there to refuse the test by name on
+// such a release, and tells its skip from every other one by this message. A test
+// with clusters of its own declares since=<release> on their //ceph: lines.
+func NeedsCeph(t testing.TB, number uint8) {
+	t.Helper()
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
+		return // no cluster: the test skips itself
+	}
+	if r := FixtureRelease(t); r.Number < number {
+		t.Skipf("%s needs Ceph %d, and the cluster runs %s", t.Name(), number, r.Version)
+	}
+}
+
 // FixtureSource reports whether a control receipt names the selected source commit.
 func FixtureSource(commit string) bool {
 	r, err := readRelease()

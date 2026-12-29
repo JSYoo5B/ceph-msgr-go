@@ -89,7 +89,9 @@ per line:
   release, 20.2.6, runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
   Naming a release that does not run the selected area or test is such a mistake,
-  also as part of `all`: name the releases for `osd` instead. The five tests that
+  also as part of `all`: name the releases for `osd` instead. So is naming a test
+  that [starts with a later release](testing.md#declaring-the-cluster), also with a
+  pattern that reaches others: name the area, which leaves it out. The five tests that
   compare with a C++ client run only on the default release, for which it is built.
 - The same holds for `/ci drop` and `/ci retry` of something that is not required.
   What is required can be dropped even if its test no longer exists.
@@ -151,9 +153,13 @@ python3 .github/scripts/tests.py run 'TestCephMapWaitIntegration key_type=aes' -
 | --- | --- |
 | `TestX: fail` | An assertion failed. Read the output from the first error. |
 | `TestX: skip` | The test skipped itself on a cluster that was declared for it. |
+| `no test passed` | Every test of the cluster skipped. If they need a later release, the cluster lacks `since=`. |
 | `TestX: no result` | The process ended first: a panic, a timeout or a cancelled job. |
 | `left behind: container ...` | The tests ended, but something was still there a minute later. |
 | `cannot pull ...` | The registry did not answer four times. Run the job again. |
+
+The job summary names each test that a cluster left out because its release is too
+early for it, such as `without TestX, which needs Ceph 20`.
 
 Run a failed job again only to learn whether the failure repeats. A test that
 passes on the second attempt is flaky and needs an issue.
@@ -170,16 +176,18 @@ that the fixture kept.
 | Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | `rbd`, `rgw` |
+| Squid 19.2.8 | `rbd`, `rgw`, without the tests that start with Tentacle |
 
 Nothing else can be chosen, in a command, by hand or on your machine. On a release
 that does not run every area, `all` and `smoke` mean their tests in its areas, and a
 selection that names another area or test is refused. So is a pattern that reaches
 one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each area runs every
-cluster that its tests declare.
+cluster that its tests declare, except those that start with a later release.
+`tests.py list rbd --release 19.2.8` shows what is left.
 
-The library supports more releases than CI tests. Reef, Squid and the other areas of
-Umbrella have only the evidence that SPEC.md records. They are added one area at a
-time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
+The library supports more releases than CI tests. Reef and the other areas of
+Umbrella and Squid have only the evidence that SPEC.md records. They are added one
+area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ## Periodic runs
 
@@ -200,7 +208,7 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-tested release in its areas, 105 jobs. Its required check is `Release tests` instead
+tested release in its areas, 112 jobs. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 
