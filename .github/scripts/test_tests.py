@@ -1,5 +1,6 @@
 import contextlib
 import fnmatch
+import http.client
 import io
 import json
 import os
@@ -9,8 +10,18 @@ import stat
 import tempfile
 import unittest
 from unittest import mock
+import urllib.error
 
 import tests
+
+
+def registry(*patches, error=None):
+    """The Ceph registry has the pinned patches and these, or cannot be read."""
+    def published(major):
+        if error:
+            raise ValueError("the Ceph registry could not be read (%s)" % error)
+        return {patch for patch in (*tests.RELEASES, *patches) if tests.number(patch) == major}
+    return mock.patch.object(tests, "published", published)
 
 
 class Selection(unittest.TestCase):
@@ -117,6 +128,28 @@ class Selection(unittest.TestCase):
                 for words in ([word], ["rbd", word], [word, "all"]):
                     with self.subTest(words), self.assertRaisesRegex(ValueError, "needs a later release than 19.2.8 for .*" + test):
                         self.select(*words, release="19.2.8")
+
+    def test_a_later_published_patch_runs_what_the_pinned_one_before_it_runs(self):
+        with registry("19.2.9", "19.2.10", "20.2.5", "20.2.7", "21.2.3"):
+            for release, pinned in {"19.2.9": "19.2.8", "19.2.10": "19.2.8", "20.2.5": "20.2.4", "20.2.7": "20.2.4", "21.2.3": "21.2.2"}.items():
+                for words in (["all"], ["smoke"], ["rbd", "rgw"], ["TestCephRBDMirror*"]):
+                    with self.subTest(release=release, words=words):
+                        self.assertEqual(self.select(*words, release=release), self.select(*words, release=pinned))
+                self.assertEqual(self.changed("integration/rbd_mirror_test.go", release=release),
+                                 self.changed("integration/rbd_mirror_test.go", release=pinned))
+            with self.assertRaisesRegex(ValueError, "needs osd, and 21.2.3 runs only mon, mgr, mds, rbd, rgw"):
+                self.select("osd", release="21.2.3")
+            with self.assertRaisesRegex(ValueError, "needs a later release than 19.2.9"):
+                self.select(self.TENTACLE[0], release="19.2.9")
+
+    def test_the_areas_are_those_of_the_last_pinned_patch_before(self):
+        with mock.patch.object(tests, "RELEASES", {"20.2.10": ("mon", "osd"), "20.2.4": ("mon",), "19.2.8": ("rbd",)}):
+            self.assertEqual({release: tests.areas_on(release) for release in ("20.2.4", "20.2.9", "20.2.10", "20.2.11", "19.2.9")},
+                             {"20.2.4": ("mon",), "20.2.9": ("mon",), "20.2.10": ("mon", "osd"), "20.2.11": ("mon", "osd"), "19.2.9": ("rbd",)})
+
+    def test_a_document_does_not_hide_a_wrong_release(self):
+        with registry(), self.assertRaisesRegex(ValueError, "not on '19.2.7'"):
+            self.changed("README.md", release="19.2.7")
 
     def test_the_order_of_the_words_changes_nothing(self):
         for release in ("20.2.6", "20.2.4"):
@@ -302,9 +335,34 @@ class Commands(unittest.TestCase):
         self.assertIn("no test matches", self.plan("smoke", "TestNothing"))
         self.assertIn("has no test that runs on 20.2.4", self.plan("smoke", "TestCephOSDSparseReadIntegration", "--release", "20.2.4"))
         self.assertIn("has no test that runs on 20.2.4", self.plan("TestCephOSDSparseReadIntegration", "--release", "all"))
-        for release in ("20.2.3", "20.2.5", "19.2.7", "18.2.7", "21.2.0"):
-            self.assertIn("invalid choice", self.plan("smoke", "--release", release))
-        self.assertEqual({job["release"] for job in self.plan("smoke", "--release", "all")}, set(tests.RELEASES))
+        with registry("19.2.9"):  # all means the pinned ones
+            self.assertEqual({job["release"] for job in self.plan("smoke", "--release", "all")}, set(tests.RELEASES))
+
+    def test_a_run_by_hand_takes_a_later_published_patch_and_no_other(self):
+        # The workflow Tests hands its release to plan as it is.
+        found = tests.find_cases()
+        self.enterContext(mock.patch.object(tests, "find_cases", return_value=found))
+        # A release that is let through by mistake must not start a cluster here.
+        self.enterContext(mock.patch.object(tests, "run", side_effect=AssertionError("it ran")))
+        case = next(name for name, case in found[0].items() if case.area == "rgw")
+        with registry("18.2.8", "19.2.7", "19.2.9", "20.2.3"):
+            self.assertEqual({job["release"] for job in self.plan("smoke", "--release", "19.2.9")}, {"19.2.9"})
+            for command, word in (("plan", "smoke"), ("list", "smoke"), ("run", "smoke"), ("env", case)):
+                for release in ("20.2.3", "19.2.7", "18.2.7", "18.2.8", "21.2.0", "22.2.0", "20.3.7", "19.2", "19.2.9-1", "19.2.9\n", "v19.2.9",
+                                "$(id)", "", "19.2.9 20.2.6"):
+                    with self.subTest(command=command, release=release):
+                        self.assertIn("and later patches of these releases, not on %r" % release,
+                                      self.plan(word, "--release", release, command=command))
+                for release in ("19.2.10", "19.2.09"):
+                    with self.subTest(command=command, release=release):
+                        self.assertIn("the Ceph registry has no " + release, self.plan(word, "--release", release, command=command))
+
+    def test_a_run_by_hand_without_the_registry(self):
+        with registry(error="timed out"):
+            for release in tests.RELEASES:
+                self.assertEqual({job["release"] for job in self.plan("smoke", "--release", release)}, {release})
+            self.assertIn("could not be read (timed out)", self.plan("smoke", "--release", "19.2.9"))
+            self.assertIn("not on '19.2.7'", self.plan("smoke", "--release", "19.2.7"))
 
     def test_a_run_by_hand_refuses_what_the_release_does_not_run(self):
         # The workflow Tests calls plan. A desk uses the other commands too.
@@ -350,14 +408,59 @@ class Commands(unittest.TestCase):
                 expected += sorted(chosen, key=lambda name: (found[0][name].area, name)) + ["%d tests on %s" % (len(chosen), release)]
             self.assertEqual([re.sub(r"^\w+ +(Test.*)   \(all\)$", r"\1", line) for line in printed.getvalue().splitlines()], expected)
 
-    def test_the_workflow_offers_these_releases(self):
+    def test_the_workflow_hands_the_release_over_as_one_word(self):
         workflow = (tests.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        offered, default = re.search(
-            r"      release:\n        type: choice\n        options: \[(.*)\]\n        default: '(.*)'\n", workflow).groups()
-        self.assertEqual(offered.replace("'", "").split(", "), [*tests.RELEASES, "all"])
-        self.assertEqual(default, tests.DEFAULT)
+        self.assertRegex(workflow, r"      release:\n        description: .*\n        default: '%s'\n" % re.escape(tests.DEFAULT))
+        # Anybody who can start it writes this text, so the shell sees it only as a quoted variable.
+        self.assertEqual(re.findall(r".*inputs\.release.*", workflow), ["          RELEASE: ${{ inputs.release }}"])
+        self.assertEqual(re.findall(r"\S*\$\{?RELEASE\S*", workflow), ['"$RELEASE"'])
         # Without a default, a run started without a runner gets an empty one, and no job starts.
         self.assertIn("ubuntu-24.04-arm]\n        default: %s\n" % tests.RUNNER, workflow)
+
+
+class Registry(unittest.TestCase):
+    def setUp(self):
+        tests.published.cache_clear()
+        self.addCleanup(tests.published.cache_clear)
+
+    def answer(self, *replies):
+        """The registry gives these replies, one for each page."""
+        replies, self.asked = iter(replies), []
+
+        def urlopen(url, timeout):
+            self.asked.append(url)
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return io.BytesIO(reply if isinstance(reply, bytes) else json.dumps(reply).encode())
+        self.enterContext(mock.patch.object(tests.urllib.request, "urlopen", urlopen))
+
+    def test_every_page_is_read_once(self):
+        self.answer({"tags": [{"name": "v19.2.9"}, {"name": "v19.2.9-20261201"}], "has_additional": True},
+                    {"tags": [{"name": "v19.2.10"}], "has_additional": False})
+        for _ in range(2):
+            self.assertEqual(tests.published(19), {"19.2.9", "19.2.9-20261201", "19.2.10"})
+        self.assertEqual([re.search(r"&page=(\d+)&filter_tag_name=like:(.*)", url).groups() for url in self.asked],
+                         [("1", "v19.2."), ("2", "v19.2.")])
+
+    def test_what_cannot_be_read_is_not_absent(self):
+        more = {"tags": [{"name": "v19.2.9"}], "has_additional": True}
+        for replies, reason in (([urllib.error.URLError("no route")], "no route"), ([TimeoutError("timed out")], "timed out"),
+                                ([urllib.error.HTTPError("", 502, "Bad Gateway", {}, None)], "Bad Gateway"),
+                                ([http.client.IncompleteRead(b"")], "IncompleteRead"), ([b"<html>"], "Expecting value"),
+                                ([{"error": "x"}], "tags"), ([[]], "indices"), ([more, TimeoutError("timed out")], "timed out"),
+                                ([more] * 9, "too many pages")):
+            with self.subTest(reason):
+                self.answer(*replies)
+                with self.assertRaisesRegex(ValueError, r"registry could not be read \(.*%s.*so only 20\.2\.6, .* can run now" % reason):
+                    tests.select(["rgw"], *tests.find_cases(), "19.2.9")
+
+    def test_a_pinned_patch_needs_no_registry(self):
+        self.answer()
+        found = tests.find_cases()
+        for release in tests.RELEASES:
+            self.assertTrue(tests.select(["all"], *found, release))
+        self.assertEqual(self.asked, [])
 
 
 class Declarations(unittest.TestCase):
