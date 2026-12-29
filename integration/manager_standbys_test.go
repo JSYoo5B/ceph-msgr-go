@@ -62,7 +62,7 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 			Modules              []string            `json:"modules"`
 			Services             map[string]string   `json:"services"`
 			AlwaysOnModules      map[uint32][]string `json:"always_on_modules"`
-			ForceDisabledModules []string            `json:"force_disabled_modules"`
+			ForceDisabledModules *[]string           `json:"force_disabled_modules"`
 			AvailableModules     []struct {
 				Name        string                               `json:"name"`
 				CanRun      bool                                 `json:"can_run"`
@@ -78,6 +78,17 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 			// A newer subscribed map can overtake the independent read. Repeat
 			// only that read until both views describe the same committed epoch.
 			continue
+		}
+		version, epoch := receivedManagerMap(t, ctx, oracle.Epoch)
+		if epoch != oracle.Epoch {
+			continue
+		}
+		if err := managerMapPolicyField(version, oracle.ForceDisabledModules != nil); err != nil {
+			t.Fatalf("epoch %d: %v", oracle.Epoch, err)
+		}
+		var forceDisabled []string
+		if oracle.ForceDisabledModules != nil {
+			forceDisabled = append(forceDisabled, *oracle.ForceDisabledModules...)
 		}
 		var expected []control.StandbyManager
 		for _, standby := range oracle.Standbys {
@@ -95,7 +106,7 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 			available = append(available, cephmaps.ModuleInfo{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString, Options: options})
 		}
 		enabled := append([]string(nil), oracle.Modules...)
-		if state.Manager.Available != oracle.Available || state.Manager.Name != oracle.Name || state.Manager.GlobalID != oracle.ID || !reflect.DeepEqual(state.Manager.Standbys, expected) || !reflect.DeepEqual(state.Manager.EnabledModules, enabled) || !reflect.DeepEqual(state.Manager.AvailableModules, available) || !maps.Equal(state.Manager.Services, oracle.Services) || !reflect.DeepEqual(state.Manager.AlwaysOnModules, oracle.AlwaysOnModules) || !reflect.DeepEqual(state.Manager.ForceDisabledModules, append([]string(nil), oracle.ForceDisabledModules...)) {
+		if state.Manager.Available != oracle.Available || state.Manager.Name != oracle.Name || state.Manager.GlobalID != oracle.ID || !reflect.DeepEqual(state.Manager.Standbys, expected) || !reflect.DeepEqual(state.Manager.EnabledModules, enabled) || !reflect.DeepEqual(state.Manager.AvailableModules, available) || !maps.Equal(state.Manager.Services, oracle.Services) || !reflect.DeepEqual(state.Manager.AlwaysOnModules, oracle.AlwaysOnModules) || !reflect.DeepEqual(state.Manager.ForceDisabledModules, forceDisabled) {
 			t.Fatal("snapshot differs from same-epoch native MgrMap", state.Manager, oracle)
 		}
 		t.Logf("epoch %d: active %s/%d, standbys %+v match native MgrMap", oracle.Epoch, oracle.Name, oracle.ID, expected)
@@ -106,7 +117,7 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 			count += len(module.Options)
 		}
 		t.Logf("epoch %d: %d module option descriptors match native MgrMap", oracle.Epoch, count)
-		t.Logf("epoch %d: %d release policies and force-disabled modules %v match native MgrMap", oracle.Epoch, len(oracle.AlwaysOnModules), oracle.ForceDisabledModules)
+		t.Logf("epoch %d: map version %d, %d release policies and force-disabled modules %v (field %t) match native MgrMap", oracle.Epoch, version, len(oracle.AlwaysOnModules), forceDisabled, oracle.ForceDisabledModules != nil)
 		return state
 	}
 }
