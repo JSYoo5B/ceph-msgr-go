@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"regexp"
 	"testing"
 )
@@ -11,7 +12,10 @@ var rbdKeyringSearch = regexp.MustCompile(`(?m)^\S+ [0-9a-f]+ -1 (auth: unable t
 
 // rbdNativeErrors is what a native RBD tool logged at error level.
 func rbdNativeErrors(stderr []byte) []byte {
-	return bytes.TrimSpace(rbdKeyringSearch.ReplaceAll(stderr, nil))
+	if !testcluster.RunsCeph(19) {
+		stderr = rbdKeyringSearch.ReplaceAll(stderr, nil)
+	}
+	return bytes.TrimSpace(stderr)
 }
 
 func TestRBDNativeErrorsKeepsEveryOtherLine(t *testing.T) {
