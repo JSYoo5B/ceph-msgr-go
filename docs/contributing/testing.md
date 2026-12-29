@@ -112,10 +112,11 @@ size.
 3. Add the submodule commits of that source to `tools/native_builder.py` before
    using a native encoder. Keep earlier vectors and their provenance.
 4. Add the version with the areas that pass to `RELEASES` in
-   `.github/scripts/tests.py`, and to the choices of `.github/workflows/tests.yml`.
+   `.github/scripts/tests.py`.
 5. Run `make test python`, then start the Tests workflow on the branch with `all` and
-   the new version. `/ci` knows the version only after the merge, because it reads
-   `RELEASES` from the default branch.
+   the new version. `/ci` knows a new release or area only after the merge, because it
+   reads `RELEASES` from the default branch. A
+   [later patch](ci.md#later-patches) of a tested release needs none of this to run.
 
 ## Other platforms
 
