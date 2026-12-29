@@ -24,17 +24,15 @@ metadata["services"] = full["services"]
 # the key "module", so keep every pair rather than losing all but the last one.
 releases = {name: code for code, name in enumerate(("octopus", "pacific", "quincy", "reef", "squid", "tentacle", "umbrella"), 15)}
 metadata["always_on_modules"] = {releases[name]: modules for name, modules in full["always_on_modules"].items()}
-# Reef v18.2.7 src/mon/MgrMap.h ends at v13, before this policy.
-# Require the field on every newer pin, even for an empty policy.
-if json.loads((output / "ceph-release.json").read_text())["family"] == "reef":
-    if "force_disabled_modules" in full:
-        raise SystemExit("Unexpected v14 policy in a Reef manager map")
-    policy_pairs = []
-else:
+# Patches of one release differ in whether their map has this policy, and the
+# dump does not name the version of the map. Record a missing field as null, not
+# as an empty policy: the test compares it with the version that a client received.
+metadata["force_disabled_modules"] = None
+if "force_disabled_modules" in full:
     policy_pairs = dict(json.loads(payload, object_pairs_hook=list))["force_disabled_modules"]
-if any(name != "module" for name, _ in policy_pairs):
-    raise SystemExit("Unexpected native force-disabled module formatter")
-metadata["force_disabled_modules"] = [module for _, module in policy_pairs]
+    if any(name != "module" for name, _ in policy_pairs):
+        raise SystemExit("Unexpected native force-disabled module formatter")
+    metadata["force_disabled_modules"] = [module for _, module in policy_pairs]
 # Fixed Tentacle common/options.h formatter names. Only the independent
 # comparison copy changes representation; product snapshots keep wire codes.
 # "unknown" is deliberately rejected because the formatter loses the code.

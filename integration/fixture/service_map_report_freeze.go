@@ -5,8 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 // The control service-map-report-freeze keeps the active MGR's next
@@ -43,7 +48,12 @@ import (
 const (
 	serviceMapFreezeReceipt = "service-map-report-freeze.json"
 	serviceMapFreezeTick    = "3600"
-	serviceMapFreezeGrace   = "900"
+	// serviceMapFreezeGrace, in seconds, has two bounds. It must outlast the
+	// freeze: the test reads its last evidence about 80 seconds after the
+	// freeze began, or 140 if holder B takes the whole minute that it has to
+	// register. And on Reef the host must have been up for longer (see
+	// serviceMapFreezeNeedsUptime), so 15 minutes would fail on a new CI runner.
+	serviceMapFreezeGrace = "180"
 )
 
 // serviceMapFreezeDaemon is the change of one option on one daemon: its
@@ -143,10 +153,60 @@ func serviceMapFreezeChange(ctx context.Context, daemon, option, value string, s
 	return d
 }
 
+// serviceMapFreezeNeedsUptime reports whether the MONs of a release drop every MGR
+// while their host has been up for less than the grace. src/mon/MgrMonitor.cc tick
+// subtracts the grace from a monotonic clock that starts with the host. Up to Reef
+// that clock is unsigned (src/common/ceph_time.h coarse_mono_clock), so the result
+// wraps around and every beacon looks too old. From Squid on it is signed.
+func serviceMapFreezeNeedsUptime(release cephRelease) bool { return release.Number < 19 }
+
+// serviceMapFreezeClock prints the clock that the MONs subtract the grace from.
+// Unlike /proc/uptime it leaves out the time that the host was suspended.
+var serviceMapFreezeClock = []string{"python3", "-c", "import time; print(time.clock_gettime(time.CLOCK_MONOTONIC))"}
+
+// serviceMapFreezeHostAge refuses a host whose clock, as serviceMapFreezeClock
+// printed it, has not passed the grace.
+func serviceMapFreezeHostAge(clock string) error {
+	uptime, err := time.ParseDuration(strings.TrimSpace(clock) + "s")
+	if err != nil {
+		return fmt.Errorf("read the uptime of the MONs' host: %w", err)
+	}
+	grace, err := time.ParseDuration(serviceMapFreezeGrace + "s")
+	if err != nil {
+		return err
+	}
+	if uptime <= grace {
+		return fmt.Errorf("the MONs' host has been up for %s, but a mon_mgr_beacon_grace of %s needs a longer uptime: the MONs would drop every MGR",
+			uptime.Round(time.Second), grace)
+	}
+	return nil
+}
+
+// serviceMapFreezeHostClock reads the clock in the first MON that answers. The
+// MONs share one kernel, and one of them may be stopped.
+func serviceMapFreezeHostClock(ctx context.Context, mons []*ceph.MonitorContainer) (string, error) {
+	errs := []error{errors.New("no MON answered with the uptime of its host")}
+	for _, mon := range mons {
+		call, cancel := context.WithTimeout(ctx, 15*time.Second)
+		code, stream, err := mon.Exec(call, serviceMapFreezeClock, tcexec.Multiplexed())
+		var data []byte
+		if err == nil {
+			data, err = io.ReadAll(io.LimitReader(stream, 4096))
+		}
+		cancel()
+		if err == nil && code == 0 {
+			return string(data), nil
+		}
+		errs = append(errs, fmt.Errorf("mon.%s: exit=%d: %v", mon.DaemonName, code, err))
+	}
+	return "", errors.Join(errs...)
+}
+
 // serviceMapReportFreezeControl answers "<id> <token> <on|off|pending>". A
 // change it cannot make on a daemon, such as on a stopped MON, or a pending
 // read that fails is still answered, with that error; only a malformed
-// request fails the control.
+// request fails the control. "on" changes nothing where the MONs would drop the
+// MGRs, and answers with the error of serviceMapFreezeHostAge.
 func (c *fixtureCluster) serviceMapReportFreezeControl(ctx context.Context, out string, fields []string) error {
 	if len(fields) != 3 || !serviceMapBindingToken.MatchString(fields[1]) || !slices.Contains([]string{"on", "off", "pending"}, fields[2]) {
 		return errors.New("invalid ServiceMap report freeze request")
@@ -169,8 +229,19 @@ func (c *fixtureCluster) serviceMapReportFreezeControl(ctx context.Context, out 
 	}
 	r := serviceMapFreezeReceiptV1{Token: fields[1], Action: fields[2], Daemons: []serviceMapFreezeDaemon{}}
 	var errs []error
+	mons, err := c.cluster.Monitors(ctx)
+	if err == nil && fields[2] == "on" && serviceMapFreezeNeedsUptime(c.profile.release()) {
+		var clock string
+		if clock, err = serviceMapFreezeHostClock(ctx, mons); err == nil {
+			err = serviceMapFreezeHostAge(clock)
+		}
+		if err != nil {
+			r.Error = err.Error()
+			return writeServiceMapFreezeReceipt(out, r)
+		}
+	}
 	// The MONs first: a MGR that stops beaconing must not be failed.
-	if mons, err := c.cluster.Monitors(ctx); err != nil {
+	if err != nil {
 		errs = append(errs, err)
 	} else {
 		for _, mon := range mons {
