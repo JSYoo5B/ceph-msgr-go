@@ -1,35 +1,18 @@
-"""Tests of the native OSD client builder (tools/osd_native_clients.py) and
-of the native workflow steps that stage its clients."""
+"""Tests of the native OSD client builder (tools/osd_native_clients.py)."""
 import contextlib
 import hashlib
 import io
 import json
 import subprocess
 from pathlib import Path
-import re
 import tempfile
 import types
 import unittest
 from unittest import mock
 
 import build_sparse_read_oracle
-import native_test_results
 import osd_native_clients as clients
 
-ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW = ROOT / ".github" / "workflows" / "native-scenarios.yml"
-
-
-def job(text, name):
-    start = text.index("\n  %s:\n" % name)
-    end = re.search(r"(?m)^  [a-z_]+:\n", text[start + 2:])
-    return text[start:start + 2 + end.start()] if end else text[start:]
-
-
-def step(text, name):
-    start = text.index("      - name: %s\n" % name)
-    end = text.find("\n      - ", start + 1)
-    return text[start:] if end < 0 else text[start:end]
 
 
 class ClientTreeTest(unittest.TestCase):
@@ -37,7 +20,7 @@ class ClientTreeTest(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory()
         self.root = Path(self.scratch.name)
         (self.root / "tools").mkdir()
-        for name in {wrapper for _, wrapper, _ in clients.CLIENTS} | set(clients.BUILD_SCRIPTS):
+        for name in {wrapper for _, wrapper, _ in clients.CLIENTS}:
             (self.root / "tools" / name).write_text("// %s\n" % name)
         self.clients = self.root / "clients"
         self.clients.mkdir()
@@ -90,17 +73,19 @@ class ClientTreeTest(unittest.TestCase):
         with self.assertRaisesRegex(clients.ClientError, name):
             clients.verify(self.root, self.clients)
 
-    def test_the_key_names_the_runner_and_every_input(self):
-        key = clients.cache_key(self.root, "Linux", "X64")
-        self.assertRegex(key, r"^osd-native-clients-v1-Linux-X64-[0-9a-f]{32}$")
-        self.assertNotEqual(key, clients.cache_key(self.root, "Linux", "ARM64"))
-        for name in sorted({wrapper for _, wrapper, _ in clients.CLIENTS} | set(clients.BUILD_SCRIPTS)):
-            with self.subTest(name=name):
-                original = (self.root / "tools" / name).read_text()
-                (self.root / "tools" / name).write_text(original + "// changed\n")
-                self.assertNotEqual(clients.cache_key(self.root, "Linux", "X64"), key)
-                (self.root / "tools" / name).write_text(original)
-        self.assertEqual(clients.cache_key(self.root, "Linux", "X64"), key)
+    def test_present_clients_are_not_built_again(self):
+        with mock.patch.object(clients.subprocess, "run") as run:
+            inputs = clients.prepared(self.root, self.clients)
+            run.assert_not_called()
+            self.assertEqual(set(inputs), {variable for _, _, variable in clients.CLIENTS})
+            for name, wrapper, variable in clients.CLIENTS:
+                self.assertEqual(Path(inputs[variable]), (self.clients / name).resolve())
+            # A changed wrapper needs another client. A build that does not
+            # give it is an error.
+            (self.root / "tools" / wrapper).write_text("// changed\n")
+            with self.assertRaises(clients.ClientError):
+                clients.prepared(self.root, self.clients)
+            run.assert_called_once()
 
 
 class PreparationTest(unittest.TestCase):
@@ -163,45 +148,6 @@ class PreparationTest(unittest.TestCase):
             if failure is timeout:
                 self.assertIn("Downloading Packages", output.getvalue())
                 self.assertNotIn("private details", output.getvalue())
-
-    def test_every_client_test_has_its_client(self):
-        self.assertEqual(set(native_test_results.STAGED_CLIENT_TESTS.values()),
-                         {variable for _, _, variable in clients.CLIENTS})
-        for _, wrapper, _ in clients.CLIENTS:
-            self.assertTrue((ROOT / "tools" / wrapper).is_file(), wrapper)
-
-
-class WorkflowTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.ceph = job(WORKFLOW.read_text(encoding="utf-8"), "ceph")
-
-    def test_the_staging_step_names_each_client_by_its_fixture_input(self):
-        stage = step(self.ceph, "Stage the native OSD clients")
-        self.assertIn("if: matrix.osd_native_clients == '1'", stage)
-        self.assertIn('python3 tools/osd_native_clients.py verify --clients "$clients"', stage)
-        outputs = dict(re.findall(r'echo "([a-z0-9_]+)=\$clients/([a-z0-9-]+)"', stage))
-        self.assertEqual(outputs, {variable.lower(): name for name, _, variable in clients.CLIENTS})
-
-    def test_only_a_staging_row_touches_the_clients(self):
-        for name in ("Name the native OSD clients' cache entry", "Restore the native OSD clients",
-                     "Build the native OSD clients", "Stage the native OSD clients"):
-            with self.subTest(step=name):
-                self.assertIn("matrix.osd_native_clients == '1'", step(self.ceph, name))
-
-    def test_only_the_scheduled_run_writes_the_cache_and_a_restored_entry_is_checked(self):
-        save = step(self.ceph, "Save the native OSD clients")
-        self.assertIn("if: github.event_name == 'schedule' && steps.clients_build.outcome == 'success'", save)
-        checked = step(self.ceph, "Check the restored native OSD clients")
-        self.assertIn("python3 tools/osd_native_clients.py verify", checked)
-        built = step(self.ceph, "Build the native OSD clients")
-        self.assertIn("steps.clients_cached.outputs.ready != 'true'", built)
-        self.assertIn("python3 tools/osd_native_clients.py verify", built)
-        self.assertIn('--volume "$GITHUB_WORKSPACE/tools:/clients-tools:ro"', built)
-        # The clients come from the tested checkout, before the fixture runner.
-        self.assertLess(self.ceph.index("ref: ${{ inputs.ref }}"), self.ceph.index("- name: Build the native OSD clients"))
-        self.assertLess(self.ceph.index("- name: Stage the native OSD clients"),
-                        self.ceph.index("- name: Real MON, MGR and opt-in OSD protocol verification"))
 
 
 if __name__ == "__main__":

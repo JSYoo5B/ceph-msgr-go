@@ -1,0 +1,25 @@
+name: Run the tests of one job
+description: Run one entry of `tests.py plan` on the commit that is checked out, and save the results
+inputs:
+  job:
+    description: The entry, as JSON
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-go
+    - uses: ./.github/actions/native-clients
+    - name: Run the tests
+      shell: bash
+      env:
+        JOB: ${{ inputs.job }}
+      run: python3 .github/scripts/tests.py job "$JOB" --output artifacts/results.json
+    - name: Save the results and what failed tests kept
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ fromJSON(inputs.job).artifact }}
+        path: artifacts/
+        retention-days: 14
+        if-no-files-found: ignore
+        overwrite: true

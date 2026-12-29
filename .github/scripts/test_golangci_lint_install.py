@@ -107,7 +107,7 @@ class InstallerTest(unittest.TestCase):
             workflow = path.read_text()
             self.assertNotIn("golangci/golangci-lint-action", workflow)
             self.assertNotRegex(workflow, r"golangci-lint(?:@|/releases/| install)")
-            expected = {"code.yml": ("lint", "tooling"), "structural-collect.yml": ("collect",)}
+            expected = {"code.yml": ("unit", "lint"), "structural-collect.yml": ("collect",)}
             for job in expected.get(path.name, ()):
                 body = workflow.split(f"\n  {job}:\n", 1)[1]
                 body = re.split(r"(?m)^  [\w-]+:", body, maxsplit=1)[0]

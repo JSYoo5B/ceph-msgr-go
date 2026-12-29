@@ -19,9 +19,10 @@ updates:
     # The root covers workflows. Include all local actions in the same update.
     directories:
       - "/"
-      - "/.github/actions/go-cache-restore"
-      - "/.github/actions/go-cache-save"
       - "/.github/actions/golangci-lint"
+      - "/.github/actions/native-clients"
+      - "/.github/actions/run-tests"
+      - "/.github/actions/setup-go"
     schedule:
       interval: weekly
     groups:

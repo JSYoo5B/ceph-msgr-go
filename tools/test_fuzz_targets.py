@@ -130,21 +130,10 @@ class FuzzTargetsTests(unittest.TestCase):
             final = json.loads((output / "results.json").read_text())
             self.assertEqual((final["complete"], final["expected"], len(final["results"])), (False, 2, 1))
 
-    def test_repository_workflow_uses_inventory_and_bounded_runner(self):
+    def test_the_inventory_names_the_fuzz_targets_of_this_module(self):
         targets = fuzz.inventory(fuzz.ROOT)
         self.assertIn(("internal/proto/mds", "FuzzDecodeCaps"), targets)
         self.assertIn(("wire", "FuzzDecoder"), targets)
-        workflow = (fuzz.ROOT / ".github/workflows/platform-checks.yml").read_text()
-        section = workflow.split("  fuzz:\n", 1)[1].split("  windows-ceph:\n", 1)[0]
-        self.assertIn("tools/fuzz_targets.py run", section)
-        self.assertNotIn("-fuzz '^Fuzz", section)
-        # tools/test_platform_fuzz_budget.py checks the job's phases and budget.
-        basic = (fuzz.ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertIn("bash tools/check.sh fuzz", basic)
-        checks = (fuzz.ROOT / "tools/check.sh").read_text().split("    fuzz)")[1].split(";;")[0]
-        self.assertIn("tools/fuzz_targets.py verify", checks)
-        self.assertNotIn("tools/fuzz_targets.py run", checks)
-        self.assertNotIn("tools/fuzz_targets.py run", basic)
 
 
 if __name__ == "__main__":

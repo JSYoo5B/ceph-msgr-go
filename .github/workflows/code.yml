@@ -1,15 +1,14 @@
 name: Code checks
-# The pre-tag check finds the runs of a promotion by this name. GitHub drops
-# the link between a run and its PR after the merge.
-run-name: ${{ github.event_name == 'pull_request' && format('PR {0} into {1}', github.event.number, github.base_ref) || github.event_name }}
 
+# Everything that needs no Docker. A pull request that changes only documents
+# runs the tests that read them, Unit tests and CI scripts, and skips the rest.
+# There is no push trigger: the pull request has tested the commit it merges.
 on:
   pull_request:
+    branches: [develop, main, 'support/**']
     types: [opened, synchronize, reopened]
-  # Each commit is checked once, on its PR. Pull requests only restore Go
-  # caches. The weekly schedule saves them with the latest toolchain patches.
-  # Dispatch on the default branch to repair a lost entry.
   workflow_dispatch:
+  # A weekly scan catches new advisories without a source change.
   schedule:
     - cron: '17 5 * * 1'
 
@@ -17,191 +16,136 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: code-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-env:
-  CGO_ENABLED: '0'
-  GOTOOLCHAIN: local
-  GOWORK: 'off'
-  GOPROXY: 'https://proxy.golang.org|direct'
-
 jobs:
+  # The jobs below are required checks, so they appear in every run. A skipped
+  # job counts as passed.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      # A pull request is checked out as its merge with the base, HEAD^1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Look for anything but documents
+        id: classify
+        if: github.base_ref == 'develop'
+        run: |
+          git diff --name-only --no-renames HEAD^1 HEAD | tee changed.txt
+          if [ -s changed.txt ] && ! grep -qvE '\.md$|^LICENSE$' changed.txt; then
+            echo docs_only=true >> "$GITHUB_OUTPUT"
+          fi
+
+  unit:
+    name: Unit tests
+    needs: changes
+    if: ${{ github.event_name != 'schedule' && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      # The tests of the linter settings run it.
+      - uses: ./.github/actions/golangci-lint
+      - run: make test
+
+  race:
+    name: Race detector
+    needs: changes
+    if: ${{ github.event_name != 'schedule' && !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: make race
+
   lint:
-    name: Lint (${{ matrix.name }})
+    name: Lint
+    needs: changes
+    if: ${{ github.event_name != 'schedule' && !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: make vet
+      - run: make compile-check
+      - uses: ./.github/actions/golangci-lint
+      - run: make lint
+
+  # Also for documents: the tests compare some of them with the source.
+  scripts:
+    name: CI scripts
+    needs: changes
+    if: ${{ github.event_name != 'schedule' && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {module: '.', name: library}
-          - {module: 'integration/fixture', name: test fixture}
-          - {module: 'tools/quality', name: quality tools}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.x'
-          check-latest: true
-          cache: false
-      - name: Restore the Go caches
-        id: go_cache
-        uses: ./.github/actions/go-cache-restore
-        with:
-          family: lint-${{ strategy.job-index }}
-      - name: Install the verified linter
-        uses: ./.github/actions/golangci-lint
-      - name: Lint module
-        run: bash tools/check.sh lint "${{ matrix.module }}"
-      - name: Save the Go caches from the default branch
-        id: go_cache_save
-        if: steps.go_cache.outputs.writable == 'true'
-        uses: ./.github/actions/go-cache-save
-        with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-      - name: Preserve lint diagnostics
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lint-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/lint.json
-          retention-days: 7
-          if-no-files-found: warn
+      # git_flow.py evidence finds the run of a release by this note. It is here
+      # because this job runs for every pull request and is required.
+      - name: Note what this run tests
+        if: github.event_name == 'pull_request'
+        env:
+          PULL: ${{ github.event.number }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          echo "::notice title=Tested tree::$(git rev-parse 'HEAD^{tree}') for #$PULL into $BASE"
+      - uses: ./.github/actions/setup-go
+      - run: make python
+      - run: make actionlint
 
-
-  tooling:
-    name: Quality tooling tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.x'
-          check-latest: true
-          cache: false
-      - name: Restore the Go caches
-        id: go_cache
-        uses: ./.github/actions/go-cache-restore
-        with:
-          family: tooling
-      - name: Install linter for analyzer regression controls
-        uses: ./.github/actions/golangci-lint
-      - run: bash tools/check.sh tooling
-      - name: Save the Go caches from the default branch
-        id: go_cache_save
-        if: steps.go_cache.outputs.writable == 'true'
-        uses: ./.github/actions/go-cache-save
-        with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-
-  vulnerabilities:
+  # The oldest and the latest Go release that get security fixes. The library
+  # also supports an older one, whose own advisories nobody fixes.
+  vulncheck:
     name: Vulnerabilities (${{ matrix.name }})
+    needs: changes
+    # A matrix job skipped by a job-level condition might report under its
+    # unexpanded name, which would leave the required check pending. The job
+    # therefore runs on every event, and a documentation-only change skips its steps.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - module: '.'
-            id: product-minimum
-            name: 'library, oldest Go'
-            go: '1.25.x'
-            policy: compatibility
-            target: linux/amd64
-          - module: '.'
-            id: product-current
-            name: 'library, Linux'
-            go: '1.27.x'
-            target: linux/amd64
-          - module: '.'
-            id: product-linux-arm64
-            name: 'library, Linux ARM64'
-            go: '1.27.x'
-            target: linux/arm64
-          - module: '.'
-            id: product-windows-amd64
-            name: 'library, Windows'
-            go: '1.27.x'
-            target: windows/amd64
-          - module: '.'
-            id: product-darwin-arm64
-            name: 'library, macOS'
-            go: '1.27.x'
-            target: darwin/arm64
-          - module: integration/fixture
-            id: fixture-minimum
-            name: 'test fixture, oldest Go'
-            go: '1.26.x'
-            target: linux/amd64
-          - module: integration/fixture
-            id: fixture-current
-            name: 'test fixture'
-            go: '1.27.x'
-            target: linux/amd64
-          - module: tools/quality
-            id: quality
-            name: 'quality tools'
-            go: '1.27.x'
-            target: linux/amd64
-          - module: tools/msgrcap
-            id: msgrcap
-            name: 'packet capture'
-            go: '1.27.x'
-            target: linux/amd64
-          - module: tools/msgrcap/providercap
-            id: providercap
-            name: 'capture driver'
-            go: '1.27.x'
-            target: linux/amd64
+          - {name: oldest Go, go: 1.26.x}
+          - {name: latest Go, go: 1.27.x}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Build the scanner with its supported toolchain, then scan with the
-      # module's selected toolchain. Neither installation changes go.mod.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.x'
-          check-latest: true
-          cache: false
-      # One restore of the module and build caches both toolchains share,
-      # before the scanner install writes to them (tools/go_cache.py).
-      - name: Restore the Go caches
-        id: go_cache
-        uses: ./.github/actions/go-cache-restore
-        with:
-          family: vuln-${{ matrix.id }}
-      - name: Install pinned scanner
-        run: bash tools/check.sh scanner
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: ./.github/actions/setup-go
         with:
           go-version: ${{ matrix.go }}
-          check-latest: true
-          cache: false
-      - name: Scan module and apply reachability policy
-        shell: bash
-        env:
-          SCAN_POLICY: ${{ matrix.policy || 'security' }}
-        run: bash tools/check.sh scan "${{ matrix.module }}" "${{ matrix.target }}" "$SCAN_POLICY"
-      - name: Save the Go caches from the default branch
-        id: go_cache_save
-        if: steps.go_cache.outputs.writable == 'true'
-        uses: ./.github/actions/go-cache-save
-        with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-      - name: Preserve scan evidence
-        if: ${{ always() }}
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: make vulncheck VULNCHECK_DIR=artifacts/vulncheck
+      - name: Save the scans
+        if: always() && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vulnerabilities-${{ matrix.id }}
-          path: ${{ runner.temp }}/vulnerabilities.*
-          retention-days: 7
+          name: Vulnerabilities (${{ matrix.name }})
+          path: artifacts/vulncheck/*.json
+          retention-days: 14
+          if-no-files-found: warn

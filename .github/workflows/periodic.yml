@@ -1,312 +1,124 @@
-name: Periodic coverage
+name: Periodic
 
-# Daily sample or manual full run of the scenario catalog on the default branch, independent of
-# pull-request selection. The plan's native jobs run in batches of at most 256
-# (one matrix's limit), one batch at a time. Every scenario records its exact
-# commit and image in a scenario-* artifact kept for 30 days; the summary job
-# fails unless every batch succeeded and tools/native_verdict.py finds one
-# accepted result on the planned commit for every planned job, so a skipped or
-# missing scenario is never a pass.
+# A few hours a day on one runner: the native tests and Ceph patches that have
+# run least so far (.github/scripts/periodic.py). The scenario-history branch
+# keeps the counts and a readable table. This is also the only workflow that
+# saves the caches that pull requests restore from the default branch.
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '41 4 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
-  group: periodic-${{ github.ref }}
+  group: periodic
   cancel-in-progress: false
 
-defaults:
-  run:
-    shell: bash
-
-env:
-  PERIODIC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-  GOPROXY: 'https://proxy.golang.org|direct'
-
 jobs:
-  prepare:
-    name: Prepare selection
-    # Only this controller's own default-branch revision may refresh caches.
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  cache:
+    name: Go caches
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.workflow_sha }}
-      # The cache locator comes from this workflow's own revision: the tested
-      # revision may predate it (tools/go_cache.py). It keys the entry by the
-      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: ./.github/actions/setup-go
+        id: go
+      - name: Compile every package and test
+        if: steps.go.outputs.exact != 'true'
+        run: |
+          make test
+          make vet
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.go.outputs.exact != 'true'
+        with:
+          path: ${{ steps.go.outputs.path }}
+          key: ${{ steps.go.outputs.key }}
+
+  # The C++ programs that some OSD tests compare the Go client with.
+  clients:
+    name: C++ clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.workflow_sha }}
-          path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: |
-            tools/go_cache.py
-            .github/actions/go-cache-*/action.yml
-            .github/scripts/ryuk.go
-          sparse-checkout-cone-mode: false
-      # validate resolves row selectors against Go's own test listing and
-      # passes every catalog row through the fixture's own admission, a
-      # cluster-free Go test of the fixture module (Go 1.26 or later).
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/native-clients
+        id: clients
+      - name: Build them from the Ceph source
+        if: steps.clients.outputs.exact != 'true'
+        run: python3 tools/osd_native_clients.py prepare --clients ${{ steps.clients.outputs.path }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.clients.outputs.exact != 'true'
         with:
-          go-version: '1.27.x'
-          cache: false
-      # Read-only: the fixture family is written by Basic CI's fixture job on
-      # the default branch (tools/go_cache.py); this job never saves.
-      - name: Restore the Go caches
-        id: go_cache
-        uses: ./.go-cache-locator/.github/actions/go-cache-restore
-        with:
-          family: fixture
-      - run: rm -rf .go-cache-locator
-      - name: Validate the catalog
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 tools/scenario_plan.py validate
-      - name: Draw the scheduled sample
-        if: github.run_attempt == '1' && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 tools/periodic.py sample > "$RUNNER_TEMP/selection"
-          args=(--select group:checks)
-          while read -r row; do args+=(--select "$row"); done < "$RUNNER_TEMP/selection"
-          python3 tools/scenario_plan.py plan "${args[@]}" > "$RUNNER_TEMP/native-plan.json"
-      - name: Select the full default catalog on manual dispatch
-        if: github.run_attempt == '1' && github.event_name == 'workflow_dispatch'
-        run: python3 tools/scenario_plan.py plan --select all > "$RUNNER_TEMP/native-plan.json"
-      # Transfer the first selection to the writer and retain a diagnostic copy.
-      - name: Keep the dispatched plan
-        if: github.run_attempt == '1'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-plan-${{ github.run_id }}
-          path: ${{ runner.temp }}/native-plan.json
-          if-no-files-found: error
-          retention-days: 30
+          path: ${{ steps.clients.outputs.path }}
+          key: ${{ steps.clients.outputs.key }}
 
-  # Keep the write token out of Go validation, caches and fixture jobs.
   plan:
     name: Plan
-    needs: prepare
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
+    timeout-minutes: 5
     outputs:
-      deferred: ${{ steps.release.outputs.deferred }}
-      digest: ${{ steps.plan.outputs.digest }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-      native: ${{ steps.plan.outputs.native }}
-      checks: ${{ steps.plan.outputs.checks }}
-      scenarios: ${{ steps.plan.outputs.scenarios }}
-      sha: ${{ steps.plan.outputs.sha }}
-      tree: ${{ steps.plan.outputs.tree }}
+      jobs: ${{ steps.plan.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.workflow_sha }}
-      - name: Download the initial selection
-        if: github.run_attempt == '1'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: native-plan-${{ github.run_id }}
-          path: ${{ runner.temp }}
-      - name: Persist the selection before dispatch or deferral
-        if: github.run_attempt == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/periodic_plan.py freeze "$RUNNER_TEMP/native-plan.json"
-      - name: Recover the original selection on every rerun
-        if: github.run_attempt != '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/periodic_plan.py recover "$RUNNER_TEMP/native-plan.json"
-      - name: Yield scheduled coverage to active release runs
-        id: release
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/periodic.py gate
-      - name: Dispatch the frozen plan
-        id: plan
-        if: steps.release.outputs.deferred != 'true'
-        run: |
-          plan="$RUNNER_TEMP/native-plan.json"
-          echo "digest=$(sha256sum "$plan" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          python3 .github/scripts/native_matrix.py < "$plan" >> "$GITHUB_OUTPUT"
-          python3 tools/scenario_plan.py outputs "$plan" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
-          echo "scenarios=$(python3 tools/periodic.py count < "$plan")" >> "$GITHUB_OUTPUT"
+          persist-credentials: false
+          ref: scenario-history
+          path: history
+      - id: plan
+        run: python3 .github/scripts/periodic.py plan --ledger history/periodic.json
 
-  ceph:
-    name: ${{ fromJSON(needs.plan.outputs.matrix).batches[matrix.batch].title }}
+  run:
+    name: ${{ matrix.job.title }}
     needs: plan
-    if: needs.plan.outputs.native == 'true'
-    # One call per batch; one batch at a time keeps the run within one
-    # batch's max-parallel of native jobs.
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: 120
+    cache-mode: read
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        batch: ${{ fromJSON(needs.plan.outputs.matrix).batch_ids }}
-    uses: ./.github/workflows/native-scenarios.yml
-    with:
-      yield_to_release: ${{ github.event_name == 'schedule' }}
-      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
-      retention_days: '30'
-      diagnostic_retention_days: '14'
-      ref: ${{ github.workflow_sha }}
-
-  checks:
-    name: Platform
-    if: needs.plan.outputs.deferred != 'true'
-    needs: plan
-    uses: ./.github/workflows/platform-checks.yml
-    with:
-      yield_to_release: ${{ github.event_name == 'schedule' }}
-      matrix: ${{ needs.plan.outputs.checks }}
-      ref: ${{ github.workflow_sha }}
-
-  summary:
-    name: Verdict
-    needs: [plan, ceph, checks]
-    if: always() && needs.plan.result != 'skipped' && needs.plan.outputs.deferred != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
-      - name: Report the batch and platform results
-        env:
-          RESULT: ${{ needs.ceph.result }}
-          EXPECTED: ${{ needs.plan.outputs.scenarios }}
-          CHECKS: ${{ needs.checks.result }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          echo "commit $SHA: $EXPECTED catalog scenarios/checks, native batches: $RESULT, platform: $CHECKS"
-      # Trusted verdict code from this workflow's revision.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.workflow_sha }}
-      - name: Recover the dispatched plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
-        run: python3 tools/periodic_plan.py recover "$RUNNER_TEMP/native-plan/native-plan.json"
-      - name: Download every scenario result of this run
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/run-tests
         with:
-          pattern: scenario-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/native-results
-      - name: Require one accepted result per planned job on the planned commit
-        id: verdict
-        env:
-          SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          python3 tools/native_verdict.py --plan "$RUNNER_TEMP/native-plan/native-plan.json" \
-            --results "$RUNNER_TEMP/native-results" --sha "$SHA" \
-            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Require every batch and the platform checks to have passed
-        if: always()
-        env:
-          RESULT: ${{ needs.ceph.result }}
-          CHECKS: ${{ needs.checks.result }}
-          VERDICT: ${{ steps.verdict.outcome }}
-        run: |
-          test "$RESULT" = success
-          test "$CHECKS" = success
-          test "$VERDICT" = success
+          job: ${{ toJSON(matrix.job) }}
 
-  # An independent, scheduled-only writer. Failures remain visible even if
-  # the native verdict rejected the run. No tested checkout has this token.
-  history:
-    name: History
-    needs: [plan, ceph, checks]
-    if: always() && github.event_name == 'schedule' && (github.event.repository.default_branch == 'main' || github.event.repository.default_branch == 'develop') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.plan.result == 'success' && needs.plan.outputs.deferred != 'true'
+  record:
+    name: Record
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: write
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Recover the dispatched plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
-        run: python3 tools/periodic_plan.py recover "$RUNNER_TEMP/history-plan/native-plan.json"
-      # The action gives up on the first connection error. Retry each download
-      # once from an empty directory. A second failure stops before publication.
-      - name: Download the scenario receipts
-        id: scenario_download
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          ref: scenario-history
+          path: history
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: scenario-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/scenario
-      - name: Discard an incomplete scenario download
-        if: steps.scenario_download.outcome == 'failure'
+          path: results
+      - name: Add the results
         run: |
-          rm -rf "$RUNNER_TEMP/scenario"
-          sleep 30
-      - name: Retry the scenario download once
-        if: steps.scenario_download.outcome == 'failure'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: scenario-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/scenario
-      - name: Preserve scenario artifact names
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/named_artifacts.py scenario history-results
-      - name: Download the platform receipts
-        id: platform_history_download
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: platform-history-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/platform-history
-      - name: Discard an incomplete platform download
-        if: steps.platform_history_download.outcome == 'failure'
-        run: |
-          rm -rf "$RUNNER_TEMP/platform-history"
-          sleep 30
-      - name: Retry the platform download once
-        if: steps.platform_history_download.outcome == 'failure'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: platform-history-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/platform-history
-      - name: Preserve platform-history artifact names
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/named_artifacts.py platform-history history-results
-      - name: Annotate failures and append this attempt on the protected orphan branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TESTED_SHA: ${{ needs.plan.outputs.sha }}
-          TESTED_TREE: ${{ needs.plan.outputs.tree }}
-          CONTROLLER_SHA: ${{ github.workflow_sha }}
-        run: python3 tools/scenario_history.py publish
-      - name: Report the unpublished record and its recovery
-        if: failure()
-        run: |
-          message="scenario-history may lack run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT. Rerun only this History job before the run's artifacts expire."
-          echo "::error title=History not published::$message"
-          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/periodic.py record --ledger history/periodic.json --table history/README.md results/*/results.json
+          cat history/README.md >> "$GITHUB_STEP_SUMMARY"
+          cd history
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add periodic.json README.md
+          git commit -m "Periodic run $GITHUB_RUN_ID"
+          git push

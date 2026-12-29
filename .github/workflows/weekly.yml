@@ -1,0 +1,105 @@
+name: Weekly
+
+# What needs another operating system or a long time: the unit tests on macOS
+# and Windows, Windows programs with a real cluster, and fuzzing.
+on:
+  schedule:
+    - cron: '23 6 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    name: ${{ matrix.os }}, Go ${{ matrix.go }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    cache-mode: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+        go: ['1.25.0', '1.27.x']
+    env:
+      CGO_ENABLED: '0'
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go vet ./...
+      - run: go test -skip '^Test(Ceph|RGWNative)\w*Integration$' ./...
+        shell: bash
+      # The fixture needs a newer Go than the library.
+      - if: matrix.go != '1.25.0'
+        run: go -C integration/fixture test -count=1 ./...
+
+  fuzz:
+    name: Fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    cache-mode: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: python3 tools/fuzz_targets.py run --output artifacts/fuzz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Fuzzing
+          path: artifacts/fuzz/
+          retention-days: 14
+
+  # The cluster runs in WSL2, and the tests are Windows programs beside it.
+  windows:
+    name: Windows with Ceph
+    runs-on: windows-2025
+    timeout-minutes: 60
+    cache-mode: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CGO_ENABLED: '0'
+      GOWORK: 'off'
+      PYTHONIOENCODING: utf-8
+      DISTRO: CephMsgrFixture
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: go -C integration/fixture mod download
+      # Canonical's archive and published checksum. Unlike wsl --install, an
+      # import needs no Store login and asks for no first user.
+      - name: Import Ubuntu into WSL2
+        timeout-minutes: 12
+        env:
+          ROOTFS: https://cloud-images.ubuntu.com/wsl/releases/noble/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          SHA256: 8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'rootfs.tar.gz'
+          Invoke-WebRequest -Uri $env:ROOTFS -OutFile $archive -TimeoutSec 180 -MaximumRetryCount 3 -RetryIntervalSec 15
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $env:SHA256) { throw 'the archive has another checksum' }
+          wsl.exe --import $env:DISTRO (Join-Path $env:RUNNER_TEMP 'wsl') $archive --version 2
+          if ($LASTEXITCODE -ne 0) { throw 'the import failed' }
+      - name: Run the Windows tests
+        timeout-minutes: 40
+        run: python tools/windows_interop.py --distro $env:DISTRO --diagnostics artifacts/windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Windows with Ceph
+          path: artifacts/windows/
+          retention-days: 14

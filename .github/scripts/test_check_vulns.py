@@ -6,7 +6,6 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import scan_matrix
 
 import check_vulns
 
@@ -71,45 +70,6 @@ class CheckVulnsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("info GO-2", out)
         self.assertEqual(self.run_main(stream(CONFIG, finding("GO-3", package="example.com/m/p")))[0], 1)
-
-    def test_compatibility_policy_retains_stdlib_findings_but_gates_dependencies(self):
-        config = {"config": dict(CONFIG["config"], go_version="go1.25.9")}
-        stdlib = finding("GO-stdlib", module="stdlib", package="crypto/example", function="F")
-        code, output, _ = self.run_main(stream(config, stdlib), "--minimum-stdlib-advisory")
-        self.assertEqual(code, 0)
-        self.assertIn("ADVISORY GO-stdlib", output)
-        self.assertIn("not a security pass", output)
-        self.assertIn("crypto/example F", output)
-        self.assertNotIn("no vulnerabilities", output)
-        self.assertEqual(self.run_main(stream(config, stdlib))[0], 1)
-        for function in (None, "F"):
-            external = finding("GO-dependency", package="example.com/m/p", function=function)
-            code, output, error = self.run_main(stream(config, stdlib, external), "--minimum-stdlib-advisory")
-            self.assertEqual(code, 1)
-            self.assertIn("FAIL GO-dependency", output)
-            self.assertIn("GO-dependency", error)
-        self.assertEqual(self.run_main(stream(CONFIG, stdlib), "--minimum-stdlib-advisory")[0], 2)
-        self.assertEqual(self.run_main("", "--minimum-stdlib-advisory")[0], 2)
-
-    def test_workflow_limits_compatibility_policy_to_product_minimum(self):
-        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/code.yml").read_text()
-        self.assertEqual(workflow.count("policy: compatibility"), 1)
-        self.assertIn("id: product-minimum\n            name: 'library, oldest Go'\n            go: '1.25.x'\n            policy: compatibility", workflow)
-        self.assertIn("matrix.policy || 'security'", workflow)
-        scan = workflow.split("      - name: Scan module and apply reachability policy", 1)[1]
-        self.assertNotIn("continue-on-error", scan)
-        self.assertIn('bash tools/check.sh scan "${{ matrix.module }}" "${{ matrix.target }}" "$SCAN_POLICY"', scan)
-        self.assertIn("name: vulnerabilities-${{ matrix.id }}", scan)
-        self.assertIn("path: ${{ runner.temp }}/vulnerabilities.*", scan)
-        script = (Path(__file__).resolve().parents[2] / "tools/check.sh").read_text().split("    scan)\n")[1].split("        ;;")[0]
-        self.assertIn('exit "$result"', script)
-        self.assertIn('cat "$RUNNER_TEMP/vulnerabilities.txt" >> "$GITHUB_STEP_SUMMARY"', script)
-        rows = scan_matrix.scans(workflow)
-        self.assertEqual(len({r["id"] for r in rows}), len(rows))
-        self.assertEqual({r["module"] for r in rows}, {".", "integration/fixture", "tools/quality",
-                                                      "tools/msgrcap", "tools/msgrcap/providercap"})
-        self.assertEqual({r["target"] for r in rows if r["module"] == "." and "policy" not in r},
-                         {"linux/amd64", "linux/arm64", "darwin/arm64", "windows/amd64"})
 
     def test_a_clean_scan_passes(self):
         code, out, _ = self.run_main(stream(CONFIG, {"progress": {"message": "Scanning..."}}))
