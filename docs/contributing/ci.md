@@ -131,8 +131,10 @@ These are tests on Ceph 20.2.6. The topic is the start of the names of their
 files, `integration/osd_erasure_copyfrom_*_test.go`, if at least three files share
 it. Files that share less are together in the job of their area, such as `osd`.
 The `//ceph:suite` lines of an area are its `suites`. The last word is the
-connection mode of the clusters. If a job takes too long, give some of its files a
-common name of their own.
+connection mode of the clusters.
+
+A job has 170 minutes. The cases that do not fit fail, and so they do when it runs
+again. Give some of its files a common name of their own, which makes two jobs.
 
 Open the failed job. Its annotation names the case, and the job summary shows
 the end of the output and the command that runs it again:
