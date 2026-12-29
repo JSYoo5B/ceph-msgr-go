@@ -1343,8 +1343,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 		}
 		// Two of them (O and P) belong to the CHARMAP admission leaf and three
-		// (Q, R and S) to the withheld-feature refusals.
-		if len(dialRecords) != 20 {
+		// (Q, R and S) to the withheld-feature refusals. O, P and S need
+		// CHARMAP, which Reef does not have.
+		want := 20
+		if testcluster.FixtureRelease(t).Number < 19 {
+			want -= 3
+		}
+		if len(dialRecords) != want {
 			t.Fatal("unexpected number of session clients", len(dialRecords))
 		}
 	})
