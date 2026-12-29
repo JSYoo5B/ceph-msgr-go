@@ -238,7 +238,8 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rgw on 18.2.8 18.2.99", "no image is published for Ceph 18.2.99")
+        self.refused("/ci require rgw on 18.2.8 18.2.99", "Ceph 18.2.99: no image is published")
+        self.refused("/ci run mon on 18.2.0", "Ceph 18.2.0: issue 967")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "needs a later release than 18.2.8")

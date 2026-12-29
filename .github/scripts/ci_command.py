@@ -205,7 +205,8 @@ def accept(event, head_directory):
             if release not in tests.RELEASES:
                 published = published or tests.published_releases()
                 if release not in published:
-                    raise ValueError("no image is published for Ceph " + release)
+                    raise ValueError("the tests cannot run on Ceph %s: %s" % (
+                        release, "issue 967" if release in tests.TOO_OLD else "no image is published"))
             chosen = tests.select([word], found, only_in_suites)
             groups.append((item, tests.split(chosen, found, release)))
             if not groups[-1][1]:

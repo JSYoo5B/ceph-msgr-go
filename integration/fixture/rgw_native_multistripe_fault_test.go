@@ -25,7 +25,7 @@ import (
 // postconditions independently of the HTTP outcome and daemon identities.
 // Multipart and multisite behavior are outside this checkpoint.
 //
-//ceph:cluster rgw_native=1
+//ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeMultiStripeFaultIntegration(t *testing.T) {
 	rgwNativeMultiStripeScenario(t, true)

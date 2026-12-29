@@ -59,6 +59,8 @@ DECLARED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="ut
 IMAGES = {release["version"]: release["image"] for name, release in sorted(
     DECLARED["releases"].items(), key=lambda item: (item[0] != DECLARED["reference"], -item[1]["number"]))}
 RELEASES = tuple(IMAGES)
+# The fixture runs Python scripts that these images are too old for (issue 967).
+TOO_OLD = ("18.2.0", "18.2.1", "18.2.2")
 OLDEST = min(release["number"] for release in DECLARED["releases"].values())
 
 # The packages of native tests.
@@ -280,7 +282,8 @@ def case_environment(case, release):
 
 @functools.cache
 def published_releases():
-    """Every patch that the registry has for a supported release, oldest first."""
+    """Every patch that the registry has for a supported release and that the
+    fixture can start, oldest first."""
     found = set()
     for release in range(OLDEST, max(map(major, RELEASES)) + 1):
         page, more = 1, True
@@ -291,7 +294,7 @@ def published_releases():
                 answer = json.load(reply)
             found |= {tag["name"][1:] for tag in answer["tags"] if re.fullmatch(r"v%d\.2\.\d+" % release, tag["name"])}
             page, more = page + 1, answer["has_additional"]
-    return sorted(found, key=lambda release: [int(part) for part in release.split(".")])
+    return sorted(found - set(TOO_OLD), key=lambda release: [int(part) for part in release.split(".")])
 
 
 def pull(image, attempts=4):

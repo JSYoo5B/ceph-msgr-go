@@ -36,7 +36,7 @@ const (
 // not by gateway attribution, because radosgw-admin removes tails as its own
 // client. Multipart and faults during the upload are not covered.
 //
-//ceph:cluster rgw_native=1
+//ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeMultiStripeIntegration(t *testing.T) {
 	rgwNativeMultiStripeScenario(t, false)

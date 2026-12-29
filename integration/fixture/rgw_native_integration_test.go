@@ -57,7 +57,7 @@ func rgwNativeSource(t *testing.T, version string) cephRelease {
 // sent OMAPSETVALS. No PUT is replayed after the restart. Large objects,
 // multipart, multisite, compression and other profiles are not covered.
 //
-//ceph:cluster rgw_native=1
+//ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeCheckpointIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {

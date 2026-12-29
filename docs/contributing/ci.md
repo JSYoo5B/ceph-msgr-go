@@ -78,8 +78,8 @@ per line:
 - A selection is `smoke`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
   `rgw`), a test name or a name pattern. Patterns also reach manual tests, such
   as the 60-minute soak runs.
-- `on` takes any published patch of Ceph 18.2 to 21.2, several of them, or `all`
-  for the supported releases. Without it the default release runs.
+- `on` takes any published patch of Ceph 18.2 (from 18.2.4) to 21.2, several of
+  them, or `all` for the supported releases. Without it the default release runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
 - Each selection and release has its own commit status that links to its run:
   `ci run: osd on 20.2.6`, or `ci require: osd on 20.2.6` if it is required.
@@ -151,7 +151,9 @@ default release. Quincy is not included because the clients refuse it (see
 
 Any other patch that the Ceph registry has published for these releases can be
 named in a command or a manual run, and Periodic visits all of them. The
-registry's tags are the catalogue. This repository keeps none.
+registry's tags are the catalogue. This repository keeps none. Only 18.2.0 to
+18.2.2 are left out, because their images cannot run the fixture's scripts
+([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
 
 A case that needs a later release says so with `since` in its
 [declaration](testing.md#declaring-the-cluster) and does not run on earlier ones.

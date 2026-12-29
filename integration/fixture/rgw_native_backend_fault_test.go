@@ -43,7 +43,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // reissued. Daemons stop gracefully: a killed OSD, a partition and a fault
 // during a multi-stripe or multipart upload are not covered.
 //
-//ceph:cluster rgw_native=1
+//ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
