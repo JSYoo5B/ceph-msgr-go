@@ -47,7 +47,7 @@ jobs:
     name: Changed comment
     if: >-
       github.event_name == 'issue_comment' && github.event.action != 'created' && github.event.issue.pull_request &&
-      (contains(github.event.comment.body, '/ci ') || contains(github.event.changes.body.from, '/ci '))
+      (github.event.action == 'deleted' || contains(github.event.comment.body, '/ci ') || contains(github.event.changes.body.from, '/ci '))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

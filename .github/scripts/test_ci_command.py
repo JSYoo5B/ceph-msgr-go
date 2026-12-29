@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -128,6 +129,16 @@ class Case(unittest.TestCase):
     def push(self, sha=NEW):
         self.github.sha = sha
         ci.publish_gate(7)
+
+
+def started(job, action, body, before=None, pull_request=True):
+    """Whether this job of ci-command.yml runs for an event of a comment."""
+    workflow = (ci.tests.ROOT / ".github/workflows/ci-command.yml").read_text(encoding="utf-8")
+    condition = re.search(r"^  %s:\n    name: .*\n    if: >-\n((?:      .*\n)+)" % job, workflow, re.MULTILINE)[1]
+    values = {"event_name": "issue_comment", "event.action": action, "event.comment.body": body,
+              "event.changes.body.from": before or "", "event.issue.pull_request": pull_request}
+    condition = re.sub(r"github\.([\w.]+)", r"values['\1']", " ".join(condition.split())).replace("&&", "and").replace("||", "or")
+    return bool(eval(condition, {"values": values, "contains": lambda text, part: part in text}))
 
 
 class Parse(unittest.TestCase):
@@ -351,9 +362,22 @@ class Changed(Case):
                 self.assertEqual(ci.required_by(7), (["rgw on " + DEFAULT], True))
         self.finish({"rgw on " + DEFAULT: ["success"]}, run=1)
         self.assertEqual(self.github.state(), "failure")
-        del self.github.comments[1]
+        # Its last text was no command, and deleting it must still open the gate.
+        self.assertTrue(started("edit", "deleted", self.github.comments.pop(1)["body"]))
         ci.main(["gate", "--pull", "7"])
         self.assertEqual(self.github.state(), "success")
+
+    def test_the_workflow_starts_for_every_comment_that_can_change_the_gate(self):
+        for job, action, body, before, expected in (
+                ("accept", "created", "/ci run osd", None, True), ("accept", "created", "text\n/ci run osd", None, True),
+                ("accept", "created", "text", None, False), ("accept", "edited", "/ci run osd", "text", False),
+                ("edit", "created", "/ci run osd", None, False), ("edit", "edited", "text", "other text", False),
+                ("edit", "edited", "/ci run osd", "text", True), ("edit", "edited", "text", "/ci run osd", True),
+                ("edit", "deleted", "/ci run osd", None, True), ("edit", "deleted", "text", None, True)):
+            with self.subTest(job=job, action=action, body=body):
+                self.assertEqual(started(job, action, body, before), expected)
+                self.assertFalse(started(job, action, body, before, pull_request=None))
+        self.assertEqual(ci.command_lines("/ci\trun osd"), [], "the workflow does not start for it")
 
     def test_a_command_that_an_edit_adds_closes_the_gate(self):
         self.say("some text")

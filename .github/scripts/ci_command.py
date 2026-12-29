@@ -68,7 +68,7 @@ def command_lines(body):
                 fence = ""
         elif marker:
             fence = marker[1]
-        elif re.match(r"/ci(\s|$)", line):
+        elif re.match(r"/ci( |$)", line):  # the workflow looks for "/ci "
             lines.append(line.strip())
     return lines
 
