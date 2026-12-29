@@ -176,9 +176,9 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 // ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc.
 //
 //spec:reference MGR acceptor
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
-//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
-//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrMDSPeerResetIntegration(t *testing.T) {

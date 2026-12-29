@@ -38,6 +38,7 @@ type daemonLogCase struct {
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephDaemonLogIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" {
 		t.Skip("requires a disposable cluster")

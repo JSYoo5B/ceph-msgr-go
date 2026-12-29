@@ -68,8 +68,8 @@ import (
 // answers this compound with a later operation's error
 // (TestCephOSDReadCompoundLaterErrorIntegration).
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	if nativeProfile().OSDReplicas != "3" {

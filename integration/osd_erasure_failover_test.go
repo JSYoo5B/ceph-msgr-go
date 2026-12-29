@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ func TestCephOSDErasureFailoverIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedFailoverIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20)
 	erasureFailoverScenario(t, erasureK2M1, true, "")
 }
 
@@ -43,7 +45,7 @@ func TestCephOSDErasureOptimizedFailoverIntegration(t *testing.T) {
 // Only parity shard 2 can lead after one loss; parity shard 3 (wire shard 2)
 // would need two losses below min_size, so that entry is not observed.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK2M2FailoverIntegration(t *testing.T) {
@@ -52,7 +54,7 @@ func TestCephOSDErasureOptimizedK2M2FailoverIntegration(t *testing.T) {
 
 // The same phases on the optimized k=2,m=2 pool with the jerasure plugin.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK2M2JerasureFailoverIntegration(t *testing.T) {
@@ -68,7 +70,7 @@ func TestCephOSDErasureOptimizedK2M2JerasureFailoverIntegration(t *testing.T) {
 // shards, and the same shard sent unconverted names a shard that OSD does
 // not hold.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK3M1FailoverIntegration(t *testing.T) {
@@ -82,7 +84,7 @@ func TestCephOSDErasureOptimizedK3M1FailoverIntegration(t *testing.T) {
 // shards); parity shard 5 would lead only after a second loss, below
 // min_size, so it is not observed.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK4M2FailoverIntegration(t *testing.T) {

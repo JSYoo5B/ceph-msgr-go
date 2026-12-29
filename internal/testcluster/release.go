@@ -47,6 +47,18 @@ func FixtureRelease(t testing.TB) CephRelease {
 	return r
 }
 
+// NeedsCeph skips a test that a suite selects on a cluster older than this
+// release. A test with a cluster of its own declares since=<release> instead.
+func NeedsCeph(t testing.TB, number uint8) {
+	t.Helper()
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
+		return // no cluster: the test skips itself
+	}
+	if r := FixtureRelease(t); r.Number < number {
+		t.Skipf("needs Ceph %d; the cluster runs %s", number, r.Version)
+	}
+}
+
 // FixtureSource reports whether a control receipt names the selected source commit.
 func FixtureSource(commit string) bool {
 	r, err := readRelease()

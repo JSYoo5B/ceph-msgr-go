@@ -163,7 +163,7 @@ func (c copyErasureCell) label() string { return c.name + "/" + c.source }
 // sources and a loss between chunks follow. Not verified: other plugins,
 // unoptimized EC pools, and pg_temp placements.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2CopyFromChunksIntegration(t *testing.T) {
 	runCopyErasureChunks(t, erasureK2M2, "osd-erasure-copyfrom-chunks-results.json")
@@ -174,7 +174,7 @@ func TestCephOSDErasureOptimizedK2M2CopyFromChunksIntegration(t *testing.T) {
 // 32 KiB, so every copy-get prints the limit rounded up to it, and the
 // sources are sized from that max. There are two nonprimary data shards.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1CopyFromChunksIntegration(t *testing.T) {
 	runCopyErasureChunks(t, erasureK3M1, "osd-erasure-copyfrom-chunks-k3m1-results.json")
@@ -183,7 +183,7 @@ func TestCephOSDErasureOptimizedK3M1CopyFromChunksIntegration(t *testing.T) {
 // The cells above on an optimized isa k=4,m=2 destination on the six-OSD
 // topology, whose six shard collections each list the temporary object.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2CopyFromChunksIntegration(t *testing.T) {
 	runCopyErasureChunks(t, erasureK4M2, "osd-erasure-copyfrom-chunks-k4m2-results.json")

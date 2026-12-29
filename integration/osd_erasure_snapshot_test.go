@@ -33,6 +33,7 @@ func TestCephOSDErasureSnapshotAndDegradedWriteIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20)
 	erasureSnapshotScenario(t, erasureK2M1, true, "")
 }
 
@@ -44,7 +45,7 @@ func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T
 // of them suffice to decode, so this read does not show which bytes the
 // returned shard holds.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK2M2SnapshotAndDegradedWriteIntegration(t *testing.T) {
@@ -63,7 +64,7 @@ func TestCephOSDErasureOptimizedK2M2SnapshotAndDegradedWriteIntegration(t *testi
 // them and the second one's absent. This shows the returned shard's
 // participation by arithmetic, not its bytes on disk.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK3M1SnapshotAndDegradedWriteIntegration(t *testing.T) {
@@ -75,7 +76,7 @@ func TestCephOSDErasureOptimizedK3M1SnapshotAndDegradedWriteIntegration(t *testi
 // second outage, one more than k, so the read does not show which shards
 // were used.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK4M2SnapshotAndDegradedWriteIntegration(t *testing.T) {

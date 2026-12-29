@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import native_env
 import osd_soak_receipts as receipts
 
 
@@ -37,6 +38,7 @@ class SoakReceiptsTests(unittest.TestCase):
         self.sha = "a" * 40
         self.image = "quay.io/ceph/ceph:v20.2.6@sha256:" + "b" * 64
         self.duration = 240_000_000_000
+        self.put("ceph-release.json", native_env.RELEASES[native_env.REFERENCE])
         self.put("fixture-manifest.json", {"image": self.image, "image_id": "sha256:" + "c" * 64, "architecture": "amd64"})
         manifest = hashlib.sha256((self.root / "fixture-manifest.json").read_bytes()).hexdigest()
         self.put("osd-soak-v1-fixture-termination.json", {"schema_version": 1, "kind": "fixture_termination", "status": "passed", "configured_source_sha": self.sha, "configured_image": self.image, "observed_image_id": "sha256:" + "c" * 64, "architecture": "amd64", "fixture_manifest_sha256": manifest, "configured_duration_ns": self.duration, "suite_exit_success": True, "termination_succeeded": True, "termination_elapsed_ns": 1000, "expected_tests": list(receipts.TESTS)})
@@ -51,7 +53,7 @@ class SoakReceiptsTests(unittest.TestCase):
                 data = bytes([worker, 255, 0])
                 encoded = base64.b64encode(data).decode()
                 digest = hashlib.sha256(data).hexdigest()
-                self.put_stage(label, f"worker-{worker}", {"worker": worker, "native_observation_elapsed_ns": 1000, "object": f"owned-{worker}", "expected_data": encoded, "expected_xattr": "123", "expected_length": len(data), "expected_sha256": digest, "native_length": len(data), "native_sha256": digest, "matched": True, "native_source_commit": receipts.SOURCE, "native_daemon_version": "20.2.6 " + receipts.SOURCE, "independent_native_c_api": True, "native": {"code": 0, "version": 12, "seconds": 1750000000, "nanos": 123, "data": encoded, "attributes": [{"name": "c29haw==", "value": "MTIz"}]}})
+                self.put_stage(label, f"worker-{worker}", {"worker": worker, "native_observation_elapsed_ns": 1000, "object": f"owned-{worker}", "expected_data": encoded, "expected_xattr": "123", "expected_length": len(data), "expected_sha256": digest, "native_length": len(data), "native_sha256": digest, "matched": True, "native_source_commit": native_env.COMMIT, "native_daemon_version": "20.2.6 " + native_env.COMMIT, "independent_native_c_api": True, "native": {"code": 0, "version": 12, "seconds": 1750000000, "nanos": 123, "data": encoded, "attributes": [{"name": "c29haw==", "value": "MTIz"}]}})
             if label == "failover":
                 self.put_stage(label, "recovery-clean", {"passed": True})
                 for when, phase in enumerate(["kill", "restart", "clean"], 1):

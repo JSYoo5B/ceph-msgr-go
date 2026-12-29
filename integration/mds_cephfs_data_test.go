@@ -1090,8 +1090,8 @@ func TestCephMDSCephFSDataIntegration(t *testing.T) {
 // flushed" branch. Only head UPDATE is exercised: a FLUSHSNAP refused by a
 // Lost session and a frame lost before Messenger receipt are not.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data since=19
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data since=19
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSCapSendRecoveryIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataCapSendRestart)
@@ -1170,8 +1170,8 @@ func TestCephMDSCephFSWritebackOutcomesIntegration(t *testing.T) {
 // OSD runs with osd_fast_shutdown=false, so its orderly shutdown saves the
 // objects (MemStore::umount) and the MemStore row is no crash test.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist since=19
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist since=19
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSUncertainPrefixFlushIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataUncertainPrefixRestart)

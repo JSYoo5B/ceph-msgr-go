@@ -12,10 +12,11 @@ import (
 
 func osdAppliedEpoch(data []byte, selected int32, fsid string, expected uint32) (bool, error) {
 	var applied struct {
-		Who    *int32 `json:"whoami"`
-		FSID   string `json:"cluster_fsid"`
-		Newest string `json:"newest_map"`
-		Lower  uint32 `json:"cluster_osdmap_trim_lower_bound"`
+		Who  *int32 `json:"whoami"`
+		FSID string `json:"cluster_fsid"`
+		// Tentacle prints the epoch as a string, Reef as a number.
+		Newest json.Number `json:"newest_map"`
+		Lower  uint32      `json:"cluster_osdmap_trim_lower_bound"`
 	}
 	if err := json.Unmarshal(data, &applied); err != nil {
 		return false, err
@@ -23,7 +24,7 @@ func osdAppliedEpoch(data []byte, selected int32, fsid string, expected uint32) 
 	if applied.Who == nil || *applied.Who != selected || fsid == "" || applied.FSID != fsid {
 		return false, errors.New("native OSD applied-map receipt belongs to a different daemon or cluster")
 	}
-	newest, err := strconv.ParseUint(applied.Newest, 10, 32)
+	newest, err := strconv.ParseUint(applied.Newest.String(), 10, 32)
 	if err != nil || newest == 0 || uint64(applied.Lower) > newest {
 		return false, errors.New("invalid native OSD applied-map epoch/trim receipt")
 	}

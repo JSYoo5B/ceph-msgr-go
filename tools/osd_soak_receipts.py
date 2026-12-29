@@ -37,7 +37,6 @@ import json
 import re
 from pathlib import Path
 
-SOURCE = native_env.COMMIT
 TESTS = {"steady": "TestCephOSDSoakIntegration",
          "failover": "TestCephOSDSoakFailoverIntegration"}
 NAME = re.compile(r"osd-soak-v1-(fixture-termination|(steady|failover)-(started|setup|workload|monitor|cleanup|recovery-clean|worker-[0-3]|fault-[0-9]{3}-(kill|restart|clean)))\.json")
@@ -196,6 +195,7 @@ def verify(directory, revision, image, duration_ns, labels=("steady", "failover"
             require(value.get("kind") == kind, "wrong stage identity: " + name)
         return value
 
+    source = native_env.selected_release(directory)["commit"]
     manifest = read("fixture-manifest.json")
     manifest_hash = hashes["fixture-manifest.json"]
     end = read("osd-soak-v1-fixture-termination.json", kind="fixture_termination")
@@ -262,7 +262,7 @@ def verify(directory, revision, image, duration_ns, labels=("steady", "failover"
             objects.add(observation["object"])
             require(observation["object"] in removed and removed[observation["object"]] in {0, -2}, "worker object lacks native cleanup verdict: " + name)
             require(observation.get("matched") is True and observation.get("independent_native_c_api") is True, "missing native match: " + name)
-            require(observation.get("native_source_commit") == SOURCE and SOURCE in observation.get("native_daemon_version", ""), "wrong native source: " + name)
+            require(observation.get("native_source_commit") == source and source in observation.get("native_daemon_version", ""), "wrong native source: " + name)
             expected = binary(observation.get("expected_data"), name)
             native = observation.get("native", {})
             require("expected_data" in observation and "data" in native, "truncated observation fields: " + name)

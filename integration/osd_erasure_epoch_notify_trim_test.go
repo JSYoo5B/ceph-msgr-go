@@ -135,7 +135,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 // erasureDisconnectedNotifyScenario on optimized isa k=2,m=2
 // (four OSDs; parity shard 2 leads after the loss of shard 0).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2DisconnectedNotifyIntegration(t *testing.T) {
 	erasureDisconnectedNotifyScenario(t, erasureK2M2)
@@ -146,7 +146,7 @@ func TestCephOSDErasureOptimizedK2M2DisconnectedNotifyIntegration(t *testing.T) 
 // (four OSDs; nonprimary shards {1,2}, so parity shard 3 leads after the loss
 // of shard 0).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1DisconnectedNotifyIntegration(t *testing.T) {
 	erasureDisconnectedNotifyScenario(t, erasureK3M1)
@@ -157,7 +157,7 @@ func TestCephOSDErasureOptimizedK3M1DisconnectedNotifyIntegration(t *testing.T) 
 // (six OSDs; nonprimary shards {1,2,3}, so parity shard 4 leads after the
 // loss of shard 0).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2DisconnectedNotifyIntegration(t *testing.T) {
 	erasureDisconnectedNotifyScenario(t, erasureK4M2)
@@ -279,7 +279,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 // erasureSnapTrimFailoverScenario on optimized isa k=2,m=2
 // (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2SnapTrimFailoverIntegration(t *testing.T) {
 	erasureSnapTrimFailoverScenario(t, erasureK2M2)
@@ -290,7 +290,7 @@ func TestCephOSDErasureOptimizedK2M2SnapTrimFailoverIntegration(t *testing.T) {
 // (four OSDs; the removal is queued while three shards are active at
 // min_size 3).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1SnapTrimFailoverIntegration(t *testing.T) {
 	erasureSnapTrimFailoverScenario(t, erasureK3M1)
@@ -300,7 +300,7 @@ func TestCephOSDErasureOptimizedK3M1SnapTrimFailoverIntegration(t *testing.T) {
 // erasureSnapTrimFailoverScenario on optimized isa k=4,m=2
 // (six OSDs; the removal is queued under parity shard 4).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2SnapTrimFailoverIntegration(t *testing.T) {
 	erasureSnapTrimFailoverScenario(t, erasureK4M2)

@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"testing"
 	"time"
 )
@@ -92,6 +93,11 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	wrong := bytes.Clone(data[4:8])
 	wrong[1] ^= 0xff
 	long := bytes.Repeat([]byte{'x'}, 101)
+	// A true comparison is the result of the whole vector since Tentacle.
+	compared := int32(1)
+	if testcluster.FixtureRelease(t).Number < 20 {
+		compared = 0
+	}
 	cases := []struct {
 		name    string
 		head    readCompoundModel
@@ -100,7 +106,7 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 		failing int
 	}{
 		{"every-read-kind-succeeds", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcXattrs(), rcCmpXattr("a", osd.XattrEqual, []byte("alpha")),
-			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, 1, -1},
+			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, compared, -1},
 		{"cmpxattr-false-after-read-stat", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcRead(16, 16)}, -125, 2},
 		{"assert-lower-after-xattrs-read", model, []readCompoundOp{rcXattrs(), rcRead(8, 24), rcAssert(v - 1), rcStat()}, -34, 2},
 		{"assert-higher-after-xattrs", model, []readCompoundOp{rcXattrs(), rcAssert(v + 1), rcRead(0, 8)}, -75, 1},

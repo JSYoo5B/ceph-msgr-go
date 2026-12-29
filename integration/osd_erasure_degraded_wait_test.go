@@ -417,7 +417,7 @@ func erasureDegradedWriteWaitScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2DegradedWriteWaitIntegration is erasureDegradedWriteWaitScenario on optimized isa
 // k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2DegradedWriteWaitIntegration(t *testing.T) {
 	erasureDegradedWriteWaitScenario(t, erasureK2M2)
@@ -426,7 +426,7 @@ func TestCephOSDErasureOptimizedK2M2DegradedWriteWaitIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK3M1DegradedWriteWaitIntegration is erasureDegradedWriteWaitScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1DegradedWriteWaitIntegration(t *testing.T) {
 	erasureDegradedWriteWaitScenario(t, erasureK3M1)
@@ -435,7 +435,7 @@ func TestCephOSDErasureOptimizedK3M1DegradedWriteWaitIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2DegradedWriteWaitIntegration is erasureDegradedWriteWaitScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2DegradedWriteWaitIntegration(t *testing.T) {
 	erasureDegradedWriteWaitScenario(t, erasureK4M2)
@@ -604,7 +604,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 // TestCephOSDErasureOptimizedK2M2DegradedWaitAtDyingPrimaryIntegration is erasureDegradedWaitAtDyingPrimaryScenario on optimized isa
 // k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2DegradedWaitAtDyingPrimaryIntegration(t *testing.T) {
 	erasureDegradedWaitAtDyingPrimaryScenario(t, erasureK2M2)
@@ -613,7 +613,7 @@ func TestCephOSDErasureOptimizedK2M2DegradedWaitAtDyingPrimaryIntegration(t *tes
 // TestCephOSDErasureOptimizedK3M1DegradedWaitAtDyingPrimaryIntegration is erasureDegradedWaitAtDyingPrimaryScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1DegradedWaitAtDyingPrimaryIntegration(t *testing.T) {
 	erasureDegradedWaitAtDyingPrimaryScenario(t, erasureK3M1)
@@ -622,7 +622,7 @@ func TestCephOSDErasureOptimizedK3M1DegradedWaitAtDyingPrimaryIntegration(t *tes
 // TestCephOSDErasureOptimizedK4M2DegradedWaitAtDyingPrimaryIntegration is erasureDegradedWaitAtDyingPrimaryScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2DegradedWaitAtDyingPrimaryIntegration(t *testing.T) {
 	erasureDegradedWaitAtDyingPrimaryScenario(t, erasureK4M2)

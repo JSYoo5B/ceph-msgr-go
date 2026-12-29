@@ -61,9 +61,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 	cluster, gateway := rgwNativeStartFixture(t, ctx, managers)
 	control := cluster.Container.Container
 	version := string(rgwNativeExec(t, ctx, control, "ceph", "version"))
-	if !strings.Contains(version, cephReleases.reference().daemonVersion()) {
-		t.Fatal("unexpected native release/source identity")
-	}
+	source := rgwNativeSource(t, version)
 	user, err := gateway.CreateUser(ctx, rgw.UserConfig{ID: "rgw-native-multistripe", DisplayName: "Messenger fixture"})
 	if err != nil {
 		t.Fatal("create owned S3 user:", err)
@@ -310,7 +308,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 		sentinel = &manifest.Sentinel.OID
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": cephReleases.reference().Commit, "mode": "secure", "key": "aes256k",
+		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": rgwNativeKey,
 		"bytes": len(payload), "sha256": payloadHash, "stripes": layout, "head_sentinel": sentinel,
 		"native_index_shard": shard, "gc_chains": tagCount,
 		"put_reception": putReceipt, "delete_head_remove": removeReceipt, "delete_gc_enqueue": enqueueReceipt,

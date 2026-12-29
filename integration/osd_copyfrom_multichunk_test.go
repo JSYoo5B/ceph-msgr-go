@@ -52,7 +52,7 @@ type copyGetHistory struct {
 // that is the cursor evidence, while the temporary object itself need not be
 // observed. The reply is OSDError -EIO with per-op [-EINPROGRESS, 0].
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore capabilities=osd-copy-from-multi-chunk
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore capabilities=osd-copy-from-multi-chunk since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_COPYFROM_MULTICHUNK_ERROR") != "1" {

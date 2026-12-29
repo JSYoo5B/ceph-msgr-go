@@ -80,7 +80,7 @@ func compareFullMap(t *testing.T, m mds.FSMapUpdate, w fullMapDump) {
 // Both filesystems and all three stock daemons belong to cluster teardown.
 //
 //spec:live MDS/CephFS transport
-//ceph:cluster osd=1 capabilities=full-fsmap
+//ceph:cluster osd=1 capabilities=full-fsmap since=19
 //scenario:covers CLIENT to MON/MGR
 func TestCephFullFSMapIntegration(t *testing.T) {
 	dir := stockFixture(t, false)

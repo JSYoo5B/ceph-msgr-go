@@ -197,7 +197,7 @@ func copyEntryOnly(copyKey []pgHistoryLocation, object, version string, sources 
 		return fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 || entry.Object != object || entry.Version != version {
+	if entry.Tier != "log" || entry.ExtraIndex != nil || !ordinaryWrite(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 || entry.Object != object || entry.Version != version {
 		return fmt.Errorf("the copy's identity is not one successful modify of %s at %s: %+v", object, version, entry)
 	}
 	for i, source := range sources {
@@ -491,8 +491,8 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 // primary's local commit of the final copy transaction, and the OMAP of a
 // replica, which is read through the primary only.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromThreeChunkLossIntegration(t *testing.T) {
 	requireHashedCopyPools(t)
@@ -690,8 +690,8 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 // TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration covers
 // EC sources and destinations. The legacy one-PG pools are unverified.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromChunkSourceChangeIntegration(t *testing.T) {
 	requireHashedCopyPools(t)

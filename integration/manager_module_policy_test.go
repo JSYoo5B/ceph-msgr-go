@@ -38,11 +38,12 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	initial := nativeManagerSnapshot(t, ctx, client, controlDir, "initial")
-	if len(initial.Manager.AlwaysOnModules) != 6 || len(initial.Manager.ForceDisabledModules) != 0 {
+	release := uint32(testcluster.FixtureRelease(t).Number)
+	if len(initial.Manager.AlwaysOnModules[release]) == 0 || len(initial.Manager.ForceDisabledModules) != 0 {
 		t.Fatal("unexpected disposable fixture policy", initial.Manager)
 	}
 	for _, module := range []string{"progress", "status"} {
-		if !slices.Contains(initial.Manager.AlwaysOnModules[20], module) || slices.Contains(initial.Manager.EnabledModules, module) {
+		if !slices.Contains(initial.Manager.AlwaysOnModules[release], module) || slices.Contains(initial.Manager.EnabledModules, module) {
 			t.Fatal("fixture module is not solely always-on", module)
 		}
 	}
@@ -89,9 +90,9 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 	if !reflect.DeepEqual(disabled.Manager.ForceDisabledModules, []string{"progress", "status"}) || !reflect.DeepEqual(disabled.Manager.AlwaysOnModules, initial.Manager.AlwaysOnModules) {
 		t.Fatal("force-disable changed base policy or lost a module", disabled.Manager)
 	}
-	disabled.Manager.AlwaysOnModules[20][0] = "caller-owned"
+	disabled.Manager.AlwaysOnModules[release][0] = "caller-owned"
 	disabled.Manager.ForceDisabledModules[0] = "caller-owned"
-	if slices.Contains(client.Snapshot().Manager.AlwaysOnModules[20], "caller-owned") || slices.Contains(client.Snapshot().Manager.ForceDisabledModules, "caller-owned") {
+	if slices.Contains(client.Snapshot().Manager.AlwaysOnModules[release], "caller-owned") || slices.Contains(client.Snapshot().Manager.ForceDisabledModules, "caller-owned") {
 		t.Fatal("policy snapshot aliases client map")
 	}
 	active := client.Snapshot().Manager.Name

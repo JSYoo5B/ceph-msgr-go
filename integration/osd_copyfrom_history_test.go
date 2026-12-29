@@ -29,6 +29,10 @@ type copyFromHistoryWant struct {
 	sourceUserVersion uint64
 }
 
+// ordinaryWrite tells whether a PG log entry is a plain write. An Umbrella OSD
+// logs the write of a finished copy as "replace", older ones as "modify".
+func ordinaryWrite(op string) bool { return op == "modify" || op == "replace" }
+
 // copyFromDestinationBinding checks the positions of the copy's own request
 // identity and of the source write's identity in one destination snapshot.
 // The copy must be exactly one ordinary modify entry for the destination
@@ -40,7 +44,7 @@ func copyFromDestinationBinding(copyKey, sourceKey []pgHistoryLocation, want cop
 		return fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 {
+	if entry.Tier != "log" || entry.ExtraIndex != nil || !ordinaryWrite(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 {
 		return fmt.Errorf("the copy's identity is not an ordinary successful modify entry: %+v", entry)
 	}
 	if entry.Object != want.object || entry.Version != want.version {
@@ -187,7 +191,7 @@ func TestCephOSDCopyFromDestinationHistoryIntegration(t *testing.T) {
 	if len(locations) != 1 {
 		t.Fatalf("%s occurs %d times in the source history; want one ordinary entry: %+v", sourceKey, len(locations), locations)
 	}
-	if l := locations[0]; l.Tier != "log" || l.ExtraIndex != nil || l.Op != "modify" || l.Object != hobjectHead(sourceRoute) || l.Version != version(written) || l.ReturnCode == nil || *l.ReturnCode != 0 {
+	if l := locations[0]; l.Tier != "log" || l.ExtraIndex != nil || !ordinaryWrite(l.Op) || l.Object != hobjectHead(sourceRoute) || l.Version != version(written) || l.ReturnCode == nil || *l.ReturnCode != 0 {
 		t.Fatalf("source write entry differs: %+v (want object %s version %s)", l, hobjectHead(sourceRoute), version(written))
 	}
 	if got := sourceSnapshot.Targets[1].Locations; len(got) != 0 || sourceSnapshot.ExtraReqidEntries != 0 {

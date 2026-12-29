@@ -289,7 +289,7 @@ func rbdMirrorPeerWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSes
 // TestCephRBDMigrationSourcesIntegration) and a fault during the
 // migration.
 //
-//ceph:cluster osd=1 osd_store=bluestore capabilities=rbd-mirror
+//ceph:cluster osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
 //scenario:covers Service-induced paths
 func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_RBD_MIRROR") != "1" {

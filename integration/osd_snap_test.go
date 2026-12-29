@@ -195,7 +195,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		t.Helper()
 		for _, result := range natives {
 			listing := result.listing(t)
-			if listing.Seq != int64(got.Sequence) || len(listing.Clones) != len(got.Clones) {
+			if !matchesNativeSnapSequence(t, listing.Seq, got.Sequence) || len(listing.Clones) != len(got.Clones) {
 				t.Fatalf("%s: listing differs from native: Go %+v native %s", name, got, result.JSON)
 			}
 			for i, clone := range got.Clones {

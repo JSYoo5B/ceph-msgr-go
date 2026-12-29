@@ -1331,8 +1331,8 @@ func TestRBDGroupStderrAllowed(t *testing.T) {
 // code on either request is not exercised. Not covered: journaling members; members in another namespace (librbd refuses them before any
 // wire request); mirrored group snapshots and migration.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-group-snapshot
-//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-group-snapshot
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-group-snapshot since=20
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-group-snapshot since=20
 //scenario:covers RBD underlying I/O
 func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

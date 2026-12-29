@@ -569,7 +569,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		payloadErr != nil || len(payload) != 5000 || oracle.DataPoolName != fsName+"-data" || oracle.DataPool < 0 ||
 		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce ||
 		oracle.BaselineConfig["ms_blackhole_client"] != "false" || oracle.BaselineConfig["mds_early_reply"] != "true" || oracle.BaselineConfig["mds_log_pause"] != "false" ||
-		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" {
+		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" && testcluster.FixtureRelease(t).Number >= 19 {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}

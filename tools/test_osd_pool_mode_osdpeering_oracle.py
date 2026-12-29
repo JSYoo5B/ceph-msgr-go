@@ -28,8 +28,8 @@ class OSDPeeringInputs(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, b"", b"")
 
         result = osdpeering.mode_osdpeering(None, None, {"action": "templates"}, None, run=run)
-        self.assertEqual([c[:5] for c in calls], [["ceph-dencoder", "type", "pg_info_t", "encode", "export"],
-                                                  ["ceph-dencoder", "type", "PastIntervals", "encode", "export"]])
+        self.assertEqual([c[:7] for c in calls], [["ceph-dencoder", "type", "pg_info_t", "select_test", "1", "encode", "export"],
+                                                  ["ceph-dencoder", "type", "PastIntervals", "select_test", "1", "encode", "export"]])
         self.assertEqual(result, {"osd_peering": {"pg_info": "AQJwZ19pbmZvX3Q=", "past_intervals": "AQJQYXN0SW50ZXJ2YWxz"}})
 
     def test_template_failure_is_reported(self):

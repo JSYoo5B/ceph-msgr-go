@@ -75,7 +75,7 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 // and the options are unset and read back. It runs only when exclusively
 // selected.
 //
-//ceph:cluster
+//ceph:cluster since=19
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapFailureReportSelector {

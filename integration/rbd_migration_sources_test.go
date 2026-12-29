@@ -325,8 +325,8 @@ type rbdMigrationSourcesEvidence struct {
 // an abort of a mirrored or cloned image, and migration with rbd-mirror
 // running (TestCephRBDMirrorPathRecoveryIntegration's migration phases).
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration-sources
-//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration-sources
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration-sources since=19
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration-sources since=19
 //scenario:covers RBD underlying I/O
 func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

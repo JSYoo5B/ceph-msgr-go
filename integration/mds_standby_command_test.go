@@ -23,7 +23,7 @@ import (
 // This covers secure IPv4 on Tentacle, without promotion or reply loss.
 //
 //spec:live MDS/CephFS transport
-//ceph:cluster osd=1 capabilities=full-fsmap
+//ceph:cluster osd=1 capabilities=full-fsmap since=19
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSStandbyCommandIntegration(t *testing.T) {
 	dir := stockFixture(t, false)

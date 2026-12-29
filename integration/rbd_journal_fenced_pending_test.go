@@ -65,8 +65,8 @@ import "testing"
 // position names entry 2 at splay offset 2, entry 1 at offset 1 and entry 0
 // at offset 0, and the next tag's predecessor is entry 2.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-pending-hold
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-pending-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-pending-hold since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-pending-hold since=20
 //scenario:covers RBD underlying I/O
 func TestCephRBDJournalFencedPendingHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantFencedPendingHold)
@@ -86,8 +86,8 @@ func TestCephRBDJournalFencedPendingHoldIntegration(t *testing.T) {
 // after the resume and the native postconditions are those of the
 // replicated cell.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-pending-hold
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-pending-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-pending-hold since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-pending-hold since=20
 //scenario:covers RBD underlying I/O
 func TestCephRBDJournalErasureFencedPendingHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantFencedPendingHold)

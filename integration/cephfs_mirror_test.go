@@ -398,7 +398,7 @@ func judgeCephFSMirrorCleanup(r cephFSMirrorReceipt) error {
 // paths of the daemon, the destination path, IPv6, CRC mode and several
 // daemons are not.
 //
-//ceph:cluster osd=1 osd_store=bluestore capabilities=cephfs-mirror
+//ceph:cluster osd=1 osd_store=bluestore capabilities=cephfs-mirror since=19
 //scenario:covers Service-induced paths
 func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

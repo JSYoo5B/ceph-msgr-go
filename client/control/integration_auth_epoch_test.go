@@ -106,8 +106,13 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		t.Helper()
 		result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
 		var m serverMap
-		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &m) != nil || m.Epoch == 0 || m.AuthEpoch == nil {
-			t.Fatalf("query current Tentacle authentication epoch: %q", fmt.Sprint(err))
+		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &m) != nil || m.Epoch == 0 {
+			t.Fatalf("query the current authentication epoch: %q", fmt.Sprint(err))
+		}
+		if release := testcluster.FixtureRelease(t); m.AuthEpoch == nil && release.Number < 20 {
+			t.Skipf("Ceph %s has no authentication epoch", release.Version)
+		} else if m.AuthEpoch == nil {
+			t.Fatal("the MON map lacks its authentication epoch")
 		}
 		return m
 	}

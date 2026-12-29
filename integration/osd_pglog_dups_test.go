@@ -909,7 +909,7 @@ func requireDupHistory(t *testing.T, width *erasureWidth) {
 // on optimized isa k=2,m=2 (four OSDs), with every acting shard's store read
 // offline after phase 1 and again after K's eviction.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
 	requireDupHistory(t, &erasureK2M2)

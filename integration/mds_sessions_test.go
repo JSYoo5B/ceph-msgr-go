@@ -38,6 +38,20 @@ import (
 const mdsSessionNativeSupportedHex = "ffffff0000000000"
 const mdsSessionNativeMetricHex = "ffff000000000000"
 
+// mdsSessionNativeSupported is what the MDS of the selected release supports.
+// Reef knows bits 0-21.
+func mdsSessionNativeSupported(t *testing.T) []byte {
+	t.Helper()
+	supported, err := hex.DecodeString(mdsSessionNativeSupportedHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if testcluster.FixtureRelease(t).Number < 19 {
+		supported[2] = 0x3f
+	}
+	return supported
+}
+
 type nativeMDSSessionsMap struct {
 	Epoch     uint32            `json:"mdsmap_epoch"`
 	Refuse    bool              `json:"refuse_client_session"`
@@ -486,7 +500,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 	var sA, sB *mds.Session
 	metaA, metaB := metadata(""), metadata("-b")
-	supported, _ := hex.DecodeString(mdsSessionNativeSupportedHex)
+	supported := mdsSessionNativeSupported(t)
 	metric, _ := hex.DecodeString(mdsSessionNativeMetricHex)
 	if testcluster.FixtureRelease(t).Family == "umbrella" {
 		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS

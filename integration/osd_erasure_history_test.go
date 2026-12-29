@@ -247,7 +247,7 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 			t.Fatalf("%s occurs %d times in the primary history; want one ordinary entry: %+v", identity, len(locations), locations)
 		}
 		l := locations[0]
-		if l.Tier != "log" || l.ExtraIndex != nil || l.Op != "modify" || l.Object != want || l.Version != version || l.ReturnCode == nil || *l.ReturnCode != 0 {
+		if l.Tier != "log" || l.ExtraIndex != nil || !ordinaryWrite(l.Op) || l.Object != want || l.Version != version || l.ReturnCode == nil || *l.ReturnCode != 0 {
 			t.Fatalf("%s entry differs: %+v (want object %s version %s)", identity, l, want, version)
 		}
 		t.Logf("%s: %s entry %d, object %s, version %s", identity, l.Tier, l.Index, l.Object, l.Version)
@@ -265,7 +265,7 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 // TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration is
 // erasurePrimaryHistoryCalibrationScenario on optimized isa k=2,m=2 (four OSDs).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration(t *testing.T) {
 	erasurePrimaryHistoryCalibrationScenario(t, erasureK2M2)
@@ -274,7 +274,7 @@ func TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration(t *test
 // TestCephOSDErasureOptimizedK3M1PrimaryHistoryCalibrationIntegration is erasurePrimaryHistoryCalibrationScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1PrimaryHistoryCalibrationIntegration(t *testing.T) {
 	erasurePrimaryHistoryCalibrationScenario(t, erasureK3M1)
@@ -283,7 +283,7 @@ func TestCephOSDErasureOptimizedK3M1PrimaryHistoryCalibrationIntegration(t *test
 // TestCephOSDErasureOptimizedK4M2PrimaryHistoryCalibrationIntegration is erasurePrimaryHistoryCalibrationScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2PrimaryHistoryCalibrationIntegration(t *testing.T) {
 	erasurePrimaryHistoryCalibrationScenario(t, erasureK4M2)

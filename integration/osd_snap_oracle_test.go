@@ -205,8 +205,8 @@ func (id *snapCLIID) UnmarshalJSON(data []byte) error {
 // snapCLIListing is `rados listsnaps --format json` (rados.cc:3660-3750).
 // The head entry has no overlaps; self-managed snaps have no names.
 type snapCLIListing struct {
-	Name   string `json:"name"`
-	Seq    int64  `json:"seq"`
+	Name   string  `json:"name"`
+	Seq    *uint64 `json:"seq"` // compare with matchesNativeSnapSequence
 	Clones []struct {
 		ID        snapCLIID `json:"id"`
 		Snapshots []struct {

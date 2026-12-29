@@ -131,7 +131,7 @@ func refusedForCRUSHMSR(attempt func() error, bound, interval time.Duration) (in
 // MSR tunables, and SERVER_TENTACLE, which no map of the pinned release
 // requires from a client (OSDMap::get_features).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=19
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {

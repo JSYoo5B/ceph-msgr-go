@@ -220,8 +220,8 @@ type consumerReply struct {
 // larger than one page per object scan bound, vxattrs that need a
 // filesystem setting (pins, quiesce, subvolumes) and multiple ranks.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests since=19
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests since=19
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {

@@ -42,7 +42,7 @@ var (
 // the chunks (-ERANGE) and a snapshot with its head written between them,
 // each unversioned and pinned, for both opcodes.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureIntegration(t *testing.T) {
 	runCopyErasureToErasure(t, erasurePairK3M1ToK2M2, "osd-erasure-copyfrom-k3m1-to-k2m2-results.json")
@@ -63,7 +63,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureIntegration(t 
 // source pool's eight PGs has that shape for a destination PG, the
 // destination is renamed onto another PG (heldCommitPlacement).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureLossIntegration(t *testing.T) {
 	runCopyErasurePairLoss(t, erasurePairK3M1ToK2M2, "osd-erasure-copyfrom-k3m1-to-k2m2-loss-results.json", copyErasurePairHeadLossCells(), copyErasurePairLossHooks{})
@@ -75,7 +75,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureLossIntegratio
 // destination's rounded max of 36864 bytes, which spans more than two
 // stripes of the source (16384 bytes).
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureIntegration(t *testing.T) {
 	runCopyErasureToErasure(t, erasurePairK4M2ToK3M1, "osd-erasure-copyfrom-k4m2-to-k3m1-results.json")
@@ -89,7 +89,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureIntegration(t 
 // parity shards; with the destination primary, the frozen OSD and the
 // source primary excluded, a destination replica is left to lose in it.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossIntegration(t *testing.T) {
 	runCopyErasurePairLoss(t, erasurePairK4M2ToK3M1, "osd-erasure-copyfrom-k4m2-to-k3m1-loss-results.json", copyErasurePairHeadLossCells(), copyErasurePairLossHooks{})
@@ -107,7 +107,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossIntegratio
 // Every second copy-get starts inside a stripe of the source and reads the
 // clone's extent from its three data shards.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureSnapshotLossIntegration(t *testing.T) {
 	runCopyErasurePairLoss(t, erasurePairK3M1ToK2M2, "osd-erasure-copyfrom-k3m1-to-k2m2-snapshot-loss-results.json", copyErasurePairSnapshotLossCells(), copyErasurePairLossHooks{})
@@ -119,7 +119,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureSnapshotLossIn
 // four OSDs; the held cells need the frozen destination shard on one of the
 // source's two parity shards.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureSnapshotLossIntegration(t *testing.T) {
 	runCopyErasurePairLoss(t, erasurePairK4M2ToK3M1, "osd-erasure-copyfrom-k4m2-to-k3m1-snapshot-loss-results.json", copyErasurePairSnapshotLossCells(), copyErasurePairLossHooks{})
@@ -133,7 +133,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureSnapshotLossIn
 // recovery with the lost primary's own stopped store, and every shard
 // captured after recovery.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK3M1ToK2M2, "osd-erasure-copyfrom-k3m1-to-k2m2-loss-history-results.json", false)
@@ -141,7 +141,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureLossHistoryInt
 
 // The same captures for a copy from a clone on the k=3,m=1 to k=2,m=2 pair.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromSnapshotLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK3M1ToK2M2, "osd-erasure-copyfrom-k3m1-to-k2m2-snapshot-loss-history-results.json", true)
@@ -152,7 +152,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromSnapshotLossHistoryIntegration
 // those are captured, and the lost primary's store is read at its empty
 // position.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets,osd-shard-history since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK4M2ToK3M1, "osd-erasure-copyfrom-k4m2-to-k3m1-loss-history-results.json", false)
@@ -160,7 +160,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossHistoryInt
 
 // The same captures for a copy from a clone on the k=4,m=2 to k=3,m=1 pair.
 //
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets,osd-shard-history since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromSnapshotLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK4M2ToK3M1, "osd-erasure-copyfrom-k4m2-to-k3m1-snapshot-loss-history-results.json", true)
