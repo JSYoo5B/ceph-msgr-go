@@ -310,7 +310,7 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 
 // ClusterOutbound is one message to send: exactly one field set. Raw
 // is any other message, sent as given (the library assigns its sequence);
-// the typed ones are encoded as the pinned encoder writes them.
+// the typed ones are encoded as the reference encoder writes them.
 type ClusterOutbound struct {
 	// MapShare carries maps encoded by the caller for ClusterIdentity.Features.
 	// Send it before traffic requiring the new epoch on this generation.
@@ -412,7 +412,7 @@ func (o ClusterOutbound) encode(features uint64, limit uint32) (message.Message,
 }
 
 // Send encodes m and queues it for the session of generation. Content the
-// pinned encoder would not write (cephosd.ErrOSDPeerContent), a frame over
+// reference encoder would not write (cephosd.ErrOSDPeerContent), a frame over
 // MaxFrameSize (messenger.ErrLimitExceeded), a stale generation (messenger.ErrStaleGeneration),
 // a full queue or a closed peer refuse it before any write, wrapping
 // messenger.ErrNotSent. ctx bounds only that decision.

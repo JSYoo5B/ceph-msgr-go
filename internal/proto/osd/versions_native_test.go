@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -54,17 +55,56 @@ func TestOSDStructureVersions(t *testing.T) {
 			if len(raw) < 6 || raw[0] != tc.recovery || raw[1] != 1 {
 				t.Fatal("native recovery info version")
 			}
-			d := wire.NewDecoder(raw)
-			got := recoveryInfo(d)
-			budget := recoveryBudget{remaining: uint64(len(raw))}
-			budget.info(raw)
-			if tc.recovery == 4 {
-				if !errors.Is(d.Err(), wire.ErrVersion) || budget.err == nil {
-					t.Fatal("unimplemented recovery key count accepted")
-				}
-			} else if d.Done() != nil || budget.err != nil || !bytes.Equal(got, raw) {
-				t.Fatal("reference recovery info refused")
-			}
+			checkRecoveryInfo(t, raw)
 		})
+	}
+}
+
+// checkRecoveryInfo carries a native ObjectRecoveryInfo in a push and a pull.
+// Both known versions arrive unchanged. The next version and a higher compat
+// version are refused, and only 3/1 can be sent.
+func checkRecoveryInfo(t *testing.T, raw []byte) {
+	t.Helper()
+	for _, tc := range []struct {
+		name            string
+		version, compat byte
+		received, sent  bool
+	}{
+		{"native", raw[0], 1, true, raw[0] == 3},
+		{"version 2", 2, 1, false, false},
+		{"version 5", 5, 1, false, false},
+		{"compat 2", raw[0], 2, false, false},
+	} {
+		info := bytes.Clone(raw)
+		info[0], info[1] = tc.version, tc.compat
+		push := cephosd.OSDPGPush{Pushes: []cephosd.RecoveryPush{{Object: cephosd.HObject{Name: "partial"}, Info: info}}}
+		pull := cephosd.OSDPGPull{Pulls: []cephosd.RecoveryPull{{Object: cephosd.HObject{Name: "partial"}, Info: info}}}
+		// Write without the outbound check to act as a stock peer.
+		pushed, err := writeBatch(pushHeader, 4096, push.RecoveryBatch, push.Pushes, func(*recoveryBudget, cephosd.RecoveryPush) {}, writePush, &push.Repair)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pulled, err := writeBatch(pullHeader, 4096, pull.RecoveryBatch, pull.Pulls, func(*recoveryBudget, cephosd.RecoveryPull) {}, writePull, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotPush, pushErr := DecodeOSDPGPush(pushed, 4096)
+		gotPull, pullErr := DecodeOSDPGPull(pulled, 4096)
+		if tc.received {
+			if pushErr != nil || pullErr != nil || !bytes.Equal(gotPush.Pushes[0].Info, info) || !bytes.Equal(gotPull.Pulls[0].Info, info) {
+				t.Fatalf("%s: recovery info not received unchanged: push %v, pull %v", tc.name, pushErr, pullErr)
+			}
+		} else if !errors.Is(pushErr, wire.ErrVersion) || !errors.Is(pullErr, wire.ErrVersion) {
+			t.Fatalf("%s: received: push %v, pull %v", tc.name, pushErr, pullErr)
+		}
+		_, pushErr = EncodeOSDPGPush(push, 4096)
+		_, pullErr = EncodeOSDPGPull(pull, 4096)
+		if tc.sent {
+			if pushErr != nil || pullErr != nil {
+				t.Fatalf("%s: not sent: push %v, pull %v", tc.name, pushErr, pullErr)
+			}
+		} else if !errors.Is(pushErr, cephosd.ErrOSDPeerContent) || !errors.Is(pullErr, cephosd.ErrOSDPeerContent) {
+			t.Fatalf("%s: sent: push %v, pull %v", tc.name, pushErr, pullErr)
+		}
 	}
 }
