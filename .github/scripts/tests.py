@@ -11,8 +11,12 @@ A word name=value reaches the fixture as CEPH_MSGR_TEST_NAME=value, and the
 fixture owns the defaults (integration/fixture/profile.go and defineInput).
 These words are for this script instead:
 
+  since=20               the first Ceph release that can run it, with the reason above
   manual=1               a long run; only by name
   osd_native_clients=1   compare with the C++ clients (tools/osd_native_clients.py)
+
+A test that others start, such as one in a suite, names its first release itself:
+testcluster.NeedsCeph(t, 20) is its first statement.
 
 Files are named after what they are about, and so are the jobs. The start of a
 name that three files share is a topic, and each topic is one job for each
@@ -61,13 +65,15 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("rbd", "rgw")}
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("rbd", "rgw"),
+            "19.2.8": ("rbd", "rgw")}
+NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
                    r"|OSDReplicatedPG|OSDReplyV8|OSDRequestV9|OSDRoleControl|MDSSessions|MDSCephFSData|MDSCephFSInodeRequests"
                    r"|MDSCephFSMultiReconnect|MDSRoleControl|RBDGroupSnapshot)?Integration|TestRGWNativeCheckpointIntegration")
-FOR_THIS_SCRIPT = ("manual", "osd_native_clients")
+FOR_THIS_SCRIPT = ("since", "manual", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it. The clients
 # are built for the default release only.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
@@ -84,12 +90,32 @@ CHANGED_CASES = 25   # of changed test files in one push; a test of the suites n
 
 class Case:
     """One test on one cluster, or one suite."""
-    def __init__(self, test, path, suite, words):
+    def __init__(self, test, path, suite, words, needs=0):
         self.test, self.path, self.suite = test, path, suite
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
         self.area = area_of(path)
         self.manual = "manual" in self.words
+        self.since = first_release(self.words.get("since"))  # of the cluster
+        self.needs = needs                                   # of the test itself, by NeedsCeph
+
+    def runs_on(self, release):
+        return self.area in RELEASES[release] and self.since <= number(release)
+
+
+# A test without a //ceph: line, which runs in the clusters of others.
+Other = collections.namedtuple("Other", "path needs", defaults=[0])
+
+
+def number(release):
+    return int(release.split(".")[0])
+
+
+def first_release(text):
+    """The number of a release that since= or NeedsCeph names, or 0 for none."""
+    if text is not None and text not in map(str, NUMBERS):
+        raise ValueError("%s is no Ceph release of tools/ceph_releases.json" % text)
+    return int(text or 0)
 
 
 def area_of(path):
@@ -108,22 +134,26 @@ def is_native(name):
 
 
 def find_cases():
-    """({name: Case}, {test: path}). The second are the tests without a //ceph:
-    line, which run in the clusters of others."""
+    """({name: Case}, {test: Other})"""
     cases, others = {}, {}
     for path in (path for package in PACKAGES for path in sorted((ROOT / package).glob("*_test.go"))):
         source, path = path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix()
+        limits = dict(re.findall(r"^func (Test\w+)\(t \*testing\.T\) \{\n(?:\t//.*\n)*\ttestcluster\.NeedsCeph\(t, (\d+)\)",
+                                 source, re.MULTILINE))
+        if len(limits) != source.count("NeedsCeph(") or not all(map(is_native, limits)):
+            raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
+            needs = first_release(limits.get(name))
             found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
             if len(found) != len(re.findall("^//ceph:", doc, re.MULTILINE)) or found and not is_native(name):
                 raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
             for kind, words in found:
-                case = Case(name, path, kind == "suite", words.split())
+                case = Case(name, path, kind == "suite", words.split(), needs)
                 if case.name in cases:
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case
             if is_native(name) and not found:
-                others[name] = path
+                others[name] = Other(path, needs)
     return cases, others
 
 
@@ -132,29 +162,36 @@ def find_cases():
 def select(words, cases, others, release=DEFAULT):
     """{case name: why} for a selection. A word that starts no test on this
     release is an error, and so is one that names a test or an area that does not
-    run there. smoke and all mean the areas that do. A name also chooses the cases
-    that run a test without its own."""
+    run there. smoke, all and an area mean the tests that do. A name also chooses
+    the cases that run a test without its own."""
     chosen, areas = {}, RELEASES[release]
     for word in words:
-        named = []
+        named, late = [], set()
         if word == "smoke":
             found = [name for name, case in cases.items() if SMOKE.fullmatch(case.test) and not case.suite and case.area in areas]
         elif word == "all":
             found = [name for name, case in cases.items() if not case.manual and case.area in areas]
         elif word.startswith("Test"):
-            found = [name for name, case in cases.items() if name == word or fnmatch.fnmatchcase(case.test, word)]
+            own = [name for name, case in cases.items() if fnmatch.fnmatchcase(case.test, word)]
+            found = [name for name in cases if name == word] + own
             named = [test for test in others if fnmatch.fnmatchcase(test, word)]
-            found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test)
-                      for case in cases_running(test, others[test], cases)]
+            starts = {test: cases_running(test, others[test].path, cases) for test in named}
+            late = {cases[name].test for name in found if cases[name].since > number(release)}
+            late |= {cases[name].test for name in own if cases[name].needs > number(release)}
+            late |= {test for test in named if max(others[test].needs, min(case.since for case in starts[test])) > number(release)}
+            found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test) for case in starts[test]]
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
-        absent = sorted({cases[name].area for name in found}.union(area_of(others[test]) for test in named).difference(areas))
+        absent = sorted({cases[name].area for name in found}.union(area_of(others[test].path) for test in named).difference(areas))
         if absent:
             raise ValueError("%s needs %s, and %s runs only %s" % (word, ", ".join(absent), release, ", ".join(areas)))
-        if named and not found:
-            raise ValueError("%s has no test that runs on %s" % (word, release))
-        if not found:
+        if late:
+            raise ValueError("%s needs a later release than %s for %s" % (word, release, ", ".join(sorted(late))))
+        if not found and not named:
             raise ValueError("no test matches " + repr(word))
+        found = [name for name in found if cases[name].runs_on(release)]
+        if not found:
+            raise ValueError("%s has no test that runs on %s" % (word, release))
         for name in found:
             chosen.setdefault(name, word)
     return chosen
@@ -173,7 +210,7 @@ def cases_running(test, path, cases):
 
 def select_changed(paths, cases, others, release=DEFAULT):
     """{case name: why} for a pull request that changes these paths: smoke, and
-    the cases of the changed test files, in the areas that the release runs.
+    the cases of the changed test files that the release runs.
 
     A push never runs a whole area, which takes hours. /ci require does that for
     the change that needs it.
@@ -183,9 +220,9 @@ def select_changed(paths, cases, others, release=DEFAULT):
     chosen, own = select(["smoke"], cases, others, release), {}
     for path in paths:
         found = [case for case in cases.values() if case.path == path]
-        found += [case for test, place in others.items() if place == path for case in cases_running(test, path, cases)]
+        found += [case for test, other in others.items() if other.path == path for case in cases_running(test, path, cases)]
         for case in found:
-            if not case.manual and case.area in RELEASES[release] and case.name not in chosen:
+            if not case.manual and case.runs_on(release) and case.name not in chosen:
                 own.setdefault(case.name, path)
     if len(own) > CHANGED_CASES:
         print("::notice::Only smoke runs: the changed test files have %d more cases, and a push runs up to %d. "
@@ -297,15 +334,20 @@ def native_clients():
 
 
 def read_results(lines, case, compared):
-    """(problems, skipped tests) of the output of one case.
+    """(problems, skipped tests, {test: the release it needs}) of the output of one case.
 
     The fixture first says which tests each package selects. Each of them needs a
-    result. Only a suite may skip some: its cluster cannot serve every test."""
-    selected, results, problems = [case.test] if case.words.get("rgw_native") else [], {}, []
+    result. A test may skip because of testcluster.NeedsCeph, and the third value
+    names it. For another reason only a suite may skip some: its cluster cannot
+    serve every test."""
+    selected, results, problems, late = [case.test] if case.words.get("rgw_native") else [], {}, [], {}
     for line in lines:
         announced = re.match(r"Ceph test suite \w+ selects \d+ top-level tests: (.*)", line)
         if announced:
             selected += announced[1].split()
+        limited = re.match(r" +\S+_test\.go:\d+: (\S+) needs Ceph (\d+), and the cluster runs ", line)
+        if limited:
+            late[limited[1]] = int(limited[2])
         result = re.match(r"( *)--- (PASS|FAIL|SKIP): (\S+)", line)
         if result and result[1] and result[2] != "PASS":
             problems.append("%s: %s" % (result[3], result[2].lower()))
@@ -313,12 +355,12 @@ def read_results(lines, case, compared):
             results[result[3]] = result[2]
     for test in selected:
         result = results.get(test, "no result")
-        may_skip = case.suite and not (compared and WITH_NATIVE_CLIENT.fullmatch(test))
+        may_skip = test in late or case.suite and not (compared and WITH_NATIVE_CLIENT.fullmatch(test))
         if result != "PASS" and not (result == "SKIP" and may_skip):
             problems.append("%s: %s" % (test, result.lower()))
     if "PASS" not in results.values() and not problems:
         problems.append("no test passed")
-    return problems, sorted(test for test, result in results.items() if result == "SKIP")
+    return problems, sorted(test for test, result in results.items() if result == "SKIP" and test not in late), late
 
 
 def run_case(case, release, evidence, deadline):
@@ -334,11 +376,11 @@ def run_case(case, release, evidence, deadline):
         for line in process.stdout:
             print(line, end="", flush=True)
             lines.append(line)
-    problems, skipped = read_results(lines, case, compared)
+    problems, skipped, late = read_results(lines, case, compared)
     if process.returncode and not problems:
         problems.append("the fixture exited with %d" % process.returncode)
     return {"result": "fail" if problems else "pass", "seconds": round(time.monotonic() - started),
-            "problems": problems, "skipped": skipped, "output": lines}
+            "problems": problems, "skipped": skipped, "late": late, "output": lines}
 
 
 def evidence_names(names, cases):
@@ -389,8 +431,10 @@ def report(entry, records, problems):
     """Say what failed where a reader looks first: annotations and the summary."""
     heading = entry["release"] + " " + entry["name"]
     lines = ["### %s: %s" % (heading, "failed" if problems else "passed"), ""]
-    lines += ["- %s: %s, %d s%s" % (name, record["result"], record["seconds"], ", %d skipped" % len(record["skipped"])
-                                    if record["skipped"] else "") for name, record in records.items()]
+    for name, record in records.items():
+        lines.append("- %s: %s, %d s" % (name, record["result"], record["seconds"])
+                     + (", %d skipped" % len(record["skipped"]) if record["skipped"] else "")
+                     + "".join(", without %s, which needs Ceph %d" % test for test in sorted(record["late"].items())))
     for name, record in records.items():
         if record["problems"]:
             lines += ["", "<details><summary>%s</summary>" % name, "", *("- " + problem for problem in record["problems"]), "",
@@ -437,9 +481,10 @@ def main(argv=None):
     if args.command == "job":
         return 1 if run(json.loads(args.json), cases, args.output) else 0
     if args.command == "cases":
-        print(json.dumps({"cases": [{"name": case.name, "test": case.test, "env": case_environment(case, DEFAULT)} for case in cases.values()],
-                          "others": {test: [case.name for case in cases_running(test, path, cases)]
-                                     for test, path in others.items()}}))
+        print(json.dumps({"cases": [{"name": case.name, "test": case.test, "since": case.since, "env": case_environment(case, DEFAULT)}
+                                    for case in cases.values()],
+                          "others": {test: [case.name for case in cases_running(test, other.path, cases)] for test, other in others.items()},
+                          "needs": {**{case.test: case.needs for case in cases.values()}, **{test: other.needs for test, other in others.items()}}}))
         return 0
     if args.command == "env":
         if args.case not in cases:
