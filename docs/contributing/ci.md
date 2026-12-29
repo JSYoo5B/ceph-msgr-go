@@ -39,16 +39,20 @@ A pull request to `develop` uses the default release, the first of the
 
 | Changed path | Tests |
 | --- | --- |
-| Any code | Smoke: a short test of every area |
+| Any code | Smoke: a short test of every area, about 20 minutes |
 | A file of native tests | Also the tests of that file. One without its own `//ceph:` line runs where a `run=` names it, or else in the suites of its area |
-| Any other source of an area (`mgr`, `osd`, `mds`, `rbd`, `rgw`) | Also every test of that area |
-| Any other source | Also every test of the `mon` area, which holds what has no other |
-| Workflows, scripts, unit tests, native encoders, tools for quality and captures | Only smoke |
+| Files of native tests with more than 25 cases together | Only smoke. A notice in the job Plan tells the number |
 
-The area is the first word of the path that names one, the file name first, so
-`integration/osd_upmap_test.go` belongs to `osd`. The rules do not follow
-imports or calls. If a change can break another area, say so with
-[`/ci run`](#asking-for-more-tests). Manual tests never run by themselves.
+A push does not run the area of the code that it changes, because an area takes up to
+16 hours of tests. If the change can break more than smoke shows, require the tests
+that matter once, when the change is ready: [`/ci require osd`](#asking-for-more-tests)
+or, better, a name such as `/ci require TestCephOSDErasure*`. What nobody asks for
+runs in [Periodic](#periodic-runs) and in the
+[release pull request](#release-pull-requests).
+
+The area of a file is the first word of its path that names one, the file name first,
+so `integration/osd_upmap_test.go` belongs to `osd`. Manual tests never run by
+themselves.
 
 Pull requests to `main` and `support/*` run every area on every tested release
 (see [Release pull requests](#release-pull-requests)).
@@ -189,7 +193,7 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-tested release, 90 jobs. Its required check is `Release tests` instead
+tested release, 98 jobs. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 

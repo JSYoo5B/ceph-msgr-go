@@ -74,6 +74,7 @@ MATRIX = 256         # the jobs that GitHub accepts in one matrix
 TOPIC_FILES = 3      # that share the start of their names
 CASE_MINUTES = 40    # the slowest suite needs 27
 JOB_MINUTES = 170    # below the job timeout in the workflows
+CHANGED_CASES = 25   # of changed test files in one push; a test of the suites needs 21
 
 
 # --- What exists -----------------------------------------------------------
@@ -163,25 +164,26 @@ def cases_running(test, path, cases):
 
 
 def select_changed(paths, cases, others):
-    """{case name: why} for a pull request that changes these paths.
+    """{case name: why} for a pull request that changes these paths: smoke, and
+    the cases of the changed test files.
 
-    A file of native tests runs its own cases, and those of other files for its
-    tests without one. Any other source runs its whole area.
+    A push never runs a whole area, which takes hours. /ci require does that for
+    the change that needs it.
     """
     if all(is_document(path) for path in paths):
         return {}
-    chosen = select(["smoke"], cases, others)
+    chosen, own = select(["smoke"], cases, others), {}
     for path in paths:
-        if is_document(path) or re.match(r"\.|Makefile|docs/|tools/(quality|msgrcap)/|tools/(test_.*|.*_native_encoder\..*)", path):
-            continue  # tooling and text: smoke shows that the tooling still works
         found = [case for case in cases.values() if case.path == path]
         found += [case for test, place in others.items() if place == path for case in cases_running(test, path, cases)]
-        if not found and path.endswith("_test.go") and (str(Path(path).parent) not in PACKAGES[:-1]):
-            continue  # Code checks run it
-        for case in found or [case for case in cases.values() if case.area == area_of(path)]:
-            if not case.manual:
-                chosen.setdefault(case.name, path)
-    return chosen
+        for case in found:
+            if not case.manual and case.name not in chosen:
+                own.setdefault(case.name, path)
+    if len(own) > CHANGED_CASES:
+        print("::notice::Only smoke runs: the changed test files have %d more cases, and a push runs up to %d. "
+              "Ask for those that matter with /ci require." % (len(own), CHANGED_CASES), file=sys.stderr)
+        return chosen
+    return {**chosen, **own}
 
 
 def changed_paths(base):

@@ -115,12 +115,21 @@ class Selection(unittest.TestCase):
         self.assertTrue(own and others - own)
         self.assertEqual(self.changed(path), own | others | self.select("smoke"))
 
-    def test_other_code_runs_its_area(self):
-        for path, area in (("client/osd/client.go", "osd"), ("client/mds/session.go", "mds"), ("internal/proto/mds/x.go", "mds"),
-                           ("client/control/client.go", "mon"), ("go.mod", "mon"), ("wire/x.go", "mon"),
-                           ("integration/fixture/osd_topology.go", "osd"), ("integration/fixture/main.go", "mon")):
-            with self.subTest(path):
-                self.assertEqual(self.changed(path), self.area(area) | self.select("smoke"))
+    def test_other_code_runs_smoke(self):
+        self.assertEqual(self.changed("client/osd/client.go", "internal/proto/mds/x.go", "go.mod", "integration/fixture/main.go"),
+                         self.select("smoke"))
+
+    def test_a_change_of_many_test_files_runs_smoke_and_says_so(self):
+        paths = sorted({case.path for case in self.cases.values()})
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(self.changed(*paths), self.select("smoke"))
+        self.assertIn("::notice::Only smoke runs", said.getvalue())
+
+    def test_one_test_file_is_never_too_many(self):
+        for path in {case.path for case in self.cases.values()} | set(self.others.values()):
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                self.changed(path)
+            self.assertEqual(said.getvalue(), "", path)
 
     def test_every_test_says_which_part_of_the_specification_it_covers(self):
         paths = set(re.findall(r"^\| ([^|]+?) \|", (tests.ROOT / "SPEC.md").read_text(encoding="utf-8"), re.MULTILINE))
