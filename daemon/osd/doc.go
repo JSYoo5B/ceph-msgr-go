@@ -5,8 +5,9 @@
 //
 // The OSD keeps the Tentacle feature masks and sub-operation headers. It
 // refuses ECSubRead 4 and ECSubReadReply 3 because their OMAP fields and
-// content-dependent compatibility are unsupported. Recovery rejects
-// ObjectRecoveryInfo 4/1 because the OMAP key count is unimplemented.
+// content-dependent compatibility are unsupported. Pushes and pulls are
+// received with ObjectRecoveryInfo 4/1, whose appended OMAP key count stays in
+// the raw bytes, and are sent with 3/1, which v21.2.2 also reads.
 // Peering and replication preserve compatible pg_history_t 11/4 and
 // pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
 // On the MGR channel, ManagerSession.SendPGStats sends compatible raw
@@ -699,7 +700,8 @@
 //   - MOSDPGPush, 105, 4/2: pg_t, map_epoch, cost, shard, from shard,
 //     min_epoch, is_repair; per PushOp (structure 1/1) the object, version and
 //     progress. Raw: object data, data_included, omap header and entries,
-//     attributes, ObjectRecoveryInfo (3/1, session features).
+//     attributes, ObjectRecoveryInfo (3/1, session features; 4/1 is also
+//     received).
 //     ReplicatedBackend, ECCommon, legacy ECBackendL; PrimaryLogPG::do_request
 //     after PG::can_discard_replica_op.
 //   - MOSDPGPull, 106, 3/2: pg_t, map_epoch, cost, shard, from shard,
@@ -1125,8 +1127,9 @@
 // made for all five parts. Recovery and backfill were exercised with a
 // stock primary and an in-memory Go replica. In TestCephOSDRoleRecoveryIntegration
 // and TestCephOSDRoleBackfillIntegration the primary peered with a nonempty
-// PG log after native writes. Pulls from a Go replica, recovery deletes,
-// legacy backfill reservations and EC recovery lack live coverage.
+// PG log after native writes. Both passed with v20.2.6 and v21.2.2. Pulls
+// from a Go replica, recovery deletes, legacy backfill reservations and EC
+// recovery lack live coverage.
 // TestCephOSDRolePeeringIntegration exercised peering and replication
 // with an initially empty PG. Part 5 has live coverage only for
 // a shallow scrub of an empty replicated PG with a stock primary.
