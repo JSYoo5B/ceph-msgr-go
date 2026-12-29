@@ -330,19 +330,24 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 	if _, err := DecodeOSDPGInfo2(prototest.WithFront(info, bad), 1<<20); err == nil {
 		t.Fatal("lease flag 2 admitted")
 	}
-	// ECSubWrite and ECSubRead in versions no pinned encoder writes.
-	for name, offset := range map[string]int{"ec-write": 24 + 4, "ec-read": 24 + 4, "ec-read-reply": 24 + 4} {
+	// The nested EC structures in versions no pinned encoder writes, the next
+	// unknown one first.
+	for name, headers := range map[string][][2]byte{
+		"ec-write":      {{6, 1}, {5, 2}, {3, 3}, {1, 2}},
+		"ec-read":       {{5, 2}, {4, 1}, {4, 4}, {3, 3}, {1, 1}},
+		"ec-read-reply": {{4, 2}, {3, 1}, {3, 3}, {2, 1}, {1, 2}},
+	} {
 		m, _ := cases[name].encode(1 << 20)
-		for _, header := range [][2]byte{{6, 1}, {5, 2}, {3, 3}, {1, 2}} {
+		for _, header := range headers {
 			bad := bytes.Clone(m.Front)
-			bad[offset], bad[offset+1] = header[0], header[1]
-			if _, err := cases[name].decode(prototest.WithFront(m, bad), 1<<20); err == nil {
+			bad[24+4], bad[24+5] = header[0], header[1]
+			if _, err := cases[name].decode(prototest.WithFront(m, bad), 1<<20); !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrVersion) {
 				t.Errorf("%s nested %d/%d admitted", name, header[0], header[1])
 			}
 		}
 	}
 	// ECSubRead 2/1: written without OSD_FADVISE_FLAGS, but its pair extents
-	// are not readable by the pinned decoder and no Tentacle peer writes it.
+	// are not readable by the pinned decoder and no stock peer writes it.
 	read, _ := cases["ec-read"].encode(1 << 20)
 	bad = bytes.Clone(read.Front)
 	bad[24+4], bad[24+5] = 2, 1
@@ -388,11 +393,11 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 		"ec write v6": func() (message.Message, error) {
 			return EncodeOSDECSubOpWrite(cephosd.OSDECSubOpWrite{Op: cephosd.ECSubWrite{Version: 6}}, 1<<20)
 		},
-		"ec read v4": func() (message.Message, error) {
-			return EncodeOSDECSubOpRead(cephosd.OSDECSubOpRead{Op: cephosd.ECSubRead{Version: 4}}, 1<<20)
+		"ec read v5": func() (message.Message, error) {
+			return EncodeOSDECSubOpRead(cephosd.OSDECSubOpRead{Op: cephosd.ECSubRead{Version: 5}}, 1<<20)
 		},
-		"ec read reply 3": func() (message.Message, error) {
-			return EncodeOSDECSubOpReadReply(cephosd.OSDECSubOpReadReply{Op: cephosd.ECSubReadReply{Version: 3}}, 1<<20)
+		"ec read reply v4": func() (message.Message, error) {
+			return EncodeOSDECSubOpReadReply(cephosd.OSDECSubOpReadReply{Op: cephosd.ECSubReadReply{Version: 4}}, 1<<20)
 		},
 		"trim limit": func() (message.Message, error) { return EncodeOSDPGTrim(cephosd.OSDPGTrim{}, 10) },
 	} {

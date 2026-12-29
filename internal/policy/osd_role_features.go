@@ -134,11 +134,13 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 //     (ReplicatedBackend::generate_subop, MOSDRepOp::encode_payload), and
 //     SERVER_OCTOPUS selects the pg_missing_item form inside MOSDPGLog. The
 //     role decodes MOSDRepOp 3 and carries pg_missing_t raw.
-//   - OSD_FADVISE_FLAGS (46): selects ECSubRead 3/2 inside MOSDECSubOpRead
+//   - OSD_FADVISE_FLAGS (46): selects ECSubRead 3/2, from an Umbrella OSD
+//     4/2, inside MOSDECSubOpRead
 //     (osd/ECMsgTypes.cc); without it a stock primary writes 2/1, which no
 //     pinned decoder reads and the role refuses.
 //   - SERVER_TENTACLE (50 with 57): selects ECSubWrite 5/1 and
-//     ECSubReadReply 2/2, whose data travel in the data segment, and, in a
+//     ECSubReadReply 2/2, from an Umbrella OSD 3/2, whose data travel in the
+//     data segment, and, in a
 //     stock primary's common peer features, the aligned transaction
 //     encoding of MOSDRepOp (middle and data segments). The role decodes
 //     both forms of each.

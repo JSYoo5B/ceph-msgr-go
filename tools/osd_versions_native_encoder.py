@@ -10,6 +10,8 @@ from pathlib import Path
 
 from native_builder import RELEASE, build_sdk, command
 
+FIXTURES = ("history", "stats", "recovery", "ec_read", "ec_read_reply", "ec_read_reply_data")
+
 
 def build(root):
     if RELEASE["family"] not in ("umbrella", "tentacle"):
@@ -22,7 +24,7 @@ def build(root):
     proof.pop("loader_audit")
     proof.update(native_structure_encode_verified=True, native_payload_decoder_verified=True,
                  build_architecture=sdk.machine,
-                 fixtures={name: (sdk.output / name).read_bytes().hex() for name in ("history", "stats", "recovery")})
+                 fixtures={name: (sdk.output / name).read_bytes().hex() for name in FIXTURES})
     print(json.dumps(proof, sort_keys=True))
 
 

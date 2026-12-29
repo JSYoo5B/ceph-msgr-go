@@ -3,11 +3,13 @@
 //
 // # Umbrella v21.2.2
 //
-// The OSD keeps the Tentacle feature masks and sub-operation headers. It
-// refuses ECSubRead 4 and ECSubReadReply 3 because their OMAP fields and
-// content-dependent compatibility are unsupported. Pushes and pulls are
-// received with ObjectRecoveryInfo 4/1, whose appended OMAP key count stays in
-// the raw bytes, and are sent with 3/1, which v21.2.2 also reads.
+// The OSD keeps the Tentacle feature masks and sub-operation headers.
+// EC sub-reads and their replies also carry ECSubRead 4/2 and ECSubReadReply
+// 3/2, whose appended OMAP fields stay in the raw bytes. A consumer that
+// answers an ECSubRead 4 as a shard must answer its OMAP part, as
+// ceph/osd.ECSubReadReply describes. Pushes and pulls are received with
+// ObjectRecoveryInfo 4/1, whose appended OMAP key count stays in the raw
+// bytes, and are sent with 3/1, which v21.2.2 also reads.
 // Peering and replication preserve compatible pg_history_t 11/4 and
 // pg_stat_t 31/22 as opaque bytes, including the rebuild timing fields.
 // On the MGR channel, ManagerSession.SendPGStats sends compatible raw
@@ -986,8 +988,8 @@
 // The codec comments state the admitted versions, decoded identity and raw
 // remainder. TestOSDPeeringMatchesNative and TestOSDPeeringNativeRefusals
 // check native vectors in both directions and refusals. The nested ECSubRead
-// is admitted only as 3/2, because no pinned decoder reads the 2/1 form its
-// encoder writes without OSD_FADVISE_FLAGS. Cluster, ClusterMessage and
+// is admitted as 3/2 and 4/2, but not as 2/1, because no pinned decoder reads
+// that form, which its encoder writes without OSD_FADVISE_FLAGS. Cluster, ClusterMessage and
 // presence.Send implement the session, events, replies and send outcomes
 // below using messenger.Lossless with messenger.PeerNoReset and the cluster masks
 // in internal/policy. Evidence includes messenger.TestLosslessNoResetCheckDecisions

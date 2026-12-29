@@ -55,7 +55,9 @@ class NativeBuilderTests(unittest.TestCase):
                 self.assertEqual(proof.get("ceph_release", native_env.REFERENCE), family)
                 # Stored reference receipts predate the current Tentacle pin.
                 # Both tags use identical SDK gitlinks.
-                if reference:
+                # The OSD structure versions were encoded again from the current pins.
+                renewed = path.name == "osd-versions-native-provenance.json"
+                if reference and not renewed:
                     self.assertEqual(proof["ceph_commit"], "7f793731f1b39eb4f465e960113d2363c311b964")
                     self.assertEqual(proof["image"], "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9")
                 else:
@@ -68,12 +70,14 @@ class NativeBuilderTests(unittest.TestCase):
                            "daemon-log-native-provenance.json",
                            "osd-role-native-provenance.json",
                            "osd-role-recovery-native-provenance.json"}
-                regenerated = {"osd-versions", "control-maps", "mds-map", "mds-peer", "mds-rank", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
+                regenerated = {"control-maps", "mds-map", "mds-peer", "mds-rank", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
                 expected_inputs = current_shared if path.name in current else shared
                 if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
                     expected_inputs = retained
                 if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
                     expected_inputs = dict(retained, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
+                if renewed:
+                    expected_inputs = {name: native_builder.digest(tools / name) for name in shared}
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
                 self.assertEqual(native_builder.GITLINKS_BY_COMMIT[pin["commit"]], {
