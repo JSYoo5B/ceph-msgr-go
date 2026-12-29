@@ -136,6 +136,7 @@ def select(words, cases, others, release=DEFAULT):
     that run a test without its own."""
     chosen, areas = {}, RELEASES[release]
     for word in words:
+        named = []
         if word == "smoke":
             found = [name for name, case in cases.items() if SMOKE.fullmatch(case.test) and not case.suite and case.area in areas]
         elif word == "all":
@@ -145,15 +146,15 @@ def select(words, cases, others, release=DEFAULT):
             named = [test for test in others if fnmatch.fnmatchcase(test, word)]
             found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test)
                       for case in cases_running(test, others[test], cases)]
-            if named and not found:
-                raise ValueError("%s has no test that runs on %s" % (word, release))
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
-        if not found:
-            raise ValueError("no test matches " + repr(word))
-        absent = sorted({cases[name].area for name in found}.difference(areas))
+        absent = sorted({cases[name].area for name in found}.union(area_of(others[test]) for test in named).difference(areas))
         if absent:
             raise ValueError("%s needs %s, and %s runs only %s" % (word, ", ".join(absent), release, ", ".join(areas)))
+        if named and not found:
+            raise ValueError("%s has no test that runs on %s" % (word, release))
+        if not found:
+            raise ValueError("no test matches " + repr(word))
         for name in found:
             chosen.setdefault(name, word)
     return chosen
@@ -462,10 +463,10 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
     if args.command == "list":
-        chosen = chosen[releases[0]]
-        for name in sorted(chosen, key=lambda name: (cases[name].area, name)):
-            print("%-4s %s   (%s)" % (cases[name].area, name, chosen[name]))
-        print("%d tests" % len(chosen))
+        for release, names in chosen.items():
+            for name in sorted(names, key=lambda name: (cases[name].area, name)):
+                print("%-4s %s   (%s)" % (cases[name].area, name, names[name]))
+            print("%d tests on %s" % (len(names), release))
         return 0
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]

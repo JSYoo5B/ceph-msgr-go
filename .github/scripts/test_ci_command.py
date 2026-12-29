@@ -462,6 +462,7 @@ class Refusal(Case):
                 with self.subTest(body % area):
                     self.refused(body % area, "%s needs %s, and 21.2.2 runs only rbd, rgw" % (area, area))
         self.refused("/ci require TestCephMapWaitIntegration on 21.2.2", "21.2.2 runs only rbd, rgw")
+        self.refused("/ci require TestCeph*DWrit*eIntegration on 21.2.2", "needs osd, and 21.2.2 runs only rbd, rgw")
         self.assertEqual(self.say("/ci require rbd rgw on 21.2.2"), ["ci require: rbd on 21.2.2", "ci require: rgw on 21.2.2"])
 
     def test_unknown_people_and_forks_get_no_run(self):

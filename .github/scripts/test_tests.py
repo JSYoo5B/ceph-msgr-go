@@ -1,4 +1,5 @@
 import contextlib
+import fnmatch
 import io
 import json
 import os
@@ -251,7 +252,26 @@ class Commands(unittest.TestCase):
                     with self.subTest(command=command, words=words, release=release):
                         self.assertIn("21.2.2 runs only rbd, rgw", self.plan(*words, "--release", release, command=command))
         self.assertIn("21.2.2 runs only rbd, rgw", self.plan(case, "--release", "21.2.2", command="env"))
+        # The osd test of this pattern needs a C++ client, so 20.2.4 leaves it out. Here its area counts.
+        pattern = "TestCeph*DWrit*eIntegration"
+        self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
+                         {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
+        for word in (pattern, "TestCephOSDWriteSameIntegration"):
+            self.assertIn(word + " needs osd, and 21.2.2 runs only rbd, rgw", self.plan(word, "--release", "21.2.2"))
+        self.assertEqual({job["name"] for job in self.plan(pattern, "--release", "20.2.4")}, {"rbd (crc)", "rbd (secure)"})
         self.assertEqual(self.plan("rbd", "rgw", "--release", "21.2.2"), self.plan("all", "--release", "21.2.2"))
+
+    def test_the_list_shows_each_release(self):
+        found = tests.find_cases()
+        self.enterContext(mock.patch.object(tests, "find_cases", return_value=found))
+        for releases in (["21.2.2", "20.2.6"], ["20.2.6", "21.2.2"]):
+            printed, expected = io.StringIO(), []
+            with contextlib.redirect_stdout(printed):
+                tests.main(["list", "all", *(word for release in releases for word in ("--release", release))])
+            for release in releases:
+                chosen = tests.select(["all"], *found, release)
+                expected += sorted(chosen, key=lambda name: (found[0][name].area, name)) + ["%d tests on %s" % (len(chosen), release)]
+            self.assertEqual([re.sub(r"^\w+ +(Test.*)   \(all\)$", r"\1", line) for line in printed.getvalue().splitlines()], expected)
 
     def test_the_workflow_offers_these_releases(self):
         workflow = (tests.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
