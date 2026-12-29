@@ -24,9 +24,11 @@ on:
       release:
         type: choice
         options: ['20.2.6', '20.2.4', '21.2.2', all]
+        default: '20.2.6'
       runner:
         type: choice
         options: [ubuntu-24.04, ubuntu-24.04-arm]
+        default: ubuntu-24.04
 
 permissions:
   contents: read

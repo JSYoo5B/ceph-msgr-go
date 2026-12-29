@@ -255,8 +255,12 @@ class Commands(unittest.TestCase):
 
     def test_the_workflow_offers_these_releases(self):
         workflow = (tests.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        offered = re.search(r"      release:\n        type: choice\n        options: \[(.*)\]\n", workflow)[1]
+        offered, default = re.search(
+            r"      release:\n        type: choice\n        options: \[(.*)\]\n        default: '(.*)'\n", workflow).groups()
         self.assertEqual(offered.replace("'", "").split(", "), [*tests.RELEASES, "all"])
+        self.assertEqual(default, tests.DEFAULT)
+        # Without a default, a run started without a runner gets an empty one, and no job starts.
+        self.assertIn("ubuntu-24.04-arm]\n        default: %s\n" % tests.RUNNER, workflow)
 
 
 class Declarations(unittest.TestCase):
