@@ -186,6 +186,19 @@ class Jobs(unittest.TestCase):
     def test_a_patch_without_aes256k_runs_a_cluster_once(self):
         self.assertEqual(self.names("20.2.3", "TestCephA*")[:2], ["TestCephAIntegration", "TestCephAIntegration osd_replicas=3"])
 
+    def test_a_supported_release_and_its_later_patches_can_be_chosen(self):
+        tags = {18: ["v18.2.6", "v18.2.7", "v18.2.8", "v18.2.10", "v18.2.8-20260101"], 19: ["v19.2.7", "v19.2.8"],
+                20: ["v20.2.5", "v20.2.6", "v20.2"], 21: ["v21.2.2", "v21.2.0"]}
+
+        def registry(url, timeout):
+            release = int(re.search(r"like:v(\d+)", url)[1])
+            return io.BytesIO(json.dumps({"tags": [{"name": tag} for tag in tags[release]], "has_additional": False}).encode())
+
+        tests.published_releases.cache_clear()
+        self.addCleanup(tests.published_releases.cache_clear)
+        with mock.patch.object(tests.urllib.request, "urlopen", registry):
+            self.assertEqual(tests.published_releases(), ["18.2.7", "18.2.8", "18.2.10", "19.2.8", "20.2.6", "21.2.2"])
+
     def test_aes256k_starts_with_these_patches(self):
         self.assertEqual({release: tests.has_aes256k(release) for release in ("18.2.8", "19.2.5", "19.2.6", "20.2.3", "20.2.4", "21.2.0")},
                          {"18.2.8": False, "19.2.5": False, "19.2.6": True, "20.2.3": False, "20.2.4": True, "21.2.0": True})

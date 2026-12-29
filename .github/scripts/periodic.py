@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Spread the native tests evenly over every published Ceph patch, a little each day.
+"""Spread the native tests evenly over the Ceph patches, a little each day.
 
 The ledger, periodic.json on the scenario-history branch, counts how often each
 patch has run each case of tests.py:
 
-  {"18.2.5": {"TestCephMapWaitIntegration key_type=aes": {
+  {"18.2.7": {"TestCephMapWaitIntegration key_type=aes": {
       "runs": 2, "last": "2026-12-29", "result": "pass", "seconds": 95}}}
 
 plan always takes what has run least: first the patch, then its cases, until the

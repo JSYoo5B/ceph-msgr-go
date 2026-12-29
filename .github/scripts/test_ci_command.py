@@ -386,9 +386,8 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 18.2.8 18.2.99", "Ceph 18.2.99: no image is published")
-        self.refused("/ci run mon on 18.2.0", "Ceph 18.2.0: issue 967")
-        self.refused("/ci run mon on 19.2.0", "Ceph 19.2.0: issue 967")
+        self.refused("/ci require rbd on 18.2.8 18.2.99", "Ceph 18.2.99 cannot be chosen")
+        self.refused("/ci run mon on 19.2.1", "Ceph 19.2.1 cannot be chosen, only 18.2.7, 19.2.8, 20.2.6, 21.2.2 and later")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "TestCephMonRoleIntegration has no test that runs on 18.2.8")
@@ -407,7 +406,7 @@ class Refusal(Case):
         self.finish({"osd on " + DEFAULT: ["failure"]})
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
-                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.99": "no image is published",
+                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.99": "cannot be chosen",
                              "/ci drop osd\n/ci run rgw on 18.2.7": "has no test that runs on 18.2.7"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet

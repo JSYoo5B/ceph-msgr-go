@@ -252,8 +252,8 @@ def planned(comment, number, sha):
         if release not in tests.RELEASES:
             published = published or tests.published_releases()
             if release not in published:
-                raise ValueError("the tests cannot run on Ceph %s: %s" % (
-                    release, "issue 967" if release in tests.TOO_OLD else "no image is published"))
+                raise ValueError("Ceph %s cannot be chosen, only %s and later published patches of these" % (
+                    release, ", ".join(sorted(tests.RELEASES))))
         groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
         if not groups[-1][1]:
             raise ValueError("%s has no test that runs on %s" % (word, release))

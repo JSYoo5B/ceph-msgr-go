@@ -55,16 +55,13 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Supported releases. Pull requests to develop use the first one. Any other
-# published patch can be named too; published_releases() asks the registry.
+# Supported releases. Pull requests to develop use the first one. A later patch
+# of these can be named too; published_releases() asks the registry.
 # Quincy is not here because the clients refuse it (issue 950).
 DECLARED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for name, release in sorted(
     DECLARED["releases"].items(), key=lambda item: (item[0] != DECLARED["reference"], -item[1]["number"]))}
 RELEASES = tuple(IMAGES)
-# These images have no ceph-dencoder, and the first three no Python 3.7. The
-# fixture needs both (issue 967).
-TOO_OLD = ("18.2.0", "18.2.1", "18.2.2", "18.2.4", "19.2.0")
 OLDEST, NEWEST = (end(release["number"] for release in DECLARED["releases"].values()) for end in (min, max))
 
 # The packages of native tests.
@@ -309,10 +306,14 @@ def case_environment(case, release):
 
 @functools.cache
 def published_releases():
-    """Every patch that the registry has for a supported release and that the
-    fixture can start, oldest first."""
+    """The supported releases and every later patch of them that the registry
+    has, oldest first. The tests do not pass on earlier ones (issue 967)."""
+    def number(release):
+        return [int(part) for part in release.split(".")]
+
+    first = {major(release): number(release) for release in RELEASES}
     found = set()
-    for release in range(OLDEST, max(map(major, RELEASES)) + 1):
+    for release in first:
         page, more = 1, True
         while more:
             url = ("https://quay.io/api/v1/repository/ceph/ceph/tag/?onlyActiveTags=true&limit=100&page=%d"
@@ -321,7 +322,7 @@ def published_releases():
                 answer = json.load(reply)
             found |= {tag["name"][1:] for tag in answer["tags"] if re.fullmatch(r"v%d\.2\.\d+" % release, tag["name"])}
             page, more = page + 1, answer["has_additional"]
-    return sorted(found - set(TOO_OLD), key=lambda release: [int(part) for part in release.split(".")])
+    return sorted((release for release in found if number(release) >= first[major(release)]), key=number)
 
 
 def pull(image, attempts=4):

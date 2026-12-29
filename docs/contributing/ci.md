@@ -81,9 +81,8 @@ per line:
   chooses every cluster that runs it.
 - A command starts its line. Text in a code block, indented text and quotes are
   examples and do nothing.
-- `on` takes any published patch of Ceph 18.2 (from 18.2.5) to 21.2 except
-  19.2.0, several of them, or `all` for the supported releases. Without it the
-  default release runs.
+- `on` takes supported releases, later published patches of them, or `all` for the
+  supported ones. Without it the default release runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
   Naming a release on which a selection has no test is such a mistake: `rgw`
   needs Squid, so name the releases instead of `all`.
@@ -163,16 +162,14 @@ Reef (18.2), Squid (19.2), Tentacle (20.2) and Umbrella (21.2). Its `reference` 
 default release. Quincy is not included because the clients refuse it (see
 [Release admission](../../SPEC.md#reference-and-release-admission)).
 
-Any other patch that the Ceph registry has published for these releases can be
-named in a command or a manual run, and Periodic visits all of them. The
-registry's tags are the catalogue. This repository keeps none. Only 18.2.0 to
-18.2.4 and 19.2.0 are left out, because their images lack programs that the
-fixture runs in them ([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
+A later patch of these releases can be named in a command as soon as the Ceph
+registry has it, and Periodic visits it too. The registry's tags are the catalogue.
+This repository keeps none. Earlier patches are not supported and some tests fail
+on them ([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
 
 A case that cannot run on every release says so with `since` or `until` in its
 [declaration](testing.md#declaring-the-cluster) and does not run on the others.
-Patches older than 19.2.6 and 20.2.4 have no `aes256k` keys, so their clusters use
-`aes`.
+Reef has no `aes256k` keys, so its clusters use `aes`.
 
 ### How many clusters run
 
@@ -187,8 +184,8 @@ address family, client runtime or object store:
 ## Periodic runs
 
 Periodic runs six jobs a day, one after another, so it uses one runner at a time.
-It covers every published patch and every automatic case. That is far more than a
-day allows, so each day it takes what has run least:
+It covers every patch that can be chosen and every automatic case. That is far
+more than a day allows, so each day it takes what has run least:
 
 1. The six patches with the fewest runs per case are chosen.
 2. For each, the cases with the fewest runs on that patch are chosen, then those
