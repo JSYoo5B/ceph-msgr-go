@@ -57,7 +57,7 @@ and bring it over with `git cherry-pick -x`. Keep next-version work off the line
 2. Open the promotion from `develop` to `main`, or the patch pull request to the
    maintenance line. Its checks run every automatic native test on every supported
    release (see [Release pull requests](ci.md#release-pull-requests)). A manual run
-   cannot replace them.
+   cannot replace them. They fail for a pull request to `main` from any other branch.
 3. If a defect blocks the candidate, record the failed run and attempt and correct
    the source through a reviewed pull request. The new commit runs every check
    again. An unexpected update of the source is also a changed candidate.
@@ -85,10 +85,11 @@ python3 .github/scripts/git_flow.py evidence --branch support/0.2 --sha "$candid
 ```
 
 It requires that the commit is the tip of the branch and the merge of one pull
-request, that the newest runs of that pull request passed every required job and
+request, which for `main` comes from `develop` of this repository, that the newest runs of that pull request passed every required job and
 every planned job on every supported release, and that the tree they tested is the
 tree of the merge. If the target moved after the last run, the trees differ and
-the command refuses. Merge the target back and promote again.
+the command refuses. Merge the target back and promote again. It also refuses if the
+newest run of that commit ended before it noted what it tested: run that one again.
 
 The command writes no tag and publishes nothing. Record its output in the notes.
 

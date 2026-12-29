@@ -1,0 +1,109 @@
+name: CI command run
+
+# The tests of one accepted /ci comment. ci-command.yml calls this file when the
+# turn of the comment comes, so the event is that comment, and this file and its
+# script are those of the default branch. Only Run executes the pull request,
+# with a token that can read the repository and restore caches, nothing else.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  start:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    outputs:
+      sha: ${{ steps.start.outputs.sha }}
+      statuses: ${{ steps.start.outputs.statuses }}
+      jobs: ${{ steps.start.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Read as text to find test names. Nothing in it is executed here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          path: head
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ci_command.py start --head-directory head
+
+  # Its name tells the job New commit of ci-command.yml which commit this
+  # tests. It looks at the head itself, in case that push came before the name
+  # was visible.
+  commit:
+    name: Commit ${{ needs.start.outputs.sha }}
+    needs: start
+    if: needs.start.outputs.jobs != '' && needs.start.outputs.jobs != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      current: ${{ steps.current.outputs.current }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+          HEAD_SHA: ${{ needs.start.outputs.sha }}
+        run: python3 .github/scripts/ci_command.py current --pull "$PULL" --sha "$HEAD_SHA"
+
+  run:
+    name: ${{ matrix.job.title }}
+    needs: [start, commit]
+    if: needs.commit.outputs.current == 'true'
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: 180
+    cache-mode: read
+    strategy:
+      fail-fast: false
+      max-parallel: 32
+      matrix:
+        job: ${{ fromJSON(needs.start.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.start.outputs.sha }}
+      - uses: ./.github/actions/run-tests
+        with:
+          job: ${{ toJSON(matrix.job) }}
+
+  finish:
+    name: Report
+    needs: [start, commit, run]
+    if: always() && needs.commit.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+          HEAD_SHA: ${{ needs.start.outputs.sha }}
+          STATUSES: ${{ needs.start.outputs.statuses }}
+        run: python3 .github/scripts/ci_command.py finish --pull "$PULL" --sha "$HEAD_SHA" --statuses "$STATUSES"

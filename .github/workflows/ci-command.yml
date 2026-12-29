@@ -4,16 +4,15 @@ run-name: ${{ github.event.issue.number && format('#{0}', github.event.issue.num
 # "/ci" comments on a pull request, and the status "Required requested CI" that
 # branch rules require. .github/scripts/ci_command.py explains the commands.
 #
-# Both events run this file and its script from the default branch. Only Run
-# executes the pull request, with a token that can read the repository and
-# restore caches, nothing else.
+# Every event runs this file and its script from the default branch. No job here
+# executes the pull request: ci-command-run.yml does.
 #
 # The start of Code checks is the signal of a new commit. GitHub refuses to start
 # a workflow on pull_request_target in a public repository unless a policy
 # allows it.
 on:
   issue_comment:
-    types: [created]
+    types: [created, edited, deleted]
   workflow_run:
     workflows: [Code checks]
     types: [requested]
@@ -42,9 +41,32 @@ jobs:
           HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
         run: python3 .github/scripts/ci_command.py push --head "$HEAD"
 
+  # What is required is the text of the comments, so the gate follows it.
+  edit:
+    name: Changed comment
+    if: >-
+      github.event_name == 'issue_comment' && github.event.action != 'created' && github.event.issue.pull_request &&
+      (contains(github.event.comment.body, '/ci ') || contains(github.event.changes.body.from, '/ci '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+        run: python3 .github/scripts/ci_command.py gate --pull "$PULL"
+
   accept:
-    name: Plan
-    if: github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '/ci ')
+    name: Accept
+    if: >-
+      github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.pull_request &&
+      contains(github.event.comment.body, '/ci ')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -53,9 +75,7 @@ jobs:
       pull-requests: write
       statuses: write
     outputs:
-      sha: ${{ steps.accept.outputs.sha }}
-      statuses: ${{ steps.accept.outputs.statuses }}
-      jobs: ${{ steps.accept.outputs.jobs }}
+      accepted: ${{ steps.accept.outputs.accepted }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,71 +91,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/ci_command.py accept --head-directory head
 
-  # Its name tells the push job above which commit this run tests. It looks at
-  # the head itself, in case that push came before the name was visible.
-  commit:
-    name: Commit ${{ needs.accept.outputs.sha }}
+  # The commands of one pull request run one after another. A waiting one takes
+  # the newest commit when its turn comes, so a push does not lose it. GitHub
+  # keeps up to 100 of them waiting.
+  tests:
+    name: Tests
     needs: accept
-    if: needs.accept.outputs.jobs != '' && needs.accept.outputs.jobs != '[]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      current: ${{ steps.current.outputs.current }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: current
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL: ${{ github.event.issue.number }}
-          HEAD_SHA: ${{ needs.accept.outputs.sha }}
-        run: python3 .github/scripts/ci_command.py current --pull "$PULL" --sha "$HEAD_SHA"
-
-  run:
-    name: ${{ matrix.job.title }}
-    needs: [accept, commit]
-    if: needs.commit.outputs.current == 'true'
-    permissions:
-      contents: read
-    runs-on: ${{ matrix.job.runner }}
-    timeout-minutes: 180
+    if: needs.accept.outputs.accepted == 'true'
+    concurrency:
+      group: ci-command-${{ github.event.issue.number }}
+      cancel-in-progress: false
+      queue: max
     cache-mode: read
-    strategy:
-      fail-fast: false
-      max-parallel: 32
-      matrix:
-        job: ${{ fromJSON(needs.accept.outputs.jobs) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ needs.accept.outputs.sha }}
-      - uses: ./.github/actions/run-tests
-        with:
-          job: ${{ toJSON(matrix.job) }}
-
-  finish:
-    name: Report
-    needs: [accept, commit, run]
-    if: always() && needs.commit.result != 'skipped'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
-      pull-requests: read
+      issues: write
+      pull-requests: write
       statuses: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          PULL: ${{ github.event.issue.number }}
-          HEAD_SHA: ${{ needs.accept.outputs.sha }}
-          STATUSES: ${{ needs.accept.outputs.statuses }}
-        run: python3 .github/scripts/ci_command.py finish --pull "$PULL" --sha "$HEAD_SHA" --statuses "$STATUSES"
+    uses: ./.github/workflows/ci-command-run.yml

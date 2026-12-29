@@ -63,7 +63,8 @@ class Rules(unittest.TestCase):
 class Evidence(unittest.TestCase):
     def setUp(self):
         self.tree, self.tip, self.parents, self.here = TREE, SHA, ["d" * 40, HEAD], TREE
-        self.pull = {"number": 5, "merged_at": "now", "merge_commit_sha": SHA, "base": {"ref": "main"}, "head": {"sha": HEAD}}
+        self.pull = {"number": 5, "merged_at": "now", "merge_commit_sha": SHA, "base": {"ref": "main"},
+                     "head": {"sha": HEAD, "ref": "develop", "repo": {"full_name": git_flow.REPO}}}
         self.runs = []
         self.code = self.add("code.yml", git_flow.CODE)
         self.tests = self.add("tests.yml", ["Plan", git_flow.RELEASE, *git_flow.release_jobs()])
@@ -100,7 +101,7 @@ class Evidence(unittest.TestCase):
         self.check()
 
     def test_a_patch_of_a_maintenance_line_has_evidence_too(self):
-        self.pull["base"]["ref"] = "support/1.2"
+        self.pull["base"]["ref"], self.pull["head"]["ref"] = "support/1.2", "fix"
         for run in self.runs:
             run["note"] = TREE + " for #5 into support/1.2"
         self.check("support/1.2")
@@ -131,7 +132,24 @@ class Evidence(unittest.TestCase):
 
     def test_a_run_without_a_note_is_refused(self):
         self.code["note"] = ""
-        self.refused("code.yml did not run")
+        self.refused("code.yml ended before it noted what it tested")
+
+    def test_an_older_run_does_not_stand_in_for_a_newer_one_without_a_note(self):
+        # Plan was cancelled before the note, or has not started.
+        for names in (["Plan"], []):
+            with self.subTest(names):
+                newer = self.add("tests.yml", names, conclusion="cancelled")
+                newer["note"] = ""
+                self.refused("tests.yml ended before it noted what it tested")
+                newer["note"] = TREE + " for #9 into develop"
+                if names:
+                    self.check()  # this one is known to be of another pull request
+                self.runs.remove(newer)
+
+    def test_only_develop_of_this_repository_is_promoted(self):
+        for change in ({"ref": "fix"}, {"repo": {"full_name": "fork/r"}}, {"repo": None}):
+            with self.subTest(change), mock.patch.dict(self.pull["head"], change):
+                self.refused("#5 into main does not come from develop")
 
     def test_the_newest_run_of_the_pull_request_decides(self):
         self.add("tests.yml", self.tests["jobs"], conclusion="cancelled")

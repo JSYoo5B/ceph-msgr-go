@@ -1,8 +1,10 @@
 """Rules that keep the workflows cheap and safe. actionlint checks their syntax."""
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
+import ci_command
 import git_flow
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,7 +104,7 @@ class Rules(unittest.TestCase):
 
     def test_privileged_workflows_never_run_the_pull_request(self):
         for name, text in WORKFLOWS.items():
-            if not triggers(text) & {"issue_comment", "workflow_run"}:
+            if not triggers(text) & {"issue_comment", "workflow_run", "workflow_call"}:
                 continue
             for job, body in jobs(text).items():
                 with self.subTest(name + " " + job):
@@ -120,15 +122,55 @@ class Rules(unittest.TestCase):
         # A run of a schedule or by hand on the default branch writes the caches
         # that every pull request reads, so it must not run the code of one.
         for name, text in WORKFLOWS.items():
-            if triggers(text) & {"schedule", "workflow_dispatch", "workflow_call"}:
+            if triggers(text) & {"schedule", "workflow_dispatch"}:
                 with self.subTest(name):
                     self.assertLessEqual(set(re.findall(r"^ +ref: (.*)", text, re.MULTILINE)), {"scenario-history", "${{ github.sha }}"})
 
     def test_ci_command_finds_the_names_it_looks_for(self):
         text = WORKFLOWS["ci-command.yml"]
         self.assertIn("run-name: ${{ github.event.issue.number && format('#{0}', github.event.issue.number) ||", text)
-        self.assertIn("name: Commit ${{ needs.accept.outputs.sha }}\n", text)
-        self.assertIn("    name: ${{ matrix.job.title }}\n", jobs(text)["run"])
+        # GitHub names the jobs of a called workflow "caller / job".
+        self.assertIn("    name: %s\n" % ci_command.CALLED.removesuffix(" / "), jobs(text)["tests"])
+        called = WORKFLOWS["ci-command-run.yml"]
+        self.assertIn("name: Commit ${{ needs.start.outputs.sha }}\n", called)
+        self.assertIn("    name: ${{ matrix.job.title }}\n", jobs(called)["run"])
+
+    def test_commands_of_a_pull_request_wait_for_each_other(self):
+        # The commit is read inside the queue, and only what runs is in it: a
+        # new comment is checked, and a push cancels, without waiting.
+        parts = jobs(WORKFLOWS["ci-command.yml"])
+        self.assertIn("    concurrency:\n      group: ci-command-${{ github.event.issue.number }}\n"
+                      "      cancel-in-progress: false\n      queue: max\n", parts["tests"])
+        self.assertIn("    uses: ./.github/workflows/ci-command-run.yml\n", parts["tests"])
+        self.assertEqual([name for name, body in parts.items() if "concurrency:" in body], ["tests"])
+        self.assertNotIn("\nconcurrency:", WORKFLOWS["ci-command.yml"])
+        self.assertIn("ci_command.py start --head-directory head", jobs(WORKFLOWS["ci-command-run.yml"])["start"])
+
+    def test_the_gate_follows_an_edited_or_deleted_command(self):
+        text = WORKFLOWS["ci-command.yml"]
+        self.assertIn("    types: [created, edited, deleted]\n", text)
+        parts = jobs(text)
+        self.assertIn("github.event.action != 'created'", parts["edit"])
+        self.assertIn("contains(github.event.changes.body.from, '/ci ')", parts["edit"])  # the last command was removed
+        self.assertIn("ci_command.py gate --pull", parts["edit"])
+        self.assertIn("github.event.action == 'created'", parts["accept"])
+
+    def test_only_develop_is_promoted_to_main(self):
+        # In Plan, before the note: without them the required result fails, and
+        # git_flow.py evidence finds nothing.
+        plan = jobs(WORKFLOWS["tests.yml"])["plan"]
+        check = plan.index("github.event_name == 'pull_request' && github.base_ref == 'main'\n")
+        self.assertLess(check, plan.index("title=Tested tree"))
+        self.assertIn("SOURCE: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}\n", plan)
+        script = re.search(r"run: \|\n((?: {10}.*\n)+)", plan[check:])[1]
+        for source, accepted in (("o/r:develop", True), ("o/r:fix", False), ("fork/r:develop", False), (":develop", False)):
+            with self.subTest(source):
+                ended = subprocess.run(["bash", "-e", "-c", script], env={"SOURCE": source, "GITHUB_REPOSITORY": "o/r"},
+                                       capture_output=True, check=False)
+                self.assertEqual(ended.returncode == 0, accepted)
+        result = jobs(WORKFLOWS["tests.yml"])["result"]
+        self.assertIn("PLAN: ${{ needs.plan.result }}\n", result)
+        self.assertIn('test "$PLAN" = success\n', result)
 
 
 if __name__ == "__main__":

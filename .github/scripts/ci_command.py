@@ -12,6 +12,10 @@ default release runs. Every word on every release is one item, such as
 "osd on 20.2.6". It reports in the commit status "ci run: osd on 20.2.6" or, if
 it is required, "ci require: osd on 20.2.6". Only the second one counts.
 
+A comment is checked at once and refused as a whole if any of it is wrong. Its
+tests then wait until those of earlier comments have ended, and run on the commit
+that is the newest when their turn comes.
+
 There is no ledger. What a pull request requires is read from its comments,
 oldest first: require adds items and drop removes them. What passed is read from
 the statuses of its newest commit, so a push invalidates every result, and of
@@ -30,6 +34,7 @@ import tests
 
 GATE = "Required requested CI"
 RUN, REQUIRE = "ci run: ", "ci require: "  # and the item: the commit statuses
+CALLED = "Tests / "  # GitHub puts it before the names of the jobs in ci-command-run.yml
 BOT = "github-actions[bot]"
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 VERBS = ("run", "require", "retry", "drop")
@@ -72,9 +77,23 @@ def parse(body):
     return commands
 
 
+def change(required, commands):
+    """(what is required after these commands, what they retry or drop although
+    it was not required)"""
+    after, unknown = list(required), []
+    for verb, items in commands:
+        if verb == "require":
+            after = list(dict.fromkeys(after + items))
+        elif verb != "run":
+            unknown += [item for item in items if item not in after]
+            if verb == "drop":
+                after = [item for item in after if item not in items]
+    return after, unknown
+
+
 def requirements(comments, refused):
     """The items that these comments require, oldest comment first."""
-    required = {}
+    required = []
     for comment in comments:
         if comment["author_association"] not in TRUSTED or comment["user"]["type"] == "Bot":
             continue
@@ -84,13 +103,11 @@ def requirements(comments, refused):
             continue
         if not commands or refused(comment):
             continue
-        for verb, items in commands:
-            if verb == "require":
-                required.update(dict.fromkeys(items))
-            elif verb == "drop":
-                for item in items:
-                    required.pop(item, None)
-    return list(required)
+        after, unknown = change(required, commands)
+        if unknown:  # not refused yet, or edited since: it still requires, but drops nothing
+            after, _ = change(required, [command for command in commands if command[0] != "drop"])
+        required = after
+    return required
 
 
 def refused(comment):
@@ -142,8 +159,10 @@ def item_states(sha):
             if status.startswith(REQUIRE)}
 
 
-def required_items(number):
-    return requirements(api("issues/%d/comments?per_page=100" % number), refused)
+def required_items(number, before=None):
+    """What the comments of a pull request require, or those before one of them."""
+    return requirements([comment for comment in api("issues/%d/comments?per_page=100" % number)
+                         if before is None or comment["id"] < before["id"]], refused)
 
 
 def required_on(sha, number):
@@ -172,8 +191,44 @@ def pull_url(number):
 
 # --- The jobs of ci-command.yml --------------------------------------------
 
+def asked(commands):
+    """{item: commit status} of what these commands run by name."""
+    statuses = {}
+    for verb, items in commands:
+        for item in items if verb != "drop" else []:
+            if verb != "run" or item not in statuses:
+                statuses[item] = (RUN if verb == "run" else REQUIRE) + item
+    return statuses
+
+
+def planned(comment, number, sha):
+    """({item: commit status}, matrix) of a comment on this commit. Raises
+    ValueError with the reason if any part of it is wrong."""
+    commands = parse(comment["body"])
+    required, unknown = change(required_items(number, before=comment), commands)
+    if unknown:
+        raise ValueError("not required, so there is nothing to retry or drop: " + ", ".join(unknown))
+    wanted = asked(commands)
+    if ("retry", []) in commands:
+        states = item_states(sha)
+        wanted.update({item: REQUIRE + item for item in required if states.get(item) != "success"})
+    groups, (found, only_in_suites), published = [], tests.find_cases(), None
+    for item in wanted:
+        word, release = item.split(" on ")
+        if release not in tests.RELEASES:
+            published = published or tests.published_releases()
+            if release not in published:
+                raise ValueError("the tests cannot run on Ceph %s: %s" % (
+                    release, "issue 967" if release in tests.TOO_OLD else "no image is published"))
+        groups.append((item, tests.split(tests.select([word], found, only_in_suites), found, release)))
+        if not groups[-1][1]:
+            raise ValueError("%s needs a later release than %s" % (word, release))
+    return wanted, tests.matrix(groups)
+
+
 def accept(event, head_directory):
-    """Validate a comment and plan its runs. Refuses all of it or none."""
+    """Check a new comment at once, before its tests wait for their turn. Refuses
+    all of it or none."""
     comment, number = event["comment"], event["issue"]["number"]
     pull, sha = api("pulls/%d" % number), checked_out(head_directory)
     tests.ROOT = head_directory
@@ -185,33 +240,7 @@ def accept(event, head_directory):
             raise ValueError("only collaborators can start CI")
         if (pull["head"]["repo"] or {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
             raise ValueError("this pull request comes from a fork, whose code gets no /ci run")
-        required = required_items(number)
-        wanted, (found, only_in_suites), published = {}, tests.find_cases(), None
-        for verb, items in commands:
-            if verb == "drop":
-                continue
-            if verb == "retry":
-                states = item_states(sha)
-                unknown = [item for item in items if item not in required]
-                if unknown:
-                    raise ValueError("not required, so there is nothing to retry: " + ", ".join(unknown))
-                items = items or [item for item in required if states.get(item) != "success"]
-            for item in items:
-                if verb != "run" or item not in wanted:
-                    wanted[item] = (RUN if verb == "run" else REQUIRE) + item
-        groups = []
-        for item in wanted:
-            word, release = item.split(" on ")
-            if release not in tests.RELEASES:
-                published = published or tests.published_releases()
-                if release not in published:
-                    raise ValueError("the tests cannot run on Ceph %s: %s" % (
-                        release, "issue 967" if release in tests.TOO_OLD else "no image is published"))
-            chosen = tests.select([word], found, only_in_suites)
-            groups.append((item, tests.split(chosen, found, release)))
-            if not groups[-1][1]:
-                raise ValueError("%s needs a later release than %s" % (word, release))
-        jobs = tests.matrix(groups)
+        wanted, _ = planned(comment, number, sha)
     except ValueError as error:
         api("issues/comments/%d/reactions" % comment["id"], "POST", content="confused")
         api("issues/%d/comments" % number, "POST", body="`/ci` refused: %s." % error)
@@ -219,12 +248,34 @@ def accept(event, head_directory):
         print("refused:", error)
         return
     api("issues/comments/%d/reactions" % comment["id"], "POST", content="eyes")
+    # An earlier result of what is asked for by name no longer counts. "retry"
+    # alone is about what has none: that is settled when its turn comes.
+    for status in asked(commands).values():
+        set_status(sha, status, "pending", "Waiting for its turn")
+    publish_gate(number)
+    tests.write_output("accepted", "true" if wanted else "false")
+
+
+def start(event, head_directory):
+    """Plan the runs of an accepted comment for the commit that is now the newest."""
+    comment, number = event["comment"], event["issue"]["number"]
+    sha, tests.ROOT = checked_out(head_directory), head_directory
+    try:
+        wanted, jobs = planned(comment, number, sha)
+    except ValueError as error:  # the tests or the comments have changed since
+        for status in asked(parse(comment["body"])).values():
+            set_status(sha, status, "error", str(error)[:140])
+        api("issues/%d/comments" % number, "POST", body="`%s` did not start on %s: %s." % (
+            "; ".join(line.strip() for line in comment["body"].splitlines() if line.split()[:1] == ["/ci"]), sha, error))
+        publish_gate(number)
+        sys.exit("did not start: %s" % error)
     for status in wanted.values():
         set_status(sha, status, "pending", "Running")
     publish_gate(number)
     tests.write_output("sha", sha)
-    tests.write_output("statuses", json.dumps(list(wanted.values())))
     tests.write_output("jobs", json.dumps(jobs))
+    tests.write_output("statuses", json.dumps({
+        status: [job["title"] for job in jobs if job["title"].startswith(item + " / ")] for item, status in wanted.items()}))
 
 
 def checked_out(directory):
@@ -234,15 +285,16 @@ def checked_out(directory):
 
 
 def finish(number, sha, statuses):
-    """Publish each item's result from the jobs of this run, then the gate."""
+    """Publish each item's result from the jobs of this run, then the gate.
+    statuses names the jobs that were planned for each: GitHub does not list
+    those that a cancelled run never created."""
     this, last = int(os.environ["GITHUB_RUN_ID"]), last_runs(sha)
-    jobs = all_jobs(this)
-    for status in statuses:
+    ended = {job["name"].removeprefix(CALLED): job["conclusion"] for job in all_jobs(this)}
+    for status, titles in statuses.items():
         if last.get(status, (0, ""))[0] > this:
             print("a later run decides", status)
             continue
-        item = status.split(": ", 1)[1]
-        results = [job["conclusion"] for job in jobs if job["name"].startswith(item + " / ")]
+        results = [ended.get(title) for title in titles]
         passed = bool(results) and all(result == "success" for result in results)
         failed = "failure" in results
         set_status(sha, status, "success" if passed else "failure" if failed else "error",
@@ -259,8 +311,8 @@ def all_jobs(run):
 
 def tested_commit(jobs):
     """The commit that a /ci run tests, or None if it has not named it yet. Such
-    a run is left alone: it checks the head itself."""
-    named = [match[1] for match in (re.fullmatch("Commit ([0-9a-f]{40})", job["name"]) for job in jobs) if match]
+    a run is left alone: it waits for its turn, or checks the head itself."""
+    named = [match[1] for match in (re.fullmatch(CALLED + "Commit ([0-9a-f]{40})", job["name"]) for job in jobs) if match]
     return named[0] if named else None
 
 
@@ -285,8 +337,11 @@ def cancel_superseded(number):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    child = commands.add_parser("accept", help="validate the comment and plan its runs")
-    child.add_argument("--head-directory", required=True, help="checkout of the pull request, read as data")
+    for name, text in (("accept", "check a new comment"), ("start", "plan the runs of an accepted comment")):
+        child = commands.add_parser(name, help=text)
+        child.add_argument("--head-directory", required=True, help="checkout of the pull request, read as data")
+    child = commands.add_parser("gate", help="set the gate again after a comment has changed")
+    child.add_argument("--pull", type=int, required=True)
     child = commands.add_parser("push", help="give the pull requests of a branch their gate again")
     child.add_argument("--head", required=True, help="owner:branch")
     for name in ("current", "finish"):
@@ -296,9 +351,11 @@ def main(argv=None):
         if name == "finish":
             child.add_argument("--statuses", required=True)
     args = parser.parse_args(argv)
-    if args.command == "accept":
+    if args.command in ("accept", "start"):
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
-            accept(json.load(event), tests.Path(args.head_directory).resolve())
+            (accept if args.command == "accept" else start)(json.load(event), tests.Path(args.head_directory).resolve())
+    elif args.command == "gate":
+        publish_gate(args.pull)
     elif args.command == "current":
         current = api("pulls/%d" % args.pull)["head"]["sha"] == args.sha
         tests.write_output("current", "true" if current else "false")

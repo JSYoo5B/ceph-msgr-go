@@ -178,16 +178,19 @@ def checked_out_tree():
 
 def run_of(workflow, head, pull):
     """The newest run of a workflow for this pull request: (run, its jobs, the tree it
-    tested). Its head can also be the head of another pull request that ran less."""
+    tested). Its head can also be the head of another pull request that ran less.
+    Only the note tells them apart, so a newer run without one is not passed over."""
     runs = [run for run in api("actions/workflows/%s/runs?event=pull_request&head_sha=%s&per_page=100"
                                % (workflow, head), pages="workflow_runs") if run["head_sha"] == head]
     noting = RELEASE_CHECKS[workflow][1]
     for run in sorted(runs, key=lambda run: run["run_number"], reverse=True):
         jobs = {job["name"]: job for job in api("actions/runs/%d/jobs?filter=latest&per_page=100" % run["id"], pages="jobs")}
-        for note in api("check-runs/%d/annotations" % jobs[noting]["id"]) if noting in jobs else []:
-            tree, _, target = note["message"].partition(" for ")
-            if note["title"] == "Tested tree" and target == pull:
-                return run, jobs, tree
+        notes = [note["message"] for note in (api("check-runs/%d/annotations" % jobs[noting]["id"]) if noting in jobs else [])
+                 if note["title"] == "Tested tree"]
+        require(notes, "%s ended before it noted what it tested, run it again: %s" % (workflow, run["html_url"]))
+        tree, _, target = notes[0].partition(" for ")
+        if target == pull:
+            return run, jobs, tree
     raise ValueError("%s did not run on %s for %s" % (workflow, head, pull))
 
 
@@ -205,7 +208,10 @@ def evidence(branch, sha):
     pulls = [pull for pull in api("commits/%s/pulls" % sha)
              if pull["merged_at"] and pull["merge_commit_sha"] == sha and pull["base"]["ref"] == branch]
     require(len(pulls) == 1, sha + " is not the merge of one pull request to " + branch)
-    head, pull = pulls[0]["head"]["sha"], "#%d into %s" % (pulls[0]["number"], branch)
+    source, pull = pulls[0]["head"], "#%d into %s" % (pulls[0]["number"], branch)
+    require(branch != "main" or source["ref"] == "develop" and (source["repo"] or {}).get("full_name") == REPO,
+            pull + " does not come from develop of this repository")
+    head = source["sha"]
     require([parent["sha"] for parent in commit["parents"]][1:] == [head], "the merge does not bring in the head of " + pull)
     print("%s merges %s at %s" % (sha, pull, head))
     for workflow, (names, _) in RELEASE_CHECKS.items():

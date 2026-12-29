@@ -38,10 +38,11 @@ python:
 	python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 	python3 -m unittest discover -s tools -p 'test_*.py'
 
-# Syntax of the workflows. actionlint does not know the cache-mode key yet.
+# Syntax of the workflows. actionlint does not know the keys cache-mode and queue yet.
 actionlint:
 	GOTOOLCHAIN=auto go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes= \
-		-ignore 'unexpected key "cache-mode" for "(workflow|job)" section'
+		-ignore 'unexpected key "cache-mode" for "(workflow|job)" section' \
+		-ignore 'unexpected key "queue" for "concurrency" section'
 
 check: test race vet compile-check
 

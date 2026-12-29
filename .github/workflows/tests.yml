@@ -43,6 +43,13 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
+      - name: Accept only develop into main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          SOURCE: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+        run: |
+          test "$SOURCE" = "$GITHUB_REPOSITORY:develop" ||
+            { echo "::error::main takes only the develop branch of this repository, not $SOURCE"; exit 1; }
       # A pull request is checked out as its merge with the base, HEAD^1.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

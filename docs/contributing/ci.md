@@ -18,7 +18,7 @@ One script, `.github/scripts/tests.py`, does this in CI and on your machine:
 | --- | --- | --- |
 | Code checks | `code.yml` | Everything that needs no Docker, for every pull request. The vulnerability scan also runs weekly |
 | Tests | `tests.yml` | Native tests for every pull request, a weekly ARM64 sample, and any selection by hand |
-| CI command | `ci-command.yml` | Tests that a `/ci` comment names |
+| CI command | `ci-command.yml`, `ci-command-run.yml` | Tests that a `/ci` comment names |
 | Periodic | `periodic.yml` | A few hours a day of the tests and Ceph patches that ran least |
 | Weekly | `weekly.yml` | Unit tests on macOS and Windows, Windows programs with a real cluster, and fuzzing |
 | Structural review, Benchmark comparison | `structural-*.yml`, `benchmark-*.yml` | Reports that block nothing |
@@ -40,7 +40,7 @@ A pull request to `develop` uses the default release, the first of the
 | Changed path | Tests |
 | --- | --- |
 | Any code | Smoke: a short test of every area |
-| A file of native tests | Also the tests of that file. If they only run in suites, the suites of its area |
+| A file of native tests | Also the tests of that file. One without its own `//ceph:` line runs where a `run=` names it, or else in the suites of its area |
 | Any other source of an area (`mgr`, `osd`, `mds`, `rbd`, `rgw`) | Also every test of that area |
 | Any other source | Also every test of the `mon` area, which holds what has no other |
 | Workflows, scripts, unit tests, native encoders, tools for quality and captures | Only smoke |
@@ -83,6 +83,8 @@ per line:
 - A command with a mistake is refused as a whole, with the reason in a reply.
   Naming a release on which a selection has no test is such a mistake: `rgw`
   needs Squid, so name the releases instead of `all`.
+- The same holds for `/ci drop` and `/ci retry` of something that is not required.
+  What is required can be dropped even if its test no longer exists.
 - Each selection and release has its own commit status that links to its run:
   `ci run: osd on 20.2.6`, or `ci require: osd on 20.2.6` if it is required.
   The first never changes the second.
@@ -96,11 +98,16 @@ even when an earlier one ends after it. A new push cancels the `/ci` runs of
 earlier commits and keeps the requirements, so use `/ci retry` when the change is
 ready.
 
+A comment is checked at once. The tests of one pull request's comments then run one
+comment after another. One that waits takes the newest commit when its turn comes, so
+a push cancels only the run that had already started. Up to 100 can wait.
+
 GitHub keeps this status on the commit. Open pull requests with the same newest
 commit therefore share it, and each waits for what any of them requires.
 
 What is required is read from the comments themselves, in order. There is no
-other record, so deleting or editing a command changes what is required.
+other record, so deleting or editing a command changes what is required, and the
+status follows. An edit starts no tests: use `/ci retry` for what it added.
 
 ## Reading a failing run
 

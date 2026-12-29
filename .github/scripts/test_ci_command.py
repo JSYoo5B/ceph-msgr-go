@@ -8,6 +8,7 @@ import ci_command as ci
 
 OLD, NEW = "a" * 40, "b" * 40
 DEFAULT = ci.tests.RELEASES[0]
+COMMIT = ci.CALLED + "Commit "
 
 
 class GitHub:
@@ -74,7 +75,7 @@ class GitHub:
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.github, self.outputs = GitHub(), {}
+        self.github, self.outputs, self.events, self.planned = GitHub(), {}, {}, {}
         for patch in (mock.patch.object(ci, "api", self.github),
                       mock.patch.object(ci, "checked_out", lambda directory: self.github.sha),
                       mock.patch.object(ci, "all_jobs", lambda run: self.github.jobs_of(int(run))),
@@ -85,22 +86,40 @@ class Case(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def say(self, body, association="OWNER"):
-        """Post a comment and handle it. Returns the statuses that its run will report."""
+    def say(self, body, association="OWNER", waits=False):
+        """Post a comment, and start its tests unless earlier ones hold the queue.
+        Returns the statuses that its run will report."""
         self.outputs.clear()
         self.run_id = int(os.environ["GITHUB_RUN_ID"]) + 1  # every comment starts a run
         os.environ["GITHUB_RUN_ID"] = str(self.run_id)
-        event = {"comment": self.github.comment(body, association), "issue": {"number": 7}}
-        ci.accept(event, ci.tests.ROOT)
-        return json.loads(self.outputs.get("statuses", "[]"))
+        self.events[self.run_id] = {"comment": self.github.comment(body, association), "issue": {"number": 7}}
+        ci.accept(self.events[self.run_id], ci.tests.ROOT)
+        if waits or self.outputs.get("accepted") != "true":
+            return []
+        return self.turn(self.run_id)
+
+    def turn(self, run):
+        """The queue reaches this run."""
+        with mock.patch.dict(os.environ, {"GITHUB_RUN_ID": str(run)}):
+            ci.start(self.events[run], ci.tests.ROOT)
+        self.planned[run] = json.loads(self.outputs["statuses"])
+        self.github.jobs[run] = [{"name": COMMIT + self.outputs["sha"], "conclusion": None}]
+        return list(self.planned[run])
 
     def finish(self, results, sha=None, run=None, status=ci.REQUIRE):
-        """End a run, the last one by default, whose items had these job conclusions."""
+        """End a run, the last one by default. The jobs of each item had these
+        conclusions, the last one for all that remain; "missing" is not listed."""
         run = run or self.run_id
-        self.github.jobs[run] = [{"name": "%s / %s" % (item, name), "conclusion": conclusion}
-                                 for item, conclusions in results.items() for name, conclusion in zip(("osd role", "osd erasure", "mon"), conclusions, strict=False)]
+        statuses, jobs = {}, []
+        for item, conclusions in results.items():
+            titles = self.planned.get(run, {}).get(status + item) or [item + " / mon (secure)"]
+            statuses[status + item] = titles
+            conclusions = (conclusions or ["missing"]) + (conclusions or ["missing"])[-1:] * len(titles)
+            jobs += [{"name": ci.CALLED + title, "conclusion": conclusion}
+                     for title, conclusion in zip(titles, conclusions, strict=False) if conclusion != "missing"]
+        self.github.jobs[run] = jobs
         with mock.patch.dict(os.environ, {"GITHUB_RUN_ID": str(run)}):
-            ci.finish(7, sha or self.github.sha, [status + item for item in results])
+            ci.finish(7, sha or self.github.sha, statuses)
 
     def push(self, sha=NEW):
         self.github.sha = sha
@@ -175,7 +194,7 @@ class Gate(Case):
         self.assertEqual(self.github.state(), "pending")
 
     def test_only_success_of_every_job_opens_the_gate(self):
-        for conclusions in (["success", "failure"], ["success", "cancelled"], ["success", "skipped"], ["success", None], []):
+        for conclusions in (["success", "failure"], ["success", "cancelled"], ["success", "skipped"], ["success", None], ["success", "missing"], []):
             with self.subTest(conclusions):
                 self.github = GitHub()
                 with mock.patch.object(ci, "api", self.github), mock.patch.object(ci, "all_jobs", self.github.jobs_of):
@@ -230,6 +249,90 @@ class Gate(Case):
         self.assertEqual(self.github.state(), "success")
 
 
+class Queue(Case):
+    """Commands of one pull request run one after another."""
+
+    def test_a_waiting_command_runs_on_the_commit_of_its_turn(self):
+        osd, mds = "osd on " + DEFAULT, "mds on " + DEFAULT
+        self.say("/ci require osd")
+        first = self.run_id
+        self.say("/ci require mds", waits=True)
+        second = self.run_id
+        self.github.jobs[second] = [{"name": "Accept", "conclusion": "success"}]
+        self.github.runs = [{"id": run, "display_title": "#7", "html_url": ""} for run in (first, second)]
+        self.github.sha = NEW
+        ci.main(["push", "--head", "o:topic/#1"])
+        self.assertEqual(set(self.github.cancelled), {first}, "only the one that tests the earlier commit")
+        self.assertEqual(self.github.state(), "pending")
+        self.finish({osd: ["success", "cancelled"]}, sha=OLD, run=first)  # its Report still runs
+        self.assertEqual(self.github.state(), "pending")
+        self.assertEqual(self.turn(second), [ci.REQUIRE + mds])
+        self.assertEqual(self.outputs["sha"], NEW)
+        self.finish({mds: ["success"]}, run=second)
+        self.assertEqual(self.github.state(), "pending", "osd has no result on the new commit")
+        self.assertEqual(self.say("/ci retry"), [ci.REQUIRE + osd])
+        self.finish({osd: ["success"]})
+        self.assertEqual(self.github.state(), "success")
+
+    def test_a_waiting_command_already_closes_the_gate(self):
+        self.say("/ci require rgw")
+        self.finish({"rgw on " + DEFAULT: ["success"]})
+        self.say("/ci require rgw", waits=True)
+        self.assertEqual(self.github.state(), "pending", "asked for again")
+
+    def test_a_waiting_retry_runs_what_has_not_passed_by_then(self):
+        rgw, rbd = "rgw on " + DEFAULT, "rbd on " + DEFAULT
+        self.say("/ci require rgw rbd")
+        first = self.run_id
+        self.say("/ci retry", waits=True)
+        second = self.run_id
+        self.finish({rgw: ["success"], rbd: ["failure"]}, run=first)
+        self.assertEqual(self.github.state(ci.REQUIRE + rgw), "success", "the waiting retry does not discard it")
+        self.assertEqual(self.turn(second), [ci.REQUIRE + rbd])
+
+    def test_a_retry_with_nothing_left_runs_nothing(self):
+        self.say("/ci require rgw")
+        first = self.run_id
+        self.say("/ci retry", waits=True)
+        self.finish({"rgw on " + DEFAULT: ["success"]}, run=first)
+        self.assertEqual(self.turn(self.run_id), [])
+        self.assertEqual((self.outputs["jobs"], self.github.state()), ("[]", "success"))
+
+    def test_a_command_whose_tests_are_gone_says_so_and_keeps_the_gate_closed(self):
+        self.say("/ci require rgw", waits=True)
+        with mock.patch.object(ci.tests, "select", side_effect=ValueError("no test matches 'rgw'")), self.assertRaises(SystemExit):
+            self.turn(self.run_id)
+        self.assertIn("`/ci require rgw` did not start on %s: no test matches" % OLD, self.github.comments[-1]["body"])
+        self.assertEqual(self.github.state(), "failure")
+        self.assertEqual(self.github.comments[0]["reactions"]["confused"], 0)
+        self.assertNotIn("jobs", self.outputs)
+
+
+class Changed(Case):
+    """The gate follows the text of the comments."""
+
+    def test_deleting_a_drop_restores_the_requirement(self):
+        self.say("/ci require rgw")
+        self.finish({"rgw on " + DEFAULT: ["failure"]})
+        self.say("/ci drop rgw")
+        self.assertEqual(self.github.state(), "success")
+        del self.github.comments[-1]
+        ci.main(["gate", "--pull", "7"])
+        self.assertEqual(self.github.state(), "failure")
+
+    def test_editing_the_last_command_away_ends_the_requirement(self):
+        self.say("/ci require rgw")
+        self.github.comments[0]["body"] = "never mind"
+        ci.main(["gate", "--pull", "7"])
+        self.assertEqual(self.github.state(), "success")
+
+    def test_a_drop_that_is_wrong_since_an_edit_drops_nothing(self):
+        self.say("/ci require rgw rbd")
+        self.say("/ci drop rgw\n/ci require mds")
+        self.github.comments[-1]["body"] = "/ci drop rgw typo\n/ci require mds"
+        self.assertEqual(ci.required_items(7), [name + " on " + DEFAULT for name in ("rgw", "rbd", "mds")])
+
+
 class Refusal(Case):
     def refused(self, body, reason, **options):
         self.assertEqual(self.say(body, **options), [])
@@ -250,6 +353,25 @@ class Refusal(Case):
         self.github.repository = "fork/r"
         self.refused("/ci require rgw", "fork")
 
+    def test_a_drop_is_taken_whole_or_not_at_all(self):
+        self.say("/ci require osd")
+        self.finish({"osd on " + DEFAULT: ["failure"]})
+        for body in ("/ci drop osd typo", "/ci drop osd\n/ci drop typo", "/ci drop osd on all", "/ci drop osd\n/ci drop osd"):
+            with self.subTest(body):
+                self.github.comment(body)  # nobody has looked at it yet
+                self.assertEqual(ci.required_items(7), ["osd on " + DEFAULT])
+                del self.github.comments[-1]
+                self.assertEqual(self.say(body), [])
+                self.assertIn("nothing to retry or drop", self.github.comments[-1]["body"])
+                self.assertEqual((ci.required_items(7), self.github.state()), (["osd on " + DEFAULT], "failure"))
+
+    def test_a_requirement_whose_test_is_gone_can_be_dropped(self):
+        self.github.comment("/ci require TestCephDeletedIntegration")
+        ci.publish_gate(7)
+        self.assertEqual(self.github.state(), "pending")
+        self.say("/ci drop TestCephDeletedIntegration")
+        self.assertEqual((ci.required_items(7), self.github.state()), ([], "success"))
+
     def test_retry_needs_a_requirement(self):
         self.refused("/ci retry rgw", "not required")
 
@@ -268,9 +390,9 @@ class Superseded(Case):
         def run(number, title, *names):
             self.github.jobs[number] = [{"name": name} for name in names]
             return {"id": number, "display_title": title, "html_url": ""}
-        self.github.runs = [run(1, "#7", "Plan", "Commit " + OLD), run(2, "#7", "Commit " + NEW),
-                            run(3, "#70", "Commit " + OLD), run(4, "#7", "Plan"),
-                            run(5, "#7", "Commit ${{ needs.accept.outputs.sha }}")]
+        self.github.runs = [run(1, "#7", "Accept", COMMIT + OLD), run(2, "#7", COMMIT + NEW),
+                            run(3, "#70", COMMIT + OLD), run(4, "#7", "Accept"),
+                            run(5, "#7", COMMIT + "${{ needs.start.outputs.sha }}")]
         self.github.sha = NEW
         ci.main(["push", "--head", "o:topic/#1"])
         self.assertEqual(set(self.github.cancelled), {1})
@@ -279,7 +401,7 @@ class Superseded(Case):
         # The event of OLD is handled late: the pull request moves to NEW, and
         # its run is already listed, before the handler looks at that run.
         self.github.runs = [{"id": number, "display_title": "#7", "html_url": ""} for number in (1, 2)]
-        self.github.jobs = {1: [{"name": "Commit " + "c" * 40}], 2: [{"name": "Commit " + NEW}]}
+        self.github.jobs = {1: [{"name": COMMIT + "c" * 40}], 2: [{"name": COMMIT + NEW}]}
 
         def jobs_of(run):
             if run == 2:
@@ -303,12 +425,14 @@ class Superseded(Case):
 
 
 class Commands(Case):
-    def test_accept_reads_the_event_file(self):
+    def test_accept_and_start_read_the_event_file(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json") as event:
             json.dump({"comment": self.github.comment("/ci run TestCephMapWaitI* on 19.2.8"), "issue": {"number": 7}}, event)
             event.flush()
             with mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": event.name}):
                 ci.main(["accept", "--head-directory", str(ci.tests.ROOT)])
+                self.assertEqual(self.outputs, {"accepted": "true"})
+                ci.main(["start", "--head-directory", str(ci.tests.ROOT)])
         self.assertEqual([(job["title"], job["cases"]) for job in json.loads(self.outputs["jobs"])],
                          [("TestCephMapWaitI* on 19.2.8 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
                                                              if case.test == "TestCephMapWaitIntegration"])])
