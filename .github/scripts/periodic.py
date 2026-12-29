@@ -8,9 +8,9 @@ patch has run each case of tests.py:
       "runs": 2, "last": "2026-12-29", "result": "pass", "seconds": 95}}}
 
 plan always takes what has run least: first the patch, then its cases, until the
-job is full. New patches and new cases have run zero times, so they come first
-without any list to maintain. A tie goes to the case that has run least
-anywhere, and then to a shuffle seeded with the date.
+job is full. New patches, which the Ceph registry names, and new cases have run
+zero times, so they come first without any list to maintain. A tie goes to the
+case that has run least anywhere, and then to a shuffle seeded with the date.
 
 record adds the results to the ledger and writes the same numbers as a table,
 README.md, for people.
@@ -27,6 +27,29 @@ import tests
 JOBS = 6               # a day; periodic.yml runs them one after another
 MINUTES = 60           # test time of one job
 UNKNOWN_SECONDS = 240  # a case that has not run yet
+
+
+def visited(found):
+    """The pinned patches, and which of the found ones are later ones of these."""
+    return [*tests.RELEASES, *sorted((patch for patch in set(found).difference(tests.RELEASES) if tests.pinned_before(patch)),
+                                     key=tests.version)]
+
+
+def published():
+    """What the registry has. A release that cannot be read keeps its pinned patches."""
+    found = set()
+    for major in sorted({tests.number(release) for release in tests.RELEASES}):
+        try:
+            found |= tests.published(major)
+        except ValueError as error:
+            print("::warning title=No newer patches of Ceph %d::%s" % (major, error), file=sys.stderr)
+    return found
+
+
+def automatic(releases):
+    """{release: the cases it can run}"""
+    cases, _ = tests.find_cases()
+    return {release: [name for name, case in cases.items() if not case.manual and case.runs_on(release)] for release in releases}
 
 
 def runs(ledger, release, name):
@@ -96,18 +119,16 @@ def main(argv=None):
     child.add_argument("results", type=Path, nargs="*")
     args = parser.parse_args(argv)
     ledger = json.loads(args.ledger.read_text(encoding="utf-8")) if args.ledger.is_file() else {}
-    cases, others = tests.find_cases()
-    names = {release: list(tests.select(["all"], cases, others, release)) for release in tests.RELEASES}
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     if args.command == "plan":
-        planned = plan(ledger, names, today)
+        planned = plan(ledger, automatic(visited(published())), today)
         tests.write_output("jobs", json.dumps(tests.matrix(
             (release, [tests.job(chosen, "least run tests", release)]) for release, chosen in planned)))
         return 0
     results = [json.loads(path.read_text(encoding="utf-8")) for path in args.results]
     record(ledger, results, today)
     args.ledger.write_text(json.dumps(ledger, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    args.table.write_text(table(ledger, names), encoding="utf-8")
+    args.table.write_text(table(ledger, automatic(visited(ledger))), encoding="utf-8")
     return 0
 
 
