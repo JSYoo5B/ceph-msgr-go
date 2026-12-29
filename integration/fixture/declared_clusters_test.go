@@ -19,6 +19,7 @@ import (
 type declaredCluster struct {
 	ID     string
 	Test   string
+	Since  int // the first Ceph release that runs it, or 0
 	Params map[string]string
 }
 
@@ -28,6 +29,9 @@ type declarations struct {
 	// Others are the tests without a //ceph: line, each with the IDs of the
 	// clusters that a pull request changing the test runs.
 	Others map[string][]string
+	// Needs are the native tests, each with the release that its
+	// testcluster.NeedsCeph names, or 0.
+	Needs map[string]int
 }
 
 var readDeclaredClusters = sync.OnceValues(func() ([]declaredCluster, error) {
@@ -46,9 +50,11 @@ var readDeclarations = sync.OnceValues(func() (declarations, error) {
 	var printed struct {
 		Cases []struct {
 			Name, Test string
+			Since      int
 			Env        map[string]string
 		}
 		Others map[string][]string
+		Needs  map[string]int
 	}
 	if err := json.Unmarshal(output, &printed); err != nil {
 		return declarations{}, err
@@ -59,9 +65,9 @@ var readDeclarations = sync.OnceValues(func() (declarations, error) {
 		for name, value := range c.Env {
 			params[strings.ToLower(strings.TrimPrefix(name, profileInputPrefix))] = value
 		}
-		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Params: params})
+		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Since: c.Since, Params: params})
 	}
-	return declarations{clusters, printed.Others}, nil
+	return declarations{clusters, printed.Others, printed.Needs}, nil
 })
 
 func declaredClusters(t testing.TB) []declaredCluster {
@@ -239,6 +245,44 @@ func TestAChangedTestRunsItself(t *testing.T) {
 			t.Errorf("a change of %s runs %d clusters, and none selects it", test, len(clusters))
 		}
 	}
+}
+
+// A cluster is declared since the first release on which one of its tests runs.
+// Before that every test skips, and tests.py reports a cluster without a passing
+// test as a failure.
+func TestEveryClusterHasATestOnItsFirstRelease(t *testing.T) {
+	read, err := readDeclarations()
+	if err != nil || len(read.Needs) == 0 {
+		t.Fatal("no native test:", err)
+	}
+	for _, problem := range firstReleaseProblems(read) {
+		t.Error(problem)
+	}
+	wrong := declarations{Needs: map[string]int{"TestCephAIntegration": 20, "TestCephBIntegration": 0}}
+	for _, run := range []string{"^TestCephAIntegration$", "^TestCeph(A|B)Integration$"} {
+		wrong.Clusters = append(wrong.Clusters, declaredCluster{ID: run, Since: 19, Params: map[string]string{"run": run}})
+	}
+	if problems := firstReleaseProblems(wrong); len(problems) != 1 || !strings.HasPrefix(problems[0], "^TestCephAIntegration$: ") {
+		t.Error("only the cluster whose one test needs a later release is wrong:", problems)
+	}
+}
+
+func firstReleaseProblems(read declarations) []string {
+	var problems []string
+	for _, cluster := range read.Clusters {
+		p, err := cluster.profile()
+		if err != nil {
+			continue // TestEveryDeclaredClusterIsAdmitted reports it
+		}
+		run, runs := regexp.MustCompile(p.testRun), false
+		for test, release := range read.Needs {
+			runs = runs || release <= cluster.Since && run.MatchString(test)
+		}
+		if !runs {
+			problems = append(problems, cluster.ID+": every test needs a later release than its first one: declare since=")
+		}
+	}
+	return problems
 }
 
 // The parts of a partitioned suite are declared completely, without the whole

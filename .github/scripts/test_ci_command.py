@@ -447,7 +447,7 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 20.2.4 19.2.8", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, not on 19.2.8")
+        self.refused("/ci require rbd on 20.2.4 18.2.7", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8, not on 18.2.7")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         # Without its C++ client it skips, and the suites that run it pass.
@@ -464,6 +464,15 @@ class Refusal(Case):
         self.refused("/ci require TestCeph*DWrit*eIntegration on 21.2.2", "needs osd, and 21.2.2 runs only mon, mgr, mds, rbd, rgw")
         self.assertEqual(self.say("/ci require mon mgr mds on 21.2.2"),
                          ["ci require: mon on 21.2.2", "ci require: mgr on 21.2.2", "ci require: mds on 21.2.2"])
+
+    def test_a_test_that_starts_with_a_later_release_is_refused(self):
+        self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
+        for test in ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration"):
+            for body in ("/ci require %s on 19.2.8", "/ci run %s on all", "/ci require rbd %s on 19.2.8", "/ci require rgw on 19.2.8\n/ci run %s on 20.2.6 19.2.8"):
+                with self.subTest(body % test):
+                    self.refused(body % test, test + " needs a later release than 19.2.8")
+        self.refused("/ci require TestCephRBD* on 19.2.8", "needs a later release than 19.2.8 for TestCephRBDGroupSnapshotIntegration, TestCephRBDMigration")
+        self.assertEqual(self.say("/ci require rbd rgw on 19.2.8"), ["ci require: rbd on 19.2.8", "ci require: rgw on 19.2.8"])
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")

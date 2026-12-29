@@ -63,6 +63,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
   of those cases.
 - A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
   fixture owns the defaults, so write only what differs.
+- `since=20` starts a cluster with that Ceph release. A test that others start, such
+  as one in a suite, says the same with `testcluster.NeedsCeph(t, 20)` as its first
+  statement. Write the reason beside either one: what the earlier release lacks.
+  Naming such a test on an earlier release is refused, and a suite leaves it out.
 - `manual=1` keeps a long run out of every choice except its own name.
   `osd_native_clients=1` compares the Go client with C++ clients that are built
   from the Ceph source.
@@ -75,7 +79,8 @@ the [name of the job](ci.md#reading-a-failing-run).
 
 `tests.py list` shows a new test at once. No list of tests needs an update.
 `TestEveryDeclaredClusterIsAdmitted` in `integration/fixture` checks that the
-fixture accepts every line.
+fixture accepts every line, and `TestEveryClusterHasATestOnItsFirstRelease` that the
+`since=` of a cluster fits the tests it runs.
 
 ### Adding to the fixture
 
