@@ -65,6 +65,30 @@ func TestServiceMapFreezeChangeReadsBack(t *testing.T) {
 	}
 }
 
+// The MONs of Reef would drop the MGRs on a host that has not been up for the
+// grace, so the freeze names the uptime instead.
+func TestServiceMapFreezeRefusesAYoungHost(t *testing.T) {
+	for clock, want := range map[string]string{
+		"180.01\n":         "",
+		"899.5\n":          "", // too young for a grace of 15 minutes
+		"6300000.123456\n": "",
+		"179.9\n":          "up for 3m0s, but a mon_mgr_beacon_grace of 3m0s",
+		"42.25\n":          "up for 42s, but a mon_mgr_beacon_grace of 3m0s",
+		"":                 "read the uptime",
+		"Traceback":        "read the uptime",
+	} {
+		err := serviceMapFreezeHostAge(clock)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("clock %q: %v, want %q", clock, err, want)
+		}
+	}
+	for number, want := range map[uint8]bool{18: true, 19: false, 20: false, 21: false} {
+		if got := serviceMapFreezeNeedsUptime(cephRelease{Number: number}); got != want {
+			t.Errorf("release %d needs an uptime: %t, want %t", number, got, want)
+		}
+	}
+}
+
 func TestServiceMapFreezePendingNamesTheOwnedDaemons(t *testing.T) {
 	data := `{"ceph-msgr":{"holder-b":{"status_stamp":"0.000000","last_beacon":"0.000000","status":{}},"holder-a":{"status":{}}},"rgw":{"x":{}}}`
 	daemons, err := decodeServiceMapFreezePending([]byte(data), nil)
