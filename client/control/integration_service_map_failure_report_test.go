@@ -213,6 +213,8 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("report freeze on: %s", freeze)
+	// A freeze refused for the uptime of the host changed no daemon.
+	frozen = len(freeze.Daemons) != 0
 	managers = freeze.managers()
 	settle, err := freeze.applied(name)
 	if err != nil {
@@ -366,7 +368,7 @@ func (r serviceMapReportFreeze) applied(stopped string) (time.Duration, error) {
 		if d.Daemon == "mon."+stopped {
 			continue
 		}
-		want := "900"
+		want := "180"
 		if strings.HasPrefix(d.Daemon, "mgr.") {
 			want = "3600"
 			before, err := strconv.Atoi(strings.TrimSuffix(d.Before, "s"))
@@ -936,9 +938,9 @@ func TestServiceMapReportFreezeReceipt(t *testing.T) {
 		return serviceMapReportFreezeDaemon{Daemon: name, Option: option, Before: before, Set: set, Readback: readback, Error: err}
 	}
 	on := serviceMapReportFreeze{Action: "on", Daemons: []serviceMapReportFreezeDaemon{
-		daemon("mon.a", "mon_mgr_beacon_grace", "", "900", "", "admin socket: stopped"),
-		daemon("mon.b", "mon_mgr_beacon_grace", "30", "900", "900", ""),
-		daemon("mon.c", "mon_mgr_beacon_grace", "30", "900", "900", ""),
+		daemon("mon.a", "mon_mgr_beacon_grace", "", "180", "", "admin socket: stopped"),
+		daemon("mon.b", "mon_mgr_beacon_grace", "30", "180", "180", ""),
+		daemon("mon.c", "mon_mgr_beacon_grace", "30", "180", "180", ""),
 		daemon("mgr.x", "mgr_tick_period", "2", "3600", "3600", ""),
 		daemon("mgr.y", "mgr_tick_period", "2", "3600", "3600", ""),
 	}}
@@ -955,17 +957,21 @@ func TestServiceMapReportFreezeReceipt(t *testing.T) {
 	if _, err := unapplied.applied("a"); err == nil {
 		t.Error("a MGR still ticking was accepted")
 	}
+	refused := serviceMapReportFreeze{Action: "on", Error: "the MONs' host has been up for 42s"}
+	if _, err := refused.applied("a"); err == nil || !strings.Contains(err.Error(), "up for 42s") {
+		t.Errorf("a freeze refused for the uptime reads %v", err)
+	}
 	off := serviceMapReportFreeze{Action: "off", Daemons: []serviceMapReportFreezeDaemon{
 		daemon("mon.a", "mon_mgr_beacon_grace", "30", "(unset)", "30", ""),
-		daemon("mon.b", "mon_mgr_beacon_grace", "900", "(unset)", "30", ""),
-		daemon("mon.c", "mon_mgr_beacon_grace", "900", "(unset)", "30", ""),
+		daemon("mon.b", "mon_mgr_beacon_grace", "180", "(unset)", "30", ""),
+		daemon("mon.c", "mon_mgr_beacon_grace", "180", "(unset)", "30", ""),
 		daemon("mgr.x", "mgr_tick_period", "3600", "(unset)", "2", ""),
 		daemon("mgr.y", "mgr_tick_period", "3600", "(unset)", "2", ""),
 	}}
 	if err := off.unset(on, "a"); err != nil {
 		t.Fatal(err)
 	}
-	off.Daemons[2].Readback = "900"
+	off.Daemons[2].Readback = "180"
 	if err := off.unset(on, "a"); err == nil {
 		t.Error("a MON still holding the freeze was accepted")
 	}
