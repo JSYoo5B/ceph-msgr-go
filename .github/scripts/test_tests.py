@@ -23,8 +23,8 @@ class Selection(unittest.TestCase):
     def select(self, *words, **options):
         return set(tests.select(words, *self.found, **options))
 
-    def changed(self, *paths):
-        return set(tests.select_changed(paths, *self.found))
+    def changed(self, *paths, **options):
+        return set(tests.select_changed(paths, *self.found, **options))
 
     def area(self, name):
         return {case.name for case in self.cases.values() if case.area == name and not case.manual}
@@ -71,8 +71,33 @@ class Selection(unittest.TestCase):
                 self.select("smoke", test, release="20.2.4")
         self.assertEqual(self.select("TestCephOSD*", release="20.2.4"), self.select("TestCephOSD*"))
 
+    def test_a_release_runs_only_its_areas(self):
+        self.assertEqual(tests.RELEASES["21.2.2"], ("rbd", "rgw"))
+        own = self.area("rbd") | self.area("rgw")
+        self.assertEqual(self.select("all", release="21.2.2"), own)
+        self.assertEqual(self.select("rbd", "rgw", release="21.2.2"), own)
+        self.assertEqual(self.select("smoke", release="21.2.2"), self.select("smoke") & own)
+        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="21.2.2")}, {"rbd", "rgw"})
+        self.assertEqual(self.select("TestCephRBDCloneIntegration", release="21.2.2"), self.select("TestCephRBDCloneIntegration"))
+        self.assertEqual(self.changed("integration/osd_upmap_test.go", "integration/rbd_mirror_test.go", release="21.2.2"),
+                         self.changed("integration/rbd_mirror_test.go") & own)
+
+    def test_an_area_or_a_test_that_the_release_does_not_run_is_refused(self):
+        for area in ("mon", "mgr", "mds", "osd"):
+            case = next(case for case in self.cases.values() if case.area == area)
+            for word in (area, case.name, case.test, case.test[:-1] + "*"):
+                for words in ([word], ["rbd", word], [word, "all"]):
+                    with self.subTest(words), self.assertRaisesRegex(ValueError, " needs .*%s.*, and 21.2.2 runs only rbd, rgw" % area):
+                        self.select(*words, release="21.2.2")
+        with self.assertRaisesRegex(ValueError, "needs mds, mgr, mon, osd, and"):
+            self.select("Test*", release="21.2.2")  # it would leave out most of them
+        for test in self.others:  # in the clusters of others
+            if tests.area_of(self.others[test]) not in ("rbd", "rgw"):
+                with self.subTest(test), self.assertRaises(ValueError):
+                    self.select(test, release="21.2.2")
+
     def test_the_order_of_the_words_changes_nothing(self):
-        for release in tests.RELEASES:
+        for release in ("20.2.6", "20.2.4"):
             both = [tests.plan({release: tests.select(words, *self.found, release)}, self.cases)
                     for words in (["osd", "TestCephOSDIOIntegration"], ["TestCephOSDIOIntegration", "osd"])]
             self.assertEqual(*both)
@@ -185,10 +210,10 @@ class Jobs(unittest.TestCase):
 
     def test_every_case_on_every_release_fits_one_run(self):
         cases, others = tests.find_cases()
-        jobs = tests.plan(dict.fromkeys(tests.RELEASES, tests.select(["all"], cases, others)), cases)
-        for release in tests.RELEASES:
+        jobs = tests.plan({release: tests.select(["all"], cases, others, release) for release in tests.RELEASES}, cases)
+        for release, areas in tests.RELEASES.items():
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
-                             sorted(name for name, case in cases.items() if not case.manual))
+                             sorted(name for name, case in cases.items() if not case.manual and case.area in areas))
         self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z ]+ \((secure|crc)\)", job["name"])])
         self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
         for job in jobs:
@@ -196,11 +221,11 @@ class Jobs(unittest.TestCase):
 
 
 class Commands(unittest.TestCase):
-    def plan(self, *words):
+    def plan(self, *words, command="plan"):
         printed = io.StringIO()
         with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             try:
-                self.assertEqual(tests.main(["plan", *words]), 0)
+                self.assertEqual(tests.main([command, *words]), 0)
             except SystemExit as stopped:
                 self.assertEqual(stopped.code, 2)
                 return printed.getvalue()
@@ -211,9 +236,22 @@ class Commands(unittest.TestCase):
         self.assertIn("no test matches", self.plan("smoke", "TestNothing"))
         self.assertIn("has no test that runs on 20.2.4", self.plan("smoke", "TestCephOSDSparseReadIntegration", "--release", "20.2.4"))
         self.assertIn("has no test that runs on 20.2.4", self.plan("TestCephOSDSparseReadIntegration", "--release", "all"))
-        for release in ("20.2.3", "20.2.5", "19.2.8", "21.2.2"):
+        for release in ("20.2.3", "20.2.5", "19.2.8", "21.2.0"):
             self.assertIn("invalid choice", self.plan("smoke", "--release", release))
         self.assertEqual({job["release"] for job in self.plan("smoke", "--release", "all")}, set(tests.RELEASES))
+
+    def test_a_run_by_hand_refuses_what_the_release_does_not_run(self):
+        # The workflow Tests calls plan. A desk uses the other commands too.
+        case, found = "TestCephMapWaitIntegration key_type=aes", tests.find_cases()
+        self.assertIn(case, found[0])
+        self.enterContext(mock.patch.object(tests, "find_cases", return_value=found))  # reading them takes most of the time
+        for command in ("plan", "list", "run"):
+            for words in (["mon"], ["mgr"], ["mds"], ["osd"], ["rbd", "rgw", "osd"], [case]):
+                for release in ("21.2.2", "all"):
+                    with self.subTest(command=command, words=words, release=release):
+                        self.assertIn("21.2.2 runs only rbd, rgw", self.plan(*words, "--release", release, command=command))
+        self.assertIn("21.2.2 runs only rbd, rgw", self.plan(case, "--release", "21.2.2", command="env"))
+        self.assertEqual(self.plan("rbd", "rgw", "--release", "21.2.2"), self.plan("all", "--release", "21.2.2"))
 
     def test_the_workflow_offers_these_releases(self):
         workflow = (tests.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")

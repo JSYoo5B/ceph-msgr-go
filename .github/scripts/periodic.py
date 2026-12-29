@@ -96,9 +96,8 @@ def main(argv=None):
     child.add_argument("results", type=Path, nargs="*")
     args = parser.parse_args(argv)
     ledger = json.loads(args.ledger.read_text(encoding="utf-8")) if args.ledger.is_file() else {}
-    cases, _ = tests.find_cases()
-    automatic = [name for name, case in cases.items() if not case.manual]
-    names = dict.fromkeys(tests.RELEASES, automatic)
+    cases, others = tests.find_cases()
+    names = {release: list(tests.select(["all"], cases, others, release)) for release in tests.RELEASES}
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     if args.command == "plan":
         planned = plan(ledger, names, today)
