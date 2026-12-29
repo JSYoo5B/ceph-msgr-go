@@ -114,6 +114,9 @@ other record, so deleting a command takes back what it changed, and the status
 follows. Do not edit a command. `Required requested CI` fails while there is an
 edited one: delete it and write a new comment.
 
+If GitHub fails while the comments or results are read, the status becomes an error,
+even if it had passed. It links to the run that failed: run its failed job again.
+
 ## Reading a failing run
 
 The name of a job says what it ran:

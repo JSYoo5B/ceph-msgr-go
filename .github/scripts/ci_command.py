@@ -22,7 +22,8 @@ the statuses of its newest commit, so a push invalidates every result, and of
 several runs of one item only the last one started counts. The reaction of the
 bot tells what it said to a comment: a refused one is "confused" and does not
 count, and only one with "eyes" can drop something. Commands are not edited: an
-edited one closes the gate until it is deleted.
+edited one closes the gate until it is deleted. If any of this cannot be read,
+the gate closes until it can.
 """
 import argparse
 import json
@@ -206,17 +207,23 @@ def required_on(sha, number):
 
 
 def publish_gate(number):
-    """Set the gate, then look again: another command may have changed it meanwhile."""
-    published = None
-    while True:
-        sha = api("pulls/%d" % number)["head"]["sha"]
-        required, changed = required_on(sha, number)
-        current = (sha, *verdict(required, item_states(sha), changed))
-        if current == published:
-            return
-        set_status(sha, GATE, *current[1:], url=pull_url(number))
-        print("%s: %s" % current[1:], flush=True)
-        published = current
+    """Set the gate, then look again: another command may have changed it meanwhile.
+    If that fails, an earlier success may be outdated, so it is withdrawn."""
+    sha = published = None
+    try:
+        while True:
+            sha = api("pulls/%d" % number)["head"]["sha"]
+            required, changed = required_on(sha, number)
+            current = (sha, *verdict(required, item_states(sha), changed))
+            if current == published:
+                return
+            set_status(sha, GATE, *current[1:], url=pull_url(number))
+            print("%s: %s" % current[1:], flush=True)
+            published = current
+    except BaseException:
+        if sha:
+            set_status(sha, GATE, "error", "What is required could not be read: run the failed job again")
+        raise
 
 
 def pull_url(number):

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -275,6 +276,43 @@ class Gate(Case):
         self.assertEqual(self.say("/ci retry"), ["ci require: rbd on " + DEFAULT])
         self.say("/ci drop rbd")
         self.assertEqual(self.github.state(), "success")
+
+    def test_a_failed_evaluation_closes_the_gate(self):
+        # The comment that dropped a failed item was deleted, so the success is
+        # outdated. Whichever read fails, also when the gate is looked at again,
+        # it must not stay.
+        item = "rgw on " + DEFAULT
+        self.say("/ci require rgw rbd")
+        self.say("/ci drop rbd")
+        self.finish({item: ["failure"]})
+        self.say("/ci drop rgw")
+        self.github.comments = [comment for comment in self.github.comments if comment["body"] != "/ci drop rgw"]
+        before, reads = list(self.github.statuses), []
+
+        def failing(number):
+            def api(path, method="GET", **fields):
+                if method == "GET":
+                    reads.append(path)
+                    if len(reads) == number:
+                        raise subprocess.CalledProcessError(1, "gh")
+                return self.github(path, method, **fields)
+            return api
+
+        with mock.patch.object(ci, "api", failing(None)):
+            ci.main(["gate", "--pull", "7"])
+        paths = list(reads)
+        for kind in ("comments?", "reactions?", "statuses?", "pulls?"):
+            self.assertTrue([path for path in paths if kind in path], kind)
+        for number, path in enumerate(paths[1:], 2):  # the first one is the head
+            with self.subTest(number=number, path=path):
+                self.github.statuses, reads[:] = list(before), []
+                self.assertEqual(self.github.state(), "success")
+                with mock.patch.object(ci, "api", failing(number)), self.assertRaises(subprocess.CalledProcessError):
+                    ci.main(["gate", "--pull", "7"])
+                self.assertEqual(self.github.state(), "error")
+                ci.main(["gate", "--pull", "7"])
+                self.assertEqual(self.github.state(), "failure")
+                self.assertEqual(self.github.state(ci.REQUIRE + item), "failure")
 
 
 class Queue(Case):
