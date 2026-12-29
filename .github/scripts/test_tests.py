@@ -73,27 +73,27 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.select("TestCephOSD*", release="20.2.4"), self.select("TestCephOSD*"))
 
     def test_a_release_runs_only_its_areas(self):
-        self.assertEqual(tests.RELEASES["21.2.2"], ("rbd", "rgw"))
-        own = self.area("rbd") | self.area("rgw")
+        areas = ("mon", "mgr", "mds", "rbd", "rgw")
+        self.assertEqual(tests.RELEASES["21.2.2"], areas)
+        own = set().union(*map(self.area, areas))
         self.assertEqual(self.select("all", release="21.2.2"), own)
-        self.assertEqual(self.select("rbd", "rgw", release="21.2.2"), own)
+        self.assertEqual(self.select(*areas, release="21.2.2"), own)
         self.assertEqual(self.select("smoke", release="21.2.2"), self.select("smoke") & own)
-        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="21.2.2")}, {"rbd", "rgw"})
+        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="21.2.2")}, set(areas))
         self.assertEqual(self.select("TestCephRBDCloneIntegration", release="21.2.2"), self.select("TestCephRBDCloneIntegration"))
         self.assertEqual(self.changed("integration/osd_upmap_test.go", "integration/rbd_mirror_test.go", release="21.2.2"),
                          self.changed("integration/rbd_mirror_test.go") & own)
 
     def test_an_area_or_a_test_that_the_release_does_not_run_is_refused(self):
-        for area in ("mon", "mgr", "mds", "osd"):
-            case = next(case for case in self.cases.values() if case.area == area)
-            for word in (area, case.name, case.test, case.test[:-1] + "*"):
-                for words in ([word], ["rbd", word], [word, "all"]):
-                    with self.subTest(words), self.assertRaisesRegex(ValueError, " needs .*%s.*, and 21.2.2 runs only rbd, rgw" % area):
-                        self.select(*words, release="21.2.2")
-        with self.assertRaisesRegex(ValueError, "needs mds, mgr, mon, osd, and"):
+        case = next(case for case in self.cases.values() if case.area == "osd")
+        for word in ("osd", case.name, case.test, case.test[:-1] + "*"):
+            for words in ([word], ["rbd", word], [word, "all"]):
+                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 21.2.2 runs only mon, mgr, mds, rbd, rgw"):
+                    self.select(*words, release="21.2.2")
+        with self.assertRaisesRegex(ValueError, "needs osd, and"):
             self.select("Test*", release="21.2.2")  # it would leave out most of them
         for test in self.others:  # in the clusters of others
-            if tests.area_of(self.others[test]) not in ("rbd", "rgw"):
+            if tests.area_of(self.others[test]) == "osd":
                 with self.subTest(test), self.assertRaises(ValueError):
                     self.select(test, release="21.2.2")
 
@@ -243,23 +243,23 @@ class Commands(unittest.TestCase):
 
     def test_a_run_by_hand_refuses_what_the_release_does_not_run(self):
         # The workflow Tests calls plan. A desk uses the other commands too.
-        case, found = "TestCephMapWaitIntegration key_type=aes", tests.find_cases()
-        self.assertIn(case, found[0])
+        found = tests.find_cases()
+        case = next(name for name, case in found[0].items() if case.area == "osd")
         self.enterContext(mock.patch.object(tests, "find_cases", return_value=found))  # reading them takes most of the time
         for command in ("plan", "list", "run"):
-            for words in (["mon"], ["mgr"], ["mds"], ["osd"], ["rbd", "rgw", "osd"], [case]):
+            for words in (["osd"], ["rbd", "rgw", "osd"], [case]):
                 for release in ("21.2.2", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("21.2.2 runs only rbd, rgw", self.plan(*words, "--release", release, command=command))
-        self.assertIn("21.2.2 runs only rbd, rgw", self.plan(case, "--release", "21.2.2", command="env"))
+                        self.assertIn("21.2.2 runs only mon, mgr, mds, rbd, rgw", self.plan(*words, "--release", release, command=command))
+        self.assertIn("21.2.2 runs only mon, mgr, mds, rbd, rgw", self.plan(case, "--release", "21.2.2", command="env"))
         # The osd test of this pattern needs a C++ client, so 20.2.4 leaves it out. Here its area counts.
         pattern = "TestCeph*DWrit*eIntegration"
         self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
                          {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
         for word in (pattern, "TestCephOSDWriteSameIntegration"):
-            self.assertIn(word + " needs osd, and 21.2.2 runs only rbd, rgw", self.plan(word, "--release", "21.2.2"))
+            self.assertIn(word + " needs osd, and 21.2.2 runs only mon, mgr, mds, rbd, rgw", self.plan(word, "--release", "21.2.2"))
         self.assertEqual({job["name"] for job in self.plan(pattern, "--release", "20.2.4")}, {"rbd (crc)", "rbd (secure)"})
-        self.assertEqual(self.plan("rbd", "rgw", "--release", "21.2.2"), self.plan("all", "--release", "21.2.2"))
+        self.assertEqual(self.plan("mon", "mgr", "mds", "rbd", "rgw", "--release", "21.2.2"), self.plan("all", "--release", "21.2.2"))
 
     def test_the_list_shows_each_release(self):
         found = tests.find_cases()

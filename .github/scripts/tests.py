@@ -61,7 +61,7 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("rbd", "rgw")}
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("mon", "mgr", "mds", "rbd", "rgw")}
 
 SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
