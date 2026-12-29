@@ -20,6 +20,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// checkClusterMaps raises the epoch until it saw a map pass each way between
+// osd.0 and the Go OSD r: osd.0 applied a map that the Go OSD sent, and the Go
+// OSD received one that osd.0 sent.
+//
+// The MON tells one OSD at random about a new epoch, so it can overtake the map
+// of the Go OSD. Such a round shows nothing and another one follows. A map that
+// osd.0 does not receive is a failure. While held names an old epoch, osd.0
+// learns from heartbeats that the Go OSD needs maps.
 func checkClusterMaps(t *testing.T, ctx context.Context, admin *control.Client, dir, pool string, r *peeringReplica, held *atomic.Uint32) {
 	observer, err := client.Open(ctx, admin, stockPublicTarget(t, ctx, admin))
 	if err != nil {
@@ -62,18 +70,15 @@ func checkClusterMaps(t *testing.T, ctx context.Context, admin *control.Client, 
 			if _, err := peer.Send(ctx, gen, osd.ClusterOutbound{MapShare: &share}); err != nil {
 				t.Fatal(err)
 			}
-			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
-				if status() >= epoch && mapApplied(t, ctx, dir, r.id, before+1, share.NewestMap) {
-					sent = true
-					break
-				}
-				time.Sleep(250 * time.Millisecond)
-			}
+			sent = shareApplied(t, ctx, dir, r.id, before+1, share.NewestMap, status)
 			if !sent {
-				t.Fatal("stock OSD did not apply the Go share", before, share.NewestMap)
+				t.Logf("map round %d: the MON was faster than the Go share", i)
 			}
+			continue
 		}
-		if !received && before >= epoch {
+		// Nothing but osd.0 can deliver this epoch on the cluster session.
+		// osd.0 may still have to learn of it.
+		if !received {
 			received = receiveClusterMaps(t, ctx, r, epoch)
 		}
 	}
@@ -118,18 +123,30 @@ func receiveClusterMaps(t *testing.T, ctx context.Context, r *peeringReplica, ep
 	}
 }
 
-func mapApplied(t *testing.T, ctx context.Context, dir string, id int32, first, last uint32) bool {
-	if err := testcluster.RequestControl(ctx, dir, "osd-role-map-log", "osd-role-map-log-completed", "share", "0", fmt.Sprint(id), fmt.Sprint(first), fmt.Sprint(last)); err != nil {
-		t.Fatal(err)
+// shareApplied waits until osd.0 handled maps first to last from OSD id and
+// reached the last epoch. It reports false if osd.0 already had one of them.
+func shareApplied(t *testing.T, ctx context.Context, dir string, id int32, first, last uint32, epoch func() uint32) bool {
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		if err := testcluster.RequestControl(ctx, dir, "osd-role-map-log", "osd-role-map-log-completed", "share", "0", fmt.Sprint(id), fmt.Sprint(first), fmt.Sprint(last)); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "osd-role-map-log.json"))
+		var result struct {
+			Admitted                bool
+			Received, Applied, Late int
+		}
+		if err != nil || json.Unmarshal(data, &result) != nil || !result.Admitted {
+			t.Fatal(err, string(data))
+		}
+		t.Logf("osd.0 map %d..%d %s", first, last, data)
+		if result.Late > 0 {
+			return false
+		}
+		if result.Applied > 0 && epoch() >= last {
+			return true
+		}
+		if !pollAgainOrFail(t, ctx, deadline, 250*time.Millisecond, "Go share") {
+			t.Fatalf("stock OSD did not apply the Go share %d..%d: received %d, applied %d", first, last, result.Received, result.Applied)
+		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "osd-role-map-log.json"))
-	var result struct {
-		Admitted          bool
-		Received, Applied int
-	}
-	if err != nil || json.Unmarshal(data, &result) != nil || !result.Admitted {
-		t.Fatal(err, string(data))
-	}
-	t.Logf("osd.0 map %d..%d %s", first, last, data)
-	return result.Received > 0 && result.Applied > 0
 }
