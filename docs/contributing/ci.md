@@ -81,6 +81,8 @@ per line:
 - `on` takes any published patch of Ceph 18.2 (from 18.2.4) to 21.2, several of
   them, or `all` for the supported releases. Without it the default release runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
+  Naming a release on which a selection has no test is such a mistake: `rgw`
+  needs Squid, so name the releases instead of `all`.
 - Each selection and release has its own commit status that links to its run:
   `ci run: osd on 20.2.6`, or `ci require: osd on 20.2.6` if it is required.
   The first never changes the second.

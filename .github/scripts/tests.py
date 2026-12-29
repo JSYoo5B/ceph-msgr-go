@@ -334,20 +334,30 @@ def read_results(lines, case, compared):
     """(problems, skipped tests) of the output of one case.
 
     The fixture first says which tests each package selects. Each of them needs a
-    result. Only a suite may skip some: its cluster cannot serve every test."""
+    result. Any test may skip itself on a release that is too early for it
+    (testcluster.NeedsCeph). Only a suite may skip others: its cluster cannot
+    serve every test."""
     selected, results, problems = [case.test] if case.words.get("rgw_native") else [], {}, []
+    running, too_early = "", set()
     for line in lines:
+        started = re.match(r"=== (?:RUN|NAME|CONT) +(\S+)", line)
+        if started:
+            running = started[1]
+        elif re.match(r" +\S+_test\.go:\d+: needs Ceph \d+; the cluster runs ", line):
+            too_early.add(running)
         announced = re.match(r"Ceph test suite \w+ selects \d+ top-level tests: (.*)", line)
         if announced:
             selected += announced[1].split()
         result = re.match(r"( *)--- (PASS|FAIL|SKIP): (\S+)", line)
-        if result and result[1] and result[2] != "PASS":
+        if result and result[2] == "SKIP" and result[3] in too_early:
+            results[result[3]] = "SKIP"
+        elif result and result[1] and result[2] != "PASS":
             problems.append("%s: %s" % (result[3], result[2].lower()))
         elif result and not result[1]:
             results[result[3]] = result[2]
     for test in selected:
         result = results.get(test, "no result")
-        may_skip = case.suite and not (compared and WITH_NATIVE_CLIENT.fullmatch(test))
+        may_skip = test in too_early or case.suite and not (compared and WITH_NATIVE_CLIENT.fullmatch(test))
         if result != "PASS" and not (result == "SKIP" and may_skip):
             problems.append("%s: %s" % (test, result.lower()))
     if "PASS" not in results.values() and not problems:

@@ -179,11 +179,11 @@ class Gate(Case):
             with self.subTest(conclusions):
                 self.github = GitHub()
                 with mock.patch.object(ci, "api", self.github), mock.patch.object(ci, "all_jobs", self.github.jobs_of):
-                    self.say("/ci require rgw on 18.2.8")
+                    self.say("/ci require rbd on 18.2.8")
                     self.assertEqual(self.github.state(), "pending")
-                    self.finish({"rgw on 18.2.8": conclusions})
+                    self.finish({"rbd on 18.2.8": conclusions})
                     self.assertEqual(self.github.state(), "failure")
-                    self.finish({"rgw on 18.2.8": ["success", "success"]})
+                    self.finish({"rbd on 18.2.8": ["success", "success"]})
                     self.assertEqual(self.github.state(), "success")
 
     def test_a_push_keeps_the_requirement_and_drops_the_result(self):
@@ -238,11 +238,12 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rgw on 18.2.8 18.2.99", "Ceph 18.2.99: no image is published")
+        self.refused("/ci require rbd on 18.2.8 18.2.99", "Ceph 18.2.99: no image is published")
         self.refused("/ci run mon on 18.2.0", "Ceph 18.2.0: issue 967")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "needs a later release than 18.2.8")
+        self.refused("/ci require rgw on all", "rgw needs a later release than 18.2.7")
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")

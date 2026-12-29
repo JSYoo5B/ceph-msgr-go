@@ -250,6 +250,17 @@ esac""" % (root, root)}.items():
         self.assertEqual(self.run_job(output, suite=True), [])
         self.assertIn("1 skipped", self.summary)
 
+    def test_a_test_may_skip_a_release_that_is_too_early(self):
+        needs = "=== RUN   %s\n    a_test.go:7: needs Ceph 21; the cluster runs 20.2.6\n"
+        early = self.PASSED.replace("tests: ", "tests: TestCephBIntegration ") + needs % "TestCephBIntegration" + "--- SKIP: TestCephBIntegration (0.00s)\n"
+        self.assertEqual(self.run_job(early), [])
+        self.assertIn("1 skipped", self.summary)
+        sub = "    --- SKIP: TestCephAIntegration/%s (0.00s)\n"
+        self.assertEqual(self.run_job(needs % "TestCephAIntegration/early" + self.PASSED + sub % "early"), [])
+        self.assertEqual(self.run_job(needs % "TestCephAIntegration/early" + self.PASSED + sub % "early" + sub % "other"),
+                         ["TestCephAIntegration/other: skip"])
+        self.assertEqual(self.run_job(needs % "TestCephAIntegration" + self.PASSED.replace("PASS", "SKIP")), ["no test passed"])
+
     def test_a_suite_with_the_native_clients_may_not_skip_their_tests(self):
         output = self.PASSED.replace("tests: ", "tests: TestCephOSDSparseReadIntegration ") + "--- SKIP: TestCephOSDSparseReadIntegration (0.00s)\n"
         self.assertEqual(self.run_job(output, suite=True, words=["osd_native_clients=1"]), ["TestCephOSDSparseReadIntegration: skip"])

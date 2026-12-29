@@ -61,10 +61,11 @@ func TestCephOSDNameIntegration(t *testing.T) {
   line of its own runs only in the suites.
 - A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
   fixture owns the defaults, so write only what differs.
-- `since=19` names the first Ceph release that can run the case. A test that runs in
-  a suite calls `testcluster.NeedsCeph(t, 19)` instead. `manual=1` keeps a
-  long run out of every choice except its own name. `osd_native_clients=1` compares
-  the Go client with C++ clients that are built from the Ceph source.
+- `since=19` names the first Ceph release that can run the case. A test that runs
+  in a suite, and a subtest, calls `testcluster.NeedsCeph(t, 19)` instead.
+  `manual=1` keeps a long run out of every choice except its own name.
+  `osd_native_clients=1` compares the Go client with C++ clients that are built
+  from the Ceph source.
 - `//scenario:covers <Path>` names a path of the environment scope table in
   [SPEC.md](../../SPEC.md) that the test gives native evidence for.
   `//native:no-path` marks a control of the fixture that establishes none.
