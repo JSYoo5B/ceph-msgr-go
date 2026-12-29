@@ -35,7 +35,10 @@ NAME_BOUND = 64
 MAX_PAYLOAD = 16 << 10
 MAX_WRITES = 8
 MAX_TEMPLATE = 64 << 10
-TEMPLATES = (("pg_info", "pg_info_t"), ("past_intervals", "PastIntervals"))
+# The Umbrella dencoder aborts without a value. The first test value of pg_info_t
+# is the default. That of PastIntervals is not, so its default comes from decoding
+# the 1/1 encoding of an object without intervals (kind 0).
+TEMPLATES = (("pg_info", "pg_info_t", None), ("past_intervals", "PastIntervals", b"\1\1\1\0\0\0\0"))
 
 
 def check_request(request):
@@ -60,11 +63,17 @@ def check_request(request):
         raise ValueError("invalid osdpeering data")
 
 
-def template(type_name, run=subprocess.run):
-    """The pinned dencoder's encoding of a default-constructed type_name."""
+def template(type_name, empty=None, run=subprocess.run):
+    """The dencoder's encoding of a default type_name: of its first test value,
+    or of what it decodes from empty."""
     with tempfile.TemporaryDirectory(prefix="ceph-msgr-osdpeering-") as work:
         path = pathlib.Path(work) / "encoded"
-        proc = run(["ceph-dencoder", "type", type_name, "encode", "export", str(path)],
+        value = ["select_test", "1"]
+        if empty is not None:
+            source = pathlib.Path(work) / "empty"
+            source.write_bytes(empty)
+            value = ["import", str(source), "decode"]
+        proc = run(["ceph-dencoder", "type", type_name, *value, "encode", "export", str(path)],
                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         if proc.returncode != 0:
             raise RuntimeError("ceph-dencoder %s failed: %s" % (type_name, proc.stderr.decode(errors="replace")[-256:]))
@@ -85,7 +94,7 @@ def mode_osdpeering(rados, cluster, request, out, run=subprocess.run, clock=time
                        check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
             return {"epoch": json.loads(proc.stdout)["epoch"]}
     if request["action"] == "templates":
-        return {"osd_peering": {name: base64.b64encode(template(type_name, run)).decode() for name, type_name in TEMPLATES}}
+        return {"osd_peering": {name: base64.b64encode(template(type_name, empty, run)).decode() for name, type_name, empty in TEMPLATES}}
     lib = rados.lib
     p, s, char = C.c_void_p, C.c_size_t, C.c_char_p
     lib.rados_read.argtypes, lib.rados_read.restype = [p, char, char, s, C.c_uint64], C.c_int

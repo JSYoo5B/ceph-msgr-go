@@ -28,8 +28,9 @@ class OSDPeeringInputs(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, b"", b"")
 
         result = osdpeering.mode_osdpeering(None, None, {"action": "templates"}, None, run=run)
-        self.assertEqual([c[:5] for c in calls], [["ceph-dencoder", "type", "pg_info_t", "encode", "export"],
-                                                  ["ceph-dencoder", "type", "PastIntervals", "encode", "export"]])
+        self.assertEqual([[word for word in c if "/" not in word] for c in calls],
+                         [["ceph-dencoder", "type", "pg_info_t", "select_test", "1", "encode", "export"],
+                          ["ceph-dencoder", "type", "PastIntervals", "import", "decode", "encode", "export"]])
         self.assertEqual(result, {"osd_peering": {"pg_info": "AQJwZ19pbmZvX3Q=", "past_intervals": "AQJQYXN0SW50ZXJ2YWxz"}})
 
     def test_template_failure_is_reported(self):
@@ -37,7 +38,7 @@ class OSDPeeringInputs(unittest.TestCase):
             return subprocess.CompletedProcess(args, 1, b"", b"unknown type")
 
         with self.assertRaises(RuntimeError):
-            osdpeering.template("pg_info_t", run)
+            osdpeering.template("pg_info_t", run=run)
 
     def test_mode_is_registered(self):
         self.assertIs(osd_pool_oracle.HANDLERS["osdpeering"], osdpeering.mode_osdpeering)
