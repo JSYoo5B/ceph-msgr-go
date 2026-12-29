@@ -25,6 +25,15 @@ entry. A named-target ``mon_command`` is no
 alternative: it is a Tell (MCommand) that the MON hands to its admin socket,
 which has no ``log`` command.
 
+The read asks for every cluster-channel entry the MON retains, not for the
+last few. ``log last`` picks the newest ``num`` entries of the channel before
+it filters them, so a burst of health messages committed between the two
+commands pushes the sentinel out of a short tail. The MON prunes a channel to
+its newest mon_log_max entries (LogMonitor::encode_pending), 10000 by default
+and in this fixture. That makes TAIL the bound of the reply as well: an entry
+that such a tail misses is one the MON itself no longer has to keep. The same
+holds for v19.2.8, v20.2.4, v20.2.6 and v21.2.2.
+
 Run under an external timeout: pinned Python mon_command ignores its timeout
 argument.
 """
@@ -35,8 +44,8 @@ import re
 import sys
 
 
-LIMIT = 1024 * 1024
-TAIL = 20
+TAIL = 10000  # mon_log_max
+LIMIT = 8 * 1024 * 1024  # of TAIL entries, which take a few hundred bytes each
 
 
 def check_sentinel(sentinel):
@@ -45,7 +54,7 @@ def check_sentinel(sentinel):
 
 
 def native_tail(client, sentinel):
-    """Append the sentinel and read the cluster-channel tail on one session."""
+    """Append the sentinel and read the retained cluster channel on one session."""
     check_sentinel(sentinel)
     code, _, _ = client.mon_command(json.dumps({"prefix": "log", "logtext": [sentinel]}), b"")
     if code != 0:
@@ -65,7 +74,7 @@ def select_entry(data, sentinel):
         entries = json.loads(data)
     except (ValueError, UnicodeError):
         raise ValueError("native log oracle is invalid JSON") from None
-    if not isinstance(entries, list) or len(entries) > 64:
+    if not isinstance(entries, list) or len(entries) > TAIL:
         raise ValueError("native log oracle requires a bounded entry array")
     matched = [entry for entry in entries if isinstance(entry, dict) and entry.get("message") == sentinel]
     if len(matched) != 1:
