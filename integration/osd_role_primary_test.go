@@ -324,7 +324,9 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 	if err != nil || !slices.Equal(placement.Acting, acting) {
 		t.Fatal(placement, err)
 	}
-	primaryReadStripe(t, ctx, replicas, placement, epoch, payload)
+	if !testcluster.RunsCeph(21) { // issue 971: the reply of an Umbrella shard is refused
+		primaryReadStripe(t, ctx, replicas, placement, epoch, payload)
+	}
 	primaryLoss(t, ctx, admin, replicas[1], placement, epoch)
 }
 

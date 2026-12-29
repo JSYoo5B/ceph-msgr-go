@@ -65,7 +65,7 @@ class Selection(unittest.TestCase):
     def test_a_test_that_would_skip_is_refused(self):
         # Its case runs on Reef, and passes without this test.
         self.assertTrue(self.select("TestCephRBDCloneIntegration", release="19.2.8"))
-        with self.assertRaisesRegex(ValueError, "TestCephRBDCloneIntegration needs a later release than 18.2.7"):
+        with self.assertRaisesRegex(ValueError, "TestCephRBDCloneIntegration has no test that runs on 18.2.7"):
             self.select("TestCephRBDCloneIntegration", release="18.2.7")
         self.assertTrue(self.select("TestCephRBD*", release="18.2.7"))
 
@@ -169,6 +169,11 @@ class Jobs(unittest.TestCase):
 
     def test_a_release_leaves_out_what_it_cannot_run(self):
         self.assertNotIn("TestCephBIntegration since=20", self.names("19.2.8", "TestCeph*"))
+
+    def test_a_case_ends_with_its_last_release(self):
+        case = tests.Case("TestCephAIntegration", "integration/osd_a_test.go", False, ["since=19", "until=20"])
+        self.assertEqual([release for release in ("18.2.7", "19.2.8", "20.2.6", "21.2.2") if case.runs_on(release)], ["19.2.8", "20.2.6"])
+        self.assertNotIn("CEPH_MSGR_TEST_UNTIL", tests.case_environment(case, "20.2.6"))
 
     def test_a_patch_without_an_authentication_epoch_leaves_out_what_needs_it(self):
         case = tests.Case("TestCephAIntegration", "integration/mon_a_test.go", True, ["needs=auth_epoch"])

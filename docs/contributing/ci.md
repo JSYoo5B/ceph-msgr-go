@@ -169,8 +169,8 @@ registry's tags are the catalogue. This repository keeps none. Only 18.2.0 to
 18.2.4 and 19.2.0 are left out, because their images lack programs that the
 fixture runs in them ([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)).
 
-A case that needs a later release says so with `since` in its
-[declaration](testing.md#declaring-the-cluster) and does not run on earlier ones.
+A case that cannot run on every release says so with `since` or `until` in its
+[declaration](testing.md#declaring-the-cluster) and does not run on the others.
 Patches older than 19.2.6 and 20.2.4 have no `aes256k` keys, so their clusters use
 `aes`.
 

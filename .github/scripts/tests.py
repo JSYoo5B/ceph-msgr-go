@@ -12,6 +12,7 @@ fixture owns the defaults (integration/fixture/profile.go and defineInput).
 These words are for this script instead:
 
   since=19               the first Ceph release that can run it
+  until=20               the last one
   needs=auth_epoch       only the patches whose MON has an authentication epoch
   manual=1               a long run; only by name
   osd_native_clients=1   compare with the C++ clients (tools/osd_native_clients.py)
@@ -64,7 +65,7 @@ RELEASES = tuple(IMAGES)
 # These images have no ceph-dencoder, and the first three no Python 3.7. The
 # fixture needs both (issue 967).
 TOO_OLD = ("18.2.0", "18.2.1", "18.2.2", "18.2.4", "19.2.0")
-OLDEST = min(release["number"] for release in DECLARED["releases"].values())
+OLDEST, NEWEST = (end(release["number"] for release in DECLARED["releases"].values()) for end in (min, max))
 
 # The packages of native tests.
 PACKAGES = ("client/control", "daemon/mgr", "integration", "integration/fixture")
@@ -73,7 +74,7 @@ SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
                    r"|OSDReplicatedPG|OSDReplyV8|OSDRequestV9|OSDRoleControl|MDSSessions|MDSCephFSData|MDSCephFSInodeRequests"
                    r"|MDSCephFSMultiReconnect|MDSRoleControl|RBDGroupSnapshot)?Integration|TestRGWNativeCheckpointIntegration")
-FOR_THIS_SCRIPT = ("since", "needs", "manual", "osd_native_clients")
+FOR_THIS_SCRIPT = ("since", "until", "needs", "manual", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
 
@@ -94,6 +95,7 @@ class Case:
         self.words = dict(word.split("=", 1) for word in words)
         self.area = area_of(path)
         self.since = int(self.words.get("since", OLDEST))
+        self.until = int(self.words.get("until", NEWEST))
         self.manual = "manual" in self.words
         self.needs = self.words.get("needs")
         if self.needs not in (None, "auth_epoch"):
@@ -101,7 +103,7 @@ class Case:
 
     def runs_on(self, release):
         # The patches that brought aes256k keys also brought the authentication epoch.
-        return major(release) >= self.since and (self.needs is None or has_aes256k(release))
+        return self.since <= major(release) <= self.until and (self.needs is None or has_aes256k(release))
 
     def size(self):
         """Cases that differ only in keys, modes and addresses have the same size."""
@@ -165,7 +167,7 @@ def select(words, cases, others, release=RELEASES[0]):
             found += [case.name for test, other in named.items() if other.since <= major(release)
                       for case in cases_running(test, other.path, cases)]
             if named and not found:
-                raise ValueError("%s needs a later release than %s" % (word, release))
+                raise ValueError("%s has no test that runs on %s" % (word, release))
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
         if not found:

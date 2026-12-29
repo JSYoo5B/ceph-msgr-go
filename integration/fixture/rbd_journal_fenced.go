@@ -256,7 +256,11 @@ type rbdJournalFencePG struct {
 type rbdJournalFenceOps struct {
 	blocklist func(ctx context.Context) ([]mdsSessionsBlock, error)
 	add       func(ctx context.Context, address string) error
-	held      rbdJournalHeldOps
+	// fetch makes the primary of a PG ask for the newest map. The MON sends
+	// a map to one random OSD, and the others hear of it from each other's
+	// heartbeats, which can take longer than the replica stays paused.
+	fetch func(ctx context.Context, pgid string) error
+	held  rbdJournalHeldOps
 	// bound limits the wait for the PG's map, pause is the time between
 	// two looks.
 	bound, pause time.Duration
@@ -304,6 +308,9 @@ func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid s
 		if !time.Now().Before(deadline) {
 			return r, errors.New("the primary's PG did not reach the fenced map")
 		}
+		if err := ops.fetch(ctx, pgid); err != nil {
+			return r, err
+		}
 		select {
 		case <-ctx.Done():
 			return r, ctx.Err()
@@ -323,6 +330,9 @@ func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid s
 			}
 			if !time.Now().Before(deadline) {
 				return r, fmt.Errorf("PG %s did not reach the fenced map", other)
+			}
+			if err := ops.fetch(ctx, other); err != nil {
+				return r, err
 			}
 			select {
 			case <-ctx.Done():
@@ -587,9 +597,12 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 		if err != nil {
 			return "fence", nil, err
 		}
-		// The MON sends a new map to one random OSD. Another one gets it from
-		// a peer's heartbeat or operation, which can take several heartbeats.
-		ops := rbdJournalFenceOps{blocklist: c.mdsSessionsBlocklist, held: held, bound: 30 * time.Second, pause: 200 * time.Millisecond,
+		ops := rbdJournalFenceOps{blocklist: c.mdsSessionsBlocklist, held: held, bound: 8 * time.Second, pause: 200 * time.Millisecond,
+			// An OSD asks for the map of a client that knows a newer one.
+			// Listing a PG waits for no write to its objects.
+			fetch: func(ctx context.Context, pgid string) error {
+				return c.launch(ctx, "timeout", "5", "rados", "--pgid", pgid, "ls")
+			},
 			add: func(ctx context.Context, address string) error {
 				_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "add", address)
 				return err

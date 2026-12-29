@@ -391,8 +391,8 @@ class Refusal(Case):
         self.refused("/ci run mon on 19.2.0", "Ceph 19.2.0: issue 967")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
-        self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "needs a later release than 18.2.8")
-        self.refused("/ci require rgw on all", "rgw needs a later release than 18.2.7")
+        self.refused("/ci require TestCephMonRoleIntegration on 18.2.8", "TestCephMonRoleIntegration has no test that runs on 18.2.8")
+        self.refused("/ci require rgw on all", "rgw has no test that runs on 18.2.7")
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")
@@ -408,7 +408,7 @@ class Refusal(Case):
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
                              "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.99": "no image is published",
-                             "/ci drop osd\n/ci run rgw on 18.2.7": "needs a later release"}.items():
+                             "/ci drop osd\n/ci run rgw on 18.2.7": "has no test that runs on 18.2.7"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet
                 self.assertEqual(ci.required_by(7), (["osd on " + DEFAULT], False))

@@ -256,7 +256,7 @@ def planned(comment, number, sha):
                     release, "issue 967" if release in tests.TOO_OLD else "no image is published"))
         groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
         if not groups[-1][1]:
-            raise ValueError("%s needs a later release than %s" % (word, release))
+            raise ValueError("%s has no test that runs on %s" % (word, release))
     return wanted, tests.matrix(groups)
 
 

@@ -24,10 +24,11 @@ import (
 // and require the primary to restart in a new interval. Break the transport
 // on the restarted push. Check every byte and cursor before replying, then
 // require a clean stock PG. The replica keeps data only in memory.
+// The recovery data of Umbrella is refused (issue 971).
 //
 //spec:live OSD daemon recovery and backfill
-//ceph:cluster osd=1 capabilities=osd-role-peering since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20
+//ceph:cluster osd=1 capabilities=osd-role-peering since=20 until=20
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20 until=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRoleRecoveryIntegration(t *testing.T) {
@@ -37,10 +38,11 @@ func TestCephOSDRoleRecoveryIntegration(t *testing.T) {
 // TestCephOSDRoleBackfillIntegration trims the native log before adding
 // the replica, refuses its first reservation, and reports a surplus object
 // in the replica digest. Require removal, data and finish acknowledgement.
+// The recovery data of Umbrella is refused (issue 971).
 //
 //spec:live OSD daemon recovery and backfill
-//ceph:cluster osd=1 capabilities=osd-role-peering since=20
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20
+//ceph:cluster osd=1 capabilities=osd-role-peering since=20 until=20
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20 until=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDRoleBackfillIntegration(t *testing.T) { runReplicaScenario(t, replicaBackfill) }

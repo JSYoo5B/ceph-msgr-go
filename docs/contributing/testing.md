@@ -65,6 +65,8 @@ func TestCephOSDNameIntegration(t *testing.T) {
   fixture owns the defaults, so write only what differs.
 - `since=19` names the first Ceph release that can run the case. A test that runs
   in a suite, and a subtest, calls `testcluster.NeedsCeph(t, 19)` instead.
+  `until=20` names the last release, for one that a later release breaks. Name the
+  issue beside it.
   `needs=auth_epoch` leaves out the older patches of a release whose MON has no
   authentication epoch. `manual=1` keeps a long run out of every choice except its own name.
   `osd_native_clients=1` compares the Go client with C++ clients that are built
