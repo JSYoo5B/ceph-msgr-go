@@ -9,7 +9,7 @@ import (
 )
 
 // mdsCephFSWritebackSelector is the native test that declares
-// mds-writeback-fence (its //scenario:row declarations).
+// mds-writeback-fence (its //ceph: lines).
 const mdsCephFSWritebackSelector = "^TestCephMDSCephFSWritebackFenceIntegration$"
 
 // writebackProfile is the data fixture profile of the writeback-fence row.

@@ -15,7 +15,6 @@ import (
 // client's MON dump commands report, for the OSD, MON and filesystem maps.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable reads map versions from the Go client and the native oracle only
 func TestCephMonMapVersionIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
@@ -109,7 +108,6 @@ func TestPinnedOSDEpochRefresh(t *testing.T) {
 //
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
-//fixture:shareable stops the leader MON, restarts it and waits for a settled full quorum (cleanup does the same)
 func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

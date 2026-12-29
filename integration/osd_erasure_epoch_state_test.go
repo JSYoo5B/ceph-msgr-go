@@ -828,9 +828,8 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 // erasureWatchFailoverScenario on optimized isa k=2,m=2 (four OSDs; parity
 // shard 2 leads after the loss of shard 0).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2watchfailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK2M2WatchFailoverIntegration(t *testing.T) {
 	erasureWatchFailoverScenario(t, erasureK2M2)
 }
@@ -840,9 +839,8 @@ func TestCephOSDErasureOptimizedK2M2WatchFailoverIntegration(t *testing.T) {
 // nonprimary shards {1,2}, so parity shard 3 leads after the loss of shard 0
 // with the three remaining shards at min_size 3).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1watchfailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK3M1WatchFailoverIntegration(t *testing.T) {
 	erasureWatchFailoverScenario(t, erasureK3M1)
 }
@@ -852,9 +850,8 @@ func TestCephOSDErasureOptimizedK3M1WatchFailoverIntegration(t *testing.T) {
 // nonprimary shards {1,2,3}, so parity shard 4 leads after the loss of
 // shard 0).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2watchfailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK4M2WatchFailoverIntegration(t *testing.T) {
 	erasureWatchFailoverScenario(t, erasureK4M2)
 }
@@ -932,9 +929,8 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2SnapshotFailoverIntegration is
 // erasureSnapshotFailoverScenario on optimized isa k=2,m=2 (four OSDs).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2snapshotfailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK2M2SnapshotFailoverIntegration(t *testing.T) {
 	erasureSnapshotFailoverScenario(t, erasureK2M2)
 }
@@ -943,9 +939,8 @@ func TestCephOSDErasureOptimizedK2M2SnapshotFailoverIntegration(t *testing.T) {
 // erasureSnapshotFailoverScenario on optimized isa k=3,m=1 (four OSDs; the
 // clone through parity shard 3 is made with three shards at min_size 3).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1snapshotfailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK3M1SnapshotFailoverIntegration(t *testing.T) {
 	erasureSnapshotFailoverScenario(t, erasureK3M1)
 }
@@ -954,9 +949,8 @@ func TestCephOSDErasureOptimizedK3M1SnapshotFailoverIntegration(t *testing.T) {
 // erasureSnapshotFailoverScenario on optimized isa k=4,m=2 (six OSDs; the
 // clone is made through parity shard 4).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2snapshotfailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK4M2SnapshotFailoverIntegration(t *testing.T) {
 	erasureSnapshotFailoverScenario(t, erasureK4M2)
 }
@@ -1194,9 +1188,8 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2PGBackoffIntegration is erasurePGBackoffScenario on optimized isa k=2,m=2 (four
 // OSDs; shards 1 and 3 are taken out).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2pgbackoff key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK2M2PGBackoffIntegration(t *testing.T) {
 	erasurePGBackoffScenario(t, erasureK2M2)
 }
@@ -1204,9 +1197,8 @@ func TestCephOSDErasureOptimizedK2M2PGBackoffIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2PGBackoffIntegration is erasurePGBackoffScenario on optimized isa k=4,m=2 (six
 // OSDs; nonprimary shards {1,2,3}; shards 3 and 5 are taken out).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2pgbackoff key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK4M2PGBackoffIntegration(t *testing.T) {
 	erasurePGBackoffScenario(t, erasureK4M2)
 }

@@ -29,7 +29,6 @@ import (
 //
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated injects OSD data errors and deep-scrubs; checked config rm restores bluestore_debug_inject_read_err
 func TestCephOSDScrubListIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("a replica data error needs three BlueStore replicas")

@@ -38,7 +38,6 @@ import (
 // for trimming, read-only credentials and EC.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated allocates self-managed snaps on the shared fixture pool, leaving its selfmanaged_snaps flag set
 func TestCephOSDSnapshotIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)

@@ -33,7 +33,6 @@ import (
 // object-hash profile names no placement, so nothing is refused there.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureIntegration(t *testing.T) { erasureScenario(t, erasureK2M1, false, "") }
 
 // Tentacle's optimized EC (allow_ec_optimizations) changes the OSD write and
@@ -42,7 +41,6 @@ func TestCephOSDErasureIntegration(t *testing.T) { erasureScenario(t, erasureK2M
 // placement still names the primary and its shard, so the same cases apply.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedIntegration(t *testing.T) { erasureScenario(t, erasureK2M1, true, "") }
 
 // The same cases on a pool whose k=2,m=1 profile names the jerasure plugin
@@ -50,7 +48,6 @@ func TestCephOSDErasureOptimizedIntegration(t *testing.T) { erasureScenario(t, e
 // client's requests and the native observations are the same.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureJerasureIntegration(t *testing.T) {
 	erasureScenario(t, erasureK2M1, false, "jerasure")
 }
@@ -60,18 +57,16 @@ func TestCephOSDErasureJerasureIntegration(t *testing.T) {
 // and control shard all come from the native pool and map, not from k=2,m=1.
 // min_size 3 is k + min(1, m-1) (OSDMonitor::prepare_pool_size, v20.2.4).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasurek2m2 key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureK2M2Integration(t *testing.T) { erasureScenario(t, erasureK2M2, false, "isa") }
 
 // The optimized isa k=2,m=2 pool on the four-OSD topology, without faults:
 // the native map must report nonprimary shard {1} for size 4, and the native
 // primary must hold a primary-eligible shard before any Go I/O.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2 key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK2M2Integration(t *testing.T) {
 	erasureScenario(t, erasureK2M2, true, "isa")
 }
@@ -83,9 +78,8 @@ func TestCephOSDErasureOptimizedK2M2Integration(t *testing.T) {
 // native profile must name jerasure, and the requests and observations are
 // those of the isa pool.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2jerasure key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK2M2JerasureIntegration(t *testing.T) {
 	erasureScenario(t, erasureK2M2, true, "jerasure")
 }
@@ -94,9 +88,8 @@ func TestCephOSDErasureOptimizedK2M2JerasureIntegration(t *testing.T) {
 // 3 and nonprimary shards {1,2}, the first width with more than one shard
 // that may not lead, all read back from the native map before any Go I/O.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1 key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK3M1Integration(t *testing.T) {
 	erasureScenario(t, erasureK3M1, true, "isa")
 }
@@ -105,9 +98,8 @@ func TestCephOSDErasureOptimizedK3M1Integration(t *testing.T) {
 // pool, size 6, min_size 5 (k + min(1, m-1)) and nonprimary shards
 // {1,2,3}, all read back from the native map before any Go I/O.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2 key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:shareable own EC pool I/O only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK4M2Integration(t *testing.T) {
 	erasureScenario(t, erasureK4M2, true, "isa")
 }

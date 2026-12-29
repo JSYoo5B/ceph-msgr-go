@@ -88,9 +88,8 @@ func copyErasurePairSnapshotLossCells() []copyErasurePairLossCell {
 //
 // Not verified: a trimmed clone and pool snapshots.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
-//fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, allocates owned snapshots
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureSnapshotLossIntegration(t *testing.T) {
 	runCopyErasurePairLoss(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-snapshot-loss-results.json", copyErasurePairSnapshotLossCells(), copyErasurePairLossHooks{})
 }

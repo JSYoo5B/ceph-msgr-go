@@ -1076,10 +1076,9 @@ func waitRBDLockNotification(ctx context.Context, r *rbdLockResponder, from int,
 // replies, owners with journaling or snapshots, multi-OSD acting sets, and
 // IP-wide or range blocklist entries.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdlockownerloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-lock-owner-loss
-//scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdlockownerloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-lock-owner-loss
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-lock-owner-loss
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-lock-owner-loss
 //scenario:covers RBD underlying I/O
-//fixture:isolated kills the native lock owner and blocklists its address; removed only at fixture teardown
 func TestCephRBDLockOwnerLossIntegration(t *testing.T) { runRBDLockOwnerLoss(t, false) }
 
 // TestCephRBDLockOwnerLossPendingIntegration is the same double handoff with
@@ -1105,10 +1104,9 @@ func TestCephRBDLockOwnerLossIntegration(t *testing.T) { runRBDLockOwnerLoss(t, 
 // when fenced, the answer to the canceled request, and a held request on a
 // connection other than the one that took the lock.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdlockownerlosspending key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-lock-owner-loss,rbd-lock-pending-requests
-//scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdlockownerlosspending key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-lock-owner-loss,rbd-lock-pending-requests
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-lock-owner-loss,rbd-lock-pending-requests
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-lock-owner-loss,rbd-lock-pending-requests
 //scenario:covers RBD underlying I/O
-//fixture:isolated blocklists the lock owner, toggles pool flag nodeep-scrub; blocklist removed only at fixture teardown
 func TestCephRBDLockOwnerLossPendingIntegration(t *testing.T) { runRBDLockOwnerLoss(t, true) }
 
 func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {

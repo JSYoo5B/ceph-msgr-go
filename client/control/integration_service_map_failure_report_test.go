@@ -75,9 +75,8 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 // and the options are unset and read back. It runs only when exclusively
 // selected.
 //
-//scenario:row mon-mgr.aes256k.ip4.t-monservicemaplifecyclefailurereport key=aes256k service=aes256k family=4 stress=
+//ceph:cluster
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated stops a MON, stops the MGRs' reports and restarts the MGRs; cleanup kills live holders
 func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapFailureReportSelector {
 		t.Skip("failure-report control requires its exclusive selector " + serviceMapFailureReportSelector)

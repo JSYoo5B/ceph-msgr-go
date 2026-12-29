@@ -600,11 +600,10 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 // TestCephOSDReplicatedRecoveryBackfillIntegration is recoveryBackfillScenario
 // on a replicated size-2 pool.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdreplicatedrecoverybackfill key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdreplicatedrecoverybackfill key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated stops two OSDs, sets norecover/nobackfill and the PG-log bounds (restored)
 func TestCephOSDReplicatedRecoveryBackfillIntegration(t *testing.T) {
 	recoveryBackfillScenario(t, false)
 }
@@ -612,11 +611,10 @@ func TestCephOSDReplicatedRecoveryBackfillIntegration(t *testing.T) {
 // TestCephOSDErasureRecoveryBackfillIntegration is recoveryBackfillScenario on
 // an erasure-coded k=2,m=1 pool.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osderasurerecoverybackfill key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osderasurerecoverybackfill key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated stops two OSDs, sets norecover/nobackfill and the PG-log bounds (restored)
 func TestCephOSDErasureRecoveryBackfillIntegration(t *testing.T) {
 	recoveryBackfillScenario(t, true)
 }

@@ -74,7 +74,6 @@ func sortedPGList(entries []cephosd.PGListEntry) []cephosd.PGListEntry {
 // inventory, an automatic pool scan, and mutation races during enumeration.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable writes owned UUID objects and one namespace head; deletes the head and removes owned objects, checked
 func TestCephOSDPGListIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)

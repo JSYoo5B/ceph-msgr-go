@@ -12,24 +12,19 @@ import (
 // (comma-separated) and the selected test from CEPH_MSGR_TEST_RUN. It admits a
 // mode only when its capability is declared, the selector is exactly one
 // anchored test (^TestName$) and the profile meets the capability's
-// requirements. It never names the test that owns a mode and does not know
-// where the declaration comes from: the row declared beside the test that
-// owns the mode supplies both values (//scenario:row ... capabilities=<name>,
-// .github/scenarios/README.md).
+// requirements. It never names the test that owns a mode: the //ceph: line
+// beside that test supplies both values.
 //
 // Each capability is defined once, beside the mode it admits, by one
-// defineCapability call. Those calls are the whole vocabulary. The planner
-// keeps no copy of it or of any admission rule: tools/scenario_plan.py
-// validate runs TestCatalogRowsAreAdmittedByTheFixture, which passes every
-// catalog row through loadProfile as the native workflow forwards it, so a row
-// that declares an undefined capability, or a capability on a topology this
-// fixture refuses for any reason, fails validation with this fixture's own
-// error.
+// defineCapability call. Those calls are the whole vocabulary.
+// TestEveryDeclaredClusterIsAdmitted passes every //ceph: line through
+// loadProfile, so a line that declares an undefined capability, or a
+// capability on a topology this fixture refuses, fails with this fixture's
+// own error.
 //
 // The requirements are space-separated terms over the profile:
 //
-//	NAME=value  CEPH_MSGR_TEST_NAME, a variable the native workflow forwards,
-//	            has this value (an empty value is allowed)
+//	NAME=value  CEPH_MSGR_TEST_NAME has this value (an empty value is allowed)
 //	+name       capability name is declared and admitted as well
 //	!name       capability name is not declared
 //
@@ -195,21 +190,9 @@ func (p profile) declaredCapabilities() []string {
 
 // declares reports whether the capability is declared for an exact one-test
 // selection. It does not check the requirements; admits does.
-//
-// A fixture sequence declares it when every member is one
-// exact test: each member alone declares it, and the sequence was admitted
-// only because every member alone loads the same profile.
 func (p profile) declares(c *fixtureCapability) bool {
 	if !slices.Contains(p.declaredCapabilities(), c.name) {
 		return false
-	}
-	if p.sequence != "" {
-		for _, member := range strings.Fields(p.sequence) {
-			if !exactTestSelector.MatchString(member) {
-				return false
-			}
-		}
-		return true
 	}
 	return exactTestSelector.MatchString(p.testRun)
 }

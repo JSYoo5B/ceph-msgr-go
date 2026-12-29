@@ -117,10 +117,9 @@ var (
 // until it unlocks too. Not covered: a waiter of another client and FCNTL
 // waiters.
 //
-//scenario:row mds-cephfs-waitflock-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfswaitingflockrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
-//scenario:row mds-cephfs-waitflock-recovery.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfswaitingflockrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS journal, fails the owned rank-0 MDS and evicts a session (blocklist entry); no restore proof
 func TestCephMDSCephFSWaitingFlockRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, waitingHeldFlock)
 }
@@ -132,10 +131,9 @@ func TestCephMDSCephFSWaitingFlockRecoveryIntegration(t *testing.T) {
 // acquires, so the interrupted waiter was never granted. Not covered: the
 // interrupt-versus-grant race and an interrupt sent before the restart.
 //
-//scenario:row mds-cephfs-intrflock-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsinterruptedflockrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
-//scenario:row mds-cephfs-intrflock-recovery.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsinterruptedflockrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS journal, fails the owned rank-0 MDS and evicts a session (blocklist entry); no restore proof
 func TestCephMDSCephFSInterruptedFlockRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, interruptedHeldFlock)
 }
@@ -149,10 +147,9 @@ func TestCephMDSCephFSInterruptedFlockRecoveryIntegration(t *testing.T) {
 // the records still held. Not covered: a merge or split made after the
 // restart and ranges of one owner on several inodes.
 //
-//scenario:row mds-cephfs-fcntlranges-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsfcntlmergedrangerecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges
-//scenario:row mds-cephfs-fcntlranges-recovery.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsfcntlmergedrangerecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS journal, fails the owned rank-0 MDS and evicts a session (blocklist entry); no restore proof
 func TestCephMDSCephFSFcntlMergedRangeRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, fcntlRangeHeldLocks)
 }
@@ -167,10 +164,9 @@ func TestCephMDSCephFSFcntlMergedRangeRecoveryIntegration(t *testing.T) {
 // GlobalID; the native exclusive probe stays refused until both unlock. Not
 // covered: more than two clients and a client that does not reconnect.
 //
-//scenario:row mds-cephfs-twoclient-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfstwoclientflockrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
-//scenario:row mds-cephfs-twoclient-recovery.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfstwoclientflockrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS journal, fails the owned rank-0 MDS and evicts a session (blocklist entry); no restore proof
 func TestCephMDSCephFSTwoClientFlockRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, twoClientHeldFlock)
 }
@@ -184,10 +180,9 @@ func TestCephMDSCephFSTwoClientFlockRecoveryIntegration(t *testing.T) {
 // exclusive cell. The size flush writes no object data. Not covered: dirty
 // buffered data and a FLUSHSNAP on a locked inode.
 //
-//scenario:row mds-cephfs-dirtyflock-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdirtyflockrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
-//scenario:row mds-cephfs-dirtyflock-recovery.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdirtyflockrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS journal, fails the owned rank-0 MDS and evicts a session (blocklist entry); no restore proof
 func TestCephMDSCephFSDirtyFlockRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, dirtyHeldFlock)
 }
@@ -204,10 +199,9 @@ func TestCephMDSCephFSDirtyFlockRecoveryIntegration(t *testing.T) {
 // not survive the restart. The Go unlock that follows answers 0. Not
 // covered: a client that does not reconnect at all.
 //
-//scenario:row mds-cephfs-noblob-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsflockwithoutblobrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
-//scenario:row mds-cephfs-noblob-recovery.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsflockwithoutblobrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=exclusive-mds-cephfs
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS journal, fails the owned rank-0 MDS and evicts a session (blocklist entry); no restore proof
 func TestCephMDSCephFSFlockWithoutBlobRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, noBlobHeldFlock)
 }

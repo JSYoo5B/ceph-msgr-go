@@ -46,9 +46,8 @@ const serviceMapBindingSelector = "^TestCephMonServiceMapBindingIntegration$"
 // check of the diagnostic read, not of the Go client and not an explanation
 // of any lifecycle failure. It runs only when exclusively selected.
 //
-//scenario:row mon-mgr.aes256k.ip4.t-monservicemapbinding key=aes256k service=aes256k family=4 stress=
+//ceph:cluster
 //native:no-path
-//fixture:isolated the control stops a MON, and cleanup kills a live holder without proving its service map entry is gone
 func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapBindingSelector {
 		t.Skip("MON binding control requires its exclusive selector " + serviceMapBindingSelector)

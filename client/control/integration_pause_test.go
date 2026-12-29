@@ -26,7 +26,6 @@ import (
 // uncertain command result before resuming the fixture daemon.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated stops the active MGR process and runs mgr fail; the deferred resume is not followed by a readiness check
 func TestCephPausedManagerIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
@@ -119,11 +118,10 @@ const pausedMonitorAuthLifetime = time.Minute
 // tickets it checks before it pauses anything. The two rows cover each key
 // type, address family, runtime and connection mode of the broad rows.
 //
-//scenario:row mon-mgr.aes256k.ip6.t-pausedmonitor key=aes256k service=aes256k family=6 stress= capabilities=mon-pause
-//scenario:row mon-mgr.aes.ip4.crc.host.t-pausedmonitor key=aes service=aes mode=crc family=4 stress= runtime=host capabilities=mon-pause
+//ceph:cluster ip_family=6 capabilities=mon-pause
+//ceph:cluster key_type=aes connection_mode=crc runtime=host capabilities=mon-pause
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
-//fixture:isolated pauses one MON; a passing run resumes it and waits for the full native quorum, a failed run does not
 func TestCephPausedMonitorIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != pausedMonitorSelector {
 		t.Skip("the paused-MON cell requires its exclusive selector " + pausedMonitorSelector + " and fixture capability mon-pause")

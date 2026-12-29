@@ -19,7 +19,6 @@ import (
 // fixture's dependency failures for the installed modules.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated disables and enables iostat, then runs mgr fail; the active MGR is not restored
 func TestCephManagerModulesIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

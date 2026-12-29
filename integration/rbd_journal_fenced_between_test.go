@@ -59,10 +59,9 @@ import "testing"
 // alone: the image is the setup with entry 0's extent, the image client's
 // commit position names entry 0 and the next tag's predecessor is entry 0.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalfencedbetween key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-fenced-between
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalfencedbetween key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-fenced-between
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-between
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-between
 //scenario:covers RBD underlying I/O
-//fixture:isolated blocklists the Go lock owner between two appends while one waits for a paused replica OSD
 func TestCephRBDJournalFencedBetweenIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantFencedBetween)
 }
@@ -80,10 +79,9 @@ func TestCephRBDJournalFencedBetweenIntegration(t *testing.T) {
 // entry 1, the known answer 0 to entry 0 after the resume and the native
 // postconditions are those of the replicated cell.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasurefencedbetween key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-fenced-between
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasurefencedbetween key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-fenced-between
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-between
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-between
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds an erasure-coded journal pool with a primary override, fences the Go lock owner between two appends
 func TestCephRBDJournalErasureFencedBetweenIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantFencedBetween)
 }

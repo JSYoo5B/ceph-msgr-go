@@ -43,9 +43,6 @@ func TestDiagnosticFilesAreDeclaredBesideTheirControls(t *testing.T) {
 		}
 		return true
 	})
-	// The merge proof (tools/test_merge_proof.py) reads this line to see the
-	// collected files of a merged tree.
-	t.Logf("declared diagnostic files: %s", strings.Join(slices.Sorted(maps.Keys(diagnosticFiles)), " "))
 }
 
 func TestCollectDiagnosticFilesRefusesPatternsPathsAndRepeats(t *testing.T) {

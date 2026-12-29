@@ -56,9 +56,8 @@ import (
 // source snapshot on an erasure-coded pool, and the self-copy wait itself,
 // which is never sent.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdcopyfromsnapshotedges key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated allocates and removes self-managed snapshots and sets and clears nosnaptrim, leaving the fixture pool flag set
 func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 	fixture, request := osdFixture, osdObjectRequest
 	if isReplicatedPGFixtureProfile() {

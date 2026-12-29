@@ -160,9 +160,8 @@ func TestCopyPurgedPhase(t *testing.T) {
 // can requeue such a clone, and profiles other than this row's and the
 // legacy-v6 osd.aes.ip4.crc suite that also selects it.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdcopyfrompurgedsnapcontext key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated stops and restarts both MGRs and allocates and removes self-managed snapshots in an owned pool it deletes
 func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// The owned pool takes the selected profile's HASHPSPOOL policy, which
 	// the fixture sets as the global pool default before the daemons start

@@ -29,8 +29,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // request is classified from its HTTP exchange alone and then checked against
 // an independent native readback; reception after the OSD's return, the
 // gateway's watch reconnect and its Messenger reconnections are attributed
-// to the gateway's own client identities. A catalog row with rgw_native=1
-// routes the trusted native workflow to this test.
+// to the gateway's own client identities.
 //
 // Pinned v20.2.4 behaviour it relies on (ceph/ceph/blob/v20.2.4/src/...):
 // osd_fast_shutdown_notify_mon makes a stopping OSD tell the MON;
@@ -44,9 +43,8 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // reissued. Daemons stop gracefully: a killed OSD, a partition and a fault
 // during a multi-stripe or multipart upload are not covered.
 //
-//scenario:row rgw.aes256k.ip4.container.t-rgwbackendfault key=aes256k service=aes256k family=4 stress= rgw_native=1
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
-//fixture:isolated starts its own owned RGW cluster and stops and restarts its OSD and manager
 func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
 		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")

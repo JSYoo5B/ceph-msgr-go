@@ -18,7 +18,6 @@ import (
 // native MON ranks for the current map.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable reads MON membership and mon_status through named tells only
 func TestCephMonitorMembersIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	data, err := os.ReadFile(filepath.Join(controlDir, "named-mon-b.json"))

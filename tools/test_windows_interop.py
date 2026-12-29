@@ -9,9 +9,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-import scenario_plan
 import windows_interop as verifier
 from test_product_dependencies import graph_output, product_graph
+
+sys.path.insert(0, str(verifier.PROJECT / ".github/scripts"))
+from tests import find_cases  # noqa: E402
 
 
 PACKAGE = "github.com/JSYoo5B/ceph-msgr-go/integration"
@@ -157,7 +159,7 @@ class NativeEnvironmentTest(unittest.TestCase):
             "PATH": "test-toolchain-path", "RUNNER_TEMP": "test-output-directory",
             "UNRELATED_SETTING": "preserved", "CEPH_MSGR": "not a fixture selector",
             "CEPH_MSGR_TEST_MODE_REJECTION": "mgr", "CEPH_MSGR_MONITORS": "192.0.2.1:3300",
-            "CEPH_MSGR_STRESS_DURATION": "1h", "CEPH_MSGR_IDENTITY": "client.unrelated",
+            "CEPH_MSGR_TEST_STRESS_DURATION": "1h", "CEPH_MSGR_IDENTITY": "client.unrelated",
             "CGO_ENABLED": "1", "GOTOOLCHAIN": "auto", "GOOS": "linux", "GOARCH": "arm64",
         }
         with mock.patch.object(verifier.sys, "platform", "win32"), mock.patch.dict(os.environ, inherited, clear=True):
@@ -629,42 +631,30 @@ class ControllerOutcomeTest(unittest.TestCase):
 
 
 class WindowsProfilesTest(unittest.TestCase):
-    """The Windows fixtures are catalog rows the relay serves, and their tests
-    are tests of those rows, so each Linux row is the control of its
-    Windows tests."""
+    """The Windows fixtures are cases that the relay serves, and their tests are
+    tests of those cases, so each Linux run is the control of its Windows tests."""
 
-    def test_each_profile_is_a_host_ipv4_catalog_row_on_the_pinned_image(self):
-        rows = {entry["id"]: entry["params"] for entry in scenario_plan.load_catalog()}
-        self.assertEqual([row for row, _ in verifier.PROFILES], [
-            "mon-mgr.aes256k.ip4.host", "osd.aes256k.ip4.host",
-            "mds-sessions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions"])
-        for row, _ in verifier.PROFILES:
-            with self.subTest(row=row):
-                self.assertIn(row, rows)
-                self.assertEqual(rows[row].get("runtime"), "host")
-                self.assertEqual(rows[row].get("family"), "4")
-                self.assertNotIn("image", rows[row])
-        self.assertEqual(verifier.IMAGE, scenario_plan.native_env.IMAGE)
-        workflow = (verifier.PROJECT / ".github/workflows/native-scenarios.yml").read_text(encoding="utf-8")
-        self.assertIn('image=$(python3 "$RUNNER_TEMP/native_env.py" image)', workflow)
-        self.assertIn("IMAGE: ${{ matrix.image || steps.preserve_tools.outputs.image }}", workflow)
+    def test_each_profile_is_a_host_ipv4_case(self):
+        cases, _ = find_cases()
+        for case, _ in verifier.PROFILES:
+            with self.subTest(case=case):
+                self.assertEqual(cases[case].words["runtime"], "host")
+                self.assertNotIn("ip_family", cases[case].words)
 
-    def test_each_test_is_a_test_of_its_row_in_its_suite_package(self):
-        rows = {entry["id"]: entry["params"] for entry in scenario_plan.load_catalog()}
-        for row, suites in verifier.PROFILES:
+    def test_each_test_is_a_test_of_its_case_in_its_suite_package(self):
+        cases, _ = find_cases()
+        for case, suites in verifier.PROFILES:
             self.assertEqual([suite for suite, _, _ in suites],
                              [suite for suite in verifier.SUITE_PACKAGES if suite in {s for s, _, _ in suites}])
-            for suite, tests, minutes in suites:
+            for suite, names, minutes in suites:
                 directory = verifier.PROJECT / verifier.SUITE_PACKAGES[suite]
                 sources = "".join(path.read_text(encoding="utf-8") for path in directory.glob("*_test.go"))
                 self.assertGreater(minutes, 0)
-                for test in tests:
-                    with self.subTest(row=row, test=test):
+                for test in names:
+                    with self.subTest(case=case, test=test):
                         self.assertRegex(sources, r"(?m)^func %s\(t \*testing\.T\) \{" % test)
-                        # A row with a selector runs only what it selects; a
-                        # suite row runs its whole fixture.
-                        if "test_run" in rows[row]:
-                            self.assertRegex(test, "^(?:%s)$" % rows[row]["test_run"])
+                        # A suite runs its whole fixture.
+                        self.assertTrue(cases[case].suite or cases[case].test == test)
 
     def test_the_mon_mgr_profile_keeps_the_previous_windows_tests(self):
         self.assertEqual(dict((suite, tests) for suite, tests, _ in verifier.PROFILES[0][1]), {
@@ -676,10 +666,10 @@ class WindowsProfilesTest(unittest.TestCase):
                     "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration"),
             "client": ("TestCephIntegration",)})
 
-    def test_the_driver_lists_its_rows(self):
-        listed = subprocess.run([sys.executable, str(verifier.PROJECT / "tools/windows_interop.py"), "rows"],
+    def test_the_driver_lists_its_cases(self):
+        listed = subprocess.run([sys.executable, str(verifier.PROJECT / "tools/windows_interop.py"), "cases"],
                                 check=True, text=True, capture_output=True, timeout=60).stdout
-        self.assertEqual(listed.splitlines(), [row for row, _ in verifier.PROFILES])
+        self.assertEqual(listed.splitlines(), [case for case, _ in verifier.PROFILES])
 
     def test_the_fixture_profile_must_be_one_the_relay_serves(self):
         manifest = {"image": verifier.IMAGE, "architecture": "amd64", "runtime": "host", "key_type": "aes",
@@ -777,7 +767,7 @@ class VerifyFixtureTest(unittest.TestCase):
         process.wait.return_value = 0
         self.calls.append(args)
         if args[args.index("bash") + 2] == "start":
-            self.assertEqual(args[-1], "osd.aes256k.ip4.host")
+            self.assertEqual(args[-1], "TestCephOSDIOIntegration suite runtime=host osd=1")
             self.out = Path(args[args.index("bash") + 3][len("/mnt/x"):])
 
             def stopped(timeout=None):
@@ -816,7 +806,7 @@ class VerifyFixtureTest(unittest.TestCase):
         return self.test_exit
 
     def verify(self):
-        record = {"row": "osd.aes256k.ip4.host", "cleanup_complete": False}
+        record = {"case": "TestCephOSDIOIntegration suite runtime=host osd=1", "cleanup_complete": False}
         with mock.patch.dict(os.environ, {"RUNNER_TEMP": str(self.root / "temp")}), \
                 mock.patch.object(verifier.subprocess, "Popen", side_effect=self.popen), \
                 mock.patch.object(verifier, "wait_for_holder"), \
@@ -825,7 +815,7 @@ class VerifyFixtureTest(unittest.TestCase):
                 mock.patch.object(verifier, "run_test_process", side_effect=self.run_tests), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             try:
-                verifier.verify_fixture("osd.aes256k.ip4.host", self.SUITES, record, evidence=self.evidence,
+                verifier.verify_fixture("TestCephOSDIOIntegration suite runtime=host osd=1", self.SUITES, record, evidence=self.evidence,
                                         build=self.build, env={"PATH": "x"}, project=self.root,
                                         wsl=["wsl.exe", "--exec"], fixture="/mnt/x/fixture.sh",
                                         execute=self.execute, wsl_path=self.wsl_path)
@@ -869,57 +859,57 @@ class VerifyFixtureTest(unittest.TestCase):
 
 
 class FixtureSequenceTest(unittest.TestCase):
-    PROFILES = (("row-1", ()), ("row-2", ()), ("row-3", ()))
+    PROFILES = (("case-1", ()), ("case-2", ()), ("case-3", ()))
 
     def test_every_fixture_runs_in_order_after_a_confirmed_cleanup(self):
         started = []
 
-        def run_fixture(index, row, suites, record):
-            started.append((index, row))
+        def run_fixture(index, case, suites, record):
+            started.append((index, case))
             record["cleanup_complete"] = True
 
         records = []
         self.assertEqual(verifier.run_profiles(self.PROFILES, run_fixture, records), [])
-        self.assertEqual(started, [(1, "row-1"), (2, "row-2"), (3, "row-3")])
-        self.assertEqual(records, [{"row": row, "cleanup_complete": True} for row, _ in self.PROFILES])
+        self.assertEqual(started, [(1, "case-1"), (2, "case-2"), (3, "case-3")])
+        self.assertEqual(records, [{"case": case, "cleanup_complete": True} for case, _ in self.PROFILES])
 
     def test_a_failure_after_a_confirmed_cleanup_does_not_stop_the_next_fixture(self):
-        def run_fixture(index, row, suites, record):
+        def run_fixture(index, case, suites, record):
             record["cleanup_complete"] = True
-            if row == "row-2":
+            if case == "case-2":
                 raise RuntimeError("api native suite failed")
 
         records = []
         failures = verifier.run_profiles(self.PROFILES, run_fixture, records)
-        self.assertEqual([(row, str(error)) for row, error in failures], [("row-2", "api native suite failed")])
-        self.assertEqual([record["row"] for record in records], ["row-1", "row-2", "row-3"])
+        self.assertEqual([(case, str(error)) for case, error in failures], [("case-2", "api native suite failed")])
+        self.assertEqual([record["case"] for record in records], ["case-1", "case-2", "case-3"])
         self.assertEqual(records[1]["error"], "RuntimeError: api native suite failed")
 
     def test_no_fixture_starts_after_an_unconfirmed_cleanup(self):
         started = []
 
-        def failing(index, row, suites, record):
-            started.append(row)
+        def failing(index, case, suites, record):
+            started.append(case)
             raise RuntimeError("fixture controller exited without confirming cleanup")
 
         records = []
         with self.assertRaisesRegex(RuntimeError, "without confirming cleanup"):
             verifier.run_profiles(self.PROFILES, failing, records)
-        self.assertEqual(started, ["row-1"])
-        self.assertEqual(records, [{"row": "row-1", "cleanup_complete": False,
+        self.assertEqual(started, ["case-1"])
+        self.assertEqual(records, [{"case": "case-1", "cleanup_complete": False,
                                     "error": "RuntimeError: fixture controller exited without confirming cleanup"}])
 
         # A fixture that returns without confirming its cleanup is refused
         # the same way before the next start.
         started.clear()
 
-        def unconfirmed(index, row, suites, record):
-            started.append(row)
+        def unconfirmed(index, case, suites, record):
+            started.append(case)
 
         records = []
-        with self.assertRaisesRegex(RuntimeError, "refusing to start the fixture of row-2 after the unconfirmed cleanup of row-1"):
+        with self.assertRaisesRegex(RuntimeError, "refusing to start the fixture of case-2 after the unconfirmed cleanup of case-1"):
             verifier.run_profiles(self.PROFILES, unconfirmed, records)
-        self.assertEqual(started, ["row-1"])
+        self.assertEqual(started, ["case-1"])
 
 
 if __name__ == "__main__":

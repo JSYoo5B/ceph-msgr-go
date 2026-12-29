@@ -11,16 +11,16 @@ import (
 )
 
 // The native tests that declare the held-FLOCK split capabilities
-// (their //scenario:row declarations).
+// (their //ceph: lines).
 const (
 	mdsCephFSHeldFlockSplitSelector          = "^TestCephMDSCephFSHeldFlockSplitReconnectIntegration$"
 	mdsCephFSHeldFlockSplitFragmentsSelector = "^TestCephMDSCephFSHeldFlockSplitFragmentsIntegration$"
 )
 
 // heldFlockProfile is a completion profile that runs selector with the
-// capabilities its catalog rows declare.
+// capabilities its declared clusters declare.
 func heldFlockProfile(t *testing.T, selector string) profile {
-	return profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: selector, capabilities: catalogCapabilities(t, selector)}
+	return profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: selector, capabilities: declaredCapabilities(t, selector)}
 }
 
 func TestMDSCephFSHeldFlockSplitSelectorIsExclusive(t *testing.T) {

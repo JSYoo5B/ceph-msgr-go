@@ -23,9 +23,8 @@ import (
 // TestCephOSDMapDeliveryIntegration advances the map and checks the observed
 // epoch against the native OSD for the selected change.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mapdelivery key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 test_run=^TestCeph(MonOSDMaps|OSDMapDelivery)Integration$
+//ceph:cluster osd=1 osd_store=bluestore run=^TestCeph(MonOSDMaps|OSDMapDelivery)Integration$
 //scenario:covers Daemon-to-daemon
-//fixture:shareable sets noout to advance the map and unsets it with a checked cleanup command; otherwise reads only
 func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 	c, ctx, oracle, data := osdFixture(t)
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")

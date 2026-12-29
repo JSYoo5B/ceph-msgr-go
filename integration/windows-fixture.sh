@@ -106,7 +106,7 @@ test -f "$out/relay" || { echo 'Windows driver must build the Linux fixture rela
 test -f "$out/fixture-controller" || { echo 'Windows driver must build the Linux fixture controller first' >&2; exit 2; }
 test ! -f "$out/provider.pid" || { echo 'fixture output directory has already been used' >&2; exit 2; }
 diagnostics=$3
-row=$4
+test_case=$4
 
 missing=
 command -v docker > /dev/null 2>&1 || missing="$missing docker.io"
@@ -121,25 +121,24 @@ fi
 
 image=$(python3 "$project_root/tools/native_env.py" image)
 # The controller owns the source snapshot, Ceph container and network. Its
-# environment is exactly the catalog row's as the native workflow forwards it
-# (tools/scenario_plan.py env), independent of inherited settings for other
-# test clusters. integration/fixture/windows_wrapper_test.go runs the block
-# between the markers for every row of tools/windows_interop.py and passes
+# environment is the one that the case has on Linux (tests.py env), independent
+# of inherited settings for other test clusters.
+# integration/fixture/windows_wrapper_test.go runs the block between the
+# markers for every case of tools/windows_interop.py and passes
 # its result through the fixture's real admission.
 # >>> fixture environment
 for name in $(env | sed -n 's/^\(CEPH_MSGR_[A-Za-z0-9_]*\)=.*/\1/p'); do
     unset "$name"
 done
-row_environment=$(PYTHONDONTWRITEBYTECODE=1 python3 "$project_root/tools/scenario_plan.py" env "$row") || {
-    echo "catalog row $row has no forwarded environment" >&2
+case_environment=$(PYTHONDONTWRITEBYTECODE=1 python3 "$project_root/.github/scripts/tests.py" env "$test_case") || {
+    echo "no case $test_case" >&2
     exit 2
 }
-eval "$row_environment"
+eval "$case_environment"
 # The Windows relay listens on IPv4 loopback and serves host-runtime suites,
 # and the image is the one this script pulls and checks below.
-test "${CEPH_MSGR_TEST_RUNTIME:-}" = host || { echo "catalog row $row does not use the host runtime" >&2; exit 2; }
-test "${CEPH_MSGR_TEST_IP_FAMILY:-}" = 4 || { echo "catalog row $row is not IPv4" >&2; exit 2; }
-test "${CEPH_MSGR_TEST_IMAGE:-}" = "$image" || { echo "catalog row $row does not use the pinned image" >&2; exit 2; }
+test "${CEPH_MSGR_TEST_RUNTIME:-}" = host || { echo "$test_case does not use the host runtime" >&2; exit 2; }
+test "${CEPH_MSGR_TEST_IP_FAMILY:-4}" = 4 || { echo "$test_case is not IPv4" >&2; exit 2; }
 # <<< fixture environment
 
 docker info > /dev/null 2>&1 || service docker start

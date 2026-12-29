@@ -40,7 +40,6 @@ func callXattrs(state omapWriteState) map[string][]byte {
 // results, EC pools, response loss and classes beyond hello, lock and rbd.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable class calls on its owned UUID objects and removed mirrors only; checked cleanup removes owned objects
 func TestCephOSDClassCallIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)

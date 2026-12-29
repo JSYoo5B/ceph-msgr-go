@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -185,37 +184,4 @@ func TestRelayListensBelowEphemeralRangeAndFailsFastOnBind(t *testing.T) {
 	if err := waitRelay(context.Background(), t.TempDir(), 200*time.Millisecond); err == nil || !strings.HasPrefix(err.Error(), "fixture error: relay did not become ready") {
 		t.Fatal("silent relay not bounded", err)
 	}
-}
-
-func TestCIPrePullsTheTestcontainersReaperWithRetry(t *testing.T) {
-	// The replacement lives in an internal package. Keep checking the actual SDK pin until it exposes a public accessor.
-	image := testcontainers.ReaperDefaultImage //nolint:staticcheck // SA1019: see above.
-	out, err := exec.CommandContext(t.Context(), "go", "run", "-mod=readonly", "../../.github/scripts/ryuk.go").Output()
-	if err != nil || strings.TrimSpace(string(out)) != image {
-		t.Fatalf("reaper helper returned %q, want %s: %v", out, image, err)
-	}
-	for _, name := range []string{"platform-checks.yml", "native-scenarios.yml", "rgw-native.yml"} {
-		data, err := os.ReadFile("../../.github/workflows/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		workflow := strings.ReplaceAll(string(data), "\r\n", "\n")
-		for _, eol := range []string{"\n", "\r\n"} {
-			checkout := strings.ReplaceAll(workflow, "\n", eol)
-			if !prePullsReaper(checkout) {
-				t.Fatalf("%s (%q) must pre-pull the Testcontainers reaper %s", name, eol, image)
-			}
-			withoutPull := strings.Replace(checkout, `reaper docker pull "$ryuk"`, "", 1)
-			if prePullsReaper(withoutPull) {
-				t.Fatalf("%s (%q) accepted without the reaper pull", name, eol)
-			}
-		}
-	}
-}
-
-func prePullsReaper(workflow string) bool {
-	const pull = `ryuk=$(go -C integration/fixture run -mod=readonly "$RUNNER_TEMP/ryuk.go")
-          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull "$ryuk"`
-	workflow = strings.ReplaceAll(workflow, "\r\n", "\n")
-	return strings.Count(workflow, pull) == 1 && strings.Count(workflow, `cp .go-cache-locator/.github/scripts/ryuk.go "$RUNNER_TEMP/"`) == 1
 }

@@ -18,7 +18,6 @@ import (
 // changes the selected module, without testing its service protocol.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated enables prometheus and runs mgr fail; the active MGR is not restored
 func TestCephManagerServicesIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

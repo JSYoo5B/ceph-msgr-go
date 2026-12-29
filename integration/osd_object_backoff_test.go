@@ -235,10 +235,9 @@ func objectBackoffHeldDegraded(op objectBackoffOp, client string) bool {
 // several simultaneous object BLOCKs, EC pools, three-replica reply-v8, and a
 // durable Y write while the replica is paused.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdobjectbackofffailover key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdobjectbackofffailover key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses and stops OSDs and changes flags and config; cleanup waits active+clean without a pg_temp proof
 func TestCephOSDObjectBackoffFailoverIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() || !nativeProfile().blueStore("3") {
 		t.Skip("requires an opt-in three-BlueStore replicated-PG object backoff fixture")

@@ -392,12 +392,11 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //
 //spec:live MGR acceptor
 //spec:reference MGR acceptor
-//scenario:row mgr-peer-reset.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrpeerreset key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-peer-reset.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrpeerreset key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-peer-reset.aes.ip6.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrpeerreset key=aes service=aes mode=crc family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated fails over, restarts and stops the stock MGRs and injects osd.0 socket failures; restarts the MGRs
 func TestCephMgrPeerResetIntegration(t *testing.T) {
 	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)

@@ -42,7 +42,6 @@ import (
 // verified: the caps on EC pools and on snapshot reads.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable sets OSD OMAP caps in central config, restored with readback; reads only its owned UUID object
 func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)

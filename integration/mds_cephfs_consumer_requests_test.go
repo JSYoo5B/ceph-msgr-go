@@ -220,10 +220,9 @@ type consumerReply struct {
 // larger than one page per object scan bound, vxattrs that need a
 // filesystem setting (pins, quiesce, subvolumes) and multiple ranks.
 //
-//scenario:row mds-cephfs-consumer-requests.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsconsumerrequests key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests
-//scenario:row mds-cephfs-consumer-requests.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsconsumerrequests key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated writes a file, takes two snapshots and sets a directory layout in the owned filesystem; a failed step leaves them
 func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned CephFS consumer-request acceptance")

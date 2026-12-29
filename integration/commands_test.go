@@ -17,7 +17,6 @@ import (
 // within the disposable fixture's selected scope.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable sets one central config entry and removes it as the last step; a leftover fails the start-state config check
 func TestCephConfigCommandsIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, 20*time.Second)
 	set := `{"prefix":"config set","who":"client.native-config-test","name":"debug_ms","value":"2/3"}`
@@ -90,7 +89,6 @@ func waitIostatState(t *testing.T, c *control.Client, ctx context.Context, enabl
 // manager failover for the chosen optional module.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated disables and re-enables iostat, then runs mgr fail; the active MGR is not restored
 func TestCephMgrModulesIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, time.Minute)
 	checkModuleCommands(t, c, ctx)

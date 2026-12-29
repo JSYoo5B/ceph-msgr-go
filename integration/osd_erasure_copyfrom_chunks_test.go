@@ -163,9 +163,8 @@ func (c copyErasureCell) label() string { return c.name + "/" + c.source }
 // sources and a loss between chunks follow. Not verified: other plugins,
 // unoptimized EC pools, and pg_temp placements.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2copyfromchunks key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK2M2CopyFromChunksIntegration(t *testing.T) {
 	runCopyErasureChunks(t, erasureK2M2, "osd-erasure-copyfrom-chunks-results.json")
 }
@@ -175,9 +174,8 @@ func TestCephOSDErasureOptimizedK2M2CopyFromChunksIntegration(t *testing.T) {
 // 32 KiB, so every copy-get prints the limit rounded up to it, and the
 // sources are sized from that max. There are two nonprimary data shards.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1copyfromchunks key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK3M1CopyFromChunksIntegration(t *testing.T) {
 	runCopyErasureChunks(t, erasureK3M1, "osd-erasure-copyfrom-chunks-k3m1-results.json")
 }
@@ -185,9 +183,8 @@ func TestCephOSDErasureOptimizedK3M1CopyFromChunksIntegration(t *testing.T) {
 // The cells above on an optimized isa k=4,m=2 destination on the six-OSD
 // topology, whose six shard collections each list the temporary object.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2copyfromchunks key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK4M2CopyFromChunksIntegration(t *testing.T) {
 	runCopyErasureChunks(t, erasureK4M2, "osd-erasure-copyfrom-chunks-k4m2-results.json")
 }

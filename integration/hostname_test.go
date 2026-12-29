@@ -20,7 +20,6 @@ import (
 // through one resolvable monitor hostname.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable dials by hostname and reads status and pg stat only
 func TestCephHostnameSeedIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().Proxy != "" {
 		t.Skip("requires container-local disposable Ceph and the default Go DNS dialer")
@@ -65,7 +64,6 @@ func (c *genericHostnameConn) RemoteAddr() net.Addr { return c.peer }
 // generic address form for a hostname pointing to a fixture monitor.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable dials through an aliased seed and reads status and pg stat only
 func TestCephGenericHostnameSeedIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires the disposable Ceph fixture")

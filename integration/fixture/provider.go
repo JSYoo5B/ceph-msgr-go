@@ -83,10 +83,6 @@ type fixtureCluster struct {
 	// osdHeartbeat owns the cluster-endpoint cut of the OSD heartbeat
 	// control.
 	osdHeartbeat *osdHeartbeatScope
-	// startState is the snapshot recorded once the fixture was ready, before
-	// its control loop started; startStateErr explains a missing snapshot.
-	startState    *startStateSnapshot
-	startStateErr error
 }
 
 func (c *fixtureCluster) NetworkName() string { return clusterNetworkName(c.cluster) }
@@ -546,9 +542,8 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	env := p.containerEnvironment()
 	env["CEPH_MSGR_NATIVE_MONITORS"] = nativeMonitors
 	// The oracles run from the bind-mounted private directory as root, and a
-	// root-owned __pycache__ there kept the runner from removing the
-	// directory after the run (a leaked path of the cleanup inventory,
-	// tools/native_inventory.py).
+	// root-owned __pycache__ there would keep the runner from removing the
+	// directory after the run.
 	env["PYTHONDONTWRITEBYTECODE"] = "1"
 	clientOpts := []testcontainers.ContainerCustomizer{cluster.WithClient(ceph.ClientContainerOptions{}.WithMessengerPolicy(ceph.ClientMessengerPolicy{MonitorsAndManagers: []ceph.MessengerConnectionMode{ceph.MessengerSecure, ceph.MessengerCRC}, OtherDaemons: []ceph.MessengerConnectionMode{ceph.MessengerSecure, ceph.MessengerCRC}})), ceph.WithIdleEntrypoint(), testcontainers.WithEnv(env), testcontainers.WithLabels(map[string]string{"ceph-msgr-go.integration": "true"}), testcontainers.WithHostConfigModifier(func(host *container.HostConfig) {
 		monHost, _, _ := net.SplitHostPort(peers["mon.a"])
@@ -647,9 +642,6 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 			return c, err
 		}
 	}
-	// Every preparation step above has settled; nothing has served a control
-	// request yet. This is the state the start-state check compares against.
-	c.recordStartState(ctx, out)
 	controlCtx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	c.done = make(chan struct{})

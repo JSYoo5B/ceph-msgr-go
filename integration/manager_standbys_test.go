@@ -115,7 +115,6 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 // isolation without routing a command to a standby.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail to promote the standby; not restored
 func TestCephManagerStandbysIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

@@ -17,7 +17,6 @@ import (
 // waiter completion under the selected outage.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephMapWaitRecoveryIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

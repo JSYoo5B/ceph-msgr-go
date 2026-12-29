@@ -12,15 +12,11 @@ import (
 // A native CI job has one time budget, its timeout-minutes. The runner of
 // the job's tests must exit inside it with every selected test's verdict
 // printed and the failure diagnostics saved, because the job's own kill
-// leaves neither. The native workflow (.github/workflows/native-scenarios.yml)
-// therefore gives the runner the job's end, less the reserve of the steps
-// that run after it (the diagnostic upload and the result record), as
-// jobDeadlineEnv. That reserve is the workflow's. The fixture keeps the rest
+// leaves neither. .github/scripts/tests.py
+// therefore gives the runner the time by which it must have exited as
+// jobDeadlineEnv. The fixture keeps the rest
 // of the time after the tests for its own work, every part of it bounded:
 //
-//   - the start-state check after each test of a fixture sequence
-//     (sequenceStartStateBudget), reserved when a sequence test is granted
-//     its timeout and cut by the deadline (jobBudget.checkBudget);
 //   - the success path's finish steps before termination (afterSuiteReserve),
 //     reserved for every suite run and run under jobBudget.workContext;
 //   - failure diagnostics and termination with the checks after it
@@ -121,33 +117,28 @@ func (b jobBudget) workLeft(p profile, now time.Time) time.Duration {
 //
 // Without a job deadline it is the profile's static timeout, verbatim, as
 // before. With one, the run may use the time left before the reserves of the
-// work after it (workLeft), less the start-state check that follows a test
-// of a fixture sequence (perTest). A suite run of the fixture's default
-// selection (a //scenario:suite row) gets all of it, so the size of that
+// work after it (workLeft). A suite run of the fixture's default selection (a
+// //ceph:suite line) gets all of it, so the size of that
 // selection is bounded by the job and not by an estimate of it. An explicit
-// selection or CEPH_MSGR_TEST_TIMEOUT, and one test of a fixture sequence,
-// keeps the static timeout as its hang bound when that is shorter. A static
+// selection or CEPH_MSGR_TEST_TIMEOUT keeps the static timeout as its hang bound when that is shorter. A static
 // timeout of zero or less disables Go's alarm, so it never replaces the
 // job's bound; a positive one shorter than the remainder is given verbatim,
 // never rounded (a sub-second value would otherwise become 0s, which also
 // disables the alarm). A run that would start with less than
-// minimumSuiteBudget is refused, so the result gate reports its tests
+// minimumSuiteBudget is refused, so tests.py reports its tests
 // missing while the reserves are kept.
-func (b jobBudget) suiteTimeout(p profile, now time.Time, perTest bool) (string, error) {
+func (b jobBudget) suiteTimeout(p profile, now time.Time) (string, error) {
 	if b.deadline.IsZero() {
 		return p.testTimeout, nil
 	}
 	left := b.workLeft(p, now)
-	if perTest {
-		left -= sequenceStartStateBudget
-	}
 	if left < minimumSuiteBudget {
 		return "", fmt.Errorf("the job deadline leaves %s before the reserves of the work after the tests (%s), less than the %s a suite run needs",
 			max(left, 0).Round(time.Second), b.deadline.Sub(now)-left, minimumSuiteBudget)
 	}
 	// left is at least a minute, so whole seconds are never zero.
 	left = left.Truncate(time.Second)
-	if b.explicit || perTest {
+	if b.explicit {
 		static, err := time.ParseDuration(strings.TrimSpace(p.testTimeout))
 		if err != nil {
 			return "", fmt.Errorf("%s %q: %w", timeoutEnv, p.testTimeout, err)
@@ -159,35 +150,8 @@ func (b jobBudget) suiteTimeout(p profile, now time.Time, perTest bool) (string,
 	return left.String(), nil
 }
 
-// checkBudget bounds the start-state check after a test of a fixture
-// sequence: sequenceStartStateBudget, cut to the time left before the
-// reserves of the work after the tests. Less than a second is refused, so
-// the check fails (and with it the test before it) instead of using the
-// teardown's time.
-func (b jobBudget) checkBudget(p profile, now time.Time) (time.Duration, error) {
-	if b.deadline.IsZero() {
-		return sequenceStartStateBudget, nil
-	}
-	left := min(sequenceStartStateBudget, b.workLeft(p, now).Truncate(time.Second))
-	if left < time.Second {
-		return 0, fmt.Errorf("the job deadline leaves no time for the start-state check before the reserves of the work after the tests")
-	}
-	return left, nil
-}
-
-// boundedCheck runs one start-state check started at now with the budget
-// checkBudget gives it; a check with no time left is not started.
-func (b jobBudget) boundedCheck(ctx context.Context, p profile, now time.Time,
-	verify func(context.Context, time.Duration) (startStateReport, error)) (startStateReport, error) {
-	limit, err := b.checkBudget(p, now)
-	if err != nil {
-		return startStateReport{}, err
-	}
-	return verify(ctx, limit)
-}
-
 // workContext bounds work after the tests that is not itself a reserve (the
-// finish steps and a sequence's test listing) by the start of the teardown
+// finish steps and the test listing) by the start of the teardown
 // reserve, so it cannot use the teardown's time. Without a deadline it is
 // ctx.
 func (b jobBudget) workContext(ctx context.Context, p profile) (context.Context, context.CancelFunc) {

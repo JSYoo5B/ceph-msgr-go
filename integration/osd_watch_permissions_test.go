@@ -22,7 +22,6 @@ import (
 // completes with that watcher's ACK.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable watches and notifies an owned object with existing keys; unwatches, and checked cleanup removes it
 func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
 	var c *control.Client

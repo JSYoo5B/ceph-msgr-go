@@ -446,11 +446,9 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc (HELLO target address).
 //
 //spec:live MGR daemon MON channel
-//scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemoncontrol key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.ceph-umbrella.t-mgrdaemoncontrol key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control ceph=umbrella
+//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated stops both stock MGRs and one MON and makes a test MGR active; restarts them with new MGR global IDs
 func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

@@ -37,11 +37,10 @@ func (ctx stressSnapshotContext) Err() error {
 // during the selected interval. Session and worker counts are samples.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail every 30s under load; it never restores the original active MGR
 func TestCephStressIntegration(t *testing.T) {
-	value := os.Getenv("CEPH_MSGR_STRESS_DURATION")
+	value := os.Getenv("CEPH_MSGR_TEST_STRESS_DURATION")
 	if value == "" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
-		t.Skip("set CEPH_MSGR_STRESS_DURATION for the disposable fixture")
+		t.Skip("set CEPH_MSGR_TEST_STRESS_DURATION for the disposable fixture")
 	}
 	duration, err := time.ParseDuration(value)
 	if err != nil || duration < 45*time.Second {

@@ -365,9 +365,8 @@ func runCopyErasureLossHistory(t *testing.T, pair erasureCopyPair, name string, 
 // logs is not established. The same captures run on the other pairs and
 // for copies from a clone.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasurelosshistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated freezes and SIGKILLs OSDs, pauses each acting OSD for a store copy, sets pause, lowers a copy chunk at runtime
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-loss-history-results.json", false)
 }
@@ -382,9 +381,8 @@ func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration(t
 // every log that holds the copy holds it once with none of the source
 // requests (copyLossJudge).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromsnapshotlosshistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated freezes and SIGKILLs OSDs, pauses acting OSDs for store copies, sets pause, lowers a copy chunk, allocates snapshots
 func TestCephOSDErasureOptimizedCopyFromSnapshotLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-snapshot-loss-history-results.json", true)
 }

@@ -15,8 +15,8 @@ import (
 
 // suitePartCoverageProblems checks the parts 1..n of a listing: together
 // they are the listing (each name once, in suite and listing order), each is
-// nonempty and none has more than limit tests.
-func suitePartCoverageProblems(listing [][]string, n, limit int) []string {
+// nonempty.
+func suitePartCoverageProblems(listing [][]string, n int) []string {
 	var problems []string
 	joined := make([][]string, len(listing))
 	for k := 1; k <= n; k++ {
@@ -24,9 +24,6 @@ func suitePartCoverageProblems(listing [][]string, n, limit int) []string {
 		size := len(slices.Concat(part...))
 		if size == 0 {
 			problems = append(problems, fmt.Sprintf("part %d/%d selects no test", k, n))
-		}
-		if size > limit {
-			problems = append(problems, fmt.Sprintf("part %d/%d selects %d tests, more than suitePartMaxTests (%d): declare another part (suite_part=K/%d on every part)", k, n, size, limit, n+1))
 		}
 		for suite := range part {
 			joined[suite] = append(joined[suite], part[suite]...)
@@ -60,7 +57,7 @@ func TestSuitePartTestsPartitionEveryListing(t *testing.T) {
 				t.Fatalf("whole selection %v of %v", whole, listing)
 			}
 			for n := 2; n <= suitePartMaxParts; n++ {
-				problems := suitePartCoverageProblems(listing, n, api+client)
+				problems := suitePartCoverageProblems(listing, n)
 				if api+client >= n && len(problems) != 0 {
 					t.Fatalf("%d+%d tests in %d parts: %v", api, client, n, problems)
 				}
@@ -77,7 +74,7 @@ func TestSuitePartTestsPartitionEveryListing(t *testing.T) {
 	// A name listed twice in one suite (an internal and an external test
 	// package) is one test of one part.
 	listing := [][]string{{"TestA", "TestB", "TestA", "TestC"}, {"TestD"}}
-	if problems := suitePartCoverageProblems(listing, 2, 4); len(problems) != 0 {
+	if problems := suitePartCoverageProblems(listing, 2); len(problems) != 0 {
 		t.Fatal(problems)
 	}
 	if got := suitePartTests(listing, 1, 2); !slices.Equal(got[0], []string{"TestA", "TestB"}) || len(got[1]) != 0 {
@@ -87,10 +84,7 @@ func TestSuitePartTestsPartitionEveryListing(t *testing.T) {
 		t.Fatalf("part 2/2 %v", got)
 	}
 	// The coverage check reports a part over the bound and an empty part.
-	if problems := suitePartCoverageProblems(listing, 2, 1); len(problems) != 2 {
-		t.Fatalf("bound of one test: %v", problems)
-	}
-	if problems := suitePartCoverageProblems([][]string{{"TestA"}, {}}, 2, 4); len(problems) != 1 || !strings.Contains(problems[0], "selects no test") {
+	if problems := suitePartCoverageProblems([][]string{{"TestA"}, {}}, 2); len(problems) != 1 || !strings.Contains(problems[0], "selects no test") {
 		t.Fatalf("one test in two parts: %v", problems)
 	}
 }

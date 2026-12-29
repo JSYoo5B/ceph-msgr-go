@@ -78,10 +78,9 @@ func splitCutHeldLocks() *splitHeldFlock {
 // Not covered: FCNTL ranges in the final fragment or on several inodes of a
 // split.
 //
-//scenario:row mds-cephfs-heldfcntl-split.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsheldfcntlsplitreconnect key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split
-//scenario:row mds-cephfs-heldfcntl-split.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsheldfcntlsplitreconnect key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFcntlSplitReconnectIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned held-FCNTL split reconnect acceptance")
@@ -100,10 +99,9 @@ func TestCephMDSCephFSHeldFcntlSplitReconnectIntegration(t *testing.T) {
 // unlocks. Not covered: connection loss between fragments (its own cell) and
 // more than four fragments.
 //
-//scenario:row mds-cephfs-heldflock-split-dense.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsheldflocksplitdense key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split,mds-held-flock-split-dense,mds-held-flock-split-fragments
-//scenario:row mds-cephfs-heldflock-split-dense.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsheldflocksplitdense key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split,mds-held-flock-split-dense,mds-held-flock-split-fragments
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split,mds-held-flock-split-dense,mds-held-flock-split-fragments
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split,mds-held-flock-split-dense,mds-held-flock-split-fragments
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFlockSplitDenseIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned dense held-lock split reconnect acceptance")
@@ -132,11 +130,10 @@ func TestCephMDSCephFSHeldFlockSplitDenseIntegration(t *testing.T) {
 // one-lock cell. Not covered: a cut before the first fragment completes and a
 // cut that forces a new session.
 //
-//scenario:row mds-cephfs-heldflock-split-cut.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsheldflocksplitcut key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split
-//scenario:row mds-cephfs-heldflock-split-cut.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsheldflocksplitcut key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-flock-split
 //scenario:covers Messenger/CephX
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFlockSplitCutIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned held-lock split reconnect with a cut connection")

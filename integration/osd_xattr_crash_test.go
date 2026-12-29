@@ -27,7 +27,6 @@ import (
 // but not clean.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the metadata primary OSD and restarts it; the clean wait lacks a pg_temp proof
 func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three sparse-file BlueStore replicas")

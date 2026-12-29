@@ -39,7 +39,6 @@ import (
 // address answers.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts the primary OSD; recovery has no pg_temp proof and rewrites the fixture object
 func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon restart needs the BlueStore fixture")
@@ -257,7 +256,6 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 // Nothing is resent to the restarted daemon, and a new connection answers.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated sets OSD runtime config, kills the OSD mid-bench and restarts it; no pg_temp proof, fixture object rewritten
 func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon restart needs the BlueStore fixture")

@@ -22,7 +22,6 @@ import (
 // compression), EC pools, and response loss.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable writes only its owned UUID objects in the fixture pool; checked omap-write cleanup removes them
 func TestCephOSDAllocationHintIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)

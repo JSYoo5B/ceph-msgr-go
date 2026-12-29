@@ -35,7 +35,6 @@ import (
 // redirects, and dedup pools.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable manifest ops in two owned pools only; checked owned-pool cleanup removes them and restores the config it changed
 func TestCephOSDRedirectIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

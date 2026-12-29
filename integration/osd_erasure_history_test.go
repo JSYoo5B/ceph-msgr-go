@@ -265,9 +265,8 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 // TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration is
 // erasurePrimaryHistoryCalibrationScenario on optimized isa k=2,m=2 (four OSDs).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2primaryhistorycalibration key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable I/O in its own EC pool only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration(t *testing.T) {
 	erasurePrimaryHistoryCalibrationScenario(t, erasureK2M2)
 }
@@ -275,9 +274,8 @@ func TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration(t *test
 // TestCephOSDErasureOptimizedK3M1PrimaryHistoryCalibrationIntegration is erasurePrimaryHistoryCalibrationScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1primaryhistorycalibration key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable I/O in its own EC pool only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK3M1PrimaryHistoryCalibrationIntegration(t *testing.T) {
 	erasurePrimaryHistoryCalibrationScenario(t, erasureK3M1)
 }
@@ -285,9 +283,8 @@ func TestCephOSDErasureOptimizedK3M1PrimaryHistoryCalibrationIntegration(t *test
 // TestCephOSDErasureOptimizedK4M2PrimaryHistoryCalibrationIntegration is erasurePrimaryHistoryCalibrationScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2primaryhistorycalibration key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:shareable I/O in its own EC pool only; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasureOptimizedK4M2PrimaryHistoryCalibrationIntegration(t *testing.T) {
 	erasurePrimaryHistoryCalibrationScenario(t, erasureK4M2)
 }

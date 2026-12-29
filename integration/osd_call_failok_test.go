@@ -16,7 +16,6 @@ import (
 // (observed: it is).
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable writes xattrs on its owned UUID object only; omap-write cleanup removes it and fails the test on error
 func TestCephOSDCallFailOKIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

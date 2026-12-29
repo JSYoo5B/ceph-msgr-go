@@ -21,7 +21,6 @@ import (
 // incorrect credential without exercising key rotation.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable authentication with a corrupted key is refused; changes nothing
 func TestCephRejectedKeyIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_KEY_FILE"))
@@ -56,7 +55,6 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 //
 //spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable unknown-command refusals and pg getmap reads only
 func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -84,7 +82,6 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 // The refusals apply only to the capabilities assigned to that identity.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable reads, plus config set and pg scrub refused with -13; changes nothing
 func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
@@ -131,7 +128,6 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 // sent as bulk input, covering the disposable key only.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated writes config-key ceph-msgr-go-integration and never removes it
 func TestCephBinaryBulkInputIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("config-key writes require the disposable fixture")

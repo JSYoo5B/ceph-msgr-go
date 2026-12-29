@@ -155,10 +155,9 @@ func (o *securityModeObserver) check() (int, error) {
 // listener to reject a secure connection without a downgrade on the selected
 // channel.
 //
-//scenario:suite mon-mgr.aes.ip4.mode-rejection-mgr key=aes service=aes family=4 stress= mode_rejection=mgr
-//scenario:suite mon-mgr.aes256k.ip6.mode-rejection-mon key=aes256k service=aes256k family=6 stress= mode_rejection=mon
+//ceph:suite key_type=aes mode_rejection=mgr
+//ceph:suite ip_family=6 mode_rejection=mon
 //scenario:covers Messenger/CephX
-//fixture:isolated its MGR variant restarts both MGRs into secure mode; the CRC-only start state is not restored
 func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	mode := nativeProfile().ModeRejection
 	if mode == "" {

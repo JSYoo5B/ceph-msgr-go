@@ -247,7 +247,6 @@ func decodeOmapRead(t testing.TB, code osd.Opcode, data []byte) ([]omapNativeEnt
 // reads.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable reads OMAP of its owned UUID object; checked osd-omap cleanup removes it
 func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)

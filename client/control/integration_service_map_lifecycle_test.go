@@ -44,7 +44,6 @@ import (
 // holder never ends a registration the cell still requires.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated cleanup kills live holders without proving their service map entries are gone; the service map is not checked
 func TestCephMonServiceMapLifecycleIntegration(t *testing.T) {
 	runServiceMapLifecycle(t, false)
 }
@@ -62,9 +61,8 @@ const serviceMapLifecycleHoldSelector = "^TestCephMonServiceMapLifecycleFailedMo
 // stopped seed first and the rotating AUTH secret behind the reclaim proof
 // expired; TestRoutineRenewalPrefersAdmittedMonitor is the daemon-free check.
 //
-//scenario:row mon-mgr.aes256k.ip4.t-monservicemaplifecyclefailedmonhold key=aes256k service=aes256k family=4 stress=
+//ceph:cluster
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated cleanup kills live holders without proving their service map entries are gone; the service map is not checked
 func TestCephMonServiceMapLifecycleFailedMonHoldIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapLifecycleHoldSelector {
 		t.Skip("held stopped-MON dial variant requires its exclusive selector " + serviceMapLifecycleHoldSelector)

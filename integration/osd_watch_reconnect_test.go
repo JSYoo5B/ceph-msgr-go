@@ -97,7 +97,6 @@ func watchReconnectNotify(ctx context.Context, action, name string, inputs ...te
 // echoed wire metadata, not observed native event fencing.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable the watch is unwatched, the native notifier finished and the owned object removed in checked cleanup
 func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
 	var c *control.Client

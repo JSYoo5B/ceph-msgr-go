@@ -48,9 +48,6 @@ func TestOwnedPoolOracleModesAreDeclaredBesideTheirHandlers(t *testing.T) {
 			t.Fatal("the mode of its own module is not admitted on an OSD fixture", mode)
 		}
 	}
-	// The merge proof (tools/test_merge_proof.py) reads this line to see the
-	// modes of a merged tree.
-	t.Logf("declared owned-pool oracle modes: %s", strings.Join(sortedModes(oracleModes), " "))
 }
 
 func writeOracleSources(t *testing.T, files map[string]string) string {

@@ -72,9 +72,8 @@ func fixtureRejectsOldProof(ctx context.Context, options control.Options, initia
 // TestCephExpiredTicketRecoveryIntegration checks global ID handling with
 // expired tickets under the fixture's secure reclaim policy.
 //
-//scenario:suite mon-mgr.aes256k.ip4.expiry-1 key=aes256k service=aes256k family=4 stress= expiry=1
+//ceph:suite expire_tickets=1
 //scenario:covers Messenger/CephX
-//fixture:isolated stops all MONs until tickets expire; start waits for quorum only, MGR and daemon re-auth not proven
 func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS") != "1" {
@@ -147,7 +146,6 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 // independent authentication attempt at the controlled setup barrier.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated stops all MONs for about 48s while keys rotate; start waits for quorum only, MGR availability not proven
 func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS") != "1" {

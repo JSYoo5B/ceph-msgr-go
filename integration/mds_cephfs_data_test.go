@@ -1074,13 +1074,9 @@ const (
 // several writers, concurrent server execution of two FLUSHSNAPs and
 // persistence across an OSD restart.
 //
-//scenario:row mds-cephfs-data.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdata key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
-//scenario:row mds-cephfs-data.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsdata key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
-//scenario:row mds-cephfs-data.aes.ip4.ceph-squid.t-mdscephfsdata key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
-//scenario:row mds-cephfs-data.aes.ip4.ceph-reef.t-mdscephfsdata key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
-//scenario:row mds-cephfs-data.aes.ip4.ceph-umbrella.t-mdscephfsdata key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated pauses the MDS log, blackholes acks and fails the owned MDS (mds fail); no restored-state proof
 func TestCephMDSCephFSDataIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataCapSnapRestart)
 }
@@ -1094,10 +1090,9 @@ func TestCephMDSCephFSDataIntegration(t *testing.T) {
 // flushed" branch. Only head UPDATE is exercised: a FLUSHSNAP refused by a
 // Lost session and a frame lost before Messenger receipt are not.
 //
-//scenario:row mds-cephfs-capsend.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscapsendrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
-//scenario:row mds-cephfs-capsend.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscapsendrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned rank-0 MDS with mds fail and leaves a new incarnation, a blocklist entry and data
 func TestCephMDSCephFSCapSendRecoveryIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataCapSendRestart)
 }
@@ -1112,10 +1107,9 @@ func TestCephMDSCephFSCapSendRecoveryIntegration(t *testing.T) {
 // receipt only: a write applied while its reply was lost and partial
 // application are not reproduced.
 //
-//scenario:row mds-cephfs-writeback.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfswritebackfence key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence
-//scenario:row mds-cephfs-writeback.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfswritebackfence key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned MDS with mds fail and evicts a client session, adding a blocklist entry that stays
 func TestCephMDSCephFSWritebackFenceIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataWritebackFenceRestart)
 }
@@ -1128,10 +1122,9 @@ func TestCephMDSCephFSWritebackFenceIntegration(t *testing.T) {
 // and no write is resent. A withheld reply after apply, a loss before receipt
 // and partial application are not reproduced.
 //
-//scenario:row mds-cephfs-mixed-writeback.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsmixedwritebackrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
-//scenario:row mds-cephfs-mixed-writeback.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsmixedwritebackrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned rank-0 MDS with mds fail and leaves a new incarnation and object data beyond the file size
 func TestCephMDSCephFSMixedWritebackRecoveryIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataMixedWritebackRestart)
 }
@@ -1155,10 +1148,9 @@ func TestCephMDSCephFSMixedWritebackRecoveryIntegration(t *testing.T) {
 // read after each unknown call, rule out a later application of that write,
 // not a duplicate of the same request identity that the OSD suppressed.
 //
-//scenario:row mds-cephfs-writeback-outcomes.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfswritebackoutcomes key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
-//scenario:row mds-cephfs-writeback-outcomes.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfswritebackoutcomes key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated evicts a client session, adding a blocklist entry that stays, and leaves object data beyond the file size
 func TestCephMDSCephFSWritebackOutcomesIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataWritebackOutcomes)
 }
@@ -1178,10 +1170,9 @@ func TestCephMDSCephFSWritebackOutcomesIntegration(t *testing.T) {
 // OSD runs with osd_fast_shutdown=false, so its orderly shutdown saves the
 // objects (MemStore::umount) and the MemStore row is no crash test.
 //
-//scenario:row mds-cephfs-uncertain-prefix.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsuncertainprefixflush key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist
-//scenario:row mds-cephfs-uncertain-prefix.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfsuncertainprefixflush key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned rank-0 MDS with mds fail and the owned OSD and leaves object data beyond the file size
 func TestCephMDSCephFSUncertainPrefixFlushIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataUncertainPrefixRestart)
 }

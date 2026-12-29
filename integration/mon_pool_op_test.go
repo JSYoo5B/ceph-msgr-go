@@ -32,7 +32,6 @@ import (
 // capability) are known signed codes that leave the native pool unchanged.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable pool and self-managed snapshots in owned pools only; checked owned-pool cleanup removes the pools
 func TestCephMonPoolOpIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
@@ -287,7 +286,6 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 // returns the id after it.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable client-side lost reply of a snapshot allocation in an owned pool; checked owned-pool cleanup removes it
 func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
@@ -378,7 +376,6 @@ func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 // The stopped MON is restarted and the election settled on every path.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable stops and restarts the MON leader and waits for a settled full quorum; checked owned-pool cleanup removes its pool
 func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
@@ -492,7 +489,6 @@ func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 // commands on the disposable fixture.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated creates an auth entity before registering its removal and does not confirm the auth rm
 func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

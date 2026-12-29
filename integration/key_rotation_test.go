@@ -18,7 +18,6 @@ import (
 // fixture key on authentication with the old and new credentials.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated replaces the key of the fixture's client.revocable and re-imports a test copy; auth is not checked
 func TestCephReplacedCredentialIntegration(t *testing.T) {
 	admin, ctx := fixtureClient(t, time.Minute)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

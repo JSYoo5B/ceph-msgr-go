@@ -26,7 +26,6 @@ import (
 // Not shown: a daemon-side fault (the loss is local), and any mutation.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable reads MON status and MGR pg stat only and ends only its own client's MON session locally
 func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	options := controltest.NativeOptions(t)
 	setup, cancelSetup := context.WithTimeout(context.Background(), 30*time.Second)

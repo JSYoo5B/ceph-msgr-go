@@ -30,7 +30,6 @@ import (
 // Not verified: snapshot or TRUNCATE_SEQ compounds, EC and request-v9 replies.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable copies and edits only its owned UUID objects; checked omap-write cleanup removes them
 func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 	fixture, request := osdFixture, osdObjectRequest
 	if isReplicatedPGFixtureProfile() {

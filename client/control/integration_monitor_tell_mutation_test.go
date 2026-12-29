@@ -47,7 +47,6 @@ func goMonTellValue(t *testing.T, ctx context.Context, c *control.Client, target
 // restart durability, exactly-once server execution and secure-frame identity.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable sets a runtime override on mon.b; cleanup restores it and fresh native views show baseline override state
 func TestCephAppliedMonitorTellIsNotReplayedIntegration(t *testing.T) {
 	testAppliedMonitorTell(t, false)
 }
@@ -59,7 +58,6 @@ func TestCephAppliedMonitorTellIsNotReplayedIntegration(t *testing.T) {
 // still name the original MON.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable sets a runtime override on mon.b; cleanup restores it and fresh native views show baseline override state
 func TestCephAppliedCurrentMonitorTellIsNotReplayedIntegration(t *testing.T) {
 	testAppliedMonitorTell(t, true)
 }

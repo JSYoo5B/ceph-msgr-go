@@ -241,7 +241,6 @@ func copyLossFrozen(acting []int32, primary, sourcePrimary int32, commits int) (
 // excluded for every cell, including the single-commit cases.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses and SIGKILLs OSDs and restarts them, waits osd-ready clean without pg_temp proof; pool delete
 func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
 	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)

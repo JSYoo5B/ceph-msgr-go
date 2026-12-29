@@ -86,7 +86,6 @@ func readCrashStore(ctx context.Context, observer *control.Client, id string) (c
 // and requires its MON key to be absent.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable posts crash reports under random IDs; cleanup removes them and checks each MON key absent
 func TestCephManagerCommandInputIntegration(t *testing.T) {
 	ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 2*time.Minute)

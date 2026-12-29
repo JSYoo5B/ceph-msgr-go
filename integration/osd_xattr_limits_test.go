@@ -32,7 +32,6 @@ import (
 // refusals; a negative reply has no ONDISK requirement.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable sets OSD xattr limits in central config, restored with readback; fixture xattrs restored and verified
 func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 	c, _, oracle, original := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

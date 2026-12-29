@@ -31,7 +31,6 @@ import (
 // TestCephOSDCopyFromCacheFlagsIntegration's. Not verified: EC pools.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated allocates a self-managed snap in the fixture pool, permanently adding its selfmanaged_snaps pool flag
 func TestCephOSDCopyFromIntegration(t *testing.T) {
 	fixture := osdFixture
 	request := osdObjectRequest

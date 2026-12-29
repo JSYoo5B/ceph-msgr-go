@@ -26,7 +26,6 @@ import (
 // CEPH_MSGR_TEST_MON_FREEZE=1.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated pauses and recycles a MON; an unexplained failure can leave an OSD on an old OSDMap afterwards
 func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	requireMonFreezeOptIn(t)
 	fixture := osdFixture
@@ -174,7 +173,6 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 // native snap_seq whatever happened to the held one.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated pauses the leader and stops a MON; an unexplained failure can leave an OSD on an old OSDMap
 func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	requireMonFreezeOptIn(t)
 	fixture := osdFixture

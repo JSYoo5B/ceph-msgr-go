@@ -12,13 +12,13 @@ import (
 // capability is refused on another topology or with short tickets.
 func TestOSDFrozenTicketsGiveTheDeclaringRowsLongAuthTickets(t *testing.T) {
 	declared := 0
-	for _, row := range ciRepositoryCatalog(t) {
+	for _, row := range declaredClusters(t) {
 		if !strings.Contains(","+row.Params["capabilities"]+",", ",osd-frozen-tickets,") {
 			continue
 		}
 		declared++
 		env := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": row.Params["osd_store"], "CEPH_MSGR_TEST_OSD_REPLICAS": row.Params["osd_replicas"],
-			"CEPH_MSGR_TEST_OSD_PROFILE": row.Params["osd_profile"], "CEPH_MSGR_TEST_RUN": row.Params["test_run"], "CEPH_MSGR_TEST_CAPABILITIES": row.Params["capabilities"]}
+			"CEPH_MSGR_TEST_OSD_PROFILE": row.Params["osd_profile"], "CEPH_MSGR_TEST_RUN": row.Params["run"], "CEPH_MSGR_TEST_CAPABILITIES": row.Params["capabilities"]}
 		load := func(change map[string]string) (profile, error) {
 			changed := copyProfileEnv(env)
 			for key, value := range change {

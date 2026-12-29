@@ -21,9 +21,8 @@ import (
 // outside the lock cache. Record actual grants without claiming a cache
 // right from acceptance of the wire flag.
 //
-//scenario:row mds-session-extensions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessionextensions key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-session-extensions
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-session-extensions
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned MDS with a client reply suppressed
 func TestCephMDSSessionExtensionsIntegration(t *testing.T) {
 	runCephFSCompletion(t, true)
 }

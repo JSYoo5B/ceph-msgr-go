@@ -35,9 +35,8 @@ import (
 // and that of its reply.
 //
 //spec:live Compression
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-msgrcompressionoffer key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore
 //scenario:covers Messenger/CephX
-//fixture:shareable reads MON status and OSD version over CRC connections only
 func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if nativeProfile().ConnectionMode != "crc" {
 		t.Skip("message compression is offered only on CRC-mode connections")

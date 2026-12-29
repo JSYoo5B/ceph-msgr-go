@@ -33,7 +33,6 @@ import (
 // locally.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable mutates owned UUID objects in the fixture pool; checked cleanup removes them
 func TestCephOSDResubmitIntegration(t *testing.T) {
 	fixture, request := osdFixture, osdObjectRequest
 	if isReplicatedPGFixtureProfile() {

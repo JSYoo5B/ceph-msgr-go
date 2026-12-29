@@ -159,7 +159,6 @@ func checkSplitUnknown(t *testing.T, reply osd.Reply, err error, request osd.Req
 //
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:shareable splits fixture pool PGs 8 to 16; checked finish merges back to 8 and waits for the pool active+clean
 func TestCephOSDSplitIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an owned single-OSD replicated-PG PG split fixture")

@@ -28,13 +28,15 @@ func decodeMapReceipt(data []byte, p *map[string]any) error {
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		return err
 	}
-	pin := pins["native_builder.py"]
 	inputs, _ := (*p)["bootstrap_sources_sha256"].(map[string]any)
-	if pin.Multirelease == "" || inputs["native_builder.py"] != pin.Multirelease {
-		return fmt.Errorf("unexpected retained map builder")
-	}
 	current := maps.Clone(inputs)
-	current["native_builder.py"] = pin.Current
+	for _, name := range []string{"native_builder.py", "native_env.py"} {
+		pin := pins[name]
+		if pin.Multirelease == "" || inputs[name] != pin.Multirelease {
+			return fmt.Errorf("unexpected retained map input %s", name)
+		}
+		current[name] = pin.Current
+	}
 	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
 }
 

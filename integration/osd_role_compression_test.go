@@ -26,10 +26,9 @@ import (
 // share and its transport acknowledgement in the same generation.
 //
 //spec:live Compression
-//scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolecompression key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated boots and purges extra OSD identities and sets and removes the stock OSD compression mode
 func TestCephOSDRoleCompressionIntegration(t *testing.T) {
 	fixture := requireOSDReplicaFixture(t)
 	for _, want := range []messenger.Compression{messenger.CompressionNone, messenger.CompressionSnappy, messenger.CompressionZstd} {

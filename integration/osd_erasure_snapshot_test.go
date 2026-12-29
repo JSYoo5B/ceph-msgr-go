@@ -24,7 +24,6 @@ import (
 // interval of the PG observed around them.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureSnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK2M1, false, "")
 }
@@ -33,7 +32,6 @@ func TestCephOSDErasureSnapshotAndDegradedWriteIntegration(t *testing.T) {
 // differ inside the OSDs; nothing differs on this client's wire.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK2M1, true, "")
 }
@@ -46,10 +44,9 @@ func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T
 // of them suffice to decode, so this read does not show which bytes the
 // returned shard holds.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2snapshotanddegradedwrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureOptimizedK2M2SnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK2M2, true, "isa")
 }
@@ -66,10 +63,9 @@ func TestCephOSDErasureOptimizedK2M2SnapshotAndDegradedWriteIntegration(t *testi
 // them and the second one's absent. This shows the returned shard's
 // participation by arithmetic, not its bytes on disk.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1snapshotanddegradedwrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureOptimizedK3M1SnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK3M1, true, "isa")
 }
@@ -79,10 +75,9 @@ func TestCephOSDErasureOptimizedK3M1SnapshotAndDegradedWriteIntegration(t *testi
 // second outage, one more than k, so the read does not show which shards
 // were used.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2snapshotanddegradedwrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureOptimizedK4M2SnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK4M2, true, "isa")
 }

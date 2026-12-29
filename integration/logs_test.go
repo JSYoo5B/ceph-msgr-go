@@ -68,7 +68,6 @@ func waitLogEntry(t *testing.T, ctx context.Context, stream *control.LogStream, 
 //
 //spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated appends cluster log entries and reads log history from version 1; the start-state check omits the log
 func TestCephLogWatchIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	data, err := os.ReadFile(filepath.Join(controlDir, "log-oracle.json"))

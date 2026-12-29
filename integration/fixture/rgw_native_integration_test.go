@@ -22,8 +22,7 @@ import (
 var rgwNativeImage = profileDefaultImage
 
 // TestRGWNativeCheckpointIntegration is a dedicated fixture-only checkpoint,
-// not a profile of the Messenger product suite. A catalog row with
-// rgw_native=1 routes the trusted native workflow to this test.
+// not a profile of the Messenger product suite.
 //
 // One small-object PUT, a gateway restart and one DELETE are attributed to the
 // gateway's own Messenger identities through OSD dump_historic_ops: head
@@ -35,9 +34,8 @@ var rgwNativeImage = profileDefaultImage
 // sent OMAPSETVALS. No PUT is replayed after the restart. Large objects,
 // multipart, multisite, compression and other profiles are not covered.
 //
-//scenario:row rgw.aes256k.ip4.container.t-rgwcheckpoint key=aes256k service=aes256k family=4 stress= rgw_native=1
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
-//fixture:isolated starts its own owned RGW cluster and restarts its gateway
 func TestRGWNativeCheckpointIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
 		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")

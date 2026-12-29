@@ -241,9 +241,8 @@ func erasureOwnedPool(t *testing.T, ctx context.Context, width erasureWidth, opt
 // the client refuses for an erasure-coded placement in their own contracts;
 // other plugins; a degraded PG.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2unsupportedoperations key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable refused vectors on two objects of an owned EC pool; checked cleanup removes the pool and its profile
 func TestCephOSDErasureOptimizedK2M2UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK2M2, true)
 }
@@ -251,9 +250,8 @@ func TestCephOSDErasureOptimizedK2M2UnsupportedOperationsIntegration(t *testing.
 // The same operations and refusals on an optimized isa k=3,m=1 pool, whose
 // primary shares the PG with two shards that may not lead.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1unsupportedoperations key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable refused vectors on two objects of an owned EC pool; checked cleanup removes the pool and its profile
 func TestCephOSDErasureOptimizedK3M1UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK3M1, true)
 }
@@ -261,9 +259,8 @@ func TestCephOSDErasureOptimizedK3M1UnsupportedOperationsIntegration(t *testing.
 // The same operations and refusals on an optimized isa k=4,m=2 pool over the
 // six-OSD topology.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2unsupportedoperations key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:shareable refused vectors on two objects of an owned EC pool; checked cleanup removes the pool and its profile
 func TestCephOSDErasureOptimizedK4M2UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK4M2, true)
 }
@@ -272,9 +269,8 @@ func TestCephOSDErasureOptimizedK4M2UnsupportedOperationsIntegration(t *testing.
 // and without allow_ec_optimizations: the restrictions belong to the pool
 // type, not to the optimized write path.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasurek2m2unsupportedoperations key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable refused vectors on two objects of an owned EC pool; checked cleanup removes the pool and its profile
 func TestCephOSDErasureK2M2UnsupportedOperationsIntegration(t *testing.T) {
 	erasureUnsupportedOperations(t, erasureK2M2, false)
 }

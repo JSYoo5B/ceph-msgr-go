@@ -87,10 +87,9 @@ func managerPeerEvents(t *testing.T, ctx context.Context, l presence.Listener) <
 // against native maps, an MDS metric report after configuration and the
 // binary response to a command routed by the stock MON.
 //
-//scenario:row mgr-peer-reset.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemonpeers key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control,mgr-peer-mds
+//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
 //scenario:covers Daemon-to-daemon
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated replaces the active manager and owns a disposable filesystem
 func TestCephMgrDaemonPeersIntegration(t *testing.T) {
 	dir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

@@ -25,10 +25,9 @@ import (
 //
 //spec:live OSD daemon control and heartbeat
 //spec:live OSD daemon peering and replication messages
-//scenario:row osd-role.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolenetwork key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-network,osd-role-peering
+//ceph:cluster ip_family=6 osd=1 capabilities=osd-role-network,osd-role-peering since=20
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
-//fixture:isolated boots an extra OSD on two bridges and places an owned PG on it
 func TestCephOSDRoleNetworkIntegration(t *testing.T) {
 	runReplicaScenario(t, replicaNetwork)
 }

@@ -89,7 +89,6 @@ func command(ctx context.Context, args []string) (result error) {
 	if _, err := os.Stat(filepath.Join(root, "SPEC.md")); err != nil {
 		return fmt.Errorf("product checkout: %w", err)
 	}
-	announceSession(os.Stderr)
 	if p.rgwNative {
 		// A routed RGW checkpoint starts and removes its own owned cluster.
 		if args[0] != "run" {
@@ -135,6 +134,9 @@ func command(ctx context.Context, args []string) (result error) {
 	if err != nil {
 		return err
 	}
+	if p.ceph, err = readRelease(ctx, p); err != nil {
+		return err
+	}
 	if err := buildTests(ctx, root, out, arch, p); err != nil {
 		return err
 	}
@@ -158,17 +160,11 @@ func run(ctx context.Context, project, out string, p profile, budget jobBudget) 
 	if err != nil {
 		return err
 	}
-	if p.sequence != "" {
-		if err := runSequence(ctx, p, sequenceRunner(c, out, proxy, p, budget)); err != nil {
-			return err
-		}
-	} else {
-		// The client package's final recovery test leaves MON a down. Preserve the
-		// public API -> daemon -> client suite ordering within each disposable fixture,
-		// also within a suite part.
-		if err := runSuites(ctx, p, suiteRunner(c, out, proxy, p, budget)); err != nil {
-			return err
-		}
+	// The client package's final recovery test leaves MON a down. Preserve the
+	// public API -> daemon -> client suite ordering within each disposable fixture,
+	// also within a suite part.
+	if err := runSuites(ctx, p, suiteRunner(c, out, proxy, p, budget)); err != nil {
+		return err
 	}
 	if err := c.checkControl(); err != nil {
 		return err
@@ -245,7 +241,7 @@ func suiteRunner(c *fixtureCluster, out, proxy string, p profile, budget jobBudg
 			return listing.String(), err
 		},
 		run: func(ctx context.Context, suite, selector string, w io.Writer) error {
-			timeout, err := budget.suiteTimeout(p, time.Now(), false)
+			timeout, err := budget.suiteTimeout(p, time.Now())
 			if err != nil {
 				return fmt.Errorf("%s native suite: %w", suite, err)
 			}
@@ -295,12 +291,14 @@ func serve(ctx context.Context, project, out string, p profile) (result error) {
 	if p.runtime != "host" {
 		return recordUnstarted(out, errors.New("serve requires CEPH_MSGR_TEST_RUNTIME=host"))
 	}
-	if p.sequence != "" {
-		return recordUnstarted(out, errors.New("serve does not support sequence"))
-	}
 	if p.input(suitePartInput) != "" {
 		return recordUnstarted(out, errors.New("serve does not support suite_part"))
 	}
+	release, err := readRelease(ctx, p)
+	if err != nil {
+		return recordUnstarted(out, err)
+	}
+	p.ceph = release
 	// Staging copies files into the output directory; the cluster below is
 	// the first fixture resource.
 	if err := stageAssets(project, out, p); err != nil {
@@ -517,9 +515,8 @@ func prepareEvidence(ctx context.Context, c *fixtureCluster, out string, p profi
 	if err := os.WriteFile(filepath.Join(out, "fixture-manifest.json"), append(data, '\n'), 0o600); err != nil {
 		return "", err
 	}
-	// Patch discovery and historical rows deliberately select another image.
-	if pin := p.release(); p.image == pin.Image && version != pin.daemonVersion()+" "+pin.Family+" (stable)" {
-		return "", fmt.Errorf("daemon version differs from the %s pin", pin.Family)
+	if release := p.release(); !strings.HasPrefix(version, release.daemonVersion()+" "+release.Family+" (") {
+		return "", fmt.Errorf("the daemons run %q, not %s", version, release.daemonVersion())
 	}
 	if p.runtime != "host" {
 		return "", nil

@@ -512,11 +512,10 @@ func fsidString(f [16]byte) string {
 //
 //spec:live MGR to OSD
 //spec:live MGR daemon messages
-//scenario:row mgr-messages.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemonmessages key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-messages.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemonmessages key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control since=20
 //scenario:covers Daemon-to-daemon
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated stops both stock MGRs, makes a test MGR active, writes into an owned pool and changes nothing else; restarts the MGRs
 func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)

@@ -163,10 +163,9 @@ func (r *mdsNativeRun) moveData(pool string, connections *sync.Map) {
 // src/mds/PurgeQueue.cc). A separate CREATE loses its reply across a PG move.
 //
 //spec:live MDS daemon object traffic
-//scenario:row mds-role.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasurek2m2mdsroledata key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=mds-role-control,mds-role-data,mgr-daemon-control,mgr-peer-mds
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=mds-role-control,mds-role-data,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated owns a stock MDS and two data pools, marks one OSD out and back in
 func TestCephOSDErasureK2M2MDSRoleDataIntegration(t *testing.T) {
 	var connections sync.Map
 	runMDSNative(t, func(conn net.Conn) net.Conn {

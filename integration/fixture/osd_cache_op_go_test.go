@@ -34,7 +34,7 @@ func TestCacheOpGoControlIsClosed(t *testing.T) {
 }
 
 // cacheOpGoSelector is a native test that declares exclusive-osd-cache-pools
-// (its //scenario:row declarations).
+// (its //ceph: lines).
 const cacheOpGoSelector = "^TestCephOSDCacheOpGoIntegration$"
 
 func TestCacheOpGoSelectorReusesExclusiveCachePoolProfile(t *testing.T) {

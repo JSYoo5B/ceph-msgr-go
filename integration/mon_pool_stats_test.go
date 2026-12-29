@@ -20,9 +20,8 @@ import (
 // them, check the unscaled byte sum and require an unknown name to be absent.
 // A client granted only the fsid command gets no reply and can still use it.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.t-monpoolstats key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable checked owned-pool cleanup removes the seeded pool and restores configuration
 func TestCephMonPoolStatsIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)

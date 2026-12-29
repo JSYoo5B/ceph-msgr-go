@@ -382,9 +382,8 @@ func operationResults(reply osd.Reply) []int32 {
 // TestCephOSDErasureOptimizedK2M2AsyncRecoveryWriteIntegration is erasureRecoveryTargetWriteScenario with a async recovery target on optimized isa
 // k=2,m=2 (four OSDs; nonprimary shard {1}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2asyncrecoverywrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills a shard OSD, sets norecover/nobackfill and the async recovery cost (restored), pauses OSDs to copy
 func TestCephOSDErasureOptimizedK2M2AsyncRecoveryWriteIntegration(t *testing.T) {
 	erasureRecoveryTargetWriteScenario(t, erasureK2M2, asyncRecoveryTarget)
 }
@@ -392,9 +391,8 @@ func TestCephOSDErasureOptimizedK2M2AsyncRecoveryWriteIntegration(t *testing.T) 
 // TestCephOSDErasureOptimizedK3M1AsyncRecoveryWriteIntegration is erasureRecoveryTargetWriteScenario with a async recovery target on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1asyncrecoverywrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills a shard OSD, sets norecover/nobackfill and the async recovery cost (restored), pauses OSDs to copy
 func TestCephOSDErasureOptimizedK3M1AsyncRecoveryWriteIntegration(t *testing.T) {
 	erasureRecoveryTargetWriteScenario(t, erasureK3M1, asyncRecoveryTarget)
 }
@@ -402,9 +400,8 @@ func TestCephOSDErasureOptimizedK3M1AsyncRecoveryWriteIntegration(t *testing.T) 
 // TestCephOSDErasureOptimizedK4M2AsyncRecoveryWriteIntegration is erasureRecoveryTargetWriteScenario with a async recovery target on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2asyncrecoverywrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills a shard OSD, sets norecover/nobackfill and the async recovery cost (restored), pauses OSDs to copy
 func TestCephOSDErasureOptimizedK4M2AsyncRecoveryWriteIntegration(t *testing.T) {
 	erasureRecoveryTargetWriteScenario(t, erasureK4M2, asyncRecoveryTarget)
 }
@@ -412,9 +409,8 @@ func TestCephOSDErasureOptimizedK4M2AsyncRecoveryWriteIntegration(t *testing.T) 
 // TestCephOSDErasureOptimizedK2M2BackfillWriteIntegration is erasureRecoveryTargetWriteScenario with a backfill target on optimized isa
 // k=2,m=2 (four OSDs; nonprimary shard {1}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2backfillwrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills a shard OSD, sets norecover/nobackfill and the PG-log bounds (restored), pauses OSDs to copy
 func TestCephOSDErasureOptimizedK2M2BackfillWriteIntegration(t *testing.T) {
 	erasureRecoveryTargetWriteScenario(t, erasureK2M2, backfillTarget)
 }
@@ -422,9 +418,8 @@ func TestCephOSDErasureOptimizedK2M2BackfillWriteIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK3M1BackfillWriteIntegration is erasureRecoveryTargetWriteScenario with a backfill target on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1backfillwrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills a shard OSD, sets norecover/nobackfill and the PG-log bounds (restored), pauses OSDs to copy
 func TestCephOSDErasureOptimizedK3M1BackfillWriteIntegration(t *testing.T) {
 	erasureRecoveryTargetWriteScenario(t, erasureK3M1, backfillTarget)
 }
@@ -432,9 +427,8 @@ func TestCephOSDErasureOptimizedK3M1BackfillWriteIntegration(t *testing.T) {
 // TestCephOSDErasureOptimizedK4M2BackfillWriteIntegration is erasureRecoveryTargetWriteScenario with a backfill target on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2backfillwrite key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills a shard OSD, sets norecover/nobackfill and the PG-log bounds (restored), pauses OSDs to copy
 func TestCephOSDErasureOptimizedK4M2BackfillWriteIntegration(t *testing.T) {
 	erasureRecoveryTargetWriteScenario(t, erasureK4M2, backfillTarget)
 }

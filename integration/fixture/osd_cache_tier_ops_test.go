@@ -6,7 +6,7 @@ import (
 )
 
 // cacheTierOpsSelector is a native test that declares
-// exclusive-osd-cache-pools (its //scenario:row declarations).
+// exclusive-osd-cache-pools (its //ceph: lines).
 const cacheTierOpsSelector = "^TestCephOSDCacheTierOpsIntegration$"
 
 func TestCacheTierOpsSelectorReusesExclusiveCachePoolProfile(t *testing.T) {

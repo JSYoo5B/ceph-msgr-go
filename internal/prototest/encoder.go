@@ -46,7 +46,8 @@ func EncoderDigest(t testing.TB, path string) string {
 // MultiReleaseEncoderDigest checks receipts from the first multi-release builder.
 func MultiReleaseEncoderDigest(t testing.TB, path string) string {
 	t.Helper()
-	if filepath.Base(path) == "native_builder.py" {
+	switch filepath.Base(path) {
+	case "native_builder.py", "native_env.py":
 		return retainedDigest(t, path, "multirelease")
 	}
 	return CurrentEncoderDigest(t, path)

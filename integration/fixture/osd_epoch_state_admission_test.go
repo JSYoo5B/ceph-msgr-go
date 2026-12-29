@@ -15,7 +15,7 @@ var osdEpochStateSelectors = []string{
 	"^TestCephOSDErasureOptimizedK2M2PGBackoffIntegration$",
 }
 
-// Each epoch-state control has catalog rows that declare osd-erasure-width
+// Each epoch-state control has declared clusters that declare osd-erasure-width
 // alone on the four-OSD topology. Over every row topology combined with each
 // control's selector, with that declaration and without one, the fixture
 // admits the control exactly where osd-erasure-width is declared on the
@@ -23,11 +23,11 @@ var osdEpochStateSelectors = []string{
 // selected; the declaration on any other topology is refused, and so is the
 // selector without the declaration on the four-OSD topology.
 func TestOSDEpochStateControlsAdmissionOverTheCatalog(t *testing.T) {
-	rows := ciRepositoryCatalog(t)
+	rows := declaredClusters(t)
 	for _, selector := range osdEpochStateSelectors {
 		declaring := 0
 		for _, row := range rows {
-			if row.Params["test_run"] != selector {
+			if row.Params["run"] != selector {
 				continue
 			}
 			if row.Params["capabilities"] != capOSDErasureWidth.name || row.Params["osd_replicas"] != "4" {
@@ -36,7 +36,7 @@ func TestOSDEpochStateControlsAdmissionOverTheCatalog(t *testing.T) {
 			declaring++
 		}
 		if declaring == 0 {
-			t.Fatal("no catalog row selects", selector)
+			t.Fatal("no declared cluster selects", selector)
 		}
 	}
 	admitted, refused := 0, 0
@@ -44,12 +44,12 @@ func TestOSDEpochStateControlsAdmissionOverTheCatalog(t *testing.T) {
 		for _, selector := range osdEpochStateSelectors {
 			for _, capabilities := range []string{capOSDErasureWidth.name, ""} {
 				params := maps.Clone(row.Params)
-				params["test_run"], params["capabilities"] = selector, capabilities
-				env := ciRowEnvironment(t, params)
+				params["run"], params["capabilities"] = selector, capabilities
+				env := declaredCluster{Params: params}.environment()
 				p, err := loadProfile(func(k string) string { return env[k] })
 				// The row's own topology admits osd-erasure-width when the row
 				// itself loads on the four-OSD erasure-capacity topology.
-				own := ciRowEnvironment(t, row.Params)
+				own := row.environment()
 				rowProfile, rowErr := loadProfile(func(k string) string { return own[k] })
 				width := rowErr == nil && rowProfile.osdTopology().erasureCapacity == fixtureOSDErasureCapacity
 				declared := capabilities != ""

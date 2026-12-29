@@ -89,9 +89,8 @@ func (c copyErasureSourceCell) label() string {
 // Not verified: other widths and plugins as sources and unoptimized EC
 // sources.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2copyfromsourcechunks key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK2M2CopyFromSourceChunksIntegration(t *testing.T) {
 	ctx, pools, recovery, facts := copyErasureChunkFixture(t, 1800*time.Second, erasureK2M2, true)
 	t.Logf("source pool %d: %s, stripe width %d, nonprimary shards %v", facts.pool, erasureK2M2, facts.chunk*erasureK2M2.k, facts.nonprimary)
@@ -264,9 +263,8 @@ func copyErasureLostShard(dst, src osdFixtureOracle) (int32, int, error) {
 // The k=3,m=1 and k=4,m=2 destinations follow. Not verified: a source
 // primary lost between chunks onto an erasure-coded destination.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK2M2CopyFromChunkLossIntegration(t *testing.T) {
 	runCopyErasureChunkLoss(t, erasureK2M2, "osd-erasure-copyfrom-chunk-loss-results.json")
 }
@@ -281,9 +279,8 @@ func TestCephOSDErasureOptimizedK2M2CopyFromChunkLossIntegration(t *testing.T) {
 // write in shard 1 of a blocker one three-chunk stripe long; the frozen
 // shard and the killed primary leave three shards after the thaw.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK3M1CopyFromChunkLossIntegration(t *testing.T) {
 	runCopyErasureChunkLoss(t, erasureK3M1, "osd-erasure-copyfrom-chunk-loss-k3m1-results.json")
 }
@@ -293,9 +290,8 @@ func TestCephOSDErasureOptimizedK3M1CopyFromChunkLossIntegration(t *testing.T) {
 // primary, six shard collections listing the temporary object, and a blocker
 // one four-chunk stripe long.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK4M2CopyFromChunkLossIntegration(t *testing.T) {
 	runCopyErasureChunkLoss(t, erasureK4M2, "osd-erasure-copyfrom-chunk-loss-k4m2-results.json")
 }

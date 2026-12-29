@@ -19,7 +19,6 @@ import (
 // and copy isolation for the fixture's prometheus options.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail; the prometheus port config rm runs only on the success path
 func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

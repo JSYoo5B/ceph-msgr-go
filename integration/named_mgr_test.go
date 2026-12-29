@@ -80,7 +80,6 @@ func namedMgrNativeObserve(t *testing.T, ctx context.Context, controlDir, phase 
 //
 //spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail on the named MGR; the active MGR is not restored
 func TestCephNamedManagerTellIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

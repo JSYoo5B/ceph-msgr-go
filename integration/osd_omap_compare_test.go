@@ -74,7 +74,6 @@ func omapCmpAction(flags osd.OperationFlags, key string, value []byte, compariso
 // vectors.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable OMAP compares on its owned UUID objects; checked omap-write cleanup removes them
 func TestCephOSDOmapCompareIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)

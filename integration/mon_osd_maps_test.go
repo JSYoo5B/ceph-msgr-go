@@ -105,7 +105,6 @@ func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *osd.MapStream, epoch 
 // with native full maps at the sampled epochs.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable sets noout, removed by a deferred checked osd unset noout; otherwise map reads
 func TestCephMonOSDMapsIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 60*time.Second)
@@ -191,7 +190,6 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 // identity across renewal and recovery without assuming all epochs arrive.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable toggles noout and ends with a checked osd unset; client-only seed fault
 func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

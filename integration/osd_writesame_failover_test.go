@@ -25,7 +25,6 @@ import (
 // supported: the shared restoration helper restores that fixture only.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three sparse-file BlueStore replicas")

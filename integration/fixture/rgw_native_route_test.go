@@ -15,7 +15,7 @@ func rgwRouteEnv(values map[string]string) func(string) string {
 }
 
 func TestRGWNativeRouteAdmitsOnlyOneCheckpointName(t *testing.T) {
-	for _, name := range ciDeclaredRoutedTests(t) {
+	for _, name := range rgwNativeTests(t) {
 		p, err := loadProfile(rgwRouteEnv(map[string]string{rgwNativeEnv: "1", "CEPH_MSGR_TEST_RUN": "^" + name + "$"}))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -50,11 +50,10 @@ func TestRGWNativeRouteAdmitsOnlyOneCheckpointName(t *testing.T) {
 		"host runtime":      {"CEPH_MSGR_TEST_RUNTIME": "host"},
 		"other image":       {"CEPH_MSGR_TEST_IMAGE": "quay.io/ceph/ceph:v20.2.4"},
 		"MON ping":          {"CEPH_MSGR_TEST_MON_PING": "1"},
-		"stress":            {"CEPH_MSGR_STRESS_DURATION": "1m"},
+		"stress":            {"CEPH_MSGR_TEST_STRESS_DURATION": "1m"},
 		"capability":        {"CEPH_MSGR_TEST_CAPABILITIES": "osd-erasure-width"},
 		"MDS":               {"CEPH_MSGR_TEST_MDS_FRESH": "1"},
 		"unknown value":     {rgwNativeEnv: "2"},
-		"sequence of both":  {"CEPH_MSGR_TEST_SEQUENCE": "^TestRGWNativeCheckpointIntegration$ ^TestRGWNativeMultiStripeIntegration$", "CEPH_MSGR_TEST_RUN": "^TestRGWNativeCheckpointIntegration$|^TestRGWNativeMultiStripeIntegration$"},
 		"managers disabled": {"CEPH_MSGR_TEST_MGR_COUNT": "0"},
 	}
 	for name, changes := range refused {
@@ -77,7 +76,7 @@ func TestRGWNativeRouteAdmitsOnlyOneCheckpointName(t *testing.T) {
 }
 
 func TestRGWNativeRouteRunsOneBoundedCheckpointCommand(t *testing.T) {
-	for _, name := range ciDeclaredRoutedTests(t) {
+	for _, name := range rgwNativeTests(t) {
 		args := rgwNativeArguments(name)
 		want := []string{"test", "-mod=readonly", "-json", "-count=1", "-timeout=20m", "-run", "^" + name + "$", "."}
 		if !slices.Equal(args, want) {
@@ -137,47 +136,6 @@ func TestRGWNativeRouteKeepsTheStreamAndPrintsItsOutput(t *testing.T) {
 	}
 	if want := "=== RUN   TestRGWNativeCheckpointIntegration\n--- PASS: TestRGWNativeCheckpointIntegration (1.00s)\nnot an event\nPASS\n"; text.String() != want {
 		t.Fatalf("text %q", text.String())
-	}
-}
-
-// TestRGWNativeRouteSelectsOnlyItsOwnSuite: a routed row selects the RGW
-// checkpoints only, and an ordinary row never selects them, even when its
-// selector would match their names.
-func TestRGWNativeRouteSelectsOnlyItsOwnSuite(t *testing.T) {
-	sources := map[string]string{
-		"integration/TestCephAIntegration":                  "integration/a_test.go",
-		"fixture/TestRGWNativeCheckpointIntegration":        "integration/fixture/c_test.go",
-		"fixture/TestRGWNativeMultiStripeIntegration":       "integration/fixture/m_test.go",
-		"client/control/TestRGWNativeCheckpointIntegration": "client/control/x_test.go",
-		"integration/TestRGWNativeMultiStripeIntegration":   "integration/y_test.go",
-	}
-	rows := []ciScenario{
-		{ID: "product", Params: map[string]string{"test_run": "Integration$"}},
-		{ID: "checkpoint", Params: map[string]string{"rgw_native": "1", "test_run": "^TestRGWNativeCheckpointIntegration$"}},
-		{ID: "multistripe", Params: map[string]string{"rgw_native": "1", "test_run": "^TestRGWNativeMultiStripeIntegration$"}},
-	}
-	selection, problems := ciSelection(sources, rows)
-	if len(problems) != 0 {
-		t.Fatal(problems)
-	}
-	candidates := map[string][]string{}
-	for _, test := range selection {
-		candidates[test.Test] = test.Candidates
-	}
-	want := map[string][]string{
-		"integration/TestCephAIntegration":                  {"product"},
-		"fixture/TestRGWNativeCheckpointIntegration":        {"checkpoint"},
-		"fixture/TestRGWNativeMultiStripeIntegration":       {"multistripe"},
-		"client/control/TestRGWNativeCheckpointIntegration": {"product"},
-		"integration/TestRGWNativeMultiStripeIntegration":   {"product"},
-	}
-	for test, rows := range want {
-		if !slices.Equal(candidates[test], rows) {
-			t.Errorf("%s: candidates %v, want %v", test, candidates[test], rows)
-		}
-	}
-	if _, problems := ciSelection(sources, rows[:1]); !slices.Contains(problems, "no catalog selector includes fixture/TestRGWNativeCheckpointIntegration") {
-		t.Fatalf("an unrouted checkpoint was not reported: %v", problems)
 	}
 }
 

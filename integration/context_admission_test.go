@@ -38,7 +38,6 @@ func (ctx *snapshotAdmissionContext) Err() error {
 // against a known binary response under the configured admission limit.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated leaves a native-context-admission config-key that is never removed
 func TestCephContextAdmissionIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, 30*time.Second)
 	for _, mgr := range []bool{false, true} {

@@ -117,11 +117,8 @@ func replyV8Omap(t *testing.T, state omapWriteState) map[string]string {
 // are never equated. ONDISK has the fixture store's semantics; a MemStore
 // success does not show restart durability.
 //
-//scenario:row osd.aes.ip4.ceph-squid.t-osdreplyv8 key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
-//scenario:row osd.aes.ip4.ceph-reef.t-osdreplyv8 key=aes service=aes family=4 ceph=reef mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
-//scenario:row osd.aes.ip4.ceph-umbrella.t-osdreplyv8 key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
 //scenario:covers CLIENT to OSD
-//fixture:shareable writes owned UUID objects and native mirrors in the fixture pool; checked cleanup removes them
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
 func TestCephOSDReplyV8Integration(t *testing.T) {
 	if nativeProfile().OSDProfile != "replicated-pg-reply-v8" && nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {
 		t.Skip("requires explicit replicated-pg-reply-v8 fixture")

@@ -56,7 +56,6 @@ func fixtureBalancerModeWith(t *testing.T, c *control.Client, ctx context.Contex
 // only). Exactly-once server execution is not claimed.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail (failover not undone); the balancer mode is restored and checked with fresh native views
 func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	observer, ctx := fixtureClient(t, 3*time.Minute)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

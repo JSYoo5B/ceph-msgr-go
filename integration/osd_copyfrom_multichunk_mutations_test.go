@@ -359,10 +359,9 @@ func pinCopy(request *osd.Request, pinned bool, version uint64) uint64 {
 // (the second chunk), EC sources with OMAP (an erasure-coded pool has none),
 // and the legacy one-PG pools.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkomapedit key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkomapedit key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, allocates self-managed snapshots in its owned pool
 func TestCephOSDCopyFromChunkOmapEditIntegration(t *testing.T) {
 	runCopyChunkOmapEdit(t, false, "osd-copyfrom-chunk-omap-edit-results.json")
 }
@@ -377,10 +376,9 @@ func TestCephOSDCopyFromChunkOmapEditIntegration(t *testing.T) {
 // was already stale would fail the first chunk instead and never reach the
 // barrier, which holdAtChunk refuses.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkpinnedomapedit key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkpinnedomapedit key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, allocates self-managed snapshots in its owned pool
 func TestCephOSDCopyFromChunkPinnedOmapEditIntegration(t *testing.T) {
 	runCopyChunkOmapEdit(t, true, "osd-copyfrom-chunk-pinned-omap-edit-results.json")
 }
@@ -538,10 +536,9 @@ func copyRemovalAnswer(removal string, cloneUser uint64) (int32, uint64) {
 // erasure-coded source are in
 // TestCephOSDErasureOptimizedK2M2CopyFromSnapshotSourceIntegration.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourceremoval key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourceremoval key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, removes owned snapshots, sets nosnaptrim
 func TestCephOSDCopyFromChunkSourceRemovalIntegration(t *testing.T) {
 	runCopyChunkSourceRemoval(t, false, "osd-copyfrom-chunk-source-removal-results.json")
 }
@@ -554,10 +551,9 @@ func TestCephOSDCopyFromChunkSourceRemovalIntegration(t *testing.T) {
 // removal of a snapshot source leaves the clone and its user version, so the
 // copy is answered 0 with the clone.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkpinnedsourceremoval key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkpinnedsourceremoval key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, removes owned snapshots, sets nosnaptrim
 func TestCephOSDCopyFromChunkPinnedSourceRemovalIntegration(t *testing.T) {
 	runCopyChunkSourceRemoval(t, true, "osd-copyfrom-chunk-pinned-source-removal-results.json")
 }

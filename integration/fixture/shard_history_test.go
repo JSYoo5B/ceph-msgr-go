@@ -319,18 +319,18 @@ func TestCaptureShardHistoryReadsTheStoppedLostStore(t *testing.T) {
 	}
 }
 
-// shardHistoryRows are the catalog rows that declare the capture, by
+// shardHistoryRows are the declared clusters that declare the capture, by
 // selector, each with its declared capabilities and topology.
 func shardHistoryRows(t *testing.T) map[string][2]string {
 	t.Helper()
 	rows := map[string][2]string{}
-	for _, row := range ciRepositoryCatalog(t) {
+	for _, row := range declaredClusters(t) {
 		if strings.Contains(","+row.Params["capabilities"]+",", ",osd-shard-history,") {
-			rows[row.Params["test_run"]] = [2]string{row.Params["capabilities"], row.Params["osd_replicas"]}
+			rows[row.Params["run"]] = [2]string{row.Params["capabilities"], row.Params["osd_replicas"]}
 		}
 	}
 	if len(rows) == 0 {
-		t.Fatal("no catalog row declares osd-shard-history")
+		t.Fatal("no declared cluster declares osd-shard-history")
 	}
 	return rows
 }

@@ -96,9 +96,8 @@ func dupRestartBoot(before, after osdMapState) error {
 // The receipts are published only after those cleanup verdicts. No default
 // retention bound, crash durability, or request replay after reboot is claimed.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureduphistoryrestart key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated stops and restarts all four owned OSDs and copies their stores with temporary PG-log bounds
 func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 	requireDupHistory(t, &erasureK2M2)
 	for _, evicted := range []bool{false, true} {

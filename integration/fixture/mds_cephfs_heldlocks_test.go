@@ -38,8 +38,8 @@ func heldLockCellCapabilities() []heldLockCellCapability {
 // declared on its fixture, and then only for one of its exact tests; the
 // declaration on any other topology is refused.
 func TestMDSCephFSHeldLockCellCapabilitiesOverTheCatalog(t *testing.T) {
-	rows := ciRepositoryCatalog(t)
-	product := ciRowSelections(t)
+	rows := declaredClusters(t)
+	product := clusterSelections(t)
 	for _, c := range heldLockCellCapabilities() {
 		declares := func(capabilities string) bool {
 			return slices.Contains(strings.Split(capabilities, ","), c.capability.name)
@@ -47,10 +47,10 @@ func TestMDSCephFSHeldLockCellCapabilitiesOverTheCatalog(t *testing.T) {
 		declaring := map[string]int{}
 		for _, row := range rows {
 			if declares(row.Params["capabilities"]) {
-				if !slices.Contains(c.selectors, row.Params["test_run"]) || !c.fixture(row.Params) {
-					t.Errorf("%s declares %s for %s", row.ID, c.capability.name, row.Params["test_run"])
+				if !slices.Contains(c.selectors, row.Params["run"]) || !c.fixture(row.Params) {
+					t.Errorf("%s declares %s for %s", row.ID, c.capability.name, row.Params["run"])
 				}
-				declaring[row.Params["test_run"]]++
+				declaring[row.Params["run"]]++
 			}
 		}
 		for _, selector := range c.selectors {
@@ -60,7 +60,7 @@ func TestMDSCephFSHeldLockCellCapabilitiesOverTheCatalog(t *testing.T) {
 		}
 		admitted, refused := 0, 0
 		for _, s := range product {
-			row, p, err := s.row, s.profile, s.err
+			row, p, err := s.cluster, s.profile, s.err
 			probe := err == nil
 			for _, action := range c.actions {
 				probe = probe && c.admit(action, p) == nil

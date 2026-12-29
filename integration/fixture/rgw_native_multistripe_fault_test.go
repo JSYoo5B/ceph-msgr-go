@@ -25,9 +25,8 @@ import (
 // postconditions independently of the HTTP outcome and daemon identities.
 // Multipart and multisite behavior are outside this checkpoint.
 //
-//scenario:row rgw.aes256k.ip4.container.t-rgwmultistripefault key=aes256k service=aes256k family=4 stress= rgw_native=1 managers=2
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
-//fixture:isolated stops an owned OSD and active MGR and processes its own GC queue
 func TestRGWNativeMultiStripeFaultIntegration(t *testing.T) {
 	rgwNativeMultiStripeScenario(t, true)
 }

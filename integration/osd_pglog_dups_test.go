@@ -909,9 +909,8 @@ func requireDupHistory(t *testing.T, width *erasureWidth) {
 // on optimized isa k=2,m=2 (four OSDs), with every acting shard's store read
 // offline after phase 1 and again after K's eviction.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2duphistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses each acting OSD for a store copy and lowers every OSD's PG-log bounds for the run
 func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
 	requireDupHistory(t, &erasureK2M2)
 	dupHistoryScenario(t, &erasureK2M2, nil)
@@ -921,10 +920,9 @@ func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
 // owned replicated pool of the fixture's replica count (three BlueStore
 // OSDs), live primary only.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdreplicatedduphistory key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdreplicatedduphistory key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:shareable I/O in its own pools only; checked restores put back the PG-log bounds on every OSD and remove the pools
 func TestCephOSDReplicatedDupHistoryIntegration(t *testing.T) {
 	requireDupHistory(t, nil)
 	dupHistoryScenario(t, nil, nil)

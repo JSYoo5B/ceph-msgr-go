@@ -27,6 +27,7 @@ func TestProfileDefaults(t *testing.T) {
 		mdsCephFSCompletion:  false,
 		mdsCephFSData:        false,
 		rbdBase:              false,
+		ceph:                 cephReleases.reference(),
 		image:                profileDefaultImage,
 		keyType:              "aes256k",
 		serviceCipher:        "aes256k",
@@ -66,34 +67,18 @@ func TestProfileDefaults(t *testing.T) {
 	}
 }
 
-// Exercise the real parser with the row forwarded by the trusted workflow.
-// This binds selection to an admitted runtime and pool, rather than accepting
-// a syntactically valid planner row whose parent would skip.
-func TestCompressionOfferCatalogProfile(t *testing.T) {
-	const id = "osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-msgrcompressionoffer"
-	var params map[string]string
-	for _, row := range ciRepositoryCatalog(t) {
-		if row.ID == id {
-			if params != nil {
-				t.Fatal("duplicate compression-offer scenario")
+// Exercise the real parser with the declared cluster. This binds selection to
+// an admitted runtime and pool, rather than accepting a valid declaration
+// whose test would skip.
+func TestCompressionOfferDeclaredProfile(t *testing.T) {
+	var p profile
+	for _, cluster := range declaredClusters(t) {
+		if cluster.Test == "TestCephMsgrCompressionOfferIntegration" && cluster.Params["key_type"] == "aes" {
+			var err error
+			if p, err = cluster.profile(); err != nil {
+				t.Fatal(err)
 			}
-			params = row.Params
 		}
-	}
-	if params == nil {
-		t.Fatal("compression-offer scenario missing")
-	}
-	forwarded := map[string]string{
-		"CEPH_MSGR_TEST_KEY_TYPE": "key", "CEPH_MSGR_TEST_SERVICE_CIPHER": "service",
-		"CEPH_MSGR_TEST_CONNECTION_MODE": "mode", "CEPH_MSGR_TEST_IP_FAMILY": "family",
-		"CEPH_MSGR_STRESS_DURATION": "stress", "CEPH_MSGR_TEST_RUNTIME": "runtime",
-		"CEPH_MSGR_TEST_OSD": "osd", "CEPH_MSGR_TEST_OSD_STORE": "osd_store",
-		"CEPH_MSGR_TEST_OSD_REPLICAS": "osd_replicas", "CEPH_MSGR_TEST_OSD_PROFILE": "osd_profile",
-		"CEPH_MSGR_TEST_RUN": "test_run", "CEPH_MSGR_TEST_IMAGE": "image",
-	}
-	p, err := loadProfile(func(name string) string { return params[forwarded[name]] })
-	if err != nil {
-		t.Fatal(err)
 	}
 	if p.testRun != "^TestCephMsgrCompressionOfferIntegration$" ||
 		p.connectionMode != "crc" || !p.osd || p.keyType != "aes" || p.serviceCipher != "aes" ||
@@ -193,12 +178,12 @@ func TestProfileCipherAndRawValues(t *testing.T) {
 		{"aes256k", "aes", "aes"},
 	} {
 		env := map[string]string{
-			"CEPH_MSGR_TEST_KEY_TYPE":       tc.key,
-			"CEPH_MSGR_TEST_SERVICE_CIPHER": tc.service,
-			"CEPH_MSGR_TEST_IMAGE":          " own image ",
-			"CEPH_MSGR_STRESS_DURATION":     " 3m ",
-			"CEPH_MSGR_TEST_TIMEOUT":        " invalid-timeout ",
-			"CEPH_MSGR_TEST_DIAGNOSTICS":    " /output path ",
+			"CEPH_MSGR_TEST_KEY_TYPE":        tc.key,
+			"CEPH_MSGR_TEST_SERVICE_CIPHER":  tc.service,
+			"CEPH_MSGR_TEST_IMAGE":           " own image ",
+			"CEPH_MSGR_TEST_STRESS_DURATION": " 3m ",
+			"CEPH_MSGR_TEST_TIMEOUT":         " invalid-timeout ",
+			"CEPH_MSGR_TEST_DIAGNOSTICS":     " /output path ",
 		}
 		p, err := loadProfile(func(name string) string { return env[name] })
 		if err != nil {
@@ -256,10 +241,10 @@ func TestProfileInvalidCombinations(t *testing.T) {
 		{"CEPH_MSGR_TEST_MAPPED_IPV6": "1"},
 		{"CEPH_MSGR_TEST_MAPPED_IPV6": "1", "CEPH_MSGR_TEST_IP_FAMILY": "6", "CEPH_MSGR_TEST_RUNTIME": "host"},
 		{"CEPH_MSGR_TEST_MAPPED_IPV6": "1", "CEPH_MSGR_TEST_IP_FAMILY": "6", "CEPH_MSGR_TEST_MGR_COUNT": "0"},
-		{"CEPH_MSGR_TEST_MAPPED_IPV6": "1", "CEPH_MSGR_TEST_IP_FAMILY": "6", "CEPH_MSGR_STRESS_DURATION": "0"},
+		{"CEPH_MSGR_TEST_MAPPED_IPV6": "1", "CEPH_MSGR_TEST_IP_FAMILY": "6", "CEPH_MSGR_TEST_STRESS_DURATION": "0"},
 		{"CEPH_MSGR_TEST_MAPPED_IPV6": "1", "CEPH_MSGR_TEST_IP_FAMILY": "6", "CEPH_MSGR_TEST_MODE_REJECTION": "mon"},
 		{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_MGR_COUNT": "0"},
-		{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_STRESS_DURATION": "0"},
+		{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_STRESS_DURATION": "0"},
 		{"CEPH_MSGR_TEST_OSD_SOAK": "4m"},
 		{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_SOAK": "10s"},
 		{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_SOAK": "forever"},
@@ -282,7 +267,7 @@ func TestProfileInvalidCombinations(t *testing.T) {
 		map[string]string{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1", "CEPH_MSGR_TEST_MGR_COUNT": "0"},
 		map[string]string{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1", "CEPH_MSGR_TEST_OSD": "1"},
 		map[string]string{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1", "CEPH_MSGR_TEST_MODE_REJECTION": "mgr"},
-		map[string]string{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1", "CEPH_MSGR_STRESS_DURATION": "3m"},
+		map[string]string{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1", "CEPH_MSGR_TEST_STRESS_DURATION": "3m"},
 	)
 	for i, env := range cases {
 		t.Run(fmt.Sprintf("case-%02d", i), func(t *testing.T) {
@@ -297,7 +282,7 @@ func TestProfileInvalidCombinations(t *testing.T) {
 
 func TestProfileCRCAndStressDoNotOverrestrictAuthentication(t *testing.T) {
 	for _, selector := range []string{"", "CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
-		env := map[string]string{"CEPH_MSGR_TEST_CONNECTION_MODE": "crc", "CEPH_MSGR_STRESS_DURATION": "3m"}
+		env := map[string]string{"CEPH_MSGR_TEST_CONNECTION_MODE": "crc", "CEPH_MSGR_TEST_STRESS_DURATION": "3m"}
 		if selector != "" {
 			env[selector] = "1"
 		} else {
@@ -361,7 +346,7 @@ func TestProfileEnvironmentContracts(t *testing.T) {
 			"CEPH_MSGR_TEST_RUNTIME":         "host",
 			"CEPH_MSGR_TEST_RACE":            "1",
 			"CEPH_MSGR_TEST_CONNECTION_MODE": "crc",
-			"CEPH_MSGR_STRESS_DURATION":      "3m",
+			"CEPH_MSGR_TEST_STRESS_DURATION": "3m",
 		}[name]
 	})
 	if err != nil {
@@ -393,8 +378,8 @@ func TestProfileEnvironmentContracts(t *testing.T) {
 		"CEPH_MSGR_TEST_MODE_REJECTION":         "", "CEPH_MSGR_TEST_CONNECTION_MODE": "crc",
 		"CEPH_MSGR_TEST_MAPPED_IPV6": "0", "CEPH_MSGR_TEST_OSD": "0",
 		"CEPH_MSGR_TEST_OSD_STORE": "memstore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1",
-		"CEPH_MSGR_TEST_OSD_PROFILE": "legacy-v6",
-		"CEPH_MSGR_STRESS_DURATION":  "3m", "CEPH_MSGR_TEST_OSD_SOAK": "", "CEPH_MSGR_TEST_MON_FREEZE": "",
+		"CEPH_MSGR_TEST_OSD_PROFILE":     "legacy-v6",
+		"CEPH_MSGR_TEST_STRESS_DURATION": "3m", "CEPH_MSGR_TEST_OSD_SOAK": "", "CEPH_MSGR_TEST_MON_FREEZE": "",
 	}
 	// Each declared input reaches the container with its fallback; the
 	// pinned variables are compared on their own.
@@ -443,8 +428,8 @@ func TestProfileEnvironmentContracts(t *testing.T) {
 				"CEPH_MSGR_TEST_MODE_REJECTION":         "", "CEPH_MSGR_TEST_CONNECTION_MODE": "crc",
 				"CEPH_MSGR_TEST_MAPPED_IPV6": "0", "CEPH_MSGR_TEST_OSD": "0",
 				"CEPH_MSGR_TEST_OSD_STORE": "memstore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1",
-				"CEPH_MSGR_TEST_OSD_PROFILE": "legacy-v6",
-				"CEPH_MSGR_STRESS_DURATION":  "3m", "CEPH_MSGR_TEST_OSD_SOAK": "", "CEPH_MSGR_TEST_MON_FREEZE": "", "CEPH_MSGR_TEST_PROXY": proxy,
+				"CEPH_MSGR_TEST_OSD_PROFILE":     "legacy-v6",
+				"CEPH_MSGR_TEST_STRESS_DURATION": "3m", "CEPH_MSGR_TEST_OSD_SOAK": "", "CEPH_MSGR_TEST_MON_FREEZE": "", "CEPH_MSGR_TEST_PROXY": proxy,
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("test environment = %v, want %v", got, want)

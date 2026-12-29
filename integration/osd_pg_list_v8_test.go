@@ -46,7 +46,6 @@ type pgListV8Evidence struct {
 // uncertain ListPG result in the submission metadata.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable creates owned objects and a namespace head; deletes them, confirms absence, checks the fixture object
 func TestCephOSDPGListV8Integration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() {
 		t.Skip("requires an explicit replicated-PG fixture profile")

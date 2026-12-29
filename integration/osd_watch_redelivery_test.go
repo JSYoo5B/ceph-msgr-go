@@ -17,7 +17,6 @@ import (
 // notifies), and the reconnected handle's ACK completes the notify.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable reconnects and unwatches a watch on an owned object; checked cleanup removes the object
 func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
 	var c *control.Client

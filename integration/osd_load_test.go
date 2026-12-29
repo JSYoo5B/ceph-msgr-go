@@ -298,10 +298,9 @@ func (p osdLoadPhase) run(t *testing.T, ctx context.Context, workers []*osdLoadW
 //
 // osd_load multiplies the operation counts, from 1 to 20.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-reply-v8.osd-load-1.t-osdload key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-reply-v8 osd_load=1
-//scenario:row osd.aes256k.ip4.crc.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-reply-v8.osd-load-1.t-osdload key=aes256k service=aes256k mode=crc family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-reply-v8 osd_load=1
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-reply-v8 osd_load=1
+//ceph:cluster connection_mode=crc osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-reply-v8 osd_load=1
 //scenario:covers CLIENT to OSD
-//fixture:shareable creates one owned pool whose checked cleanup, registered first, removes it
 func TestCephOSDLoadIntegration(t *testing.T) {
 	value := os.Getenv("CEPH_MSGR_TEST_OSD_LOAD")
 	if value == "" {

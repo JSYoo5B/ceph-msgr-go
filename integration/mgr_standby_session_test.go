@@ -26,10 +26,9 @@ import (
 // and src/mon/MgrMonitor.cc.
 //
 //spec:live MGR daemon messages
-//scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrstandbysession key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated registers two temporary standbys and fails the active MGR without restoring its role
 func TestCephMgrStandbySessionIntegration(t *testing.T) {
 	dir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

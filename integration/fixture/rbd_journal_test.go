@@ -166,7 +166,7 @@ func TestRBDJournalRequestIsClosedAndOrdered(t *testing.T) {
 }
 
 // The native tests that declare the RBD journal and lock capabilities
-// (their //scenario:row declarations).
+// (their //ceph: lines).
 const (
 	rbdJournalLostAppendSelector    = "^TestCephRBDJournalLostAppendReplyIntegration$"
 	rbdJournalPrimaryChangeSelector = "^TestCephRBDJournalPrimaryChangeIntegration$"
@@ -179,13 +179,13 @@ const (
 	rbdJournalTrimSelector          = "^TestCephRBDJournalTrimIntegration$"
 )
 
-// rbdSelectionProfile is the profile of the RBD catalog row that selects
+// rbdSelectionProfile is the profile of the RBD declared cluster that selects
 // selector, with its declared capabilities and topology.
 func rbdSelectionProfile(t *testing.T, selector string) profile {
 	t.Helper()
-	for _, row := range ciRepositoryCatalog(t) {
-		if row.Params["test_run"] == selector && row.Params["rbd"] == "1" {
-			p, err := ciProfile(row)
+	for _, row := range declaredClusters(t) {
+		if row.Params["run"] == selector && row.Params["rbd"] == "1" {
+			p, err := row.profile()
 			if err != nil {
 				t.Fatal(row.ID, err)
 			}
@@ -206,7 +206,7 @@ func TestRBDJournalLostAppendSelectorIsExclusive(t *testing.T) {
 			case "CEPH_MSGR_TEST_RUN":
 				return selector
 			case "CEPH_MSGR_TEST_CAPABILITIES":
-				return catalogCapabilities(t, selector)
+				return declaredCapabilities(t, selector)
 			}
 			return base[key]
 		})
@@ -250,7 +250,7 @@ func TestRBDJournalPrimaryChangeSelectorIsExclusive(t *testing.T) {
 			case "CEPH_MSGR_TEST_RUN":
 				return selector
 			case "CEPH_MSGR_TEST_CAPABILITIES":
-				return catalogCapabilities(t, selector)
+				return declaredCapabilities(t, selector)
 			}
 			return base[key]
 		})
@@ -324,7 +324,7 @@ func TestRBDJournalOwnerLossSelectorsAreExclusive(t *testing.T) {
 			case "CEPH_MSGR_TEST_RUN":
 				return selector
 			case "CEPH_MSGR_TEST_CAPABILITIES":
-				return catalogCapabilities(t, selector)
+				return declaredCapabilities(t, selector)
 			}
 			return base[key]
 		})
@@ -336,7 +336,7 @@ func TestRBDJournalOwnerLossSelectorsAreExclusive(t *testing.T) {
 			t.Fatal("journal owner-loss selector admission differs", selector, p.testRun, err)
 		}
 		if row := rbdSelectionProfile(t, selector); !slices.Equal(rbdJournalActionsFor(row), want) {
-			t.Fatal("catalog row of", selector, "selects another sequence")
+			t.Fatal("declared cluster of", selector, "selects another sequence")
 		}
 		// Only the trimming selection gets the trim plan.
 		if rbdJournalPlanFor(strings.Repeat("a1", 16), p.admits(capRBDJournalTrim)).JournalOrder != map[bool]int{true: rbdJournalTrimOrder}[selector == rbdJournalTrimSelector] {

@@ -27,12 +27,11 @@ import (
 // features. CRUSH is legacy here; TestCephMonRoleIntegration observes the
 // tunables bits.
 //
-//scenario:row mon-admission.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-mondefaultpooladmission key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets
-//scenario:row mon-admission.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-mondefaultpooladmission key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-long-tickets since=20
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
-//fixture:isolated creates an owned upmap pool that its finish deliberately keeps; opens MON-peer sessions on the stock MONs
 func TestCephMonDefaultPoolAdmissionIntegration(t *testing.T) {
 	if nativeProfile().OSDProfile != "replicated-pg-v8" || !nativeProfile().blueStore("3") {
 		t.Skip("requires opt-in three-BlueStore replicated-pg-v8 native upmap fixture")

@@ -85,10 +85,9 @@ import (
 // offset 1 and entry 0 at offset 0, and the next tag's predecessor is entry
 // 2.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalpendinghold key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-pending-hold
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalpendinghold key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-pending-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-pending-hold
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-pending-hold
 //scenario:covers RBD underlying I/O
-//fixture:isolated pauses one replica OSD under a lease (resumed by the test or by the lease's deadline) and leaves a journaling image
 func TestCephRBDJournalPendingHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantPendingHold)
 }
@@ -124,10 +123,9 @@ func TestCephRBDJournalPendingHoldIntegration(t *testing.T) {
 // setup with entry 0's extent, the image client's commit position names
 // entry 0, and the next tag's predecessor is entry 0.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalprimaryrestart key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-primary-restart
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalprimaryrestart key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-primary-restart
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-restart
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-restart
 //scenario:covers RBD underlying I/O
-//fixture:isolated pauses one replica OSD under a lease, kills the PG primary OSD and starts it again, and leaves a journaling image
 func TestCephRBDJournalPrimaryRestartIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantPrimaryRestart)
 }
@@ -161,10 +159,9 @@ func TestCephRBDJournalPrimaryRestartIntegration(t *testing.T) {
 // there, releases it and unwatches; it never resends either append. Native
 // librbd's replay applies entry 0 once and finds no entry 1.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalprimaryrestartbeforedown key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-primary-restart-before-down
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalprimaryrestartbeforedown key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-primary-restart-before-down
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-restart-before-down
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-restart-before-down
 //scenario:covers RBD underlying I/O
-//fixture:isolated flags the PG primary nodown, pauses one replica, kills the primary and starts it again
 func TestCephRBDJournalPrimaryRestartBeforeDownIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantPrimaryRestartBeforeDown)
 }
@@ -205,10 +202,9 @@ func TestCephRBDJournalPrimaryRestartBeforeDownIntegration(t *testing.T) {
 // librbd's replay then agrees with that observation: it applies entry 0 once
 // when the observation showed it, nothing otherwise, and never entry 1.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasureprimaryrestartbeforedown key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-primary-restart-before-down
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasureprimaryrestartbeforedown key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-primary-restart-before-down
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-primary-restart-before-down
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-primary-restart-before-down
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds an erasure-coded journal pool, flags its PG primary nodown, pauses one shard, kills the primary and starts it again
 func TestCephRBDJournalErasurePrimaryRestartBeforeDownIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantPrimaryRestartBeforeDown)
 }

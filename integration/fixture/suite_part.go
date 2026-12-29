@@ -11,59 +11,27 @@ import (
 	"sync"
 )
 
-// A suite part runs one contiguous part of a fixture's default selection on
-// a fixture of its own. A broad suite row (//scenario:suite) runs every test
-// its fixture configuration enables, the api, daemon and client
-// suite, in one native job; when that selection outgrows the job's budget,
-// the row is declared as several rows of one configuration that differ only
-// in suite_part=K/N, and part K runs the K-th of N contiguous slices of the
-// selection:
+// A suite (//ceph:suite) runs every test its fixture configuration enables,
+// the api, daemon and client package in this order. When that takes too long
+// for one job, the suite is declared as several lines that differ only in
+// suite_part=K/N. Part K runs the K-th of N slices of the selection, in the
+// order that -test.list prints it (suitePartTests). A new test joins the part
+// that its place in the listing gives it. The client package's final recovery
+// test, which leaves a MON down, stays the last test of its part.
+// TestSuitePartsAreDeclaredCompletely requires the parts 1..N of every
+// partitioned suite.
 //
-//   - The selection is what Go lists for each suite with the default
-//     selector (-test.list), in suite order (api, daemon, client) and then listing
-//     order, each top-level name once. Part K of N is its slice
-//     [(K-1)*n/N, K*n/N) of the n names (suitePartTests): the N parts are
-//     disjoint, their union is the selection, and their sizes differ by at
-//     most one. Each part keeps the selection's order, so a test runs after
-//     the same tests as in the whole run, apart from those of earlier parts;
-//     the first test of a part runs on a fresh fixture, as the first test of
-//     the whole run does. The client suite's final recovery test, which
-//     leaves a MON down, stays the last test of its part.
-//   - The partition needs no list of tests: a new test joins the part its
-//     place in the listing gives it. TestSuitePartsCoverTheirSelectionOnce
-//     requires every partitioned configuration to declare exactly the parts
-//     1..N and no whole row beside them, and, on the listing of the tree,
-//     each part to select at most suitePartMaxTests tests, so the growth of
-//     the selection fails a cluster-free check before it exhausts a job.
-//   - The profile, the fixture and the tests' environment are the whole
-//     row's: only the selection of each suite run differs (-test.run of the
-//     part's exact names). A part of a suite with no test of the part is not
-//     run.
-//
-// Before its first suite runs, the default path announces the top-level
-// tests each suite run selects ("Ceph test suite <suite> selects ..."), a
-// part's or the whole row's, and a suite run fails when a selected test
-// printed no verdict. A suite that exits early therefore leaves the tests of
-// the later suites announced and unreported. The result gate (tools/native_test_results.py) requires a verdict
-// of every announced test as well, so a broad run that was cut off reports
-// the tests it did not reach.
+// Before the first package runs, runSuites announces the tests of each one
+// ("Ceph test suite <suite> selects ..."). A run fails when an announced test
+// printed no verdict, and tests.py reads the same lines, so a run that was cut
+// off reports the tests it did not reach.
 
-// suitePartInput is the row parameter suite_part=K/N; empty runs the whole
+// suitePartInput is the word suite_part=K/N; empty runs the whole
 // selection.
 var suitePartInput = defineInput("suite_part", "")
 
-// suitePartMaxParts bounds N; suitePartMaxTests bounds the tests of one
-// part. The test bound is the cluster-free proxy of a part's time: on the
-// hosted three-OSD rows a listed test of the broad OSD selection took about
-// 11 seconds on average, passed and skipped tests together (2,131 s for 197
-// tests), and a 45-minute job leaves its api suite about 36 minutes. 140
-// tests are about 26 minutes, which keeps a margin for the hosted runners'
-// variance and for tests that take longer than the average. A part that
-// would exceed it needs another part row, not a larger bound.
-const (
-	suitePartMaxParts = 8
-	suitePartMaxTests = 140
-)
+// suitePartMaxParts bounds N.
+const suitePartMaxParts = 8
 
 var suitePartSyntax = regexp.MustCompile(`^([1-9][0-9]*)/([1-9][0-9]*)$`)
 
@@ -89,16 +57,15 @@ func parseSuitePart(value string) (int, int, error) {
 }
 
 // suitePartProblem admits a part only of a run of the fixture's own default
-// selection: not with an explicit or capability-admitted selection, a fixture
-// sequence, a soak or a routed RGW checkpoint, whose selections are already
+// selection: not with an explicit or capability-admitted selection, a soak or a routed RGW checkpoint, whose selections are already
 // one test or fixed.
 func suitePartProblem(p profile) error {
 	k, _, err := p.suitePart()
 	if err != nil || k == 0 {
 		return err
 	}
-	if p.rgwNative || p.sequence != "" || p.osdSoak != "" || !p.runsDefault() || p.capabilities != "" {
-		return fmt.Errorf("%s partitions only a fixture's default selection, without CEPH_MSGR_TEST_RUN, a capability, a sequence, a soak or %s", suitePartInput.variable, rgwNativeEnv)
+	if p.rgwNative || p.osdSoak != "" || !p.runsDefault() || p.capabilities != "" {
+		return fmt.Errorf("%s partitions only a fixture's default selection, without CEPH_MSGR_TEST_RUN, a capability, a soak or %s", suitePartInput.variable, rgwNativeEnv)
 	}
 	return nil
 }
@@ -161,8 +128,11 @@ type suiteSteps struct {
 	stdout io.Writer
 }
 
-// runSuites runs the fixture's selection (a fixture sequence runs instead
-// with runSequence): each suite in order, the whole selection or the
+// listedTest is a top-level test name as -test.list prints it (any Go
+// identifier).
+var listedTest = regexp.MustCompile(`^Test[\p{L}\p{N}_]*$`)
+
+// runSuites runs the fixture's selection: each suite in order, the whole selection or the
 // profile's part of it, after announcing the tests of every suite run.
 func runSuites(ctx context.Context, p profile, steps suiteSteps) error {
 	k, n, err := p.suitePart()
@@ -216,8 +186,8 @@ func runSuites(ctx context.Context, p profile, steps suiteSteps) error {
 	return nil
 }
 
-// topLevelVerdict is a complete, unindented Go verbose result line, as the
-// result gate reads it.
+// topLevelVerdict is a complete, unindented Go verbose result line, as
+// tests.py reads it.
 var topLevelVerdict = regexp.MustCompile(`^--- (?:PASS|FAIL|SKIP): (Test\w*) \(`)
 
 // verdictRecorder records the top-level verdicts of a suite run's output.

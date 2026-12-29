@@ -532,10 +532,9 @@ type rbdMigrationEvidence struct {
 // rbd_trash's omap through librados (pybind/rbd/rbd.pyx migration_status and
 // TrashIterator).
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigration key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration
-//scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigration key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a second owned pool; natively migrates, commits, aborts and removes images and a group
 func TestCephRBDMigrationIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {

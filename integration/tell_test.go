@@ -25,7 +25,6 @@ type tellVersion struct {
 // versions for the selected recipients.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable version tells and reads; the read-only client gets a -13 refusal
 func TestCephTellIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().MGRCount != "2" {

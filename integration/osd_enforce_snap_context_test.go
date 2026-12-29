@@ -68,7 +68,6 @@ type enforceSnapNative struct {
 // EC, more snapshot combinations and live uncertain-outcome faults.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable pool snapshot context writes in one owned pool; checked cleanups remove the snapshot and the pool
 func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

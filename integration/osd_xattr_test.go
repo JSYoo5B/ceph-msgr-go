@@ -188,7 +188,6 @@ func xattrEncodedInventory(t *testing.T, data []byte) map[string]string {
 // increases are kept.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable edits fixture object xattrs and bytes; cleanup restores and natively verifies bytes, xattrs and mtime
 func TestCephOSDXattrsIntegration(t *testing.T) {
 	c, _, oracle, original := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

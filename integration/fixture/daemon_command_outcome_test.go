@@ -384,7 +384,7 @@ func TestDaemonCommandIdentityProjections(t *testing.T) {
 }
 
 // daemonCommandMDSSelector is the native test that declares
-// mds-applied-command (its //scenario:row declarations).
+// mds-applied-command (its //ceph: lines).
 const daemonCommandMDSSelector = "^TestCephAppliedMDSCommandIsNotReplayedIntegration$"
 
 func TestMDSCommandsProfileAdmitsOnlyTheExplicitAppliedCommandSelector(t *testing.T) {

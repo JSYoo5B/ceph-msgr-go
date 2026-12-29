@@ -298,12 +298,9 @@ const mdsSessionsCaseBudget = 4 * time.Minute
 // cancelled OPEN, reclaim EPERM and failover.
 //
 //spec:live MDS/CephFS transport
-//scenario:row mds-sessions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_sessions=1
-//scenario:row mds-sessions.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_sessions=1
-//scenario:row mds-sessions.aes.ip4.ceph-squid.t-mdssessions key=aes service=aes family=4 ceph=squid mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_sessions=1
-//scenario:row mds-sessions.aes.ip4.ceph-umbrella.t-mdssessions key=aes service=aes family=4 ceph=umbrella mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_sessions=1
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_sessions=1
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_sessions=1
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated evicts sessions natively, by autoclose and by reclaim, adding OSDMap blocklist entries it does not remove
 func TestCephMDSSessionsIntegration(t *testing.T) {
 	if nativeProfile().MDSSessions != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_SESSIONS=1 for owned native CephFS session acceptance")

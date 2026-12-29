@@ -14,7 +14,7 @@ import (
 )
 
 func TestServeRejectsRunOnlyInputsBeforeStaging(t *testing.T) {
-	for key, p := range map[string]profile{"sequence": {runtime: "host", sequence: "x"}, "suite_part": {runtime: "host", inputs: suitePartInput.variable + "=1/2"}} {
+	for key, p := range map[string]profile{"suite_part": {runtime: "host", inputs: suitePartInput.variable + "=1/2"}} {
 		out := t.TempDir()
 		err := serve(t.Context(), t.TempDir(), out, p)
 		if err == nil || !strings.Contains(err.Error(), key) {

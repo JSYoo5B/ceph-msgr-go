@@ -29,7 +29,7 @@ func TestMonPingProfileIsExplicitAndExclusive(t *testing.T) {
 		}
 	}
 	for _, extra := range []map[string]string{
-		{"CEPH_MSGR_TEST_MON_PING": "yes"}, {"CEPH_MSGR_TEST_OSD": "1"}, {"CEPH_MSGR_TEST_MGR_COUNT": "0"}, {"CEPH_MSGR_TEST_EXPIRE_TICKETS": "1"}, {"CEPH_MSGR_TEST_AUTH_EPOCH": "1"}, {"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1"}, {"CEPH_MSGR_STRESS_DURATION": "3m"}, {"CEPH_MSGR_TEST_MON_FREEZE": "1"}, {"CEPH_MSGR_TEST_RUN": "^TestCeph.*Integration$"},
+		{"CEPH_MSGR_TEST_MON_PING": "yes"}, {"CEPH_MSGR_TEST_OSD": "1"}, {"CEPH_MSGR_TEST_MGR_COUNT": "0"}, {"CEPH_MSGR_TEST_EXPIRE_TICKETS": "1"}, {"CEPH_MSGR_TEST_AUTH_EPOCH": "1"}, {"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION": "1"}, {"CEPH_MSGR_TEST_STRESS_DURATION": "3m"}, {"CEPH_MSGR_TEST_MON_FREEZE": "1"}, {"CEPH_MSGR_TEST_RUN": "^TestCeph.*Integration$"},
 	} {
 		config := map[string]string{"CEPH_MSGR_TEST_MON_PING": "1"}
 		for name, value := range extra {

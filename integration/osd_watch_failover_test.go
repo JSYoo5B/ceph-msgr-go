@@ -22,7 +22,6 @@ import (
 // reconnected handle and completes with its ACK.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts an OSD; cleanup waits active+clean without a pg_temp or placement proof
 func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("primary failover needs three BlueStore replicas")

@@ -45,7 +45,6 @@ func nativeCompoundSnapshot(t *testing.T, ctx context.Context, label string) mut
 // and readback evidence, not a native mixed-payload encoding.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated rewrites and deletes the shared fixture object; the restore rewrites bytes and mtime only, unverified
 func TestCephOSDCompoundIntegration(t *testing.T) {
 	c, ctx, oracle, original := osdFixture(t)
 	defer restoreMutationObject(t, c, oracle, original)

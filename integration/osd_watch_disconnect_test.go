@@ -21,7 +21,6 @@ import (
 // osd.ErrWatchDisconnected; nothing is re-registered automatically.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable watches owned UUID objects and deletes them; checked cleanup removes the remaining owned objects
 func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
 	var c *control.Client

@@ -27,7 +27,6 @@ import (
 // read-only credentials.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable edits owned UUID objects and native mirrors in the fixture pool; checked cleanup removes them
 func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
