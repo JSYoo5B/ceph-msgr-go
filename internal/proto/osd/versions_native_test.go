@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
@@ -20,8 +22,9 @@ func TestOSDStructureVersions(t *testing.T) {
 	for _, tc := range []struct {
 		family, path            string
 		history, stat, recovery byte
+		read, reply             byte
 	}{
-		{"tentacle", "testdata/", 10, 30, 3}, {"umbrella", "testdata/umbrella/", 11, 31, 4},
+		{"tentacle", "testdata/", 10, 30, 3, 3, 2}, {"umbrella", "testdata/umbrella/", 11, 31, 4, 4, 3},
 	} {
 		t.Run(tc.family, func(t *testing.T) {
 			b, err := os.ReadFile(tc.path + "osd-versions-native-provenance.json")
@@ -34,7 +37,7 @@ func TestOSDStructureVersions(t *testing.T) {
 				Decoded  bool              `json:"native_payload_decoder_verified"`
 				Fixtures map[string]string `json:"fixtures"`
 			}
-			if err := json.Unmarshal(b, &proof); err != nil || proof.Family != tc.family || !proof.Encoded || !proof.Decoded || len(proof.Fixtures) != 3 {
+			if err := json.Unmarshal(b, &proof); err != nil || proof.Family != tc.family || !proof.Encoded || !proof.Decoded || len(proof.Fixtures) != 6 {
 				t.Fatal("native OSD structure proof", err)
 			}
 			for _, item := range []struct {
@@ -56,6 +59,8 @@ func TestOSDStructureVersions(t *testing.T) {
 				t.Fatal("native recovery info version")
 			}
 			checkRecoveryInfo(t, raw)
+			checkECRead(t, tc.read, prototest.Hex(t, proof.Fixtures["ec_read"]))
+			checkECReadReply(t, tc.reply, prototest.Hex(t, proof.Fixtures["ec_read_reply"]), prototest.Hex(t, proof.Fixtures["ec_read_reply_data"]))
 		})
 	}
 }
@@ -106,5 +111,57 @@ func checkRecoveryInfo(t *testing.T, raw []byte) {
 		} else if !errors.Is(pushErr, cephosd.ErrOSDPeerContent) || !errors.Is(pullErr, cephosd.ErrOSDPeerContent) {
 			t.Fatalf("%s: sent: push %v, pull %v", tc.name, pushErr, pullErr)
 		}
+	}
+}
+
+// checkECRead carries a native ECSubRead in its message. The fields after the
+// identity, on Umbrella with the OMAP request, are Rest unchanged. Encoding
+// the received value gives the same message.
+func checkECRead(t *testing.T, version byte, raw []byte) {
+	t.Helper()
+	from, tid := ceph.PGShard{OSD: 1, Shard: 0}, uint64(0x6622)
+	want := cephosd.OSDECSubOpRead{MapEpoch: 56, MinEpoch: 53, Cost: 4096, Op: cephosd.ECSubRead{Version: version, From: from, TID: tid, Rest: nestedRest(t, raw, version, 2, 11+8)}}
+	e := wire.Encoder{}
+	encodeSPGID(&e, want.PG)
+	e.U32(want.MapEpoch)
+	e.Raw(raw)
+	e.U32(want.MinEpoch)
+	encodeTrace(&e, want.Trace)
+	e.U64(want.Cost)
+	m, err := osdPeerMessage(ecReadHeader, osdPeerPriorityDefault, 0, &e, nil, nil, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeOSDECSubOpRead(m, 4096)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("EC read %d/2: %+v, %v", version, got, err)
+	}
+	if again, err := EncodeOSDECSubOpRead(got, 4096); err != nil || !bytes.Equal(again.Front, m.Front) {
+		t.Fatalf("EC read %d/2 encoded: %v", version, err)
+	}
+}
+
+// checkECReadReply is checkECRead for the ECSubReadReply of a shard, whose
+// read buffers are the data segment.
+func checkECReadReply(t *testing.T, version byte, raw, data []byte) {
+	t.Helper()
+	from, tid := ceph.PGShard{OSD: 3, Shard: 2}, uint64(0x6622)
+	want := cephosd.OSDECSubOpReadReply{MapEpoch: 56, MinEpoch: 53, Data: data, Op: cephosd.ECSubReadReply{Version: version, From: from, TID: tid, Rest: nestedRest(t, raw, version, 2, 11+8)}}
+	e := wire.Encoder{}
+	encodeSPGID(&e, want.PG)
+	e.U32(want.MapEpoch)
+	e.Raw(raw)
+	e.U32(want.MinEpoch)
+	encodeTrace(&e, want.Trace)
+	m, err := osdPeerMessage(ecReadReplyHeader, osdPeerPriorityDefault, 0, &e, nil, data, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeOSDECSubOpReadReply(m, 4096)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("EC read reply %d/2: %+v, %v", version, got, err)
+	}
+	if again, err := EncodeOSDECSubOpReadReply(got, 4096); err != nil || !bytes.Equal(again.Front, m.Front) || !bytes.Equal(again.Data, m.Data) {
+		t.Fatalf("EC read reply %d/2 encoded: %v", version, err)
 	}
 }

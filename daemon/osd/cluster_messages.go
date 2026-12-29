@@ -582,7 +582,7 @@ func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, ma
 // ReplyECRead answers a MOSDECSubOpRead with the primary's shard,
 // the request's MinEpoch and the sub-operation TID. The consumer supplies
 // from, mapEpoch, reply (including its version) and data (the buffers of a
-// version-2 reply). The stock replica uses get_interval_start_epoch(), which
+// reply of version 2 or 3). The stock replica uses get_interval_start_epoch(), which
 // agrees with MinEpoch within the same PG interval (Ceph v20.2.4
 // src/osd/ECBackend.cc).
 func (m *ClusterMessage) ReplyECRead(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubReadReply, data []byte) (presence.Send, error) {

@@ -160,7 +160,7 @@ The index records neither completeness nor a passing run.
 | OSD daemon outgoing object operations | `daemon/osd.ObjectSession` and the shared daemon object session | Tentacle v6 on the legacy-v6 IPv4 profile. A stock primary answered chunked COPY_GET and DELETE from an OSD identity. Flush COPY_FROM, LIST_SNAPS and CALL are vector-only. Tier and manifest policy stay with the caller. |
 | OSD daemon recovery and backfill | `daemon/osd.ClusterPeer` and `ceph/osd` | On secure/aes256k and CRC/aes IPv4, a Tentacle or Umbrella primary restarted partial recovery across a PG interval change and completed backfill after a reservation rejection, digest and removal. Both size-2 PGs reached active+clean with a Go replica holding bytes in memory. Pull, recovery deletion, legacy reservation and EC recovery have no live evidence. Selection, persistence and reconciliation belong to the consumer. |
 | OSD daemon scrub messages | `daemon/osd.ClusterPeer` and `ceph/osd` | On secure/aes256k and CRC/aes IPv4, a Tentacle stock primary reserved, requested a map and released a Go replica on an empty size-2 PG. The primary reported a newer scrub stamp and active+clean. Deep scrub, preemption, rejection and a Go primary have no live coverage. The consumer owns scheduling, map contents and repair. |
-| OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Native CRC control frames and Go session transcripts. Stock and Go OSDs exchanged MOSDMap 4/3 on a cluster session. The stock peer caught up from an older epoch. On secure/aes256k and CRC/aes IPv4, a stock primary and Go replica resumed a stalled replication session and re-peered on a size-2 pool across Go replacement and stock restart. The stock primary discarded an injected old reply. Same-address restart with a changed cookie and reset continuations have only synthetic coverage. The Go parity replica acknowledged EC sub-operation writes on shard 2 (k=2, m=1) in both IPv4 modes. A Go primary activated stock replicas on fresh size-2 and k=2, m=1 PGs over secure IPv4. Stock librados completed one 8 KiB write per PG after replica commits. An offline BlueStore copy supplied the replicated bytes. EC sub-operation reads from stock data and parity shards reconstructed the stripe. Loss of a replica before a further read reply left its send uncertain. This covers fixture-owned transactions and empty initial logs only. Recovery and backfill exercised peering with a nonempty log on the stock primary. On split secure/aes256k IPv6 a stock primary sent a PG query and acknowledged the notification on the cluster network. Queued traffic across daemon replacement, peering with a nonempty log on the Go side and IPv6 replication remain unverified. Nested ECSubRead 2/1 is refused |
+| OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Native CRC control frames and Go session transcripts. Stock and Go OSDs exchanged MOSDMap 4/3 on a cluster session. The stock peer caught up from an older epoch. On secure/aes256k and CRC/aes IPv4, a stock primary and Go replica resumed a stalled replication session and re-peered on a size-2 pool across Go replacement and stock restart. The stock primary discarded an injected old reply. Same-address restart with a changed cookie and reset continuations have only synthetic coverage. The Go parity replica acknowledged EC sub-operation writes on shard 2 (k=2, m=1) in both IPv4 modes. A Go primary activated Tentacle or Umbrella replicas on fresh size-2 and k=2, m=1 PGs over secure IPv4. Stock librados completed one 8 KiB write per PG after replica commits. An offline BlueStore copy supplied the replicated bytes. EC sub-operation reads from stock data and parity shards reconstructed the stripe. Loss of a replica before a further read reply left its send uncertain. This covers fixture-owned transactions and empty initial logs only. Recovery and backfill exercised peering with a nonempty log on the stock primary. On split secure/aes256k IPv6 a stock primary sent a PG query and acknowledged the notification on the cluster network. Queued traffic across daemon replacement, peering with a nonempty log on the Go side and IPv6 replication remain unverified. Nested ECSubRead 2/1 is refused |
 | MON subscriptions | `client/control` streams and map reads, map watches in `client/osd` and `client/mds` | No authorization ACK, complete event history or autonomous map application |
 | OSD operations | `internal/proto/osd` package doc and request and profile contracts in `client/osd` | Explicit target, profile, version and feature requirements. No automatic placement or universal durability claim |
 | MDS/CephFS transport | `internal/proto/mds` and sessions in `client/mds` | Consumer-owned state, selected recovery profiles and incomplete high-level filesystem semantics |
@@ -529,7 +529,7 @@ a synthetic round trip, setup success or a skipped required case.
 | Ceph family | Target scope | Implementation | Native verification |
 | --- | --- | --- | --- |
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery and backfill of the OSD role |
+| Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
 | Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | 11 AES client cases |
 | Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | 10 AES client cases |
 | Quincy (17.2) and earlier | None. Dial refuses them | None | None |
@@ -588,6 +588,10 @@ CI does not repeat them yet (see [Tested releases](docs/contributing/ci.md#teste
   control cases used one MemStore replica.
 - A stock Umbrella primary recovered and backfilled a Go OSD replica on a
   size-2 pool, with secure AES256K and with CRC/AES.
+- A Go OSD primary activated stock Umbrella replicas on fresh size-2 and
+  k=2, m=1 PGs over secure AES256K. It committed one client write per PG and
+  reconstructed the EC stripe from sub-reads of the stock data and parity
+  shards. An Umbrella primary that reads from a Go shard is not verified.
 
 The daemon checks do not cover every peer message, a full daemon
 implementation or persistent storage.
@@ -634,8 +638,10 @@ the stored map. The MGR delivers those map bytes unchanged. Other profiles
 omit this bit. For service tickets, use explicit caps text with AllowAll
 false as required by src/auth/cephx/CephxProtocol.cc. The OSD boot check
 in src/mon/OSDMonitor.cc now requires SERVER_SQUID instead of SERVER_REEF.
-The daemon scope excludes ECSubRead 4 and ECSubReadReply 3. The OSD
-role receives ObjectRecoveryInfo 3/1 and 4/1 in pushes and pulls, keeps
+The OSD role carries ECSubRead 3/2 and 4/2 and ECSubReadReply 1/1, 2/2
+and 3/2, and keeps the appended OMAP fields as original bytes. The evidence
+for ECSubRead 4/2 and for OMAP content is native vectors only.
+The role receives ObjectRecoveryInfo 3/1 and 4/1 in pushes and pulls, keeps
 the original bytes and sends only 3/1, which v21.2.2 also reads.
 Compatible opaque peering fields retain their original bytes. The MGR
 accepts pg_stat_t 31/22 in MPGStats and reports the version and v30
