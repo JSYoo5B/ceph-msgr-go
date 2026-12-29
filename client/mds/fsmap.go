@@ -29,6 +29,11 @@ type FSMapOptions struct {
 // RawMap aliases RawFront after the epoch. Treat all slices as read-only.
 // MFSMap carries no cluster UUID. SourceGeneration identifies the local MON
 // session and cannot distinguish late frames of a previous subscription.
+//
+// The map's own creation time (btime) has no field here. It exists only in
+// structure version 8, which Squid and later releases write. Reef writes
+// version 7 without it. The first byte of RawMap is the structure version,
+// so a consumer that parses RawMap can tell an absent btime from a zero one.
 type FSMapUpdate struct {
 	Epoch            uint32
 	Filesystems      []cephmds.FilesystemMap
