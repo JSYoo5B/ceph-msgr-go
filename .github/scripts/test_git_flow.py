@@ -156,7 +156,7 @@ class Evidence(unittest.TestCase):
         self.refused("Release tests: cancelled")
 
     def test_a_release_or_area_that_did_not_run_is_refused(self):
-        for title in ("20.2.4 / mds (secure)", "20.2.6 / osd role (crc)"):
+        for title in ("20.2.4 / mds (secure)", "20.2.6 / osd role (crc)", "21.2.2 / rbd journal (secure)"):
             with self.subTest(title):
                 conclusion = self.tests["jobs"].pop(title)
                 self.refused(re.escape(title) + ": missing")

@@ -50,16 +50,19 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# The Ceph patches that the tests run on. Pull requests to develop use the first
-# one, the reference that tools/ceph_releases.json pins. The other releases that
-# SPEC.md supports are not here yet (issue 972).
-PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
-REFERENCE = PINNED["releases"][PINNED["reference"]]
-RELEASES = (REFERENCE["version"], "20.2.4")
-
 # The packages of native tests.
 PACKAGES = ("client/control", "daemon/mgr", "integration", "integration/fixture")
 AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has no other
+
+# The Ceph patches that the tests run on, each with the areas that run there. Pull
+# requests to develop use the default, the reference that tools/ceph_releases.json
+# pins. A release that SPEC.md supports is added one area at a time (issue 972).
+# Once all of them have every area, this needs no areas any more.
+PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
+IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
+DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("rbd", "rgw")}
+
 SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
                    r"|OSDReplicatedPG|OSDReplyV8|OSDRequestV9|OSDRoleControl|MDSSessions|MDSCephFSData|MDSCephFSInodeRequests"
@@ -126,25 +129,30 @@ def find_cases():
 
 # --- What to run -----------------------------------------------------------
 
-def select(words, cases, others, release=RELEASES[0]):
+def select(words, cases, others, release=DEFAULT):
     """{case name: why} for a selection. A word that starts no test on this
-    release is an error. A name also chooses the cases that run a test without
-    its own."""
-    chosen = {}
+    release is an error, and so is one that names a test or an area that does not
+    run there. smoke and all mean the areas that do. A name also chooses the cases
+    that run a test without its own."""
+    chosen, areas = {}, RELEASES[release]
     for word in words:
+        named = []
         if word == "smoke":
-            found = [name for name, case in cases.items() if SMOKE.fullmatch(case.test) and not case.suite]
+            found = [name for name, case in cases.items() if SMOKE.fullmatch(case.test) and not case.suite and case.area in areas]
         elif word == "all":
-            found = [name for name, case in cases.items() if not case.manual]
+            found = [name for name, case in cases.items() if not case.manual and case.area in areas]
         elif word.startswith("Test"):
             found = [name for name, case in cases.items() if name == word or fnmatch.fnmatchcase(case.test, word)]
             named = [test for test in others if fnmatch.fnmatchcase(test, word)]
-            found += [case.name for test in named if release == RELEASES[0] or not WITH_NATIVE_CLIENT.fullmatch(test)
+            found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test)
                       for case in cases_running(test, others[test], cases)]
-            if named and not found:
-                raise ValueError("%s has no test that runs on %s" % (word, release))
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
+        absent = sorted({cases[name].area for name in found}.union(area_of(others[test]) for test in named).difference(areas))
+        if absent:
+            raise ValueError("%s needs %s, and %s runs only %s" % (word, ", ".join(absent), release, ", ".join(areas)))
+        if named and not found:
+            raise ValueError("%s has no test that runs on %s" % (word, release))
         if not found:
             raise ValueError("no test matches " + repr(word))
         for name in found:
@@ -163,21 +171,21 @@ def cases_running(test, path, cases):
         or [case for case in cases.values() if case.suite and case.area == area_of(path)]
 
 
-def select_changed(paths, cases, others):
+def select_changed(paths, cases, others, release=DEFAULT):
     """{case name: why} for a pull request that changes these paths: smoke, and
-    the cases of the changed test files.
+    the cases of the changed test files, in the areas that the release runs.
 
     A push never runs a whole area, which takes hours. /ci require does that for
     the change that needs it.
     """
     if all(is_document(path) for path in paths):
         return {}
-    chosen, own = select(["smoke"], cases, others), {}
+    chosen, own = select(["smoke"], cases, others, release), {}
     for path in paths:
         found = [case for case in cases.values() if case.path == path]
         found += [case for test, place in others.items() if place == path for case in cases_running(test, path, cases)]
         for case in found:
-            if not case.manual and case.name not in chosen:
+            if not case.manual and case.area in RELEASES[release] and case.name not in chosen:
                 own.setdefault(case.name, path)
     if len(own) > CHANGED_CASES:
         print("::notice::Only smoke runs: the changed test files have %d more cases, and a push runs up to %d. "
@@ -315,7 +323,7 @@ def read_results(lines, case, compared):
 
 def run_case(case, release, evidence, deadline):
     """Start the cluster of one case and run its tests. Returns its record."""
-    compared = "osd_native_clients" in case.words and release == RELEASES[0]
+    compared = "osd_native_clients" in case.words and release == DEFAULT
     environment = {name: value for name, value in os.environ.items() if not name.startswith("CEPH_MSGR_")}
     environment.update(case_environment(case, release), CEPH_MSGR_TEST_DIAGNOSTICS=str(evidence),
                        CEPH_MSGR_JOB_DEADLINE=str(int(deadline)), **(native_clients() if compared else {}))
@@ -357,7 +365,7 @@ def fresh_directory(release):
 def run(entry, cases, output=None):
     """Run one job. Returns the problems, one line each."""
     release, ends = entry["release"], time.time() + JOB_MINUTES * 60
-    pull(REFERENCE["image"] if release == RELEASES[0] else "quay.io/ceph/ceph:v" + release)
+    pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
     evidence = Path(output).resolve().parent if output else fresh_directory(release)
     before, records, problems = docker_resources(), {}, []
     directories = evidence_names(entry["cases"], cases)
@@ -412,7 +420,7 @@ def main(argv=None):
                           ("run", "run the chosen tests here")):
         child = commands.add_parser(command, help=text)
         child.add_argument("words", nargs="*", help="smoke, all, an area, or a test name pattern")
-        child.add_argument("--release", action="append", choices=[*RELEASES, "all"], help="Ceph release, or all; default " + RELEASES[0])
+        child.add_argument("--release", action="append", choices=[*RELEASES, "all"], help="Ceph release, or all; default " + DEFAULT)
         if command != "run":
             child.add_argument("--changed", metavar="BASE", help="what a pull request onto BASE runs")
         if command == "plan":
@@ -422,27 +430,32 @@ def main(argv=None):
     child.add_argument("--output", help="write the results to this file, and what the tests saved beside it")
     child = commands.add_parser("env", help="print what the fixture reads for one case, to start its cluster by hand")
     child.add_argument("case", help="a name that list prints")
-    child.add_argument("--release", choices=RELEASES, default=RELEASES[0])
+    child.add_argument("--release", choices=RELEASES, default=DEFAULT)
     commands.add_parser("cases", help="print every case, and the cases of the other tests, as JSON for the tests of the fixture")
     args = parser.parse_args(argv)
     cases, others = find_cases()
     if args.command == "job":
         return 1 if run(json.loads(args.json), cases, args.output) else 0
     if args.command == "cases":
-        print(json.dumps({"cases": [{"name": case.name, "test": case.test, "env": case_environment(case, RELEASES[0])} for case in cases.values()],
+        print(json.dumps({"cases": [{"name": case.name, "test": case.test, "env": case_environment(case, DEFAULT)} for case in cases.values()],
                           "others": {test: [case.name for case in cases_running(test, path, cases)]
                                      for test, path in others.items()}}))
         return 0
     if args.command == "env":
         if args.case not in cases:
             parser.error("no case " + repr(args.case))
+        try:
+            select([args.case], cases, others, args.release)
+        except ValueError as error:
+            parser.error(str(error))
         for name, value in case_environment(cases[args.case], args.release).items():
             print("export %s='%s'" % (name, value))
         return 0
-    releases = [r for value in args.release or RELEASES[:1] for r in (RELEASES if value == "all" else (value,))]
+    releases = [r for value in args.release or [DEFAULT] for r in (RELEASES if value == "all" else (value,))]
     try:
         if args.command != "run" and args.changed:
-            chosen = dict.fromkeys(releases, select_changed(changed_paths(args.changed), cases, others))
+            paths = changed_paths(args.changed)
+            chosen = {release: select_changed(paths, cases, others, release) for release in releases}
         elif not args.words:
             parser.error("name the tests")
         else:
@@ -450,10 +463,10 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
     if args.command == "list":
-        chosen = chosen[releases[0]]
-        for name in sorted(chosen, key=lambda name: (cases[name].area, name)):
-            print("%-4s %s   (%s)" % (cases[name].area, name, chosen[name]))
-        print("%d tests" % len(chosen))
+        for release, names in chosen.items():
+            for name in sorted(names, key=lambda name: (cases[name].area, name)):
+                print("%-4s %s   (%s)" % (cases[name].area, name, names[name]))
+            print("%d tests on %s" % (len(names), release))
         return 0
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]

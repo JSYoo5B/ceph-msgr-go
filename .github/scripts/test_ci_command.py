@@ -9,7 +9,7 @@ from unittest import mock
 import ci_command as ci
 
 OLD, NEW = "a" * 40, "b" * 40
-DEFAULT = ci.tests.RELEASES[0]
+DEFAULT = ci.tests.DEFAULT
 COMMIT = ci.CALLED + "Commit "
 
 
@@ -447,12 +447,23 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 20.2.4 19.2.8", "the tests run on Ceph 20.2.6 and 20.2.4, not on 19.2.8")
+        self.refused("/ci require rbd on 20.2.4 19.2.8", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, not on 19.2.8")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         # Without its C++ client it skips, and the suites that run it pass.
         self.refused("/ci require TestCephOSDSparseReadIntegration on all", "TestCephOSDSparseReadIntegration has no test that runs on 20.2.4")
         self.assertTrue(self.say("/ci require TestCephOSDSparseReadIntegration"))
+
+    def test_an_area_that_the_release_does_not_run_is_refused(self):
+        self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
+        for area in ("mon", "mgr", "mds", "osd"):
+            for body in ("/ci require %s on 21.2.2", "/ci run %s on 21.2.2", "/ci require rgw %s on 21.2.2",
+                         "/ci require rgw on 21.2.2\n/ci run %s on all"):
+                with self.subTest(body % area):
+                    self.refused(body % area, "%s needs %s, and 21.2.2 runs only rbd, rgw" % (area, area))
+        self.refused("/ci require TestCephMapWaitIntegration on 21.2.2", "21.2.2 runs only rbd, rgw")
+        self.refused("/ci require TestCeph*DWrit*eIntegration on 21.2.2", "needs osd, and 21.2.2 runs only rbd, rgw")
+        self.assertEqual(self.say("/ci require rbd rgw on 21.2.2"), ["ci require: rbd on 21.2.2", "ci require: rgw on 21.2.2"])
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")

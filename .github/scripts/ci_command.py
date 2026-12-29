@@ -82,7 +82,7 @@ def parse(body):
         verb, rest = (words[1:2] or [""])[0], words[2:]
         if verb not in VERBS:
             raise ValueError("use one of: /ci " + ", /ci ".join(VERBS))
-        releases = [tests.RELEASES[0]]
+        releases = [tests.DEFAULT]
         if "on" in rest:
             split = rest.index("on")
             rest, named = rest[:split], rest[split + 1:]
@@ -257,7 +257,7 @@ def planned(comment, number, sha):
     for item in wanted:
         word, release = item.split(" on ")
         if release not in tests.RELEASES:
-            raise ValueError("the tests run on Ceph %s, not on %s" % (" and ".join(tests.RELEASES), release))
+            raise ValueError("the tests run on Ceph %s, not on %s" % (", ".join(tests.RELEASES), release))
         groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
     return wanted, tests.matrix(groups)
 

@@ -54,7 +54,7 @@ The area of a file is the first word of its path that names one, the file name f
 so `integration/osd_upmap_test.go` belongs to `osd`. Manual tests never run by
 themselves.
 
-Pull requests to `main` and `support/*` run every area on every tested release
+Pull requests to `main` and `support/*` run every tested release with all its areas
 (see [Release pull requests](#release-pull-requests)).
 
 A new push cancels the runs of the previous commit.
@@ -85,12 +85,12 @@ per line:
   chooses every cluster that runs it.
 - A command starts its line. Text in a code block, indented text and quotes are
   examples and do nothing.
-- `on` takes `20.2.6`, `20.2.4`, both, or `all`. Without it the default release,
-  20.2.6, runs.
+- `on` takes [tested releases](#tested-releases) or `all`. Without it the default
+  release, 20.2.6, runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
-  Naming a release on which a selection has no test is such a mistake. That is the
-  case for the five tests that compare with a C++ client, which is built for the
-  default release only.
+  Naming a release that does not run the selected area or test is such a mistake,
+  also as part of `all`: name the releases for `osd` instead. The five tests that
+  compare with a C++ client run only on the default release, for which it is built.
 - The same holds for `/ci drop` and `/ci retry` of something that is not required.
   What is required can be dropped even if its test no longer exists.
 - Each selection and release has its own commit status that links to its run:
@@ -165,22 +165,29 @@ that the fixture kept.
 
 ## Tested releases
 
-Native tests run on two patches of Tentacle: 20.2.6, the default and the reference
-of [SPEC.md](../../SPEC.md#reference-and-release-admission), and 20.2.4. Nothing else
-can be chosen, in a command, by hand or on your machine. `RELEASES` in
-`.github/scripts/tests.py` names them.
+| Release | Areas |
+| --- | --- |
+| Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
+| Tentacle 20.2.4 | All |
+| Umbrella 21.2.2 | `rbd`, `rgw` |
 
-The library supports more releases than CI tests. Reef, Squid and Umbrella have only
-the evidence that SPEC.md records. They are added one after another
-([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
+Nothing else can be chosen, in a command, by hand or on your machine. On a release
+that does not run every area, `all` and `smoke` mean their tests in its areas, and a
+selection that names another area or test is refused. So is a pattern that reaches
+one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each area runs every
+cluster that its tests declare.
+
+The library supports more releases than CI tests. Reef, Squid and the other areas of
+Umbrella have only the evidence that SPEC.md records. They are added one area at a
+time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ## Periodic runs
 
 Periodic runs one job a day for each tested release, one after another, so it uses
-one runner at a time. It covers every automatic case. That is far more than a day
-allows, so each job takes the cases with the fewest runs on its release, then those
-with the fewest runs anywhere, until an hour of tests is planned. The remaining ties
-are broken by a shuffle that depends on the date.
+one runner at a time. It covers every automatic case in the areas of the release.
+That is far more than a day allows, so each job takes the cases with the fewest runs
+on its release, then those with the fewest runs anywhere, until an hour of tests is
+planned. The remaining ties are broken by a shuffle that depends on the date.
 
 New tests have run zero times, so they come first by themselves. With more than six
 releases, the six with the fewest runs per case get the jobs of a day.
@@ -193,7 +200,7 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-tested release, 98 jobs. Its required check is `Release tests` instead
+tested release in its areas, 105 jobs. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 

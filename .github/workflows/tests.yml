@@ -3,7 +3,7 @@ name: Tests
 # Native tests with real Ceph.
 #
 #   pull request to develop          smoke and the changed tests, on the default release
-#   pull request to main, support/*  every test on every tested release
+#   pull request to main, support/*  every test on every tested release, in the areas it runs
 #   weekly                           the smoke tests on ARM64
 #   manual                           any selection
 #
@@ -23,10 +23,12 @@ on:
         default: smoke
       release:
         type: choice
-        options: ['20.2.6', '20.2.4', all]
+        options: ['20.2.6', '20.2.4', '21.2.2', all]
+        default: '20.2.6'
       runner:
         type: choice
         options: [ubuntu-24.04, ubuntu-24.04-arm]
+        default: ubuntu-24.04
 
 permissions:
   contents: read
