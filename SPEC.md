@@ -597,6 +597,9 @@ The Reef listsnaps CLI omits the sequence. Tests compare the OSD sequence
 to the MDS snapshot context and compare clone details against the CLI.
 Reef does not expose the later MGR autotune and MDS async directory
 operation switches. The tests make no claims about those settings.
+The full FSMap of Reef has structure version 7, without the btime of version 8.
+Over secure IPv4 with AES, WatchFSMap matched the stock fs dump through a
+standby takeover, and StandbyCommand returned the same reply as libcephfs.
 
 IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
 and the cross product of profiles, modes and key types remain unverified

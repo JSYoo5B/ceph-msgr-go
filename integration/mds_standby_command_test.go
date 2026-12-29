@@ -20,7 +20,7 @@ import (
 // libcephfs mds_command by GID, using identical JSON, binary input and
 // credentials. Stock fs dump checks the full map at the selected epoch.
 // The disposable cluster owns both filesystems, the daemons and the key.
-// This covers secure IPv4 on Tentacle, without promotion or reply loss.
+// This covers secure IPv4 on Tentacle and Reef, without promotion or reply loss.
 //
 //spec:live MDS/CephFS transport
 //ceph:cluster osd=1 capabilities=full-fsmap
