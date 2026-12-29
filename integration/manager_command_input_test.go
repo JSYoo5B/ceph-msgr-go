@@ -33,6 +33,22 @@ type crashReport struct {
 // stores a report (PyModule::mgr_store_prefix, module name, "crash/<id>").
 func crashStoreKey(id string) string { return "mgr/crash/crash/" + id }
 
+// crashRefused reports whether the crash module refused a command with this
+// message and with the status of the selected release: a positive EINVAL, which
+// is no error, or since Umbrella a negative one.
+func crashRefused(t *testing.T, result ceph.Result, err error, message string) bool {
+	t.Helper()
+	if !strings.Contains(result.Message, message) {
+		return false
+	}
+	if testcluster.FixtureRelease(t).Number < 21 {
+		return err == nil && result.Code == 22
+	}
+	var refused *ceph.CommandError
+	var unknown *messenger.OutcomeUnknownError
+	return errors.As(err, &refused) && !errors.As(err, &unknown) && result.Code == -22 && refused.Code == -22
+}
+
 // readCrashStore reads a crash record from the MON's config-key store through
 // an independent client. A missing key is reported as ok=false.
 func readCrashStore(ctx context.Context, observer *control.Client, id string) (crashReport, bool, error) {
@@ -68,13 +84,15 @@ func readCrashStore(ctx context.Context, observer *control.Client, id string) (c
 // Cells:
 //   - applied: a report with a multi-byte UTF-8 field is posted once; the MON
 //     key holds the module's serialization of exactly those fields.
-//   - module status: malformed input returns the module's own positive 22
-//     and text as a Result without a CommandError, and nothing is stored; a
-//     module command that takes no input refuses one with -22.
+//   - module status: malformed input returns the module's own status and
+//     text unchanged, and nothing is stored; a module command that takes no
+//     input refuses one with -22. The crash module refuses with a positive 22
+//     before Umbrella, which is a Result without a CommandError, and with -22
+//     since then (ceph/ceph/blob/v21.2.2/src/pybind/mgr/crash/module.py).
 //   - canceled before transmission: a client's dial to the manager is held
 //     and the post is canceled; it returns the bare context error, the dial
 //     never produced a connection, nothing is stored, and the same client
-//     then reads the absence through the manager (positive 22, "not found").
+//     then reads the absence through the manager (22 or -22, "not found").
 //   - Tell input: MonTell, MgrTell, MonTellTo and MgrTellTo of `version`
 //     with binary input answer exactly as without it. The stock daemons
 //     decode MCommand's data segment and pass it to their admin-socket
@@ -160,8 +178,8 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		command := post(malformed, "")
 		command.Input = bytes.Replace(command.Input, []byte(`"timestamp":`), []byte(`"time":`), 1)
 		result, err := c.MgrCommand(ctx, command)
-		if err != nil || result.Code != 22 || !strings.Contains(result.Message, "malformed crash metadata") || len(result.Data) != 0 {
-			t.Fatal("the module's positive status was not returned unchanged", result.Code, result.Message, err)
+		if !crashRefused(t, result, err, "malformed crash metadata") || len(result.Data) != 0 {
+			t.Fatal("the module's status was not returned unchanged", result.Code, result.Message, err)
 		}
 		if _, present, err := readCrashStore(ctx, observer, malformed); err != nil || present {
 			t.Fatal("a refused report was stored", present, err)
@@ -247,7 +265,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		}
 		info, _ := json.Marshal(map[string]string{"prefix": "crash info", "id": canceled})
 		result, err := subject.MgrCommand(ctx, ceph.Command{JSON: info})
-		if err != nil || result.Code != 22 || !strings.Contains(result.Message, "not found") {
+		if !crashRefused(t, result, err, "not found") {
 			t.Fatal("the manager knows the canceled report, or the client did not recover", result.Code, result.Message, err)
 		}
 		mu.Lock()

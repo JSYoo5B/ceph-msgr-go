@@ -1203,6 +1203,10 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.mu.Lock()
 	startEvent := len(peers.events)
 	peers.mu.Unlock()
+	updates := "0"
+	if testcluster.FixtureRelease(t).Number >= 21 {
+		updates = "0+0" // client and subvolume metrics (MetricAggregator.cc)
+	}
 	var ping, beat bool
 	for round := 0; !ping || !beat; round++ {
 		select {
@@ -1220,7 +1224,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 				continue
 			}
 			for _, line := range r.Log {
-				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying 0 updates for rank=1 with sequence number %d", v.Sequence)) {
+				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying %s updates for rank=1 with sequence number %d", updates, v.Sequence)) {
 					ping = true
 					t.Log("stock:", line)
 				}
