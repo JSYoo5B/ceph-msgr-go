@@ -97,8 +97,8 @@ class Case(unittest.TestCase):
     def finish(self, results, sha=None, run=None, status=ci.REQUIRE):
         """End a run, the last one by default, whose items had these job conclusions."""
         run = run or self.run_id
-        self.github.jobs[run] = [{"name": "%s / x %d" % (item, number), "conclusion": conclusion}
-                                 for item, conclusions in results.items() for number, conclusion in enumerate(conclusions)]
+        self.github.jobs[run] = [{"name": "%s / %s" % (item, name), "conclusion": conclusion}
+                                 for item, conclusions in results.items() for name, conclusion in zip(("osd role", "osd erasure", "mon"), conclusions, strict=False)]
         with mock.patch.dict(os.environ, {"GITHUB_RUN_ID": str(run)}):
             ci.finish(7, sha or self.github.sha, [status + item for item in results])
 
@@ -308,7 +308,7 @@ class Commands(Case):
             with mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": event.name}):
                 ci.main(["accept", "--head-directory", str(ci.tests.ROOT)])
         self.assertEqual([(job["title"], job["cases"]) for job in json.loads(self.outputs["jobs"])],
-                         [("TestCephMapWaitI* on 19.2.8 / mon", [name for name, case in sorted(ci.tests.find_cases()[0].items())
+                         [("TestCephMapWaitI* on 19.2.8 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
                                                              if case.test == "TestCephMapWaitIntegration"])])
         self.assertEqual(self.outputs["sha"], OLD)
 

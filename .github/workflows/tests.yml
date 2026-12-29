@@ -79,7 +79,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.jobs != '[]'
     runs-on: ${{ matrix.job.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     cache-mode: read
     strategy:
       fail-fast: false

@@ -80,7 +80,7 @@ jobs:
     name: ${{ matrix.job.title }}
     needs: plan
     runs-on: ${{ matrix.job.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     cache-mode: read
     strategy:
       fail-fast: false

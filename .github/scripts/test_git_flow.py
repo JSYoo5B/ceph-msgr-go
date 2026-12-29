@@ -1,4 +1,5 @@
 import copy
+import re
 import unittest
 from unittest import mock
 
@@ -117,7 +118,7 @@ class Evidence(unittest.TestCase):
         self.refused("check out " + SHA)
 
     def test_a_run_of_another_pull_request_with_the_same_head_is_no_evidence(self):
-        smoke = ["Plan", git_flow.INTEGRATION, "20.2.6 / osd 1"]
+        smoke = ["Plan", git_flow.INTEGRATION, "20.2.6 / osd (secure)"]
         self.add("tests.yml", smoke, "#9 into develop")
         self.check()  # the newer run of #9 does not hide the one of #5
         self.runs.remove(self.tests)
@@ -137,10 +138,10 @@ class Evidence(unittest.TestCase):
         self.refused("Release tests: cancelled")
 
     def test_a_release_or_area_that_did_not_run_is_refused(self):
-        for title in ("19.2.8 / mds 1", "20.2.6 / osd 2"):
+        for title in ("19.2.8 / mds (secure)", "20.2.6 / osd role (crc)"):
             with self.subTest(title):
                 conclusion = self.tests["jobs"].pop(title)
-                self.refused(title + ": missing")
+                self.refused(re.escape(title) + ": missing")
                 self.tests["jobs"][title] = conclusion
 
     def test_a_failed_missing_or_skipped_check_is_refused(self):

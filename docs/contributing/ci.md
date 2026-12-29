@@ -10,7 +10,7 @@ Native tests start real Ceph clusters. They are chosen by area or by test name.
 One script, `.github/scripts/tests.py`, does this in CI and on your machine:
 
 1. A workflow decides which tests to run, on which Ceph release.
-2. `tests.py plan` makes jobs of each area, such as `osd 3`.
+2. `tests.py plan` makes a job of each topic, such as `osd erasure copyfrom`.
 3. Each job runs `tests.py job`, which starts one cluster per declared case, runs
    its tests and reports what failed.
 
@@ -105,12 +105,17 @@ other record, so deleting or editing a command changes what is required.
 The name of a job says what it ran:
 
 ```text
-Tests / 20.2.6 / osd 3
-Tests / 20.2.6 / mgr 1
+Tests / 20.2.6 / osd erasure copyfrom (secure)
+Tests / 20.2.6 / rbd journal (crc)
+Tests / 20.2.6 / osd suites (secure)
 ```
 
-These are tests on Ceph 20.2.6, by area. An area with many tests has several
-numbered jobs.
+These are tests on Ceph 20.2.6. The topic is the start of the names of their
+files, `integration/osd_erasure_copyfrom_*_test.go`, if at least three files share
+it. Files that share less are together in the job of their area, such as `osd`.
+The `//ceph:suite` lines of an area are its `suites`. The last word is the
+connection mode of the clusters. If a job takes too long, give some of its files a
+common name of their own.
 
 Open the failed job. Its annotation names the case, and the job summary shows
 the end of the output and the command that runs it again:
@@ -130,9 +135,10 @@ python3 .github/scripts/tests.py run 'TestCephMapWaitIntegration key_type=aes' -
 Run a failed job again only to learn whether the failure repeats. A test that
 passes on the second attempt is flaky and needs an issue.
 
-Each job saves an artifact with its own name, such as `20.2.6 osd 3`, for 14
-days. It holds `results.json` with the result and time of every case, and one
-directory per case with the logs and observations that the fixture kept.
+Each job saves an artifact with its own name, such as
+`20.2.6 osd role (crc)`, for 14 days. It holds `results.json` with the result and
+time of every case, and one directory per case with the logs and observations
+that the fixture kept.
 
 ## Releases and clusters
 
@@ -183,7 +189,7 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-supported release, about 200 jobs. Its required check is `Release tests` instead
+supported release, about 130 jobs. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 

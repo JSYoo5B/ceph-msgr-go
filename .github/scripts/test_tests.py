@@ -88,6 +88,8 @@ class Selection(unittest.TestCase):
             source = (tests.ROOT / case.path).read_text(encoding="utf-8")
             if '"github.com/JSYoo5B/ceph-msgr-go/daemon/' in source:  # Dial of a daemon role refuses Squid
                 self.assertGreaterEqual(case.since, 20, case.name)
+            elif "Optimized" in case.test:  # allow_ec_optimizations of a pool
+                self.assertGreaterEqual(case.since, 20, case.name)
             elif "request-v9" in case.words.get("osd_profile", ""):   # and that of the v9 profile Reef
                 self.assertGreaterEqual(case.since, 19, case.name)
 
@@ -111,12 +113,24 @@ class Jobs(unittest.TestCase):
     def names(self, release, why):
         return tests.runnable(dict.fromkeys(self.cases, why), self.cases, release)
 
-    def test_an_area_is_split_into_jobs_of_neighbors(self):
+    def test_a_job_is_named_after_the_topic_of_its_files_and_the_connection_mode(self):
+        def case(test, path, *words, suite=False):
+            return tests.Case("TestCeph%sIntegration" % test, path, suite, list(words))
         cases = {case.name: case for case in (
-            tests.Case("TestCephA%02dIntegration" % number, "integration/osd_a_test.go", False, []) for number in range(9))}
-        jobs = tests.split(dict.fromkeys(cases, "osd"), cases, "20.2.6")
-        self.assertEqual([(job["name"], len(job["cases"])) for job in jobs], [("osd 1", 5), ("osd 2", 4)])
-        self.assertEqual(jobs[1]["cases"][0], "TestCephA01Integration")
+            case("Pairs", "integration/osd_erasure_copyfrom_pairs_test.go"), case("Loss", "integration/osd_erasure_copyfrom_loss_test.go"),
+            case("Chunks", "integration/osd_erasure_copyfrom_chunks_test.go", "connection_mode=crc"),
+            case("Append", "integration/osd_erasure_append_test.go"), case("Upmap", "integration/osd_upmap_test.go"),
+            case("Mirror", "integration/cephfs_mirror_test.go"), case("OSDIO", "integration/osd_test.go", suite=True),
+            *(case("Service" + name, "client/control/integration_service_map_%s_test.go" % name) for name in ("large", "binding", "lifecycle")))}
+        jobs = tests.split(dict.fromkeys(cases, "all"), cases, "20.2.6")
+        self.assertEqual({job["name"]: len(job["cases"]) for job in jobs}, {
+            "mds (secure)": 1, "mon service map (secure)": 3, "osd (secure)": 1, "osd erasure (secure)": 1,
+            "osd erasure copyfrom (crc)": 1, "osd erasure copyfrom (secure)": 2, "osd suites (secure)": 1})
+
+    def test_the_evidence_of_a_case_is_named_after_it(self):
+        self.assertEqual(sorted(tests.evidence_names(self.cases, self.cases).values()), [
+            "TestCephAIntegration", "TestCephAIntegration key_type=aes service_cipher=aes",
+            "TestCephAIntegration osd_replicas=3", "TestCephBIntegration", "TestCephCIntegration"])
 
     def test_every_cluster_runs_on_the_default_release_and_each_size_on_the_others(self):
         self.assertEqual(len(self.names("20.2.6", "all")), 5)
@@ -144,7 +158,8 @@ class Jobs(unittest.TestCase):
         jobs = tests.split({"TestCephCIntegration suite": "mon"}, self.cases, "20.2.6")
         found = tests.matrix([("mon on 20.2.6", jobs), ("TestCephC* on 20.2.6", jobs)])
         self.assertEqual([(job["title"], job["artifact"]) for job in found],
-                         [("mon on 20.2.6 / mon", "20.2.6 mon"), ("TestCephC* on 20.2.6 / mon", "20.2.6 mon (2)")])
+                         [("mon on 20.2.6 / mon suites (secure)", "mon on 20.2.6 mon suites (secure)"),
+                          ("TestCephC* on 20.2.6 / mon suites (secure)", "TestCephC_ on 20.2.6 mon suites (secure)")])
 
     def test_more_jobs_than_github_accepts_are_refused(self):
         with self.assertRaisesRegex(ValueError, "257 jobs"):
@@ -154,7 +169,10 @@ class Jobs(unittest.TestCase):
         cases, only_in_suites = tests.find_cases()
         jobs = tests.plan(tests.select(["all"], cases, only_in_suites), cases, tests.RELEASES)
         self.assertEqual({job["release"] for job in jobs}, set(tests.RELEASES))
-        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z]+( \d+)?", job["name"])])
+        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z ]+ \((secure|crc)\)", job["name"])])
+        self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
+        for job in jobs:
+            self.assertEqual(len(set(tests.evidence_names(job["cases"], cases).values())), len(job["cases"]), job["title"])
 
 
 class Declarations(unittest.TestCase):

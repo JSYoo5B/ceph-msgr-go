@@ -15,8 +15,16 @@ These words are for this script instead:
   manual=1               a long run; only by name
   osd_native_clients=1   compare with the C++ clients (tools/osd_native_clients.py)
 
-Files are named after what they are about, and so are the jobs: osd_upmap_test.go
-belongs to osd. A selection is a list of words. Each is one of
+Files are named after what they are about, and so are the jobs. The start of a
+name that three files share is a topic, and each topic is one job for each
+connection mode:
+
+  osd_erasure_copyfrom_pairs_test.go   osd erasure copyfrom (secure)
+  rbd_journal_trim_test.go             rbd journal (crc)
+  osd_upmap_test.go                    osd (secure), with the other single files
+  //ceph:suite in osd_test.go          osd suites (secure)
+
+A selection is a list of words. Each is one of
 
   smoke           a short test of every area
   all             everything that is not manual
@@ -66,9 +74,9 @@ WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|Snap
 
 RUNNER = "ubuntu-24.04"
 MATRIX = 256         # the jobs that GitHub accepts in one matrix
-CASES = 8            # in one job: about 45 minutes, and 100 for the slowest ones
+TOPIC_FILES = 3      # that share the start of their names
 CASE_MINUTES = 40    # the slowest suite needs 27
-JOB_MINUTES = 110    # below the job timeout in the workflows
+JOB_MINUTES = 170    # below the job timeout in the workflows
 
 
 # --- What exists -----------------------------------------------------------
@@ -201,17 +209,30 @@ def runnable(chosen, cases, release):
     return list(distinct.values())
 
 
+def topics(paths):
+    """{path: topic}. A topic is the longest start of a file name that
+    TOPIC_FILES files share, and it begins with the area."""
+    words, starts = {}, collections.Counter()
+    for path in paths:
+        area = area_of(path)
+        name = re.sub(r"^integration_|(_integration)?_test\.go$", "", Path(path).name).split("_")
+        if SAME_AREA.get(name[0], name[0]) == area:
+            name = name[1:]
+        words[path] = [area, *name]
+        starts.update(tuple(words[path][:end]) for end in range(2, len(words[path]) + 1))
+    return {path: " ".join(max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
+                               key=len, default=name[:1])) for path, name in words.items()}
+
+
 def split(chosen, cases, release, runner=RUNNER):
-    """The jobs of each area. Neighbors take about the same time, so they go to
-    different jobs."""
-    areas = collections.defaultdict(list)
+    """One job for each topic and connection mode. If a job takes too long, name
+    some of its files after a topic of their own."""
+    named, members = topics({case.path for case in cases.values()}), collections.defaultdict(list)
     for name in runnable(chosen, cases, release):
-        areas[cases[name].area].append(name)
-    jobs = []
-    for area, members in sorted(areas.items()):
-        count = -(-len(members) // CASES)
-        jobs += [job(members[i::count], area + (" %d" % (i + 1) if count > 1 else ""), release, runner) for i in range(count)]
-    return jobs
+        case = cases[name]
+        topic = case.area + " suites" if case.suite else named[case.path]
+        members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
+    return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
 
 def major(release):
@@ -220,17 +241,18 @@ def major(release):
 
 def matrix(groups):
     """The matrix of a workflow, from (group, jobs) pairs. GitHub shows each job
-    as "workflow / group / name", such as "Tests / 20.2.6 / osd 3"."""
-    entries, saved = [], collections.Counter()
-    for group, jobs in groups:
-        for entry in jobs:
-            artifact = entry["release"] + " " + entry["name"]
-            saved[artifact] += 1
-            entries.append({**entry, "title": group + " / " + entry["name"],
-                            "artifact": artifact + (" (%d)" % saved[artifact] if saved[artifact] > 1 else "")})
+    as "workflow / group / name", such as "Tests / 20.2.6 / osd role (crc)", and
+    saves its artifact as "20.2.6 osd role (crc)"."""
+    entries = [{**entry, "title": group + " / " + entry["name"], "artifact": file_name(group + " " + entry["name"])}
+               for group, jobs in groups for entry in jobs]
     if len(entries) > MATRIX:
         raise ValueError("%d jobs are more than the %d of one run" % (len(entries), MATRIX))
     return entries
+
+
+def file_name(text):
+    """The text without what an artifact may not have in a name."""
+    return re.sub(r'["<>|*?:/\\]+', "_", text)
 
 
 def plan(chosen, cases, releases, runner=RUNNER):
@@ -350,15 +372,28 @@ def run_case(case, release, evidence, deadline):
             "problems": problems, "skipped": skipped, "output": lines}
 
 
+def evidence_names(names, cases):
+    """{case name: directory}: the test, and what tells its clusters apart if the
+    job starts several."""
+    found = {}
+    for name in names:
+        case = cases[name]
+        others = [cases[other].words.items() for other in names if cases[other].test == case.test]
+        own = ["=".join(word) for word in case.words.items() if not all(word in words for words in others)]
+        found[name] = file_name(" ".join([case.test, *own]))[:150]
+    return found
+
+
 def run(entry, cases, output=None):
     """Run one job. Returns the problems, one line each."""
     release, ends = entry["release"], time.time() + JOB_MINUTES * 60
     pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
     evidence = Path(output).resolve().parent if output else ROOT / "artifacts"
     before, records, problems = docker_resources(), {}, []
-    for number, name in enumerate(entry["cases"], 1):
+    directories = evidence_names(entry["cases"], cases)
+    for name in entry["cases"]:
         minutes = JOB_MINUTES if cases[name].manual else CASE_MINUTES
-        directory = evidence / ("%02d %s" % (number, cases[name].test))
+        directory = evidence / directories[name]
         directory.mkdir(parents=True, exist_ok=True)
         records[name] = run_case(cases[name], release, directory, min(ends, time.time() + minutes * 60))
         problems += [name + ": " + problem for problem in records[name]["problems"]]

@@ -103,7 +103,7 @@ def main(argv=None):
     if args.command == "plan":
         planned = plan(ledger, names, today)
         tests.write_output("jobs", json.dumps(tests.matrix(
-            (release, [tests.job(chosen, "%d tests" % len(chosen), release)]) for release, chosen in planned)))
+            (release, [tests.job(chosen, "least run tests", release)]) for release, chosen in planned)))
         return 0
     results = [json.loads(path.read_text(encoding="utf-8")) for path in args.results]
     record(ledger, results, today)
