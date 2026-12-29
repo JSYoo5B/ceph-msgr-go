@@ -78,7 +78,7 @@ const (
 )
 
 // mdsRolePeerLogPattern selects the stock MDS's log lines of interest.
-var mdsRolePeerLogPattern = regexp.MustCompile(`got heartbeat |applying 0 updates for rank=|received session reset full=|Migrator|export|import|resolve|rejoin|handle_mds_map|is_stale|stale|mark_down|MDSRank|mds\.[0-9]\.cache|discover`)
+var mdsRolePeerLogPattern = regexp.MustCompile(`got heartbeat |updates for rank=|received session reset full=|Migrator|export|import|resolve|rejoin|handle_mds_map|is_stale|stale|mark_down|MDSRank|mds\.[0-9]\.cache|discover`)
 
 // mdsRolePeerDir is a directory name of the pin action.
 var mdsRolePeerDir = regexp.MustCompile(`^[a-z][a-z0-9]{0,62}$`)

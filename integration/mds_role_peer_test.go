@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1203,24 +1204,28 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.mu.Lock()
 	startEvent := len(peers.events)
 	peers.mu.Unlock()
+	// The words between the rank and the sequence number depend on the release.
+	pong := regexp.MustCompile(`applying \d+ updates for rank=1\b.* with sequence number (\d+)$`)
 	var ping, beat bool
+	var applied []string
 	for round := 0; !ping || !beat; round++ {
 		select {
 		case <-serviceCtx.Done():
-			t.Fatalf("stock responses: ping %t heartbeat %t", ping, beat)
+			t.Fatalf("stock responses: ping %t heartbeat %t; applied %q", ping, beat, applied)
 		case <-time.After(time.Second):
 		}
 		r := mdsRolePeer(t, ctx, controlDir, fmt.Sprintf("mds-peer-service-log-%d", round), "log")
 		if r.Error != "" {
 			t.Fatal(r.Error)
 		}
+		applied = slices.DeleteFunc(slices.Clone(r.Log), func(line string) bool { return !strings.Contains(line, "updates for rank=") })
 		peers.mu.Lock()
 		for _, event := range peers.events[startEvent:] {
 			if event.Content == nil || event.Verdict != mdsPeerFresh {
 				continue
 			}
 			for _, line := range r.Log {
-				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying 0 updates for rank=1 with sequence number %d", v.Sequence)) {
+				if v, m := event.Content.RankPing, pong.FindStringSubmatch(line); !ping && v != nil && m != nil && m[1] == strconv.FormatUint(v.Sequence, 10) {
 					ping = true
 					t.Log("stock:", line)
 				}
