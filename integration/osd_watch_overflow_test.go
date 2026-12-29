@@ -30,7 +30,6 @@ import (
 // after a RECONNECT.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable watches an owned object; unwatches it, the native notifier finished and checked cleanup removes the object
 func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

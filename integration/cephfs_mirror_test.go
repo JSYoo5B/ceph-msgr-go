@@ -398,9 +398,8 @@ func judgeCephFSMirrorCleanup(r cephFSMirrorReceipt) error {
 // paths of the daemon, the destination path, IPv6, CRC mode and several
 // daemons are not.
 //
-//scenario:row cephfs-mirror.aes256k.ip4.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-cephfsmirrorpathrecovery key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 capabilities=cephfs-mirror
+//ceph:cluster osd=1 osd_store=bluestore capabilities=cephfs-mirror
 //scenario:covers Service-induced paths
-//fixture:isolated creates and removes an owned source filesystem and mirror peer; starts mirror and destination containers
 func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if nativeProfile().OSD != "1" || nativeProfile().OSDReplicas != "1" || dir == "" {

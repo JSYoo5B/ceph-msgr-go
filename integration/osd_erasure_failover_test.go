@@ -19,7 +19,6 @@ import (
 //
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureFailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M1, false, "")
 }
@@ -32,7 +31,6 @@ func TestCephOSDErasureFailoverIntegration(t *testing.T) {
 // under a pg_temp; the same read without it is never answered.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedFailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M1, true, "")
 }
@@ -45,20 +43,18 @@ func TestCephOSDErasureOptimizedFailoverIntegration(t *testing.T) {
 // Only parity shard 2 can lead after one loss; parity shard 3 (wire shard 2)
 // would need two losses below min_size, so that entry is not observed.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2failover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK2M2FailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M2, true, "isa")
 }
 
 // The same phases on the optimized k=2,m=2 pool with the jerasure plugin.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2jerasurefailover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK2M2JerasureFailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M2, true, "jerasure")
 }
@@ -72,10 +68,9 @@ func TestCephOSDErasureOptimizedK2M2JerasureFailoverIntegration(t *testing.T) {
 // shards, and the same shard sent unconverted names a shard that OSD does
 // not hold.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1failover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK3M1FailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK3M1, true, "isa")
 }
@@ -87,10 +82,9 @@ func TestCephOSDErasureOptimizedK3M1FailoverIntegration(t *testing.T) {
 // shards); parity shard 5 would lead only after a second loss, below
 // min_size, so it is not observed.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2failover key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated kills two OSDs; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK4M2FailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK4M2, true, "isa")
 }

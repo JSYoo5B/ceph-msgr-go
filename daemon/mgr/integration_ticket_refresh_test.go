@@ -357,12 +357,11 @@ var errWindowMissed = errors.New("window missed")
 // ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc (_check_auth_rotating).
 //
 //spec:live MGR acceptor
-//scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrticketrefreshsplit key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-daemon.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrticketrefreshsplit key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-daemon.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrticketrefreshsplit key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
+//ceph:cluster ip_family=6 osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated needs the stock active MGR unchanged for several service ticket lifetimes; creates and removes two scoped MGR principals
 func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {

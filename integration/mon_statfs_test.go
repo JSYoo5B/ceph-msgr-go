@@ -25,7 +25,6 @@ import (
 // by their context as unknown outcomes and the session keeps working.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable statfs reads and seeds in one owned pool; checked owned-pool cleanup removes it and restores the config it changed
 func TestCephMonStatfsIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

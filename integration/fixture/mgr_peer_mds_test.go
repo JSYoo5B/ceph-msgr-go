@@ -10,7 +10,7 @@ import (
 )
 
 // mgrPeerMDSSelector is the native test that declares mgr-peer-mds (its
-// //scenario:row declaration).
+// //ceph: lines).
 const mgrPeerMDSSelector = "^TestCephMgrMDSPeerResetIntegration$"
 
 func mgrPeerMDSProfile() profile {

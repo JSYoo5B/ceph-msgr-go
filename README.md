@@ -28,8 +28,8 @@ higher-level storage operation.
 
 [Release targets](SPEC.md#reference-and-release-admission) include Umbrella
 (21.2) for clients and existing daemon roles, and Squid (19.2) and Reef
-(18.2) for clients only. See the per-family evidence limits. Quincy (17.2) and
-earlier releases are outside the plan.
+(18.2) for clients only. See the per-family evidence limits. The clients refuse
+Quincy (17.2) and earlier releases.
 
 ## Choose a role
 
@@ -173,20 +173,20 @@ that passed is not a claim about another, and the axes are not supported in
 every combination. The
 [final platform and profile matrix](https://github.com/JSYoo5B/ceph-msgr-go/issues/363#issuecomment-7425642216)
 names the tested sources, profiles and runs behind this table. Each release
-candidate needs a [qualification run](.github/scenarios/README.md#fixed-commits-release-qualification-and-replay)
+candidate runs [every native test on Ceph 20.2.6 and 20.2.4](docs/contributing/ci.md#release-pull-requests)
 on its exact commit. Earlier results do not qualify that commit.
 
 | Product platform | Evidence | Boundary |
 | --- | --- | --- |
-| Linux amd64 | Every row of the frozen native acceptance set, in container and host product runtimes as each row declares; a row added after that set has only its own results | Acceptance is per test and oracle; native-only daemon observations are not Go messages |
-| Linux arm64 | Three representative rows: MON/MGR (secure, `aes256k`, IPv4, container), one BlueStore OSD (secure, `aes256k`, IPv4, container) and CephFS (CRC, `aes`, IPv4, host) | No full-catalog, RBD, erasure-code or native-vector-build claim |
+| Linux amd64 | Every case of the frozen native acceptance set, in container and host product runtimes as each case declares; a case added after that set has only its own results | Acceptance is per test and oracle; native-only daemon observations are not Go messages |
+| Linux arm64 | Three representative cases: MON/MGR (secure, `aes256k`, IPv4, container), one BlueStore OSD (secure, `aes256k`, IPv4, container) and CephFS (CRC, `aes`, IPv4, host) | No full-catalog, RBD, erasure-code or native-vector-build claim |
 | Windows amd64 | `windows/amd64` product executables built with `CGO_ENABLED=0`, reaching Linux daemon containers in WSL2 through an IPv4 loopback relay: fixed MON/MGR, OSD and MDS-session tests | Ceph daemons do not run on Windows; broader CephFS, RBD, RGW, an IPv6 relay and Windows arm64 are deferred |
 | macOS arm64 | Build, vet, unit tests and the pure-Go dependency policy | Live interoperability is deferred; containers in a Linux VM are Linux evidence |
 | Others | None | macOS amd64, other Linux architectures and other operating systems are deferred |
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the check procedure, the [project rules](AGENTS.md), [native scenarios](.github/scenarios/README.md)
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the check procedure, the [project rules](AGENTS.md), [tests](docs/contributing/testing.md), [CI](docs/contributing/ci.md)
 and [release procedure](docs/contributing/releasing.md).
 The [verification requirements](SPEC.md#verification-and-completion) distinguish
 unit checks, native codec parity, live interoperability and CI.

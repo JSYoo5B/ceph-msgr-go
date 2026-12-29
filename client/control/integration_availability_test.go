@@ -20,9 +20,8 @@ import (
 // TestCephManagerAvailabilityIntegration checks the initial unavailable map
 // and client response on a fixture that starts without managers.
 //
-//scenario:suite mon-mgr.aes256k.ip4.managers-0 key=aes256k service=aes256k family=4 stress= managers=0
+//ceph:suite mgr_count=0
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated creates and starts both MGR daemons on a fixture that began with no MGR; they are left running
 func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "0" {
 		t.Skip("requires a disposable fixture with delayed MGR startup")

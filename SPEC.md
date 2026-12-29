@@ -112,13 +112,11 @@ what this library does with each pinned item is library policy, classified
 in a table of the package that implements it (`internal/proto/osd`,
 `internal/policy`, `internal/proto/mds`), and the test binds that table to
 the `ceph` declarations. An item's unit evidence is its tests. Its
-native evidence is the CI result of the catalog rows (the `//scenario:row`
-declarations beside the native tests) whose tests exercise it; an item that
-no row exercises has no native evidence. Run results live in PR bodies,
+native evidence is the CI result of the native tests that exercise it; an
+item that no native test exercises has no native evidence. Run results live in PR bodies,
 issue comments and CI results. The separate orphan branch `scenario-history`
-keeps normalized scheduled native observations and their same-configuration
-statistics outside the source tree. It also stores frozen periodic plans
-for reruns. Observation history is diagnostic only. A classification
+keeps how often each native test ran on each Ceph patch, with its last result.
+This history is diagnostic only. A classification
 does not execute a test or establish every semantic promise of an advertised
 feature bit.
 
@@ -134,13 +132,13 @@ Omit the area to list all declarations, including those for other build targets.
 go -C tools/quality run ./testdecls -evidence "MGR acceptor"
 ```
 
-A test declares `//spec:<kind> <Area>` in its doc comment, before any scenario directives.
+A test declares `//spec:<kind> <Area>` in its doc comment, before any `//ceph:` line.
 Use the exact Area below and one line per kind and area.
 Use `unit` for synthetic checks, `vector` for comparison with native encodings,
 `live` for Go interoperability with stock programs and `reference` for stock behaviour alone.
 A test can exercise both a reference and a Go path.
 The lookup gives the area, kind, test name and declaration location.
-See the test and its scenario declarations for the observations and selected profiles.
+See the test and its `//ceph:` lines for the observations and selected profiles.
 The index records neither completeness nor a passing run.
 
 | Area | Contract | Remaining boundary |
@@ -409,7 +407,7 @@ protocol-neutral: authentication is a plugin (CephX is one), Ceph role
 policies and feature masks are parameters, and handlers are selected by
 message type. It has no independent oracle of its own, so publishing it
 exposes the internal structure rather than a separately verified protocol
-engine. Its evidence is its unit tests and the Ceph native rows that run
+engine. Its evidence is its unit tests and the Ceph native tests that run
 through it; use outside Ceph is unverified and is not a support claim.
 
 ### Dependency direction
@@ -531,10 +529,10 @@ a synthetic round trip, setup success or a skipped required case.
 | Ceph family | Target scope | Implementation | Native verification |
 | --- | --- | --- | --- |
 | Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client rows and four daemon control rows |
-| Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | 11 AES client rows |
-| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | 10 AES client rows |
-| Quincy (17.2) and earlier | None planned | None planned | None |
+| Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client cases and four daemon control cases |
+| Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | 11 AES client cases |
+| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | 10 AES client cases |
+| Quincy (17.2) and earlier | None. Dial refuses them | None | None |
 
 The reference is Ceph
 `v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
@@ -573,26 +571,25 @@ digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,
 configurations and limits with the evidence for each family.
 
-On Linux amd64 with Docker 29.9.1, IPv4 rows verified against the
+On Linux amd64 with Docker 29.9.1, IPv4 cases verified against the
 pinned v19.2.8 and v21.2.2 images covered the following configurations.
-The scenario IDs include `ceph-squid` or `ceph-umbrella`. Select them
-individually with the [scenario planner](.github/scenarios/README.md).
+CI does not repeat them yet (see [Tested releases](docs/contributing/ci.md#tested-releases)).
 
 - Secure MON/MGR commands used AES on Squid and AES256K on Umbrella.
   Map waits across MON membership and active MGR changes and fractional
   ticket renewal used secure AES. MGR service registration used CRC/AES.
-- CRC/AES object rows used one BlueStore replica for each request/reply
-  version pair (6/6, 8/6, 8/8 and 9/8). CRC/AES CephFS rows covered
+- CRC/AES object cases used one BlueStore replica for each request/reply
+  version pair (6/6, 8/6, 8/8 and 9/8). CRC/AES CephFS cases covered
   session OPEN and renewal, metadata, striped I/O, capability flushes
   and multi-frame reconnect after an MDS restart.
-- Umbrella secure AES256K container rows covered MON peer and client
+- Umbrella secure AES256K container cases covered MON peer and client
   admission, MGR activation and map delivery, OSD boot and heartbeat,
   and MDS standby and rank transitions with stock daemons. The OSD-backed
-  control rows used one MemStore replica. These checks do not cover every
+  control cases used one MemStore replica. These checks do not cover every
   peer message, a full daemon implementation or persistent storage.
 
 Reef v18.2.7 passed the same IPv4 AES command, map, renewal and service
-paths and the 6/6, 8/6 and 8/8 object rows. Its CRC/AES CephFS rows
+paths and the 6/6, 8/6 and 8/8 object cases. Its CRC/AES CephFS cases
 verified session admission and inode requests, data, flushes and multi-frame
 reconnect. The MDS fixture binds session ownership by GID and address
 against server-side auth_name filters because Reef omits the printed name.
@@ -603,7 +600,7 @@ operation switches. The tests make no claims about those settings.
 
 IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
 and the cross product of profiles, modes and key types remain unverified
-by these rows. These pins do not broaden Tentacle-only evidence elsewhere.
+by these cases. These pins do not broaden Tentacle-only evidence elsewhere.
 
 The authenticated MonMap must report `min_mon_release >= 18` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.

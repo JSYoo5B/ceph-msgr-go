@@ -18,7 +18,6 @@ import (
 // back to a new WATCH.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable the watch expires by timeout (verified gone); checked cleanup removes the owned object
 func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
 	var c *control.Client

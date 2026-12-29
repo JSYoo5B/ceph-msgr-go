@@ -122,7 +122,6 @@ func fetchNativeCatalogs(t *testing.T, ctx context.Context, c *control.Client, c
 // fields only.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated reads command catalogs, then runs mgr fail; the active MGR is not restored
 func TestCephCommandDescriptionsIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, time.Minute)

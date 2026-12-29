@@ -21,7 +21,6 @@ import (
 // daemon termination only, not host power loss or device durability.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts the primary OSD; no pg_temp or placement proof, recovery rewrites the fixture object
 func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("forced daemon termination persistence requires the sparse-file BlueStore fixture")

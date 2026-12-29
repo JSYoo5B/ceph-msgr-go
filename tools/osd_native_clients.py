@@ -15,9 +15,9 @@ writesame_oracle_assets.go):
 
 The sparse-read client serves TestCephOSDSparseReadIntegration and
 TestCephOSDSnapshotSparseReadIntegration; the other three serve one test each.
-The native workflow stages all four for a row that sets osd_native_clients=1
-(native-scenarios.yml), and the result gate requires a PASS of every one of
-the five tests a job selects (tools/native_test_results.py).
+tests.py stages all four for a //ceph: line with osd_native_clients=1 on the
+release they are built from, and then requires a PASS of each of the five tests
+that the line runs.
 
   osd_native_clients.py build --work DIR --output DIR
       Inside an owned disposable container of the pinned image only. Runs the
@@ -35,11 +35,9 @@ the five tests a job selects (tools/native_test_results.py).
       wrappers of the checkout ROOT: a bounded ELF binary, a bounded proof of
       the pinned source commit and image, the binary's and the wrapper's
       SHA-256. A cached or downloaded client is used only after it passes.
-  osd_native_clients.py key --root ROOT
-      The cache entry of the clients built from ROOT, on $GITHUB_OUTPUT as
-      key=osd-native-clients-v1-<RUNNER_OS>-<RUNNER_ARCH>-<hash>. The hash
-      covers the wrappers and the build scripts, which pin the source commit
-      and the image; another input means another entry.
+  osd_native_clients.py prepare --root ROOT --clients DIR
+      Builds the clients of ROOT into DIR in such a container, unless DIR has
+      them already.
 
 Building runs no daemon and adds no product dependency.
 """
@@ -52,7 +50,6 @@ import subprocess
 import sys
 import time
 
-VERSION = "v1"
 # (client file name, wrapper in tools/, fixture input variable)
 CLIENTS = (
     ("writesame-oracle", "osd_writesame_oracle.cc", "CEPH_MSGR_TEST_WRITESAME_ORACLE"),
@@ -60,8 +57,6 @@ CLIENTS = (
     ("sparse-read-oracle", "osd_sparse_read_oracle.cc", "CEPH_MSGR_TEST_SPARSE_READ_ORACLE"),
     ("mapext-range-oracle", "osd_mapext_range_oracle.cc", "CEPH_MSGR_TEST_MAPEXT_ORACLE"),
 )
-# The build's own inputs besides the wrappers.
-BUILD_SCRIPTS = ("osd_native_clients.py", "build_sparse_read_oracle.py", "osd_alloc_hint_native_encoder.py", "native_builder.py", "native_env.py", "ceph_releases.json")
 # The pinned preparation stops after this step of the encoder build.
 CONFIGURED = "native-cmake-configuration"
 # The encoder target whose preparation the clients share: the one the
@@ -85,14 +80,6 @@ def pinned():
     """(source commit, image) the clients are built from."""
     import build_sparse_read_oracle as oracle
     return oracle.COMMIT, oracle.IMAGE
-
-
-def cache_key(root, system, architecture):
-    tools = Path(root) / "tools"
-    digest = hashlib.sha256()
-    for name in sorted({wrapper for _, wrapper, _ in CLIENTS} | set(BUILD_SCRIPTS)):
-        digest.update(name.encode("utf-8") + b"\0" + sha256((tools / name).read_bytes()).encode("ascii") + b"\n")
-    return "osd-native-clients-%s-%s-%s-%s" % (VERSION, system, architecture, digest.hexdigest()[:32])
 
 
 def bounded(path, limit):
@@ -128,7 +115,23 @@ def verify(root, clients):
     return checked
 
 
-# Leave ten minutes of the workflow step for source preparation, CMake,
+def prepared(root, directory):
+    """The fixture inputs that name the clients in directory. They are built
+    first when directory does not have the clients of this checkout."""
+    root, directory = Path(root).resolve(), Path(directory).resolve()
+    try:
+        verify(root, directory)
+    except ClientError:
+        directory.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["docker", "run", "--rm", "--volume", "%s:/clients" % directory, "--volume", "%s:/clients-tools:ro" % (root / "tools"),
+                        "--env", "PYTHONDONTWRITEBYTECODE=1", "--entrypoint", "sh", pinned()[1], "-euc",
+                        "python3 -u /clients-tools/osd_native_clients.py build --work /tmp/work --output /clients; "
+                        "chown -R %d:%d /clients" % (os.getuid(), os.getgid())], check=True)
+        verify(root, directory)
+    return {variable: str(directory / name) for name, _, variable in CLIENTS}
+
+
+# Leave ten minutes of a job for source preparation, CMake,
 # compilation, auditing and staging even on a slow package repository.
 PACKAGE_SECONDS = 25 * 60
 
@@ -214,8 +217,9 @@ def main(argv=None):
     checker = sub.add_parser("verify")
     checker.add_argument("--root", type=Path, default=Path("."))
     checker.add_argument("--clients", type=Path, required=True)
-    locator = sub.add_parser("key")
-    locator.add_argument("--root", type=Path, default=Path("."))
+    preparer = sub.add_parser("prepare")
+    preparer.add_argument("--root", type=Path, default=Path("."))
+    preparer.add_argument("--clients", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
@@ -224,14 +228,8 @@ def main(argv=None):
             for name, digest in verify(args.root, args.clients).items():
                 print("%s sha256 %s" % (name, digest))
         else:
-            line = "key=%s\n" % cache_key(args.root, os.environ.get("RUNNER_OS", "local"),
-                                          os.environ.get("RUNNER_ARCH", "local"))
-            target = os.environ.get("GITHUB_OUTPUT")
-            if target:
-                with open(target, "a", encoding="utf-8") as out:
-                    out.write(line)
-            else:
-                sys.stdout.write(line)
+            for variable, path in prepared(args.root, args.clients).items():
+                print("export %s='%s'" % (variable, path))
     except (ClientError, OSError) as error:
         print("osd_native_clients: %s" % error, file=sys.stderr)
         return 1

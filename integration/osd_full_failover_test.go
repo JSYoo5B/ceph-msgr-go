@@ -26,7 +26,6 @@ import (
 //
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated lowers full ratios, kills and restarts an OSD without a pg_temp proof; rewrites the fixture object unverified
 func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.

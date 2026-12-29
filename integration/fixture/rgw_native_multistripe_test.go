@@ -26,8 +26,7 @@ const (
 // checkpoint: one S3 PUT of a 6 MiB object that the pinned gateway stores as a
 // head plus tail RADOS objects, its manifest, S3 DELETE and the resulting
 // tail cleanup through the owned garbage-collection queue. S3 is only input.
-// No product API or S3 SDK is introduced. A catalog row with rgw_native=1
-// routes the trusted native workflow to this test.
+// No product API or S3 SDK is introduced.
 //
 // The radosgw-admin manifest must cover the input exactly with a head (or a
 // metadata-only head sentinel) and tails of this bucket marker; a gap,
@@ -37,9 +36,8 @@ const (
 // not by gateway attribution, because radosgw-admin removes tails as its own
 // client. Multipart and faults during the upload are not covered.
 //
-//scenario:row rgw.aes256k.ip4.container.t-rgwmultistripe key=aes256k service=aes256k family=4 stress= rgw_native=1
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
-//fixture:isolated starts its own owned RGW cluster and runs one explicit GC process on it
 func TestRGWNativeMultiStripeIntegration(t *testing.T) {
 	rgwNativeMultiStripeScenario(t, false)
 }
@@ -63,9 +61,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 	cluster, gateway := rgwNativeStartFixture(t, ctx, managers)
 	control := cluster.Container.Container
 	version := string(rgwNativeExec(t, ctx, control, "ceph", "version"))
-	if !strings.Contains(version, cephReleases.reference().daemonVersion()) {
-		t.Fatal("unexpected native release/source identity")
-	}
+	source := rgwNativeSource(t, version)
 	user, err := gateway.CreateUser(ctx, rgw.UserConfig{ID: "rgw-native-multistripe", DisplayName: "Messenger fixture"})
 	if err != nil {
 		t.Fatal("create owned S3 user:", err)
@@ -312,7 +308,7 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 		sentinel = &manifest.Sentinel.OID
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": cephReleases.reference().Commit, "mode": "secure", "key": "aes256k",
+		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": "aes256k",
 		"bytes": len(payload), "sha256": payloadHash, "stripes": layout, "head_sentinel": sentinel,
 		"native_index_shard": shard, "gc_chains": tagCount,
 		"put_reception": putReceipt, "delete_head_remove": removeReceipt, "delete_gc_enqueue": enqueueReceipt,

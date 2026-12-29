@@ -26,7 +26,6 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 	// session differs from the one the runner announced; announce it too
 	// before the cluster exists. Output written here reaches
 	// the job log through the runner's test2json copy.
-	announceSession(os.Stdout)
 	config := filepath.Join(t.TempDir(), "rgw-checkpoint.conf")
 	if err := os.WriteFile(config, []byte("[global]\nosd_pool_default_pg_num = 1\n[osd]\nosd_op_history_size = 4096\nosd_op_history_duration = 600\n"), 0o600); err != nil {
 		t.Fatal(err)

@@ -109,10 +109,9 @@ import (
 // earlier bytes followed by exactly its entry; the subject releases the lock
 // and native librbd replays the two entries once each, in order.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipghold key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-hold
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipghold key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-hold
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-hold
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a two-PG replicated journal pool with primary overrides and pauses one OSD under a lease
 func TestCephRBDJournalMultiPGHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGHold)
 }
@@ -131,10 +130,9 @@ func TestCephRBDJournalMultiPGHoldIntegration(t *testing.T) {
 // lists them one version past the primary. Both are holds by the paused
 // member.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipghold key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipghold key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a two-PG erasure-coded journal pool with primary overrides and pauses one OSD under a lease
 func TestCephRBDJournalErasureMultiPGHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantMultiPGHold)
 }
@@ -156,10 +154,9 @@ func TestCephRBDJournalErasureMultiPGHoldIntegration(t *testing.T) {
 // subject's, its watch gone and its address blocklisted; native librbd then
 // breaks the record and replays the two entries once each, in order.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgfenced key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-fenced
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgfenced key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-fenced
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-fenced
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-fenced
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a two-PG replicated journal pool with primary overrides, fences the Go lock owner, pauses one OSD
 func TestCephRBDJournalMultiPGFencedIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGFenced)
 }
@@ -167,10 +164,9 @@ func TestCephRBDJournalMultiPGFencedIntegration(t *testing.T) {
 // TestCephRBDJournalErasureMultiPGFencedIntegration is the multi-PG fenced
 // cell on the erasure-coded two-PG journal pool.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipgfenced key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-fenced
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipgfenced key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-fenced
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-fenced
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-fenced
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a two-PG erasure-coded journal pool with primary overrides, fences the Go lock owner, pauses one OSD
 func TestCephRBDJournalErasureMultiPGFencedIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantMultiPGFenced)
 }
@@ -193,10 +189,9 @@ func TestCephRBDJournalErasureMultiPGFencedIntegration(t *testing.T) {
 // subject releases the lock and native librbd replays the three entries
 // once each, in order.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthree key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthree key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-three
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-three
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a four-PG replicated journal pool with primary overrides and pauses one OSD, a PG primary, under a lease
 func TestCephRBDJournalMultiPGThreeIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGThree)
 }
@@ -207,10 +202,9 @@ func TestCephRBDJournalMultiPGThreeIntegration(t *testing.T) {
 // or with none yet while they read their partial stripe from the paused
 // shard, as in the erasure-coded multi-PG hold.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipgthree key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipgthree key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a four-PG erasure-coded journal pool with primary overrides and pauses one OSD, a PG primary, under a lease
 func TestCephRBDJournalErasureMultiPGThreeIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantMultiPGThree)
 }
@@ -236,10 +230,9 @@ func TestCephRBDJournalErasureMultiPGThreeIntegration(t *testing.T) {
 // address blocklisted; native librbd then breaks the record and replays the
 // executed entries once each, in order.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthreefenced key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthreefenced key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a four-PG replicated journal pool with primary overrides, fences the Go lock owner, pauses one OSD, a PG primary
 func TestCephRBDJournalMultiPGThreeFencedIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGThreeFenced)
 }
@@ -261,10 +254,9 @@ func TestCephRBDJournalMultiPGThreeFencedIntegration(t *testing.T) {
 // subject releases the lock and native librbd replays the two entries once
 // each, in order.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipglockpaused key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-lock-paused
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipglockpaused key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-lock-paused
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-lock-paused
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-lock-paused
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a two-PG replicated journal pool with primary overrides and pauses the image header's primary under a lease
 func TestCephRBDJournalMultiPGLockPausedIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGLockPaused)
 }

@@ -166,9 +166,8 @@ func setChunkRefsEncoding(count int, name string, hash uint32, pool int64) []byt
 // native resend of an uncertain SET_CHUNK, EC, tier and redirect-manifest
 // sources, and scoped identities.
 //
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdsetchunknative key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
-//fixture:isolated its native SET_CHUNK checkpoint is selectable once per fixture and its receipt is never overwritten
 func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

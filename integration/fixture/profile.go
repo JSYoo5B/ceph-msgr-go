@@ -23,6 +23,8 @@ var profileDefaultImage = cephReleases.reference().Image
 
 // profile describes a development fixture, not product connection options.
 type profile struct {
+	// ceph is the release of the daemons (cephEnv, readRelease).
+	ceph                                                             cephRelease
 	monAddresses, fsid, peers, mdsFreshIdentity, mdsCommandsIdentity string
 	mdsSessionsForeignIdentity, mdsCephFSIdentity                    string
 	mdsCephFSRecoveryIdentity, mdsCephFSRanksIdentity                string
@@ -57,8 +59,6 @@ type profile struct {
 	osdSoak string
 	// sourceSHA is the controller's tested revision for workload receipts.
 	sourceSHA string
-	// sequence holds the space-separated selectors of a fixture sequence, whose union testRun is; empty for one row.
-	sequence string
 	// rgwNative routes the row to one dedicated RGW checkpoint of this
 	// module instead of the controller's fixture.
 	rgwNative bool
@@ -71,9 +71,8 @@ type profile struct {
 	inputs string
 }
 
-// profileInputPrefix begins the name of every fixture input a catalog row
-// sets: the trusted native workflow forwards a row parameter p as
-// CEPH_MSGR_TEST_<P> (tools/native_env.py).
+// profileInputPrefix begins the name of every fixture input. The word p=value
+// of a //ceph: line sets CEPH_MSGR_TEST_<P> (.github/scripts/tests.py).
 const profileInputPrefix = "CEPH_MSGR_TEST_"
 
 // loadEnvironmentProfile loads the profile from environ ("NAME=value"
@@ -81,9 +80,8 @@ const profileInputPrefix = "CEPH_MSGR_TEST_"
 // a CEPH_MSGR_TEST_ name that loadProfile does not read. The names loadProfile
 // reads are the fixture's input vocabulary, and there is no other list of
 // them: a new input is admitted by the code that reads it, and a row
-// parameter or a variable that no input reads is refused instead of ignored.
-// tools/scenario_plan.py validate passes every catalog row through this
-// admission (TestCatalogRowsAreAdmittedByTheFixture).
+// parameter or a variable that no input reads is refused instead of ignored
+// (TestEveryDeclaredClusterIsAdmitted).
 func loadEnvironmentProfile(environ []string) (profile, error) {
 	values := map[string]string{}
 	for _, entry := range environ {
@@ -113,22 +111,14 @@ func loadEnvironmentProfile(environ []string) (profile, error) {
 	return p, nil
 }
 
-// loadProfile reads one row's fixture profile, or a sequence of rows that
-// share it (CEPH_MSGR_TEST_SEQUENCE).
+// loadProfile reads the profile of one cluster.
 func loadProfile(getenv func(string) string) (profile, error) {
-	if sequence := getenv(sequenceEnv); sequence != "" {
-		return loadSequenceProfile(getenv, sequence)
-	}
-	return loadSingleProfile(getenv)
-}
-
-func loadSingleProfile(getenv func(string) string) (profile, error) {
 	p, err := loadPinnedFields(getenv)
 	if err != nil {
 		return profile{}, err
 	}
 	p.inputs = readDeclaredInputs(getenv)
-	return admitSingleProfile(p, getenv)
+	return admitProfile(p, getenv)
 }
 
 // loadPinnedFields reads the frozen inputs that are fields of profile. A new
@@ -148,6 +138,10 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 	}
 
 	flag := func(name string) bool { return parseFlag(name, getenv(name)) }
+	release, err := cephReleases.selectRelease(getenv(cephEnv))
+	if err != nil {
+		return profile{}, err
+	}
 	freeze := getenv("CEPH_MSGR_TEST_MON_FREEZE")
 	value := func(name, fallback string) string {
 		if result := getenv(name); result != "" {
@@ -170,7 +164,8 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 		mapExtOracle:         getenv("CEPH_MSGR_TEST_MAPEXT_ORACLE"),
 		u64XattrOracle:       getenv("CEPH_MSGR_TEST_U64_XATTR_ORACLE"),
 		writeSameOracle:      getenv("CEPH_MSGR_TEST_WRITESAME_ORACLE"),
-		image:                value("CEPH_MSGR_TEST_IMAGE", profileDefaultImage),
+		ceph:                 release,
+		image:                value("CEPH_MSGR_TEST_IMAGE", release.Image),
 		keyType:              value("CEPH_MSGR_TEST_KEY_TYPE", "aes256k"),
 		ipFamily:             value("CEPH_MSGR_TEST_IP_FAMILY", "4"),
 		mgrCount:             value("CEPH_MSGR_TEST_MGR_COUNT", "2"),
@@ -191,7 +186,7 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 		osd:                  flag("CEPH_MSGR_TEST_OSD"),
 		osdStore:             value("CEPH_MSGR_TEST_OSD_STORE", "memstore"),
 		osdReplicas:          value("CEPH_MSGR_TEST_OSD_REPLICAS", "1"),
-		stressDuration:       getenv("CEPH_MSGR_STRESS_DURATION"),
+		stressDuration:       getenv("CEPH_MSGR_TEST_STRESS_DURATION"),
 		osdSoak:              getenv("CEPH_MSGR_TEST_OSD_SOAK"),
 		sourceSHA:            getenv("CEPH_MSGR_TEST_SOURCE_SHA"),
 		monFreeze:            optionalFlag{set: freeze != "", enabled: parseFlag("CEPH_MSGR_TEST_MON_FREEZE", freeze)},
@@ -205,15 +200,12 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 	return p, invalid
 }
 
-func admitSingleProfile(p profile, getenv func(string) string) (profile, error) {
+func admitProfile(p profile, getenv func(string) string) (profile, error) {
 	capabilities, err := parseCapabilities(p.capabilities, p.testRun)
 	if err != nil {
 		return profile{}, err
 	}
 	p.capabilities = capabilities
-	if err := releaseProblem(p); err != nil {
-		return profile{}, err
-	}
 	for _, choice := range []struct {
 		name, value string
 		allowed     []string
@@ -315,9 +307,8 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	}
 	// The default OSD selection on three BlueStore replicas runs past ten
 	// minutes; an explicit CEPH_MSGR_TEST_TIMEOUT still wins. This static
-	// value bounds a run without a job deadline and each test of a fixture
-	// sequence; under a native CI job's deadline the default selection is
-	// bounded by the job instead.
+	// value bounds a run without a job deadline; under a CI job's deadline the
+	// default selection is bounded by the job instead.
 	if p.osd && getenv("CEPH_MSGR_TEST_TIMEOUT") == "" {
 		p.testTimeout = "30m"
 	}
@@ -526,8 +517,7 @@ var capOSDErasureWidthSix = defineExclusiveCapability(fixtureOSDErasureSix, "osd
 	"OSD=1 OSD_REPLICAS=6", nil)
 
 // osdTopologies is the closed CEPH_MSGR_TEST_OSD_REPLICAS vocabulary. The
-// variable keeps its historical name because the trusted native workflow
-// already forwards it; its value selects a topology, not an arbitrary count.
+// value selects a topology, not an arbitrary count.
 // "1" and "3" keep their original meaning. "4" adds a fourth BlueStore
 // daemon for the k=2,m=2 and k=3,m=1 pools, and "6" has six for a k=4,m=2
 // pool; on both the replicated pools stay size 3/min_size 2.
@@ -665,7 +655,7 @@ func (p profile) containerEnvironment() map[string]string {
 		"CEPH_MSGR_TEST_OSD_STORE":               p.osdStore,
 		"CEPH_MSGR_TEST_OSD_REPLICAS":            p.osdReplicas,
 		"CEPH_MSGR_TEST_OSD_PROFILE":             p.osdProfile,
-		"CEPH_MSGR_STRESS_DURATION":              p.stressDuration,
+		"CEPH_MSGR_TEST_STRESS_DURATION":         p.stressDuration,
 		"CEPH_MSGR_TEST_OSD_SOAK":                p.osdSoak,
 		"CEPH_MSGR_TEST_MON_FREEZE":              p.monFreeze.value(),
 	}
@@ -758,7 +748,7 @@ func (p profile) testEnvironment(controlDir, proxy string) map[string]string {
 		"CEPH_MSGR_TEST_OSD_STORE":               p.osdStore,
 		"CEPH_MSGR_TEST_OSD_REPLICAS":            p.osdReplicas,
 		"CEPH_MSGR_TEST_OSD_PROFILE":             p.osdProfile,
-		"CEPH_MSGR_STRESS_DURATION":              p.stressDuration,
+		"CEPH_MSGR_TEST_STRESS_DURATION":         p.stressDuration,
 		"CEPH_MSGR_TEST_OSD_SOAK":                p.osdSoak,
 		"CEPH_MSGR_TEST_MON_FREEZE":              p.monFreeze.value(),
 		"CEPH_MSGR_TEST_PROXY":                   proxy,

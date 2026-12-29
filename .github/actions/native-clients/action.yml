@@ -1,0 +1,23 @@
+name: Restore the C++ clients
+description: Restore the programs of tools/osd_native_clients.py that periodic.yml builds and saves. Without them a job that needs them builds its own.
+outputs:
+  path:
+    value: ~/.cache/ceph-msgr-native-clients
+  key:
+    value: ${{ steps.key.outputs.key }}
+  exact:
+    description: Whether the clients of this source exist already
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        KEY: native-clients-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/osd_*_oracle.cc', 'tools/osd_native_clients.py', 'tools/build_sparse_read_oracle.py', 'tools/osd_alloc_hint_native_encoder.py', 'tools/native_builder.py', 'tools/native_env.py', 'tools/ceph_releases.json') }}
+      run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ~/.cache/ceph-msgr-native-clients
+        key: ${{ steps.key.outputs.key }}

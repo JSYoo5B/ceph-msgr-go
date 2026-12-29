@@ -19,7 +19,6 @@ import (
 // the native version oracle for the selected targets.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephTellRecoveryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().MGRCount != "2" {

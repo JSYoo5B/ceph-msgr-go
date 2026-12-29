@@ -2,19 +2,30 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// cephReleasesJSON is a byte-identical copy of tools/ceph_releases.json, the
-// definition of every release family's pin. This module cannot embed a file
-// of another module; TestCephReleasesAreTheDeclaredOnes compares the two.
+// cephReleasesJSON is a byte-identical copy of tools/ceph_releases.json: for
+// every supported release, the patch that the native encoders and the C++
+// clients are built from. This module cannot embed a file of another module;
+// TestCephReleasesAreTheDeclaredOnes compares the two.
 //
 //go:embed ceph_releases.json
 var cephReleasesJSON []byte
 
-// cephRelease is one release family's pinned patch.
+// cephRelease is one Ceph patch release.
 type cephRelease struct {
 	Family  string `json:"family"`
 	Number  uint8  `json:"number"`
@@ -49,39 +60,87 @@ func mustCephReleases(data []byte) cephReleaseSet {
 
 func (s cephReleaseSet) reference() cephRelease { return s.Releases[s.Reference] }
 
-// cephInput selects another release family than the reference. Empty is the
-// reference family.
-var cephInput = defineInput("ceph", "")
+// cephEnv selects the patch release of the daemons, such as 19.2.8. Empty is
+// the reference release. CEPH_MSGR_TEST_IMAGE replaces only its image.
+const cephEnv = "CEPH_MSGR_TEST_CEPH"
 
-// release is the pin this fixture's daemons are compared with.
-func (p profile) release() cephRelease {
-	if name := p.input(cephInput); name != "" {
-		return cephReleases.Releases[name]
+var cephVersion = regexp.MustCompile(`^(\d+)\.2\.\d+$`)
+
+// selectRelease is the release of a version. The commit of a patch that
+// ceph_releases.json does not name is known once its image is here
+// (readRelease).
+func (s cephReleaseSet) selectRelease(version string) (cephRelease, error) {
+	if version == "" {
+		return s.reference(), nil
 	}
-	return cephReleases.reference()
+	if match := cephVersion.FindStringSubmatch(version); match != nil {
+		for _, release := range s.Releases {
+			if match[1] != strconv.Itoa(int(release.Number)) {
+				continue
+			}
+			if release.Version != version {
+				release.Version, release.Commit, release.Image = version, "", "quay.io/ceph/ceph:v"+version
+			}
+			return release, nil
+		}
+	}
+	return cephRelease{}, fmt.Errorf("%s=%s is not a patch of a supported Ceph release", cephEnv, version)
 }
 
-// releaseProblem refuses an undeclared family and a family on another image.
-func releaseProblem(p profile) error {
-	name := p.input(cephInput)
-	if name == "" {
-		for family, release := range cephReleases.Releases {
-			if family != cephReleases.Reference && p.image == release.Image {
-				return fmt.Errorf("the %s image needs %s=%s", family, cephInput.variable, family)
-			}
-		}
-		return nil
+// release is the release that this fixture's daemons run.
+func (p profile) release() cephRelease {
+	if p.ceph.Number == 0 {
+		return cephReleases.reference()
 	}
-	release, ok := cephReleases.Releases[name]
-	if !ok || name == cephReleases.Reference {
-		return fmt.Errorf("%s=%s is not a declared release family beside the reference", cephInput.variable, name)
-	}
-	if p.image != release.Image {
-		return fmt.Errorf("%s=%s requires image %s, not %s", cephInput.variable, name, release.Image, p.image)
-	}
-	return nil
+	return p.ceph
 }
 
 func (r cephRelease) daemonVersion() string {
 	return fmt.Sprintf("ceph version %s (%s)", r.Version, r.Commit)
+}
+
+var daemonVersionLine = regexp.MustCompile(`^ceph version (\d+\.2\.\d+\S*) \(([0-9a-f]{40})\) (\w+) \(\w+(?: - \w+)?\)$`)
+
+// readRelease completes the release of a profile from its image, unless the
+// image is one that ceph_releases.json names by digest.
+func readRelease(ctx context.Context, p profile) (cephRelease, error) {
+	release := p.release()
+	if release.Commit != "" && p.image == release.Image {
+		return release, nil
+	}
+	line, err := imageVersion(ctx, p.image)
+	if err != nil {
+		return cephRelease{}, fmt.Errorf("read the Ceph version of %s: %w", p.image, err)
+	}
+	return release.named(line, p.image)
+}
+
+// named is the release with the version and commit that its image reports. A
+// local build of the same release may report another patch.
+func (r cephRelease) named(line, image string) (cephRelease, error) {
+	match := daemonVersionLine.FindStringSubmatch(strings.TrimSpace(line))
+	if match == nil || match[3] != r.Family || !strings.HasPrefix(match[1], strconv.Itoa(int(r.Number))+".") {
+		return cephRelease{}, fmt.Errorf("image %s is %q, not Ceph %s", image, strings.TrimSpace(line), r.Version)
+	}
+	if image == "quay.io/ceph/ceph:v"+r.Version && match[1] != r.Version {
+		return cephRelease{}, fmt.Errorf("image %s reports version %s", image, match[1])
+	}
+	r.Version, r.Commit, r.Image = match[1], match[2], image
+	return r, nil
+}
+
+func imageVersion(ctx context.Context, image string) (_ string, err error) {
+	container, err := testcontainers.Run(ctx, image, testcontainers.WithEntrypoint("ceph", "--version"),
+		testcontainers.WithWaitStrategy(wait.ForExit().WithExitTimeout(time.Minute)))
+	defer func() { err = errors.Join(err, testcontainers.TerminateContainer(container)) }()
+	if err != nil {
+		return "", err
+	}
+	logs, err := container.Logs(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = logs.Close() }()
+	output, err := io.ReadAll(io.LimitReader(logs, 4096))
+	return string(output), err
 }

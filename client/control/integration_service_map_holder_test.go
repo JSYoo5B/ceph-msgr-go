@@ -17,7 +17,6 @@ import (
 // watch and does not stop any MON.
 //
 //native:no-path
-//fixture:isolated cleanup kills a live holder without proving its service map entry is gone; the service map is not checked
 func TestCephServiceMapNativeHolderIntegration(t *testing.T) {
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if control == "" {

@@ -45,8 +45,6 @@ import subprocess
 import tempfile
 
 
-GO_LISTING = (None, (".",))
-
 LOADS = ("steady", "burst", "allocating")
 PERCENTILES = (("p50", 500), ("p90", 900), ("p99", 990), ("p999", 999))
 OWN = ("wake", "backlog", "service")

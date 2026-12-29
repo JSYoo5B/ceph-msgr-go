@@ -48,9 +48,8 @@ import (
 // pool, and osd_read_ec_check_for_errors, which turns a recovered error into
 // a failed read.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2readcompoundsharderror key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated sets bluestore_debug_inject_read_err on the OSDs and injects shard data errors; config rm restores
 func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing.T) {
 	r := startECEpochRun(t, erasureK2M2, 6*time.Minute)
 	ctx := r.ctx

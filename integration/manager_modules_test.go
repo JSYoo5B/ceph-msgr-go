@@ -19,7 +19,6 @@ import (
 // fixture's dependency failures for the installed modules.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated disables and enables iostat, then runs mgr fail; the active MGR is not restored
 func TestCephManagerModulesIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -39,6 +38,8 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
+	// An earlier test may have replaced a manager that is not back yet.
+	waitClientState(t, client, ctx, func(state control.State) bool { return len(state.Manager.Standbys) != 0 })
 	initial := nativeManagerSnapshot(t, ctx, client, controlDir, "initial")
 	if !slices.Contains(initial.Manager.EnabledModules, "iostat") || len(initial.Manager.AvailableModules) == 0 || len(initial.Manager.Standbys) == 0 {
 		t.Fatal("module fixture metadata missing", initial.Manager)

@@ -320,7 +320,6 @@ func attrNames(a nativeXattrSnapshot) map[string]string { return xattrInventory(
 // observed, and copies killed in flight are not tested.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable copies across two owned pools and namespaces; checked owned-pool cleanup removes them and restores the config
 func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
@@ -405,7 +404,6 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 // cloning under failover, and a self-managed-then-pool mode switch.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable pool snapshot, writes and rollback in one owned pool; checked owned-pool cleanup removes it
 func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

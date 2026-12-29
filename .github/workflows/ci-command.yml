@@ -1,131 +1,119 @@
 name: CI command
+run-name: ${{ github.event.issue.number && format('#{0}', github.event.issue.number) || github.event.workflow_run.head_branch }}
 
-# Use one command per pull request comment:
-#   /ci run <selectors>      Request advisory checks or scenarios.
-#   /ci require <selectors>  Register a required selection and run it.
-#   /ci retry                Retry the oldest outstanding selection.
-#   /ci drop <selectors>     Withdraw an exact required selection.
-# Selectors include scenario IDs, group:<group>, all and arch:<architecture>.
-# (arch: places the named rows on another runner architecture; the trusted
-# planner, tools/scenario_plan.py ARCHITECTURES, decides what it admits)
-# issue_comment workflows always execute the default branch's definition, so the
-# parser, planner, this file and ci-command-request.yml are trusted control code.
+# "/ci" comments on a pull request, and the status "Required requested CI" that
+# branch rules require. .github/scripts/ci_command.py explains the commands.
 #
-# Request queue (.github/scenarios/README.md, "Request queue"): the serve job
-# holds one concurrency group per pull request (manual selection without a
-# pull request uses the tested branch's group) for the whole request
-# pipeline. One request runs and up to 100 more are pending in that group;
-# GitHub cancels an arrival while 100 are pending. Only comments that pass
-# serve's /ci filter enter the queue. A request whose serve job ends without
-# success and without its own final status (canceled by the full queue,
-# canceled before admission, or stopped before its report) is announced by
-# the notice job, which is outside the group. Baseline checks use separate
-# concurrency groups.
+# Every event runs this file and its script from the default branch. No job here
+# executes the pull request: ci-command-run.yml does.
+#
+# The start of Code checks is the signal of a new commit. GitHub refuses to start
+# a workflow on pull_request_target in a public repository unless a policy
+# allows it.
 on:
   issue_comment:
-    types: [created]
-  workflow_dispatch:
-    inputs:
-      selectors:
-        description: Scenario IDs, group selectors or check suites (same as /ci run)
-        required: true
-        type: string
-      branch:
-        description: Test develop (default) or main. Leave empty for a PR.
-        required: false
-        type: string
-        default: ''
-      pull_request:
-        description: Open same-repository PR number
-        required: false
-        type: string
-        default: ''
+    types: [created, edited, deleted]
+  workflow_run:
+    workflows: [Code checks]
+    types: [requested]
 
-permissions:
-  contents: read
-
-defaults:
-  run:
-    shell: bash
+permissions: {}
 
 jobs:
-  refuse-branch:
-    name: Reject non-default branch
-    if: github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+  # A new commit has none of the results of the previous one.
+  push:
+    name: New commit
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 1
-    steps:
-      # No checkout, write token or PR code in this refusal path.
-      - run: |
-          echo 'Manual selection must use the default branch workflow; no test code was executed.' >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
-  serve:
-    cache-mode: read
-    name: PR
-    if: (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || (github.event_name == 'issue_comment' && (startsWith(github.event.comment.body, '/ci') || contains(github.event.comment.body, '/ci ')))
-    # Job-level queue: comments outside the filter above never take a place.
-    # queue: max is incompatible with cancel-in-progress: true
-    # (tools/workflow_lint.py checks this mapping before actionlint).
-    concurrency:
-      group: ci-command-${{ github.event.issue.number || inputs.pull_request || inputs.branch || 'develop' }}
-      cancel-in-progress: false
-      queue: max
+    timeout-minutes: 10
     permissions:
-      actions: read
       contents: read
-      pull-requests: write
+      actions: write
+      pull-requests: read
       statuses: write
-    uses: ./.github/workflows/ci-command-request.yml
-    with:
-      selectors: ${{ inputs.selectors || '' }}
-      branch: ${{ inputs.branch || '' }}
-      pull_request: ${{ inputs.pull_request || '' }}
-
-  notice:
-    name: Missing result notice
-    needs: serve
-    # Not in the queue's group, so it runs even when the queue is full.
-    if: always() && needs.serve.result != 'skipped' && needs.serve.result != 'success' && needs.serve.outputs.reported != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
-      # Default branch only: trusted scripts; no PR code and no test runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Parse the command again
-        id: parse
-        env:
-          COMMENT_BODY: ${{ github.event.comment.body }}
-          AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}
-          IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          DISPATCH_BRANCH: ${{ inputs.branch }}
-          DISPATCH_PR: ${{ inputs.pull_request }}
-          DISPATCH_SELECTORS: ${{ inputs.selectors }}
-        run: python3 tools/ci_command.py request
-      - name: Publish the notice
+          ref: ${{ github.event.repository.default_branch }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+        run: python3 .github/scripts/ci_command.py push --head "$HEAD"
+
+  # What is required is read from the comments, so a deleted one no longer
+  # counts. An edited command closes the gate.
+  edit:
+    name: Changed comment
+    if: >-
+      github.event_name == 'issue_comment' && github.event.action != 'created' && github.event.issue.pull_request &&
+      (github.event.action == 'deleted' || contains(github.event.comment.body, '/ci ') || contains(github.event.changes.body.from, '/ci '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+        run: python3 .github/scripts/ci_command.py gate --pull "$PULL"
+
+  accept:
+    name: Accept
+    if: >-
+      github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.pull_request &&
+      contains(github.event.comment.body, '/ci ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    outputs:
+      accepted: ${{ steps.accept.outputs.accepted }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Read as text to find test names. Nothing in it is executed here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          path: head
+      - id: accept
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMAND: ${{ steps.parse.outputs.command }}
-          SELECTORS: ${{ steps.parse.outputs.selectors }}
-          REFUSAL: ${{ steps.parse.outputs.reason }}
-          NUMBER: ${{ steps.parse.outputs.number }}
-          REQUEST_SOURCE: ${{ github.event_name }}
-          SERVE_RESULT: ${{ needs.serve.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
-        run: |
-          python3 tools/ci_command.py notice > "$RUNNER_TEMP/notice.md"
-          if ! test -s "$RUNNER_TEMP/notice.md"; then exit 0; fi
-          cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY"
-          if test -n "$NUMBER"; then
-            gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/notice.md"
-          fi
-          # The request has no result; keep the run visibly failed.
-          exit 1
+        run: python3 .github/scripts/ci_command.py accept --head-directory head
+      # What the comment requires counts even if it could not be answered.
+      - if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+        run: python3 .github/scripts/ci_command.py gate --pull "$PULL"
+
+  # The commands of one pull request run one after another. A waiting one takes
+  # the newest commit when its turn comes, so a push does not lose it. GitHub
+  # keeps up to 100 of them waiting.
+  tests:
+    name: Tests
+    needs: accept
+    if: needs.accept.outputs.accepted == 'true'
+    concurrency:
+      group: ci-command-${{ github.event.issue.number }}
+      cancel-in-progress: false
+      queue: max
+    cache-mode: read
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    uses: ./.github/workflows/ci-command-run.yml

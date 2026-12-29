@@ -59,10 +59,9 @@ import (
 // backfill or async-recovery target (not in the acting set), EC, and
 // MemStore.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdsparsereadcompounddegradedreplica key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdsparsereadcompounddegradedreplica key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts a replica OSD, sets norecover/nobackfill; restart waits osd-ready clean, no pg_temp proof
 func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")

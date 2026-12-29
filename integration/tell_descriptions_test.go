@@ -18,7 +18,6 @@ import (
 // native catalog for the selected daemon targets.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable reads tell command catalogs and a version tell only
 func TestCephTellDescriptionsIntegration(t *testing.T) {
 	control := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, time.Minute)

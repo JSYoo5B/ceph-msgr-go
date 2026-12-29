@@ -80,9 +80,8 @@ func compareFullMap(t *testing.T, m mds.FSMapUpdate, w fullMapDump) {
 // Both filesystems and all three stock daemons belong to cluster teardown.
 //
 //spec:live MDS/CephFS transport
-//scenario:row mds.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-fullfsmap key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=full-fsmap
+//ceph:cluster osd=1 capabilities=full-fsmap
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated enables multiple filesystems and fails an active MDS
 func TestCephFullFSMapIntegration(t *testing.T) {
 	dir := stockFixture(t, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Minute)

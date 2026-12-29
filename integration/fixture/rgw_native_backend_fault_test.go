@@ -29,8 +29,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // request is classified from its HTTP exchange alone and then checked against
 // an independent native readback; reception after the OSD's return, the
 // gateway's watch reconnect and its Messenger reconnections are attributed
-// to the gateway's own client identities. A catalog row with rgw_native=1
-// routes the trusted native workflow to this test.
+// to the gateway's own client identities.
 //
 // Pinned v20.2.4 behaviour it relies on (ceph/ceph/blob/v20.2.4/src/...):
 // osd_fast_shutdown_notify_mon makes a stopping OSD tell the MON;
@@ -44,9 +43,8 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // reissued. Daemons stop gracefully: a killed OSD, a partition and a fault
 // during a multi-stripe or multipart upload are not covered.
 //
-//scenario:row rgw.aes256k.ip4.container.t-rgwbackendfault key=aes256k service=aes256k family=4 stress= rgw_native=1
+//ceph:cluster rgw_native=1
 //scenario:covers Service-induced paths
-//fixture:isolated starts its own owned RGW cluster and stops and restarts its OSD and manager
 func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
 		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")
@@ -62,9 +60,7 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 	cluster, gateway := rgwNativeStartFixture(t, ctx, 1)
 	control := cluster.Container.Container
 	version := string(rgwNativeExec(t, ctx, control, "ceph", "version"))
-	if !strings.Contains(version, cephReleases.reference().daemonVersion()) {
-		t.Fatal("unexpected native release/source identity")
-	}
+	source := rgwNativeSource(t, version)
 	osds := rgwNativeOSDs(t, ctx, cluster)
 	managers, err := cluster.Managers(ctx)
 	if err != nil || len(managers) != 1 {
@@ -451,7 +447,7 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		hashes[key] = rgwNativeHash(payloads[key])
 	}
 	receipt, err := json.Marshal(map[string]any{
-		"image": rgwNativeImage, "source": cephReleases.reference().Commit, "mode": "secure", "key": "aes256k",
+		"image": rgwNativeImage, "source": source.Commit, "mode": "secure", "key": "aes256k",
 		"bytes": len(payloads[keys[0]]), "sha256": hashes, "gateway_generation": generation,
 		"before_fault": map[string]any{"put_reception": beforeReceipt, "last_tids": lastTIDs},
 		"osd": map[string]any{

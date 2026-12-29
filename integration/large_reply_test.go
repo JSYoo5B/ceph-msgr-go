@@ -31,7 +31,6 @@ func (c *largeReplyConn) Read(p []byte) (int, error) {
 // It checks received bytes and session continuity for one padded request.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable sends a large padded status request; reads only
 func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.MaxFrameSize = 32 << 20

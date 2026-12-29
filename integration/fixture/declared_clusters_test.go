@@ -1,0 +1,270 @@
+package main
+
+import (
+	"encoding/json"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// declaredCluster is one //ceph: line of a native test. Params are the
+// fixture inputs that .github/scripts/tests.py makes of it, without their
+// CEPH_MSGR_TEST_ prefix and in lower case.
+type declaredCluster struct {
+	ID     string
+	Test   string
+	Params map[string]string
+}
+
+// declarations is what tests.py reads from the native tests.
+type declarations struct {
+	Clusters []declaredCluster
+	// Others are the tests without a //ceph: line, each with the IDs of the
+	// clusters that a pull request changing the test runs.
+	Others map[string][]string
+}
+
+var readDeclaredClusters = sync.OnceValues(func() ([]declaredCluster, error) {
+	read, err := readDeclarations()
+	return read.Clusters, err
+})
+
+var readDeclarations = sync.OnceValues(func() (declarations, error) {
+	command := exec.Command("python3", filepath.Join(".github", "scripts", "tests.py"), "cases")
+	command.Dir = filepath.Join("..", "..")
+	command.Stderr = os.Stderr
+	output, err := command.Output()
+	if err != nil {
+		return declarations{}, err
+	}
+	var printed struct {
+		Cases []struct {
+			Name, Test string
+			Env        map[string]string
+		}
+		Others map[string][]string
+	}
+	if err := json.Unmarshal(output, &printed); err != nil {
+		return declarations{}, err
+	}
+	var clusters []declaredCluster
+	for _, c := range printed.Cases {
+		params := map[string]string{}
+		for name, value := range c.Env {
+			params[strings.ToLower(strings.TrimPrefix(name, profileInputPrefix))] = value
+		}
+		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Params: params})
+	}
+	return declarations{clusters, printed.Others}, nil
+})
+
+func declaredClusters(t testing.TB) []declaredCluster {
+	t.Helper()
+	clusters, err := readDeclaredClusters()
+	if err != nil || len(clusters) == 0 {
+		t.Fatal("no declared cluster:", err)
+	}
+	return clusters
+}
+
+func (c declaredCluster) environment() map[string]string {
+	env := map[string]string{}
+	for name, value := range c.Params {
+		env[profileInputPrefix+strings.ToUpper(name)] = value
+	}
+	return env
+}
+
+func (c declaredCluster) profile() (profile, error) {
+	return loadEnvironmentProfile(envList(c.environment()))
+}
+
+// declaredCapabilities returns the capabilities of the clusters that run
+// exactly this selector. All of them must agree.
+func declaredCapabilities(t *testing.T, selector string) string {
+	t.Helper()
+	found, value := false, ""
+	for _, cluster := range declaredClusters(t) {
+		if cluster.Params["run"] != selector {
+			continue
+		}
+		if found && cluster.Params["capabilities"] != value {
+			t.Fatalf("clusters of %s declare different capabilities", selector)
+		}
+		found, value = true, cluster.Params["capabilities"]
+	}
+	return value
+}
+
+// clusterSelection is a declared cluster with the selection of another one.
+type clusterSelection struct {
+	cluster                declaredCluster
+	selector, capabilities string
+	profile                profile
+	err                    error
+}
+
+// everySelection combines every declared cluster with no selection and with
+// every declared selector, with its declared capabilities and without any.
+var everySelection = sync.OnceValues(func() ([]clusterSelection, error) {
+	clusters, err := readDeclaredClusters()
+	if err != nil {
+		return nil, err
+	}
+	type selection struct{ selector, capabilities string }
+	selections := map[selection]bool{{}: true}
+	for _, cluster := range clusters {
+		selections[selection{cluster.Params["run"], cluster.Params["capabilities"]}] = true
+		selections[selection{cluster.Params["run"], ""}] = true
+	}
+	var product []clusterSelection
+	for _, cluster := range clusters {
+		for s := range selections {
+			changed := declaredCluster{ID: cluster.ID, Params: maps.Clone(cluster.Params)}
+			changed.Params["run"], changed.Params["capabilities"] = s.selector, s.capabilities
+			env := changed.environment()
+			p, err := loadProfile(func(name string) string { return env[name] })
+			product = append(product, clusterSelection{cluster, s.selector, s.capabilities, p, err})
+		}
+	}
+	return product, nil
+})
+
+func clusterSelections(t *testing.T) []clusterSelection {
+	t.Helper()
+	product, err := everySelection()
+	if err != nil || len(product) == 0 {
+		t.Fatal("no declared cluster:", err)
+	}
+	return product
+}
+
+var (
+	nativeTestDeclaration = regexp.MustCompile(`(?m)^func (Test(?:Ceph|RGWNative)\w*Integration)\(`)
+	nativeTestPackages    = []string{"integration", "client/control", "daemon/mgr", "integration/fixture"}
+)
+
+// nativeTests are the names of the native tests, by package.
+func nativeTests(t *testing.T) map[string][]string {
+	t.Helper()
+	tests := map[string][]string{}
+	for _, pkg := range nativeTestPackages {
+		files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pkg), "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			source, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, match := range nativeTestDeclaration.FindAllSubmatch(source, -1) {
+				tests[pkg] = append(tests[pkg], string(match[1]))
+			}
+		}
+	}
+	return tests
+}
+
+// rgwNativeTests are the tests of this module, which start their own cluster.
+func rgwNativeTests(t *testing.T) []string {
+	t.Helper()
+	tests := nativeTests(t)["integration/fixture"]
+	if len(tests) == 0 {
+		t.Fatal("the module declares no RGW checkpoint")
+	}
+	return tests
+}
+
+// Every declared cluster is one that the fixture can start, and it runs the
+// test that declares it.
+func TestEveryDeclaredClusterIsAdmitted(t *testing.T) {
+	for _, problem := range admissionProblems(declaredClusters(t)) {
+		t.Error(problem)
+	}
+}
+
+// Every native test runs on some cluster. A test without its own //ceph: line
+// runs in the suites whose fixture selects it, and may skip in some of them.
+func TestEveryNativeTestRunsSomewhere(t *testing.T) {
+	type selection struct {
+		run    *regexp.Regexp
+		routed bool
+	}
+	selections := map[string]selection{}
+	for _, cluster := range declaredClusters(t) {
+		p, err := cluster.profile()
+		if err != nil {
+			continue // TestEveryDeclaredClusterIsAdmitted reports it
+		}
+		s := selection{regexp.MustCompile(p.testRun), p.rgwNative}
+		selections[p.testRun] = s
+		if !s.run.MatchString(cluster.Test) {
+			t.Errorf("%s runs %s, without the test that declares it", cluster.ID, p.testRun)
+		}
+	}
+	for pkg, tests := range nativeTests(t) {
+		for _, test := range tests {
+			routed := pkg == "integration/fixture"
+			if !slices.ContainsFunc(slices.Collect(maps.Values(selections)), func(s selection) bool {
+				return s.routed == routed && s.run.MatchString(test)
+			}) {
+				t.Errorf("%s %s runs on no cluster: give it a //ceph:cluster line", pkg, test)
+			}
+		}
+	}
+}
+
+// A pull request that changes a test without its own //ceph: line runs a
+// cluster whose fixture selects that test.
+func TestAChangedTestRunsItself(t *testing.T) {
+	read, err := readDeclarations()
+	if err != nil || len(read.Others) == 0 {
+		t.Fatal("no test without a //ceph: line:", err)
+	}
+	selected := map[string]*regexp.Regexp{}
+	for _, cluster := range read.Clusters {
+		if p, err := cluster.profile(); err == nil { // TestEveryDeclaredClusterIsAdmitted reports it
+			selected[cluster.ID] = regexp.MustCompile(p.testRun)
+		}
+	}
+	for test, clusters := range read.Others {
+		if !slices.ContainsFunc(clusters, func(id string) bool { return selected[id] != nil && selected[id].MatchString(test) }) {
+			t.Errorf("a change of %s runs %d clusters, and none selects it", test, len(clusters))
+		}
+	}
+}
+
+// The parts of a partitioned suite are declared completely, without the whole
+// suite beside them.
+func TestSuitePartsAreDeclaredCompletely(t *testing.T) {
+	parts := map[string][]string{}
+	for _, cluster := range declaredClusters(t) {
+		params := maps.Clone(cluster.Params)
+		delete(params, suitePartInput.name)
+		key := strings.Join(envList(params), " ")
+		parts[key] = append(parts[key], cluster.Params[suitePartInput.name])
+	}
+	partitioned := 0
+	for key, declared := range parts {
+		if len(declared) == 1 && declared[0] == "" {
+			continue
+		}
+		partitioned++
+		for k := range declared {
+			want := strings.Join([]string{string(rune('1' + k)), string(rune('0' + len(declared)))}, "/")
+			if !slices.Contains(declared, want) {
+				t.Errorf("%s: the parts %v lack %s", key, declared, want)
+			}
+		}
+	}
+	if partitioned == 0 {
+		t.Fatal("no suite is partitioned")
+	}
+}

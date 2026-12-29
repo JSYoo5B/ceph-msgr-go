@@ -150,9 +150,8 @@ type setChunkGoRecord struct {
 // snapshot clones, overwrites of a chunked manifest, a source with several
 // chunks or no local bytes, and a lost UNSET_MANIFEST reply.
 //
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdsetchunkgo key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
-//fixture:shareable SET_CHUNK manifests in two owned pools only; checked owned-pool cleanup removes them and restores the config
 func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

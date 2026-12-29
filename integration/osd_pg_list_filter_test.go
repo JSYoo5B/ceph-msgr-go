@@ -30,7 +30,6 @@ import (
 // and filtered listing across PG splits.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable filtered PG listing of seeded objects in one owned pool; checked owned-pool cleanup removes it
 func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	fixture := osdFixture
 	modern := isReplicatedPGFixtureProfile()

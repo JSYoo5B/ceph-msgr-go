@@ -201,11 +201,10 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 // a MGR follow ms_mon_cluster_mode), ceph/ceph/blob/v20.2.4/src/messages/MMgrOpen.h.
 //
 //spec:live MGR acceptor
-//scenario:row mgr-acceptor.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgracceptor key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
-//scenario:row mgr-acceptor.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgracceptor key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated stops both stock MGRs, makes a test MGR active and changes osd.0 messenger options; restarts the MGRs
 func TestCephMgrAcceptorIntegration(t *testing.T) {
 	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)

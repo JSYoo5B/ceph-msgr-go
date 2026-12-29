@@ -35,11 +35,10 @@ import (
 // proposed transaction, without committing anything on the Go side.
 //
 //spec:live MON daemon role
-//scenario:row mon-role.aes256k.ip4.container.t-monpeersession key=aes256k service=aes256k family=4 stress= runtime=container
-//scenario:row mon-role.aes.ip4.crc.container.t-monpeersession key=aes service=aes mode=crc family=4 stress= runtime=container
+//ceph:cluster
+//ceph:cluster key_type=aes connection_mode=crc
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
-//fixture:isolated binds private MON ports and controls the stock bootstrap lifetime
 func TestCephMonPeerSessionIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" || testcluster.HostRelay() {

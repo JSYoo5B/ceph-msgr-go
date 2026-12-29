@@ -218,7 +218,6 @@ func pushArrivals(s cephfsAgentSnapshot, from int) []pushArrival {
 // TestCephMDSSessionsIntegration).
 //
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated leaves a CephFS snapshot, quota, charmap directory and files when an earlier step fails; CephFS state is not checked
 func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFS != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS=1 for owned native CephFS push acceptance")

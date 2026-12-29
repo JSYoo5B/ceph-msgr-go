@@ -14,7 +14,7 @@ import (
 )
 
 // cephFSMirrorSelector is the native test that declares cephfs-mirror
-// (its //scenario:row declaration).
+// (its //ceph: lines).
 const cephFSMirrorSelector = "^TestCephCephFSMirrorPathRecoveryIntegration$"
 
 func cephFSMirrorProfile() profile {

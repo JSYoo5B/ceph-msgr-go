@@ -243,7 +243,6 @@ func equalOmapModel(got, want map[string][]byte) bool {
 // promotion.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable OMAP writes on its owned UUID objects and removed mirrors; checked cleanup removes all four owned objects
 func TestCephOSDOmapWritesIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)

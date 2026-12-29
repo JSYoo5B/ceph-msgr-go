@@ -120,7 +120,7 @@ func TestRBDLockOwnerLossSelectorIsExclusive(t *testing.T) {
 			case "CEPH_MSGR_TEST_RUN":
 				return selector
 			case "CEPH_MSGR_TEST_CAPABILITIES":
-				return catalogCapabilities(t, selector)
+				return declaredCapabilities(t, selector)
 			}
 			return base[key]
 		})
@@ -187,7 +187,7 @@ func TestRBDLockOwnerLossPendingSequenceIsExclusive(t *testing.T) {
 			case "CEPH_MSGR_TEST_RUN":
 				return selector
 			case "CEPH_MSGR_TEST_CAPABILITIES":
-				return catalogCapabilities(t, selector)
+				return declaredCapabilities(t, selector)
 			}
 			return base[key]
 		})

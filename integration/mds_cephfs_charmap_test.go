@@ -180,10 +180,9 @@ type charmapReply struct {
 // a rename onto an existing entry, alternate names longer than the MDS
 // limit, and multiple ranks (TestCephMDSCephFSRanksIntegration).
 //
-//scenario:row mds-cephfs-charmap.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscharmap key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap
-//scenario:row mds-cephfs-charmap.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscharmap key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-charmap
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated restarts the owned MDS via mds fail; a failed step leaves the charmap directory and its entries
 func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned CephFS charmap acceptance")

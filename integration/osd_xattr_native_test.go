@@ -25,7 +25,6 @@ import (
 // evidence (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), not observed.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable the native oracle writes a -native-xattr object and removes it with a checked delete
 func TestCephOSDXattrNativeOracleIntegration(t *testing.T) {
 	if nativeProfile().OSD != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires the opt-in disposable OSD fixture")

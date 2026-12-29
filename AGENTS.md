@@ -64,8 +64,8 @@ pull request and issue descriptions, reviews and comments.
 
 ## Quality checks
 
-- Follow [the contributor checks](CONTRIBUTING.md#pull-request-checks). Basic CI, lint, quality tooling and vulnerability checks block a merge. Only the structural review and benchmark comparison reports are advisory. Their metrics point at where to look and are never targets or acceptance criteria.
-- The vulnerability policy is `.github/scripts/check_vulns.py`: package- and symbol-level findings fail, module-only findings are informational. The Go 1.25 product scan, a compatibility target for the product minimum, reports stdlib findings as ADVISORY only; that does not certify Go 1.25 as safe, and release builds use a patched toolchain covered by the strict scans. Fix a finding by upgrading the dependency; never suppress an advisory ID.
+- Follow [the contributor checks](CONTRIBUTING.md#pull-request-checks). Code checks and native tests block a merge. Only the structural review and benchmark comparison reports are advisory. Their metrics point at where to look and are never targets or acceptance criteria.
+- The vulnerability policy is `.github/scripts/check_vulns.py`: package- and symbol-level findings fail, module-only findings are informational. The scans use the oldest and the latest Go release that get security fixes. The product also supports Go 1.25, whose standard library is not scanned; that does not certify it as safe, and release builds use a patched toolchain. Fix a finding by upgrading the dependency; never suppress an advisory ID.
 - These checks do not establish protocol correctness or native interoperability. A skipped check is not a pass.
 
 ## Performance
@@ -111,7 +111,7 @@ session, and what it excludes. Add it to this table if it affects the data path.
 
 - Write documentation, code comments, commit messages, release notes and issue/PR descriptions in English. Preserve intentional non-ASCII test inputs.
 - Describe current behavior, supported configurations and explicit limitations. Keep planned work separate from implemented and independently verified behavior.
-- Give each document one purpose. `README.md` introduces the module, the order of use and its limits. `SPEC.md` defines product scope, protocol requirements and evidence boundaries. `AGENTS.md` sets project rules. `THIRD_PARTY_NOTICES.md` records attribution and licenses. `.github/scenarios/README.md` explains how to declare, select and run scenarios.
+- Give each document one purpose. `README.md` introduces the module, the order of use and its limits. `SPEC.md` defines product scope, protocol requirements and evidence boundaries. `AGENTS.md` sets project rules. `THIRD_PARTY_NOTICES.md` records attribution and licenses. `docs/contributing/testing.md` explains how to run and add tests, and `docs/contributing/ci.md` what CI runs.
 - Contributor documents such as `CONTRIBUTING.md`, the pull request template and the release procedure describe process. Keep contracts in Go doc and reproducible recipes, oracles and limits in the doc comments of the tests or fixtures they describe. Do not add Markdown beside the code for either purpose.
 - Put package documentation in `doc.go` (or `<pkg>.go` in a single-file package). Start with the purpose in one sentence. State what belongs elsewhere and explain shared rules such as context lifetimes, partial results and cleanup. Start command docs with `Command <name>`.
 - Give each export a self-contained contract covering applicable preconditions, ownership, errors and uncertain outcomes. Name related code by package and identifier in plain text. Keep repository Go filenames, links and issue numbers out of doc comments, including tests and fixtures. A plain upstream source path may follow a contract as provenance. Keep markup and walkthroughs out of symbol docs. Use `# Heading` only in package docs and write complete sentences instead of label paragraphs.

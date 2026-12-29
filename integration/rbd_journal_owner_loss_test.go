@@ -70,10 +70,9 @@ import (
 //
 // Journal encoding and interpretation stay in the test consumer.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournalownerloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-owner-loss
-//scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournalownerloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-owner-loss
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-journal-owner-loss
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-journal-owner-loss
 //scenario:covers RBD underlying I/O
-//fixture:isolated blocklists the Go lock owner's address (removed only at fixture teardown) and leaves a journaling image
 func TestCephRBDJournalOwnerLossIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantOwnerLoss)
 }
@@ -113,10 +112,9 @@ func TestCephRBDJournalOwnerLossIntegration(t *testing.T) {
 // TestCephRBDJournalForcedBreakPendingIntegration), and a break by a client
 // that is not librbd.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournalforcedbreak key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-forced-break
-//scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournalforcedbreak key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-forced-break
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-journal-forced-break
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-journal-forced-break
 //scenario:covers RBD underlying I/O
-//fixture:isolated blocklists the Go lock owner's address (removed only at fixture teardown) and leaves a journaling image
 func TestCephRBDJournalForcedBreakIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantForcedBreak)
 }

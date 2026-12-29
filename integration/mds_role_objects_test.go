@@ -166,10 +166,9 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // issues).
 //
 //spec:live MDS daemon object traffic
-//scenario:row mds-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsroleobjects key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
+//ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated owned MDS filesystem and keys; blocklists the Go MDS address; widens osd.0 op history; restores each
 func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	controlDir := testControlForMDSRole(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)

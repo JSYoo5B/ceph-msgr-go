@@ -8,7 +8,7 @@ import (
 )
 
 // mdsCephFSMixedWritebackSelector is the native test that declares
-// mds-writeback-mixed (its //scenario:row declarations).
+// mds-writeback-mixed (its //ceph: lines).
 const mdsCephFSMixedWritebackSelector = "^TestCephMDSCephFSMixedWritebackRecoveryIntegration$"
 
 func mixedWritebackEnv() map[string]string {
@@ -18,10 +18,10 @@ func mixedWritebackEnv() map[string]string {
 	return env
 }
 
-// The catalog rows of the mixed-extent recipe declare both capabilities, and
+// The declared clusters of the mixed-extent recipe declare both capabilities, and
 // the object-bytes view is admitted only with both on the data fixture.
 func TestMDSCephFSMixedWritebackCapabilityAdmission(t *testing.T) {
-	if got := catalogCapabilities(t, mdsCephFSMixedWritebackSelector); got != "mds-writeback-fence,mds-writeback-mixed" {
+	if got := declaredCapabilities(t, mdsCephFSMixedWritebackSelector); got != "mds-writeback-fence,mds-writeback-mixed" {
 		t.Fatal("the mixed-extent rows declare", got)
 	}
 	env := mixedWritebackEnv()

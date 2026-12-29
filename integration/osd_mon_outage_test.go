@@ -29,7 +29,6 @@ import (
 // epoch.
 //
 //scenario:covers Daemon-to-daemon
-//fixture:shareable stops and restarts the MON leader; waits for a settled election with the original quorum
 func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	fixture, request := osdFixture, osdObjectRequest
 	if isReplicatedPGFixtureProfile() {

@@ -675,7 +675,7 @@ class WorkflowTests(unittest.TestCase):
     def test_producers_are_read_only_and_publishers_run_trusted_code_without_cache(self):
         root = Path(__file__).resolve().parents[2] / ".github"
         code = (root/"workflows/code.yml").read_text().lower()
-        rules = (root/"rulesets/main.json").read_text().lower()
+        rules = (root/"scripts/git_flow.py").read_text().lower()
         for report, name, comment, group in (
                 (STRUCTURAL, "Structural review evidence", "structural-review.yml", "structural-report"),
                 (BENCHMARK, "Benchmark comparison evidence", "benchmark-comment.yml", "benchmark-report")):

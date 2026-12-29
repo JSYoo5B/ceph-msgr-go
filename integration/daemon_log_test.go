@@ -34,10 +34,9 @@ type daemonLogCase struct {
 // in log last, then change a scoped option after the first full snapshot.
 // No peer dials the synthetic advertised address.
 //
-//scenario:row daemon-log.aes256k.ip4.container.t-daemonlog key=aes256k service=aes256k family=4 stress= runtime=container
+//ceph:cluster
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated creates daemon keys and changes central configuration for each identity
 func TestCephDaemonLogIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" {

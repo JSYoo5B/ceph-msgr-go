@@ -66,10 +66,9 @@ type copyPrecommitReplicaLoss struct {
 // not cover replicas that had not committed, EC, snapshots, pinned versions,
 // or shard-by-shard persisted log history.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromprecommitreplicaloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromprecommitreplicaloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated loses an owned replica while its primary has an owned bounded commit stall
 func TestCephOSDCopyFromPrecommitReplicaLossIntegration(t *testing.T) {
 	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)

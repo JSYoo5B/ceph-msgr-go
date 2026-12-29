@@ -23,7 +23,6 @@ import (
 // because of a capability change.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated creates an auth entity before its cleanup and ignores the auth rm code; auth is not in the start-state check
 func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

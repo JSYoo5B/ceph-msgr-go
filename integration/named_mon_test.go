@@ -39,7 +39,6 @@ type namedMonStatus struct {
 //
 //spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated appends a cluster log entry and reads log history from version 1; the start-state check omits the log
 func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	data, err := os.ReadFile(filepath.Join(controlDir, "named-mon-b.json"))

@@ -20,7 +20,6 @@ import (
 // command to the same OSD is the reference.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable PG command to an OSD outside a single-replica owned pool; checked owned-pool cleanup removes the pool
 func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("needs an OSD outside a single-replica PG's acting set")

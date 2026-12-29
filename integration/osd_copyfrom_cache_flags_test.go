@@ -104,9 +104,8 @@ func cacheCopyFlagsReadNative(directory string) (cacheCopyFlagsNative, []byte, e
 // live (refused before submission, unit-tested), FLUSH and RWORDERED
 // (refused).
 //
-//scenario:row osd-cache-pools.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdcopyfromcacheflags key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
 //scenario:covers CLIENT to OSD
-//fixture:isolated sets and removes the base pool overlay of the cache-pool fixture and promotes owned heads into its tier
 func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	if nativeProfile().OSDCachePools != "1" {
 		t.Skip("requires isolated cache-pool fixture")

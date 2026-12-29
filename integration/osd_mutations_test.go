@@ -89,7 +89,6 @@ func restoreMutationObject(t *testing.T, c *control.Client, oracle osdFixtureOra
 //
 //spec:live OSD operations
 //scenario:covers CLIENT to OSD
-//fixture:isolated deletes and rewrites the shared fixture object; the native compare leaves a -native-mutation mirror object
 func TestCephOSDMutationsIntegration(t *testing.T) {
 	c, ctx, oracle, original := osdFixture(t)
 	// This consumer test uses the already routed fixture object and restores it
@@ -202,7 +201,6 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 //
 //spec:live OSD operations
 //scenario:covers Messenger/CephX
-//fixture:isolated appends to the shared fixture object; cleanup rewrites bytes and mtime with no native readback proof
 func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 	observer, ctx, oracle, original := osdFixture(t)
 	defer restoreMutationObject(t, observer, oracle, original)
@@ -292,7 +290,6 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 //
 //spec:live OSD operations
 //scenario:covers CLIENT to OSD
-//fixture:isolated stops and restarts an OSD; clean wait only on 3 replicas, no pg_temp check; rewrites the fixture object
 func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("restart persistence requires the sparse-file BlueStore fixture")

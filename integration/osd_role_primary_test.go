@@ -62,11 +62,10 @@ func primaryAdmitted(t *testing.T, ctx context.Context, controlDir string) bool 
 //spec:live OSD daemon control and heartbeat
 //spec:live OSD daemon client operation traffic
 //spec:live OSD daemon peering and replication messages
-//scenario:row osd-role.aes256k.ip4.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-osdroleprimary key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 capabilities=osd-primary
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-primary
 //scenario:covers Messenger/CephX
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated boots an extra primary and changes PG placement
 func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().OSD != "1" {

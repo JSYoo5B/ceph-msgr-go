@@ -95,7 +95,7 @@ func TestCopyFromErrorScopeRequiresAnEffectiveRuntimeChange(t *testing.T) {
 }
 
 // The native tests that declare the copy-from capabilities
-// (their //scenario:row declarations).
+// (their //ceph: lines).
 const (
 	copyFromLateErrorSelector  = "^TestCephOSDCopyFromLateErrorIntegration$"
 	copyFromMultiChunkSelector = "^TestCephOSDCopyFromMultiChunkLateErrorIntegration$"
@@ -119,7 +119,7 @@ func TestCopyFromErrorMarkerOnlyReachesExclusiveTestEnvironment(t *testing.T) {
 		for _, selector := range []string{copyFromLateErrorSelector, "", "^TestCeph.*Integration$", "^TestCeph(OSD|MonOSDMaps).*Integration$", "^TestCephOSDSetChunkGoIntegration$"} {
 			t.Run(runtime+"/"+selector, func(t *testing.T) {
 				p, err := loadProfile(func(key string) string {
-					return map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1", "CEPH_MSGR_TEST_RUNTIME": runtime, "CEPH_MSGR_TEST_RUN": selector, "CEPH_MSGR_TEST_CAPABILITIES": catalogCapabilities(t, selector), copyFromLateErrorMarker: "1"}[key]
+					return map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1", "CEPH_MSGR_TEST_RUNTIME": runtime, "CEPH_MSGR_TEST_RUN": selector, "CEPH_MSGR_TEST_CAPABILITIES": declaredCapabilities(t, selector), copyFromLateErrorMarker: "1"}[key]
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -308,7 +308,7 @@ func TestCopyFromMultiChunkMarkerOnlyReachesExclusiveTestEnvironment(t *testing.
 	t.Setenv(copyFromMultiChunkMarker, "1")
 	for _, selector := range []string{copyFromMultiChunkSelector, copyFromLateErrorSelector, "", "^TestCeph.*Integration$"} {
 		p, err := loadProfile(func(key string) string {
-			return map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1", "CEPH_MSGR_TEST_RUNTIME": "host", "CEPH_MSGR_TEST_RUN": selector, "CEPH_MSGR_TEST_CAPABILITIES": catalogCapabilities(t, selector), copyFromMultiChunkMarker: "1"}[key]
+			return map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1", "CEPH_MSGR_TEST_RUNTIME": "host", "CEPH_MSGR_TEST_RUN": selector, "CEPH_MSGR_TEST_CAPABILITIES": declaredCapabilities(t, selector), copyFromMultiChunkMarker: "1"}[key]
 		})
 		if err != nil {
 			t.Fatal(err)

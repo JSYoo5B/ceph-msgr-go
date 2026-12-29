@@ -131,10 +131,9 @@ func refusedForCRUSHMSR(attempt func() error, bound, interval time.Duration) (in
 // MSR tunables, and SERVER_TENTACLE, which no map of the pinned release
 // requires from a client (OSDMap::get_features).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasuremsrruleadmission key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers CLIENT to OSD
-//fixture:isolated raises require_min_compat_client and adds a CRUSH MSR rule every client session must satisfy; both are restored
 func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("4") || !isReplicatedPGFixtureProfile() {
 		t.Skip("the MSR rule admission control runs on the four-OSD BlueStore topology with a replicated-PG profile")

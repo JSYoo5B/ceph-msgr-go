@@ -13,8 +13,8 @@
 // lengths, tags, message header fields, TCP events and digests, never
 // segment payloads, keys, tickets or connection secrets. A key file is read
 // only with -key-file; supply only a disposable fixture key and never commit
-// or upload it. The disposable live recipe is tools/msgrcap/live-poc.sh, run by
-// .github/workflows/msgr-capture-poc.yml.
+// or upload it. The live recipe is tools/msgrcap/live-poc.sh, for a disposable
+// Linux host with Docker.
 //
 // Live evidence is the native MON's own ProtocolV2 log compared with the
 // capture, and tshark's TCP reassembly compared with msgrcap's

@@ -90,10 +90,9 @@ import (
 // address blocklisted. Native librbd then acquires the lock (breaking the
 // fenced owner's record), replays the entry once and releases the lock.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalfencedhold key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-fenced-hold
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalfencedhold key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-fenced-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-hold
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-fenced-hold
 //scenario:covers RBD underlying I/O
-//fixture:isolated blocklists the Go lock owner's address, pauses one replica OSD under a lease and leaves a journaling image
 func TestCephRBDJournalFencedHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, rbdJournalVariantFencedHold)
 }
@@ -115,10 +114,9 @@ func TestCephRBDJournalFencedHoldIntegration(t *testing.T) {
 // stat, the known answer 0 after the resume and the native postconditions
 // are those of the replicated cell.
 //
-//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasurefencedhold key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-fenced-hold
-//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasurefencedhold key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-fenced-hold
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-hold
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-hold
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds an erasure-coded journal pool with a primary override, blocklists the Go lock owner and pauses one shard
 func TestCephRBDJournalErasureFencedHoldIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantFencedHold)
 }

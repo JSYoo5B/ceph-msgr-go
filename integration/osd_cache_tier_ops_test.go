@@ -284,9 +284,8 @@ func validateTierOpsReceipt(t *testing.T, n tierOpsReceipt, plan cachePoolPlan) 
 // watchers, EC, multiple OSDs, a live EAGAIN or EBUSY try-flush, wire-level
 // flags, and durability beyond librados completion.
 //
-//scenario:row osd-cache-pools.aes256k.ip6.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdcachetierops key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
 //scenario:covers CLIENT to OSD
-//fixture:isolated runs the cache-pool scope finish, which removes the start-state cache pools, CRUSH rules and identities
 func TestCephOSDCacheTierOpsIntegration(t *testing.T) {
 	if nativeProfile().OSDCachePools != "1" {
 		t.Skip("requires isolated cache-pool fixture")

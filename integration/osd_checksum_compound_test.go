@@ -101,7 +101,6 @@ func checksumCompoundNativeOnce(t *testing.T, ctx context.Context, name, which s
 // snapshot compounds, EC, extra flags, CALL, mutation and faults.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable read-only checksum vectors on its owned objects; checked omap-write cleanup removes them
 func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

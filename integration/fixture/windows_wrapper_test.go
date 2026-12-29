@@ -18,8 +18,8 @@ import (
 // wrapperEnvironment runs the environment block of integration/windows-fixture.sh
 // (its pinned image, then the lines between its "# >>> fixture environment"
 // and "# <<< fixture environment" markers: the loop that unsets inherited
-// CEPH_MSGR_ variables, the catalog row's exports and the row checks) for
-// one catalog row, under a parent environment polluted with fixture inputs
+// CEPH_MSGR_ variables, the exports of the case and its checks) for
+// one case, under a parent environment polluted with fixture inputs
 // of other clusters. It returns the CEPH_MSGR_ variables the controller
 // would inherit, as sorted "NAME=value" entries, or the block's failure.
 func wrapperEnvironment(t *testing.T, script, row string) ([]string, error) {
@@ -50,7 +50,7 @@ func wrapperEnvironment(t *testing.T, script, row string) ([]string, error) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(shell, "-eu", "-c", strings.Join(block, "\n"))
-	cmd.Env = append(os.Environ(), "project_root="+project, "row="+row,
+	cmd.Env = append(os.Environ(), "project_root="+project, "test_case="+row,
 		"CEPH_MSGR_TEST_MODE_REJECTION=mgr", "CEPH_MSGR_TEST_CONNECTION_MODE=crc",
 		"CEPH_MSGR_TEST_UNREAD_BY_ANY_INPUT=1", "CEPH_MSGR_MONITORS=192.0.2.10:3300")
 	var stderr strings.Builder
@@ -96,7 +96,7 @@ func outputLines(output []byte) []string {
 	return lines
 }
 
-// forwardedEnvironment reads `scenario_plan.py env` output as sorted
+// forwardedEnvironment reads `tests.py env` output as sorted
 // "NAME=value" entries; every line must export one CEPH_MSGR_ variable.
 func forwardedEnvironment(output string) ([]string, error) {
 	var env []string
@@ -106,7 +106,7 @@ func forwardedEnvironment(output string) ([]string, error) {
 		}
 		name, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
 		if !ok || !strings.HasPrefix(line, "export CEPH_MSGR_") {
-			return nil, fmt.Errorf("scenario_plan.py env printed %q", line)
+			return nil, fmt.Errorf("tests.py env printed %q", line)
 		}
 		if value == "''" {
 			value = ""
@@ -142,37 +142,36 @@ func TestForwardedEnvironmentLines(t *testing.T) {
 	}
 }
 
-// windowsRows are the catalog rows the Windows driver starts fixtures for.
-func windowsRows(t *testing.T) []string {
+// windowsCases are the cases the Windows driver starts fixtures for.
+func windowsCases(t *testing.T) []string {
 	t.Helper()
-	rows := strings.Fields(pythonOutput(t, filepath.Join("tools", "windows_interop.py"), "rows"))
+	rows := outputLines([]byte(pythonOutput(t, filepath.Join("tools", "windows_interop.py"), "cases")))
 	if len(rows) == 0 {
-		t.Fatal("tools/windows_interop.py declares no catalog row")
+		t.Fatal("tools/windows_interop.py declares no case")
 	}
 	return rows
 }
 
-// The Windows wrapper hands its controller exactly the environment the
-// native workflow forwards for each catalog row the Windows driver runs
-// (tools/scenario_plan.py env), the real fixture admission accepts it, and
-// nothing inherited survives.
+// The Windows wrapper hands its controller exactly the environment that each
+// case of the Windows driver has on Linux (tests.py env), the real fixture
+// admission accepts it, and nothing inherited survives.
 func TestWindowsWrapperEnvironmentIsAdmittedByTheFixture(t *testing.T) {
 	script, err := os.ReadFile(filepath.Join("..", "windows-fixture.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range windowsRows(t) {
+	for _, row := range windowsCases(t) {
 		t.Run(row, func(t *testing.T) {
 			env, err := wrapperEnvironment(t, string(script), row)
 			if err != nil {
-				t.Fatalf("the wrapper refuses the row: %v", err)
+				t.Fatalf("the wrapper refuses the case: %v", err)
 			}
-			want, err := forwardedEnvironment(pythonOutput(t, filepath.Join("tools", "scenario_plan.py"), "env", row))
+			want, err := forwardedEnvironment(pythonOutput(t, filepath.Join(".github", "scripts", "tests.py"), "env", row))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(env, want) {
-				t.Fatalf("the wrapper exports %v, want the row's forwarded environment %v", env, want)
+				t.Fatalf("the wrapper exports %v, want the environment of the case %v", env, want)
 			}
 			p, err := loadEnvironmentProfile(env)
 			if err != nil {
@@ -186,17 +185,17 @@ func TestWindowsWrapperEnvironmentIsAdmittedByTheFixture(t *testing.T) {
 	}
 }
 
-// The wrapper starts no fixture for a row the Windows relay cannot serve:
-// another runtime, IPv6, or no row at all.
+// The wrapper starts no fixture for a case the Windows relay cannot serve:
+// another runtime, IPv6, or no case at all.
 func TestWindowsWrapperRefusesRowsOutsideTheRelay(t *testing.T) {
 	script, err := os.ReadFile(filepath.Join("..", "windows-fixture.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for row, want := range map[string]string{
-		"osd.aes256k.ip4.osd-store-bluestore":      "does not use the host runtime",
-		"mon-mgr.aes256k.ip6.host.idle-1":          "is not IPv4",
-		"mon-mgr.aes256k.ip4.host.no-such-variant": "has no forwarded environment",
+		"TestCephOSDIOIntegration suite osd=1 osd_store=bluestore osd_native_clients=1":  "does not use the host runtime",
+		"TestCephIdleSessionsIntegration suite ip_family=6 runtime=host idle_sessions=1": "is not IPv4",
+		"TestCephNoSuchIntegration": "no case TestCephNoSuchIntegration",
 	} {
 		t.Run(row, func(t *testing.T) {
 			env, err := wrapperEnvironment(t, string(script), row)

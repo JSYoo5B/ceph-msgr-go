@@ -21,7 +21,6 @@ import (
 // answered.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable reads OSD config help and version only, through new client sessions
 func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

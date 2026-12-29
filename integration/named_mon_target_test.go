@@ -132,11 +132,10 @@ func namedMonTarget(t *testing.T, ctx context.Context, controlDir string, args .
 // The fixture capability admits the change only for this test, so the broad
 // suites skip it.
 //
-//scenario:row mon-mgr.aes256k.ip4.t-namedmonitortargetchange key=aes256k service=aes256k family=4 stress= capabilities=named-mon-target-change
-//scenario:row mon-mgr.aes256k.ip6.t-namedmonitortargetchange key=aes256k service=aes256k family=6 stress= capabilities=named-mon-target-change
-//scenario:row mon-mgr.aes256k.ip6.crc.t-namedmonitortargetchange key=aes256k service=aes256k mode=crc family=6 stress= capabilities=named-mon-target-change
+//ceph:cluster capabilities=named-mon-target-change
+//ceph:cluster ip_family=6 capabilities=named-mon-target-change
+//ceph:cluster connection_mode=crc ip_family=6 capabilities=named-mon-target-change
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated renames MON c's address to d and back through elections and sets debug_none on that daemon; debug_none is not restored
 func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().MGRCount != "2" {

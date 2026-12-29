@@ -7,8 +7,6 @@ import subprocess
 import tempfile
 
 
-GO_LISTING = (None, (".",))
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

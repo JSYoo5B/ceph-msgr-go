@@ -128,7 +128,6 @@ func nativeBackoffRoute(t *testing.T, base osdFixtureOracle, state nativeBackoff
 // never replayed; a later explicit caller APPEND executes exactly once.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated sets fixture pool size/min_size 1/1 to 2/2 and back; restore waits for one PG active, not all clean
 func TestCephOSDBackoffIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an opt-in single-OSD replicated-PG native backoff fixture")

@@ -150,7 +150,6 @@ func (o *crcOfferObserver) check(mon, mgr string) (int, error) {
 // framing.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated sets a config-key; cleanup is registered after the set and ignores the result code; config-key is not checked
 func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	if nativeProfile().ConnectionMode != "crc" {
 		t.Skip("requires the explicitly selected CRC-only fixture")

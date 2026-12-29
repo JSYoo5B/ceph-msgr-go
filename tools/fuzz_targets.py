@@ -3,7 +3,7 @@
 
 Listing is Linux/default-build selection evidence, not fuzz execution. Inventory
 changes require an explicit review; newly compiled targets may not silently miss
-periodic and requested fuzz runs. Native fixtures are not started.
+the weekly fuzz run. Native fixtures are not started.
 """
 import argparse
 import json
@@ -14,18 +14,12 @@ import shutil
 import subprocess
 import sys
 
-# The Go listings this tool runs: (subcommands that run Go, or None for every
-# invocation; the module directories Go loads). tools/test_workflow_toolchains.py
-# reads this declaration to require a Go that can list those modules.
-GO_LISTING = (None, (".",))
-
 ROOT = Path(__file__).resolve().parent.parent
-INVENTORY = Path(".github/scenarios/fuzz-targets.json")
+INVENTORY = Path("tools/fuzz_targets.json")
 TEST = re.compile(r"Fuzz[A-Za-z0-9_]+\Z")
 PACKAGE = re.compile(r"[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\Z")
 # Fuzzing time of each target in CI, and the two bounds of one target: the Go
 # test binary's own -timeout and the process limit that also covers its build.
-# tools/test_platform_fuzz_budget.py budgets the platform fuzz job from these.
 CI_FUZZTIME = "20s"
 TARGET_GO_TIMEOUT = "90s"
 TARGET_PROCESS_TIMEOUT = 120

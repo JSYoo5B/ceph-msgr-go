@@ -143,10 +143,9 @@ func TestSnapLifecycleClones(t *testing.T) {
 // compound with a later operation's error
 // (TestCephOSDReadCompoundLaterErrorIntegration).
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdsnapshotlifecycleread key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-request-v9-reply-v8.t-osdsnapshotlifecycleread key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-request-v9-reply-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated stops and restarts both MGRs, toggles nosnaptrim and removes self-managed snapshots in an owned pool it deletes
 func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	// The owned pool takes the selected profile's HASHPSPOOL policy (the
 	// legacy-v6 OSD suites also select this test); one PG makes the

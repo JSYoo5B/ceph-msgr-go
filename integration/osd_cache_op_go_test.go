@@ -243,9 +243,8 @@ func cacheOpGoLostFlushUnknown(reply osd.Reply, err error, globalID uint64, epoc
 // try-flush, raw pin or dirty bits, a lost reply of any other operation, and
 // crash durability.
 //
-//scenario:row osd-cache-pools.aes256k.ip6.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdcacheopgo key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
 //scenario:covers CLIENT to OSD
-//fixture:shareable seeds, pins and flushes its own heads in the cache pools; checked finish deletes them and confirms absence
 func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 	if nativeProfile().OSDCachePools != "1" {
 		t.Skip("requires isolated cache-pool fixture")

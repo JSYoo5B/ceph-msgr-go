@@ -6,7 +6,7 @@ import (
 )
 
 // pausedMonitorSelector is the exact selection of the native test that
-// declares mon-pause (its //scenario:row declarations).
+// declares mon-pause (its //ceph: lines).
 const pausedMonitorSelector = "^TestCephPausedMonitorIntegration$"
 
 func monPauseProfile(overrides map[string]string) (profile, error) {

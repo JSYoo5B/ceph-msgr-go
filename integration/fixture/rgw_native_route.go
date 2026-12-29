@@ -15,32 +15,26 @@ import (
 	"strings"
 )
 
-// rgwNativeEnv routes a catalog row to the dedicated RGW checkpoints of this
-// module (TestRGWNative*Integration) instead of the controller's own fixture.
-// The native workflow forwards it from the row parameter rgw_native.
+// rgwNativeEnv routes a run to the dedicated RGW checkpoints of this module
+// (TestRGWNative*Integration) instead of the controller's own fixture.
 const rgwNativeEnv = "CEPH_MSGR_TEST_RGW_NATIVE"
 
 // rgwNativeStream is the file, in the run's diagnostics directory, that keeps
-// the selected checkpoint's raw test2json stream for the trusted result gate
-// (tools/native_test_results.py, tools/rgw_native_gate.py).
+// the selected checkpoint's raw test2json stream.
 const rgwNativeStream = "rgw-native.jsonl"
 
 // rgwNativeSuite is the suite name the controller prints before the
 // checkpoint's output, as it prints api and client for the product suites.
 const rgwNativeSuite = "fixture"
 
-// rgwNativeCheckpoint is the name of a test a row may route to: a top-level
+// rgwNativeCheckpoint is the name of a test to route to: a top-level
 // TestRGWNative...Integration test of this module, which starts and removes
-// its own owned RGW cluster; the controller starts none. The trusted planner
-// admits a routed row only for a checkpoint declared with its row
-// (//scenario:row ... rgw_native=1) and verified by its own module of
-// tools/rgw_native_gate.py, so no list here names the checkpoints. A name of
-// word characters only is no regular expression beyond itself, so ^Name$
-// selects that one test.
+// its own owned RGW cluster; the controller starts none. A name of word
+// characters only is no regular expression beyond itself, so ^Name$ selects
+// that one test.
 var rgwNativeCheckpoint = regexp.MustCompile(`^TestRGWNative\w*Integration$`)
 
-// rgwNativeTimeout bounds one checkpoint's go test process, as the
-// development workflow (.github/workflows/rgw-native.yml) does.
+// rgwNativeTimeout bounds one checkpoint's go test process.
 const rgwNativeTimeout = "20m"
 
 // rgwNativeTarget returns the routed test of an exact selector ^Name$.
@@ -80,8 +74,8 @@ func rgwNativeListed(ctx context.Context, dir, name string) error {
 // rgwNativeProfileProblem admits a routed row only as the checkpoints run:
 // one exact checkpoint name, no capability or sequence, and every other input at
 // the value the checkpoint itself uses (its cluster is fixed by
-// rgwNativeStartFixture: Tentacle 20.2.4 pinned image, secure Messenger v2,
-// aes256k keys and service tickets, IPv4, one MON/BlueStore OSD, one or two MGRs and one
+// rgwNativeStartFixture: the image of the selected release, secure Messenger
+// v2, aes256k keys and service tickets, IPv4, one MON/BlueStore OSD, one or two MGRs and one
 // gateway). An input the checkpoint would ignore is refused rather than shown
 // in the job's name without effect.
 func rgwNativeProfileProblem(p profile) error {
@@ -89,7 +83,7 @@ func rgwNativeProfileProblem(p profile) error {
 		return fmt.Errorf("%s=1 requires CEPH_MSGR_TEST_RUN to be exactly ^Name$ of one checkpoint %s, not %q", rgwNativeEnv, rgwNativeCheckpoint, p.testRun)
 	}
 	defaults := []struct{ name, value, want string }{
-		{"CEPH_MSGR_TEST_IMAGE", p.image, profileDefaultImage},
+		{"CEPH_MSGR_TEST_IMAGE", p.image, p.release().Image},
 		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, "aes256k"},
 		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, "aes256k"},
 		{"CEPH_MSGR_TEST_CONNECTION_MODE", p.connectionMode, "secure"},
@@ -113,7 +107,7 @@ func rgwNativeProfileProblem(p profile) error {
 		{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION", flagValue(p.nativeMgrPreparation), "0"},
 		{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection, ""},
 		{"CEPH_MSGR_TEST_MAPPED_IPV6", flagValue(p.mappedIPv6), "0"},
-		{"CEPH_MSGR_STRESS_DURATION", p.stressDuration, ""},
+		{"CEPH_MSGR_TEST_STRESS_DURATION", p.stressDuration, ""},
 		{"CEPH_MSGR_TEST_OSD_SOAK", p.osdSoak, ""},
 		{"CEPH_MSGR_TEST_MON_FREEZE", p.monFreeze.value(), ""},
 		{"CEPH_MSGR_TEST_CAPABILITIES", p.capabilities, ""},
@@ -160,7 +154,7 @@ func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writ
 	}
 	cmd := exec.CommandContext(ctx, "go", rgwNativeArguments(name)...)
 	cmd.Dir = dir
-	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", "GOWORK": "off"}, true)
+	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", cephEnv: p.release().Version, "GOWORK": "off"}, true)
 	cmd.Stderr = os.Stderr
 	output, err := cmd.StdoutPipe()
 	if err != nil {

@@ -47,9 +47,8 @@ import (
 // Not verified: other EC widths, a non-optimized pool, a parity shard
 // missing, and a read that races the on-demand recovery's push.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2degradedreadcompound key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts an OSD and sets norecover/nobackfill; restart waits osd-ready clean
 func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T) {
 	r := startECEpochRun(t, erasureK2M2, 8*time.Minute)
 	ctx := r.ctx

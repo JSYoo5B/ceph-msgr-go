@@ -24,9 +24,8 @@ import (
 // delivery at the PG in the OSD log, without asserting recovery starts.
 // See Ceph v20.2.4 src/osd/PeeringState.h and PeeringState.cc.
 //
-//scenario:row mgr-messages.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrosdrequests key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//ceph:cluster osd=1 capabilities=mgr-daemon-control
 //scenario:covers Daemon-to-daemon
-//fixture:isolated replaces the active manager and changes scrub flags on a disposable cluster
 func TestCephMgrOSDRequestsIntegration(t *testing.T) {
 	dir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

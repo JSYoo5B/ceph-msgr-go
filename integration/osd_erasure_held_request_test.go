@@ -441,9 +441,8 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2RequestHeldAtDyingPrimaryIntegration is
 // erasureRequestHeldScenario on optimized isa k=2,m=2 (four OSDs).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2requestheldatdyingprimary key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK2M2RequestHeldAtDyingPrimaryIntegration(t *testing.T) {
 	erasureRequestHeldScenario(t, erasureK2M2)
 }
@@ -452,9 +451,8 @@ func TestCephOSDErasureOptimizedK2M2RequestHeldAtDyingPrimaryIntegration(t *test
 // erasureRequestHeldScenario on optimized isa k=3,m=1 (four OSDs; nonprimary
 // shards {1,2}, so parity shard 3 leads after the loss of shard 0).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1requestheldatdyingprimary key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK3M1RequestHeldAtDyingPrimaryIntegration(t *testing.T) {
 	erasureRequestHeldScenario(t, erasureK3M1)
 }
@@ -463,9 +461,8 @@ func TestCephOSDErasureOptimizedK3M1RequestHeldAtDyingPrimaryIntegration(t *test
 // erasureRequestHeldScenario on optimized isa k=4,m=2 (six OSDs; nonprimary
 // shards {1,2,3}, so parity shard 4 leads after the loss of shard 0).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2requestheldatdyingprimary key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; restart waits osd-ready clean, which does not prove no pg_temp
 func TestCephOSDErasureOptimizedK4M2RequestHeldAtDyingPrimaryIntegration(t *testing.T) {
 	erasureRequestHeldScenario(t, erasureK4M2)
 }

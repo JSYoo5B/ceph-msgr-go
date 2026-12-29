@@ -375,7 +375,6 @@ func compoundOmapPage(state omapWriteState) []omapNativeEntry {
 // with the native object baseline for the selected class methods.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable class calls on owned UUID objects and removed native mirrors only; checked cleanup removes owned objects
 func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)

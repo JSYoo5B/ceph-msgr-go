@@ -868,12 +868,10 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // dump_osd_perf_stats).
 //
 //spec:live OSD daemon control and heartbeat
-//scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolecontrol key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-control
-//scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.ceph-umbrella.t-osdrolecontrol key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-control ceph=umbrella
-//scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolecontrol key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-control
+//ceph:cluster osd=1 capabilities=osd-role-control
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated boots, fails and purges extra OSD identities heartbeated by osd.0 and sets and removes MON and osd.0 options
 func TestCephOSDRoleControlIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || nativeProfile().OSD != "1" {

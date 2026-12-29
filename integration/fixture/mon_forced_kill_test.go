@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// The two native tests that declare mon-forced-kill (their //scenario:row
-// declarations).
+// The two native tests that declare mon-forced-kill (their //ceph: lines).
 const (
 	monConnectedKillSelector   = "^TestCephMonMapVersionConnectedKillIntegration$"
 	monUnprocessedKillSelector = "^TestCephMonMapVersionUnprocessedKillIntegration$"

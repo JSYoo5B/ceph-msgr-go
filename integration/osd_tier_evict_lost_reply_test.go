@@ -27,9 +27,8 @@ import (
 // native reads, not by daemon execution counts. Crash durability and lost
 // replies of TIER_PROMOTE and TIER_FLUSH are not verified live.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-manifesttierevictlostreply key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
-//fixture:shareable only owned pools change; checked cleanup removes them and restores mon_allow_pool_delete
 func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	const source, target = "tier-evict-lost-reply", "tier-evict-chunk-target"
 	const length = 16

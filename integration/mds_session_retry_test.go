@@ -174,10 +174,9 @@ func mdsRetryVerdict(log handshakeLog, fresh uint64, attempts []mdsRetryAttempt)
 // reuse_connection to the existing connection's ready() on another worker
 // thread and is a timing race, not a state a test can set.
 //
-//scenario:row mds-session-retry.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-mdssessionretry key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1 capabilities=mds-session-retry
-//scenario:row mds-session-retry.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-mdssessionretry key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1 capabilities=mds-session-retry
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 mds_fresh=1 capabilities=mds-session-retry
+//ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1 capabilities=mds-session-retry
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:shareable Messenger resumes only, no CephFS session; one MDS debug_ms window restored with checked readback in t.Cleanup
 func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if nativeProfile().MDSFresh != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_FRESH=1 for owned native MDS session resume answers")

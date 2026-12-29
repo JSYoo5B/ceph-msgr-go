@@ -12,7 +12,7 @@ import (
 const (
 	// mdsCephFSWritebackOutcomesSelector and
 	// mdsCephFSUncertainPrefixSelector are the native tests of the further
-	// writeback cells (their //scenario:row declarations).
+	// writeback cells (their //ceph: lines).
 	mdsCephFSWritebackOutcomesSelector = "^TestCephMDSCephFSWritebackOutcomesIntegration$"
 	mdsCephFSUncertainPrefixSelector   = "^TestCephMDSCephFSUncertainPrefixFlushIntegration$"
 )
@@ -26,10 +26,10 @@ func persistProfileEnv(selector, capabilities string) map[string]string {
 // The rows declare their capabilities, and only the uncertain-prefix rows
 // admit the OSD store and restart controls.
 func TestMDSCephFSWritebackPersistCapabilityAdmission(t *testing.T) {
-	if got := catalogCapabilities(t, mdsCephFSWritebackOutcomesSelector); got != "mds-writeback-fence,mds-writeback-mixed" {
+	if got := declaredCapabilities(t, mdsCephFSWritebackOutcomesSelector); got != "mds-writeback-fence,mds-writeback-mixed" {
 		t.Fatal("the writeback outcomes rows declare", got)
 	}
-	if got := catalogCapabilities(t, mdsCephFSUncertainPrefixSelector); got != "mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist" {
+	if got := declaredCapabilities(t, mdsCephFSUncertainPrefixSelector); got != "mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist" {
 		t.Fatal("the uncertain-prefix rows declare", got)
 	}
 	env := persistProfileEnv(mdsCephFSUncertainPrefixSelector, "mds-writeback-fence,mds-writeback-mixed,mds-writeback-persist")

@@ -23,9 +23,8 @@ import (
 // This covers secure IPv4 on Tentacle, without promotion or reply loss.
 //
 //spec:live MDS/CephFS transport
-//scenario:row mds.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsstandbycommand key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=full-fsmap
+//ceph:cluster osd=1 capabilities=full-fsmap
 //scenario:covers CLIENT to MDS/CephFS
-//fixture:isolated creates two filesystems and a dedicated command identity
 func TestCephMDSStandbyCommandIntegration(t *testing.T) {
 	dir := stockFixture(t, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)

@@ -165,7 +165,6 @@ func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs mds.FSMapUserUpdate, 
 // authentication and sessions are not verified here.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated creates a filesystem and two pools; removes the filesystem but keeps the pools
 func TestCephMDSMapsIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" || nativeProfile().OSD != "1" || !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {

@@ -7,93 +7,91 @@ or incompatible changes. Reserve patch releases for compatible fixes.
 Maintain the newest published minor line. Decide exceptions for older lines
 case by case. A broken release needs a new version.
 
-## Check branch eligibility offline
+## Branches
 
-These commands model the promotion workflow. They change no branch, enforce
-no live rules and authorize no publication. Use short branch names
-from the PR and the exact head repository full name. The base repository
-is always this project.
+| Branch | Change path | Purpose |
+| --- | --- | --- |
+| `develop` | Default branch and base of every ordinary pull request, including forks and dependency updates | The next feature release |
+| `main` | A promotion pull request from this repository's `develop` | Published feature releases |
+| `support/0.MINOR` | Pull requests from work branches that start at its tip | Compatible fixes of a published line |
+| `release/*` | None. The names are reserved | The promotion or patch pull request is the candidate |
 
-- Send ordinary work branches (including fork contributions) to `develop`.
-- Promote only this repository's `develop` to `main` for a feature release.
-- Send compatible fixes from work branches based on the maintenance tip
-  to a registered `support/0.MINOR`. Return applicable fixes to `develop`
-  through separate reviewed PRs. Keep next-version work off the patch line.
+Merge commits are the only merge method. A pull request needs resolved
+conversations and the [required checks](ci.md): Code checks and
+`Required requested CI` everywhere, `Integration tests` on `develop`, and
+`Release tests` on `main` and `support/*`. A pull request to `support/*` must also
+be up to date. One to `main` need not be, because the merge commits of `main` are
+not on `develop`. The [evidence](#check-the-evidence) refuses a merge whose tree
+was not tested.
 
-Supply each approved line with a separate `--registered` from the maintainer's
-reviewed list, never from PR input. Register the newest published minor when
-a patch is needed. Record an explicit exception before registering an older
-line. Registration here is an offline input and creates no ref.
+The rules are written in `.github/scripts/git_flow.py`, which uses authenticated
+`gh`. `plan` and `verify` only read. `apply` needs repository administration:
 
 ```sh
-python3 .github/scripts/main_rules.py classify-pr develop feature/topic contributor/fork
-python3 .github/scripts/main_rules.py classify-pr main develop JSYoo5B/ceph-msgr-go
-python3 .github/scripts/main_rules.py classify-pr support/0.1 fix/topic JSYoo5B/ceph-msgr-go --registered support/0.1
-python3 .github/scripts/main_rules.py patch-base support/0.1 releases.json --registered support/0.1 --patch-needed --proposed v0.1.0
+python3 .github/scripts/git_flow.py plan
+python3 .github/scripts/git_flow.py apply
+python3 .github/scripts/git_flow.py verify
 ```
 
-For a new maintenance branch only, supply a complete, current JSON array
-of this repository's GitHub releases across all pages. Include `tag_name`,
-`draft`, `prerelease` and `published_at`. The command prints the stable tag
-with the highest numeric patch in that line. Omit `--proposed` to derive
-it or supply the intended tag to check it. Start the line at that tag once.
-Continue an existing line from its tip.
+To change a rule, edit the script through a pull request, then run `plan` and
+`apply` from the merged commit.
 
-Use the promotion or patch PR as the candidate. Reserve `release/*` and
-avoid permanent candidate branches. Freeze unrelated changes to the source
-and target through publication. Record both tips and the candidate SHA.
-For a defect, record the failed attempt and correct the source through
-reviewed commits (a reviewed PR into `develop` for promotion, or reviewed
-updates to the patch PR). Review the revised candidate and repeat qualification
-for any changed commit, including a different publication merge.
+### Open a maintenance line
+
+Open a line only when its latest published release needs a patch. An older line
+needs the maintainer's decision for that case. The new branch starts at the latest
+stable tag of the line, and its rules are installed before the branch exists:
+
+```sh
+python3 .github/scripts/git_flow.py plan --line support/0.2
+python3 .github/scripts/git_flow.py apply --line support/0.2
+```
+
+Continue an existing line from its tip. Land an applicable fix on `develop` first
+and bring it over with `git cherry-pick -x`. Keep next-version work off the line.
 
 ## Prepare the candidate
 
-1. Record the full candidate commit and previous published tag. For the
-   first release record the starting commit used for comparison.
-2. Read the diff of guides and snippets since that baseline. Check local
-   links and anchors, build the snippets, and run changed Go examples.
-   Reconcile README limits with package docs, SPEC, verified profiles,
-   dependency notices and the intended version.
-3. Qualify that exact commit. Follow the [native CI guide](../../.github/scenarios/README.md)
-   and require the candidate run, attempt and all required jobs to match.
-   Keep the run link, counts, first failures, investigations and cleanup
-   results. A change to the candidate requires a new qualification.
-4. Confirm that the active tag ruleset matches
-   [version-tags.json](../../.github/rulesets/version-tags.json). A maintainer
-   installs it once through the repository rulesets API before publishing.
-   Allow creation and prohibit update and deletion with no bypass actors.
-   Inspect the live rule and matching pattern before every release.
-5. Prepare the notes in the GitHub Release draft. Apply the
+1. Freeze unrelated changes to the source and target through publication. Record
+   both tips, the full candidate commit and the previous published tag.
+2. Open the promotion from `develop` to `main`, or the patch pull request to the
+   maintenance line. Its checks run every automatic native test on every tested
+   release (see [Release pull requests](ci.md#release-pull-requests)). A manual run
+   cannot replace them. They fail for a pull request to `main` from any other branch.
+3. If a defect blocks the candidate, record the failed run and attempt and correct
+   the source through a reviewed pull request. The new commit runs every check
+   again. An unexpected update of the source is also a changed candidate.
+4. Read the diff of guides and snippets since the previous tag. Check local links
+   and anchors, build the snippets and run changed Go examples. Reconcile README
+   limits with package docs, SPEC, verified profiles, dependency notices and the
+   intended version.
+5. Review every failed attempt, also one that a later attempt passed. File a Bug
+   issue for each and link it from the notes.
+6. Prepare the notes in the GitHub Release draft. Apply the
    [privacy review](../../AGENTS.md#privacy-review) to the notes and each
-   attachment, including archive contents, filenames and embedded paths.
-   Obtain explicit publication approval for the version and commit.
+   attachment, including archive contents, filenames and embedded paths. Obtain
+   explicit publication approval for the version and commit.
+7. Merge the reviewed head with
+   `gh pr merge <number> --merge --match-head-commit <reviewed-head-sha>`.
 
-## Dry run before tagging
+## Check the evidence
 
-Use a clean checkout of the merge commit, authenticated read access to Actions,
-checks and release drafts, and the ID and latest attempt of the promotion PR's
-release matrix. The merge itself starts no checks. Use the appropriate command.
+Check out the exact merge commit at the tip of the publication branch and run the
+command for that branch:
 
 ```sh
-python3 tools/release.py evidence --target main --version v0.2.0 --sha "$candidate" --run "$run" --attempt "$attempt"
-python3 tools/release.py evidence --target support/0.1 --registered support/0.1 --version v0.1.1 --sha "$candidate" --run "$run" --attempt "$attempt"
+python3 .github/scripts/git_flow.py evidence --branch main --sha "$candidate"
+python3 .github/scripts/git_flow.py evidence --branch support/0.2 --sha "$candidate"
 ```
 
-The verifier reads the current tip, tag refs and matching drafts.
-Pin any existing draft to the exact commit. It requires the merge to have the
-tree and parents that the promotion tested, reconstructs coverage and checks
-every job against the receipt, which is kept for 90 days. Basic CI and Code
-checks must have passed on the same PR. If the target moved before the merge,
-promote again. A changed attempt or missing evidence fails verification.
+It requires that the commit is the tip of the branch and the merge of one pull
+request, which for `main` comes from `develop` of this repository, that the newest runs of that pull request passed every required job and
+every planned job on every tested release, and that the tree they tested is the
+tree of the merge. If the target moved after the last run, the trees differ and
+the command refuses. Merge the target back and promote again. It also refuses if the
+newest run of that commit ended before it noted what it tested: run that one again.
 
-The command prints an `Investigate` line for each job that passed only on a
-retry. The promotion files no issue for them. Before tagging, open each retained
-failure and file a Bug issue that names the job and every failed parent. Copy the
-summary and issue links into the notes. Verify the tag rules separately and
-repeat after any change.
-Neither this command nor the workflow writes a tag or publishes notes.
-Manual qualification evidence alone cannot certify a publication.
+The command writes no tag and publishes nothing. Record its output in the notes.
 
 ## Publish the checked commit
 
@@ -120,7 +118,7 @@ that release, with the net changes since the baseline.
 - **Compatibility and limits** identifies breaking changes, Go and Ceph
   versions, supported profiles and unverified paths.
 - **Validation** records the candidate SHA, run and attempt links, job and
-  scenario counts, failures on first attempt and evidence boundaries.
+  case counts, failures on first attempt and evidence boundaries.
   This is the durable summary. Expired artifacts cannot establish evidence.
 - Link a GitHub comparison from the baseline to this tag.
 
@@ -144,65 +142,6 @@ printf '%s\n' 'package consumer' "import \"$module/client/control\"" 'var Dial =
 go build .
 ```
 
-## Review branch protection
-
-The read-only policy commands derive branch rules from the current
-`main.json` template and `publication-policy.json`. Supply every approved
-support line consistently. Omit the example line if unregistered.
-
-```sh
-python3 .github/scripts/main_rules.py policy snapshot --registered support/0.1 > "$before"
-python3 .github/scripts/main_rules.py policy plan --registered support/0.1
-python3 .github/scripts/main_rules.py policy ready --registered support/0.1
-python3 .github/scripts/main_rules.py policy verify --registered support/0.1
-python3 .github/scripts/main_rules.py policy rollback --registered support/0.1 --before "$before"
-```
-
-Keep the private snapshot outside the checkout. Confirm default branch,
-branch tips, staged variables, open PR destinations and workflow revisions
-separately. Review the plan and require representative open PRs before
-activation. The candidate producer admits only same-repository develop
-promotions to main. Main can contain merge commits absent from develop,
-so strict freshness there would force a backmerge. Maintenance branches
-require strict freshness. Development requires no release check.
-Readiness checks delivery, not approval. After an independently authorized
-change verify both the named rulesets and effective branch rules.
-If delivery fails, stop merges, compare the rollback diff with the saved
-snapshot and restore the affected rules, default and PR bases under
-maintainer control. Recheck delivery before resuming. Never remove
-history or version protections or rewrite branch tips to roll back.
-
-## Switch or restore the default branch
-
-A maintainer applies these steps under separate authorization. They never
-rewrite a branch tip, delete a tag or touch the version and history rules.
-
-1. Record the default, branch tips, open PRs with their bases, variables,
-   releases and tags privately. Save the `policy snapshot` output with them.
-2. Drain periodic runs. Confirm both tips contain the same workflows,
-   rulesets and Dependabot configuration. Fast-forward `develop` to `main`
-   if `main` is ahead and `develop` has no commits of its own.
-3. Change the default branch. Retarget only open PRs carrying ordinary work.
-   Confirm that each move sets Required requested CI to pending. Then push to
-   or reopen the PR and check its fresh runs. Leave promotion and maintenance
-   PRs on their targets.
-4. Create `Protect develop` from the `policy plan` output once a PR into
-   `develop` has delivered every required context. The repository deletes
-   merged head branches, and `develop` is the head of every promotion, so
-   its deletion rule must be active before the first one.
-5. Require `Release candidate validated (main)` on `main` only after an open
-   promotion PR shows that context as the last job of its release run. Set
-   `QUALIFICATION_STAGE` to `plan`, check the plan, then use `full`. A full
-   candidate run defers scheduled coverage while it is active. Until this
-   rule is active, a maintainer checks promotion eligibility by hand.
-6. Run `policy verify`. Check a requested CI run, the revision of the next
-   scheduled periodic run and its history record, and the base of the next
-   Dependabot PR.
-
-To restore the previous state, stop merges and drain periodic runs. Compare
-`policy rollback --before "$before"` with the live rules. Restore `main` as
-the default, then restore the changed rulesets, unset `QUALIFICATION_STAGE`
-and return the bases of the PRs moved in step 3. Remove a ruleset only if
-the snapshot does not contain it. Keep `develop` and its commits. Repeat the
-delivery checks before merging again. A prior run keeps its original
-revision, so start a fresh run on the active default.
+After publishing from `main`, merge `main` into `develop` through a pull request,
+so that the tag is an ancestor of ongoing development. After a patch of the newest
+line, do the same with its tip while its changes still apply.

@@ -1,0 +1,127 @@
+# Testing
+
+This page explains how to run the tests locally and how to add native tests that
+CI picks up. What the workflows do with these tests is described in
+[Continuous integration](ci.md).
+
+## Checks without Docker
+
+Run `make pre-push` from the repository root. It starts no container and stops at
+the first failed stage. To diagnose a failure, rerun its stage:
+
+```sh
+make test           # unit tests of every module, the library with the oldest supported Go
+make race           # unit tests of the library under the race detector
+make vet            # gofmt and go vet
+make compile-check  # dependency policy, fuzz inventory and one benchmark iteration
+make lint           # golangci-lint
+make python         # tests of the CI scripts and the tools
+make actionlint     # syntax of the workflows
+```
+
+`make check` runs the first four. `make vulncheck` runs the
+[vulnerability scan](ci.md#code-checks) separately.
+
+They need GNU make, Go 1.26 or later (it downloads Go 1.25.0 for the library),
+Python 3.12 or later, a C compiler for the race detector, and the
+[pinned golangci-lint](../../tools/quality/lintcalibration/golangci-lint.json) on
+PATH.
+
+## Native tests
+
+A native test is named `TestCeph...Integration` or `TestRGWNative...Integration`
+and talks to stock Ceph daemons. Run them on an authorized Linux host with Docker,
+which needs pull access to `quay.io/ceph/ceph`:
+
+```sh
+make integration TESTS=smoke
+make integration TESTS='TestCephMapWait*' RELEASE=20.2.4
+python3 .github/scripts/tests.py list osd
+python3 .github/scripts/tests.py run osd --release 20.2.4
+```
+
+`tests.py --help` explains the words of a selection. Every case starts a cluster of
+its own and removes it. What the tests save is in a new directory of `artifacts/` for
+each run and release.
+
+### Declaring the cluster
+
+The doc comment of a native test names the clusters it needs. One line is one run:
+
+```go
+// TestCephOSDNameIntegration checks ...
+//
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore
+//scenario:covers CLIENT to OSD
+func TestCephOSDNameIntegration(t *testing.T) {
+```
+
+- `//ceph:cluster` runs this test on such a cluster.
+- `//ceph:suite` runs every test that such a cluster can serve. A test without a
+  line of its own runs only there, or where `run=` names it. Its name chooses all
+  of those cases.
+- A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
+  fixture owns the defaults, so write only what differs.
+- `manual=1` keeps a long run out of every choice except its own name.
+  `osd_native_clients=1` compares the Go client with C++ clients that are built
+  from the Ceph source.
+- `//scenario:covers <Path>` names a path of the environment scope table in
+  [SPEC.md](../../SPEC.md) that the test gives native evidence for.
+  `//native:no-path` marks a control of the fixture that establishes none.
+
+Name the file after what the test is about, because the start of the name becomes
+the [name of the job](ci.md#reading-a-failing-run).
+
+`tests.py list` shows a new test at once. No list of tests needs an update.
+`TestEveryDeclaredClusterIsAdmitted` in `integration/fixture` checks that the
+fixture accepts every line.
+
+### Adding to the fixture
+
+A new test edits no list or file of another area. Its parts live in files of their
+own:
+
+| Part | File | Registration |
+| --- | --- | --- |
+| Fixture mode that one test needs | `integration/fixture/<name>.go` | `defineCapability`, or `defineExclusiveCapability` on a cluster with its own default selection. The test declares `capabilities=<name>` |
+| Fixture input | the file that reads it | `defineInput("<name>", "<fallback>")` |
+| Action of the test on the cluster | `integration/fixture/<name>.go` | `defineControl` or `defineRequestControl` |
+| File to keep after a run | beside the control that writes it | `collectDiagnosticFiles` |
+| Native observation of a pool | `tools/osd_pool_mode_<name>_oracle.py` | `@oracle_mode` on `mode_<name>` |
+
+What a test checks belongs in its doc comment.
+
+### Splitting a suite
+
+A suite that outgrows one job is declared in parts that differ only in
+`suite_part=K/N`. Part K runs the K-th slice of the selection, so together they run
+each test once. `TestSuitePartsCoverTheirSelectionOnce` checks the parts and their
+size.
+
+### Adding a Ceph release
+
+1. Add the version, number, full tag commit and multi-platform image digest to
+   `tools/ceph_releases.json`. Check the image's version output against the tag.
+2. Copy the file to `integration/fixture/ceph_releases.json`.
+3. Add the submodule commits of that source to `tools/native_builder.py` before
+   using a native encoder. Keep earlier vectors and their provenance.
+4. Add the version to `RELEASES` in `.github/scripts/tests.py` and to the choices of
+   `.github/workflows/tests.yml`.
+5. Run `make test python`, then start the Tests workflow on the branch with `all` and
+   the new version. `/ci` knows the version only after the merge, because it reads
+   `RELEASES` from the default branch.
+
+## Other platforms
+
+The Weekly workflow runs the unit tests on macOS arm64 and Windows amd64. Its
+Windows job also starts clusters in WSL2 and runs Windows test programs against
+them. `PROFILES` in `tools/windows_interop.py` names those cases. The weekly ARM64
+run of the workflow Tests takes the smoke tests.
+
+## Fuzzing
+
+`make compile-check` fails when a fuzz target is missing from
+`tools/fuzz_targets.json`. The Weekly workflow runs every target for 20 seconds. To
+replay a failure, copy the input that `results.json` names from the artifact to the
+same path in your checkout and run the command from the log.

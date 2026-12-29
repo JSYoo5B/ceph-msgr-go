@@ -73,13 +73,13 @@ func TestMDSCephFSHeldFcntlCapabilityAdmission(t *testing.T) {
 // capabilities. Admission requires a fresh metadata fixture, the exact
 // FCNTL selector and the mds-held-fcntl declaration.
 func TestMDSCephFSHeldFcntlAdmissionOverTheCatalog(t *testing.T) {
-	rows := ciRepositoryCatalog(t)
+	rows := declaredClusters(t)
 	declares := func(capabilities string) bool {
 		return slices.Contains(strings.Split(capabilities, ","), capMDSHeldFcntl.name)
 	}
 	declaring := 0
 	for _, row := range rows {
-		selector, capabilities := row.Params["test_run"], row.Params["capabilities"]
+		selector, capabilities := row.Params["run"], row.Params["capabilities"]
 		if declares(capabilities) {
 			if selector != mdsCephFSHeldFcntlSelector || capabilities != capMDSHeldFcntl.name {
 				t.Errorf("%s declares %s for %s", row.ID, capabilities, selector)
@@ -88,11 +88,11 @@ func TestMDSCephFSHeldFcntlAdmissionOverTheCatalog(t *testing.T) {
 		}
 	}
 	if declaring == 0 {
-		t.Fatal("no catalog row declares", capMDSHeldFcntl.name)
+		t.Fatal("no declared cluster declares", capMDSHeldFcntl.name)
 	}
 	admitted, refused := 0, 0
-	for _, s := range ciRowSelections(t) {
-		row, p, err := s.row, s.profile, s.err
+	for _, s := range clusterSelections(t) {
+		row, p, err := s.cluster, s.profile, s.err
 		metadata := row.Params["mds_fresh"] == "1" && row.Params["mds_cephfs"] == "1"
 		probe := err == nil && admitMDSCephFSHeldFcntl("fcntl-probe", p) == nil
 		switch {

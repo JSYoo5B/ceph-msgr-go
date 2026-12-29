@@ -25,7 +25,6 @@ import (
 // Not verified: ROLLBACK under failover and host power loss.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts an OSD; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon termination persistence needs the BlueStore fixture")
@@ -110,7 +109,6 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 // original bytes, and the head holds the new ones.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable client-side lost reply in one owned pool with a self-managed snap; checked owned-pool cleanup removes it
 func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

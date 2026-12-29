@@ -25,7 +25,6 @@ import (
 // with the native bytes.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills and restarts a replica OSD; restart waits osd-ready clean, no pg_temp proof; norecover/nobackfill unset
 func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")

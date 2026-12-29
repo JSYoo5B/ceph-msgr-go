@@ -40,7 +40,6 @@ type nativeLateAckReceipt struct {
 // OSD, not the daemon's internal STATE_ACKED.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated sets fixture pool size/min_size to 2/2 and back; restore waits for one PG active, not all clean
 func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an opt-in single-OSD replicated-PG native late-ACK fixture")

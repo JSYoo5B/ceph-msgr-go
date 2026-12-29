@@ -1,58 +1,18 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// catalogCapabilities returns the capabilities that the repository catalog
-// declares for the rows that select exactly this test_run, so that a test
-// exercises the declaration CI forwards. Rows of one selector must agree.
-func catalogCapabilities(t *testing.T, selector string) string {
-	t.Helper()
-	found, value := false, ""
-	for _, row := range ciRepositoryCatalog(t) {
-		if row.Params["test_run"] != selector {
-			continue
-		}
-		if found && row.Params["capabilities"] != value {
-			t.Fatalf("rows of %s declare different capabilities", selector)
-		}
-		found, value = true, row.Params["capabilities"]
-	}
-	return value
-}
-
-// ciForwards reports whether a row parameter reaches the fixture as name:
-// a frozen legacy variable, which every job sets, or the one the forwarding
-// rule makes of the parameter that name spells.
-func ciForwards(t *testing.T, name string) bool {
-	t.Helper()
-	if _, ok := ciRowEnvironment(t, map[string]string{})[name]; ok {
-		return true
-	}
-	param, ok := strings.CutPrefix(name, profileInputPrefix)
-	if !ok {
-		return false
-	}
-	env, err := ciEnvironment(map[string]string{strings.ToLower(param): "1"})
-	return err == nil && env[name] == "1"
-}
-
-// Every requirement names a variable the native workflow forwards and the
-// profile reports, or a defined capability, and every defined capability is
-// declared by some catalog row.
+// Every requirement names a variable the profile reports, or a defined
+// capability, and every defined capability is declared by some cluster.
 func TestFixtureCapabilityDefinitions(t *testing.T) {
 	if len(fixtureCapabilities) == 0 {
 		t.Fatal("the fixture defines no capability")
-	}
-	if env := ciRowEnvironment(t, map[string]string{"capabilities": "x"}); env["CEPH_MSGR_TEST_CAPABILITIES"] != "x" {
-		t.Fatal("the native workflow does not forward the capabilities parameter")
 	}
 	reported := profile{}.containerEnvironment()
 	for name, c := range fixtureCapabilities {
@@ -67,17 +27,16 @@ func TestFixtureCapabilityDefinitions(t *testing.T) {
 				}
 			default:
 				variable, _, _ := strings.Cut(term, "=")
-				forwarded := ciForwards(t, "CEPH_MSGR_TEST_"+variable)
-				if _, ok := reported["CEPH_MSGR_TEST_"+variable]; !ok || !forwarded {
-					t.Fatalf("%s requires %s, which the workflow does not forward or the profile does not report", name, term)
+				if _, ok := reported[profileInputPrefix+variable]; !ok {
+					t.Fatalf("%s requires %s, which the profile does not report", name, term)
 				}
 			}
 		}
 	}
-	// Every defined capability is declared by some catalog row, and every
+	// Every defined capability is declared by some declared cluster, and every
 	// declared one is defined: an unused mode would be admitted by nothing.
 	declared := map[string]bool{}
-	for _, row := range ciRepositoryCatalog(t) {
+	for _, row := range declaredClusters(t) {
 		if value := row.Params["capabilities"]; value != "" {
 			for _, name := range strings.Split(value, ",") {
 				declared[name] = true
@@ -110,8 +69,7 @@ func TestExactTestSelectorIsOneAnchoredTest(t *testing.T) {
 // The four refusals of the acceptance, by the fixture: a capability with a
 // selector of more than one test, a mode whose capability is not declared,
 // a capability the fixture does not define, and a declared capability on a
-// topology that does not support it. The planner's refusals are in
-// tools/test_scenario_plan.py.
+// topology that does not support it.
 func TestFixtureRefusesCapabilityOutsideItsDeclaration(t *testing.T) {
 	const upmap = "^TestCephOSDUpmapIntegration$"
 	base := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3",
@@ -165,26 +123,16 @@ func TestFixtureRefusesCapabilityOutsideItsDeclaration(t *testing.T) {
 	}
 }
 
-// ciSelectorLine is the selectorRowMark line of one admitted row.
-func ciSelectorLine(id string, p profile) string {
-	routed := "0"
-	if p.rgwNative {
-		routed = "1"
-	}
-	return fmt.Sprintf("%s %s %s", id, routed, p.testRun)
-}
-
-// catalogAdmissionProblems is the fixture's admission of catalog rows as the
-// trusted native workflow forwards them: loadProfile accepts the row (every
-// topology, selector and capability rule of the fixture), and a declared
-// capability list is loaded unchanged for the row's own test_run, each
-// capability admitted on the row's topology. A capability's requirement terms
-// are only part of what loadProfile checks, so no reading of those terms can
-// stand in for this.
-func catalogAdmissionProblems(rows []ciScenario) []string {
+// admissionProblems is the fixture's admission of declared clusters: it
+// accepts the cluster (every topology, selector and capability rule of the
+// fixture), and loads its capabilities unchanged for its own test, each
+// admitted on the cluster's topology. A capability's requirement terms are
+// only part of what loadProfile checks, so no reading of those terms can stand
+// in for this.
+func admissionProblems(rows []declaredCluster) []string {
 	var problems []string
 	for _, row := range rows {
-		p, err := ciProfile(row)
+		p, err := row.profile()
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: the fixture refuses the row: %v", row.ID, err))
 			continue
@@ -193,7 +141,7 @@ func catalogAdmissionProblems(rows []ciScenario) []string {
 		if value == "" {
 			continue
 		}
-		if p.capabilities != value || p.testRun != row.Params["test_run"] {
+		if p.capabilities != value || p.testRun != row.Params["run"] {
 			problems = append(problems, fmt.Sprintf("%s: the fixture loaded capabilities %q for %q", row.ID, p.capabilities, p.testRun))
 			continue
 		}
@@ -201,64 +149,6 @@ func catalogAdmissionProblems(rows []ciScenario) []string {
 			if !p.admits(fixtureCapabilities[name]) {
 				problems = append(problems, fmt.Sprintf("%s: the fixture does not admit capability %s", row.ID, name))
 			}
-		}
-	}
-	return problems
-}
-
-// selectorRowMark marks the line that reports one admitted row's effective
-// selector: "<id> <routed 0|1> <selector>". The fixture is the only authority
-// on a row's effective selector (its own default when the row has no
-// test_run); tools/fixture_sharing.py derives each row's fixture sharing
-// value from it and from the //fixture: declarations, which this module
-// never reads.
-const selectorRowMark = "catalog selector row: "
-
-// tools/scenario_plan.py validate runs this test and reports each line marked
-// "catalog admission: " as a catalog problem, so a row the fixture refuses
-// fails validation with the fixture's own error. It reads every admitted
-// row's effective selector from the lines marked selectorRowMark.
-func TestCatalogRowsAreAdmittedByTheFixture(t *testing.T) {
-	rows := ciRepositoryCatalog(t)
-	for _, row := range rows {
-		if p, err := ciProfile(row); err == nil {
-			t.Log(selectorRowMark + ciSelectorLine(row.ID, p))
-		}
-	}
-	for _, problem := range catalogAdmissionProblems(rows) {
-		t.Error("catalog admission: " + problem)
-	}
-	if !slices.ContainsFunc(rows, func(row ciScenario) bool { return row.Params["capabilities"] != "" }) {
-		t.Error("catalog admission: no catalog row declares a capability")
-	}
-	// validate also passes the fixture sequences its planner makes of the
-	// default coverage (CEPH_MSGR_PLANNED_JOBS, a JSON list of matrix
-	// entries), so a planned job the fixture would refuse fails validation.
-	if path := os.Getenv("CEPH_MSGR_PLANNED_JOBS"); path != "" {
-		data, err := os.ReadFile(path)
-		var jobs []map[string]string
-		if err == nil {
-			err = json.Unmarshal(data, &jobs)
-		}
-		if err != nil {
-			t.Fatal("catalog admission: planned jobs:", err)
-		}
-		for _, problem := range plannedJobAdmissionProblems(jobs) {
-			t.Error("catalog admission: " + problem)
-		}
-	}
-}
-
-// plannedJobAdmissionProblems passes each planned fixture sequence job, as the
-// native workflow forwards its whole matrix, through loadProfile.
-func plannedJobAdmissionProblems(jobs []map[string]string) []string {
-	var problems []string
-	for _, job := range jobs {
-		p, err := ciProfile(ciScenario{ID: job["scenario"], Params: job})
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("planned sequence %s: the fixture refuses it: %v", job["scenarios"], err))
-		} else if job["test_sequence"] != "" && p.sequence != job["test_sequence"] {
-			problems = append(problems, fmt.Sprintf("planned sequence %s: the fixture loaded no sequence", job["scenarios"]))
 		}
 	}
 	return problems
@@ -274,16 +164,16 @@ func plannedJobAdmissionProblems(jobs []map[string]string) []string {
 //spec:unit Native development tools
 func TestCatalogAdmissionRefusesCapabilityOnRefusedTopology(t *testing.T) {
 	const failover = "^TestCephOSDErasureOptimizedK2M2FailoverIntegration$"
-	var row ciScenario
-	for _, candidate := range ciRepositoryCatalog(t) {
-		if candidate.Params["test_run"] == failover {
+	var row declaredCluster
+	for _, candidate := range declaredClusters(t) {
+		if candidate.Params["run"] == failover {
 			row = candidate
 		}
 	}
 	if row.ID == "" || row.Params["capabilities"] != capOSDErasureWidth.name {
-		t.Fatalf("no catalog row declares %s for %s", capOSDErasureWidth.name, failover)
+		t.Fatalf("no declared cluster declares %s for %s", capOSDErasureWidth.name, failover)
 	}
-	if problems := catalogAdmissionProblems([]ciScenario{row}); len(problems) != 0 {
+	if problems := admissionProblems([]declaredCluster{row}); len(problems) != 0 {
 		t.Fatal("the catalog's own row is refused:", problems)
 	}
 	for name, change := range map[string]map[string]string{
@@ -295,12 +185,12 @@ func TestCatalogAdmissionRefusesCapabilityOnRefusedTopology(t *testing.T) {
 		"MDS fixture":        {"mds_fresh": "1"},
 		"RBD fixture":        {"rbd": "1"},
 		"OSD soak":           {"osd_soak": "1m"},
-		"no MGR":             {"managers": "0"},
+		"no MGR":             {"mgr_count": "0"},
 		"three OSDs":         {"osd_replicas": "3"},
 	} {
-		mutated := ciScenario{ID: row.ID, Params: maps.Clone(row.Params)}
+		mutated := declaredCluster{ID: row.ID, Params: maps.Clone(row.Params)}
 		maps.Copy(mutated.Params, change)
-		problems := catalogAdmissionProblems([]ciScenario{mutated})
+		problems := admissionProblems([]declaredCluster{mutated})
 		if len(problems) == 0 || !strings.HasPrefix(problems[0], row.ID+": ") {
 			t.Fatalf("%s: row admitted: %v", name, problems)
 		}
@@ -327,7 +217,7 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 		}
 	}
 	// declaresExclusive is the one exclusive capability a row declares.
-	declaresExclusive := func(row ciScenario) *fixtureCapability {
+	declaresExclusive := func(row declaredCluster) *fixtureCapability {
 		for _, name := range strings.Split(row.Params["capabilities"], ",") {
 			if c := fixtureCapabilities[name]; c != nil && c.exclusive != "" {
 				return c
@@ -335,16 +225,16 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 		}
 		return nil
 	}
-	replace := func(row ciScenario, from, to string) ciScenario {
+	replace := func(row declaredCluster, from, to string) declaredCluster {
 		names := strings.Split(row.Params["capabilities"], ",")
 		names[slices.Index(names, from)] = to
 		slices.Sort(names)
 		params := maps.Clone(row.Params)
 		params["capabilities"] = strings.Join(slices.Compact(names), ",")
-		return ciScenario{ID: row.ID, Params: params}
+		return declaredCluster{ID: row.ID, Params: params}
 	}
 	checked, admittedNew, bothRefused := map[ownFixture]bool{}, map[ownFixture]bool{}, map[ownFixture]bool{}
-	for _, row := range ciRepositoryCatalog(t) {
+	for _, row := range declaredClusters(t) {
 		own := declaresExclusive(row)
 		if own == nil {
 			continue
@@ -355,7 +245,7 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 				if name == own.name {
 					continue
 				}
-				problems := catalogAdmissionProblems([]ciScenario{replace(row, own.name, name)})
+				problems := admissionProblems([]declaredCluster{replace(row, own.name, name)})
 				if f != own.exclusive && len(problems) == 0 {
 					t.Fatalf("%s: capability %s of the %s fixture admitted on the %s fixture", row.ID, name, f, own.exclusive)
 				}
@@ -363,7 +253,7 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 					// Both declared: refused whatever their own terms say.
 					both := maps.Clone(row.Params)
 					both["capabilities"] = strings.Join(slices.Sorted(slices.Values(append(strings.Split(row.Params["capabilities"], ","), name))), ",")
-					problems = catalogAdmissionProblems([]ciScenario{{ID: row.ID, Params: both}})
+					problems = admissionProblems([]declaredCluster{{ID: row.ID, Params: both}})
 					if len(problems) == 0 {
 						t.Fatalf("%s: two exclusive capabilities %s and %s of the %s fixture admitted", row.ID, own.name, name, f)
 					}
@@ -379,9 +269,9 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 			if f == own.exclusive {
 				continue
 			}
-			const name = "merge-proof-other-exclusive"
+			const name = "other-exclusive"
 			defineExclusiveCapability(f, name, "a capability of another fixture defined by this test", "OSD=1", nil)
-			problems := catalogAdmissionProblems([]ciScenario{replace(row, own.name, name)})
+			problems := admissionProblems([]declaredCluster{replace(row, own.name, name)})
 			delete(fixtureCapabilities, name)
 			if len(problems) == 0 {
 				t.Fatalf("%s: an exclusive capability of the %s fixture admitted on the %s fixture", row.ID, f, own.exclusive)
@@ -391,9 +281,9 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 		// row that declares nothing else. A row whose topology belongs to its
 		// own capability (the three-OSD RBD primary change) refuses it.
 		if row.Params["capabilities"] == own.name {
-			const name = "merge-proof-exclusive"
+			const name = "some-exclusive"
 			defineExclusiveCapability(own.exclusive, name, "a capability defined by this test", "OSD=1", nil)
-			if len(catalogAdmissionProblems([]ciScenario{replace(row, own.name, name)})) == 0 {
+			if len(admissionProblems([]declaredCluster{replace(row, own.name, name)})) == 0 {
 				admittedNew[own.exclusive] = true
 			}
 			delete(fixtureCapabilities, name)
@@ -410,6 +300,6 @@ func TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture(t *testing.T) {
 		}
 	}
 	if len(checked) != len(byFixture) {
-		t.Fatalf("catalog rows declare exclusive capabilities of %d of %d fixtures", len(checked), len(byFixture))
+		t.Fatalf("declared clusters declare exclusive capabilities of %d of %d fixtures", len(checked), len(byFixture))
 	}
 }

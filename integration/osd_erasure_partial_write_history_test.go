@@ -654,9 +654,8 @@ func erasurePartialWriteShardHistoryScenario(t *testing.T, width erasureWidth) {
 // TestCephOSDErasureOptimizedK2M2PartialWriteShardHistoryIntegration is erasurePartialWriteShardHistoryScenario on optimized isa
 // k=2,m=2 (four OSDs; nonprimary shard {1}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2partialwriteshardhistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses each acting OSD for a store copy; no wait for every PG clean without pg_temp afterwards
 func TestCephOSDErasureOptimizedK2M2PartialWriteShardHistoryIntegration(t *testing.T) {
 	erasurePartialWriteShardHistoryScenario(t, erasureK2M2)
 }
@@ -664,9 +663,8 @@ func TestCephOSDErasureOptimizedK2M2PartialWriteShardHistoryIntegration(t *testi
 // TestCephOSDErasureOptimizedK3M1PartialWriteShardHistoryIntegration is erasurePartialWriteShardHistoryScenario on optimized isa
 // k=3,m=1 (four OSDs; nonprimary shards {1,2}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1partialwriteshardhistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses each acting OSD for a store copy; no wait for every PG clean without pg_temp afterwards
 func TestCephOSDErasureOptimizedK3M1PartialWriteShardHistoryIntegration(t *testing.T) {
 	erasurePartialWriteShardHistoryScenario(t, erasureK3M1)
 }
@@ -674,9 +672,8 @@ func TestCephOSDErasureOptimizedK3M1PartialWriteShardHistoryIntegration(t *testi
 // TestCephOSDErasureOptimizedK4M2PartialWriteShardHistoryIntegration is erasurePartialWriteShardHistoryScenario on optimized isa
 // k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2partialwriteshardhistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses each acting OSD for a store copy; no wait for every PG clean without pg_temp afterwards
 func TestCephOSDErasureOptimizedK4M2PartialWriteShardHistoryIntegration(t *testing.T) {
 	erasurePartialWriteShardHistoryScenario(t, erasureK4M2)
 }

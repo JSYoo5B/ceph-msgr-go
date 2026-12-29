@@ -22,7 +22,6 @@ import (
 // primary (the caller decides).
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable balanced and localized reads in one owned pool; checked owned-pool cleanup removes it and restores the config
 func TestCephOSDReplicaReadIntegration(t *testing.T) {
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")

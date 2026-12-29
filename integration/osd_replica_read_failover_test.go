@@ -26,7 +26,6 @@ import (
 //
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
-//fixture:isolated pauses, kills and restarts the primary OSD without a pg_temp proof; owned-pool cleanup leaves config set
 func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")

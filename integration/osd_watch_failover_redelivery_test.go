@@ -21,7 +21,6 @@ import (
 // OSD redeliver the notification, and the ACK completes the notify.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated kills the primary OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.

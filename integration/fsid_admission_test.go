@@ -90,7 +90,6 @@ func TestFSIDMismatchCounter(t *testing.T) {
 // minimum release, so the refusal is caused by the FSID alone.
 //
 //scenario:covers Messenger/CephX
-//fixture:shareable authenticates and is refused by MonMap admission; changes nothing
 func TestCephWrongFSIDIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	fsid := os.Getenv("CEPH_MSGR_FSID")

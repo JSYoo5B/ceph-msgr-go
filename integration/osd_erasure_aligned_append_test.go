@@ -50,9 +50,8 @@ import (
 // WRITESAME, CREATE, ROLLBACK and snapshots on such a pool, other plugins,
 // and a degraded PG.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasurek2m2alignedappend key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:shareable writes to three objects of an owned EC pool without overwrites; checked cleanup removes the pool and its profile
 func TestCephOSDErasureK2M2AlignedAppendIntegration(t *testing.T) {
 	erasureAlignedAppend(t, erasureK2M2)
 }
@@ -60,9 +59,8 @@ func TestCephOSDErasureK2M2AlignedAppendIntegration(t *testing.T) {
 // The same sequence on an isa k=4,m=2 pool without overwrites over the
 // six-OSD topology, whose stripe is twice as wide.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasurek4m2alignedappend key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//fixture:shareable writes to three objects of an owned EC pool without overwrites; checked cleanup removes the pool and its profile
 func TestCephOSDErasureK4M2AlignedAppendIntegration(t *testing.T) {
 	erasureAlignedAppend(t, erasureK4M2)
 }

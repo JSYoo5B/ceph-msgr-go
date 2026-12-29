@@ -12,7 +12,6 @@ import (
 // binary config-key readback for a sample of MON and MGR commands.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated sets a config-key and removes it only as the last step; config-key is not in the start-state check
 func TestCephCommandConstructionIntegration(t *testing.T) {
 	ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 30*time.Second)

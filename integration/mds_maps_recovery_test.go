@@ -40,10 +40,9 @@ import (
 // vectors only), and every epoch between two observations: the watches
 // promise no history.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-v8.t-mdsmapsrecovery key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-replicated-pg-v8.t-mdsmapsrecovery key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated creates a filesystem and two pools and changes its max_file_size; removes the filesystem but keeps the pools
 func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	dir := ordinaryLogFixture(t)
 	if nativeProfile().OSD != "1" || !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {

@@ -1,0 +1,257 @@
+# Continuous integration
+
+This page explains what GitHub Actions runs for a change, how to ask for more
+and how to investigate a failure. How to run and add the same tests is described
+in [Testing](testing.md).
+
+## Overview
+
+Native tests start real Ceph clusters. They are chosen by area or by test name.
+One script, `.github/scripts/tests.py`, does this in CI and on your machine:
+
+1. A workflow decides which tests to run, on which Ceph release.
+2. `tests.py plan` makes a job of each topic, such as `osd erasure copyfrom`.
+3. Each job runs `tests.py job`, which starts one cluster per declared case, runs
+   its tests and reports what failed.
+
+| Workflow | File | Runs |
+| --- | --- | --- |
+| Code checks | `code.yml` | Everything that needs no Docker, for every pull request. The vulnerability scan also runs weekly |
+| Tests | `tests.yml` | Native tests for every pull request, a weekly ARM64 sample, and any selection by hand |
+| CI command | `ci-command.yml`, `ci-command-run.yml` | Tests that a `/ci` comment names |
+| Periodic | `periodic.yml` | A few hours a day of the tests and Ceph patches that ran least |
+| Weekly | `weekly.yml` | Unit tests on macOS and Windows, Windows programs with a real cluster, and fuzzing |
+| Structural review, Benchmark comparison | `structural-*.yml`, `benchmark-*.yml` | Reports that block nothing |
+
+None of these workflows runs after a merge. The pull request has tested the
+commit that it merges, and Periodic finds what appears later.
+
+## What a pull request runs
+
+To see what your branch would run, and which changed file caused it:
+
+```sh
+python3 .github/scripts/tests.py list --changed origin/develop
+```
+
+A pull request to `develop` uses the default release, the first of the
+[tested releases](#tested-releases). The changed paths decide:
+
+| Changed path | Tests |
+| --- | --- |
+| Any code | Smoke: a short test of every area, about 20 minutes |
+| A file of native tests | Also the tests of that file. One without its own `//ceph:` line runs where a `run=` names it, or else in the suites of its area |
+| Files of native tests with more than 25 cases together | Only smoke. A notice in the job Plan tells the number |
+
+A push does not run the area of the code that it changes, because an area takes up to
+16 hours of tests. If the change can break more than smoke shows, require the tests
+that matter once, when the change is ready: [`/ci require osd`](#asking-for-more-tests)
+or, better, a name such as `/ci require TestCephOSDErasure*`. What nobody asks for
+runs in [Periodic](#periodic-runs) and in the
+[release pull request](#release-pull-requests).
+
+The area of a file is the first word of its path that names one, the file name first,
+so `integration/osd_upmap_test.go` belongs to `osd`. Manual tests never run by
+themselves.
+
+Pull requests to `main` and `support/*` run every area on every tested release
+(see [Release pull requests](#release-pull-requests)).
+
+A new push cancels the runs of the previous commit.
+
+### Documentation-only changes
+
+A pull request to `develop` that changes only `*.md` files and `LICENSE` runs
+Unit tests and CI scripts, which read some documents, and no native test. The
+other required checks report success without doing any work.
+
+## Asking for more tests
+
+Write a comment on the pull request. Collaborators can use these commands, one
+per line:
+
+```text
+/ci run osd                          run it; the result is only information
+/ci require TestCephOSD* on 20.2.4   run it, and block the merge until it passes
+/ci run smoke on all                 run it on every tested release
+/ci retry osd                        run it again on the newest commit
+/ci retry                            run every required one that has not passed
+/ci drop osd                         stop requiring it
+```
+
+- A selection is `smoke`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
+  `rgw`), a test name or a name pattern. Patterns also reach manual tests, such
+  as the 60-minute soak runs. The name of a test that only runs with others
+  chooses every cluster that runs it.
+- A command starts its line. Text in a code block, indented text and quotes are
+  examples and do nothing.
+- `on` takes `20.2.6`, `20.2.4`, both, or `all`. Without it the default release,
+  20.2.6, runs.
+- A command with a mistake is refused as a whole, with the reason in a reply.
+  Naming a release on which a selection has no test is such a mistake. That is the
+  case for the five tests that compare with a C++ client, which is built for the
+  default release only.
+- The same holds for `/ci drop` and `/ci retry` of something that is not required.
+  What is required can be dropped even if its test no longer exists.
+- Each selection and release has its own commit status that links to its run:
+  `ci run: osd on 20.2.6`, or `ci require: osd on 20.2.6` if it is required.
+  The first never changes the second.
+- Pull requests from forks get no `/ci` run.
+
+The status `Required requested CI` is part of the branch rules. It passes when
+nothing is required or when everything required has passed on the newest commit.
+A failed, cancelled, skipped or unfinished job never counts as passed. If a
+selection ran several times on that commit, the run that started last decides,
+even when an earlier one ends after it. A new push cancels the `/ci` runs of
+earlier commits and keeps the requirements, so use `/ci retry` when the change is
+ready.
+
+A comment is checked at once. The tests of one pull request's comments then run one
+comment after another. One that waits takes the newest commit when its turn comes, so
+a push cancels only the run that had already started. Up to 100 can wait.
+
+GitHub keeps this status on the commit. Open pull requests with the same newest
+commit therefore share it, and each waits for what any of them requires.
+
+What is required is read from the comments themselves, in order. There is no
+other record, so deleting a command takes back what it changed, and the status
+follows. Do not edit a command. `Required requested CI` fails while there is an
+edited one: delete it and write a new comment.
+
+If GitHub fails while the comments or results are read, the status becomes an error,
+even if it had passed. It links to the run that failed: run its failed job again.
+
+## Reading a failing run
+
+The name of a job says what it ran:
+
+```text
+Tests / 20.2.6 / osd erasure copyfrom (secure)
+Tests / 20.2.6 / rbd journal (crc)
+Tests / 20.2.6 / osd suites (secure)
+```
+
+These are tests on Ceph 20.2.6. The topic is the start of the names of their
+files, `integration/osd_erasure_copyfrom_*_test.go`, if at least three files share
+it. Files that share less are together in the job of their area, such as `osd`.
+The `//ceph:suite` lines of an area are its `suites`. The last word is the
+connection mode of the clusters.
+
+A job has 170 minutes. The cases that do not fit fail, and so they do when it runs
+again. Give some of its files a common name of their own, which makes two jobs.
+
+Open the failed job. Its annotation names the case, and the job summary shows
+the end of the output and the command that runs it again:
+
+```sh
+python3 .github/scripts/tests.py run 'TestCephMapWaitIntegration key_type=aes' --release 20.2.4
+```
+
+| Message | Meaning |
+| --- | --- |
+| `TestX: fail` | An assertion failed. Read the output from the first error. |
+| `TestX: skip` | The test skipped itself on a cluster that was declared for it. |
+| `TestX: no result` | The process ended first: a panic, a timeout or a cancelled job. |
+| `left behind: container ...` | The tests ended, but something was still there a minute later. |
+| `cannot pull ...` | The registry did not answer four times. Run the job again. |
+
+Run a failed job again only to learn whether the failure repeats. A test that
+passes on the second attempt is flaky and needs an issue.
+
+Each job saves an artifact with its own name, such as
+`20.2.6 osd role (crc)`, for 14 days. It holds `results.json` with the result and
+time of every case, and one directory per case with the logs and observations
+that the fixture kept.
+
+## Tested releases
+
+Native tests run on two patches of Tentacle: 20.2.6, the default and the reference
+of [SPEC.md](../../SPEC.md#reference-and-release-admission), and 20.2.4. Nothing else
+can be chosen, in a command, by hand or on your machine. `RELEASES` in
+`.github/scripts/tests.py` names them.
+
+The library supports more releases than CI tests. Reef, Squid and Umbrella have only
+the evidence that SPEC.md records. They are added one after another
+([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
+
+## Periodic runs
+
+Periodic runs one job a day for each tested release, one after another, so it uses
+one runner at a time. It covers every automatic case. That is far more than a day
+allows, so each job takes the cases with the fewest runs on its release, then those
+with the fewest runs anywhere, until an hour of tests is planned. The remaining ties
+are broken by a shuffle that depends on the date.
+
+New tests have run zero times, so they come first by themselves. With more than six
+releases, the six with the fewest runs per case get the jobs of a day.
+
+The branch `scenario-history` holds the counts in `periodic.json` and
+[the same numbers as a table](https://github.com/JSYoo5B/ceph-msgr-go/blob/scenario-history/README.md).
+Do not delete the branch. A test that fails there needs an issue. Periodic opens
+none.
+
+## Release pull requests
+
+A pull request to `main` or `support/*` runs every automatic test on every
+tested release, 98 jobs. Its required check is `Release tests` instead
+of `Integration tests`, so the smaller run of a pull request to `develop` with the
+same commit cannot satisfy it.
+
+After the merge nothing runs again. `git_flow.py evidence` proves that this pull
+request tested the tree of the merge, with every job of every release (see
+[Check the evidence](releasing.md#check-the-evidence)).
+
+To rehearse, run the workflow Tests by hand with `all` and release `all`.
+
+## Code checks
+
+| Job | Runs |
+| --- | --- |
+| Unit tests | `make test`, the library with Go 1.25.0, the oldest supported release |
+| Race detector | `make race` |
+| Lint | `make vet`, `make compile-check` and golangci-lint |
+| CI scripts | `make python` and `make actionlint` |
+| Vulnerabilities (oldest Go), (latest Go) | `make vulncheck` with the oldest Go that gets security fixes and the latest one |
+
+golangci-lint is the release that `tools/quality/lintcalibration/golangci-lint.json`
+pins by version and archive SHA-256.
+
+`make vulncheck` scans the library and its tests with govulncheck for Linux amd64
+and arm64, Windows amd64 and macOS arm64, and the development modules for Linux
+amd64. `check_vulns.py` decides the result, because govulncheck's JSON mode exits 0
+on findings: a vulnerable symbol or package that the code reaches fails, one only
+in a required module is listed, and an incomplete stream fails. A weekly run
+catches new advisories without a source change.
+
+## Changing the workflows
+
+`test_workflows.py` checks the rules that keep CI cheap and safe:
+
+- No workflow has a `push` trigger or starts when a pull request is merged.
+- No workflow uses `pull_request_target`. `ci-command.yml` learns of a new commit
+  from the start of Code checks.
+- Only Periodic saves the Go caches and the C++ clients, from the default branch.
+  Every other job restores them.
+- `ci-command.yml` and the two workflows that comment reports hold write
+  permissions and run only code of the default branch. The single job that runs
+  the pull request has a read-only token and `cache-mode: read`.
+- A workflow that starts on a schedule or by hand tests only its own commit,
+  because its caches reach every pull request.
+- Every job has a short name that does not repeat its workflow, because GitHub
+  shows both.
+- The names of the required checks exist. `git_flow.py verify` compares the branch
+  rules with the same names.
+
+`max-parallel` in a workflow is how many of the account's runners one run takes.
+
+A change to `ci-command.yml` or `ci_command.py` takes effect after it reaches the
+default branch, because GitHub reads comment workflows from there.
+
+## Advisory reports
+
+Structural review collects type and lint deltas, and Benchmark comparison
+measures the packages whose benchmark binary a pull request changes. Each has a
+read-only workflow that collects and a second one that runs only code of the
+default branch and updates one comment on the pull request. Neither affects the
+required checks. An unlinked fork gets no comment; its evidence run has the same
+report.

@@ -83,9 +83,8 @@ func (c copyErasureSnapshotCell) label() string {
 // Not verified: a trimmed clone, snapshots of other widths and plugins, and
 // pool snapshots.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2copyfromsnapshotsource key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, allocates and removes owned snapshots, sets nosnaptrim
 func TestCephOSDErasureOptimizedK2M2CopyFromSnapshotSourceIntegration(t *testing.T) {
 	ctx, pools, recovery, facts := copyErasureChunkFixture(t, 2400*time.Second, erasureK2M2, true)
 	t.Logf("source pool %d: %s, stripe width %d, nonprimary shards %v", facts.pool, erasureK2M2, facts.chunk*erasureK2M2.k, facts.nonprimary)
@@ -283,9 +282,8 @@ func copyErasureToErasureAnswer(source string, copiedUser uint64) (int32, uint64
 // Other plugins and unoptimized
 // pools remain outside these cells.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasure key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, allocates owned snapshots
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration(t *testing.T) {
 	runCopyErasureToErasure(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-erasure-to-erasure-results.json")
 }

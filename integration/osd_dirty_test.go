@@ -19,7 +19,6 @@ import (
 // observation confirms.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable dirty-flag ops in one owned pool only; checked owned-pool cleanup removes it and restores the config it changed
 func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

@@ -21,22 +21,19 @@ import (
 // TestCephIntegration compares the negotiated service ticket cipher with the
 // fixture keys and checks JSON replies under concurrent read-only commands.
 //
-//scenario:suite mon-mgr.aes-svc-aes256k.ip4 key=aes service=aes256k family=4 stress=
-//scenario:suite mon-mgr.aes.ip4 key=aes service=aes family=4 stress=
-//scenario:suite mon-mgr.aes.ip4.crc.host key=aes service=aes mode=crc family=4 stress= runtime=host
-//scenario:suite mon-mgr.aes.ip4.release-20.2.3 release=20.2.3 key=aes service=aes family=4 stress=3m image=quay.io/ceph/ceph:v20.2.3@sha256:d195020de02512030118e772cef7859e92904e91eb4cb21acb503f8b94118137
-//scenario:suite mon-mgr.aes256k-svc-aes.ip4 key=aes256k service=aes family=4 stress=
-//scenario:suite mon-mgr.aes256k.ip4 key=aes256k service=aes256k family=4 stress=3m
-//scenario:suite mon-mgr.aes256k.ip4.crc.host key=aes256k service=aes256k mode=crc family=4 stress= runtime=host
-//scenario:suite mon-mgr.aes256k.ip4.host key=aes256k service=aes256k family=4 stress= runtime=host
-//scenario:suite mon-mgr.aes256k.ip6 key=aes256k service=aes256k family=6 stress=
-//scenario:suite mon-mgr.aes256k.ip6.crc key=aes256k service=aes256k mode=crc family=6 stress=
-//scenario:row mon-mgr.aes256k.ip4.ceph-umbrella.t-ceph key=aes256k service=aes256k family=4 ceph=umbrella
+//ceph:cluster
+//ceph:suite key_type=aes service_cipher=aes256k
+//ceph:suite key_type=aes
+//ceph:suite key_type=aes connection_mode=crc runtime=host
+//ceph:suite service_cipher=aes
+//ceph:suite stress_duration=3m
+//ceph:suite connection_mode=crc runtime=host
+//ceph:suite runtime=host
+//ceph:suite runtime=host race=1
+//ceph:suite ip_family=6
+//ceph:suite connection_mode=crc ip_family=6
 //scenario:covers Messenger/CephX
-//scenario:row mon-mgr.aes.ip4.ceph-squid.t-ceph key=aes service=aes family=4 ceph=squid
-//scenario:row mon-mgr.aes.ip4.ceph-reef.t-ceph key=aes service=aes family=4 ceph=reef
 //scenario:covers CLIENT to MON/MGR
-//fixture:shareable reads MON status and MGR pg stat only, including concurrent reads
 func TestCephIntegration(t *testing.T) {
 	options := controltest.NativeOptions(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -88,7 +85,6 @@ func TestCephIntegration(t *testing.T) {
 // cluster credentials alone cannot trigger mutations or stop any daemon.
 //
 //scenario:covers CLIENT to MON/MGR
-//fixture:isolated runs mgr fail and stops mon.a through stop-mon-a; mon.a is never restarted
 func TestCephRecoveryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {

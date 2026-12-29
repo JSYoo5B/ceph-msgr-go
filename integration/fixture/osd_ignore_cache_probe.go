@@ -34,11 +34,11 @@ func validateIgnoreCacheProbeProfile(p profile) error {
 // validateIgnoreCacheProbeTopology is the probe's fixture shape, which the
 // cache-pool profile also has to keep.
 func validateIgnoreCacheProbeTopology(p profile) error {
-	if p.osdCachePools || p.image != profileDefaultImage || !p.osd || p.osdReplicas != "1" || p.osdStore != "bluestore" || p.osdProfile != "legacy-v6" ||
+	if p.osdCachePools || p.image != p.release().Image || !p.osd || p.osdReplicas != "1" || p.osdStore != "bluestore" || p.osdProfile != "legacy-v6" ||
 		p.mdsFresh || p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.mdsCephFSRanks || p.mdsCephFSCompletion || p.mdsCephFSData || p.rbdBase || p.monPing || p.mgrService || p.monFreeze.set || p.osdSoak != "" || p.stressDuration != "" ||
 		p.expireTickets || p.idleSessions || p.authEpoch || p.shortTickets || p.nativeMgrPreparation || p.modeRejection != "" ||
 		p.sparseReadOracle != "" || p.mapExtOracle != "" || p.u64XattrOracle != "" || p.writeSameOracle != "" || p.race || p.mappedIPv6 {
-		return errors.New("native IgnoreCache probe requires pinned isolated legacy-v6 single BlueStore OSD, no MDS/RBD or other test selector/fault profile")
+		return errors.New("native IgnoreCache probe requires isolated legacy-v6 single BlueStore OSD, no MDS/RBD or other test selector/fault profile")
 	}
 	return nil
 }
@@ -209,7 +209,6 @@ func ignoreCacheProbeCommand(ctx context.Context, args []string) (result error) 
 	if err = validateIgnoreCacheProbeProfile(p); err != nil {
 		return err
 	}
-	announceSession(os.Stderr)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	root, err := filepath.Abs(*project)

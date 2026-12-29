@@ -16,7 +16,6 @@ import (
 // while the head returns the new bytes and the clone list names the snapshot.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable pool snapshot in its own EC pool; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("k=2,m=1 with overwrites needs three BlueStore OSDs")

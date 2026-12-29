@@ -16,8 +16,8 @@ PROJECT = Path(__file__).resolve().parent.parent
 FIXTURE = PROJECT / "integration/windows-fixture.sh"
 SHELL = shutil.which("sh")
 VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
-# A catalog row the Windows driver runs (tools/windows_interop.py PROFILES).
-ROW = "osd.aes256k.ip4.host"
+# A case the Windows driver runs (tools/windows_interop.py PROFILES).
+CASE = "TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1"
 
 # An independent provider implements the published marker contract. It never
 # starts Docker or Ceph; all state belongs to one test's temporary directory.
@@ -125,9 +125,9 @@ esac
         return subprocess.run([SHELL, str(FIXTURE), action, str(self.out), str(self.diag)],
                               env=self.env, text=True, capture_output=True, timeout=10)
 
-    def launch(self, row=ROW):
+    def launch(self, case=CASE):
         log = (self.root / "provider.log").open("w", encoding="utf-8")
-        provider = subprocess.Popen([SHELL, str(FIXTURE), "start", str(self.out), str(self.diag), row],
+        provider = subprocess.Popen([SHELL, str(FIXTURE), "start", str(self.out), str(self.diag), case],
                                     env=self.env, stdout=log, stderr=subprocess.STDOUT)
         self.providers.append((provider, log))
         return provider
@@ -169,10 +169,10 @@ esac
         captured = json.loads((self.out / "captured.json").read_text())
         self.assertEqual(captured["args"], ["serve", "-project", str(PROJECT), "-output", str(self.out),
                                             "-diagnostics", str(self.diag)])
-        # Exactly the row's forwarded environment; nothing inherited survives.
-        self.assertEqual(captured["env"], row_environment(ROW))
+        # Exactly the environment of the case; nothing inherited survives.
+        self.assertEqual(captured["env"], case_environment(CASE))
         self.assertEqual(captured["env"]["CEPH_MSGR_TEST_OSD"], "1")
-        self.assertIn("@sha256:", captured["env"]["CEPH_MSGR_TEST_IMAGE"])
+        self.assertEqual(captured["env"]["CEPH_MSGR_TEST_CEPH"], VERSION.split()[2])
         for count in (1, 2):
             diagnostics = self.action("diagnostics")
             self.assertEqual(diagnostics.returncode, 0, diagnostics.stderr)
@@ -324,18 +324,18 @@ esac
         self.assertNotEqual(finished.returncode, 0)
         self.assertIn("was not launched", finished.stderr)
 
-    def test_a_row_outside_the_relay_starts_no_controller(self):
-        for row, reason in (("osd.aes256k.ip4.osd-store-bluestore", "does not use the host runtime"),
-                            ("mon-mgr.aes256k.ip6.host.idle-1", "is not IPv4"),
-                            ("no-such-row", "has no forwarded environment")):
-            with self.subTest(row=row):
-                provider = self.launch(row)
+    def test_a_case_outside_the_relay_starts_no_controller(self):
+        for case, reason in (("TestCephOSDIOIntegration suite osd=1 osd_store=bluestore osd_native_clients=1", "does not use the host runtime"),
+                            ("TestCephIdleSessionsIntegration suite ip_family=6 runtime=host idle_sessions=1", "is not IPv4"),
+                            ("TestCephNoSuchIntegration", "no case TestCephNoSuchIntegration")):
+            with self.subTest(case=case):
+                provider = self.launch(case)
                 self.assertEqual(provider.wait(timeout=10), 2)
                 self.assertIn(reason, (self.root / "provider.log").read_text())
                 self.assertFalse((self.out / "provider.pid").exists())
                 self.assertFalse((self.root / "docker-calls").exists())
 
-    def test_start_requires_a_row(self):
+    def test_start_requires_a_case(self):
         started = subprocess.run([SHELL, str(FIXTURE), "start", str(self.out), str(self.diag)],
                                  env=self.env, text=True, capture_output=True, timeout=10)
         self.assertEqual(started.returncode, 2)
@@ -343,9 +343,9 @@ esac
         self.assertFalse((self.out / "provider.pid").exists())
 
 
-def row_environment(row):
-    """The row's environment as tools/scenario_plan.py env prints it."""
-    printed = subprocess.run([sys.executable, str(PROJECT / "tools/scenario_plan.py"), "env", row],
+def case_environment(case):
+    """The environment of the case as tests.py env prints it."""
+    printed = subprocess.run([sys.executable, str(PROJECT / ".github/scripts/tests.py"), "env", case],
                              check=True, text=True, capture_output=True, timeout=60).stdout
     environment = {}
     for line in printed.splitlines():

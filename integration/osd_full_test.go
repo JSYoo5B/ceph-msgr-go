@@ -23,7 +23,6 @@ import (
 // Not verified: FULL_FORCE on the MDS path or EC pools.
 //
 //scenario:covers CLIENT to OSD
-//fixture:shareable sets a quota on its owned pool only; checked owned-pool cleanup removes the pool and restores the config it changed
 func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
@@ -185,7 +184,6 @@ func hasPoolFlag(names, flag string) bool {
 // BlueStore: fullness is measured on the BlueStore devices, not MemStore.
 //
 //scenario:covers CLIENT to OSD
-//fixture:isolated lowers the OSDMap full ratios; the cleanup restores them but does not confirm the restored ratio values
 func TestCephOSDFullRatioIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("OSD fullness is measured on the BlueStore fixture")

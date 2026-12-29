@@ -30,7 +30,7 @@ func rbdJournalProfile(t *testing.T, base map[string]string, selector string) (p
 		case "CEPH_MSGR_TEST_RUN":
 			return selector
 		case "CEPH_MSGR_TEST_CAPABILITIES":
-			return catalogCapabilities(t, selector)
+			return declaredCapabilities(t, selector)
 		}
 		return base[key]
 	})

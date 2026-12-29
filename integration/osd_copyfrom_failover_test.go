@@ -43,10 +43,9 @@ func requireCopyPairProfile(t *testing.T) {
 // resumed, SIGKILLed and restarted: one frozen past its heartbeat grace did not
 // return to clean PGs in time when only thawed.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromsourcefailover key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromsourcefailover key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses, kills and restarts an OSD; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("source failover needs three BlueStore replicas")
@@ -131,10 +130,9 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 // destination is either absent or an exact copy, never partial, and it does
 // not change afterwards.
 //
-//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromdestinationcrash key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromdestinationcrash key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses and kills OSDs and restarts them; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("destination crash needs three BlueStore replicas")

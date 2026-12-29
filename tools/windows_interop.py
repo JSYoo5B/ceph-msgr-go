@@ -16,14 +16,7 @@ import traceback
 
 from native_env import IMAGE
 
-import go_test_annotations
 import product_dependencies
-
-# The Go listings this tool runs: (subcommands that run Go, or None for every
-# invocation; the module directories Go loads). tools/test_workflow_toolchains.py
-# reads this declaration to require a Go that can list those modules.
-GO_LISTING = (None, (".", "integration/fixture"))
-
 
 PROJECT = Path(__file__).resolve().parent.parent
 MODULE = "github.com/JSYoo5B/ceph-msgr-go"
@@ -42,26 +35,25 @@ API_TESTS = (
     "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration",
 )
 # The Windows fixtures, started one after another in this order (the frozen
-# Windows set W0 to W2). Each fixture runs with one catalog row's
-# environment exactly as the native workflow forwards it
-# (integration/windows-fixture.sh start runs tools/scenario_plan.py env ROW),
-# so the platform is the only difference from that Linux row, which is the
-# control of every test here. Each entry is (row, ((suite, tests, minutes),
+# Windows set W0 to W2). Each fixture is the cluster of one case of
+# .github/scripts/tests.py, with the environment that its Linux run has
+# (integration/windows-fixture.sh start), so the platform is the only
+# difference from that run. Each entry is (case, ((suite, tests, minutes),
 # ...)): the fixed tests of a suite and their go test timeout. The longest
 # Linux duration of these tests at ad1710a was 474 s, for
 # TestCephMDSSessionsIntegration (periodic 46814375651); the five OSD tests
 # took 31 s together there.
 PROFILES = (
-    ("mon-mgr.aes256k.ip4.host", (
+    ("TestCephIntegration suite runtime=host", (
         ("api", API_TESTS, 6),
         ("client", ("TestCephIntegration",), 6),
     )),
-    ("osd.aes256k.ip4.host", (
+    ("TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1", (
         ("api", ("TestCephOSDIOIntegration", "TestCephOSDMutationsIntegration",
                  "TestCephOSDCompoundIntegration", "TestCephOSDXattrsIntegration",
                  "TestCephOSDWatchNotifyIntegration"), 6),
     )),
-    ("mds-sessions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions", (
+    ("TestCephMDSSessionsIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_sessions=1", (
         ("api", ("TestCephMDSSessionsIntegration",), 15),
     )),
 )
@@ -100,6 +92,19 @@ def required_passes(lines, package, tests):
     if missing:
         raise ValueError("required tests missing, skipped or failed: " + ", ".join(missing))
     return list(tests)
+
+
+def failed_tests(lines):
+    """The tests that a test2json stream reports as failed."""
+    failed = []
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("Action") == "fail" and event.get("Test"):
+            failed.append(event["Test"])
+    return failed or ["no test reported a failure"]
 
 
 def proxy_endpoint(text):
@@ -360,20 +365,20 @@ def run_profiles(profiles, run_fixture, records):
     what it owned; no further fixture starts after one that did not, and
     its error ends the run."""
     failures = []
-    for index, (row, suites) in enumerate(profiles, 1):
-        unconfirmed = [record["row"] for record in records if record.get("cleanup_complete") is not True]
+    for index, (case, suites) in enumerate(profiles, 1):
+        unconfirmed = [record["case"] for record in records if record.get("cleanup_complete") is not True]
         if unconfirmed:
-            raise RuntimeError("refusing to start the fixture of " + row + " after the unconfirmed cleanup of "
+            raise RuntimeError("refusing to start the fixture of " + case + " after the unconfirmed cleanup of "
                                + ", ".join(unconfirmed))
-        record = {"row": row, "cleanup_complete": False}
+        record = {"case": case, "cleanup_complete": False}
         records.append(record)
         try:
-            run_fixture(index, row, suites, record)
+            run_fixture(index, case, suites, record)
         except Exception as error:
             record["error"] = describe(error)
             if record.get("cleanup_complete") is not True:
                 raise
-            failures.append((row, error))
+            failures.append((case, error))
     return failures
 
 
@@ -422,11 +427,11 @@ def run(distro, diagnostics):
 
         fixture = wsl_path(project / "integration/windows-fixture.sh")
 
-        def run_fixture(index, row, suites, record):
+        def run_fixture(index, case, suites, record):
             evidence = diagnostics / ("fixture-" + str(index))
             evidence.mkdir()
             record["evidence"] = evidence.name
-            verify_fixture(row, suites, record, evidence=evidence, build=build, env=env, project=project,
+            verify_fixture(case, suites, record, evidence=evidence, build=build, env=env, project=project,
                            wsl=wsl, fixture=fixture, execute=execute, wsl_path=wsl_path)
 
         failures = run_profiles(PROFILES, run_fixture, records)
@@ -435,15 +440,15 @@ def run(distro, diagnostics):
         shutil.rmtree(build, ignore_errors=True)
     if failures:
         raise RuntimeError("Windows fixtures failed after a confirmed cleanup: " + "; ".join(
-            row + ": " + describe(error) for row, error in failures))
+            case + ": " + describe(error) for case, error in failures))
     report["fixtures"] = records
     report["cleanup_complete"] = True
     (diagnostics / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("Windows native interoperability verified: " + revision, flush=True)
 
 
-def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, fixture, execute, wsl_path):
-    """Start one fixture for a catalog row, run its fixed tests from Windows,
+def verify_fixture(case, suites, record, *, evidence, build, env, project, wsl, fixture, execute, wsl_path):
+    """Start the fixture of one case, run its fixed tests from Windows,
     take the fixture's finish steps and confirm its cleanup. The record
     gets cleanup_complete only after that confirmation, also when an
     earlier step failed."""
@@ -469,7 +474,7 @@ def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, f
                                   cwd=project, env=env, stdout=holder_output, stderr=subprocess.STDOUT)
         wait_for_holder(holder, out)
         provider_output = (evidence / "provider.log").open("w", encoding="utf-8")
-        provider = subprocess.Popen(wsl + ["bash", fixture, "start", output, target, row],
+        provider = subprocess.Popen(wsl + ["bash", fixture, "start", output, target, case],
                                     cwd=project, env=env, stdout=provider_output, stderr=subprocess.STDOUT)
         attempted = True
         daemon_version, proxy = wait_for_provider(provider, out)
@@ -493,7 +498,7 @@ def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, f
         for suite, tests, minutes in suites:
             require_provider_running(provider)
             full_package = MODULE + "/" + SUITE_PACKAGES[suite]
-            print("Executing Windows native " + suite + " suite for " + row, flush=True)
+            print("Executing Windows native " + suite + " suite for " + case, flush=True)
             log = evidence / (suite + "-tests.jsonl")
             with log.open("w", encoding="utf-8") as events:
                 result = run_test_process(
@@ -510,9 +515,7 @@ def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, f
                 if output_event:
                     print(output_event, end="", flush=True)
             if result:
-                for annotation in go_test_annotations.annotations(lines, result):
-                    print(annotation, flush=True)
-                raise RuntimeError(suite + " native suite failed")
+                raise RuntimeError(suite + " native suite failed: " + ", ".join(failed_tests(lines)))
             require_provider_running(provider)
             record["suites"][suite] = required_passes(lines, full_package, tests)
         # The tests passed: the fixture verifies and reconciles its owned
@@ -554,7 +557,7 @@ def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, f
             marker = out / "container-name"
             provider_marker = out / "provider.pid"
             (evidence / "cleanup-failure.json").write_text(json.dumps({
-                "row": row, "fixture_output": str(out),
+                "case": case, "fixture_output": str(out),
                 "container": marker.read_text(encoding="utf-8").strip() if marker.exists() else None,
                 "provider_pid": provider_marker.read_text(encoding="utf-8").strip() if provider_marker.exists() else None,
                 "provider_session_pid": provider.pid if provider is not None else None,
@@ -596,11 +599,10 @@ def owned_after_cleanup(out, wsl, execute):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["rows"]:
-        # The catalog rows the Windows fixtures run, for the wrapper's
-        # admission test (integration/fixture/windows_wrapper_test.go).
-        for row, _ in PROFILES:
-            print(row)
+    if sys.argv[1:] == ["cases"]:
+        # For the wrapper's admission test (integration/fixture/windows_wrapper_test.go).
+        for case, _ in PROFILES:
+            print(case)
         sys.exit(0)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distro", required=True, help="dedicated WSL2 development distribution")

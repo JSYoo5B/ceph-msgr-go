@@ -35,13 +35,13 @@ func TestOSDTopologyErasureCapacityProfile(t *testing.T) {
 	base := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "4"}
 	// The four-OSD rows of the catalog, each with the capabilities it declares.
 	selections := map[string]string{"": ""}
-	for _, row := range ciRepositoryCatalog(t) {
+	for _, row := range declaredClusters(t) {
 		if row.Params["osd_replicas"] == "4" {
-			selections[row.Params["test_run"]] = row.Params["capabilities"]
+			selections[row.Params["run"]] = row.Params["capabilities"]
 		}
 	}
 	if len(selections) < 3 || selections["^TestCephOSDErasureK2M2Integration$"] != "" {
-		t.Fatal("four-OSD catalog rows", selections)
+		t.Fatal("four-OSD declared clusters", selections)
 	}
 	for _, osdProfile := range []string{"legacy-v6", "replicated-pg-v8"} {
 		for selector, capabilities := range selections {
@@ -108,13 +108,13 @@ func TestOSDTopologySixOSDErasureCapacityProfile(t *testing.T) {
 		return loadProfile(func(name string) string { return env[name] })
 	}
 	selections := map[string]string{"": ""}
-	for _, row := range ciRepositoryCatalog(t) {
+	for _, row := range declaredClusters(t) {
 		if row.Params["osd_replicas"] == "6" {
-			selections[row.Params["test_run"]] = row.Params["capabilities"]
+			selections[row.Params["run"]] = row.Params["capabilities"]
 		}
 	}
 	if len(selections) < 3 {
-		t.Fatal("six-OSD catalog rows", selections)
+		t.Fatal("six-OSD declared clusters", selections)
 	}
 	for selector, capabilities := range selections {
 		p, err := load(map[string]string{"CEPH_MSGR_TEST_RUN": selector, "CEPH_MSGR_TEST_CAPABILITIES": capabilities})

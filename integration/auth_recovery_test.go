@@ -94,7 +94,6 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 // revocation of one disposable identity during recovery.
 //
 //scenario:covers Messenger/CephX
-//fixture:isolated removes and re-imports the fixture's client.revocable from a test copy; auth is not in the start-state check
 func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	admin, ctx := fixtureClient(t, time.Minute)
 	encoded, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "revocable.key"))

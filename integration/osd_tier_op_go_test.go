@@ -240,9 +240,8 @@ func tierGoBind(t *testing.T, ctx context.Context, pools ownedPools) {
 // absent, overwrites of a deduped object, the tier agent and crash
 // persistence.
 //
-//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdtieropgo key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
-//fixture:shareable only owned pools change; checked cleanup removes them and restores mon_allow_pool_delete
 func TestCephOSDTierOpGoIntegration(t *testing.T) {
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {

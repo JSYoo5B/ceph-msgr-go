@@ -293,14 +293,12 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc.
 //
 //spec:live MON daemon role
-//scenario:row mon-role.aes256k.ip4.container.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container
-//scenario:row mon-role.aes256k.ip4.container.ceph-umbrella.t-monrole key=aes256k service=aes256k family=4 stress= runtime=container ceph=umbrella
-//scenario:row mon-role.aes256k.ip6.container.t-monrole key=aes256k service=aes256k family=6 stress= runtime=container
-//scenario:row mon-role.aes.ip6.crc.container.t-monrole key=aes service=aes mode=crc family=6 stress= runtime=container
-//scenario:row mon-role.aes.ip4.crc.container.t-monrole key=aes service=aes mode=crc family=4 stress= runtime=container
+//ceph:cluster
+//ceph:cluster ip_family=6
+//ceph:cluster key_type=aes connection_mode=crc ip_family=6
+//ceph:cluster key_type=aes connection_mode=crc
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
-//fixture:isolated temporarily changes mon.a health metrics in the active MGR and creates a scoped MGR credential
 func TestCephMonRoleIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {

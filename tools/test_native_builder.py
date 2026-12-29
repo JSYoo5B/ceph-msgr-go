@@ -26,7 +26,7 @@ class NativeBuilderTests(unittest.TestCase):
         # MDS request, MON session, and recent OSD receipts use the previous builder. Earlier receipts
         # predate local gitlink pins and named receipt masks.
         pins = json.loads((tools / "native_builder_digests.json").read_text())
-        retained = dict(shared, **{"native_builder.py": pins["native_builder.py"]["multirelease"]})
+        retained = dict(shared, **{name: pins[name]["multirelease"] for name in ("native_builder.py", "native_env.py")})
         current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
                                          "native_env.py": pins["native_env.py"]["original"]})
         self.assertEqual(set(pins), {"mgr_acceptor_native_encoder.cc", "osd_role_native_encoder.cc",

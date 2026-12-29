@@ -11,11 +11,11 @@ import (
 //
 //	var fooInput = defineInput("foo", "0")
 //
-// declares the row parameter foo, which the native workflow forwards as
-// CEPH_MSGR_TEST_FOO (tools/native_env.py), with the fallback "0" when the
-// row does not set it. loadProfile reads every declared input into the
+// declares the word foo of a //ceph:cluster line, which reaches the fixture as
+// CEPH_MSGR_TEST_FOO (.github/scripts/tests.py), with the fallback "0" when the
+// line does not set it. loadProfile reads every declared input into the
 // profile, and the code reads its value with p.input(fooInput). A new input
-// therefore adds no field to profile, no line to loadSingleProfile and no
+// therefore adds no field to profile, no line to loadPinnedFields and no
 // entry to any list: its declaration is its registration.
 //
 // The inputs that are fields of profile (pinnedInputVariables) are frozen. No
@@ -49,11 +49,10 @@ func defineInput(name, fallback string) *fixtureInput {
 	return in
 }
 
-// pinnedInputVariables are the variables loadSingleProfile reads into the
-// fields of profile, and the sequence variable loadProfile reads first, as the
-// pinned reading itself names them.
+// pinnedInputVariables are the variables loadPinnedFields reads into the
+// fields of profile, as the pinned reading itself names them.
 var pinnedInputVariables = sync.OnceValue(func() []string {
-	read := []string{sequenceEnv}
+	var read []string
 	_, err := loadPinnedFields(func(name string) string {
 		read = append(read, name)
 		return ""
