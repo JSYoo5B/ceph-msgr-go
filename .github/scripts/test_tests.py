@@ -86,7 +86,7 @@ class Selection(unittest.TestCase):
     def test_a_test_waits_for_the_release_that_its_role_needs(self):
         for case in self.cases.values():
             source = (tests.ROOT / case.path).read_text(encoding="utf-8")
-            if '"github.com/JSYoo5B/ceph-msgr-go/daemon/' in source:  # Dial of a daemon role refuses Squid
+            if re.search(r'"github.com/JSYoo5B/ceph-msgr-go/daemon/(?!mon"|presence")', source):  # Dial of these roles refuses Squid
                 self.assertGreaterEqual(case.since, 20, case.name)
             elif "Optimized" in case.test:  # allow_ec_optimizations of a pool
                 self.assertGreaterEqual(case.since, 20, case.name)

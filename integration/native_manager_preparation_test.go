@@ -23,6 +23,7 @@ import (
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 func TestCephNativeManagerPreparationIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 19)
 	if nativeProfile().NativeMGRPreparation != "1" {
 		t.Skip("requires the isolated opt-in native MGR preparation acceptance fixture")
 	}

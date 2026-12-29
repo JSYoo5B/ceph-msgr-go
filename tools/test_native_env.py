@@ -57,8 +57,11 @@ class SelectedReleaseTest(unittest.TestCase):
             version = native_env.daemon_version(pin)
             (Path(out) / "daemon-version").write_text(version + "\n")
             self.assertEqual(native_env.run_release(out), pin)
-            with self.assertRaises(ValueError):
-                native_env.run_release(out, version.replace(pin["version"], "19.2.0"))
+            # Umbrella also names the build type.
+            self.assertEqual(native_env.run_release(out, version.replace("(stable)", "(stable - RelWithDebInfo)")), pin)
+            for other in (version.replace(pin["version"], "19.2.0"), version.replace(pin["commit"], "0" * 40), version + " x"):
+                with self.subTest(other), self.assertRaises(ValueError):
+                    native_env.run_release(out, other)
 
 
 if __name__ == "__main__":

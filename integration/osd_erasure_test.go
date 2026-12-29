@@ -262,6 +262,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 
 	if hash {
 		t.Run("the OSD requires the primary's shard", func(t *testing.T) {
+			testcluster.NeedsCeph(t, 20) // an earlier pg query does not name the shard
 			for name, edit := range map[string]func(*osd.Request){
 				"NO_SHARD":    func(r *osd.Request) { r.Placement.Erasure, r.Placement.Shard = false, 0 },
 				"other shard": func(r *osd.Request) { r.Placement.Shard = controlShard },

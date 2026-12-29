@@ -1188,6 +1188,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 
 	var cmapIno uint64
 	if !leaf("charmap_directory_on_rank_one", func(t *testing.T) {
+		testcluster.NeedsCeph(t, 19)
 		cp := plan.Charmap
 		wire := ranksCharmapWireNames[cp.Entry]
 		want := cephmds.Charmap{CaseSensitive: false, Normalization: cp.Normalization, Encoding: "utf8"}

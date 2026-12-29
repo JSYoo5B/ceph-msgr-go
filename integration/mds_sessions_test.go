@@ -811,6 +811,10 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			{name: "R-cephfs-profile", configure: func(o *control.Options) { o.EnableCephFS = true }},
 			{name: "S-charmap-opt-in", configure: func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true }},
 		}
+		if testcluster.FixtureRelease(t).Number < 19 {
+			// Reef knows neither CHARMAP nor the last withheld feature.
+			profiles, withheld = profiles[:2], withheld[:len(withheld)-1]
+		}
 		for i := range profiles {
 			p := &profiles[i]
 			p.client, p.conn, _ = newClient(t, ctx, p.name[:1], identity, freshKey, p.configure)
@@ -1029,6 +1033,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
 	if !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T, ctx context.Context) {
+		testcluster.NeedsCeph(t, 19)
 		on, err := nativeControl.request(ctx, "require-charmap-on")
 		if err != nil || on.Map.Required["feature_22"] != "charmap" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("charmap requirement was not applied", err)

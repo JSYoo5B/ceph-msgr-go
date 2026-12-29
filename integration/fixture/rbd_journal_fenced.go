@@ -587,7 +587,9 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 		if err != nil {
 			return "fence", nil, err
 		}
-		ops := rbdJournalFenceOps{blocklist: c.mdsSessionsBlocklist, held: held, bound: 8 * time.Second, pause: 200 * time.Millisecond,
+		// The MON sends a new map to one random OSD. Another one gets it from
+		// a peer's heartbeat or operation, which can take several heartbeats.
+		ops := rbdJournalFenceOps{blocklist: c.mdsSessionsBlocklist, held: held, bound: 30 * time.Second, pause: 200 * time.Millisecond,
 			add: func(ctx context.Context, address string) error {
 				_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "add", address)
 				return err

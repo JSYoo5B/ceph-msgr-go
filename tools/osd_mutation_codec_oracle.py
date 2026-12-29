@@ -123,7 +123,7 @@ def collect(directory):
     # ceph-dencoder only prints CEPH_GIT_NICE_VER. Check the full build
     # identity separately in the same disposable image.
     daemon = subprocess.check_output(["ceph", "--version"], text=True).strip()
-    if version != native_env.ORACLE_RELEASE["version"] or daemon != native_env.daemon_version(native_env.ORACLE_RELEASE):
+    if version != native_env.ORACLE_RELEASE["version"] or not native_env.reports_release(daemon, native_env.ORACLE_RELEASE):
         raise ValueError("native codec package differs from the selected Ceph build")
     output = {"ceph_version": version, "ceph_commit": COMMIT, "features": FEATURES,
               "native_payload_encoder_verified": False,

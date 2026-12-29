@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"testing"
 	"time"
 )
@@ -93,9 +92,8 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	wrong := bytes.Clone(data[4:8])
 	wrong[1] ^= 0xff
 	long := bytes.Repeat([]byte{'x'}, 101)
-	// A true comparison is the result of the whole vector since Tentacle.
 	compared := int32(1)
-	if testcluster.FixtureRelease(t).Number < 20 {
+	if squidOmapValues(t) {
 		compared = 0
 	}
 	cases := []struct {

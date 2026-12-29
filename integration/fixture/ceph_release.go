@@ -99,7 +99,7 @@ func (r cephRelease) daemonVersion() string {
 	return fmt.Sprintf("ceph version %s (%s)", r.Version, r.Commit)
 }
 
-var daemonVersionLine = regexp.MustCompile(`^ceph version (\d+\.2\.\d+\S*) \(([0-9a-f]{40})\) (\w+) \(\w+\)$`)
+var daemonVersionLine = regexp.MustCompile(`^ceph version (\d+\.2\.\d+\S*) \(([0-9a-f]{40})\) (\w+) \(\w+(?: - \w+)?\)$`)
 
 // readRelease completes the release of a profile from its image, unless the
 // image is one that ceph_releases.json names by digest.

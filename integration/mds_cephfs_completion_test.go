@@ -525,8 +525,8 @@ type completionSnapEvidence struct {
 // MKNOD and SYMLINK conversions, a lost OPEN|O_CREAT reply, async directory
 // operations and multi-snapshot cap snaps.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1
-//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 since=19
+//ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 since=19
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	runCephFSCompletion(t, false)

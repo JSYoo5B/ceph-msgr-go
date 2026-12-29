@@ -8,8 +8,10 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
+	"os"
 	"reflect"
 	"slices"
 	"sort"
@@ -301,6 +303,13 @@ func rcCarriesResult(code osd.Opcode) bool {
 	return false
 }
 
+// squidOmapValues reports whether the cluster runs Squid, whose OMAPGETVALS
+// clears the result that it carries on every other release.
+func squidOmapValues(t testing.TB) bool {
+	t.Helper()
+	return os.Getenv("CEPH_MSGR_CONTROL_DIR") != "" && testcluster.FixtureRelease(t).Number == 19
+}
+
 // checkReadCompound is the verdict of one compound against its native run
 // and the seed model. failing is the index of the operation the OSD stops
 // at with code, or -1 for a successful vector. It checks the aggregate, the
@@ -325,6 +334,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 		t.Fatalf("%s: aggregate Go %d native %d want %d; identity %q attempt %d", name, reply.Code, native.Native.Aggregate, code, reply.Object, reply.RetryAttempt)
 	}
 	var raw []byte
+	squid := squidOmapValues(t)
 	carry := int32(0)
 	for i, op := range ops {
 		got, n := reply.Operations[i], native.Native.Operations[i]
@@ -343,7 +353,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			continue
 		}
 		want := op.want
-		if rcCarriesResult(op.op.Code) {
+		if rcCarriesResult(op.op.Code) && !(op.op.Code == osd.GetOmapValues && squid) {
 			want = carry
 		}
 		if i == failing {

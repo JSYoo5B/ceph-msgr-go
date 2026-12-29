@@ -20,6 +20,20 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// crashRefused reports whether the crash module refused a command with this
+// message. Before Umbrella it returned a positive EINVAL, which is no error.
+func crashRefused(t *testing.T, result ceph.Result, err error, message string) bool {
+	t.Helper()
+	if !strings.Contains(result.Message, message) {
+		return false
+	}
+	if testcluster.FixtureRelease(t).Number < 21 {
+		return result.Code == 22 && err == nil
+	}
+	var refused *ceph.CommandError
+	return result.Code == -22 && errors.As(err, &refused) && refused.Code == -22
+}
+
 // crashReport is the part of a crash module record that this test writes and
 // reads back.
 type crashReport struct {
@@ -160,7 +174,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		command := post(malformed, "")
 		command.Input = bytes.Replace(command.Input, []byte(`"timestamp":`), []byte(`"time":`), 1)
 		result, err := c.MgrCommand(ctx, command)
-		if err != nil || result.Code != 22 || !strings.Contains(result.Message, "malformed crash metadata") || len(result.Data) != 0 {
+		if !crashRefused(t, result, err, "malformed crash metadata") || len(result.Data) != 0 {
 			t.Fatal("the module's positive status was not returned unchanged", result.Code, result.Message, err)
 		}
 		if _, present, err := readCrashStore(ctx, observer, malformed); err != nil || present {
@@ -247,7 +261,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		}
 		info, _ := json.Marshal(map[string]string{"prefix": "crash info", "id": canceled})
 		result, err := subject.MgrCommand(ctx, ceph.Command{JSON: info})
-		if err != nil || result.Code != 22 || !strings.Contains(result.Message, "not found") {
+		if !crashRefused(t, result, err, "not found") {
 			t.Fatal("the manager knows the canceled report, or the client did not recover", result.Code, result.Message, err)
 		}
 		mu.Lock()

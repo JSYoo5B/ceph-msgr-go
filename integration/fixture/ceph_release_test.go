@@ -49,6 +49,15 @@ func TestReleaseIsReadFromItsImage(t *testing.T) {
 	if err != nil || local.Version != "18.2.9-3-gabc" || local.Image != "localhost/ceph:mine" {
 		t.Fatal(local, err)
 	}
+	// Umbrella also names the build type.
+	umbrella, err := cephReleases.selectRelease("21.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := umbrella.named("ceph version 21.2.0 ("+commit+") umbrella (dev - RelWithDebInfo)", umbrella.Image)
+	if err != nil || built.Commit != commit {
+		t.Fatal(built, err)
+	}
 	for _, line := range []string{"", "ceph version 18.2.1 (" + commit + ") reef (stable)", "ceph version 19.2.0 (" + commit + ") squid (stable)", "ceph version 18.2.0 (none) reef (stable)"} {
 		if _, err := asked.named(line, asked.Image); err == nil {
 			t.Errorf("%q is admitted for %s", line, asked.Image)

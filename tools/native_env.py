@@ -76,6 +76,13 @@ def daemon_version(pin):
     return "ceph version {version} ({commit}) {family} (stable)".format(**pin)
 
 
+def reports_release(version, pin):
+    """Whether a daemon's version line names exactly this build. Umbrella adds
+    the build type to the release type: ``(stable - RelWithDebInfo)``."""
+    return bool(re.fullmatch(re.escape("ceph version {version} ({commit}) {family} ".format(**pin))
+                             + r"\(\w+(?: - \w+)?\)", version.strip()))
+
+
 REFERENCE_DAEMON = daemon_version(RELEASES[REFERENCE])
 
 
@@ -84,7 +91,7 @@ def run_release(out, version=None):
     pin = selected_release(out)
     if version is None:
         version = (Path(out) / "daemon-version").read_text()
-    if len(version) > 512 or version.strip() != daemon_version(pin):
+    if len(version) > 512 or not reports_release(version, pin):
         raise ValueError("daemon version differs from the selected Ceph release")
     return pin
 

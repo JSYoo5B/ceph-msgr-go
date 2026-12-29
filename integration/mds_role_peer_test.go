@@ -1205,7 +1205,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	startEvent := len(peers.events)
 	peers.mu.Unlock()
 	// The words between the rank and the sequence number depend on the release.
-	pong := regexp.MustCompile(`applying \d+ updates for rank=1\b.* with sequence number (\d+)$`)
+	pong := regexp.MustCompile(`applying [\d+]+ updates for rank=1\b.* with sequence number (\d+)$`)
 	var ping, beat bool
 	var applied []string
 	for round := 0; !ping || !beat; round++ {
