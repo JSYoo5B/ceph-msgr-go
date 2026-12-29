@@ -353,7 +353,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			continue
 		}
 		want := op.want
-		if rcCarriesResult(op.op.Code) && !(op.op.Code == osd.GetOmapValues && squid) {
+		if rcCarriesResult(op.op.Code) && (op.op.Code != osd.GetOmapValues || !squid) {
 			want = carry
 		}
 		if i == failing {
