@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
@@ -72,6 +73,7 @@ import (
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20)
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}

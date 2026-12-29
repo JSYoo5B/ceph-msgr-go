@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,33 +20,51 @@ import (
 type declaredCluster struct {
 	ID     string
 	Test   string
+	Since  int
 	Params map[string]string
 }
 
+// declarations is what tests.py reads from the native tests.
+type declarations struct {
+	Clusters []declaredCluster
+	// Others are the tests without a //ceph: line, each with the IDs of the
+	// clusters that a pull request changing the test runs.
+	Others map[string][]string
+}
+
 var readDeclaredClusters = sync.OnceValues(func() ([]declaredCluster, error) {
+	read, err := readDeclarations()
+	return read.Clusters, err
+})
+
+var readDeclarations = sync.OnceValues(func() (declarations, error) {
 	command := exec.Command("python3", filepath.Join(".github", "scripts", "tests.py"), "cases")
 	command.Dir = filepath.Join("..", "..")
 	command.Stderr = os.Stderr
 	output, err := command.Output()
 	if err != nil {
-		return nil, err
+		return declarations{}, err
 	}
-	var cases []struct {
-		Name, Test string
-		Env        map[string]string
+	var printed struct {
+		Cases []struct {
+			Name, Test string
+			Since      int
+			Env        map[string]string
+		}
+		Others map[string][]string
 	}
-	if err := json.Unmarshal(output, &cases); err != nil {
-		return nil, err
+	if err := json.Unmarshal(output, &printed); err != nil {
+		return declarations{}, err
 	}
 	var clusters []declaredCluster
-	for _, c := range cases {
+	for _, c := range printed.Cases {
 		params := map[string]string{}
 		for name, value := range c.Env {
 			params[strings.ToLower(strings.TrimPrefix(name, profileInputPrefix))] = value
 		}
-		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Params: params})
+		clusters = append(clusters, declaredCluster{ID: c.Name, Test: c.Test, Since: c.Since, Params: params})
 	}
-	return clusters, nil
+	return declarations{clusters, printed.Others}, nil
 })
 
 func declaredClusters(t testing.TB) []declaredCluster {
@@ -201,6 +220,71 @@ func TestEveryNativeTestRunsSomewhere(t *testing.T) {
 			}) {
 				t.Errorf("%s %s runs on no cluster: give it a //ceph:cluster line", pkg, test)
 			}
+		}
+	}
+}
+
+// A pull request that changes a test without its own //ceph: line runs a
+// cluster whose fixture selects that test.
+func TestAChangedTestRunsItself(t *testing.T) {
+	read, err := readDeclarations()
+	if err != nil || len(read.Others) == 0 {
+		t.Fatal("no test without a //ceph: line:", err)
+	}
+	selected := map[string]*regexp.Regexp{}
+	for _, cluster := range read.Clusters {
+		if p, err := cluster.profile(); err == nil { // TestEveryDeclaredClusterIsAdmitted reports it
+			selected[cluster.ID] = regexp.MustCompile(p.testRun)
+		}
+	}
+	for test, clusters := range read.Others {
+		if !slices.ContainsFunc(clusters, func(id string) bool { return selected[id] != nil && selected[id].MatchString(test) }) {
+			t.Errorf("a change of %s runs %d clusters, and none selects it", test, len(clusters))
+		}
+	}
+}
+
+var (
+	nativeTestBody = regexp.MustCompile(`(?ms)^func (Test\w+Integration)\(\w+ \*testing\.T\) \{\n(.*?)^\}`)
+	neededCeph     = regexp.MustCompile(`(?m)^\t(?:testcluster\.)?NeedsCeph\(t, (\d+)\)`)
+)
+
+// A cluster is declared since the first release on which one of its tests runs.
+// Before that every test skips, which tests.py reports as a failure.
+func TestEveryClusterHasATestOnItsFirstRelease(t *testing.T) {
+	first := map[string]int{} // 0 for a test that runs on every release
+	for pkg, tests := range nativeTests(t) {
+		for _, test := range tests {
+			first[test] = 0
+		}
+		files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pkg), "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			source, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, match := range nativeTestBody.FindAllSubmatch(source, -1) {
+				if needed := neededCeph.FindSubmatch(match[2]); needed != nil {
+					first[string(match[1])], _ = strconv.Atoi(string(needed[1]))
+				}
+			}
+		}
+	}
+	for _, cluster := range declaredClusters(t) {
+		p, err := cluster.profile()
+		if err != nil {
+			continue // TestEveryDeclaredClusterIsAdmitted reports it
+		}
+		run := regexp.MustCompile(p.testRun)
+		runs := false
+		for test, release := range first {
+			runs = runs || release <= cluster.Since && run.MatchString(test)
+		}
+		if !runs {
+			t.Errorf("%s: every test skips on Ceph %d, declare a later since=", cluster.ID, cluster.Since)
 		}
 	}
 }

@@ -76,6 +76,23 @@ class Selection(unittest.TestCase):
         suites = {name for name in self.area("osd") if self.cases[name].suite}
         self.assertEqual(self.changed(path), suites | self.select("smoke"))
 
+    def test_a_test_runs_where_another_file_names_it(self):
+        # "run=" of a mon file runs it, and its area mgr has no suite.
+        path = "integration/named_mgr_test.go"
+        self.assertEqual(self.only_in_suites["TestCephNamedManagerTellIntegration"], path)
+        named = self.changed(path) - self.select("smoke")
+        self.assertTrue(named)
+        for name in named:
+            self.assertRegex("TestCephNamedManagerTellIntegration", self.cases[name].words["run"])
+
+    def test_a_file_with_both_kinds_of_tests_runs_both(self):
+        path = "integration/osd_erasure_failover_test.go"
+        own = {case.name for case in self.cases.values() if case.path == path and not case.manual}
+        others = {case.name for test, place in self.only_in_suites.items() if place == path
+                  for case in tests.cases_running(test, path, self.cases)}
+        self.assertTrue(own and others - own)
+        self.assertEqual(self.changed(path), own | others | self.select("smoke"))
+
     def test_other_code_runs_its_area(self):
         for path, area in (("client/osd/client.go", "osd"), ("client/mds/session.go", "mds"), ("internal/proto/mds/x.go", "mds"),
                            ("client/control/client.go", "mon"), ("go.mod", "mon"), ("wire/x.go", "mon"),
@@ -140,6 +157,14 @@ class Jobs(unittest.TestCase):
 
     def test_a_release_leaves_out_what_it_cannot_run(self):
         self.assertNotIn("TestCephBIntegration since=20", self.names("19.2.8", "TestCeph*"))
+
+    def test_a_patch_without_an_authentication_epoch_leaves_out_what_needs_it(self):
+        case = tests.Case("TestCephAIntegration", "integration/mon_a_test.go", True, ["needs=auth_epoch"])
+        self.assertEqual([release for release in ("18.2.8", "19.2.5", "19.2.8", "20.2.3", "20.2.6", "21.2.0") if case.runs_on(release)],
+                         ["19.2.8", "20.2.6", "21.2.0"])
+        self.assertNotIn("CEPH_MSGR_TEST_NEEDS", tests.case_environment(case, "20.2.6"))
+        with self.assertRaisesRegex(ValueError, "needs an unknown luck"):
+            tests.Case("TestCephAIntegration", "integration/mon_a_test.go", True, ["needs=luck"])
 
     def test_a_patch_without_aes256k_runs_a_cluster_once(self):
         self.assertEqual(self.names("20.2.3", "TestCephA*")[:2], ["TestCephAIntegration", "TestCephAIntegration osd_replicas=3"])
@@ -272,6 +297,24 @@ esac""" % (root, root)}.items():
 
     def test_a_failure_outside_a_test_is_a_problem(self):
         self.assertEqual(self.run_job(self.PASSED, code=1), ["the fixture exited with 1"])
+
+    def test_every_run_on_a_desk_saves_its_files_in_a_new_directory(self):
+        # The fixture does not write over the files of an earlier run.
+        case, used = tests.Case("TestCephAIntegration", "integration/osd_a_test.go", False, []), []
+
+        def run_case(case, release, directory, ends):
+            (directory / "stream.jsonl").open("x").close()
+            used.append((release, directory))
+            return {"result": "pass", "seconds": 0, "problems": [], "skipped": [], "output": []}
+        with tempfile.TemporaryDirectory() as root, mock.patch.multiple(
+                tests, ROOT=Path(root), run_case=run_case, pull=lambda image: None, docker_resources=set), \
+                mock.patch.dict(os.environ, {"CI": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
+            for release in ("20.2.6", "19.2.8", "20.2.6"):
+                self.assertEqual(tests.run(tests.job([case.name], "osd", release), {case.name: case}), [])
+        self.assertEqual(len({directory for _, directory in used}), 3)
+        for release, directory in used:
+            self.assertEqual(directory.parents[1], Path(root) / "artifacts")
+            self.assertIn(release, directory.parent.name)
 
     def test_a_leftover_container_is_a_problem(self):
         self.assertEqual(self.run_job(self.PASSED, left="abc\n"), ["left behind: container abc"])

@@ -39,8 +39,8 @@ import (
 // TestCephServiceKeyEpochIntegration checks held and cold client
 // authentication after service-key disposal for the configured epoch cycles.
 //
-//ceph:suite key_type=aes auth_epoch=1
-//ceph:suite ip_family=6 auth_epoch=1
+//ceph:suite key_type=aes auth_epoch=1 needs=auth_epoch
+//ceph:suite ip_family=6 auth_epoch=1 needs=auth_epoch
 //scenario:covers Messenger/CephX
 func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_AUTH_EPOCH") != "1" {
@@ -109,9 +109,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &m) != nil || m.Epoch == 0 {
 			t.Fatalf("query the current authentication epoch: %q", fmt.Sprint(err))
 		}
-		if release := testcluster.FixtureRelease(t); m.AuthEpoch == nil && release.Number < 20 {
-			t.Skipf("Ceph %s has no authentication epoch", release.Version)
-		} else if m.AuthEpoch == nil {
+		if m.AuthEpoch == nil {
 			t.Fatal("the MON map lacks its authentication epoch")
 		}
 		return m

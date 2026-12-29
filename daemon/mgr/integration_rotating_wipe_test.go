@@ -174,7 +174,7 @@ func wipeIDs(keys presence.RotatingKeys) []uint64 {
 // verification).
 //
 //spec:live MGR daemon MON channel
-//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control since=20 needs=auth_epoch
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {

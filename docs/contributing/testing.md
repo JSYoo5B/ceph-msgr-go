@@ -41,7 +41,8 @@ python3 .github/scripts/tests.py run osd --release 21.2.2
 ```
 
 `tests.py --help` explains the words of a selection. Every case starts a cluster of
-its own and removes it.
+its own and removes it. What the tests save is in a new directory of `artifacts/` for
+each run and release.
 
 ### Declaring the cluster
 
@@ -63,7 +64,8 @@ func TestCephOSDNameIntegration(t *testing.T) {
   fixture owns the defaults, so write only what differs.
 - `since=19` names the first Ceph release that can run the case. A test that runs
   in a suite, and a subtest, calls `testcluster.NeedsCeph(t, 19)` instead.
-  `manual=1` keeps a long run out of every choice except its own name.
+  `needs=auth_epoch` leaves out the older patches of a release whose MON has no
+  authentication epoch. `manual=1` keeps a long run out of every choice except its own name.
   `osd_native_clients=1` compares the Go client with C++ clients that are built
   from the Ceph source.
 - `//scenario:covers <Path>` names a path of the environment scope table in

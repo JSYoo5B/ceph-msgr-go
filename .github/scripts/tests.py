@@ -12,6 +12,7 @@ fixture owns the defaults (integration/fixture/profile.go and defineInput).
 These words are for this script instead:
 
   since=19               the first Ceph release that can run it
+  needs=auth_epoch       only the patches whose MON has an authentication epoch
   manual=1               a long run; only by name
   osd_native_clients=1   compare with the C++ clients (tools/osd_native_clients.py)
 
@@ -47,6 +48,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -70,7 +72,7 @@ SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
                    r"|OSDReplicatedPG|OSDReplyV8|OSDRequestV9|OSDRoleControl|MDSSessions|MDSCephFSData|MDSCephFSInodeRequests"
                    r"|MDSCephFSMultiReconnect|MDSRoleControl|RBDGroupSnapshot)?Integration|TestRGWNativeCheckpointIntegration")
-FOR_THIS_SCRIPT = ("since", "manual", "osd_native_clients")
+FOR_THIS_SCRIPT = ("since", "needs", "manual", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
 
@@ -92,6 +94,13 @@ class Case:
         self.area = area_of(path)
         self.since = int(self.words.get("since", OLDEST))
         self.manual = "manual" in self.words
+        self.needs = self.words.get("needs")
+        if self.needs not in (None, "auth_epoch"):
+            raise ValueError("%s: %s needs an unknown %s" % (path, test, self.needs))
+
+    def runs_on(self, release):
+        # The patches that brought aes256k keys also brought the authentication epoch.
+        return major(release) >= self.since and (self.needs is None or has_aes256k(release))
 
     def size(self):
         """Cases that differ only in keys, modes and addresses have the same size."""
@@ -160,11 +169,18 @@ def is_document(path):
     return path.endswith(".md") or path == "LICENSE"
 
 
+def cases_running(test, path, cases):
+    """The cases for a test without a //ceph: line: those whose run= matches it,
+    or else the suites of its area."""
+    return [case for case in cases.values() if not case.manual and re.search(case.words.get("run", "(?!)"), test)] \
+        or [case for case in cases.values() if case.suite and case.area == area_of(path)]
+
+
 def select_changed(paths, cases, only_in_suites):
     """{case name: why} for a pull request that changes these paths.
 
-    A file of native tests runs its own tests. If they only run in suites, it
-    runs the suites of its area. Any other source runs its whole area.
+    A file of native tests runs its own cases, and those of other files for its
+    tests without one. Any other source runs its whole area.
     """
     if all(is_document(path) for path in paths):
         return {}
@@ -173,8 +189,7 @@ def select_changed(paths, cases, only_in_suites):
         if is_document(path) or re.match(r"\.|Makefile|docs/|tools/(quality|msgrcap)/|tools/(test_.*|.*_native_encoder\..*)", path):
             continue  # tooling and text: smoke shows that the tooling still works
         found = [case for case in cases.values() if case.path == path]
-        if not found and path in only_in_suites.values():
-            found = [case for case in cases.values() if case.suite and case.area == area_of(path)]
+        found += [case for test, place in only_in_suites.items() if place == path for case in cases_running(test, path, cases)]
         if not found and path.endswith("_test.go") and (str(Path(path).parent) not in PACKAGES[:-1]):
             continue  # Code checks run it
         for case in found or [case for case in cases.values() if case.area == area_of(path)]:
@@ -205,7 +220,7 @@ def runnable(chosen, cases, release):
     distinct = {}
     for name in sorted(chosen):
         case = cases[name]
-        if major(release) >= case.since:
+        if case.runs_on(release):
             every = release == RELEASES[0] or chosen[name].startswith("Test")
             distinct.setdefault((case.suite, *sorted(case_environment(case, release).items())) if every else case.size(), name)
     return list(distinct.values())
@@ -397,11 +412,20 @@ def evidence_names(names, cases):
     return found
 
 
+def fresh_directory(release):
+    """A new place for what the tests save on a desk. The fixture refuses to
+    write over the files of an earlier run."""
+    (ROOT / "artifacts").mkdir(exist_ok=True)
+    directory = tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-") + release + "-", dir=ROOT / "artifacts")
+    print("what the tests save is in", directory, flush=True)
+    return Path(directory)
+
+
 def run(entry, cases, output=None):
     """Run one job. Returns the problems, one line each."""
     release, ends = entry["release"], time.time() + JOB_MINUTES * 60
     pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
-    evidence = Path(output).resolve().parent if output else ROOT / "artifacts"
+    evidence = Path(output).resolve().parent if output else fresh_directory(release)
     before, records, problems = docker_resources(), {}, []
     directories = evidence_names(entry["cases"], cases)
     for name in entry["cases"]:
@@ -466,14 +490,16 @@ def main(argv=None):
     child = commands.add_parser("env", help="print what the fixture reads for one case, to start its cluster by hand")
     child.add_argument("case", help="a name that list prints")
     child.add_argument("--release", default=RELEASES[0])
-    commands.add_parser("cases", help="print every case as JSON, for the tests of the fixture")
+    commands.add_parser("cases", help="print every case, and the cases of the other tests, as JSON for the tests of the fixture")
     args = parser.parse_args(argv)
     cases, only_in_suites = find_cases()
     if args.command == "job":
         return 1 if run(json.loads(args.json), cases, args.output) else 0
     if args.command == "cases":
-        print(json.dumps([{"name": case.name, "test": case.test, "env": case_environment(case, RELEASES[0])}
-                          for case in cases.values()]))
+        print(json.dumps({"cases": [{"name": case.name, "test": case.test, "since": case.since,
+                                     "env": case_environment(case, RELEASES[0])} for case in cases.values()],
+                          "others": {test: [case.name for case in cases_running(test, path, cases)]
+                                     for test, path in only_in_suites.items()}}))
         return 0
     if args.command == "env":
         if args.case not in cases:
