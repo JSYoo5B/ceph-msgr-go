@@ -11,7 +11,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func testFullMap() message.Message {
+func testFullMap() message.Message { return testFullMapVersion(8, 6) }
+
+// testFullMapVersion ends the structure where the given version ends it.
+func testFullMapVersion(version, compat uint8) message.Message {
 	var body, entry, front wire.Encoder
 	body.U32(37)
 	body.U64(2)
@@ -30,9 +33,11 @@ func testFullMap() message.Message {
 	body.U32(0)
 	body.U32(0)
 	body.U8(1)
-	body.U64(0)
+	if version >= 8 {
+		body.U64(0) // btime
+	}
 	front.U32(37)
-	front.Struct(8, 6, body.Data)
+	front.Struct(version, compat, body.Data)
 	return message.Message{Type: ceph.FSMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
@@ -71,5 +76,36 @@ func TestFullMapEnvelopeAndBounds(t *testing.T) {
 	binary.LittleEndian.PutUint32(m.Front[63:], MaxMapEntries+1)
 	if _, err := DecodeFSMap(m, 0); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("filesystem count", err)
+	}
+}
+
+func TestFullMapStructVersions(t *testing.T) {
+	for _, tc := range []struct {
+		version, compat uint8
+		ok              bool
+	}{{6, 6, false}, {7, 6, true}, {8, 6, true}, {9, 6, false}, {7, 5, false}, {7, 7, false}, {8, 7, false}} {
+		got, err := DecodeFSMap(testFullMapVersion(tc.version, tc.compat), 0)
+		if tc.ok && (err != nil || got.Epoch != 37 || len(got.Filesystems) != 1 || got.RawMap[0] != tc.version) || !tc.ok && !errors.Is(err, wire.ErrVersion) {
+			t.Fatal(tc.version, tc.compat, err)
+		}
+	}
+	// The version decides whether btime follows, never the length.
+	m := testFullMapVersion(7, 6)
+	m.Front[4] = 8
+	if _, err := DecodeFSMap(m, 0); err == nil {
+		t.Fatal("version 8 without btime")
+	}
+	m = testFullMapVersion(8, 6)
+	m.Front[4] = 7
+	if _, err := DecodeFSMap(m, 0); err == nil {
+		t.Fatal("version 7 with trailing bytes")
+	}
+	m = testFullMapVersion(7, 6)
+	for i := range m.Front {
+		short := m
+		short.Front = m.Front[:i]
+		if _, err := DecodeFSMap(short, 0); err == nil {
+			t.Fatal("accepted version 7 prefix", i)
+		}
 	}
 }

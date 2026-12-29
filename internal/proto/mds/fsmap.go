@@ -20,6 +20,10 @@ type FSMap struct {
 // Ceph v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964),
 // src/messages/MFSMap.h and src/mds/FSMap.{h,cc} (LGPL-2.1).
 // Independently written in Go. Mirror metadata is checked but retained only in RawMap.
+//
+// Structure versions 7 and 8 with compat 6 are accepted. Version 8 appends btime,
+// as determined from the same files of v18.2.7
+// (6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad), which write version 7.
 func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr error) {
 	defer codec.WrapDecode("FSMap", &decodeErr)
 	if limit == 0 {
@@ -31,7 +35,11 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 	}
 	d := wire.NewDecoderLimit(raw, limit)
 	epoch := d.U32()
-	body := currentStruct(d, 8, 6)
+	version := uint8(8)
+	if len(raw) > 4 && raw[4] == 7 {
+		version = 7
+	}
+	body := currentStruct(d, version, 6)
 	if body.U32() != epoch {
 		body.Fail(ErrMap)
 	}
@@ -71,8 +79,10 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 		}
 	}
 	skipGIDTable(body) // standby epochs
-	body.Bool()
-	decodeTime(body)
+	body.Bool()        // multiple filesystems were enabled once
+	if version >= 8 {
+		decodeTime(body) // btime
+	}
 	d.Fail(body.Done())
 	if err := d.Done(); err != nil {
 		return FSMap{}, err
