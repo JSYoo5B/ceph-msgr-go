@@ -35,7 +35,8 @@ type RecoveryBatch struct {
 }
 
 // RecoveryPull requests data at Progress. Info is a complete caller-owned
-// ObjectRecoveryInfo 3/1 including the requested version and subsets.
+// ObjectRecoveryInfo including the requested version and subsets. RecoveryPush
+// describes the versions that are received and sent.
 type RecoveryPull struct {
 	Object   HObject
 	Info     []byte
@@ -52,8 +53,15 @@ type RecoveryEntry struct {
 }
 
 // RecoveryPush carries a partial object. Data concatenates Included in
-// order. Info is a complete ObjectRecoveryInfo 3/1. Supply entries in
-// native order and keep all slices stable until Send returns.
+// order. Supply entries in native order and keep all slices stable until
+// Send returns.
+//
+// Info is a complete ObjectRecoveryInfo. A received one keeps its original
+// bytes and is 3/1 or, from an Umbrella OSD, 4/1. Version 4 only appends the
+// 64-bit num_omap_keys, a statistic of erasure-coded recovery. Send takes 3/1
+// alone, which an Umbrella OSD also reads, and refuses other versions with
+// ErrOSDPeerContent. A consumer that answers with a received 4/1 has to
+// rewrite it as 3/1 without the last field.
 type RecoveryPush struct {
 	Object           HObject
 	Version          ceph.EVersion

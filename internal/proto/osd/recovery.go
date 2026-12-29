@@ -35,9 +35,13 @@ func writeProgress(e *wire.Encoder, v c.RecoveryProgress) {
 		encodeBool(p, v.OmapComplete)
 	})
 }
+
+// recoveryInfo accepts ObjectRecoveryInfo 3/1 and the 4/1 that a v21.2.2 OSD
+// sends to every peer, with num_omap_keys (u64) after the fields of version 3
+// (src/osd/osd_types.cc).
 func recoveryInfo(d *wire.Decoder) []byte {
-	b := codec.RawStructure(d, 3)
-	if len(b) >= 2 && (b[0] != 3 || b[1] != 1) {
+	b := codec.RawStructure(d, 4)
+	if len(b) >= 2 && (b[0] != 3 && b[0] != 4 || b[1] != 1) {
 		d.Fail(wire.ErrVersion)
 	}
 	return b
@@ -187,6 +191,8 @@ func (b *recoveryBudget) take(n int) {
 	}
 	b.remaining -= uint64(n)
 }
+
+// info admits only ObjectRecoveryInfo 3/1 for sending. Both releases read it.
 func (b *recoveryBudget) info(raw []byte) {
 	b.take(len(raw))
 	if b.err == nil && (len(raw) < 6 || raw[0] != 3 || raw[1] != 1 || !codec.CheckRawStructure(raw, 3)) {
@@ -308,11 +314,12 @@ func EncodeOSDPGPull(v c.OSDPGPull, l uint32) (message.Message, error) {
 		b.take(hobjectWireSize(x.Object) + 21)
 		b.take(len(x.Progress.OmapTo))
 		b.info(x.Info)
-	}, func(p *wire.Encoder, x c.RecoveryPull) {
-		encodeHObject(p, x.Object)
-		p.Raw(x.Info)
-		writeProgress(p, x.Progress)
-	}, nil)
+	}, writePull, nil)
+}
+func writePull(p *wire.Encoder, x c.RecoveryPull) {
+	encodeHObject(p, x.Object)
+	p.Raw(x.Info)
+	writeProgress(p, x.Progress)
 }
 func EncodeOSDPGPushReply(v c.OSDPGPushReply, l uint32) (message.Message, error) {
 	return writeBatch(pushReplyHeader, l, v.RecoveryBatch, v.Objects, func(b *recoveryBudget, x c.HObject) { b.take(hobjectWireSize(x)) }, encodeHObject, nil)
