@@ -7,36 +7,61 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
+// mapLogCounts says how a stock OSD handled the map range that another OSD sent.
 type mapLogCounts struct {
-	Label             string
-	Admitted          bool
-	Received, Applied int
+	Label    string
+	Admitted bool
+	// Received counts deliveries. A delivery is Applied if the OSD was at the
+	// epoch before the range, and Late if it already had a map of the range.
+	Received, Applied, Late int
 }
 
+// logThread matches the thread of a daemon log line.
+var logThread = regexp.MustCompile(`^(?:debug )?\S+ ([0-9a-f]+) `)
+
+// scanMapLog adds the deliveries of maps first to last from osd to counts,
+// reading at most limit bytes. The OSD handles a map in the thread that
+// delivered it. Maps of the MON arrive in another thread, so their lines can
+// come between the two lines of a delivery.
 func scanMapLog(r io.Reader, osd int, first, last uint32, limit int, counts *mapLogCounts) error {
 	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
 	scanner := bufio.NewScanner(counted)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	sender := fmt.Sprintf("<== osd.%d ", osd)
 	batch := fmt.Sprintf("osd_map(%d..%d src has ", first, last)
-	applied := fmt.Sprintf("handle_osd_map epochs [%d,%d], i have %d,", first, last, first-1)
-	pending := false
+	handled := fmt.Sprintf("handle_osd_map epochs [%d,%d], i have ", first, last)
+	pending := ""
 	for scanner.Scan() {
 		line := scanner.Text()
-		if strings.Contains(line, "<== ") && strings.Contains(line, batch) {
-			pending = strings.Contains(line, sender)
-			if pending {
-				counts.Received++
-			}
+		thread := logThread.FindStringSubmatch(line)
+		if thread == nil {
+			continue
 		}
-		if pending && strings.Contains(line, applied) {
+		if strings.Contains(line, sender) && strings.Contains(line, batch) {
+			counts.Received++
+			pending = thread[1]
+			continue
+		}
+		_, rest, ok := strings.Cut(line, handled)
+		if !ok || thread[1] != pending {
+			continue
+		}
+		pending = ""
+		digits, _, _ := strings.Cut(rest, ",")
+		have, err := strconv.ParseUint(digits, 10, 32)
+		switch {
+		case err != nil:
+			return fmt.Errorf("epoch of the stock OSD: %w", err)
+		case uint32(have) == first-1:
 			counts.Applied++
-			pending = false
+		case uint32(have) >= first:
+			counts.Late++
 		}
 	}
 	if counted.n > int64(limit) {
