@@ -172,6 +172,53 @@ class Parse(unittest.TestCase):
                 ci.parse(body)
 
 
+class Planned(Case):
+    """The jobs of a comment, with the tests of this repository."""
+
+    ALL = "/ci require all on all"
+    SOAK = "/ci require TestCephOSDSoak* on 20.2.6 20.2.4"
+
+    def setUp(self):
+        super().setUp()
+        self.found = ci.tests.find_cases()
+        self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=self.found))
+
+    def check(self, statuses):
+        """Every item has its own jobs, with the cases of its selection and no other."""
+        jobs = json.loads(self.outputs["jobs"])
+        titles = json.loads(self.outputs["statuses"])
+        self.assertLessEqual(len(jobs), ci.tests.MATRIX)
+        self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
+        self.assertEqual(sorted(title for own in titles.values() for title in own), sorted(job["title"] for job in jobs))
+        self.assertEqual(set(titles), set(statuses))
+        for status, own in titles.items():
+            word, release = status.removeprefix(ci.REQUIRE).split(" on ")
+            chosen = [job for job in jobs if job["title"] in own]
+            self.assertEqual({job["release"] for job in chosen}, {release})
+            self.assertEqual(sorted(name for job in chosen for name in job["cases"]), sorted(ci.tests.select([word], *self.found, release)), status)
+        return {job["name"] for job in jobs}
+
+    def test_a_comment_that_would_need_too_many_jobs_gets_wide_ones(self):
+        statuses = self.say(self.ALL + "\n" + self.SOAK)
+        self.assertEqual(len(statuses), len(ci.tests.RELEASES) + 2)
+        self.assertNotIn("osd suites aes (crc)", self.check(statuses))
+        self.finish({status.removeprefix(ci.REQUIRE): ["success"] for status in statuses})
+        self.assertEqual(self.github.state(), "success")
+
+    def test_a_retry_that_would_need_too_many_jobs_gets_wide_ones(self):
+        self.say(self.ALL)
+        self.say(self.SOAK)
+        self.push()
+        self.assertNotIn("osd suites aes (crc)", self.check(self.say("/ci retry")))
+
+    def test_all_fits_when_every_release_runs_every_area(self):
+        with mock.patch.object(ci.tests, "RELEASES", dict.fromkeys(ci.tests.RELEASES, ci.tests.AREAS)):
+            self.assertNotIn("osd suites aes (crc)", self.check(self.say("/ci require all on 20.2.6 20.2.4 21.2.2 19.2.8")))
+
+    def test_an_area_on_two_releases_keeps_its_short_jobs(self):
+        self.assertIn("osd suites aes (crc)", self.check(self.say("/ci require osd on 20.2.6 20.2.4")))
+
+
 class Gate(Case):
     def test_nothing_required_passes(self):
         self.push()

@@ -36,7 +36,8 @@ connection mode:
 
 The suites of an area are one job for each kind of cluster in SUITE_KINDS. A file
 that takes long is a job of its own, named after itself, if it has a line
-//ceph:job outside the doc comments. A run of several releases ignores both.
+//ceph:job outside the doc comments. A run that would have more than MATRIX jobs
+ignores both.
 
 A selection is a list of words. Each is one of
 
@@ -378,10 +379,19 @@ def file_name(text):
     return re.sub(r'["<>|*?:/\\]+', "_", text)
 
 
+def divide(groups, cases, runner=RUNNER):
+    """The matrix that runs the chosen cases of (group, chosen, release) tuples.
+    All jobs are wide if the run would otherwise have more than MATRIX of them."""
+    for wide in (False, True):
+        jobs = [(group, split(chosen, cases, release, runner, wide)) for group, chosen, release in groups]
+        if sum(len(entries) for _, entries in jobs) <= MATRIX:
+            break
+    return matrix(jobs)
+
+
 def plan(chosen, cases, runner=RUNNER):
-    """The matrix that runs the chosen cases of each release. Several releases get
-    wide jobs, because all of them would otherwise need more than MATRIX jobs."""
-    return matrix((release, split(names, cases, release, runner, wide=len(chosen) > 1)) for release, names in chosen.items())
+    """The matrix that runs the chosen cases of each release."""
+    return divide([(release, names, release) for release, names in chosen.items()], cases, runner)
 
 
 # --- Running one job -------------------------------------------------------

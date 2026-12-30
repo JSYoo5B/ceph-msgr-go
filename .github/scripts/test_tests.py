@@ -373,8 +373,10 @@ class Jobs(unittest.TestCase):
         jobs = tests.split(dict.fromkeys(cases, "all"), cases, "20.2.6")
         self.assertEqual({job["name"]: len(job["cases"]) for job in jobs}, {
             "osd suites (secure)": 2, "osd suites aes race replicated (secure)": 2, "osd suites ipv6 (crc)": 1, "osd suites replicated soak (secure)": 1})
-        # Several releases together would need more jobs than one run may have.
-        self.assertEqual([job["name"] for job in tests.plan({"20.2.6": list(cases), "20.2.4": list(cases)}, cases)], ["osd suites (crc)", "osd suites (secure)"] * 2)
+        both = {"20.2.6": list(cases), "20.2.4": list(cases)}
+        self.assertEqual([job["name"] for job in tests.plan(both, cases)], [job["name"] for job in jobs] * 2)
+        with mock.patch.object(tests, "MATRIX", 7):  # one less than they need
+            self.assertEqual([job["name"] for job in tests.plan(both, cases)], ["osd suites (crc)", "osd suites (secure)"] * 2)
 
     def test_a_file_can_be_a_job_of_its_own(self):
         cases = {case.name: case for case in (
@@ -426,7 +428,7 @@ class Jobs(unittest.TestCase):
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
                              sorted(name for name, case in cases.items() if not case.manual and case.area in areas
                                     and case.since <= tests.number(release)))
-        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z ]+ \((secure|crc)\)", job["name"])])
+        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)* \((secure|crc)\)", job["name"])])
         self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
         for job in jobs:
             self.assertEqual(len(set(tests.evidence_names(job["cases"], cases).values())), len(job["cases"]), job["title"])

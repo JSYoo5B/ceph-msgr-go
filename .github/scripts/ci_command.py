@@ -256,8 +256,8 @@ def planned(comment, number, sha):
     groups, (found, others) = [], tests.find_cases()
     for item in wanted:
         word, release = item.split(" on ")
-        groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
-    return wanted, tests.matrix(groups)
+        groups.append((item, tests.select([word], found, others, release), release))
+    return wanted, tests.divide(groups, found)
 
 
 def accept(event, head_directory):

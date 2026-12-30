@@ -247,9 +247,9 @@ tested release in its areas. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 
-Its jobs are longer than those of a single release: `//ceph:job` and the kinds of suites
-do not divide them. GitHub accepts 256 jobs in one run, and the number of runners at a
-time decides how long the whole takes.
+GitHub accepts 256 jobs in one run. A run that would have more, such as this one or
+`/ci require all on all`, gets longer jobs, which `//ceph:job` and the kinds of suites do
+not divide. The number of runners at a time decides how long the whole takes.
 
 After the merge nothing runs again. `git_flow.py evidence` proves that this pull
 request tested the tree of the merge, with every job of every release (see
