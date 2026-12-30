@@ -74,12 +74,16 @@ func DecodeGetPoolStatsReply(m message.Message, req cephmon.MonGetPoolStats, lim
 		previous = name
 		start := len(m.Front) - d.Remaining()
 		legacy := d.Remaining() > 0 && m.Front[start] == 4
-		bytes, objects := mgr.DecodePoolUsage(d, legacy)
+		decoded := mgr.DecodePoolStat(d, legacy)
 		if d.Err() != nil {
 			return result, d.Err()
 		}
 		end := len(m.Front) - d.Remaining()
-		pools[name] = cephmon.PoolStat{Bytes: bytes, Objects: objects, Raw: m.Front[start:end:end]}
+		stat := cephmon.PoolStat{Bytes: decoded.Sum.NumBytes, Objects: decoded.Sum.NumObjects, Sum: decoded.Sum, Raw: m.Front[start:end:end]}
+		if !legacy {
+			stat.Store, stat.NumStoreStats = &decoded.Store, decoded.NumStoreStats
+		}
+		pools[name] = stat
 	}
 	perPool := d.Bool()
 	if err := d.Done(); err != nil {
