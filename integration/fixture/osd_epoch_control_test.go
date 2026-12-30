@@ -12,6 +12,14 @@ func TestOSDAppliedEpochRequiresSelectedDaemon(t *testing.T) {
 	if ready, err := osdAppliedEpoch(receipt, 0, "fixture", 33); err != nil || !ready {
 		t.Fatal("rejected the actual selected daemon", ready, err)
 	}
+	// Reef prints the epoch as a number.
+	number := []byte(`{"whoami":0,"cluster_fsid":"fixture","newest_map":33,"cluster_osdmap_trim_lower_bound":5}`)
+	if ready, err := osdAppliedEpoch(number, 0, "fixture", 33); err != nil || !ready {
+		t.Fatal("rejected the epoch of Reef", ready, err)
+	}
+	if ready, err := osdAppliedEpoch(number, 0, "fixture", 34); err != nil || ready {
+		t.Fatal("published readiness before the target applied the epoch", ready, err)
+	}
 }
 
 func TestOSDAppliedEpochRejectsInvalidIdentityAndBounds(t *testing.T) {

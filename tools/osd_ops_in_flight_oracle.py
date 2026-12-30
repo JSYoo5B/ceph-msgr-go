@@ -42,6 +42,7 @@ import base64
 import hashlib
 import re
 
+import native_env
 import osd_pg_history_oracle as history
 
 MAX_OPS_BYTES = 256 << 10
@@ -78,9 +79,11 @@ def parse_ops(raw):
     ops, count = document["ops"], document["num_ops"]
     if not isinstance(ops, list) or type(count) is not int or count != len(ops) or count > MAX_OPS:
         raise OpsError("num_ops does not count the ops array within the bound")
+    # Squid is the first to print whether an op is continuous (src/common/TrackedOp.cc).
+    keys = OP_KEYS if native_env.ORACLE_RELEASE["number"] >= 19 else OP_KEYS - {"continuous"}
     parsed = []
     for index, op in enumerate(ops):
-        if not isinstance(op, dict) or set(op) != OP_KEYS or not isinstance(op["description"], str):
+        if not isinstance(op, dict) or set(op) != keys or not isinstance(op["description"], str):
             raise OpsError("op %d has an unexpected shape" % index)
         data = op["type_data"]
         if not isinstance(data, dict) or not {"flag_point", "events"} <= set(data) or set(data) - {"flag_point", "events", "client_info"}:
