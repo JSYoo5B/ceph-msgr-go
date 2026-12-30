@@ -309,13 +309,14 @@ func (s *mgrIsolation) hold(ctx context.Context, p *presence.Peer, c *presence.P
 
 // answer replies to c once the other command is held, with a status naming
 // the TID and the global ID this session authenticated, then waits on the
-// session until Close.
+// session until Close. It gives up on the held command before the native
+// client's own 20 s timeout, so a missing one is reported as such.
 func (s *mgrIsolation) answer(ctx context.Context, p *presence.Peer, c *presence.PeerCommand, l *mgrClientLog) {
 	select {
 	case <-s.stalled:
 	case <-ctx.Done():
 		return
-	case <-time.After(30 * time.Second):
+	case <-time.After(15 * time.Second):
 		l.fail("the stalled command never arrived before tid %d", c.Transaction)
 		return
 	}
@@ -464,7 +465,12 @@ func fsidString(f [16]byte) string {
 // here passes a wait-entry barrier (parkedContext) before the event that
 // releases it is started: the per-call wait is canceled only after it
 // parked, and Close starts only after waits on both client sessions and
-// the accept loop's current Accept parked with no peer pending. Each call
+// the accept loop's current Accept parked with no peer pending. Close also
+// waits until the answered native command has returned, which the native
+// side signals on a TCP connection of its own: a nil Reply is only a local
+// write, and librados drops a reply it has read but not yet dispatched when
+// the connection ends (AsyncConnection::_stop, DispatchQueue::discard_queue),
+// then waits out its timeout. Each call
 // must then return its cause (context.Canceled; ErrClosed) within 10 s of
 // that event's start; a caller's own record is not ordered against Close
 // returning, since Close joins the listener's workers, not its callers.
@@ -503,7 +509,9 @@ func fsidString(f [16]byte) string {
 // ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
 // ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (collect_pg_stats),
 // ceph/ceph/blob/v20.2.4/src/messages/MPGStats.h,
-// ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc (mgr_command).
+// ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc (mgr_command),
+// ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc,
+// ceph/ceph/blob/v20.2.4/src/msg/DispatchQueue.cc.
 //
 // The Go manager checks osd.0 status against its OSDMap UUID, rejects
 // a different server number and observes EACCES with read-only OSD caps.
@@ -891,13 +899,27 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		socketsErr, redialed error
 	}
 	var shut closeReceipt
+	// The native side connects here once its answered command has returned.
+	completion, err := net.Listen("tcp4", netip.AddrPortFrom(advertised[0].Endpoint.Addr(), 0).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = completion.Close() }()
+	completed := make(chan struct{})
+	go func() {
+		if c, err := completion.Accept(); err == nil {
+			_ = c.Close()
+			close(completed)
+		}
+	}()
 	closer := make(chan struct{})
 	go func() {
 		defer close(closer)
 		// Close only once every call it must release has parked: the held
 		// and answered peers' waits and the accept loop's current Accept
 		// with no peer pending (a peer published meanwhile starts a new
-		// Accept call, which is then awaited).
+		// Accept call, which is then awaited), and the native client has
+		// its reply.
 		limit, stop := context.WithTimeout(context.Background(), 60*time.Second)
 		defer stop()
 		deadline := limit.Done()
@@ -909,7 +931,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 				return false
 			}
 		}
-		parked := ready(iso.armed) && ready(iso.answered)
+		parked := ready(iso.armed) && ready(iso.answered) && ready(completed)
 		if parked {
 			iso.mu.Lock()
 			held, reply := iso.rec.heldWait, iso.rec.replyWait
@@ -981,7 +1003,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		} `json:"mgr_peers"`
 	}
 	nativePoolResult(t, ctx, "mgrpeers", map[string]any{
-		"mgr_name": name, "address": advertised[0].Endpoint.String(), "stall_timeout": 30, "close_wait": 30,
+		"mgr_name": name, "address": advertised[0].Endpoint.String(), "completion": completion.Addr().String(), "stall_timeout": 30, "close_wait": 30,
 		"stalled":  map[string]any{"tell": true, "command": `{"prefix":"gotest stall"}`, "input": base64.StdEncoding.EncodeToString(stallInput)},
 		"answered": map[string]any{"tell": false, "command": `{"prefix":"gotest answer"}`, "input": base64.StdEncoding.EncodeToString(answerInput)},
 	}, &isolated)
