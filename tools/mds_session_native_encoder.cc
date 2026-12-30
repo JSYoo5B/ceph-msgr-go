@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 namespace {
+// MClientSession HEAD_VERSION. Quincy has neither cap_auths nor oldest_client_tid.
+constexpr uint16_t extended_version = MSGR_CEPH_RELEASE == 17 ? 5 : 7;
 constexpr uint64_t features = CEPH_FEATURE_PGID64 | CEPH_FEATURE_MDSENC |
                               CEPH_FEATURE_MSG_ADDR2 |
                               CEPH_FEATUREMASK_SERVER_NAUTILUS;
@@ -74,7 +76,7 @@ void emit(const std::filesystem::path& root, const std::string& name,
   message.set_priority(CEPH_MSG_PRIO_DEFAULT);
   // Invoke the canonical Message::encode path exactly once on a fresh object.
   // Its empty-payload branch dispatches the unchanged virtual encode_payload,
-  // where MClientSession itself selects header version 1 or 7.
+  // where MClientSession itself selects header version 1 or extended_version.
   // No decoded message or cached payload is reused.
   message.encode(features, MSG_CRC_ALL, true);
   if (message.get_type() != CEPH_MSG_CLIENT_SESSION ||
@@ -130,16 +132,18 @@ void emit(const std::filesystem::path& root, const std::string& name,
             << message.get_data().length() << "\n";
 }
 
+#if MSGR_CEPH_RELEASE >= 18
 bool same_cap_auth(const MDSCapAuth& a, const MDSCapAuth& b) {
   return a.match.uid == b.match.uid && a.match.gids == b.match.gids &&
          a.match.path == b.match.path && a.match.fs_name == b.match.fs_name &&
          a.match.root_squash == b.match.root_squash &&
          a.readable == b.readable && a.writeable == b.writeable;
 }
+#endif
 
 // Encode the fresh source once, then decode its payload with a separate
 // default-constructed native object. Version 1 must leave every extension
-// field at its native default; only version 7 transmits them.
+// field at its native default; only extended_version transmits them.
 void emit_session(const std::filesystem::path& root, const std::string& name,
                   const ceph::ref_t<MClientSession>& source,
                   uint16_t expected_version) {
@@ -149,9 +153,11 @@ void emit_session(const std::filesystem::path& root, const std::string& name,
   ceph::buffer::list payload(source->get_payload());
   decoded->set_payload(payload);
   decoded->decode_payload();
-  const bool extended = expected_version == 7;
+  const bool extended = expected_version == extended_version;
+#if MSGR_CEPH_RELEASE >= 18
   const ceph_tid_t expected_tid =
       extended ? source->oldest_client_tid : std::numeric_limits<uint64_t>::max();
+#endif
   if (decoded->get_op() != source->get_op() ||
       decoded->get_seq() != source->get_seq() ||
       decoded->head.stamp.tv_sec != source->head.stamp.tv_sec ||
@@ -163,20 +169,26 @@ void emit_session(const std::filesystem::path& root, const std::string& name,
     if (decoded->metadata != source->metadata ||
         decoded->supported_features != source->supported_features ||
         decoded->metric_spec.metric_flags != source->metric_spec.metric_flags ||
-        decoded->flags != source->flags ||
-        decoded->cap_auths.size() != source->cap_auths.size())
-      throw std::runtime_error("native v7 session extension decode for " + name);
+        decoded->flags != source->flags)
+      throw std::runtime_error("native session extension decode for " + name);
+#if MSGR_CEPH_RELEASE >= 18
+    if (decoded->cap_auths.size() != source->cap_auths.size())
+      throw std::runtime_error("native v7 session cap auth count for " + name);
     for (size_t i = 0; i < source->cap_auths.size(); ++i) {
       if (!same_cap_auth(decoded->cap_auths[i], source->cap_auths[i]))
         throw std::runtime_error("native v7 session cap auth decode for " + name);
     }
+#endif
   } else if (!decoded->metadata.empty() || !decoded->supported_features.empty() ||
-             !decoded->metric_spec.empty() || decoded->flags != 0 ||
-             !decoded->cap_auths.empty()) {
+             !decoded->metric_spec.empty() || decoded->flags != 0) {
     throw std::runtime_error("native v1 session decoded extension fields for " + name);
   }
+#if MSGR_CEPH_RELEASE >= 18
+  if (!extended && !decoded->cap_auths.empty())
+    throw std::runtime_error("native v1 session decoded cap auths for " + name);
   if (decoded->oldest_client_tid != expected_tid)
     throw std::runtime_error("native session oldest_client_tid decode for " + name);
+#endif
   std::ofstream out(root / (name + ".decoded-session.json"));
   out.exceptions(std::ios::failbit | std::ios::badbit);
   out << "{\"message_type\":" << uint16_t(decoded->get_header().type)
@@ -195,7 +207,9 @@ void emit_session(const std::filesystem::path& root, const std::string& name,
   }
   out << "},\"supported_features_hex\":\"" << encoded_hex(decoded->supported_features)
       << "\",\"metric_spec_hex\":\"" << encoded_hex(decoded->metric_spec)
-      << "\",\"flags\":" << uint32_t(decoded->flags) << ",\"cap_auths\":[";
+      << "\",\"flags\":" << uint32_t(decoded->flags);
+#if MSGR_CEPH_RELEASE >= 18
+  out << ",\"cap_auths\":[";
   first = true;
   for (const auto& auth : decoded->cap_auths) {
     out << (first ? "" : ",") << "{\"uid\":" << int64_t(auth.match.uid) << ",\"gids\":[";
@@ -209,8 +223,9 @@ void emit_session(const std::filesystem::path& root, const std::string& name,
     first = false;
   }
   out << "],\"oldest_client_tid\":" << uint64_t(decoded->oldest_client_tid)
-      << ",\"source_oldest_client_tid\":" << uint64_t(source->oldest_client_tid)
-      << "}\n";
+      << ",\"source_oldest_client_tid\":" << uint64_t(source->oldest_client_tid);
+#endif
+  out << "}\n";
 }
 }  // namespace
 
@@ -228,12 +243,14 @@ int main(int argc, char** argv) {
     request_open->metadata["root"] = "/";
     request_open->supported_features =
         feature_bitset_t(std::vector<size_t>{0, 1, 2, 3, 4, 5, 6, 7, 8});
-    emit_session(root, "mds-session-native-request-open", request_open, 7);
+    emit_session(root, "mds-session-native-request-open", request_open, extended_version);
 
     // Head-only client controls. oldest_client_tid is set on purpose to prove
     // the native encoder drops it once it selects version 1.
     auto renew = ceph::make_message<MClientSession>(CEPH_SESSION_REQUEST_RENEWCAPS, 5);
+#if MSGR_CEPH_RELEASE >= 18
     renew->oldest_client_tid = 9;
+#endif
     emit_session(root, "mds-session-native-request-renewcaps", renew, 1);
     auto close = ceph::make_message<MClientSession>(CEPH_SESSION_REQUEST_CLOSE, 0);
     emit_session(root, "mds-session-native-request-close", close, 1);
@@ -242,6 +259,7 @@ int main(int argc, char** argv) {
     auto open = ceph::make_message<MClientSession>(CEPH_SESSION_OPEN);
     open->supported_features = feature_bitset_t(std::vector<size_t>CEPHFS_FEATURES_ALL);
     open->metric_spec = metric_spec_t(feature_bitset_t(std::vector<size_t>CEPHFS_METRIC_FEATURES_ALL));
+#if MSGR_CEPH_RELEASE >= 18
     MDSCapMatch match;  // Fields set directly: the constructor normalizes paths.
     match.uid = MDSCapMatch::MDS_AUTH_UID_ANY;
     match.gids = {1000, 1001};
@@ -249,13 +267,14 @@ int main(int argc, char** argv) {
     match.fs_name = "cephfs";
     match.root_squash = true;
     open->cap_auths.push_back(MDSCapAuth(match, true, false));
-    emit_session(root, "mds-session-native-open", open, 7);
+#endif
+    emit_session(root, "mds-session-native-open", open, extended_version);
 
     // Server REJECT for a blocklisted client, as Server.cc builds it.
     auto reject = ceph::make_message<MClientSession>(
         CEPH_SESSION_REJECT, 0, MClientSession::SESSION_BLOCKLISTED);
     reject->metadata["error_string"] = "blocklisted (blacklisted)";
-    emit_session(root, "mds-session-native-reject", reject, 7);
+    emit_session(root, "mds-session-native-reject", reject, extended_version);
 
     auto renewed = ceph::make_message<MClientSession>(CEPH_SESSION_RENEWCAPS, 5);
     emit_session(root, "mds-session-native-renewcaps", renewed, 1);

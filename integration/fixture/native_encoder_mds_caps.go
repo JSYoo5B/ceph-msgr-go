@@ -75,6 +75,11 @@ func validateCapsVersion(name string, fixture map[string]any, segments map[strin
 		want.version = 13
 		keys = append(append([]string(nil), keys...), "subvolume_id")
 	}
+	if want.typ == nativeCapsTypeCaps && version == 11 {
+		// Quincy ends after nsubdirs.
+		want.version = 11
+		keys = keys[:len(keys)-2]
+	}
 	if !ok {
 		return fmt.Errorf("native proof has unknown MDS capability vector %s", name)
 	}
@@ -273,8 +278,10 @@ func validateNativeMDSCapsFront(want nativeCapsVector, r map[string]any, c *sess
 	b.number(r, "flags", uint64(c.u32()))
 	b.signed(r, "nfiles", int64(c.u64()))
 	b.signed(r, "nsubdirs", int64(c.u64()))
-	b.hex(r, "fscrypt_auth_hex", c.take(uint64(c.u32())))
-	b.hex(r, "fscrypt_file_hex", c.take(uint64(c.u32())))
+	if want.version >= 12 {
+		b.hex(r, "fscrypt_auth_hex", c.take(uint64(c.u32())))
+		b.hex(r, "fscrypt_file_hex", c.take(uint64(c.u32())))
+	}
 	if want.version == 13 {
 		b.number(r, "subvolume_id", c.u64())
 	}

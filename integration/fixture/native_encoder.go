@@ -43,7 +43,8 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	pin, ok := cephReleases.Releases[*family]
 	reviewed := *family == "umbrella" && (spec.kind == encodeMdsCaps || spec.kind == encodeMdsRequests) ||
-		*family == "reef" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsRequests)
+		*family == "reef" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsRequests) ||
+		*family == "quincy" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsSessions || spec.kind == encodeMdsRequests || spec.kind == encodeMdsCaps)
 	if !ok || spec.kind != osdEncoder && *family != cephReleases.Reference && !reviewed {
 		return fmt.Errorf("unsupported encoder release %q", *family)
 	}

@@ -9,14 +9,14 @@ pinned commit; it does not copy the implementation. Generated Ceph configuration
 must come from the official CMake build rather than invented ABI definitions.
 This script performs no socket capture, interception, or product-module edits.
 """
-from native_builder import COMMIT, IMAGE, command, build_sdk
+from native_builder import COMMIT, IMAGE, RELEASE, command, build_sdk
 import argparse
 import hashlib
 import json
 import pathlib
 
 # Message type, canonical header version and native decoder receipt key for
-# each vector. MClientRequest declares 6/1; MClientReply and
+# each vector. MClientRequest declares 6/1 (5/1 on Quincy); MClientReply and
 # MClientRequestForward keep the Message default version 1, whose zero compat
 # version Message::encode normalizes to 1.
 VECTORS = {
@@ -29,6 +29,8 @@ VECTORS = {
     "mds-request-native-reply-readdir": (26, 1, "decoded_reply"),
     "mds-request-native-reply-unsafe-error": (26, 1, "decoded_reply"),
 }
+if RELEASE["family"] == "quincy":
+    VECTORS = {name: (typ, 5 if typ == 24 else version, key) for name, (typ, version, key) in VECTORS.items()}
 
 
 def build(root, wrapper, build_target="mds_request_native_encoder", output_name="encoded-mds-request", status=None):
