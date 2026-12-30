@@ -190,15 +190,15 @@ func checkChunkSent(objecter objecterRequestsSnapshot, route osdFixtureOracle, s
 
 // copyEntryOnly checks one destination snapshot for a copy whose source
 // carries no request ID: the copy's identity is exactly one ordinary
-// successful modify entry of object at version, and none of the source
+// successful write entry (copyEntryOp) of object at version, and none of the source
 // identities occurs.
 func copyEntryOnly(copyKey []pgHistoryLocation, object, version string, sources ...[]pgHistoryLocation) error {
 	if len(copyKey) != 1 {
 		return fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 || entry.Object != object || entry.Version != version {
-		return fmt.Errorf("the copy's identity is not one successful modify of %s at %s: %+v", object, version, entry)
+	if entry.Tier != "log" || entry.ExtraIndex != nil || !copyEntryOp(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 || entry.Object != object || entry.Version != version {
+		return fmt.Errorf("the copy's identity is not one successful write of %s at %s: %+v", object, version, entry)
 	}
 	for i, source := range sources {
 		if len(source) != 0 {

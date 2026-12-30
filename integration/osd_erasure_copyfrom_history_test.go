@@ -293,7 +293,7 @@ func (h copyFromShardHistory) String() string {
 // and of the source write's identity in one shard's log. A missing parent and
 // a present parent without the source identity are distinct observations.
 // Every other shape contradicts the single acknowledged copy and is refused:
-// a parent that is not the one successful modify of the destination head at
+// a parent that is not the one successful write of the destination head at
 // the copy's replay version, or a source identity anywhere but on that
 // parent as its first extra request ID with the source user version.
 func copyFromShardObservation(copyKey, sourceKey []pgHistoryLocation, want copyFromHistoryWant) (copyFromShardHistory, error) {
@@ -307,9 +307,9 @@ func copyFromShardObservation(copyKey, sourceKey []pgHistoryLocation, want copyF
 		return copyFromShardHistory{}, fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
+	if entry.Tier != "log" || entry.ExtraIndex != nil || !copyEntryOp(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
 		entry.Object != want.object || entry.Version != want.version {
-		return copyFromShardHistory{}, fmt.Errorf("the copy's identity is not the successful modify of %s at %s: %+v", want.object, want.version, entry)
+		return copyFromShardHistory{}, fmt.Errorf("the copy's identity is not the successful write of %s at %s: %+v", want.object, want.version, entry)
 	}
 	if len(sourceKey) == 0 {
 		return copyFromShardHistory{Parent: true}, nil
