@@ -235,6 +235,12 @@ class Planned(Case):
                 self.assertIn("`/ci` refused: ", self.github.comments[-1]["body"])
                 self.assertEqual(self.github.state(), before)
 
+    def test_overlapping_patterns_keep_their_own_jobs(self):
+        self.say("/ci require TestCephOSD*Integration")
+        self.say("/ci require TestCephOSD??Integration")
+        self.push()
+        self.check(self.say("/ci retry"))
+
     def test_all_fits_when_every_release_runs_every_area(self):
         with mock.patch.object(ci.tests, "RELEASES", dict.fromkeys(ci.tests.RELEASES, ci.tests.AREAS)):
             self.check(self.say("/ci require all on 20.2.6 20.2.4 21.2.2 19.2.8"))

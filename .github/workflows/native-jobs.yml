@@ -49,7 +49,7 @@ jobs:
         env:
           ARTIFACT: ${{ matrix.job.artifact }}
         run: |
-          job=$(jq -ce --arg artifact "$ARTIFACT" '.[] | select(.artifact == $artifact)' "$RUNNER_TEMP/plan/plan.json")
+          job=$(jq -c --arg artifact "$ARTIFACT" 'map(select(.artifact == $artifact)) | if length == 1 then .[0] else error("\(length) entries") end' "$RUNNER_TEMP/plan/plan.json")
           echo "job=$job" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/run-tests
         with:

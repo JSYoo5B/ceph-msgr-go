@@ -370,15 +370,21 @@ def matrix(groups):
     """The jobs of one matrix, from (group, jobs) pairs. GitHub shows each job
     as "workflow / group / name", such as "Tests / 20.2.6 / osd role (crc)", and
     saves its artifact as "20.2.6 osd role (crc)"."""
-    entries = [{**entry, "title": group + " / " + entry["name"], "artifact": file_name(group + " " + entry["name"])}
+    entries = [{**entry, "title": group + " / " + entry["name"], "artifact": artifact_name(group + " " + entry["name"])}
                for group, jobs in groups for entry in jobs]
     if len(entries) > MATRIX:
         raise ValueError("%d jobs are more than the %d of one matrix" % (len(entries), MATRIX))
     return entries
 
 
+def artifact_name(text):
+    """The text with every character that an artifact may not have in its name as
+    %XX. Two texts never get one name: a job finds its entry of the plan by it."""
+    return re.sub(r'[%"<>|*?:/\\\r\n]', lambda found: "%%%02X" % ord(found[0]), text)
+
+
 def file_name(text):
-    """The text without what an artifact may not have in a name."""
+    """The text without what a file in an artifact may not have in its name."""
     return re.sub(r'["<>|*?:/\\]+', "_", text)
 
 

@@ -3,6 +3,7 @@ import fnmatch
 import http.client
 import io
 import itertools
+import itertools
 import json
 import os
 from pathlib import Path
@@ -441,7 +442,24 @@ class Jobs(unittest.TestCase):
         found = tests.matrix([("mon on 20.2.6", jobs), ("TestCephC* on 20.2.6", jobs)])
         self.assertEqual([(job["title"], job["artifact"]) for job in found],
                          [("mon on 20.2.6 / mon suites (secure)", "mon on 20.2.6 mon suites (secure)"),
-                          ("TestCephC* on 20.2.6 / mon suites (secure)", "TestCephC_ on 20.2.6 mon suites (secure)")])
+                          ("TestCephC* on 20.2.6 / mon suites (secure)", "TestCephC%2A on 20.2.6 mon suites (secure)")])
+
+    def test_no_two_jobs_of_a_run_have_one_artifact(self):
+        # The patterns of a comment differ in characters that an artifact may not have.
+        words = ["TestCeph" + end for end in ("*", "?", "**", "??", "*?", "%2A", "_", "[*]", "[A:]", "[A/]", "<", ">", "|", '"', "\\", "[!*]")]
+        names = [tests.artifact_name(word + " on 20.2.6 osd (crc)") for word in words]
+        self.assertEqual(len(set(names)), len(words))
+        self.assertFalse([name for name in names if re.search(r'["<>|*?:/\\]', name)])
+
+    def test_any_two_cases_of_a_test_have_their_own_evidence(self):
+        # A comment can choose any of them for one job.
+        cases, _ = tests.find_cases()
+        same = {}
+        for name, case in cases.items():
+            same.setdefault(case.test, []).append(name)
+        for names in same.values():
+            for pair in itertools.combinations(names, 2):
+                self.assertEqual(len(set(tests.evidence_names(pair, cases).values())), 2, pair)
 
     def test_more_jobs_than_github_accepts_are_refused(self):
         with self.assertRaisesRegex(ValueError, "257 jobs"):

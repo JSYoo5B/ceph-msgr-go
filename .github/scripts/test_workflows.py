@@ -1,4 +1,5 @@
 """Rules that keep the workflows cheap and safe. actionlint checks their syntax."""
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -167,10 +168,14 @@ class Rules(unittest.TestCase):
         self.assertIn("          job: ${{ steps.plan.outputs.job }}\n", body)
         script = re.search(r"id: plan\n(?:.*\n)*?        run: \|\n((?: {10}.*\n)+)", body)[1]
         cases, others = tests.find_cases()
-        groups = tests.plan({"20.2.6": tests.select(["rgw", "TestCephMapWait*"], cases, others)}, cases)
+        patterns = ("rgw", "TestCephOSD*Integration", "TestCephOSD??Integration", "TestCephOSD?PIntegration", "TestCephOSD[U]PIntegration", "TestCephMap*")
+        groups = tests.divide([(word + " on 20.2.6", tests.select([word], cases, others), "20.2.6")
+                               for word in patterns if any(fnmatch.fnmatchcase(case.test, word) or case.area == word for case in cases.values())], cases)
+        self.assertGreater(len(groups), 3)
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "plan").mkdir()
             tests.save(groups, Path(directory, "plan", "plan.json"))
+            self.assertGreater(len(tests.jobs_of(groups)), len({entry["name"] for entry in tests.jobs_of(groups)}))  # they overlap
             for entry in [*tests.jobs_of(groups), None]:
                 output = Path(directory, "output")
                 output.write_text("")
