@@ -636,7 +636,7 @@ registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
 there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
 layouts of Reef, so these packages have no codec of their own for it.
 The v17.2.8 image has no `ceph-dencoder`, so comparisons with
-the stored `object_info_t` did not run. No CI job runs on Quincy.
+the stored `object_info_t` did not run. CI runs only the `rbd` tests on Quincy.
 
 A Quincy MDS writes four older CephFS layouts. Native vectors of v17.2.8 cover
 each of them:
