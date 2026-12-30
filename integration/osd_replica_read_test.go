@@ -6,9 +6,34 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"testing"
 	"time"
 )
+
+// settleReplicas calls write, which writes another object of a PG, as often as
+// the replicas of the PG need to serve every earlier write. A replica serves an
+// object whose last write is not newer than the committed point that the primary
+// sent with its latest write.
+//
+// From Tentacle on that point (pg_committed_to) includes every write that was
+// acknowledged before, and a new interval starts it at the last update, so one
+// later write is enough. Before Tentacle it is min_last_complete_ondisk, the
+// oldest last_complete that an acting member reported. A replica reports the value
+// from before it logged the write, so the point is one write behind and two later
+// writes are needed. A new interval starts it at zero, which also takes two. A
+// member that misses an object holds it back until recovery, however many writes
+// follow.
+//
+// Determined from src/osd/PeeringState.cc (can_serve_replica_read, activate,
+// calc_min_last_complete_ondisk) and src/osd/ReplicatedBackend.cc (do_repop) at
+// v18.2.7, v19.2.8 and v20.2.6.
+func settleReplicas(write func()) {
+	write()
+	if !testcluster.RunsCeph(20) {
+		write()
+	}
+}
 
 // BALANCE_READS and LOCALIZE_READS let any acting-set member serve a read-only
 // vector. Native observation supplies the expected bytes and attributes.
@@ -42,10 +67,9 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 	if len(primaryRoute.Acting) != 3 || primaryRoute.ID != primaryRoute.PrimaryID {
 		t.Fatalf("expected a healthy three-replica placement: %+v", primaryRoute)
 	}
-	// A replica serves an object only once its pg_committed_to has passed the
-	// object's last write, and the primary advances that only with the next
-	// write in the PG. Write a second object in the same PG so the seed is
-	// known committed on every replica; without it replicas answer -EAGAIN.
+	// Replicas answer -EAGAIN until the later writes of settleReplicas. Seeding
+	// another object of the PG makes two of them on every release: the seed first
+	// removes the absent object, and the primary logs that failed removal too.
 	for i := 0; ; i++ {
 		if i == 200 {
 			t.Fatal("no second object name maps to the seed's PG")
