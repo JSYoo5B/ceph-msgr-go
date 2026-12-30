@@ -82,7 +82,7 @@ func TestServiceMapFreezeRefusesAYoungHost(t *testing.T) {
 			t.Errorf("clock %q: %v, want %q", clock, err, want)
 		}
 	}
-	for number, want := range map[uint8]bool{18: true, 19: false, 20: false, 21: false} {
+	for number, want := range map[uint8]bool{17: true, 18: true, 19: false, 20: false, 21: false} {
 		if got := serviceMapFreezeNeedsUptime(cephRelease{Number: number}); got != want {
 			t.Errorf("release %d needs an uptime: %t, want %t", number, got, want)
 		}

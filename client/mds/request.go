@@ -62,8 +62,9 @@ func (e *RequestForwardedError) Error() string {
 // cephmds.OpFileBlockdiff requires the client to declare the feature. To
 // follow the native client, check ceph.CephFSFeatureOpGetVxattr or
 // ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
-// submitting the corresponding operation. Reef refuses FILE_BLOCKDIFF
-// before transmission. The caller decodes Extra.
+// submitting the corresponding operation. Submit refuses FILE_BLOCKDIFF
+// with ceph.ErrRelease when the minimum MON release is below Squid. The
+// caller decodes Extra.
 //
 // Set OwnerUID and OwnerGID explicitly when creating an inode. The MDS
 // uses these fields independently of CallerUID and CallerGID, except that
@@ -401,7 +402,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	m := s.conn
 	c := m.client
 	release := func() { c.core.ReleaseCall() }
-	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease == 18 {
+	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < 19 {
 		release()
 		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
 	}

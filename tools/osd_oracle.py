@@ -10,6 +10,8 @@ import pathlib
 import re
 import sys
 
+import librados_stat2
+
 # The closed CEPH_MSGR_TEST_OSD_REPLICAS topologies (integration/fixture/profile.go):
 # owned daemon count, then the fixture data pool's size and min_size. "4" and
 # "6" add erasure-code capacity without widening the replicated data pool.
@@ -35,7 +37,7 @@ def native_stat(root, pool, object_name):
     # Independent native API preserves nanoseconds, unlike the Python binding's
     # time_t stat. Fixed Tentacle librados.h: rados_create2 (446), stat2 (1828).
     # https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/rados/librados.h#L1828
-    lib = ctypes.CDLL("librados.so.2")
+    lib = librados_stat2.load()
     ptr, char, integer = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int
     definitions = {
         "rados_create2": ([ctypes.POINTER(ptr), char, char, ctypes.c_uint64], integer),

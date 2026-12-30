@@ -1,7 +1,8 @@
 {
   "native_builder.py": {
     "original": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
-    "current": "cabd4125163d386dcffb8b5121c988c9ac54a3d2357e5d6dc1eacd6d03fcd915",
+    "current": "b0a8d25bcb4e4c0b65127b63be47f08765cbfef92d28e1af12d10bc9c12a48c4",
+    "osd_versions": "cabd4125163d386dcffb8b5121c988c9ac54a3d2357e5d6dc1eacd6d03fcd915",
     "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
     "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f",
     "multirelease": "57fe67084e52200aa9930e2b8accf0df742afd457daf7fe7ca7dd5b5aa2bc682"

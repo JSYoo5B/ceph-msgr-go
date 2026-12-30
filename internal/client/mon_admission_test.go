@@ -101,8 +101,8 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(17, [16]byte{1})}); !errors.Is(err, ceph.ErrRelease) {
-			t.Fatal("pre-Tentacle candidate lost its release cause", err)
+		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(16, [16]byte{1})}); !errors.Is(err, ceph.ErrRelease) {
+			t.Fatal("unsupported candidate lost its release cause", err)
 		}
 		if monAdmissionReady(a) || a.bufferedMgr != nil || c.MgrMap.Epoch != 0 {
 			t.Fatal("rejected candidate published its early manager map")
