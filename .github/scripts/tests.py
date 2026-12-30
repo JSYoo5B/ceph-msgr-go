@@ -43,6 +43,8 @@ Try it locally:
 import argparse
 import collections
 import fnmatch
+import functools
+import http.client
 import json
 import os
 from pathlib import Path
@@ -51,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,7 +64,8 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 # The Ceph patches that the tests run on, each with the areas that run there. Pull
 # requests to develop use the default, the reference that tools/ceph_releases.json
 # pins. A release that SPEC.md supports is added one area at a time (issue 972).
-# Once all of them have every area, this needs no areas any more.
+# Once all of them have every area, this needs no areas any more. A later patch of
+# these releases can be named as soon as it is published (areas_on and published).
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
@@ -99,7 +103,7 @@ class Case:
         self.needs = needs                                   # of the test itself, by NeedsCeph
 
     def runs_on(self, release):
-        return self.area in RELEASES[release] and self.since <= number(release)
+        return self.area in areas_on(release) and self.since <= number(release)
 
 
 # A test without a //ceph: line, which runs in the clusters of others.
@@ -108,6 +112,49 @@ Other = collections.namedtuple("Other", "path needs", defaults=[0])
 
 def number(release):
     return int(release.split(".")[0])
+
+
+def version(release):
+    return tuple(map(int, release.split(".")))
+
+
+def pinned_before(release):
+    """The last patch of RELEASES that is not later than this patch of the same
+    release, or None if the tests do not run on it."""
+    if not re.fullmatch(r"[0-9]+\.2\.[0-9]+", release):
+        return None
+    return max((pinned for pinned in RELEASES if number(pinned) == number(release) and version(pinned) <= version(release)),
+               key=version, default=None)
+
+
+def areas_on(release):
+    """The areas that run on a patch: those of the pinned one before it."""
+    pinned = pinned_before(release)
+    if not pinned:
+        raise ValueError("the tests run on Ceph %s and later patches of these releases, not on %r" % (", ".join(RELEASES), release))
+    return RELEASES[pinned]
+
+
+@functools.cache
+def published(major):
+    """The tags of a Ceph release in its registry, without their v. If they
+    cannot be read, this is an error: a missing patch and an unknown one differ."""
+    try:
+        found = set()
+        for page in range(1, 6):  # a limit for a list that does not end
+            with urllib.request.urlopen("https://quay.io/api/v1/repository/ceph/ceph/tag/?onlyActiveTags=true&limit=100"
+                                        "&page=%d&filter_tag_name=like:v%d.2." % (page, major), timeout=10) as reply:
+                answer = json.load(reply)
+            tags, more = answer["tags"], answer["has_additional"]
+            if not isinstance(tags, list) or not all(isinstance(tag["name"], str) for tag in tags) or not isinstance(more, bool):
+                raise ValueError("its answer is not a list of tags")
+            found.update(tag["name"].removeprefix("v") for tag in tags)
+            if not more:
+                return found
+        raise ValueError("too many pages")
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
+        raise ValueError("the Ceph registry could not be read (%s), so only %s can run now" % (
+            getattr(error, "reason", error), ", ".join(RELEASES))) from error
 
 
 def first_release(text):
@@ -162,8 +209,13 @@ def select(words, cases, others, release=DEFAULT):
     """{case name: why} for a selection. A word that starts no test on this
     release is an error, and so is one that names a test or an area that does not
     run there. smoke, all and an area mean the tests that do. A name also chooses
-    the cases that run a test without its own."""
-    chosen, areas = {}, RELEASES[release]
+    the cases that run a test without its own.
+
+    Every way to name a release comes through here, so this is where a patch that
+    is too early or not published is refused."""
+    chosen, areas = {}, areas_on(release)
+    if release not in RELEASES and release not in published(number(release)):
+        raise ValueError("the Ceph registry has no " + release)
     for word in words:
         named, late = [], set()
         if word == "smoke":
@@ -214,9 +266,9 @@ def select_changed(paths, cases, others, release=DEFAULT):
     A push never runs a whole area, which takes hours. /ci require does that for
     the change that needs it.
     """
+    chosen, own = select(["smoke"], cases, others, release), {}
     if all(is_document(path) for path in paths):
         return {}
-    chosen, own = select(["smoke"], cases, others, release), {}
     for path in paths:
         found = [case for case in cases.values() if case.path == path]
         found += [case for test, other in others.items() if other.path == path for case in cases_running(test, path, cases)]
@@ -463,7 +515,7 @@ def main(argv=None):
                           ("run", "run the chosen tests here")):
         child = commands.add_parser(command, help=text)
         child.add_argument("words", nargs="*", help="smoke, all, an area, or a test name pattern")
-        child.add_argument("--release", action="append", choices=[*RELEASES, "all"], help="Ceph release, or all; default " + DEFAULT)
+        child.add_argument("--release", action="append", help="Ceph release, or all for %s; default %s" % (", ".join(RELEASES), DEFAULT))
         if command != "run":
             child.add_argument("--changed", metavar="BASE", help="what a pull request onto BASE runs")
         if command == "plan":
@@ -473,7 +525,7 @@ def main(argv=None):
     child.add_argument("--output", help="write the results to this file, and what the tests saved beside it")
     child = commands.add_parser("env", help="print what the fixture reads for one case, to start its cluster by hand")
     child.add_argument("case", help="a name that list prints")
-    child.add_argument("--release", choices=RELEASES, default=DEFAULT)
+    child.add_argument("--release", default=DEFAULT)
     commands.add_parser("cases", help="print every case, and the cases of the other tests, as JSON for the tests of the fixture")
     args = parser.parse_args(argv)
     cases, others = find_cases()

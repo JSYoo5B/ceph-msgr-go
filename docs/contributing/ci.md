@@ -85,8 +85,8 @@ per line:
   chooses every cluster that runs it.
 - A command starts its line. Text in a code block, indented text and quotes are
   examples and do nothing.
-- `on` takes [tested releases](#tested-releases) or `all`. Without it the default
-  release, 20.2.6, runs.
+- `on` takes [tested releases](#tested-releases), [later patches](#later-patches) of
+  them, or `all` for the tested ones. Without it the default release, 20.2.6, runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
   Naming a release that does not run the selected area or test is such a mistake,
   also as part of `all`: name the releases for `osd` instead. So is naming a test
@@ -178,10 +178,9 @@ that the fixture kept.
 | Umbrella 21.2.2 | All |
 | Squid 19.2.8 | `rbd`, `rgw`, without the tests that start with Tentacle |
 
-Nothing else can be chosen, in a command, by hand or on your machine. On a release
-that does not run every area, `all` and `smoke` mean their tests in its areas, and a
-selection that names another area or test is refused. So is a pattern that reaches
-one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each area runs every
+On a release that does not run every area, `all` and `smoke` mean their tests in its
+areas, and a selection that names another area or test is refused. So is a pattern that
+reaches one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each area runs every
 cluster that its tests declare, except those that start with a later release.
 `tests.py list rbd --release 19.2.8` shows what is left.
 
@@ -189,16 +188,33 @@ The library supports more releases than CI tests. Reef and the other areas of Sq
 have only the evidence that SPEC.md records. They are added one area at a time
 ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
+### Later patches
+
+A patch that Ceph publishes after a tested one can be chosen without a change of this
+repository, in a `/ci` command, in the workflow Tests and on your machine. It runs the
+areas of the last tested patch before it. The tags in the Ceph registry tell which
+patches exist, and the fixture checks that the image has the version of its tag.
+`all` does not include these patches, so a release pull request does not wait for them.
+
+Everything else is refused. That is any patch before the first tested one of its
+release, because some tests fail there
+([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)), and one that the registry
+does not have. If the registry cannot be read, the answer says so, and only the tested
+releases can be chosen until it can.
+
 ## Periodic runs
 
-Periodic runs one job a day for each tested release, one after another, so it uses
-one runner at a time. It covers every automatic case in the areas of the release.
-That is far more than a day allows, so each job takes the cases with the fewest runs
-on its release, then those with the fewest runs anywhere, until an hour of tests is
-planned. The remaining ties are broken by a shuffle that depends on the date.
+Periodic runs one job a day for each tested release and each later patch, one after
+another, so it uses one runner at a time. If the registry cannot be read, a warning
+says so and the later patches wait for the next day.
 
-New tests have run zero times, so they come first by themselves. With more than six
-releases, the six with the fewest runs per case get the jobs of a day.
+It covers every automatic case in the areas of the release. That is far more than a day
+allows, so each job takes the cases with the fewest runs on its patch, then those with
+the fewest runs anywhere, until an hour of tests is planned. The remaining ties are
+broken by a shuffle that depends on the date.
+
+New patches and tests have run zero times, so they come first by themselves. With more
+than six patches, the six with the fewest runs per case get the jobs of a day.
 
 The branch `scenario-history` holds the counts in `periodic.json` and
 [the same numbers as a table](https://github.com/JSYoo5B/ceph-msgr-go/blob/scenario-history/README.md).
