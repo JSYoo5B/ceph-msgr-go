@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -388,29 +389,6 @@ type nativePGStatsDump struct {
 //spec:vector MGR daemon messages
 func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 	vectors := mgrMessageVectors(t)
-	sumFields := map[string]func(cephmgr.ObjectStatSum) int64{
-		"num_bytes": func(s cephmgr.ObjectStatSum) int64 { return s.NumBytes }, "num_objects": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjects },
-		"num_object_clones": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectClones }, "num_object_copies": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectCopies },
-		"num_objects_missing_on_primary": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsMissingOnPrimary },
-		"num_objects_degraded":           func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsDegraded }, "num_objects_unfound": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsUnfound },
-		"num_read": func(s cephmgr.ObjectStatSum) int64 { return s.NumRead }, "num_read_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumReadKB },
-		"num_write": func(s cephmgr.ObjectStatSum) int64 { return s.NumWrite }, "num_write_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumWriteKB },
-		"num_scrub_errors": func(s cephmgr.ObjectStatSum) int64 { return s.NumScrubErrors }, "num_objects_recovered": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsRecovered },
-		"num_bytes_recovered": func(s cephmgr.ObjectStatSum) int64 { return s.NumBytesRecovered }, "num_keys_recovered": func(s cephmgr.ObjectStatSum) int64 { return s.NumKeysRecovered },
-		"num_shallow_scrub_errors": func(s cephmgr.ObjectStatSum) int64 { return s.NumShallowScrubErrors }, "num_deep_scrub_errors": func(s cephmgr.ObjectStatSum) int64 { return s.NumDeepScrubErrors },
-		"num_objects_dirty": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsDirty }, "num_whiteouts": func(s cephmgr.ObjectStatSum) int64 { return s.NumWhiteouts },
-		"num_objects_omap": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsOmap }, "num_objects_hit_set_archive": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsHitSetArchive },
-		"num_objects_misplaced": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsMisplaced }, "num_bytes_hit_set_archive": func(s cephmgr.ObjectStatSum) int64 { return s.NumBytesHitSetArchive },
-		"num_flush": func(s cephmgr.ObjectStatSum) int64 { return s.NumFlush }, "num_flush_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumFlushKB },
-		"num_evict": func(s cephmgr.ObjectStatSum) int64 { return s.NumEvict }, "num_evict_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumEvictKB },
-		"num_promote": func(s cephmgr.ObjectStatSum) int64 { return s.NumPromote }, "num_flush_mode_high": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumFlushModeHigh) },
-		"num_flush_mode_low": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumFlushModeLow) }, "num_evict_mode_some": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumEvictModeSome) },
-		"num_evict_mode_full": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumEvictModeFull) }, "num_objects_pinned": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsPinned },
-		"num_objects_missing": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsMissing }, "num_legacy_snapsets": func(s cephmgr.ObjectStatSum) int64 { return s.NumLegacySnapsets },
-		"num_large_omap_objects": func(s cephmgr.ObjectStatSum) int64 { return s.NumLargeOmapObjects }, "num_objects_manifest": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsManifest },
-		"num_omap_bytes": func(s cephmgr.ObjectStatSum) int64 { return s.NumOmapBytes }, "num_omap_keys": func(s cephmgr.ObjectStatSum) int64 { return s.NumOmapKeys },
-		"num_objects_repaired": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsRepaired },
-	}
 	stamp := func(u ceph.UTime) string { return fmt.Sprintf("%d.%06d", u.Seconds, u.Nanoseconds/1000) }
 	for name, perfVersion := range map[string]uint8{"pgstats": 1, "pgstats-acceptor": 1, "pgstats-ns": 2} {
 		var fields struct {
@@ -477,13 +455,8 @@ func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 				g.ScrubOSDToRespond != 33 || g.ScrubOrdinalOfRequestedReplica != 34 || g.ScrubNumToReserve != 35 || !g.ScrubDeep || g.ScrubPeriodic {
 				t.Fatalf("%s: PG %d %+v, native %+v", name, i, g, p)
 			}
-			if len(p.Sum) != len(sumFields) {
-				t.Fatal(name, "native stat_sum fields", len(p.Sum))
-			}
-			for field, get := range sumFields {
-				if got, want := get(g.Sum), p.Sum[field]; got != want {
-					t.Fatalf("%s: PG %d %s = %d, native %d", name, i, field, got, want)
-				}
+			if got := prototest.ObjectStatSum(g.Sum); !maps.Equal(got, p.Sum) {
+				t.Fatalf("%s: PG %d stat_sum %v, native %v", name, i, got, p.Sum)
 			}
 		}
 		if len(s.PoolStats) != 1 || s.PoolStats[0].Pool != n.Pools[0]["poolid"] || s.PoolStats[0].Statfs.DataStored != n.Pools[0]["data_stored"] ||
