@@ -171,6 +171,9 @@ that the fixture kept.
 
 ## Tested releases
 
+The [first supported patch](../../SPEC.md#reference-and-release-admission) of every
+release is tested: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8 and Reef 18.2.7.
+
 | Release | Areas |
 | --- | --- |
 | Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
@@ -201,11 +204,19 @@ areas of the last tested patch before it. The tags in the Ceph registry tell whi
 patches exist, and the fixture checks that the image has the version of its tag.
 `all` does not include these patches, so a release pull request does not wait for them.
 
-Everything else is refused. That is any patch before the first tested one of its
-release, because some tests fail there
-([#967](https://github.com/JSYoo5B/ceph-msgr-go/issues/967)), and one that the registry
-does not have. If the registry cannot be read, the answer says so, and only the tested
-releases can be chosen until it can.
+A patch that the registry does not have is refused. If the registry cannot be read, the
+answer says so, and only the tested releases can be chosen until it can.
+
+### Earlier patches
+
+A patch before the first supported one of its release is refused. The library may work
+there, but no test covers it, and some tests fail for reasons of their own: they expect
+what Ceph added to the release in a later patch.
+
+The native tests also need Python 3.9 or later and `ceph-dencoder` in the Ceph image.
+The first supported patches and the later ones published so far have both. The images
+of 18.2.0 to 18.2.4 and 19.2.0 lack `ceph-dencoder`, and those of 18.2.0 to 18.2.2 have
+Python 3.6.
 
 ## Periodic runs
 

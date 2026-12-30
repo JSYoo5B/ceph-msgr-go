@@ -10,9 +10,9 @@ or operating-system Ceph installation. Snappy and zstd codecs use the pure Go
 the separate `integration/fixture` module.
 
 The protocol reference is Ceph `v20.2.6`, commit
-`93037348b1a1afd7601232d52dd4748e7f9c75f5`. Squid v19.2.8 is the minimum
-client-only Squid patch. Squid supports AES and AES256K, with live AES evidence.
-Umbrella v21.2.2 adds subvolume IDs to CephFS capability and inode records.
+`93037348b1a1afd7601232d52dd4748e7f9c75f5`. Squid v19.2.8
+supports AES and AES256K, with live AES evidence. Umbrella v21.2.2
+adds subvolume IDs to CephFS capability and inode records.
 On both pins, IPv4 clients verified secure MON/MGR commands, map subscriptions
 and ticket renewal, plus CRC/AES MGR registration, all four replicated OSD
 profiles and CephFS sessions, data, capabilities and multi-frame reconnect.
@@ -26,10 +26,12 @@ rejects the v9 profile before object I/O when the MON minimum is Reef. A success
 connection does not certify every patch, configuration, platform or
 higher-level storage operation.
 
-[Release targets](SPEC.md#reference-and-release-admission) include Umbrella
-(21.2) for clients and existing daemon roles, and Squid (19.2) and Reef
-(18.2) for clients only. See the per-family evidence limits. The clients refuse
-Quincy (17.2) and earlier releases.
+The first supported patches are Umbrella v21.2.2 and Tentacle v20.2.4 for clients
+and existing daemon roles, and Squid v19.2.8 and Reef v18.2.7 for clients only.
+An earlier patch of these releases may work, but no test covers it.
+[Release targets](SPEC.md#reference-and-release-admission) state what support
+means and the evidence limits of each release. The clients refuse Quincy (17.2)
+and earlier releases.
 
 ## Choose a role
 
