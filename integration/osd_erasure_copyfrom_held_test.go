@@ -311,20 +311,20 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 		for i := range e.want.sourceKeys {
 			sources = append(sources, s.Targets[1+i].Locations)
 		}
-		if err := copyEntryOnly(s.Targets[0].Locations, hobjectHead(route), version, sources...); err != nil {
+		if err := copyEntryOnly(s.Targets[0].Locations, copyOverwriteOp(), hobjectHead(route), version, sources...); err != nil {
 			t.Fatalf("osd.%d after the requeued snapshot copy: %v", route.ID, err)
 		}
-		if err := copyEntryOnly(s.Targets[1+len(e.want.sourceKeys)].Locations, hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
+		if err := copyEntryOnly(s.Targets[1+len(e.want.sourceKeys)].Locations, "modify", hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
 			t.Fatalf("osd.%d after the requeued blocker: %v", route.ID, err)
 		}
 		r.finishEntryOnly(after, got.reply.Transaction, e.copyKey, e.want, version)
 	} else {
-		binding := copyFromHistoryWant{object: hobjectHead(route), version: version, sourceUserVersion: h.write.UserVersion}
+		binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(route), version: version, sourceUserVersion: h.write.UserVersion}
 		s := r.history(route, e.copyKey, e.writeKey, blockerKey)
 		if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 			t.Fatalf("osd.%d after the requeued copy: %v", route.ID, err)
 		}
-		if err := copyEntryOnly(s.Targets[2].Locations, hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
+		if err := copyEntryOnly(s.Targets[2].Locations, "modify", hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
 			t.Fatalf("osd.%d after the requeued blocker: %v", route.ID, err)
 		}
 		r.finish(after, got.reply.Transaction, e.copyKey, e.writeKey, binding)
@@ -371,7 +371,7 @@ func (r *copyPrimaryChangeRun) settlePinnedDestinationLoss(h *copyChunkHold, cod
 	if !sameCopy(after, written, h.write.UserVersion) {
 		t.Fatalf("the resubmission did not copy the pinned write: %s; source %s", nativeDigest(after), nativeDigest(written))
 	}
-	binding := copyFromHistoryWant{object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: h.write.UserVersion}
+	binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: h.write.UserVersion}
 	s := r.history(moved, copyKey, writeKey)
 	if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 		t.Fatalf("new primary osd.%d after the resubmission: %v", moved.ID, err)
