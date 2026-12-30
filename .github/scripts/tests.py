@@ -7,12 +7,16 @@ A native test names the cluster it needs in its doc comment. One line is one run
   //ceph:suite ip_family=6              run every test that such a cluster can serve
   func TestCephNameIntegration(t *testing.T) {
 
+A test without a line runs in the suites of its area, or where run= names it. It
+may skip only in a suite with partial=1, so it cannot skip everywhere unnoticed.
+
 A word name=value reaches the fixture as CEPH_MSGR_TEST_NAME=value, and the
 fixture owns the defaults (integration/fixture/profile.go and defineInput).
 These words are for this script instead:
 
   since=20               the first Ceph release that can run it, with the reason above
   manual=1               a long run; only by name
+  partial=1              a suite that cannot serve every test of its area
   osd_native_clients=1   compare with the C++ clients (tools/osd_native_clients.py)
 
 A test that others start, such as one in a suite, names its first release itself:
@@ -84,7 +88,7 @@ SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonCo
 # clients. A test of a role uses the packages of daemon/.
 DAEMON_ROLES_SINCE = 20
 USES_DAEMON_ROLE = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/daemon/', re.MULTILINE)
-FOR_THIS_SCRIPT = ("since", "manual", "osd_native_clients")
+FOR_THIS_SCRIPT = ("since", "manual", "partial", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it. The clients
 # are built for the default release only.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
@@ -268,6 +272,13 @@ def cases_running(test, path, cases):
         or [case for case in cases.values() if case.suite and case.area == area_of(path)]
 
 
+def tests_served(case, cases, others):
+    """The tests without a //ceph: line that this suite may not skip."""
+    if not case.suite or "partial" in case.words:
+        return set()
+    return {test for test, other in others.items() if case in cases_running(test, other.path, cases)}
+
+
 def is_smoke(case):
     return SMOKE.fullmatch(case.test) is not None and not case.suite
 
@@ -399,13 +410,13 @@ def native_clients():
     return osd_native_clients.prepared(ROOT, Path.home() / ".cache/ceph-msgr-native-clients")
 
 
-def read_results(lines, case, compared):
+def read_results(lines, case, compared, served=()):
     """(problems, skipped tests, {test: the release it needs}) of the output of one case.
 
     The fixture first says which tests each package selects. Each of them needs a
     result. A test may skip because of testcluster.NeedsCeph, and the third value
-    names it. For another reason only a suite may skip some: its cluster cannot
-    serve every test."""
+    names it. For another reason only a suite may skip some, but not the tests that
+    it has to serve: other areas have clusters for the rest."""
     selected, results, problems, late = [case.test] if case.words.get("rgw_native") else [], {}, [], {}
     for line in lines:
         announced = re.match(r"Ceph test suite \w+ selects \d+ top-level tests: (.*)", line)
@@ -421,7 +432,8 @@ def read_results(lines, case, compared):
             results[result[3]] = result[2]
     for test in selected:
         result = results.get(test, "no result")
-        may_skip = test in late or case.suite and not (compared and WITH_NATIVE_CLIENT.fullmatch(test))
+        needs_client = WITH_NATIVE_CLIENT.fullmatch(test) is not None
+        may_skip = test in late or case.suite and (not compared if needs_client else test not in served)
         if result != "PASS" and not (result == "SKIP" and may_skip):
             problems.append("%s: %s" % (test, result.lower()))
     if "PASS" not in results.values() and not problems:
@@ -429,7 +441,7 @@ def read_results(lines, case, compared):
     return problems, sorted(test for test, result in results.items() if result == "SKIP" and test not in late), late
 
 
-def run_case(case, release, evidence, deadline):
+def run_case(case, release, evidence, deadline, served=()):
     """Start the cluster of one case and run its tests. Returns its record."""
     compared = "osd_native_clients" in case.words and release == DEFAULT
     environment = {name: value for name, value in os.environ.items() if not name.startswith("CEPH_MSGR_")}
@@ -442,7 +454,7 @@ def run_case(case, release, evidence, deadline):
         for line in process.stdout:
             print(line, end="", flush=True)
             lines.append(line)
-    problems, skipped, late = read_results(lines, case, compared)
+    problems, skipped, late = read_results(lines, case, compared, served)
     if process.returncode and not problems:
         problems.append("the fixture exited with %d" % process.returncode)
     return {"result": "fail" if problems else "pass", "seconds": round(time.monotonic() - started),
@@ -470,7 +482,7 @@ def fresh_directory(release):
     return Path(directory)
 
 
-def run(entry, cases, output=None):
+def run(entry, cases, others, output=None):
     """Run one job. Returns the problems, one line each."""
     release, ends = entry["release"], time.time() + JOB_MINUTES * 60
     pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
@@ -481,7 +493,8 @@ def run(entry, cases, output=None):
         minutes = JOB_MINUTES if cases[name].manual else CASE_MINUTES
         directory = evidence / directories[name]
         directory.mkdir(parents=True, exist_ok=True)
-        records[name] = run_case(cases[name], release, directory, min(ends, time.time() + minutes * 60))
+        records[name] = run_case(cases[name], release, directory, min(ends, time.time() + minutes * 60),
+                                 tests_served(cases[name], cases, others))
         problems += [name + ": " + problem for problem in records[name]["problems"]]
     # On a desk other work looks like a leftover.
     if os.environ.get("CI"):
@@ -545,7 +558,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     cases, others = find_cases()
     if args.command == "job":
-        return 1 if run(json.loads(args.json), cases, args.output) else 0
+        return 1 if run(json.loads(args.json), cases, others, args.output) else 0
     if args.command == "cases":
         print(json.dumps({"cases": [{"name": case.name, "test": case.test, "since": case.since, "env": case_environment(case, DEFAULT)}
                                     for case in cases.values()],
@@ -581,7 +594,7 @@ def main(argv=None):
         return 0
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]
-        return 1 if any([run(entry, cases) for entry in jobs]) else 0
+        return 1 if any([run(entry, cases, others) for entry in jobs]) else 0
     write_output("jobs", json.dumps(plan(chosen, cases, args.runner)))
     return 0
 

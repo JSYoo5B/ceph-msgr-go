@@ -61,6 +61,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
 - `//ceph:suite` runs every test that such a cluster can serve. A test without a
   line of its own runs only there, or where `run=` names it. Its name chooses all
   of those cases.
+- A suite fails if it skips a test of its area that has no line of its own. If a test
+  needs more than those suites have, such as an OSD for a `mon` test, declare its
+  cluster. Tests that need the same one share it with `run=`. `partial=1` marks a suite
+  that may skip some, such as one with a single OSD.
 - A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
   fixture owns the defaults, so write only what differs.
 - `since=20` starts a cluster with that Ceph release. A test that others start, such

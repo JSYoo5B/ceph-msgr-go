@@ -261,6 +261,12 @@ class Selection(unittest.TestCase):
         for path in ("integration/mon_statfs_test.go", "integration/mon_connected_stall_test.go"):
             self.assertEqual({self.cases[name].words.get("osd") for name in self.changed(path) - self.select("smoke")}, {"1"}, path)
 
+    def test_every_test_without_a_line_has_a_suite_that_may_not_skip_it(self):
+        served = set().union(*(tests.tests_served(case, self.cases, self.others) for case in self.cases.values()))
+        for test, other in self.others.items():
+            running = tests.cases_running(test, other.path, self.cases)
+            self.assertTrue(test in served or any(not case.suite for case in running), test)
+
     def test_a_file_with_both_kinds_of_tests_runs_both(self):
         path = "integration/osd_erasure_failover_test.go"
         own = {case.name for case in self.cases.values() if case.path == path and not case.manual}
@@ -612,7 +618,7 @@ class Running(unittest.TestCase):
 
     PASSED = "Ceph test suite osd selects 1 top-level tests: TestCephAIntegration\n--- PASS: TestCephAIntegration (1.00s)\n"
 
-    def run_job(self, output, code=0, left="", suite=False, words=()):
+    def run_job(self, output, code=0, left="", suite=False, words=(), others=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "output").write_text(output)
@@ -631,7 +637,7 @@ esac""" % (root, root)}.items():
             with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(printed), \
                     mock.patch.object(tests, "native_clients", lambda: {"CEPH_MSGR_TEST_MAPEXT_ORACLE": "/client"}), \
                     mock.patch.object(tests, "leftovers", lambda before: leftovers(before, seconds=0)):
-                problems = tests.run(tests.job([case.name], "osd", "20.2.6"), {case.name: case}, results)
+                problems = tests.run(tests.job([case.name], "osd", "20.2.6"), {case.name: case}, others or {}, results)
             self.environment = dict(line.split("=", 1) for line in (root / "environment").read_text().splitlines() if line.startswith("CEPH_"))
             self.results = json.loads(results.read_text())["results"]
             self.summary, self.printed = summary.read_text(), printed.getvalue()
@@ -659,6 +665,23 @@ esac""" % (root, root)}.items():
         self.assertEqual(self.run_job(output), ["TestCephBIntegration: skip"])
         self.assertEqual(self.run_job(output, suite=True), [])
         self.assertIn("1 skipped", self.summary)
+
+    def test_a_suite_may_not_skip_a_test_that_runs_only_in_suites(self):
+        output = self.PASSED.replace("tests: ", "tests: TestCephBIntegration ") + "--- SKIP: TestCephBIntegration (0.00s)\n"
+        others = {"TestCephBIntegration": tests.Other("integration/osd_b_test.go")}
+        self.assertEqual(self.run_job(output, suite=True, others=others), ["TestCephBIntegration: skip"])
+        self.assertEqual(self.run_job(output, suite=True, words=["partial=1"], others=others), [])
+        self.assertNotIn("CEPH_MSGR_TEST_PARTIAL", self.environment)
+        # Its area has other suites, or a run= names it elsewhere.
+        others = {"TestCephBIntegration": tests.Other("integration/mon_b_test.go")}
+        self.assertEqual(self.run_job(output, suite=True, others=others), [])
+        late = output.replace("--- SKIP", "    b_test.go:12: TestCephBIntegration needs Ceph 21, and the cluster runs 20.2.6\n--- SKIP")
+        self.assertEqual(self.run_job(late, suite=True, others={"TestCephBIntegration": tests.Other("integration/osd_b_test.go")}), [])
+
+    def test_a_suite_without_the_native_clients_may_skip_their_tests(self):
+        test = "TestCephOSDSparseReadIntegration"
+        output = self.PASSED.replace("tests: ", "tests: %s " % test) + "--- SKIP: %s (0.00s)\n" % test
+        self.assertEqual(self.run_job(output, suite=True, others={test: tests.Other("integration/osd_b_test.go")}), [])
 
     def test_a_test_that_needs_a_later_release_is_left_out_by_name(self):
         reason = "    b_test.go:12: TestCephBIntegration needs Ceph 20, and the cluster runs 19.2.8\n"
@@ -695,7 +718,7 @@ esac""" % (root, root)}.items():
         # The fixture does not write over the files of an earlier run.
         case, used = tests.Case("TestCephAIntegration", "integration/osd_a_test.go", False, []), []
 
-        def run_case(case, release, directory, ends):
+        def run_case(case, release, directory, ends, served):
             (directory / "stream.jsonl").open("x").close()
             used.append((release, directory))
             return {"result": "pass", "seconds": 0, "problems": [], "skipped": [], "late": {}, "output": []}
@@ -703,7 +726,7 @@ esac""" % (root, root)}.items():
                 tests, ROOT=Path(root), run_case=run_case, pull=lambda image: None, docker_resources=set), \
                 mock.patch.dict(os.environ, {"CI": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
             for release in ("20.2.6", "20.2.4", "20.2.6"):
-                self.assertEqual(tests.run(tests.job([case.name], "osd", release), {case.name: case}), [])
+                self.assertEqual(tests.run(tests.job([case.name], "osd", release), {case.name: case}, {}), [])
         self.assertEqual(len({directory for _, directory in used}), 3)
         for release, directory in used:
             self.assertEqual(directory.parents[1], Path(root) / "artifacts")

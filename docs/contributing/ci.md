@@ -152,7 +152,7 @@ python3 .github/scripts/tests.py run 'TestCephMapWaitIntegration key_type=aes' -
 | Message | Meaning |
 | --- | --- |
 | `TestX: fail` | An assertion failed. Read the output from the first error. |
-| `TestX: skip` | The test skipped itself on a cluster that was declared for it. |
+| `TestX: skip` | The test skipped itself on a cluster that was declared for it, or in a suite of its area. If the suite cannot serve it, [declare its cluster](testing.md#declaring-the-cluster). |
 | `no test passed` | Every test of the cluster skipped. If they need a later release, the cluster lacks `since=`. |
 | `TestX: no result` | The process ended first: a panic, a timeout or a cancelled job. |
 | `left behind: container ...` | The tests ended, but something was still there a minute later. |
