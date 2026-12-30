@@ -62,6 +62,9 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"adds MON MDSENC", delta(1, Profile{MonMaps: true}), [2]uint64{0x0000000020000000, 0x0000000020000000}},
 		{"adds MON CACHEPOOL", delta(1, Profile{MonCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
 		{"adds OSD CACHEPOOL", delta(4, Profile{OSDCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
+		// A caller that evaluates default CRUSH maps adds bits 18, 25, 41 and
+		// 48, and requires none of them.
+		{"adds OSD default CRUSH", delta(4, Profile{OSDCrush: true}), [2]uint64{0x0001020002040000, 0}},
 		// The MGR acceptor's SERVER_IDENT to an OSD peer: the base plus UID
 		// (0), PGID64 (9) and OSDENC (13), which the stock OSD requires of its
 		// MGR, and SERVER_LUMINOUS (21); required is native DaemonServer's
