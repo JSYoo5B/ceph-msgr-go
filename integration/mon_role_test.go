@@ -300,6 +300,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
 func TestCephMonRoleIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20) // a daemon role, which a suite starts too
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
 		t.Skip("requires the disposable fixture")

@@ -161,9 +161,11 @@ func (r *mdsNativeRun) moveData(pool string, connections *sync.Map) {
 // the stock rank from the test rank. The stock layout belongs to the file,
 // outside this backtrace-only write (v20.2.4 src/mds/CInode.cc and
 // src/mds/PurgeQueue.cc). A separate CREATE loses its reply across a PG move.
+// It starts with Tentacle because runMDSNative runs the MDS role, which this
+// file does not import.
 //
 //spec:live MDS daemon object traffic
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=mds-role-control,mds-role-data,mgr-daemon-control,mgr-peer-mds
+//ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=mds-role-control,mds-role-data,mgr-daemon-control,mgr-peer-mds since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephOSDErasureK2M2MDSRoleDataIntegration(t *testing.T) {

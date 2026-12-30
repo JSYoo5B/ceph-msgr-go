@@ -176,7 +176,7 @@ that the fixture kept.
 | Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All but `osd` |
-| Squid 19.2.8 | `rbd`, `rgw`, without the tests that start with Tentacle |
+| Squid 19.2.8 | All but `osd`, without the tests that start with Tentacle, such as those of the daemon roles |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
 areas, and a selection that names another area or test is refused. So is a pattern that
@@ -184,8 +184,8 @@ reaches one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each are
 cluster that its tests declare, except those that start with a later release.
 `tests.py list rbd --release 19.2.8` shows what is left.
 
-The library supports more releases than CI tests. Reef, the `osd` tests of Umbrella
-and the other areas of Squid have only the evidence that SPEC.md records. They are
+The library supports more releases than CI tests. Reef and the `osd` tests of
+Umbrella and Squid have only the evidence that SPEC.md records. They are
 added one area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ### Later patches
@@ -224,7 +224,7 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-tested release in its areas, 134 jobs. Its required check is `Release tests` instead
+tested release in its areas. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 
