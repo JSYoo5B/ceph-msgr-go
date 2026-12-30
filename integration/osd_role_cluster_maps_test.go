@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,10 +25,12 @@ import (
 // osd.0 and the Go OSD r: osd.0 applied a map that the Go OSD sent, and the Go
 // OSD received one that osd.0 sent.
 //
-// The MON tells one OSD at random about a new epoch, so it can overtake the map
-// of the Go OSD. Such a round shows nothing and another one follows. A map that
-// osd.0 does not receive is a failure. While held names an old epoch, osd.0
-// learns from heartbeats that the Go OSD needs maps.
+// Each MON tells one OSD at random about a new epoch, so it can overtake the map
+// of the Go OSD. Such a round shows nothing and another one follows. A MON picks
+// among the OSDs that are connected to it, so both OSDs must use the same MON:
+// alone on its MON, osd.0 is told in every round. A map that osd.0 does not
+// receive is a failure. While held names an old epoch, osd.0 learns from
+// heartbeats that the Go OSD needs maps.
 func checkClusterMaps(t *testing.T, ctx context.Context, admin *control.Client, dir, pool string, r *peeringReplica, held *atomic.Uint32) {
 	observer, err := client.Open(ctx, admin, stockPublicTarget(t, ctx, admin))
 	if err != nil {
@@ -85,6 +88,47 @@ func checkClusterMaps(t *testing.T, ctx context.Context, admin *control.Client, 
 	if !received || !sent {
 		t.Fatalf("map receipt %v, stock catch-up %v", received, sent)
 	}
+}
+
+// monitorOfStockOSD returns the one of seeds that reaches the MON to which osd.0
+// is connected. The stock OSD keeps the first MON that answers it, which can be
+// any of them.
+func monitorOfStockOSD(t *testing.T, ctx context.Context, admin *control.Client, seeds []string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var name string
+	waitFor(t, ctx, "osd.0 to be connected to one MON", func() bool {
+		var names []string
+		for _, member := range admin.Snapshot().Monitor.Members {
+			result, err := admin.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"sessions","format":"json"}`)})
+			var sessions []struct {
+				Name string `json:"name"`
+				Open bool   `json:"open"`
+			}
+			if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &sessions) != nil {
+				t.Fatalf("MON %s sessions: code %d %q %v", member.Name, result.Code, result.Message, err)
+			}
+			for _, s := range sessions {
+				if s.Open && s.Name == "osd.0" {
+					names = append(names, member.Name)
+				}
+			}
+		}
+		if len(names) != 1 {
+			return false
+		}
+		name = names[0]
+		return true
+	})
+	for _, seed := range seeds {
+		if endpoint, _, _ := strings.Cut(strings.TrimPrefix(seed, "v2:"), "/"); monNameOf(t, ctx, admin, endpoint) == name {
+			t.Logf("osd.0 is connected to MON %s", name)
+			return seed
+		}
+	}
+	t.Fatalf("no seed of %v reaches MON %s", seeds, name)
+	return ""
 }
 
 func receiveClusterMaps(t *testing.T, ctx context.Context, r *peeringReplica, epoch uint32) bool {

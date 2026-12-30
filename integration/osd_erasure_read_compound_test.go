@@ -40,7 +40,8 @@ import (
 // is refused on EC, with the earlier STAT output kept; rbd.get_object_prefix
 // gets -ENOENT at that operation for the absent OMAP key; a false CMPXATTR and
 // a CMPEXT mismatch after an asynchronous READ keep that READ's bytes, and
-// ASSERT_VER below the version fails first with no output.
+// ASSERT_VER below the version fails first with no output. Umbrella accepts the
+// OMAP write and hello.replay on this optimized pool, so these two do not run there.
 //
 // Refused by the client before submission, with the next transaction ID
 // unchanged: the CHECKSUM and SPARSE_READ compound subsets, which stay
@@ -128,6 +129,11 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		{"assert-lower-read", []readCompoundOp{rcAssert(v - 1), rcRead(0, 8)}, -34, 0},
 	}
 	for _, tc := range cases {
+		if tc.code == -95 && erasureOptimizedAccepts() {
+			// Issue 996 brings it back with the output of the method.
+			t.Logf("not run: %s, which this release accepts on an optimized pool", tc.name)
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			ops := make([]osd.Operation, len(tc.ops))
 			for i, op := range tc.ops {
@@ -142,16 +148,21 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 			return
 		}
 	}
-	t.Run("omap-write-eopnotsupp", func(t *testing.T) {
-		set := osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k1", Value: []byte("v1")}}}}
-		r := replicatedPGRequest(route, set)
-		r.ModificationTime = osd.Time{Seconds: 1700000800}
-		reply, err := o.Request(ctx, r)
-		var server *osd.Error
-		if !errors.As(err, &server) || server.Code != -95 || reply.Code != -95 || len(reply.Operations) != 1 || reply.Operations[0].Code != osd.SetOmapValues {
-			t.Fatal("an EC OMAP write was not refused with -95", reply.Code, err)
-		}
-	})
+	if erasureOptimizedAccepts() {
+		// Issue 996 covers the OMAP writes that this release accepts.
+		t.Log("not run: omap-write-eopnotsupp, which this release accepts on an optimized pool")
+	} else {
+		t.Run("omap-write-eopnotsupp", func(t *testing.T) {
+			set := osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k1", Value: []byte("v1")}}}}
+			r := replicatedPGRequest(route, set)
+			r.ModificationTime = osd.Time{Seconds: 1700000800}
+			reply, err := o.Request(ctx, r)
+			var server *osd.Error
+			if !errors.As(err, &server) || server.Code != -95 || reply.Code != -95 || len(reply.Operations) != 1 || reply.Operations[0].Code != osd.SetOmapValues {
+				t.Fatal("an EC OMAP write was not refused with -95", reply.Code, err)
+			}
+		})
+	}
 	t.Run("re-execution-doubles-a-call-natively", func(t *testing.T) {
 		say := rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))
 		for _, tc := range []struct {
