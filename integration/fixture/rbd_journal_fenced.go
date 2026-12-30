@@ -252,15 +252,50 @@ type rbdJournalFencePG struct {
 	State string `json:"state"`
 }
 
-// rbdJournalFenceOps are the fence's native reads and its one command.
+// rbdJournalFenceOps are the fence's native reads, its one command and its
+// map request.
 type rbdJournalFenceOps struct {
 	blocklist func(ctx context.Context) ([]mdsSessionsBlock, error)
 	add       func(ctx context.Context, address string) error
-	held      rbdJournalHeldOps
-	// bound limits the wait for the PG's map, pause is the time between
-	// two looks.
+	// fetch makes the primary of a PG ask for the newest map. The MON sends
+	// a map to one random OSD, and the others hear of it from each other's
+	// heartbeats, which can take longer than the replica stays paused.
+	fetch func(ctx context.Context, pgid string) error
+	held  rbdJournalHeldOps
+	// bound limits the wait for the maps of all PGs together, with the
+	// reads and requests in it. pause is the time between two looks.
 	bound, pause time.Duration
 }
+
+// awaitMap waits until the PG pgid has a map of at least epoch. It asks for
+// the map before each pause. It returns the last answer of the PG and the
+// number of looks, also with an error.
+func (ops rbdJournalFenceOps) awaitMap(ctx context.Context, pgid string, epoch uint32) (last rbdJournalPGQuery, polls int, err error) {
+	for {
+		polls++
+		// The PG's own map epoch is its query's.
+		q, err := ops.held.query(ctx, pgid)
+		if err != nil {
+			return last, polls, fmt.Errorf("read the map epoch of PG %s: %w", pgid, err)
+		}
+		last = q
+		if q.Epoch >= epoch {
+			return last, polls, nil
+		}
+		if err := ops.fetch(ctx, pgid); err != nil {
+			return last, polls, fmt.Errorf("request the fenced map for PG %s: %w", pgid, err)
+		}
+		select {
+		case <-ctx.Done():
+			return last, polls, fmt.Errorf("PG %s did not reach the fenced map: %w", pgid, ctx.Err())
+		case <-time.After(ops.pause):
+		}
+	}
+}
+
+// rbdJournalFenceBound limits the fence's wait for the maps. A replica stays
+// paused meanwhile, under a lease of 14 s.
+const rbdJournalFenceBound = 8 * time.Second
 
 // rbdJournalFenceAddress blocklists address and waits until the PG pgid on
 // osd, and every PG of also, has a map with the entry.
@@ -290,46 +325,20 @@ func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid s
 	if r.Epoch, r.Down, err = ops.held.down(ctx); err != nil {
 		return r, err
 	}
-	// The PG's own map epoch is its query's.
-	for deadline := time.Now().Add(ops.bound); ; {
-		r.Polls++
-		q, err := ops.held.query(ctx, pgid)
+	wait, stop := context.WithTimeout(ctx, ops.bound)
+	defer stop()
+	q, polls, err := ops.awaitMap(wait, pgid, r.Epoch)
+	r.PGEpoch, r.PGState, r.Polls = q.Epoch, q.State, polls
+	if err != nil {
+		return r, err
+	}
+	for _, other := range also {
+		q, polls, err := ops.awaitMap(wait, other, r.Epoch)
+		r.Polls += polls
 		if err != nil {
 			return r, err
 		}
-		r.PGEpoch, r.PGState = q.Epoch, q.State
-		if q.Epoch >= r.Epoch {
-			break
-		}
-		if !time.Now().Before(deadline) {
-			return r, errors.New("the primary's PG did not reach the fenced map")
-		}
-		select {
-		case <-ctx.Done():
-			return r, ctx.Err()
-		case <-time.After(ops.pause):
-		}
-	}
-	for _, other := range also {
-		for deadline := time.Now().Add(ops.bound); ; {
-			r.Polls++
-			q, err := ops.held.query(ctx, other)
-			if err != nil {
-				return r, err
-			}
-			if q.Epoch >= r.Epoch {
-				r.Also = append(r.Also, rbdJournalFencePG{PGID: other, Epoch: q.Epoch, State: q.State})
-				break
-			}
-			if !time.Now().Before(deadline) {
-				return r, fmt.Errorf("PG %s did not reach the fenced map", other)
-			}
-			select {
-			case <-ctx.Done():
-				return r, ctx.Err()
-			case <-time.After(ops.pause):
-			}
-		}
+		r.Also = append(r.Also, rbdJournalFencePG{PGID: other, Epoch: q.Epoch, State: q.State})
 	}
 	if r.Ops, err = ops.held.inFlight(ctx, osd); err != nil {
 		return r, err
@@ -587,7 +596,15 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 		if err != nil {
 			return "fence", nil, err
 		}
-		ops := rbdJournalFenceOps{blocklist: c.mdsSessionsBlocklist, held: held, bound: 8 * time.Second, pause: 200 * time.Millisecond,
+		primaries := map[string]int{p.PGID: p.ActingPrimary}
+		ops := rbdJournalFenceOps{blocklist: c.mdsSessionsBlocklist, held: held, bound: rbdJournalFenceBound, pause: 200 * time.Millisecond,
+			// The command needs no PG, so a paused OSD cannot hold it. A
+			// listing of the PG goes on to the next PG, which that OSD may
+			// lead.
+			fetch: func(ctx context.Context, pgid string) error {
+				_, err := c.cluster.Ceph(ctx, "tell", "osd."+strconv.Itoa(primaries[pgid]), "get_latest_osdmap")
+				return err
+			},
 			add: func(ctx context.Context, address string) error {
 				_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "add", address)
 				return err
@@ -601,6 +618,7 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 				return "fence", nil, err
 			}
 			also = append(also, header.PGID)
+			primaries[header.PGID] = header.ActingPrimary
 		}
 		if c.profile.rbdJournalMultiPGFenced() {
 			// PG B, led by another OSD, holds the second append.
@@ -609,6 +627,7 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 				return "fence", nil, err
 			}
 			also = append(also, second.PGID)
+			primaries[second.PGID] = second.ActingPrimary
 		}
 		fence, err := rbdJournalFenceAddress(ctx, x.lockOwnerAddresses[0], x.journalHeldPrimary, p.PGID, also, ops)
 		return "fence", fence, err

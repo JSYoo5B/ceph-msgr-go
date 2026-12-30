@@ -120,15 +120,26 @@ func TestRBDJournalOSDInfoDecoder(t *testing.T) {
 	}
 }
 
-// fakeRBDJournalFence is a cluster whose MON lists blocks, whose OSDMap is
-// at epoch and whose PG query answers the epochs of pg in turn.
+// fakeRBDJournalFence is a cluster whose MON lists blocks and whose OSDMap is
+// at epoch. The primary of each PG in pgs has the map of that epoch, and gets
+// the newest one only when it is made to fetch it.
 type fakeRBDJournalFence struct {
 	blocks  []mdsSessionsBlock
 	epoch   uint32
-	pg      []uint32
+	pgs     map[string]uint32
 	added   []string
 	refuse  bool
 	ignored bool
+	// fetching replaces the effect of a map request.
+	fetching func(ctx context.Context, pgid string) error
+	// begun is the time of the blocklist command. steps are what followed
+	// it, each with the time since then.
+	begun time.Time
+	steps []string
+}
+
+func (f *fakeRBDJournalFence) step(what string) {
+	f.steps = append(f.steps, what+" "+time.Since(f.begun).String())
 }
 
 func (f *fakeRBDJournalFence) ops() rbdJournalFenceOps {
@@ -138,6 +149,7 @@ func (f *fakeRBDJournalFence) ops() rbdJournalFenceOps {
 			if f.refuse {
 				return errors.New("refused")
 			}
+			f.begun = time.Now()
 			f.added = append(f.added, address)
 			if !f.ignored {
 				f.blocks = append(f.blocks, mdsSessionsBlock{Address: address, Until: "later"})
@@ -145,16 +157,22 @@ func (f *fakeRBDJournalFence) ops() rbdJournalFenceOps {
 			}
 			return nil
 		},
+		fetch: func(ctx context.Context, pgid string) error {
+			f.step("fetch " + pgid)
+			if f.fetching != nil {
+				return f.fetching(ctx, pgid)
+			}
+			f.pgs[pgid] = f.epoch
+			return nil
+		},
 		held: rbdJournalHeldOps{
 			down: func(context.Context) (uint32, []int, error) { return f.epoch, []int{}, nil },
-			query: func(context.Context, string) (rbdJournalPGQuery, error) {
-				e := f.pg[0]
-				if len(f.pg) > 1 {
-					f.pg = f.pg[1:]
-				}
-				return rbdJournalPGQuery{State: "active+clean", Epoch: e}, nil
+			query: func(_ context.Context, pgid string) (rbdJournalPGQuery, error) {
+				f.step("query " + pgid)
+				return rbdJournalPGQuery{State: "active+clean", Epoch: f.pgs[pgid]}, nil
 			},
 			inFlight: func(_ context.Context, osd int) ([]rbdJournalHeldOp, error) {
+				f.step("ops")
 				return []rbdJournalHeldOp{{OSD: osd, Client: "client.9", Transaction: 4}}, nil
 			},
 		},
@@ -168,17 +186,17 @@ func TestRBDJournalFenceAddress(t *testing.T) {
 
 func testRBDJournalFenceAddress(t *testing.T) {
 	ctx := context.Background()
-	f := &fakeRBDJournalFence{epoch: 30, pg: []uint32{30, 30, 31}}
+	f := &fakeRBDJournalFence{epoch: 30, pgs: map[string]uint32{"3.0": 30}}
 	r, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", nil, f.ops())
 	if err != nil || !slices.Equal(f.added, []string{"10.0.0.11:0/7"}) || !slices.Equal(r.Commands, []string{"osd blocklist add 10.0.0.11:0/7"}) || len(r.BlocklistBefore) != 0 ||
-		len(r.Blocklist) != 1 || r.Epoch != 31 || r.PGEpoch != 31 || r.Polls != 3 || len(r.Ops) != 1 || r.Ops[0].OSD != 0 {
+		len(r.Blocklist) != 1 || r.Epoch != 31 || r.PGEpoch != 31 || r.Polls != 2 || len(r.Ops) != 1 || r.Ops[0].OSD != 0 {
 		t.Fatal("fence differs", r, err)
 	}
 	for name, f := range map[string]*fakeRBDJournalFence{
-		"blocklisted before":   {blocks: []mdsSessionsBlock{{Address: "10.0.0.11:0/7"}}, epoch: 30, pg: []uint32{31}},
-		"command refused":      {epoch: 30, pg: []uint32{31}, refuse: true},
-		"MON lists no entry":   {epoch: 30, pg: []uint32{31}, ignored: true},
-		"PG never has the map": {epoch: 30, pg: []uint32{30}},
+		"blocklisted before":   {blocks: []mdsSessionsBlock{{Address: "10.0.0.11:0/7"}}, epoch: 30, pgs: map[string]uint32{"3.0": 31}},
+		"command refused":      {epoch: 30, pgs: map[string]uint32{"3.0": 31}, refuse: true},
+		"MON lists no entry":   {epoch: 30, pgs: map[string]uint32{"3.0": 31}, ignored: true},
+		"PG never has the map": {epoch: 30, pgs: map[string]uint32{"3.0": 30}, fetching: func(context.Context, string) error { return nil }},
 	} {
 		if _, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", nil, f.ops()); err == nil {
 			t.Fatal("fence accepted:", name)
@@ -190,6 +208,79 @@ func testRBDJournalFenceAddress(t *testing.T) {
 	if _, err := rbdJournalFenceAddress(ctx, "", 0, "3.0", nil, (&fakeRBDJournalFence{}).ops()); err == nil {
 		t.Fatal("a fence without an address accepted")
 	}
+}
+
+// The primary of each PG that has an older map is asked to fetch the new one
+// before the fence pauses, and one that has it is not asked.
+func TestRBDJournalFenceRequestsTheMapBeforeItWaits(t *testing.T) {
+	for name, c := range map[string]struct {
+		journal, other uint32
+		want           []string
+	}{
+		"both have an older map": {30, 30, []string{"query 3.0 0s", "fetch 3.0 0s", "query 3.0 1ms", "query 4.1 1ms", "fetch 4.1 1ms", "query 4.1 2ms", "ops 2ms"}},
+		"only the journal PG":    {30, 31, []string{"query 3.0 0s", "fetch 3.0 0s", "query 3.0 1ms", "query 4.1 1ms", "ops 1ms"}},
+		"only the other PG":      {31, 30, []string{"query 3.0 0s", "query 4.1 0s", "fetch 4.1 0s", "query 4.1 1ms", "ops 1ms"}},
+		"both have the map":      {31, 31, []string{"query 3.0 0s", "query 4.1 0s", "ops 0s"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := &fakeRBDJournalFence{epoch: 30, pgs: map[string]uint32{"3.0": c.journal, "4.1": c.other}}
+				r, err := rbdJournalFenceAddress(t.Context(), "10.0.0.11:0/7", 0, "3.0", []string{"4.1"}, f.ops())
+				if err != nil || r.PGEpoch != 31 || !slices.Equal(r.Also, []rbdJournalFencePG{{PGID: "4.1", Epoch: 31, State: "active+clean"}}) {
+					t.Fatal("fence differs", r, err)
+				}
+				if !slices.Equal(f.steps, c.want) {
+					t.Fatalf("the fence took the steps %q, want %q", f.steps, c.want)
+				}
+			})
+		})
+	}
+}
+
+// A failed request ends the fence at once, whichever PG it was for.
+func TestRBDJournalFenceEndsWithAFailedMapRequest(t *testing.T) {
+	for pgid, want := range map[string][]string{
+		"3.0": {"query 3.0 0s", "fetch 3.0 0s"},
+		"4.1": {"query 3.0 0s", "fetch 3.0 0s", "query 3.0 1ms", "query 4.1 1ms", "fetch 4.1 1ms"},
+	} {
+		t.Run(pgid, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				failure := errors.New("synthetic request failure")
+				f := &fakeRBDJournalFence{epoch: 30, pgs: map[string]uint32{"3.0": 30, "4.1": 30}}
+				f.fetching = func(_ context.Context, asked string) error {
+					if asked == pgid {
+						return failure
+					}
+					f.pgs[asked] = f.epoch
+					return nil
+				}
+				_, err := rbdJournalFenceAddress(t.Context(), "10.0.0.11:0/7", 0, "3.0", []string{"4.1"}, f.ops())
+				if !errors.Is(err, failure) || !slices.Equal(f.steps, want) {
+					t.Fatalf("the fence took the steps %q, want %q: %v", f.steps, want, err)
+				}
+			})
+		})
+	}
+}
+
+// The PGs share one bound, which also ends a request that does not return.
+func TestRBDJournalFenceBoundCoversItsMapRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeRBDJournalFence{epoch: 30, pgs: map[string]uint32{"3.0": 30, "4.1": 30}}
+		f.fetching = func(ctx context.Context, asked string) error {
+			if asked == "3.0" {
+				time.Sleep(30 * time.Millisecond)
+				f.pgs[asked] = f.epoch
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		_, err := rbdJournalFenceAddress(t.Context(), "10.0.0.11:0/7", 0, "3.0", []string{"4.1"}, f.ops())
+		if took := time.Since(f.begun); !errors.Is(err, context.DeadlineExceeded) || took != 50*time.Millisecond {
+			t.Fatal("the fence did not end at its bound", took, err)
+		}
+	})
 }
 
 func TestRBDJournalAlignPrimary(t *testing.T) {
