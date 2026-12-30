@@ -120,10 +120,10 @@ func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, 
 
 // PoolStat is pool_stat_t version 7, the version a Tentacle MGR encodes.
 type PoolStat struct {
-	Sum                    cephmgr.ObjectStatSum
+	Sum                    ceph.ObjectStatSum
 	LogSize, OnDiskLogSize int64
 	Up, Acting             int32
-	Store                  cephmgr.StoreStatfs
+	Store                  ceph.StoreStatfs
 	NumStoreStats          int32
 }
 
