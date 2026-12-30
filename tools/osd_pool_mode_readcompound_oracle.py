@@ -3,8 +3,8 @@
 Test-only; never product code. Action seed replaces one object of an owned
 pool with the given bytes, xattrs and OMAP entries in one native write op
 (remove, then write_full, setxattr each, omap_set2 when entries are given)
-with a fixed mtime, and returns its native snapshot. On an erasure-coded pool
-the caller seeds no OMAP: the pinned OSD refuses every OMAP write there.
+with a fixed mtime, and returns its native snapshot. An erasure-coded pool
+takes OMAP entries only if it is an optimized one of Umbrella.
 
 Action execute builds ONE rados_read_op from the listed actions, in order,
 and runs one rados_read_op_operate with no flags. Each action is one native C
