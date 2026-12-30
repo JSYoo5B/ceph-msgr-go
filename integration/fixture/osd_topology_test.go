@@ -63,7 +63,7 @@ func TestOSDTopologyErasureCapacityProfile(t *testing.T) {
 		"MemStore":            {"CEPH_MSGR_TEST_OSD_STORE": "memstore"},
 		"reply-v8":            {"CEPH_MSGR_TEST_OSD_PROFILE": "replicated-pg-reply-v8"},
 		"request-v9":          {"CEPH_MSGR_TEST_OSD_PROFILE": "replicated-pg-request-v9-reply-v8"},
-		"broad selector":      {"CEPH_MSGR_TEST_RUN": "^TestCeph(OSD|MonOSDMaps|MonPoolOp|MonStatfs|MonMapVersion|MonServiceMap).*Integration$"},
+		"broad selector":      {"CEPH_MSGR_TEST_RUN": "^TestCeph(OSD|MonOSDMaps).*Integration$"},
 		"legacy EC test":      {"CEPH_MSGR_TEST_RUN": "^TestCephOSDErasureIntegration$"},
 		"k2m1 failover":       {"CEPH_MSGR_TEST_RUN": "^TestCephOSDErasureOptimizedFailoverIntegration$"},
 		"joined selectors":    {"CEPH_MSGR_TEST_RUN": "^TestCephOSDErasure(K2M2|OptimizedK2M2(Failover)?)Integration$"},

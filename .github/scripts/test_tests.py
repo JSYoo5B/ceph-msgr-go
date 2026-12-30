@@ -250,6 +250,17 @@ class Selection(unittest.TestCase):
         for name in named:
             self.assertRegex("TestCephNamedManagerTellIntegration", self.cases[name].words["run"])
 
+    def test_a_mon_test_that_needs_an_osd_gets_one(self):
+        # The suites of its area have none, and Squid does not run the area osd.
+        self.assertFalse([name for name in self.area("mon") if self.cases[name].suite and "osd" in self.cases[name].words])
+        for test in ("TestCephMonPoolOpIntegration", "TestCephMonPoolOpConnectedStopIntegration", "TestCephMonPoolOp*",
+                     "TestCephMonStatfsIntegration", "TestCephMonServiceMapIntegration", "TestCephMonMapVersionConnectedStopIntegration"):
+            for release in ("20.2.6", "19.2.8"):
+                with self.subTest(test, release=release):
+                    self.assertEqual({self.cases[name].words.get("osd") for name in self.select(test, release=release)}, {"1"})
+        for path in ("integration/mon_statfs_test.go", "integration/mon_connected_stall_test.go"):
+            self.assertEqual({self.cases[name].words.get("osd") for name in self.changed(path) - self.select("smoke")}, {"1"}, path)
+
     def test_a_file_with_both_kinds_of_tests_runs_both(self):
         path = "integration/osd_erasure_failover_test.go"
         own = {case.name for case in self.cases.values() if case.path == path and not case.manual}
