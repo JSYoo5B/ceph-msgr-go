@@ -2,6 +2,7 @@ import contextlib
 import fnmatch
 import http.client
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -644,8 +645,9 @@ esac""" % (root, root)}.items():
             return [problem.removeprefix(case.name + ": ") for problem in problems]
 
     def test_a_pass_records_the_case(self):
-        self.assertEqual(self.run_job(self.PASSED), [])
-        self.assertEqual(self.results, {"TestCephAIntegration": {"result": "pass", "seconds": 0}})
+        with mock.patch.object(tests.time, "monotonic", side_effect=itertools.count(1000, 95)):  # not the speed of this machine
+            self.assertEqual(self.run_job(self.PASSED), [])
+        self.assertEqual(self.results, {"TestCephAIntegration": {"result": "pass", "seconds": 95}})
         self.assertEqual(self.environment["CEPH_MSGR_TEST_RUN"], "^TestCephAIntegration$")
         self.assertNotIn("CEPH_MSGR_TEST_OSD", self.environment, "nothing is inherited")
 
