@@ -196,6 +196,42 @@ func TestEveryDeclaredClusterIsAdmitted(t *testing.T) {
 	}
 }
 
+// A cluster that names no key type gets AES keys and service tickets on Reef, which
+// has no other, and keeps the default of the reference on the other releases.
+func TestEveryDeclaredClusterGetsAKeyTypeOfItsRelease(t *testing.T) {
+	seen := 0
+	for _, release := range cephReleases.Releases {
+		for _, cluster := range declaredClusters(t) {
+			if cluster.Since > int(release.Number) || cluster.Params["key_type"] != "" || cluster.Params["service_cipher"] != "" {
+				continue
+			}
+			on := declaredCluster{ID: cluster.ID, Params: maps.Clone(cluster.Params)}
+			on.Params["ceph"] = release.Version
+			p, err := on.profile()
+			want := "aes256k"
+			if release.Family == "reef" {
+				want = "aes"
+			}
+			env := p.containerEnvironment()
+			if err != nil || p.keyType != want || p.serviceCipher != want || env["CEPH_MSGR_TEST_KEY_TYPE"] != want {
+				t.Errorf("%s on %s: keys %q, service tickets %q, %v", cluster.ID, release.Version, p.keyType, p.serviceCipher, err)
+			}
+			seen++
+		}
+	}
+	if seen == 0 {
+		t.Fatal("every cluster names its key type")
+	}
+	for _, name := range []string{"CEPH_MSGR_TEST_KEY_TYPE", "CEPH_MSGR_TEST_SERVICE_CIPHER"} {
+		for _, version := range []string{"18.2.7", "18.2.8"} {
+			env := map[string]string{cephEnv: version, name: "aes256k"}
+			if _, err := loadProfile(func(name string) string { return env[name] }); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=aes256k is admitted on %s: %v", name, version, err)
+			}
+		}
+	}
+}
+
 // Every native test runs on some cluster. A test without its own //ceph: line
 // runs in the suites whose fixture selects it, and may skip in some of them.
 func TestEveryNativeTestRunsSomewhere(t *testing.T) {
