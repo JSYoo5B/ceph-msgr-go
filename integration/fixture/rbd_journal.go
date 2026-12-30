@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -476,6 +477,39 @@ func (c *fixtureCluster) rbdJournalReadPrimaryTemp(ctx context.Context, pgid str
 		return false, errors.New("native OSDMap primary_temp unavailable")
 	}
 	return rbdJournalPrimaryTempNames(dump.PrimaryTemp, pgid)
+}
+
+// rbdJournalClearPrimaryTemp asks the MON to drop the primary override of pgid.
+// Quincy has no `osd rm-primary-temp`, and its CLI refuses the -1 that its MON
+// takes instead (mon/MonCommands.h and pybind/ceph_argparse.py at v17.2.8). Its MON
+// also drops an override that names the primary the PG has without one
+// (OSDMap::clean_temps in osd/OSDMap.cc). With the default primary affinity, which
+// the fixture keeps, that is the first member of the up set. The caller verifies the
+// OSDMap afterwards.
+func rbdJournalClearPrimaryTemp(ctx context.Context, release uint8, pgid string, command func(context.Context, ...string) ([]byte, error)) error {
+	if release >= 18 {
+		_, err := command(ctx, "osd", "rm-primary-temp", pgid)
+		return err
+	}
+	data, err := command(ctx, "pg", "map", pgid, "--format", "json")
+	if err != nil {
+		return err
+	}
+	var placed struct {
+		PGID string `json:"pgid"`
+		Up   []int  `json:"up"`
+	}
+	if len(data) > mdsFreshJSONLimit || json.Unmarshal(data, &placed) != nil || placed.PGID != pgid {
+		return fmt.Errorf("native placement of PG %s unavailable", pgid)
+	}
+	// An erasure-coded PG keeps the slot of a missing shard.
+	const none = math.MaxInt32
+	primary := slices.IndexFunc(placed.Up, func(osd int) bool { return osd >= 0 && osd != none })
+	if primary < 0 {
+		return fmt.Errorf("PG %s has no OSD up to take its primary override back", pgid)
+	}
+	_, err = command(ctx, "osd", "primary-temp", pgid, strconv.Itoa(placed.Up[primary]))
+	return err
 }
 
 // rbdJournalPrimaryTempNames says whether the primary_temp array of `osd
