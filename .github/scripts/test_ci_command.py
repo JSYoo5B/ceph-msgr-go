@@ -505,12 +505,12 @@ class Refusal(Case):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for body in ("/ci require rgw on 18.2.7", "/ci run rgw on all", "/ci require rbd rgw on all", "/ci require rbd on all\n/ci run rgw on 18.2.7"):
             with self.subTest(body):
-                self.refused(body, "rgw needs rgw, and 18.2.7 runs only rbd")
+                self.refused(body, "rgw needs rgw, and 18.2.7 runs only mon, mgr, rbd")
         for body in ("/ci run smoke on 18.2.7", "/ci require smoke on all"):
-            with self.subTest(body):
+            with self.subTest(body), mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("rbd",)}):  # without a smoke test
                 self.refused(body, "smoke has no test that runs on 18.2.7")
         self.refused("/ci require TestCephRBDCloneIntegration on 18.2.7", "needs a later release than 18.2.7 for TestCephRBDCloneIntegration")
-        self.assertEqual(self.say("/ci require rbd on 18.2.7"), ["ci require: rbd on 18.2.7"])
+        self.assertEqual(self.say("/ci require rbd mon on 18.2.7"), ["ci require: rbd on 18.2.7", "ci require: mon on 18.2.7"])
 
     def test_a_test_that_starts_with_a_later_release_is_refused(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))

@@ -180,7 +180,7 @@ release is tested: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8 and Reef 18.2.
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All but `osd` |
 | Squid 19.2.8 | All but `osd`, without the tests that start with Tentacle, such as those of the daemon roles |
-| Reef 18.2.7 | `rbd`, without the tests that start with Squid or Tentacle |
+| Reef 18.2.7 | `mon`, `mgr` and `rbd`, without the tests that start with Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
 areas, and a selection that names another area or test is refused. So is a pattern that
@@ -188,9 +188,7 @@ reaches one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each are
 cluster that its tests declare, except those that start with a later release.
 `tests.py list rbd --release 19.2.8` shows what is left.
 
-No smoke test runs on Reef yet, because the one of `rbd` starts with Tentacle. `smoke`
-is therefore refused on 18.2.7, also as part of `all`: name the other releases, or
-`rbd`. A cluster on Reef has AES keys and service tickets, the only type of that release.
+A cluster on Reef has AES keys and service tickets, the only type of that release.
 
 The library supports more than CI tests. The `osd` tests of Umbrella and Squid and
 the other areas of Reef have only the evidence that SPEC.md records. They are
