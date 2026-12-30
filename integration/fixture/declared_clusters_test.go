@@ -337,11 +337,9 @@ func TestSuitePartsAreDeclaredCompletely(t *testing.T) {
 			continue
 		}
 		partitioned++
-		for k := range declared {
-			want := strings.Join([]string{string(rune('1' + k)), string(rune('0' + len(declared)))}, "/")
-			if !slices.Contains(declared, want) {
-				t.Errorf("%s: the parts %v lack %s", key, declared, want)
-			}
+		slices.Sort(declared)
+		if !slices.Equal(declared, []string{failuresPart, operationsPart}) {
+			t.Errorf("%s: the parts are %v", key, declared)
 		}
 	}
 	if partitioned == 0 {

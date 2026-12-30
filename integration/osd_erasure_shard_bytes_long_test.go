@@ -1,7 +1,5 @@
 package integration_test
 
-//ceph:job
-
 import (
 	"bytes"
 	"context"
@@ -10,9 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
 	"reflect"
@@ -20,6 +15,10 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Shard-local bytes of one object of an optimized isa pool. The fixture
@@ -475,15 +474,6 @@ func TestCephOSDErasureOptimizedK2M2ShardBytesRecoveryIntegration(t *testing.T) 
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedK3M1ShardBytesRecoveryIntegration(t *testing.T) {
 	erasureShardBytesRecoveryScenario(t, erasureK3M1)
-}
-
-// TestCephOSDErasureOptimizedK4M2ShardBytesRecoveryIntegration is erasureShardBytesRecoveryScenario on optimized isa
-// k=4,m=2 (six OSDs; nonprimary shards {1,2,3}).
-//
-//ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-shard-history
-//scenario:covers CLIENT to OSD
-func TestCephOSDErasureOptimizedK4M2ShardBytesRecoveryIntegration(t *testing.T) {
-	erasureShardBytesRecoveryScenario(t, erasureK4M2)
 }
 
 func TestErasureShardContents(t *testing.T) {

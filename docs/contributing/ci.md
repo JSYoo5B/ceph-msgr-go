@@ -19,7 +19,7 @@ One script, `.github/scripts/tests.py`, does this in CI and on your machine:
 | Code checks | `code.yml` | Everything that needs no Docker, for every pull request. The vulnerability scan also runs weekly |
 | Tests | `tests.yml` | Native tests for every pull request, a weekly ARM64 sample, and any selection by hand |
 | CI command | `ci-command.yml`, `ci-command-run.yml` | Tests that a `/ci` comment names |
-| Periodic | `periodic.yml` | A few hours a day of the tests and Ceph patches that ran least |
+| Periodic | `periodic.yml` | Three times a day, up to two hours of the tests and Ceph patches that ran least |
 | Weekly | `weekly.yml` | Unit tests on macOS and Windows, Windows programs with a real cluster, and fuzzing |
 | Structural review, Benchmark comparison | `structural-*.yml`, `benchmark-*.yml` | Reports that block nothing |
 
@@ -130,20 +130,23 @@ The name of a job says what it ran:
 ```text
 Tests / 20.2.6 / osd erasure copyfrom (secure)
 Tests / 20.2.6 / rbd journal (crc)
-Tests / 20.2.6 / osd suites ipv6 replicated (secure)
+Tests / 20.2.6 / osd suites ipv6 replicated failures (secure)
 ```
 
 These are tests on Ceph 20.2.6. The topic is the start of the names of their
 files, `integration/osd_erasure_copyfrom_*_test.go`, if at least three files share
 it. Files that share less are together in the job of their area, such as `osd`.
-A file with the line `//ceph:job` is a job of its own. The `//ceph:suite` lines of an
-area are its `suites`, one job for each kind of cluster: `aes` keys, `ipv6`, the `race`
-detector, `replicated` on three OSDs, `soak`. The last word is the connection mode of
-the clusters.
+A file named `*_long_test.go` is a job of its own, named after the rest of its name. The `//ceph:suite` lines of an
+area are its `suites`, one job for each kind of cluster: `aes` keys, `mixed ciphers` (the
+service tickets use another cipher than the keys), `ipv6`, tests that run on the `host`
+instead of in a container, the `race` detector, `replicated` on three OSDs, `soak`. A
+replicated suite has [two parts](testing.md#splitting-a-suite), `failures` and
+`operations`. The last word is the connection mode of the clusters.
 
-A job should take about 30 minutes and no more than 40. Give some files of a longer one
-a common name of their own, or `//ceph:job`, which makes two jobs. After 170 minutes
-the remaining cases fail, and so they do when it runs again.
+A job should take about 20 minutes, in every workflow and however large the run is.
+The longest is a single suite, which takes up to 23. Give some files of a longer job a
+common name of their own, or name a long one `*_long_test.go`. After 170 minutes the
+remaining cases fail, and so they do when it runs again.
 
 Open the failed job. Its annotation names the case, and the job summary shows
 the end of the output and the command that runs it again:
@@ -227,17 +230,17 @@ structures with it fails there. The images of 18.2.0 to 18.2.4 and 19.2.0 lack
 
 ## Periodic runs
 
-Periodic runs one job a day for each tested release and each later patch, one after
-another, so it uses one runner at a time. If the registry cannot be read, a warning
-says so and the later patches wait for the next day.
+Periodic runs three times a day, each time one job for each tested release and each later
+patch, one after another, so it uses one runner at a time. If the registry cannot be
+read, a warning says so and the later patches wait for the next run.
 
 It covers every automatic case in the areas of the release. That is far more than a day
 allows, so each job takes the cases with the fewest runs on its patch, then those with
-the fewest runs anywhere, until an hour of tests is planned. The remaining ties are
+the fewest runs anywhere, until 20 minutes of tests are planned. The remaining ties are
 broken by a shuffle that depends on the date.
 
 New patches and tests have run zero times, so they come first by themselves. With more
-than six patches, the six with the fewest runs per case get the jobs of a day.
+than six patches, the six with the fewest runs per case get the jobs of a run.
 
 The branch `scenario-history` holds the counts in `periodic.json` and
 [the same numbers as a table](https://github.com/JSYoo5B/ceph-msgr-go/blob/scenario-history/README.md).
@@ -251,10 +254,15 @@ tested release in its areas. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 
-GitHub accepts 256 jobs in one run. A run that would have more, such as this one or
-`/ci require all on all`, gets longer jobs, which `//ceph:job` and the kinds of suites do
-not divide. Only the soak suites keep a job of their own, because they need a fixed
-time. The number of runners at a time decides how long the whole takes.
+GitHub accepts 256 jobs in one matrix. Each release is a matrix of its own, and so is
+each selection of a `/ci` comment (`native-jobs.yml`), so even this run or
+`/ci require all on all` has the same short jobs. All of them together take up to 32
+runners at a time, which each release shares by its number of jobs. That decides how
+long the whole takes.
+
+The matrices get only the names of the jobs. The artifact `Plan` of the run has their
+cases, because GitHub limits the outputs of a job to 1 MB. A `/ci` comment that needs
+more jobs than one run can have is refused.
 
 After the merge nothing runs again. `git_flow.py evidence` proves that this pull
 request tested the tree of the merge, with every job of every release (see
@@ -301,7 +309,8 @@ catches new advisories without a source change.
 - The names of the required checks exist. `git_flow.py verify` compares the branch
   rules with the same names.
 
-`max-parallel` in a workflow is how many of the account's runners one run takes.
+`RUNNERS` in `tests.py` is how many of the account's runners one run of native tests takes.
+Every group of its jobs gets a share, the `max-parallel` of `native-jobs.yml`.
 
 A change to `ci-command.yml` or `ci_command.py` takes effect after it reaches the
 default branch, because GitHub reads comment workflows from there.

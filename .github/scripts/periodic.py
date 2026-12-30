@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Spread the native tests evenly over the Ceph patches, a little each day.
+"""Spread the native tests evenly over the Ceph patches, a little several times a day.
 
 The ledger, periodic.json on the scenario-history branch, counts how often each
 patch has run each case of tests.py:
@@ -24,9 +24,9 @@ import sys
 
 import tests
 
-JOBS = 6               # a day; periodic.yml runs them one after another
-MINUTES = 60           # test time of one job
-UNKNOWN_SECONDS = 240  # a case that has not run yet
+JOBS = 6               # of one run; periodic.yml starts three runs a day, each with one job after another
+MINUTES = 20           # test time of one job
+UNKNOWN_SECONDS = 240  # a case that has not run yet; a suite is expected to fill a job
 
 
 def visited(found):
@@ -57,7 +57,7 @@ def runs(ledger, release, name):
 
 
 def plan(ledger, names, seed, jobs=JOBS, minutes=MINUTES):
-    """[(release, [case])] of one day, from {release: the cases it can run}."""
+    """[(release, [case])] of one run, from {release: the cases it can run}."""
     order = random.Random(seed)
     seconds = {}
     for cell in ledger.values():
@@ -74,7 +74,7 @@ def plan(ledger, names, seed, jobs=JOBS, minutes=MINUTES):
         candidates.sort(key=lambda name: (runs(ledger, release, name), everywhere[name]))
         chosen, left = [], minutes * 60
         for name in candidates:
-            cost = seconds.get(name, UNKNOWN_SECONDS)
+            cost = seconds.get(name, minutes * 60 if " suite" in name else UNKNOWN_SECONDS)
             if chosen and cost > left:
                 break
             chosen.append(name)
@@ -111,7 +111,7 @@ def table(ledger, names):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    child = commands.add_parser("plan", help="print the jobs of today")
+    child = commands.add_parser("plan", help="print the jobs of one run")
     child.add_argument("--ledger", type=Path, required=True)
     child = commands.add_parser("record", help="add results to the ledger")
     child.add_argument("--ledger", type=Path, required=True)
