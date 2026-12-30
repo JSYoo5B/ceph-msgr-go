@@ -7,85 +7,25 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// suitePartCoverageProblems checks the parts 1..n of a listing: together
-// they are the listing (each name once, in suite and listing order), each is
-// nonempty.
-func suitePartCoverageProblems(listing [][]string, n int) []string {
-	var problems []string
-	joined := make([][]string, len(listing))
-	for k := 1; k <= n; k++ {
-		part := suitePartTests(listing, k, n)
-		size := len(slices.Concat(part...))
-		if size == 0 {
-			problems = append(problems, fmt.Sprintf("part %d/%d selects no test", k, n))
-		}
-		for suite := range part {
-			joined[suite] = append(joined[suite], part[suite]...)
-		}
-	}
-	for suite, names := range listing {
-		var unique []string
-		for _, name := range names {
-			if !slices.Contains(unique, name) {
-				unique = append(unique, name)
-			}
-		}
-		if !slices.Equal(joined[suite], unique) {
-			problems = append(problems, fmt.Sprintf("%s suite: the parts run %v, the selection is %v", suiteNames[suite], joined[suite], unique))
-		}
-	}
-	return problems
-}
-
-func TestSuitePartTestsPartitionEveryListing(t *testing.T) {
-	for api := 0; api <= 12; api++ {
-		for client := 0; client <= 4; client++ {
-			listing := [][]string{{}, {}}
-			for i := range api {
-				listing[0] = append(listing[0], fmt.Sprintf("TestA%d", i))
-			}
-			for i := range client {
-				listing[1] = append(listing[1], fmt.Sprintf("TestC%d", i))
-			}
-			if whole := suitePartTests(listing, 0, 0); !slices.Equal(whole[0], listing[0]) || !slices.Equal(whole[1], listing[1]) {
-				t.Fatalf("whole selection %v of %v", whole, listing)
-			}
-			for n := 2; n <= suitePartMaxParts; n++ {
-				problems := suitePartCoverageProblems(listing, n)
-				if api+client >= n && len(problems) != 0 {
-					t.Fatalf("%d+%d tests in %d parts: %v", api, client, n, problems)
-				}
-				sizes := []int{}
-				for k := 1; k <= n; k++ {
-					sizes = append(sizes, len(slices.Concat(suitePartTests(listing, k, n)...)))
-				}
-				if slices.Max(sizes)-slices.Min(sizes) > 1 {
-					t.Fatalf("%d+%d tests in %d parts of sizes %v", api, client, n, sizes)
-				}
-			}
-		}
-	}
+func TestSuitePartsCoverTheirSelectionOnce(t *testing.T) {
 	// A name listed twice in one suite (an internal and an external test
 	// package) is one test of one part.
-	listing := [][]string{{"TestA", "TestB", "TestA", "TestC"}, {"TestD"}}
-	if problems := suitePartCoverageProblems(listing, 2); len(problems) != 0 {
-		t.Fatal(problems)
-	}
-	if got := suitePartTests(listing, 1, 2); !slices.Equal(got[0], []string{"TestA", "TestB"}) || len(got[1]) != 0 {
-		t.Fatalf("part 1/2 %v", got)
-	}
-	if got := suitePartTests(listing, 2, 2); !slices.Equal(got[0], []string{"TestC"}) || !slices.Equal(got[1], []string{"TestD"}) {
-		t.Fatalf("part 2/2 %v", got)
-	}
-	// The coverage check reports a part over the bound and an empty part.
-	if problems := suitePartCoverageProblems([][]string{{"TestA"}, {}}, 2); len(problems) != 1 || !strings.Contains(problems[0], "selects no test") {
-		t.Fatalf("one test in two parts: %v", problems)
+	listing := [][]string{{"TestStat", "TestFailover", "TestStat", "TestFullPool", "TestList"}, {"TestDial", "TestRecovery"}}
+	for part, want := range map[string][][]string{
+		"":             {{"TestStat", "TestFailover", "TestFullPool", "TestList"}, {"TestDial", "TestRecovery"}},
+		failuresPart:   {{"TestFailover", "TestFullPool"}, {"TestRecovery"}},
+		operationsPart: {{"TestStat", "TestList"}, {"TestDial"}},
+	} {
+		if got := suitePartTests(listing, part); !reflect.DeepEqual(got, want) {
+			t.Errorf("part %q: %v, want %v", part, got, want)
+		}
 	}
 }
 
@@ -102,7 +42,7 @@ func TestSuitePartIsAdmittedOnlyForTheDefaultSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{"1/2", "2/2", "3/8"} {
+	for _, value := range []string{failuresPart, operationsPart} {
 		p, err := loadProfile(threeOSD(map[string]string{suitePartInput.variable: value}))
 		if err != nil {
 			t.Fatalf("suite_part=%s refused: %v", value, err)
@@ -110,19 +50,12 @@ func TestSuitePartIsAdmittedOnlyForTheDefaultSelection(t *testing.T) {
 		if p.testRun != whole.testRun || !p.runsDefault() {
 			t.Fatalf("suite_part=%s changed the selection to %s", value, p.testRun)
 		}
-		if k, n, _ := p.suitePart(); fmt.Sprintf("%d/%d", k, n) != value {
-			t.Fatalf("suite_part=%s read as %d/%d", value, k, n)
-		}
 	}
 	for name, change := range map[string]map[string]string{
-		"malformed":         {suitePartInput.variable: "1-2"},
-		"one part":          {suitePartInput.variable: "1/1"},
-		"part zero":         {suitePartInput.variable: "0/2"},
-		"part after N":      {suitePartInput.variable: "3/2"},
-		"too many parts":    {suitePartInput.variable: fmt.Sprintf("1/%d", suitePartMaxParts+1)},
-		"leading zero":      {suitePartInput.variable: "01/2"},
-		"explicit selector": {suitePartInput.variable: "1/2", "CEPH_MSGR_TEST_RUN": "^TestCephOSDIOIntegration$"},
-		"soak":              {suitePartInput.variable: "1/2", "CEPH_MSGR_TEST_OSD_SOAK": "4m"},
+		"a number":          {suitePartInput.variable: "1/2"},
+		"two parts":         {suitePartInput.variable: failuresPart + "," + operationsPart},
+		"explicit selector": {suitePartInput.variable: failuresPart, "CEPH_MSGR_TEST_RUN": "^TestCephOSDIOIntegration$"},
+		"soak":              {suitePartInput.variable: failuresPart, "CEPH_MSGR_TEST_OSD_SOAK": "4m"},
 	} {
 		if p, err := loadProfile(threeOSD(change)); err == nil || p != (profile{}) {
 			t.Errorf("%s: admitted %+v", name, p)
@@ -132,7 +65,7 @@ func TestSuitePartIsAdmittedOnlyForTheDefaultSelection(t *testing.T) {
 	if _, err := loadProfile(func(name string) string { return routed[name] }); err != nil {
 		t.Fatal("routed checkpoint refused", err)
 	}
-	routed[suitePartInput.variable] = "1/2"
+	routed[suitePartInput.variable] = failuresPart
 	if _, err := loadProfile(func(name string) string { return routed[name] }); err == nil {
 		t.Error("a routed checkpoint admitted a suite part")
 	}
@@ -184,16 +117,16 @@ func suitePartProfile(t *testing.T, value string) profile {
 }
 
 func TestRunSuitesAnnouncesAndRunsOnlyThePart(t *testing.T) {
-	tests := map[string][]string{"api": {"TestA", "TestB", "TestC"}, "client": {"TestD"}}
+	tests := map[string][]string{"api": {"TestA", "TestBCrash", "TestC"}, "client": {"TestDRecovery"}}
 	for _, test := range []struct {
 		part, wantRuns, wantAnnounced string
 	}{
 		{"", "api ^Test|daemon ^Test|client ^Test",
-			"Ceph test suite api selects 3 top-level tests: TestA TestB TestC\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 1 top-level tests: TestD\n"},
-		{"1/2", "api ^(TestA|TestB)$",
-			"Ceph test suite api selects 2 top-level tests: TestA TestB\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 0 top-level tests\n"},
-		{"2/2", "api ^(TestC)$|client ^(TestD)$",
-			"Ceph test suite api selects 1 top-level tests: TestC\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 1 top-level tests: TestD\n"},
+			"Ceph test suite api selects 3 top-level tests: TestA TestBCrash TestC\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 1 top-level tests: TestDRecovery\n"},
+		{operationsPart, "api ^(TestA|TestC)$",
+			"Ceph test suite api selects 2 top-level tests: TestA TestC\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 0 top-level tests\n"},
+		{failuresPart, "api ^(TestBCrash)$|client ^(TestDRecovery)$",
+			"Ceph test suite api selects 1 top-level tests: TestBCrash\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 1 top-level tests: TestDRecovery\n"},
 	} {
 		f := &fakeSuites{tests: tests}
 		if err := runSuites(context.Background(), suitePartProfile(t, test.part), f.steps()); err != nil {
@@ -224,7 +157,7 @@ func TestRunSuitesFailsWithoutAVerdictOfASelectedTest(t *testing.T) {
 		t.Fatalf("the client suite ran after the api suite failed: %v", f.runs)
 	}
 	f = &fakeSuites{tests: map[string][]string{"api": {"TestA"}, "client": {}}}
-	if err := runSuites(context.Background(), suitePartProfile(t, "1/2"), f.steps()); err == nil || !strings.Contains(err.Error(), "selects no test") {
+	if err := runSuites(context.Background(), suitePartProfile(t, failuresPart), f.steps()); err == nil || !strings.Contains(err.Error(), "selects no test") {
 		t.Fatalf("an empty part: %v", err)
 	}
 	stopped := errors.New("control loop failed")
