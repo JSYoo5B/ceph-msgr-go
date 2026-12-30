@@ -13,8 +13,11 @@ func validateOSDProfile(options Options) error {
 	if !options.OSDProfile.Valid() {
 		return fmt.Errorf("%w: unknown OSD profile", ceph.ErrFeatures)
 	}
-	if (options.OSDProfile.ReplicatedPG() || options.EnableOSDCachePools) && !options.EnableOSD {
+	if (options.OSDProfile.ReplicatedPG() || options.EnableOSDCachePools || options.EnableOSDDefaultCrush) && !options.EnableOSD {
 		return ErrOSDDisabled
+	}
+	if options.EnableOSDDefaultCrush && !options.OSDProfile.ReplyV8() {
+		return fmt.Errorf("%w: EnableOSDDefaultCrush requires an OSD profile with v8 replies", ceph.ErrFeatures)
 	}
 	return nil
 }
@@ -40,10 +43,11 @@ func validateOSDProfile(options Options) error {
 // follows redirects or handles PG splits. A request older than the PG's
 // current primary interval, split or force-resend epoch can be dropped by the
 // OSD without a reply (osd/PG.cc), and the client never replays it. Native
-// acceptance covers legacy CRUSH with HASHPSPOOL. Clients can reach MON and
-// MGR on default clusters, but optimal CRUSH tunables require bits omitted
-// on OSD connections, so the OSDs refuse them. MSR, upmap routing and
-// general pool topologies are unverified.
+// acceptance of object requests covers legacy CRUSH with HASHPSPOOL. Clients
+// can reach MON and MGR on default clusters, but optimal CRUSH tunables and
+// straw2 buckets require bits that no profile offers, so the OSDs refuse the
+// client unless Options.EnableOSDDefaultCrush adds them. MSR, upmap routing
+// and general pool topologies are unverified.
 //
 // Every profile accepts exactly one reply version (v6/compat2, or v8/compat2
 // for the ReplyV8 profiles); the received header never selects another
