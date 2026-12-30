@@ -58,7 +58,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 				case "FSID":
 					fsid[0] = 2
 				case "release":
-					release = 17
+					release = 16
 				case "header":
 					p.mapMessage.Version, p.mapMessage.CompatVersion = 2, 2
 				case "missing":
