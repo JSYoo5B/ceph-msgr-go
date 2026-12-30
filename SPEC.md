@@ -450,7 +450,10 @@ HELLO of the first new OSD or MDS connection that reaches CLIENT_IDENT. The addr
 is fixed before it is sent and stays until the client is closed, even if that
 attempt fails and whatever source IP or address family later connections have. A
 first HELLO without an IP address ends its attempt and fixes nothing. MON and MGR
-connections keep an address each and do not supply this one. A fenced client is
+connections keep an address each and do not supply this one. The client state
+reports the address in its wire fields once it is fixed, and a zero address before
+that, never an IP inferred from a socket. It reports no MON or MGR connection
+address, because none of them identifies the client. A fenced client is
 never revived by a new nonce or IP; only a new client has a new address. Every
 fresh identification and stateful resume attempt of the client takes the next
 value of one increasing global sequence, raised above a peer's retry-global value,
@@ -588,8 +591,8 @@ supported patch in the table above, and repeat it in `README.md` and
 
 On Linux amd64 with Docker 29.9.1, IPv4 cases verified against the
 pinned v19.2.8 and v21.2.2 images covered the following configurations.
-CI repeats only their MON, MGR and MDS cases (see
-[Tested releases](docs/contributing/ci.md#tested-releases)).
+CI runs every area on Umbrella. On Squid it repeats only the MON, MGR and MDS
+cases (see [Tested releases](docs/contributing/ci.md#tested-releases)).
 
 - Secure MON/MGR commands used AES on Squid and AES256K on Umbrella.
   Map waits across MON membership and active MGR changes and fractional

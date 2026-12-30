@@ -27,6 +27,9 @@ func TestInstanceKeepsItsNonceAndIncreasesItsGlobalSequence(t *testing.T) {
 	if (*Instance)(nil).Nonce() != 0 {
 		t.Fatal("nil instance reported a nonce")
 	}
+	if (*Instance)(nil).Address() != (ceph.Address{}) {
+		t.Fatal("nil instance reported an address")
+	}
 }
 
 // testInstance is an instance with a known nonce and global sequence.
@@ -92,13 +95,16 @@ func TestInstanceSharedAddressIsSelectedOnce(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := testInstance(7, 1)
+			if i.connectionAddress(tc.first); i.Address() != (ceph.Address{}) {
+				t.Fatal("a connection with an address of its own selected one", i.Address())
+			}
 			for _, report := range blank {
-				if got, err := i.sharedAddress(report); !errors.Is(err, errNoClientAddress) || got != (ceph.Address{}) {
+				if got, err := i.sharedAddress(report); !errors.Is(err, errNoClientAddress) || got != (ceph.Address{}) || i.Address() != (ceph.Address{}) {
 					t.Fatal("a report without an IP selected an address", report, got, err)
 				}
 			}
 			for _, report := range append([]ceph.Address{tc.first, v4, v6, mapped}, blank...) {
-				if got, err := i.sharedAddress(report); err != nil || got != tc.want {
+				if got, err := i.sharedAddress(report); err != nil || got != tc.want || i.Address() != tc.want {
 					t.Fatalf("after %+v: %+v %v, want %+v", report, got, err, tc.want)
 				}
 			}

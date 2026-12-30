@@ -47,6 +47,13 @@ func FixtureRelease(t testing.TB) CephRelease {
 	return r
 }
 
+// RunsCeph reports whether the fixture's cluster runs this release or a later one.
+// Without a cluster it reports false.
+func RunsCeph(number uint8) bool {
+	r, err := readRelease()
+	return err == nil && r.Number >= number
+}
+
 // NeedsCeph skips a test that others start, such as one in a suite, on a cluster
 // older than this release. It is the first statement of the test, with the reason
 // beside it. .github/scripts/tests.py reads it there to refuse the test by name on

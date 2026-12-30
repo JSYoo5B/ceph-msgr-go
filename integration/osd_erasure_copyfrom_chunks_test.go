@@ -158,7 +158,8 @@ func (c copyErasureCell) label() string { return c.name + "/" + c.source }
 // log.
 //
 // This classifies a server restriction: an erasure-coded destination refuses
-// a source with OMAP or a header. The client does not inspect the source and
+// a source with OMAP or a header. An optimized destination of Umbrella takes the
+// OMAP, so the cells with an OMAP source do not run there. The client does not inspect the source and
 // does not emulate the copy. The k=3,m=1 and k=4,m=2 destinations, EC
 // sources and a loss between chunks follow. Not verified: other plugins,
 // unoptimized EC pools, and pg_temp placements.
@@ -203,6 +204,11 @@ func runCopyErasureChunks(t *testing.T, width erasureWidth, name string) {
 	for _, tc := range copyPrimaryChangeCases {
 		for _, source := range []string{"data", "omap-second-chunk", "omap-single-chunk"} {
 			cell := copyErasureCell{tc, source}
+			if source != "data" && erasureOptimizedAccepts() {
+				// Issue 996 brings these back with the OMAP of the copy.
+				t.Logf("not run: %s, whose copy this release accepts on an optimized pool", cell.label())
+				continue
+			}
 			t.Run(cell.label(), func(t *testing.T) {
 				receipt := copyChunkMutationReceipt{Cell: cell.label(), Mutation: "none", Chunk: uint64(limit)}
 				defer func() {

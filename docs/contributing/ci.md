@@ -178,7 +178,7 @@ release is tested: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8 and Reef 18.2.
 | --- | --- |
 | Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
 | Tentacle 20.2.4 | All |
-| Umbrella 21.2.2 | All but `osd` |
+| Umbrella 21.2.2 | All |
 | Squid 19.2.8 | All but `osd`, without the tests that start with Tentacle, such as those of the daemon roles |
 | Reef 18.2.7 | `mds` and `rbd`, without the tests that start with Squid or Tentacle |
 
@@ -192,9 +192,9 @@ A cluster on Reef has AES keys and service tickets, the only type of that releas
 MDS knows fewer CephFS features, so some tests leave out a step there. They ask the MON
 of the cluster which features exist.
 
-The library supports more than CI tests. The `osd` tests of Umbrella and Squid and
-the other areas of Reef have only the evidence that SPEC.md records. They are
-added one area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
+The library supports more than CI tests. The `osd` tests of Squid and the other
+areas of Reef have only the evidence that SPEC.md records. They are added one
+area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ### Later patches
 
