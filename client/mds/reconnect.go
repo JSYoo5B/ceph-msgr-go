@@ -61,6 +61,8 @@ type ReconnectState struct {
 	// Each encoded message and the whole list including message headers must
 	// fit MaxFrameSize. The entire list is validated and copied before any
 	// request or flush is admitted. No entry is selected automatically.
+	// An entry with fscrypt fields is refused with ceph.ErrRelease under the
+	// same condition as in SendCaps, judged by the Lost session.
 	PendingCapFlushes []ReconnectCapFlush
 	// Resubmit lists calls of the Lost session that the caller explicitly
 	// chooses to send again with their original TIDs, before the reconnect
@@ -140,6 +142,11 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	messages, err := reconnectMessages(state, c.options.MaxFrameSize)
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, flush := range state.PendingCapFlushes {
+		if err := previous.checkFscrypt(flush.Caps.FscryptAuth, flush.Caps.FscryptFile); err != nil {
+			return nil, nil, err
+		}
 	}
 	previous.mu.Lock()
 	extended := previous.extendedCaps

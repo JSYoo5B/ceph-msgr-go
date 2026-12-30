@@ -23,10 +23,13 @@ type FragSplit struct {
 	Bits int32
 }
 
-// InodeStat is the REPLY_ENCODING InodeStat (struct v7 through v9, compat 1). Xattrs keeps
+// InodeStat is the REPLY_ENCODING InodeStat (struct v6 through v9, compat 1). Xattrs keeps
 // the raw xattr blob (an encoded map, or a zero count); OptionalMetadata keeps
 // the raw optmetadata multiton envelope payload, the option vector that
 // client/mds.DecodeOptionalMetadata reads.
+//
+// Quincy sends version 6, which ends with Fscrypt. FscryptAuth, FscryptFile and
+// OptionalMetadata are then nil even if Fscrypt is true.
 type InodeStat struct {
 	// SubvolumeID is present in Umbrella, including when its value is zero.
 	// Nil means the received InodeStat predates version 9.

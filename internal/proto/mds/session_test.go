@@ -114,6 +114,42 @@ func TestDecodeClientSessionVersions(t *testing.T) {
 	}
 }
 
+func TestQuincySessionEndsAfterFlags(t *testing.T) {
+	full := serverOpen(t)
+	// One grant (4-byte count and its envelope) and the oldest TID follow.
+	match := 8 + 4 + 2*4 + 4 + len("volumes/a") + 4 + len("cephfs") + 1
+	end := len(full) - 8 - (6 + 6 + match + 2) - 4
+	open := func(version uint16, front []byte) message.Message {
+		return message.Message{Type: ceph.ClientSessionMessage, Version: version, CompatVersion: 1, Front: front}
+	}
+	got, err := DecodeClientSession(open(5, full[:end]), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := DecodeClientSession(open(7, full), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want.Version, want.CapAuths, want.OldestClientTID = 5, nil, NoOldestClientTID
+	if !reflect.DeepEqual(got, want) || got.Flags != SessionFlagBlocklisted {
+		t.Fatalf("v5 = %+v, want %+v", got, want)
+	}
+	// The MDS role does not serve clients that write this version.
+	if _, _, err := DecodeClientInbound(open(5, full[:end]), serverTestFeatures, 0); err == nil {
+		t.Error("MDS role accepted version 5")
+	}
+	for name, m := range map[string]message.Message{"truncated": open(5, full[:end-1]), "trailing": open(5, full[:end+1]), "version 7 fields": open(5, full), "5 as 7": open(7, full[:end])} {
+		if _, err := DecodeClientSession(m, 0); err == nil {
+			t.Error("accepted", name)
+		}
+	}
+	for _, version := range []uint16{2, 3, 4, 6, 8} {
+		if _, err := DecodeClientSession(open(version, full[:end]), 0); !errors.Is(err, wire.ErrVersion) {
+			t.Error("version", version, err)
+		}
+	}
+}
+
 func TestDecodeClientSessionMetadata(t *testing.T) {
 	for _, count := range []int{0, int(MaxSessionMetadata)} {
 		metadata := make(map[string]string, count)
@@ -201,6 +237,7 @@ func TestDecodeClientSessionOwnsInput(t *testing.T) {
 
 func FuzzDecodeClientSession(f *testing.F) {
 	f.Add(uint16(7), serverOpen(&testing.T{}))
+	f.Add(uint16(5), serverOpen(&testing.T{}))
 	f.Add(uint16(1), sessionHead(cephmds.SessionStale, 1, 0, 0).Data)
 	f.Fuzz(func(t *testing.T, version uint16, front []byte) {
 		got, err := DecodeClientSession(message.Message{Type: 22, Version: version, CompatVersion: 1, Front: front}, 1<<20)

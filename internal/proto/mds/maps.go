@@ -127,7 +127,9 @@ func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage
 	return result, nil
 }
 
-// DecodeMDSMap owns one raw MDSMap blob. It does not sanitize pool IDs, infer
+// DecodeMDSMap owns one raw MDSMap blob. Extensions 16, 18 and 19 are accepted,
+// which src/mds/MDSMap.cc of v17.2.8, v18.2.7 and v19.2.8 or later writes. A
+// field that an extension lacks keeps its zero value. It does not sanitize pool IDs, infer
 // rank availability, normalize compatibility masks or apply map transitions.
 func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	if limit == 0 {
@@ -172,7 +174,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	}
 	result.CASPool = int64(body.U64())
 	extension := body.U16()
-	if extension != 18 && extension != 19 {
+	if extension != 16 && extension != 18 && extension != 19 {
 		body.Fail(wire.ErrVersion)
 	}
 	result.Compat = decodeCompat(body)
@@ -217,8 +219,10 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 		body.Fail(wire.ErrLimit)
 	}
 	result.RequiredClientFeatures = body.Raw(featureBytes)
-	result.BalanceRankMask = body.String()
-	result.MaxXattrSize = body.U64()
+	if extension >= 18 {
+		result.BalanceRankMask = body.String()
+		result.MaxXattrSize = body.U64()
+	}
 	if extension == 19 {
 		result.QuiesceLeader = body.U64()
 		n = body.Count(8, MaxMapEntries)

@@ -13,7 +13,8 @@ import (
 // nativeSessionVector is the closed expectation for one MClientSession vector.
 // Version 1 carries only the 28-byte ceph_mds_session_head; version 7 adds
 // metadata, supported features, metric spec, flags, cap auths and the oldest
-// client TID (messages/MClientSession.h at the pinned commit).
+// client TID (messages/MClientSession.h at the pinned commit). Version 5 of
+// Quincy ends after the flags.
 type nativeSessionVector struct {
 	version                uint16
 	op, maxCaps, maxLeases uint32
@@ -50,9 +51,19 @@ var nativeSessionVectors = map[string]nativeSessionVector{
 }
 
 func validateNativeMDSSessionFixture(name string, fixture map[string]any, segments map[string][]byte) error {
+	return validateSessionVersion(name, fixture, segments, 7)
+}
+
+func validateSessionVersion(name string, fixture map[string]any, segments map[string][]byte, version uint16) error {
 	want, ok := nativeSessionVectors[name]
 	if !ok {
 		return fmt.Errorf("native proof has unknown MDS session vector %s", name)
+	}
+	if want.version != 1 {
+		want.version = version
+	}
+	if version == 5 && name == "mds-session-native-open" {
+		want.features = "08000000" + "ffff1f0000000000" // HAS_OWNER_UIDGID is the last feature.
 	}
 	h, front, data := segments["header"], segments["front"], segments["data"]
 	if len(h) != 41 || len(data) != 0 || binary.LittleEndian.Uint64(h[:8]) != 1 ||
@@ -81,10 +92,19 @@ func validateNativeMDSSessionFixture(name string, fixture map[string]any, segmen
 	if !ok {
 		return fmt.Errorf("native proof lacks %s independent session decoder receipt", name)
 	}
-	for field, n := range map[string]uint64{"message_type": 22, "version": uint64(want.version), "op": uint64(want.op), "seq": want.seq, "stamp_sec": 0, "stamp_nsec": 0, "max_caps": uint64(want.maxCaps), "max_leases": uint64(want.maxLeases), "flags": uint64(want.flags), "oldest_client_tid": want.oldestTID, "source_oldest_client_tid": want.sourceTID} {
+	for field, n := range map[string]uint64{"message_type": 22, "version": uint64(want.version), "op": uint64(want.op), "seq": want.seq, "stamp_sec": 0, "stamp_nsec": 0, "max_caps": uint64(want.maxCaps), "max_leases": uint64(want.maxLeases), "flags": uint64(want.flags)} {
 		if !nativeProofNumber(receipt, field, n) {
 			return fmt.Errorf("native proof has inconsistent %s decoded session %s", name, field)
 		}
+	}
+	if version == 5 {
+		for _, field := range []string{"cap_auths", "oldest_client_tid", "source_oldest_client_tid"} {
+			if _, found := receipt[field]; found {
+				return fmt.Errorf("native proof has a foreign %s decoded session %s", name, field)
+			}
+		}
+	} else if !nativeProofNumber(receipt, "oldest_client_tid", want.oldestTID) || !nativeProofNumber(receipt, "source_oldest_client_tid", want.sourceTID) {
+		return fmt.Errorf("native proof has inconsistent %s decoded session oldest_client_tid", name)
 	}
 	c := &sessionCursor{b: front, ok: true}
 	if c.u32() != want.op || c.u64() != want.seq || c.u64() != 0 || c.u32() != want.maxCaps || c.u32() != want.maxLeases || !c.ok {
@@ -101,7 +121,7 @@ func validateNativeMDSSessionFixture(name string, fixture map[string]any, segmen
 	if wantMetric == "" {
 		wantMetric = nativeEmptyMetricSpec
 	}
-	if keys == nil || auths == nil || len(keys) != len(want.metadata) || len(auths) != want.capAuths || features != wantFeatures || metric != wantMetric {
+	if keys == nil || len(keys) != len(want.metadata) || version == 7 && (auths == nil || len(auths) != want.capAuths) || features != wantFeatures || metric != wantMetric {
 		return fmt.Errorf("native proof lacks %s decoded session extension receipt", name)
 	}
 	for k, v := range want.metadata {
@@ -134,7 +154,14 @@ func validateNativeMDSSessionFixture(name string, fixture map[string]any, segmen
 			return fmt.Errorf("native proof has inconsistent %s session bitset image", name)
 		}
 	}
-	if c.u32() != want.flags || uint64(c.u32()) != uint64(want.capAuths) || !c.ok {
+	flags := c.u32()
+	if version == 5 {
+		if flags != want.flags || !c.done() {
+			return fmt.Errorf("native proof has inconsistent %s session flags or trailing bytes", name)
+		}
+		return nil
+	}
+	if flags != want.flags || uint64(c.u32()) != uint64(want.capAuths) || !c.ok {
 		return fmt.Errorf("native proof has inconsistent %s session flags/cap auth count", name)
 	}
 	for _, entry := range auths {

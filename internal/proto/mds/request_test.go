@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -138,6 +139,38 @@ func TestReefInodeEndsAfterFscrypt(t *testing.T) {
 	data[0] = 8
 	if _, err := DecodeTrace(data, TraceShape{Target: true}); err == nil {
 		t.Fatal("missing v8 metadata accepted")
+	}
+}
+
+func TestQuincyInodeEndsAfterFscryptFlag(t *testing.T) {
+	var e wire.Encoder
+	encodeTestInode(&e, 127, "link")
+	// Version 8 ends with two empty fscrypt blobs and ten bytes of metadata.
+	end := len(e.Data) - 10 - 8
+	shaped := func(version byte, data []byte) []byte {
+		inode := bytes.Clone(data)
+		inode[0] = version
+		binary.LittleEndian.PutUint32(inode[2:], uint32(len(inode)-6))
+		return inode
+	}
+	for _, flag := range []bool{false, true} {
+		data := shaped(6, e.Data[:end])
+		if flag {
+			data[end-1] = 1
+		}
+		tr, err := DecodeTrace(data, TraceShape{Target: true})
+		if err != nil || tr.Target == nil || tr.Target.Ino != 127 || tr.Target.Fscrypt != flag || tr.Target.FscryptAuth != nil || tr.Target.FscryptFile != nil || tr.Target.OptionalMetadata != nil || tr.Target.SubvolumeID != nil {
+			t.Fatal(tr.Target, err)
+		}
+	}
+	for name, data := range map[string][]byte{"truncated": shaped(6, e.Data[:end-1]), "trailing": shaped(6, e.Data[:end+1]),
+		"version 7 fields": shaped(6, e.Data[:end+8]), "6 as 7": shaped(7, e.Data[:end])} {
+		if _, err := DecodeTrace(data, TraceShape{Target: true}); err == nil {
+			t.Error("accepted", name)
+		}
+	}
+	if _, err := DecodeTrace(shaped(5, e.Data[:end]), TraceShape{Target: true}); !errors.Is(err, wire.ErrVersion) {
+		t.Error("version 5", err)
 	}
 }
 

@@ -118,9 +118,41 @@ func FuzzDecodeCaps(f *testing.F) {
 	f.Add(m.Front, m.Middle)
 	f.Fuzz(func(t *testing.T, front, middle []byte) {
 		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
+		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 11, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
 		_, _ = DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
 		_, _ = DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
 	})
+}
+
+func TestQuincyCapsEndAfterSubdirs(t *testing.T) {
+	want := cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 5, Flags: 1, Files: 6, Subdirs: 7}
+	m := EncodeCaps(want, 0)
+	full := m.Front
+	end := len(full) - 8 // Two empty fscrypt blobs.
+	m.Version, m.Front = 11, full[:end]
+	got, err := DecodeCaps(m, 0)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal(got, err)
+	}
+	// The MDS role does not serve clients that write this version.
+	if _, _, err := DecodeClientInbound(m, serverTestFeatures, 0); err == nil {
+		t.Error("MDS role accepted version 11")
+	}
+	for name, c := range map[string]struct {
+		version uint16
+		front   []byte
+	}{"truncated": {11, full[:end-1]}, "trailing": {11, full[:end+1]}, "version 12 fields": {11, full}, "11 as 12": {12, full[:end]}} {
+		m.Version, m.Front = c.version, c.front
+		if _, err := DecodeCaps(m, 0); err == nil {
+			t.Error("accepted", name)
+		}
+	}
+	for _, version := range []uint16{10, 14} {
+		m.Version, m.Front = version, full[:end]
+		if _, err := DecodeCaps(m, 0); !errors.Is(err, wire.ErrVersion) {
+			t.Error("version", version, err)
+		}
+	}
 }
 
 func TestSubvolumeBoundaries(t *testing.T) {

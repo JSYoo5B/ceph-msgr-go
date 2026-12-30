@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -38,21 +39,16 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 		}
 		return result
 	}
-	created := mon(ctx, map[string]any{"prefix": "auth get-or-create", "entity": entity, "format": "json", "caps": []string{"mon", "allow r"}})
+	key, err := testcluster.CreateKey(ctx, admin, integrationOptions(t).ConnectionMode, entity, "mon", "allow r")
+	if err != nil {
+		t.Fatal("scoped credential", err)
+	}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		mon(cleanup, map[string]any{"prefix": "config rm", "who": entity, "name": "debug_ms"})
 		mon(cleanup, map[string]any{"prefix": "auth rm", "entity": entity})
 	})
-	var keys []struct{ Key string }
-	if err := json.Unmarshal(created.Data, &keys); err != nil || len(keys) != 1 {
-		t.Fatal("auth get-or-create output", err)
-	}
-	key, err := ceph.ParseKey(keys[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dial := func() *control.Client {
 		options := integrationOptions(t)
 		options.Key, options.Identity = key, entity
@@ -84,8 +80,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	if read, err := held.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid"}`)}); err != nil || read.Code != 0 {
 		t.Fatal("read under mon 'allow r'", err)
 	}
-	mon(ctx, map[string]any{"prefix": "auth caps", "entity": entity, "caps": []string{"mon", "allow rw"}})
-	time.Sleep(2 * time.Second)
+	changeCaps(t, ctx, admin, entity, "mon", "allow rw")
 	existing := attempt(held)
 	fresh := attempt(dial())
 	t.Logf("after auth caps mon 'allow rw': existing session code %d, new client code %d (session on %s)", existing, fresh, held.Snapshot().Monitor.Endpoint)

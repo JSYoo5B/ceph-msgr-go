@@ -275,7 +275,7 @@ func TestMDSSessionsNativeMapAndDaemonReadbacks(t *testing.T) {
 		data, _ := json.Marshal(fs)
 		return data
 	}
-	got, err := parseMDSSessionsMap(sample(nil), 1, name)
+	got, err := parseMDSSessionsMap(sample(nil), 1, name, 18)
 	if err != nil || !reflect.DeepEqual(got, mdsSessionsMap{Epoch: 9, Refuse: true, Required: map[string]string{"feature_9": "reply_encoding"}, Timeout: 30, Autoclose: 120}) {
 		t.Fatal("native session map fields changed", got, err)
 	}
@@ -288,9 +288,15 @@ func TestMDSSessionsNativeMapAndDaemonReadbacks(t *testing.T) {
 		"no timeout":     func(m map[string]any) { delete(m["mdsmap"].(map[string]any), "session_timeout") },
 		"zero epoch":     func(m map[string]any) { m["mdsmap"].(map[string]any)["epoch"] = 0 },
 	} {
-		if _, err := parseMDSSessionsMap(sample(edit), 1, name); err == nil {
+		if _, err := parseMDSSessionsMap(sample(edit), 1, name, 18); err == nil {
 			t.Fatal("native map without owned session fields accepted", label)
 		}
+	}
+	quincy := sample(func(m map[string]any) {
+		m["mdsmap"].(map[string]any)["flags_state"] = map[string]any{"joinable": true}
+	})
+	if got, err := parseMDSSessionsMap(quincy, 1, name, 17); err != nil || got.Refuse || got.Epoch != 9 {
+		t.Fatal("Quincy map without the refuse flag", got, err)
 	}
 	if epoch, err := parseMDSSessionsDaemonEpoch([]byte(`{"cluster_fsid":"x","whoami":0,"state":"up:active","mdsmap_epoch":12}`)); err != nil || epoch != 12 {
 		t.Fatal("daemon map epoch lost", epoch, err)

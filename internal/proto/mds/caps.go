@@ -128,8 +128,9 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 	return e.Data
 }
 
-// DecodeCaps decodes a v12 or v13 MClientCaps; the xattr blob must exactly fill the
-// middle segment. Older versions (connections without FLOCK/EXPORT_PEER) are
+// DecodeCaps decodes a v11, v12 or v13 MClientCaps; the xattr blob must exactly fill
+// the middle segment. Version 11 (messages/MClientCaps.h of v17.2.8) ends before
+// the fscrypt fields and leaves them nil. Older versions (connections without FLOCK/EXPORT_PEER) are
 // refused rather than silently missing fields such as the OSD epoch barrier.
 func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeErr error) {
 	defer codec.WrapDecode("Caps", &decodeErr)
@@ -143,7 +144,7 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	if m.Type != ceph.ClientCapsMessage || len(m.Data) != 0 {
 		return c, message.ErrFrame
 	}
-	if (m.Version != capsVersion && m.Version != 13) || m.CompatVersion != 1 {
+	if (m.Version < 11 || m.Version > 13) || m.CompatVersion != 1 {
 		return c, wire.ErrVersion
 	}
 	front := bytes.Clone(m.Front)
@@ -180,7 +181,9 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	c.Layout.PoolNamespace = d.String()
 	c.BTime, c.ChangeAttr, c.Flags = decodeTime(d), d.U64(), d.U32()
 	c.Files, c.Subdirs = int64(d.U64()), int64(d.U64())
-	c.FscryptAuth, c.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
+	if m.Version >= 12 {
+		c.FscryptAuth, c.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
+	}
 	if m.Version == 13 {
 		id := d.U64()
 		c.SubvolumeID = &id

@@ -173,13 +173,9 @@ func pingMon(t *testing.T, ctx context.Context, peer *mon.Peer, generation uint6
 // returns the MGR service secret the MON's KeyServer currently seals MGR
 // tickets with: the second-oldest of the rotating set
 // (KeyServerData::get_service_secret).
-func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession ceph.Address, entity, encoded string, mode messenger.ConnectionMode) cephx.RotatingKey {
+func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession ceph.Address, entity string, key ceph.Key, mode messenger.ConnectionMode) cephx.RotatingKey {
 	t.Helper()
-	key, err := cephx.ParseKey(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	auth, err := cephx.NewMgrDaemon(entity, key)
+	auth, err := cephx.NewMgrDaemon(entity, cephx.FromKey(key))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,10 +507,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 
 	// mon-mgrc.
 	entity := "mgr." + peerID
-	var created []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+	mgrKey, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr")
+	if err != nil {
 		t.Fatal("scoped MGR credential", err)
 	}
 	defer func() {
@@ -522,7 +516,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	rotating := mgrRotatingSecret(t, ctx, base.DialContext, monA, entity, created[0].Key, base.ConnectionMode)
+	rotating := mgrRotatingSecret(t, ctx, base.DialContext, monA, entity, mgrKey, base.ConnectionMode)
 	encoded, err := rotating.Key.KeyringValue()
 	if err != nil {
 		t.Fatal(err)

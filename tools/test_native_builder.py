@@ -31,7 +31,10 @@ class NativeBuilderTests(unittest.TestCase):
                                          "native_env.py": pins["native_env.py"]["original"]})
         self.assertEqual(set(pins), {"mgr_acceptor_native_encoder.cc", "osd_role_native_encoder.cc",
                                      "mon_role_native_encoder.cc", "mds_request_native_encoder.cc",
+                                     "mds_request_native_encoder.py",
                                      "mds_caps_native_encoder.cc", "mds_caps_native_encoder.py",
+                                     "mds_map_native_encoder.cc",
+                                     "mds_session_native_encoder.cc", "mds_session_native_encoder.py",
                                      "native_builder.py", "native_env.py", "native_features.py",
                                      "mgr_daemon_native_encoder.py",
                                      "mgr_report_native_encoder.py",
@@ -76,6 +79,8 @@ class NativeBuilderTests(unittest.TestCase):
                     expected_inputs = retained
                 if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
                     expected_inputs = dict(retained, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
+                if family == "quincy":
+                    expected_inputs = {name: native_builder.digest(tools / name) for name in shared}
                 if renewed:
                     expected_inputs = {name: native_builder.digest(tools / name) for name in shared}
                     expected_inputs["native_builder.py"] = pins["native_builder.py"]["osd_versions"]
@@ -90,13 +95,18 @@ class NativeBuilderTests(unittest.TestCase):
                 elif (path.parent.parent if reference else path.parent.parent.parent).name == "osd" and not stem.startswith("osd_"):
                     stem = "osd_" + stem
                 wrapper = tools / (stem + "_native_encoder.cc")
-                wrapper_hash = pins[wrapper.name]["original"] if reference and wrapper.name in pins else native_builder.digest(wrapper)
-                self.assertEqual(proof["wrapper_sha256"], wrapper_hash)
+
+                def producer(source):
+                    # The Reef and Umbrella vectors predate the Quincy layouts of the MDS encoders.
+                    generation = "original" if reference else "current" if family == "quincy" else "multirelease"
+                    return pins.get(source.name, {}).get(generation) or native_builder.digest(source)
+
+                self.assertEqual(proof["wrapper_sha256"], producer(wrapper))
                 self.assertNotIn((family, wrapper), seen)
                 seen.add((family, wrapper))
                 driver = wrapper.with_suffix(".py")
                 if "launcher_sha256" in proof:
-                    expected_launcher = pins[driver.name]["original"] if reference and driver.name == "mds_caps_native_encoder.py" else native_builder.digest(driver)
+                    expected_launcher = producer(driver) if driver.name.startswith("mds_") else native_builder.digest(driver)
                     self.assertEqual(proof["launcher_sha256"], expected_launcher)
                 if "from osd_alloc_hint_native_encoder import" in driver.read_text():
                     base = tools / "osd_alloc_hint_native_encoder.py"
@@ -105,8 +115,7 @@ class NativeBuilderTests(unittest.TestCase):
                     else:
                         self.assertIn("launcher_sha256", proof)
                         driver = base
-                expected = pins[driver.name]["original"] if reference and driver.name in pins else native_builder.digest(driver)
-                self.assertEqual(proof["build_driver_sha256"], expected)
+                self.assertEqual(proof["build_driver_sha256"], producer(driver))
         self.assertEqual({w for f, w in seen if f == native_env.REFERENCE}, wrappers)
 
     def test_umbrella_allocation_hint_provenance_and_segments(self):

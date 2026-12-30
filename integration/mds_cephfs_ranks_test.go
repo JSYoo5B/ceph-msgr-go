@@ -1627,20 +1627,15 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			}
 			return result
 		}
-		created := mon(ctx, map[string]any{"prefix": "auth get-or-create", "entity": entity, "format": "json", "caps": []string{"mon", "allow r", "mds", "allow *"}})
+		options := integrationOptions(t)
+		if options.Key, err = testcluster.CreateKey(ctx, monAdmin, options.ConnectionMode, entity, "mon", "allow r", "mds", "allow *"); err != nil {
+			t.Fatal("scoped credential", err)
+		}
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
 			mon(cleanup, map[string]any{"prefix": "auth rm", "entity": entity})
 		}()
-		var keys []struct{ Key string }
-		if err := json.Unmarshal(created.Data, &keys); err != nil || len(keys) != 1 {
-			t.Fatal("auth get-or-create output", err)
-		}
-		options := integrationOptions(t)
-		if options.Key, err = ceph.ParseKey(keys[0].Key); err != nil {
-			t.Fatal(err)
-		}
 		options.Identity = entity
 		options.EnableMDS, options.EnableOSD, options.EnableMDSMaps, options.MaxMDSConnections = true, false, false, 2
 		admin, err := control.Dial(ctx, options)

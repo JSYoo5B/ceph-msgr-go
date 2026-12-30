@@ -544,7 +544,7 @@ a synthetic round trip, setup success or a skipped required case.
 | Umbrella (21.2) | v21.2.2 | Clients and existing daemon roles | Caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
 | Squid (19.2) | v19.2.8 | Clients only | AES and AES256K | 11 AES client cases |
 | Reef (18.2) | v18.2.7 | Clients only | AES only, no v9 requests | 10 AES client cases |
-| Quincy (17.2) | v17.2.8 | Clients only | AES only, no v9 requests. No CephFS messages yet | 8 AES client cases of MON, MGR and OSD |
+| Quincy (17.2) | v17.2.8 | Clients only | AES only, no v9 requests, no CephFS fscrypt fields | 12 AES client cases |
 | Pacific (16.2) and earlier | None | None. Dial refuses them | None | None |
 
 Support of a family starts at its first supported patch and includes the later
@@ -636,11 +636,33 @@ Quincy v17.2.8 passed the IPv4 AES command, map, renewal and service
 registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
 there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
 layouts of Reef, so these packages have no codec of their own for it.
-`client/mds` does not support Quincy yet. OpenSession ends with `wire.ErrVersion`
-at the session reply of the MDS, whose version 5 the decoder does not accept.
-WatchMaps ends the same way at the MDSMap, whose extension is 16 instead of 18 or
-19. The MON connection stays usable. The v17.2.8 image has no `ceph-dencoder`, so comparisons with
+The v17.2.8 image has no `ceph-dencoder`, so comparisons with
 the stored `object_info_t` did not run. No CI job runs on Quincy.
+
+A Quincy MDS writes four older CephFS layouts. Native vectors of v17.2.8 cover
+each of them:
+
+| Structure | Version | Absent, and the decoded value |
+| --- | --- | --- |
+| MDSMap extension | 16 | `BalanceRankMask` empty, `MaxXattrSize` 0, no quiesce members |
+| InodeStat | 6 | `FscryptAuth`, `FscryptFile` and `OptionalMetadata` nil. The `Fscrypt` flag is present |
+| MClientSession | 5 | `CapAuths` nil, `OldestClientTID` 2^64-1 |
+| MClientCaps | 11 | `FscryptAuth` and `FscryptFile` nil |
+
+The client sends Quincy the same request and capability layouts as Reef. That MDS
+reads their beginning and would skip fscrypt fields without an error, so Submit,
+SendCaps and ReconnectSession refuse those with `ceph.ErrRelease` before
+transmission. They do so below a minimum MON release of 18, and for an MDS whose
+OPEN had version 5, which covers an upgrade that has not reached the MDS yet.
+SendCaps refuses them with `ErrSessionNotOpen` until the first OPEN has arrived,
+because the MDS is unknown before.
+
+Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
+striped data, capability flushes, reconnect after an MDS restart and multi-frame
+reconnect. FSMapUser and MDSMap watches survived a ticket renewal and the loss of
+their MON connection. The other CephFS tests, among them
+those of session renewal and rejection, several ranks, held file locks and the full
+FSMap, did not run on Quincy.
 
 IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
 and the cross product of profiles, modes and key types remain unverified

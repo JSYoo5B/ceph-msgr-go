@@ -49,6 +49,8 @@ constexpr uint64_t features = CEPH_FEATURE_PGID64 | CEPH_FEATURE_MDSENC |
                               CEPH_FEATUREMASK_SERVER_NAUTILUS;
 constexpr uint64_t reply_encoding = (uint64_t)-1;
 constexpr ceph_tid_t request_tid = 41;
+// MClientRequest HEAD_VERSION. Version 5 of Quincy ends with the alternate name.
+constexpr uint16_t request_version = MSGR_CEPH_RELEASE == 17 ? 5 : 6;
 
 void write_segment(const std::filesystem::path& path,
                    const ceph::buffer::list& segment) {
@@ -212,7 +214,7 @@ ceph::ref_t<MClientRequest> decode_request(const ceph::ref_t<MClientRequest>& so
 // default-constructed native object and record every decoded field.
 void emit_request(const std::filesystem::path& root, const std::string& name,
                   const ceph::ref_t<MClientRequest>& source) {
-  emit(root, name, *source, CEPH_MSG_CLIENT_REQUEST, 6);
+  emit(root, name, *source, CEPH_MSG_CLIENT_REQUEST, request_version);
   if (source->head.version != CEPH_MDS_REQUEST_HEAD_VERSION)
     throw std::runtime_error("native request encoder did not select head version 3 for " + name);
   auto decoded = decode_request(source);
@@ -238,8 +240,10 @@ void emit_request(const std::filesystem::path& root, const std::string& name,
       decoded->get_stamp() != source->get_stamp() ||
       decoded->gid_list != source->gid_list ||
       decoded->alternate_name != source->alternate_name ||
+#if MSGR_CEPH_RELEASE >= 18
       decoded->fscrypt_auth != source->fscrypt_auth ||
       decoded->fscrypt_file != source->fscrypt_file ||
+#endif
       decoded->releases.size() != source->releases.size())
     throw std::runtime_error("native request body decode for " + name);
   std::vector<std::string> releases;
@@ -293,9 +297,11 @@ void emit_request(const std::filesystem::path& root, const std::string& name,
       jkv("releases", jarr(releases)),
       jkv("stamp", time_json(decoded->get_stamp())),
       jkv("gid_list", jarr(gids)),
-      jkv("alternate_name_hex", jhex(decoded->alternate_name)),
+#if MSGR_CEPH_RELEASE >= 18
       jkv("fscrypt_auth_hex", json_string(hex(decoded->fscrypt_auth))),
-      jkv("fscrypt_file_hex", json_string(hex(decoded->fscrypt_file)))}));
+      jkv("fscrypt_file_hex", json_string(hex(decoded->fscrypt_file))),
+#endif
+      jkv("alternate_name_hex", jhex(decoded->alternate_name))}));
 }
 
 // ------------------------------------------------------- trace restatement
@@ -335,9 +341,10 @@ struct InodeSource {
   std::string charmap_normalization, charmap_encoding;
 };
 
-// encode_inodestat REPLY_ENCODING order: ENCODE_START(8, 1).
+// encode_inodestat REPLY_ENCODING order: ENCODE_START(8, 1). Quincy writes
+// version 6, where the fscrypt flag of the inode is the last field.
 void encode_inodestat(const InodeSource& s, ceph::buffer::list& bl) {
-  constexpr uint8_t inode_version = MSGR_CEPH_RELEASE == 21 ? 9 : MSGR_CEPH_RELEASE == 18 ? 7 : 8;
+  constexpr uint8_t inode_version = MSGR_CEPH_RELEASE == 21 ? 9 : MSGR_CEPH_RELEASE == 18 ? 7 : MSGR_CEPH_RELEASE == 17 ? 6 : 8;
   ENCODE_START(inode_version, 1, bl);
   encode(s.ino, bl);
   encode(s.snapid, bl);
@@ -391,8 +398,10 @@ void encode_inodestat(const InodeSource& s, ceph::buffer::list& bl) {
   encode(s.rsnaps, bl);
   encode(s.snap_metadata, bl);
   encode(!s.fscrypt_auth.empty(), bl);
+#if MSGR_CEPH_RELEASE >= 18
   encode(s.fscrypt_auth, bl);
   encode(s.fscrypt_file, bl);
+#endif
 #if MSGR_CEPH_RELEASE >= 19
   {
     // As CInode does: the native multiton, with a CHARMAP option only when
@@ -531,11 +540,15 @@ std::string inode_json(const InodeStat& s) {
       jkv("snap_btime", time_json(s.snap_btime)),
       jkv("rsnaps", jsnum(s.rstat.rsnaps)),
       jkv("snap_metadata", snap_metadata),
+#if MSGR_CEPH_RELEASE == 17
+      jkv("fscrypt_flag_encoded", jbool(s.fscrypt)),
+#else
       // The native decoder reads and discards the fscrypt flag; the MDS
       // writes !fscrypt_auth.empty(), recorded here from the decoded auth.
       jkv("fscrypt_flag_encoded", jbool(!s.fscrypt_auth.empty())),
       jkv("fscrypt_auth_hex", json_string(hex(s.fscrypt_auth))),
       jkv("fscrypt_file_hex", json_string(hex(s.fscrypt_file))),
+#endif
 #if MSGR_CEPH_RELEASE >= 19
       jkv("optmetadata_count", jnum(s.optmetadata.size())),
       jkv("optmetadata_charmap", charmap)
@@ -894,8 +907,10 @@ int main(int argc, char** argv) {
     rel.dname_seq = 3;
     mkdir->releases.push_back(MClientRequest::Release(rel, "newdir"));
     mkdir->set_alternate_name(std::string("alt"));
+#if MSGR_CEPH_RELEASE >= 18
     mkdir->fscrypt_auth = {1, 2};
     mkdir->fscrypt_file = {3};
+#endif
     mkdir->set_retry_attempt(0x101);
     mkdir->head.ext_num_fwd = 2;
     emit_request(root, "mds-request-native-request-mkdir-release", mkdir);
