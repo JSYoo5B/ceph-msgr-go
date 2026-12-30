@@ -108,17 +108,17 @@ func checkOSDMetadata(t *testing.T, reply osd.Reply, oracle osdFixtureOracle) {
 // with the native client. Its suites run the broad OSD selection.
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore
-//ceph:suite key_type=aes osd=1 osd_native_clients=1
-//ceph:suite key_type=aes connection_mode=crc osd=1 osd_native_clients=1
+//ceph:suite key_type=aes osd=1 osd_native_clients=1 partial=1
+//ceph:suite key_type=aes connection_mode=crc osd=1 osd_native_clients=1 partial=1
 //ceph:suite key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3 osd_native_clients=1
 //ceph:suite key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3 osd_native_clients=1
 //ceph:suite key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3 osd_native_clients=1
 //ceph:suite key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=1/3 osd_native_clients=1
 //ceph:suite key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=2/3 osd_native_clients=1
 //ceph:suite key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=3/3 osd_native_clients=1
-//ceph:suite connection_mode=crc runtime=host osd=1 osd_native_clients=1
-//ceph:suite runtime=host osd=1 osd_native_clients=1
-//ceph:suite osd=1 osd_store=bluestore osd_native_clients=1
+//ceph:suite connection_mode=crc runtime=host osd=1 osd_native_clients=1 partial=1
+//ceph:suite runtime=host osd=1 osd_native_clients=1 partial=1
+//ceph:suite osd=1 osd_store=bluestore osd_native_clients=1 partial=1
 //ceph:suite osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3 osd_native_clients=1
 //ceph:suite osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3 osd_native_clients=1
 //ceph:suite osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3 osd_native_clients=1
