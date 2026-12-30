@@ -108,32 +108,21 @@ class Selection(unittest.TestCase):
         for word in ("all", "smoke", *tests.AREAS):
             self.assertEqual(self.select(word, release="21.2.2"), self.select(word))
 
-    def test_a_release_runs_only_its_areas(self):
-        areas = ("mon", "mgr", "mds", "rbd", "rgw")
-        self.assertEqual(tests.RELEASES["19.2.8"], areas)
-        own = self.select("all", release="19.2.8")
-        self.assertEqual({self.cases[name].area for name in own}, set(areas))
-        self.assertEqual(self.select(*areas, release="19.2.8"), own)
-        self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & own)
-        self.assertEqual(self.select("TestCephRBDCloneIntegration", release="19.2.8"), self.select("TestCephRBDCloneIntegration"))
-        self.assertEqual(self.changed("integration/osd_upmap_test.go", "integration/rbd_mirror_long_test.go", release="19.2.8"),
-                         self.changed("integration/rbd_mirror_long_test.go", release="19.2.8"))
-
     def test_an_area_or_a_test_that_the_release_does_not_run_is_refused(self):
         case = next(case for case in self.cases.values() if case.area == "osd")
         for word in ("osd", case.name, case.test, case.test[:-1] + "*"):
             for words in ([word], ["rbd", word], [word, "all"]):
-                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw"):
-                    self.select(*words, release="19.2.8")
-        with self.assertRaisesRegex(ValueError, "needs osd, and"):
-            self.select("Test*", release="19.2.8")  # it would leave out most of them
+                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 18.2.7 runs only rbd"):
+                    self.select(*words, release="18.2.7")
+        with self.assertRaisesRegex(ValueError, "needs .*osd.*, and"):
+            self.select("Test*", release="18.2.7")  # it would leave out most of them
         for test in self.others:  # in the clusters of others
             if tests.area_of(self.others[test].path) == "osd":
                 with self.subTest(test), self.assertRaises(ValueError):
-                    self.select(test, release="19.2.8")
+                    self.select(test, release="18.2.7")
 
     def test_a_release_leaves_out_the_tests_that_start_later(self):
-        areas = ("mon", "mgr", "mds", "rbd", "rgw")
+        areas = tests.AREAS
         self.assertEqual(tests.RELEASES["19.2.8"], areas)
         late = {name for name, case in self.cases.items() if case.since > 19}
         self.assertEqual({self.cases[name].test for name in late & (self.area("rbd") | self.area("rgw"))}, set(self.TENTACLE))
@@ -142,11 +131,11 @@ class Selection(unittest.TestCase):
         for area in areas:
             self.assertEqual(self.select(area, release="19.2.8"), self.area(area) - late)
         self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & own - late)
-        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="19.2.8")}, {"mon", "mgr", "mds", "rgw"})
+        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="19.2.8")}, {"mon", "mgr", "osd", "mds", "rgw"})
         self.assertEqual(self.changed("integration/rbd_group_test.go", "integration/rbd_mirror_long_test.go", release="19.2.8"),
                          self.select("smoke", "TestCephRBDMirrorPathRecoveryIntegration", release="19.2.8"))
         for release in ("20.2.6", "20.2.4", "21.2.2"):
-            self.assertLessEqual(late & own, self.select("all", release=release))
+            self.assertLessEqual(late & set().union(*map(self.area, tests.RELEASES[release])), self.select("all", release=release))
 
     def test_the_tests_of_a_daemon_role_start_with_tentacle_and_those_of_clients_do_not(self):
         # Compares the rule of the imports with what the tests say about themselves.
@@ -160,8 +149,22 @@ class Selection(unittest.TestCase):
                  if re.search(r"^//spec:live (?:.* daemon .*|MGR acceptor|MGR to OSD)$", claims[test], re.MULTILINE)}
         self.assertEqual({tests.area_of(self.cases[name].path) for name in self.cases if self.cases[name].test in roles}, {"mon", "mgr", "osd", "mds"})
         self.assertEqual({test: declared.get(test) for test in roles}, {test: {20} for test in roles})
-        late = {test for test, since in declared.items() if max(since) >= tests.DAEMON_ROLES_SINCE} - set(self.TENTACLE)
+        late = {case.test for case in self.cases.values() if case.since == tests.DAEMON_ROLES_SINCE and "since" not in case.words
+                and "ErasureOptimized" not in case.test}
         self.assertEqual([test for test in late if "//scenario:covers Daemon-to-daemon\n" not in claims[test]], [])
+
+    def test_the_tests_of_optimized_erasure_coded_pools_start_with_tentacle(self):
+        cases = [case for case in self.cases.values() if "ErasureOptimized" in case.test]
+        self.assertTrue(cases)
+        self.assertEqual({case.since for case in cases}, {20})
+        self.assertFalse([case.name for case in cases if "since" in case.words])  # the name says it
+        others = {test: other.needs for test, other in self.others.items() if "ErasureOptimized" in test}
+        self.assertTrue(others)
+        self.assertEqual(set(others.values()), {20})  # suites of every release start these
+        for test in (cases[0].test, *others):
+            with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 19.2.8 for " + test):
+                self.select(test, release="19.2.8")
+        self.assertTrue(self.select("TestCephOSDErasureK2M2Integration", release="19.2.8"))
 
     def test_reef_runs_rbd_without_the_tests_that_start_later(self):
         self.assertEqual(tests.RELEASES["18.2.7"], ("rbd",))
@@ -211,7 +214,7 @@ class Selection(unittest.TestCase):
                         self.select(*words, release="19.2.8")
 
     def test_a_later_published_patch_runs_what_the_pinned_one_before_it_runs(self):
-        with registry("19.2.9", "19.2.10", "20.2.5", "20.2.7", "21.2.3"):
+        with registry("18.2.8", "19.2.9", "19.2.10", "20.2.5", "20.2.7", "21.2.3"):
             for release, pinned in {"19.2.9": "19.2.8", "19.2.10": "19.2.8", "20.2.5": "20.2.4", "20.2.7": "20.2.4", "21.2.3": "21.2.2"}.items():
                 for words in (["all"], ["smoke"], ["rbd", "rgw"], ["TestCephRBDMirror*"]):
                     with self.subTest(release=release, words=words):
@@ -219,8 +222,9 @@ class Selection(unittest.TestCase):
                 self.assertEqual(self.changed("integration/rbd_mirror_long_test.go", release=release),
                                  self.changed("integration/rbd_mirror_long_test.go", release=pinned))
             self.assertEqual(self.select("osd", release="21.2.3"), self.select("osd", release="21.2.2"))
-            with self.assertRaisesRegex(ValueError, "needs osd, and 19.2.9 runs only mon, mgr, mds, rbd, rgw"):
-                self.select("osd", release="19.2.9")
+            self.assertEqual(self.select("osd", release="19.2.9"), self.select("osd", release="19.2.8"))
+            with self.assertRaisesRegex(ValueError, "needs osd, and 18.2.8 runs only rbd"):
+                self.select("osd", release="18.2.8")
             with self.assertRaisesRegex(ValueError, "needs a later release than 19.2.9"):
                 self.select(self.TENTACLE[0], release="19.2.9")
 
@@ -560,18 +564,18 @@ class Commands(unittest.TestCase):
         self.enterContext(mock.patch.object(tests, "find_cases", return_value=found))  # reading them takes most of the time
         for command in ("plan", "list", "run"):
             for words in (["osd"], ["rbd", "rgw", "osd"], [case]):
-                for release in ("19.2.8", "all"):
+                for release in ("18.2.7", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("19.2.8 runs only mon, mgr, mds, rbd, rgw", self.plan(*words, "--release", release, command=command))
-        self.assertIn("19.2.8 runs only mon, mgr, mds, rbd, rgw", self.plan(case, "--release", "19.2.8", command="env"))
+                        self.assertIn("18.2.7 runs only rbd", self.plan(*words, "--release", release, command=command))
+        self.assertIn("18.2.7 runs only rbd", self.plan(case, "--release", "18.2.7", command="env"))
         # The osd test of this pattern needs a C++ client, so 20.2.4 leaves it out. Here its area counts.
         pattern = "TestCeph*DWrit*eIntegration"
         self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
                          {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
         for word in (pattern, "TestCephOSDWriteSameIntegration"):
-            self.assertIn(word + " needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw", self.plan(word, "--release", "19.2.8"))
+            self.assertIn(word + " needs osd, and 18.2.7 runs only rbd", self.plan(word, "--release", "18.2.7"))
         self.assertEqual({job["name"] for job in self.plan(pattern, "--release", "20.2.4")}, {"rbd (crc)", "rbd (secure)"})
-        self.assertEqual(self.plan("mon", "mgr", "mds", "rbd", "rgw", "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
+        self.assertEqual(self.plan(*tests.AREAS, "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
 
     def test_a_run_by_hand_refuses_a_test_that_starts_later(self):
         found = tests.find_cases()

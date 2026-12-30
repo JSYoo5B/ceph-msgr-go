@@ -132,11 +132,33 @@ func rcVerdictOmapCall() rcVerdictCase {
 	return c
 }
 
-// The verdict accepts the two answers and refuses each wrong aggregate,
+// rcVerdictCarried is a true CMPXATTR and an OMAP page, which carries the 1 or
+// clears it.
+func rcVerdictCarried(clear bool) rcVerdictCase {
+	c := rcVerdictOmapCall()
+	c.model.valuesClear = clear
+	c.ops = []readCompoundOp{rcCmpXattr("a", osd.XattrEqual, []byte("alpha")), c.ops[0]}
+	c.code, c.failing, c.err = 1, -1, nil
+	if clear {
+		c.code = 0
+	}
+	page := c.reply.Operations[0]
+	page.Result = c.code
+	c.reply.Code, c.reply.RawData = c.code, page.Data
+	c.reply.Operations = []osd.OperationResult{{Code: osd.CompareXattr, Result: 1}, page}
+	native := c.native.Native.Operations[0]
+	native.Prval = rcPrval(c.code)
+	c.native.Native.Aggregate = c.code
+	c.native.Native.Operations = []nativeReadCompoundOutput{{Op: "cmpxattr"}, native}
+	return c
+}
+
+// The verdict accepts the answers and refuses each wrong aggregate,
 // operation identity, result and output, in Go or natively, with a message
 // that names what differs.
 func TestReadCompoundVerdictRefusesEachDifference(t *testing.T) {
-	for name, base := range map[string]rcVerdictCase{"guarded": rcVerdictGuarded(), "omap-call": rcVerdictOmapCall()} {
+	for name, base := range map[string]rcVerdictCase{"guarded": rcVerdictGuarded(), "omap-call": rcVerdictOmapCall(),
+		"carried": rcVerdictCarried(false), "cleared": rcVerdictCarried(true)} {
 		if message := verdictFails(base.clone().check); message != "" {
 			t.Fatal("the verdict refuses a correct answer", name, message)
 		}
@@ -184,6 +206,9 @@ func TestReadCompoundVerdictRefusesEachDifference(t *testing.T) {
 		"native-unfilled-stat": {rcVerdictGuarded, func(c *rcVerdictCase) {
 			c.native.Native.Operations[1] = nativeReadCompoundOutput{Op: "stat", PrvalAvailable: true, Prval: rcPrval(0), Unchanged: true}
 		}, "STAT 1"},
+
+		"carried-where-cleared": {func() rcVerdictCase { return rcVerdictCarried(false) }, func(c *rcVerdictCase) { c.model.valuesClear = true }, "op 1 result"},
+		"cleared-where-carried": {func() rcVerdictCase { return rcVerdictCarried(true) }, func(c *rcVerdictCase) { c.model.valuesClear = false }, "op 1 result"},
 	}
 	for name, m := range mutations {
 		c := m.base().clone()

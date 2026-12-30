@@ -186,7 +186,7 @@ every release: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8, Reef 18.2.7 and Q
 | Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All |
-| Squid 19.2.8 | All but `osd`, without the tests that start with Tentacle, such as those of the daemon roles |
+| Squid 19.2.8 | All, without the tests that start with Tentacle, such as those of the daemon roles and of optimized erasure-coded pools |
 | Reef 18.2.7 | `rbd`, without the tests that start with Squid or Tentacle |
 | Quincy 17.2.8 | `rbd`, without the tests that start with Squid or Tentacle |
 
@@ -201,9 +201,9 @@ No smoke test runs on Reef or Quincy yet, because the one of `rbd` starts with T
 releases, or `rbd`. A cluster on Reef or Quincy has AES keys and service tickets, the only
 type of these releases.
 
-The library supports more than CI tests. The `osd` tests of Squid and the other
-areas of Reef and Quincy have only the evidence that SPEC.md records. They are added one
-area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972),
+The library supports more than CI tests. The other areas of Reef and Quincy have only the
+evidence that SPEC.md records. They are added one area at a time
+([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972),
 [#950](https://github.com/JSYoo5B/ceph-msgr-go/issues/950)).
 
 ### Later patches

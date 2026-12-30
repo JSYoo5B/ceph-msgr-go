@@ -75,6 +75,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
   clusters start with Tentacle, because SPEC.md supports the daemon roles from there
   on. A test that uses a role through a helper of another file says `since=20` itself.
   One that also passes in the plain suites needs `NeedsCeph` for them.
+- A test that creates an erasure-coded pool with `allow_ec_optimizations` has
+  `ErasureOptimized` in its name. Its clusters start with Tentacle, the first release
+  with that option, without `since=20`. One without a cluster of its own needs
+  `NeedsCeph`.
 - `manual=1` keeps a long run out of every choice except its own name.
   `osd_native_clients=1` compares the Go client with C++ clients that are built
   from the Ceph source.

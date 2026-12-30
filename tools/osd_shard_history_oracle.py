@@ -140,11 +140,14 @@ def info_fields(document, spg):
         raise HistoryError("offline output is not a pg_info_t dump")
     if document["pgid"] != spg:
         raise HistoryError("offline info is for %r, not %s" % (str(document["pgid"])[:40], spg))
-    shard = document.get("shard")
+    names = ("shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch")
+    shard, records, epoch = (document.get(name) for name in names)
+    if native_env.ORACLE_RELEASE["number"] < 20 and "s" in spg and not set(names) & set(document):
+        # Before Tentacle only the PG ID names the shard, and there are no partial writes.
+        shard, records, epoch = spg.rpartition("s")[2], [], "0"
     if not isinstance(shard, str) or not re.fullmatch(r"0|[1-9][0-9]{0,2}", shard) or int(shard) >= MAX_SHARD_ID:
         raise HistoryError("offline info has no shard ID")
     info = {name: history.parse_eversion(document[name], "info " + name) for name in ("last_update", "last_complete", "log_tail")}
-    records, epoch = document.get("partial_writes_last_complete"), document.get("partial_writes_last_complete_epoch")
     if not isinstance(records, list) or not isinstance(epoch, str) or not epoch.isdigit() or len(epoch) > 10:
         raise HistoryError("offline info has no partial_writes_last_complete array and epoch")
     info["partial_writes"], previous = [], -1

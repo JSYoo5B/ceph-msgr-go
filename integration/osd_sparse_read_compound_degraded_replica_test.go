@@ -59,10 +59,15 @@ import (
 // backfill or async-recovery target (not in the acting set), EC, and
 // MemStore.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+// It starts with Tentacle for the reason beside NeedsCeph.
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
+	// Before Tentacle a replica serves an object only after two later writes in
+	// its PG, and this test makes at most one (issue 997).
+	testcluster.NeedsCeph(t, 20)
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
