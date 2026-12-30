@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
@@ -470,6 +471,22 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		facts["inodes"] = map[string]uint64{"owned": ownedIno, "dir": dirIno, "sub": subIno, "file": fileIno, "layout_file": layoutIno}
 	}) {
 		return
+	}
+
+	if testcluster.FixtureRelease(t).Number < 18 {
+		// The Quincy MDS stops reading before the fscrypt fields, so the client
+		// refuses them. The session stays usable, as the later cases show.
+		t.Run("fscrypt_fields_are_refused", func(t *testing.T) {
+			if grants := session.Status().Open.CapAuths; grants != nil {
+				t.Error("the OPEN of a Quincy MDS has no list of grants", grants)
+			}
+			if call, err := session.Submit(ctx, mds.Request{Op: cephmds.OpSetattr, MDSMapEpoch: epoch, Path: cephmds.FilePath{Ino: fileIno}, FscryptAuth: []byte{1}}); call != nil || !errors.Is(err, ceph.ErrRelease) {
+				t.Error("request with fscrypt fields", call, err)
+			}
+			if err := session.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: fileIno, FscryptFile: []byte{1}}, 1); !errors.Is(err, ceph.ErrRelease) {
+				t.Error("cap update with fscrypt fields", err)
+			}
+		})
 	}
 
 	t.Run("inode_lookups_match_native", func(t *testing.T) {
