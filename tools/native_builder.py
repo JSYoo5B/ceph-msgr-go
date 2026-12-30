@@ -58,6 +58,11 @@ GITLINKS_BY_COMMIT["6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad"] = {
     "src/dmclock": ("ceph/dmclock", "e4ccdcfa828c84b8ea775a928118f2b8012d0f42"),
     "src/spawn": ("ceph/spawn", "9ee6d12f35ab2fa48b469f13b4830a5e5cfde45e"),
 }
+GITLINKS_BY_COMMIT["f817ceb7f187defb1d021d6328fa833eb8e943b3"] = {
+    **GITLINKS_BY_COMMIT["6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad"],
+    "src/fmt": ("ceph/fmt", "427b53405442872decb69d9735db0fa64106ebe2"),
+    "src/rocksdb": ("ceph/rocksdb", "c540de6f709b66efd41436694f72d6f7986a325b"),
+}
 GITLINKS = GITLINKS_BY_COMMIT[COMMIT]
 
 
@@ -283,8 +288,8 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
                  "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
     if RELEASE["family"] == "umbrella":
         options.extend(["WITH_BREAKPAD", "WITH_CATCH2"])
-    if RELEASE["family"] == "reef":
-        # Reef CTags.cmake otherwise invokes git config in the SDK image.
+    if RELEASE["number"] < 19:
+        # CTags.cmake of Quincy and Reef otherwise invokes git config in the SDK image.
         configure.append("-DCTAG_EXCLUDES:STRING=dmclock;spawn")
     configure.extend("-D" + option + "=OFF" for option in options)
     run(configure, root, "native-cmake-configuration", environment)
