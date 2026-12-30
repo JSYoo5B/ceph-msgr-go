@@ -57,7 +57,13 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 // or dropped with the session, and the MDS may or may not have applied it;
 // only a correlated ACK resolves that uncertainty. The library never resends
 // an admitted or refused message on another session by itself.
+//
+// FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS SendCaps
+// refuses them with ceph.ErrRelease, because that MDS would ignore them.
 func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
+	if err := s.checkFscrypt(caps.FscryptAuth, caps.FscryptFile); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	extended := s.extendedCaps
 	s.mu.Unlock()
@@ -69,6 +75,22 @@ func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint
 		return err
 	}
 	return s.sendMessage(ctx, message)
+}
+
+// checkFscrypt refuses fscrypt fields that the MDS would skip without an error.
+// The decoders of v17.2.8 stop before them. The OPEN also identifies an MDS that
+// is not upgraded yet while the MONs already are.
+func (s *Session) checkFscrypt(auth, file []byte) error {
+	if len(auth) == 0 && len(file) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	refused := s.noFscrypt
+	s.mu.Unlock()
+	if refused || s.conn.client.owner.Snapshot().Monitor.MinimumRelease < 18 {
+		return fmt.Errorf("%w: CephFS fscrypt fields require Reef or later", ceph.ErrRelease)
+	}
+	return nil
 }
 
 // mdsCapsFrameBytes includes the message header and every variable-length

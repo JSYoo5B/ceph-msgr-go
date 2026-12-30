@@ -1,0 +1,132 @@
+package mds
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+)
+
+// mdsSessionV5 is the OPEN of a Quincy MDS, which ends after the flags.
+func mdsSessionV5() message.Message {
+	m := mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false)
+	m.Version, m.Front = 5, m.Front[:len(m.Front)-4-8]
+	return m
+}
+
+// TestFscryptFieldsNeedReef uses a synthetic MDS peer. It checks that a refused
+// message does not reach the peer: the first message after the refusals is the
+// next one that was sent without the fields. A cluster is refused by its minimum
+// release, and an MDS that is older than its MONs by the version of its OPEN.
+func TestFscryptFieldsNeedReef(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		release uint8
+		open    message.Message
+		refused bool
+	}{
+		{"Quincy cluster", 17, mdsSessionV5(), true},
+		{"Quincy MDS after the MON upgrade", 18, mdsSessionV5(), true},
+		{"Quincy minimum with a later MDS", 17, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false), true},
+		{"Reef cluster", 18, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, peers, ctx := cephfsTestClient(t)
+			core := refOf(c).core
+			core.Mu.Lock()
+			core.MonMap.MinimumRelease = tc.release
+			core.Mu.Unlock()
+			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer := <-peers
+			pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
+			peer.next(t)
+			peer.send(t, tc.open)
+			opened := <-pending
+			if opened.err != nil {
+				t.Fatal(opened.err)
+			}
+			mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
+			s := opened.session
+			if auths := s.Status().Open.CapAuths; (auths == nil) != (tc.open.Version == 5) {
+				t.Errorf("cap auths %#v after OPEN version %d", auths, tc.open.Version)
+			}
+			for _, blobs := range [][2][]byte{{{1}, nil}, {nil, {2}}} {
+				call, err := s.Submit(ctx, Request{Op: cephmds.OpSetattr, FscryptAuth: blobs[0], FscryptFile: blobs[1]})
+				if errors.Is(err, ceph.ErrRelease) != tc.refused || (call == nil) != tc.refused {
+					t.Fatal("request", blobs, call, err)
+				}
+				err = s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 5, Dirty: 1, FscryptAuth: blobs[0], FscryptFile: blobs[1]}, 9)
+				if errors.Is(err, ceph.ErrRelease) != tc.refused || err != nil && !tc.refused {
+					t.Fatal("cap update", blobs, err)
+				}
+				if tc.refused {
+					continue
+				}
+				request, err := mdsproto.DecodeClientRequest(peer.next(t), 0)
+				if err != nil || len(request.FscryptAuth) != len(blobs[0]) || len(request.FscryptFile) != len(blobs[1]) {
+					t.Fatal("sent request", request, err)
+				}
+				caps, err := mdsproto.DecodeCaps(peer.next(t), 0)
+				if err != nil || len(caps.FscryptAuth) != len(blobs[0]) || len(caps.FscryptFile) != len(blobs[1]) {
+					t.Fatal("sent caps", caps, err)
+				}
+			}
+			// Empty fields say nothing that the MDS could ignore.
+			if err := s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 6, Dirty: 1, FscryptAuth: []byte{}}, 10); err != nil {
+				t.Fatal(err)
+			}
+			if sent := peer.next(t); sent.Type != ceph.ClientCapsMessage || sent.Transaction != 10 {
+				t.Fatal("a refused message was sent", sent.Type, sent.Transaction)
+			}
+			if _, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr}); err != nil {
+				t.Fatal(err)
+			}
+			if request, err := mdsproto.DecodeClientRequest(peer.next(t), 0); err != nil || request.Op != cephmds.OpGetattr {
+				t.Fatal("a refused request was sent", request.Op, err)
+			}
+		})
+	}
+}
+
+// TestReconnectRefusesFscryptFlushBeforeSending uses a synthetic peer. The flush
+// without the fields comes first, so a check of each entry on its own would
+// already have sent it.
+func TestReconnectRefusesFscryptFlushBeforeSending(t *testing.T) {
+	c, lost, peers, ctx := lostCephFSSession(t, 0)
+	lost.mu.Lock()
+	lost.noFscrypt = true
+	lost.mu.Unlock()
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := <-peers
+	flushes := reconnectTestCapFlushes()
+	flushes[0], flushes[1] = flushes[1], flushes[0]
+	options := SessionOptions{RenewInterval: time.Hour}
+	if s, calls, err := m.ReconnectSession(ctx, lost, ReconnectState{PendingCapFlushes: flushes}, options); s != nil || calls != nil || !errors.Is(err, ceph.ErrRelease) {
+		t.Fatal("reconnect with fscrypt fields", s, calls, err)
+	}
+	pending := make(chan mdsSessionOpenResult, 1)
+	go func() {
+		s, _, err := m.ReconnectSession(ctx, lost, ReconnectState{PendingCapFlushes: flushes[:1]}, options)
+		pending <- mdsSessionOpenResult{s, err}
+	}()
+	if sent := peer.next(t); sent.Type != ceph.ClientCapsMessage || sent.Transaction != flushes[0].FlushTID {
+		t.Fatal("first message", sent.Type, sent.Transaction)
+	}
+	if sent := peer.next(t); sent.Type != ceph.ClientReconnectMessage {
+		t.Fatal("the refused reconnect sent a message", sent.Type)
+	}
+	peer.send(t, mdsSessionV5())
+	if opened := <-pending; opened.err != nil {
+		t.Fatal(opened.err)
+	}
+}
