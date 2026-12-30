@@ -6,14 +6,15 @@ pinned commit; it does not copy the implementation. Generated Ceph configuration
 must come from the official CMake build rather than invented ABI definitions.
 This script performs no socket capture, interception, or product-module edits.
 """
-from native_builder import COMMIT, IMAGE, command, build_sdk
+from native_builder import COMMIT, IMAGE, RELEASE, command, build_sdk
 import argparse
 import hashlib
 import json
 import pathlib
 
 # MClientSession header version selected by the native encoder for each
-# vector: 7 when metadata or supported features are present, otherwise 1.
+# vector: 7 (5 on Quincy) when metadata or supported features are present,
+# otherwise 1.
 VERSIONS = {
     "mds-session-native-request-open": 7,
     "mds-session-native-request-renewcaps": 1,
@@ -24,6 +25,8 @@ VERSIONS = {
     "mds-session-native-recall-state": 1,
     "mds-session-native-stale": 1,
 }
+if RELEASE["family"] == "quincy":
+    VERSIONS = {name: 5 if version == 7 else version for name, version in VERSIONS.items()}
 
 
 def build(root, wrapper, build_target="mds_session_native_encoder", output_name="encoded-mds-session", status=None):

@@ -53,9 +53,9 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 		t.Fatal("admit first FLUSHSNAP on old session", err)
 	}
 	facts["old_admitted"] = oldAgent.snapshot().CapSnaps
-	// v18.2.7 src/mds/Locker.cc prints two spaces before "on".
+	// src/mds/Locker.cc of v17.2.8 and v18.2.7 prints two spaces before "on".
 	prefix := "handle_client_caps on"
-	if testcluster.FixtureRelease(t).Family == "reef" {
+	if testcluster.FixtureRelease(t).Number < 19 {
 		prefix = "handle_client_caps  on"
 	}
 	handler := fmt.Sprintf("%s 0x%x tid %d follows %x op flushsnap", prefix, ino, first.Transaction, first.Context.Sequence)

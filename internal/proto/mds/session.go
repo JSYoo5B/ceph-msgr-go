@@ -145,9 +145,10 @@ func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
 	return sessionMessage(1, e.Data), nil
 }
 
-// DecodeClientSession decodes a server MClientSession. Pinned Tentacle MDS
-// producers emit only header version 1 (head only) or 7; other versions and
-// trailing bytes are refused rather than guessed.
+// DecodeClientSession decodes a server MClientSession. Pinned MDS producers
+// emit only header version 1 (head only), 5 (v17.2.8) or 7. Other versions and
+// trailing bytes are refused rather than guessed. Version 5 ends after the
+// flags: CapAuths stays nil and OldestClientTID is NoOldestClientTID.
 func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.ClientSession, decodeErr error) {
 	defer codec.WrapDecode("ClientSession", &decodeErr)
 	var result cephmds.ClientSession
@@ -160,7 +161,7 @@ func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.Clien
 	if m.Type != ceph.ClientSessionMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return result, message.ErrFrame
 	}
-	if m.CompatVersion != 1 || m.Version != 1 && m.Version != 7 {
+	if m.CompatVersion != 1 || m.Version != 1 && m.Version != 5 && m.Version != 7 {
 		return result, wire.ErrVersion
 	}
 	d := wire.NewDecoderLimit(bytes.Clone(m.Front), limit)
@@ -169,13 +170,15 @@ func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.Clien
 	result.Stamp = decodeTime(d)
 	result.MaxCaps, result.MaxLeases = d.U32(), d.U32()
 	result.OldestClientTID = NoOldestClientTID
-	if m.Version == 7 {
+	if m.Version >= 5 {
 		result.Metadata = codec.DecodeSortedStringMap(d, MaxSessionMetadata, ErrSession)
 		result.SupportedFeatures = decodeBitset(d)
 		metric := currentStruct(d, 1, 1)
 		result.MetricFlags = decodeBitset(metric)
 		d.Fail(metric.Done())
 		result.Flags = d.U32()
+	}
+	if m.Version == 7 {
 		n := d.Count(6+6+8+4+4+4+1+2, MaxSessionCapAuths)
 		result.CapAuths = make([]cephmds.CapAuth, n)
 		for i := range result.CapAuths {

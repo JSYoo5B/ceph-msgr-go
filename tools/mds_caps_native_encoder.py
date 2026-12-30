@@ -51,6 +51,8 @@ def build(root, wrapper, build_target="mds_caps_native_encoder", output_name="en
         typ, version, tid, key = VECTORS[name]
         if typ == 0x310 and RELEASE["family"] == "umbrella":
             version = 13
+        if typ == 0x310 and RELEASE["family"] == "quincy":
+            version = 11
         # Only MClientCaps has a middle segment; data is always empty.
         if len(header) != 41 or metadata["type"] != typ or metadata["version"] != version or metadata["compat"] != 1 or metadata["tid"] != tid or metadata["front_len"] != front.stat().st_size or metadata["middle_len"] != len(middle) or (middle and typ != 0x310) or metadata["data_len"] != len(data) or data:
             raise RuntimeError("native header/envelope proof is incomplete for " + name)

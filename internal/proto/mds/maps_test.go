@@ -238,6 +238,32 @@ func TestReefMapEndsAfterMaxXattrSize(t *testing.T) {
 	}
 }
 
+func TestQuincyMapEndsAfterRequiredClientFeatures(t *testing.T) {
+	full, offsets := testMDSMap()
+	end := offsets["feature_bytes"] + 4 + 16
+	shaped := func(extension byte, data []byte) []byte {
+		blob := bytes.Clone(data)
+		blob[offsets["extension"]] = extension
+		binary.LittleEndian.PutUint32(blob[2:], uint32(len(blob)-6))
+		return blob
+	}
+	m, err := DecodeMDSMap(shaped(16, full[:end]), 4096)
+	if err != nil || len(m.RequiredClientFeatures) != 16 || m.BalanceRankMask != "" || m.MaxXattrSize != 0 || m.QuiesceLeader != 0 || m.QuiesceMembers != nil {
+		t.Fatal(m, err)
+	}
+	for name, blob := range map[string][]byte{"truncated": shaped(16, full[:end-1]), "trailing": shaped(16, append(bytes.Clone(full[:end]), 0)),
+		"later fields": shaped(16, full), "16 as 18": shaped(18, full[:end])} {
+		if _, err := DecodeMDSMap(blob, 4096); err == nil {
+			t.Error("accepted", name)
+		}
+	}
+	for _, extension := range []byte{15, 17, 20} {
+		if _, err := DecodeMDSMap(shaped(extension, full[:end]), 4096); !errors.Is(err, wire.ErrVersion) {
+			t.Error("extension", extension, err)
+		}
+	}
+}
+
 func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 	blob, offset := testMDSMap()
 	for cut := 0; cut < len(blob); cut++ {

@@ -75,12 +75,17 @@ type Daemon struct {
 }
 
 // MDSMap retains all fields of the current MDSMap (struct 5/compat 4,
-// extension 19) without applying transitions or interpreting availability.
+// extension 19) or an earlier supported one without applying transitions or interpreting availability.
 // Unknown flags, daemon states and feature bits remain raw observations.
 // RequiredClientFeatures is the little-endian feature_bitset_t byte vector;
 // it neither advertises implemented CephFS features nor replaces the
 // distinct Compat and Messenger feature contracts. A decoded map's slice
 // fields can share the received encoding; treat them as read-only.
+//
+// Fields that the release of the MON does not send stay zero. Reef sends
+// extension 18, without QuiesceLeader and QuiesceMembers. Quincy sends extension
+// 16, which also lacks BalanceRankMask and MaxXattrSize. A zero MaxXattrSize
+// from Quincy therefore does not state a limit.
 type MDSMap struct {
 	Epoch, Flags, LastFailure                      uint32
 	Root                                           int32

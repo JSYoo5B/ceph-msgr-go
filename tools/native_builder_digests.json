@@ -30,15 +30,18 @@
   },
   "mds_caps_native_encoder.cc": {
     "original": "1413693d2b9613f1247586f0a57adc700462a6c44c8bfa0b393fbd4aecb6e8c1",
-    "current": "9f9c955d17fde7623a6510b39e123f16e60a9030a715a23cfde1dda124b90f5c"
+    "current": "dd3c573b105383b19c9346d5490e9ae925327999bd8ed5d2bef2f7e3519c3641",
+    "multirelease": "9f9c955d17fde7623a6510b39e123f16e60a9030a715a23cfde1dda124b90f5c"
   },
   "mds_request_native_encoder.cc": {
     "original": "c6e3bde1cf33ad7afd6f2bab6f810471487d157b9130dd5e017068a7c84a585d",
-    "current": "0c07df81c1d3489f20e92d56053aa0f3302c77abc1e01e28f363f6516c00bcd6"
+    "current": "74f8ce658eeace1b14f5d06a27ce49b4ad65df8fd6312b5dbbf13b3b28cbde28",
+    "multirelease": "0c07df81c1d3489f20e92d56053aa0f3302c77abc1e01e28f363f6516c00bcd6"
   },
   "mds_caps_native_encoder.py": {
     "original": "02fb058e37b7599928140099836bce6b205a980e159523648dfba196cecb87f9",
-    "current": "481a35ca4c35d2abfe534b298a0af6b13fa04e0a43f88e3d2333aa7286841699"
+    "current": "aa1d0677e8497b80d9b84591a0f41c9038123514bc88a56d1dc1f393543987f2",
+    "multirelease": "481a35ca4c35d2abfe534b298a0af6b13fa04e0a43f88e3d2333aa7286841699"
   },
   "mgr_acceptor_native_encoder.cc": {
     "original": "d6803f8a9bf8c13ef2f6c703b35f1e90e8c9f6d286babc0bf1f188e4c88fc4e4",
@@ -51,5 +54,23 @@
   "mon_role_native_encoder.cc": {
     "original": "e3b0f859a52392fb0715e456f3bf29471013decfae0d492d3fcc6819aa1c1ab8",
     "current": "01e7b99839ed223ef6f4e382fd546480686d43bdfc32b705227346f790797673"
+  },
+  "mds_map_native_encoder.cc": {
+    "original": "4e8bb41293a043d4b60a5fdb23bbaa125d0f07f89c416b8f537ad558e948c5f5",
+    "current": "fe8c13741a05aba8d8922cc56e7239f7201991edd5086d4dc9c763888d3029da",
+    "multirelease": "4e8bb41293a043d4b60a5fdb23bbaa125d0f07f89c416b8f537ad558e948c5f5"
+  },
+  "mds_request_native_encoder.py": {
+    "original": "f16e3a8dea9e7e8de5a23e2e493d50c07aef01696c2b7df6983b483c0dd9c39b",
+    "current": "2ac9ee13172b841be0e5f080c1e0f48f0fea385515dd1e4f6e48c25eb3829710",
+    "multirelease": "f16e3a8dea9e7e8de5a23e2e493d50c07aef01696c2b7df6983b483c0dd9c39b"
+  },
+  "mds_session_native_encoder.cc": {
+    "original": "499abfe87ae097d2cf7121f901d871b43a4e4ceb5c748791128876f298ffee0b",
+    "current": "3b22d92eba1b5265b0a45fbc03f09845a0f70116705e08bfd6264ab6d444096a"
+  },
+  "mds_session_native_encoder.py": {
+    "original": "e3c0851cc764559430bde62ed0f87cd8c886cd9a207ce4ee30413e0cd2680735",
+    "current": "27273d0ee4b76ea7c483a3d2bf37c12a4da5c67647df4397e93eb90b58535e18"
   }
 }

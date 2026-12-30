@@ -20,6 +20,7 @@ func TestReleaseNativeSegments(t *testing.T) {
 		family, kind string
 		count        int
 	}{
+		{"quincy", "map", 5}, {"quincy", "session", 8}, {"quincy", "request", 8}, {"quincy", "caps", len(readNativeCapsProof(t).Fixtures)},
 		{"reef", "map", 5}, {"reef", "request", 8}, {"umbrella", "request", 8}, {"umbrella", "caps", len(readNativeCapsProof(t).Fixtures)},
 	} {
 		t.Run(suite.family+"/"+suite.kind, func(t *testing.T) {

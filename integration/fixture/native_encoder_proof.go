@@ -115,13 +115,18 @@ func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin ceph
 		}
 		if spec.kind != osdEncoder {
 			validate := mds.validate
-			if spec.kind == encodeMdsCaps && pin.Family == "umbrella" {
+			if version := map[string]uint8{"quincy": 11, "umbrella": 13}[pin.Family]; spec.kind == encodeMdsCaps && version != 0 {
 				validate = func(name string, f map[string]any, s map[string][]byte) error {
-					return validateCapsVersion(name, f, s, 13)
+					return validateCapsVersion(name, f, s, version)
+				}
+			}
+			if spec.kind == encodeMdsSessions && pin.Family == "quincy" {
+				validate = func(name string, f map[string]any, s map[string][]byte) error {
+					return validateSessionVersion(name, f, s, 5)
 				}
 			}
 			if spec.kind == encodeMdsRequests && pin.Family != "tentacle" {
-				version := map[string]uint8{"reef": 7, "umbrella": 9}[pin.Family]
+				version := map[string]uint8{"quincy": 6, "reef": 7, "umbrella": 9}[pin.Family]
 				validate = func(name string, f map[string]any, s map[string][]byte) error {
 					return validateRequestVersion(name, f, s, version)
 				}
@@ -173,6 +178,7 @@ func validateNativeMDSMapSourceProof(proof map[string]any, pin cephRelease) erro
 		"7f793731f1b39eb4f465e960113d2363c311b964": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
 		"8d786039e2c281d4fabce0ca5097a5873a169fc7": "c368a3d408167f3112b22046956efd610154d9127c035ed45e67b3039f6f9bc9",
 		"6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad": "c647018a87505f73d439892bb2e1e0e4929c4380d8d75412198d2fdeeaa03ed6",
+		"f817ceb7f187defb1d021d6328fa833eb8e943b3": "3333f65ef192580c295d5d5a66c973aefec7a8334b0174142e7c17b78726a86a",
 	}
 	if archives[pin.Commit] == "" || proof["source_archive_url"] != "https://codeload.github.com/ceph/ceph/tar.gz/"+pin.Commit || proof["source_archive_sha256"] != archives[pin.Commit] {
 		return errors.New("native MDS proof differs from the pinned source archive")
