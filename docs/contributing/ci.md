@@ -176,7 +176,7 @@ that the fixture kept.
 | Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All but `osd` |
-| Squid 19.2.8 | `rbd`, `rgw`, without the tests that start with Tentacle |
+| Squid 19.2.8 | All but `osd`, without the tests that start with Tentacle, such as those of the daemon roles |
 | Reef 18.2.7 | `rbd`, without the tests that start with Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
@@ -189,8 +189,8 @@ No smoke test runs on Reef yet, because the one of `rbd` starts with Tentacle. `
 is therefore refused on 18.2.7, also as part of `all`: name the other releases, or
 `rbd`. A cluster on Reef has AES keys and service tickets, the only type of that release.
 
-The library supports more than CI tests. The `osd` tests of Umbrella and the
-other areas of Squid and Reef have only the evidence that SPEC.md records. They are
+The library supports more than CI tests. The `osd` tests of Umbrella and Squid and
+the other areas of Reef have only the evidence that SPEC.md records. They are
 added one area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ### Later patches

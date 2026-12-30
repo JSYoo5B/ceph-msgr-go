@@ -40,8 +40,8 @@ var fcntlHeldLocks = heldFlockRecipe{Name: "fcntl-ranges-and-flock", Results: "m
 // needs a fresh mds-cephfs fixture of its own: the recipe performs the
 // fixture's only owned MDS restart. The blob carries records in both sections,
 // which Server::recover_filelocks restores into separate per-inode lock
-// states; a native second mount probes fixed ranges with ceph_getlk and
-// ceph_setlk. Not covered: merged or split ranges of one owner, waiting or
+// states; a native second mount probes fixed ranges with ceph_ll_getlk and
+// ceph_ll_setlk. Not covered: merged or split ranges of one owner, waiting or
 // interrupted FCNTL locks, several clients and ranges in a split reconnect.
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl
@@ -51,7 +51,7 @@ func TestCephMDSCephFSFcntlRangeRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, fcntlHeldLocks)
 }
 
-// nativeMDSCephFSFcntlGetlk is the lock ceph_getlk reported for one FCNTL
+// nativeMDSCephFSFcntlGetlk is the lock ceph_ll_getlk reported for one FCNTL
 // probe request: the conflicting lock ("w" or "r", its range and pid) or "u"
 // with the request's own range and pid 0.
 type nativeMDSCephFSFcntlGetlk struct {
@@ -103,7 +103,7 @@ var heldFcntlRangeProbeSet = []heldFcntlRequest{{"w", 20, 1}, {"w", 31, 1}, {"r"
 var heldFcntlProbeSets = map[string][]heldFcntlRequest{"fcntl-probe": heldFcntlProbeSet, "fcntl-probe-ranges": heldFcntlRangeProbeSet, "split-fcntl-probe": heldFcntlProbeSet}
 
 // heldFcntlExpect is the result one probe request must have: EAGAIN and the
-// conflicting lock from ceph_getlk, or an acquire and release with ceph_getlk
+// conflicting lock from ceph_ll_getlk, or an acquire and release with ceph_ll_getlk
 // echoing the request as unlocked.
 type heldFcntlExpect struct {
 	Request heldFcntlRequest
@@ -121,7 +121,7 @@ func heldFcntlOverlap(r heldFcntlRequest, l cephfsFilelock) bool {
 
 // heldFcntlExpected computes the native result of every probe request while
 // the given FCNTL locks of another owner are held. A request conflicts with
-// a held lock that overlaps it unless both are shared. ceph_getlk reports the
+// a held lock that overlaps it unless both are shared. ceph_ll_getlk reports the
 // first conflicting lock in start order (look_for_lock and
 // get_overlapping_locks in mds/flock.cc; Client::_do_filelock maps it to
 // F_WRLCK or F_RDLCK, start, length and pid), or F_UNLCK with the request's
