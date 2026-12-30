@@ -29,6 +29,29 @@ import (
 // retried here.
 const managerAuthRejectionText = "monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
 
+// managerMethodsLine is the only line that a ceph-mgr of Reef logs when a MON
+// ends its authentication (ceph/ceph/blob/v18.2.7/src/mon/MonClient.cc, 1828-1850).
+// It does not name the error, and it is the same when the two sides have no
+// method in common.
+var managerMethodsLine = regexp.MustCompile(`^\S+ [0-9a-f]+ +-?\d+ monclient\(hunting\): handle_auth_bad_method server allowed_methods \[([0-9,]*)\] but i only support \[([0-9,]*)\]$`)
+
+// isManagerAuthRejection reports whether a line of a ceph-mgr is the refusal of
+// its credentials. The line of Reef is one only when the server allows a method
+// that the MGR supports: the method was then not what the MON refused.
+func isManagerAuthRejection(line string) bool {
+	if strings.Contains(line, managerAuthRejectionText) {
+		return true
+	}
+	methods := managerMethodsLine.FindStringSubmatch(line)
+	if methods == nil {
+		return false
+	}
+	supported := strings.Split(methods[2], ",")
+	return slices.ContainsFunc(strings.Split(methods[1], ","), func(allowed string) bool {
+		return allowed != "" && slices.Contains(supported, allowed)
+	})
+}
+
 // managerRefusalLogBytes bounds each log window of one
 // diagnostics.CollectManagerRefusals read: the MGR's latest process and each
 // MON since that process started.
@@ -44,10 +67,21 @@ const monitorRefusalLogBytes = 256 << 20
 // diagnostics.CollectManagerRefusals. With scanAlways the MON evidence is
 // required even without a -13 line.
 func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph.ManagerContainer, scanAlways bool) (managerRefusal, error) {
-	observed, err := ctdiagnostics.CollectManagerRefusals(ctx, c.cluster, manager, ctdiagnostics.LogConfig{MaxBytes: managerRefusalLogBytes})
+	config := ctdiagnostics.LogConfig{MaxBytes: managerRefusalLogBytes}
+	var process *ctdiagnostics.ProcessLog
+	if c.profile.release().Number < 19 {
+		// CollectManagerRefusals keeps only lines that name the error. Reading
+		// the MGR first leaves the MON logs to cover every refusal it logged.
+		var err error
+		if process, err = ctdiagnostics.CollectProcessLog(ctx, c.cluster, manager.Container, config); err != nil {
+			return managerRefusal{}, err
+		}
+	}
+	observed, err := ctdiagnostics.CollectManagerRefusals(ctx, c.cluster, manager, config)
 	if err != nil {
 		return managerRefusal{}, err
 	}
+	addMethodRefusals(observed, process)
 	if observed.Status == ctdiagnostics.LogComplete && (scanAlways || len(observed.Refusals) != 0) {
 		docker, err := testcontainers.NewDockerClientWithOpts(ctx)
 		if err != nil {
@@ -63,6 +97,23 @@ func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph
 		}
 	}
 	return interpretManagerRefusals(observed, scanAlways)
+}
+
+// addMethodRefusals adds the refusals that Reef logs without an error to
+// those of the same MGR process. process is nil on later releases. A process
+// that has been replaced since is not the latest one, so its lines do not count.
+func addMethodRefusals(observed *ctdiagnostics.ManagerRefusals, process *ctdiagnostics.ProcessLog) {
+	if process == nil || !process.Start.Time.Equal(observed.Start.Time) || process.Start.Text != observed.Start.Text {
+		return
+	}
+	if observed.Status == ctdiagnostics.LogComplete {
+		observed.Status = process.Status
+	}
+	for _, line := range process.Lines {
+		if managerMethodsLine.MatchString(line.Text) && isManagerAuthRejection(line.Text) {
+			observed.Refusals = append(observed.Refusals, line)
+		}
+	}
 }
 
 // completeMonitorRefusals reads each truncated MON window again, to its end.
@@ -131,7 +182,7 @@ func scanMonitorReclaims(r io.Reader, entity string, since time.Time) ([]ctdiagn
 	return refusals, nil
 }
 
-// interpretManagerRefusals keeps the latest exact MonClient -13 line of the
+// interpretManagerRefusals keeps the latest exact MonClient refusal line of the
 // MGR's latest process and unions the global IDs of the MONs' refused
 // reclaims (CephxServiceHandler.cc:111-143 names the refused global_id; an
 // "unexpected key" refusal names none). Changed or truncated MGR logs always
@@ -144,7 +195,7 @@ func interpretManagerRefusals(observed *ctdiagnostics.ManagerRefusals, scanAlway
 	daemon := "mgr." + observed.Name
 	refusal := managerRefusal{Start: observed.Start.Text}
 	for _, line := range observed.Refusals {
-		if strings.Contains(line.Text, managerAuthRejectionText) {
+		if isManagerAuthRejection(line.Text) {
 			refusal.Line = line.Text
 		}
 	}
