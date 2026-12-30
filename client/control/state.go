@@ -24,15 +24,17 @@ type State struct {
 	MDSTicket     TicketState               // Zero unless EnableMDS obtained a service ticket.
 	OSDTicket     TicketState               // Zero unless EnableOSD obtained a service ticket.
 	AuthRejection *ceph.AuthenticationError // A copy of an explicit MON rejection.
-	// AddressNonce is the client's address nonce: every OSD and MDS
-	// connection the client opens presents it, from Dial until Close, across
-	// OSD handle reopens and MDS Messenger resume. It is never zero for a
-	// dialed client and never sampled again. A blocklist entry for the
-	// client's exact address (ip:0/AddressNonce, as an MDS eviction or a
-	// librbd lock break from a lock record adds) therefore fences every OSD
-	// and MDS connection of the client, including later ones; only a new
-	// Client has another nonce. MON and MGR connections keep a nonce per
-	// connection; neither daemon fences clients by address.
+	// AddressNonce is the nonce of the client's one address,
+	// ip:0/AddressNonce, which every OSD and MDS connection presents until
+	// Close, across OSD handle reopens and MDS Messenger resume. The nonce is
+	// known from Dial, never zero for a dialed client and never sampled
+	// again. The IP is learned later, from the first OSD or MDS connection
+	// (see Client), and is not reported here. A blocklist entry for that
+	// exact address, as an MDS eviction or a librbd lock break from a lock
+	// record adds, fences every OSD and MDS connection of the client,
+	// including later ones and those from another source IP; only a new
+	// Client has another address. MON and MGR connections keep an address
+	// each; neither daemon fences clients by address.
 	AddressNonce uint32
 }
 

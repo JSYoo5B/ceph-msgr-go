@@ -2,7 +2,10 @@ package messenger
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestInstanceKeepsItsNonceAndIncreasesItsGlobalSequence(t *testing.T) {
@@ -62,5 +65,43 @@ func TestInstanceGlobalSequenceFollowsAFloor(t *testing.T) {
 	}
 	if _, err := testInstance(7, 1).nextGlobalSeq(^uint64(0)); !errors.Is(err, errGlobalSeqExhausted) {
 		t.Fatal("exhausting floor wrapped", err)
+	}
+}
+
+// TestInstanceSharedAddressIsSelectedOnce checks which HELLO report selects
+// the one address: the first with an IP. It keeps the wire family and scope,
+// and neither another family nor a blank report changes it afterwards.
+func TestInstanceSharedAddressIsSelectedOnce(t *testing.T) {
+	blank := []ceph.Address{
+		{},
+		{Type: 2, Nonce: 9},
+		{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:7")},
+		{Type: 2, Endpoint: netip.MustParseAddrPort("[::]:7")},
+		{Type: 2, Endpoint: netip.MustParseAddrPort("[::ffff:0.0.0.0]:7")},
+	}
+	v4 := ceph.Address{Type: 1, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.7:4711")}
+	v6 := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("[fe80::7]:4711"), FlowInfo: 5, ScopeID: 3}
+	mapped := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.7]:4711")}
+	for _, tc := range []struct {
+		name        string
+		first, want ceph.Address
+	}{
+		{"IPv4", v4, ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}},
+		{"IPv6", v6, ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[fe80::7]:0"), FlowInfo: 5, ScopeID: 3}},
+		{"mapped IPv4", mapped, ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.7]:0")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := testInstance(7, 1)
+			for _, report := range blank {
+				if got, err := i.sharedAddress(report); !errors.Is(err, errNoClientAddress) || got != (ceph.Address{}) {
+					t.Fatal("a report without an IP selected an address", report, got, err)
+				}
+			}
+			for _, report := range append([]ceph.Address{tc.first, v4, v6, mapped}, blank...) {
+				if got, err := i.sharedAddress(report); err != nil || got != tc.want {
+					t.Fatalf("after %+v: %+v %v, want %+v", report, got, err, tc.want)
+				}
+			}
+		})
 	}
 }

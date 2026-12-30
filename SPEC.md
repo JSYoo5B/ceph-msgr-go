@@ -443,14 +443,20 @@ Detailed supported subsets are the contracts in `internal/proto/osd/`.
 
 A client has one address identity for its lifetime, as librados has one client
 Messenger: every OSD and MDS connection, including reconnects and reopened
-connections, presents the same address nonce, so an exact-address blocklist entry
-fences all of them. A fenced client is never revived by re-sampling the nonce;
-only a new client has a new address. Every fresh identification and stateful
-resume attempt of the client takes the next value of one increasing global
-sequence, raised above a peer's retry-global value, so a daemon still holding an
-earlier connection never drops a later one as stale. A fenced client's refusals
-keep the raw result code, and a sent request without a reply keeps an unknown
-outcome. IP-wide and range entries are the cluster's policy, not client identity.
+connections, presents the same address, so an exact-address blocklist entry fences
+all of them. The nonce is sampled when the client is dialed. The IP comes from the
+HELLO of the first new OSD or MDS connection that reaches CLIENT_IDENT. The address
+is fixed before it is sent and stays until the client is closed, even if that
+attempt fails and whatever source IP or address family later connections have. A
+first HELLO without an IP address ends its attempt and fixes nothing. MON and MGR
+connections keep an address each and do not supply this one. A fenced client is
+never revived by a new nonce or IP; only a new client has a new address. Every
+fresh identification and stateful resume attempt of the client takes the next
+value of one increasing global sequence, raised above a peer's retry-global value,
+so a daemon still holding an earlier connection never drops a later one as stale.
+A fenced client's refusals keep the raw result code, and a sent request without a
+reply keeps an unknown outcome. IP-wide and range entries are the cluster's policy,
+not client identity.
 
 Do not equate Messenger ACK with execution, or an operation reply with a stronger
 durability guarantee than the selected server flags. Sent failures preserve an

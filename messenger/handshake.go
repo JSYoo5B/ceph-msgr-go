@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -203,10 +204,15 @@ var ErrSessionReset = errors.New("ceph messenger: peer reset the stateful sessio
 // otherwise it drops the new connection as stale
 // (ProtocolV2::handle_existing_connection). The sequence here therefore
 // increases across every fresh identification and resume attempt of the
-// instance. An Instance is safe for concurrent use; its nonce never changes.
+// instance. Connections that ask for it (DialConfig.SharedAddress) also
+// present one IP. An Instance is safe for concurrent use; its nonce never
+// changes.
 type Instance struct {
 	nonce     uint32
 	globalSeq atomic.Uint64
+
+	addressMu sync.Mutex
+	address   ceph.Address // set once by sharedAddress
 }
 
 // NewInstance samples a random nonzero nonce and a random starting global
@@ -231,6 +237,38 @@ func (i *Instance) Nonce() uint32 {
 	}
 	return i.nonce
 }
+
+// connectionAddress is the address a peer's HELLO reports for this side, as
+// an unbound messenger presents it: msgr2, port 0 and the instance nonce.
+func (i *Instance) connectionAddress(reported ceph.Address) ceph.Address {
+	reported.Type, reported.Nonce = 2, i.nonce
+	if reported.Endpoint.IsValid() {
+		reported.Endpoint = netip.AddrPortFrom(reported.Endpoint.Addr(), 0)
+	}
+	return reported
+}
+
+// sharedAddress returns the instance's one address. The first call with a
+// usable IP selects it, as AsyncMessenger::learned_addr does at the pinned
+// tag, and later calls ignore what their peer reports, another address family
+// included. Native also keeps a blank first report for good. This refuses it
+// and selects nothing, so that one broken report cannot leave the client
+// without an IP for its lifetime. A stock daemon reports the socket's peer.
+func (i *Instance) sharedAddress(reported ceph.Address) (ceph.Address, error) {
+	i.addressMu.Lock()
+	defer i.addressMu.Unlock()
+	if !i.address.Endpoint.IsValid() {
+		if ip := reported.Endpoint.Addr(); !ip.IsValid() || ip.Unmap().IsUnspecified() {
+			return ceph.Address{}, errNoClientAddress
+		}
+		i.address = i.connectionAddress(reported)
+	}
+	return i.address, nil
+}
+
+// errNoClientAddress reports a HELLO without an IP address for this side
+// while the instance has no address yet.
+var errNoClientAddress = errors.New("ceph messenger: peer reported no IP address for this client")
 
 // errGlobalSeqExhausted reports an instance global sequence at its maximum.
 var errGlobalSeqExhausted = errors.New("ceph messenger: client global sequence exhausted")
@@ -294,6 +332,13 @@ type DialConfig struct {
 	// instance address: the address the peer's HELLO reports for this side,
 	// with port 0 and the instance nonce.
 	Addresses []ceph.Address
+	// SharedAddress, with nil Addresses, presents one address on every
+	// connection of Instance that sets it. The first of them to reach
+	// CLIENT_IDENT selects it from its peer's HELLO, after authentication
+	// and before anything of it is sent, and it stays even if that attempt
+	// then fails. Until one is selected, a HELLO without an IP address ends
+	// the attempt.
+	SharedAddress bool
 	// Supported and Required are the CLIENT_IDENT feature masks. Required
 	// contains RequiredFeatures and lies within Supported; SERVER_IDENT must
 	// support every required bit, and this side must support every bit the
@@ -310,9 +355,9 @@ type DialConfig struct {
 	// must be the session's, RETRY and RETRY_GLOBAL are answered within a
 	// fixed bound, RESET returns ErrSessionReset and WAIT is terminal. Every
 	// attempt advances the global sequence of the instance that identified
-	// the session. Name, Addresses, the masks, Policy and Instance are then
-	// unused; the Transport reports the peer's last received sequence
-	// (PeerSequence).
+	// the session. Name, Addresses, SharedAddress, the masks, Policy and
+	// Instance are then unused; the Transport reports the peer's last
+	// received sequence (PeerSequence).
 	Resume *ResumeState
 	// Auth authenticates the connection in Mode, the one mode offered.
 	Auth Authenticator
@@ -738,22 +783,21 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 			return admission{}, err
 		}
 	}
-	// The client instance's identity: every transport of the instance
-	// presents its one nonce, so one exact blocklist entry fences all of
-	// them, and a global sequence above each earlier identification's and
-	// resume attempt's.
+	// Every transport of the instance presents its one nonce and a global
+	// sequence above each earlier identification's and resume attempt's.
 	globalSeq, err := instance.nextGlobalSeq(0)
 	if err != nil {
 		return admission{}, err
 	}
-	myAddr := c.localAddr
-	myAddr.Type, myAddr.Nonce = 2, instance.nonce
-	if myAddr.Endpoint.IsValid() {
-		myAddr.Endpoint = netip.AddrPortFrom(myAddr.Endpoint.Addr(), 0)
-	}
-	presented, name := []ceph.Address{myAddr}, c.globalID
-	if config.Addresses != nil {
-		presented = config.Addresses
+	presented, name := config.Addresses, c.globalID
+	if presented == nil {
+		address := instance.connectionAddress(c.localAddr)
+		if config.SharedAddress {
+			if address, err = instance.sharedAddress(c.localAddr); err != nil {
+				return admission{}, err
+			}
+		}
+		presented = []ceph.Address{address}
 	}
 	if config.Name != nil {
 		name = *config.Name
