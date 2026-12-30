@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import ci_command as ci
+from test_tests import MALFORMED, registry, registry_page
 
 OLD, NEW = "a" * 40, "b" * 40
 DEFAULT = ci.tests.DEFAULT
@@ -447,7 +448,42 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 20.2.4 18.2.7", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8, not on 18.2.7")
+        self.refused("/ci require rbd on 20.2.4 18.2.7", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8 and later patches of these releases, not on '18.2.7'")
+
+    def test_only_a_later_published_patch_is_taken(self):
+        with registry("18.2.8", "19.2.7", "19.2.9", "20.2.3"):
+            for release in ("18.2.8", "19.2.7", "20.2.3", "21.2.0", "19.2", "v19.2.9"):
+                with self.subTest(release):
+                    self.refused("/ci require rgw on 19.2.9 " + release, "and later patches of these releases, not on '%s'" % release)
+            self.refused("/ci require rgw on 19.2.9 19.2.10", "the Ceph registry has no 19.2.10")
+            self.refused("/ci require osd on 19.2.9", "osd needs osd, and 19.2.9 runs only rbd, rgw")
+            self.assertEqual(self.say("/ci require rgw on 19.2.9"), ["ci require: rgw on 19.2.9"])
+            self.assertEqual({job["release"] for job in json.loads(self.outputs["jobs"])}, {"19.2.9"})
+            self.finish({"rgw on 19.2.9": ["failure"]})
+            self.assertEqual(self.github.state(), "failure")
+            self.assertEqual(self.say("/ci retry"), ["ci require: rgw on 19.2.9"])
+
+    def test_without_the_registry_the_pinned_patches_still_run(self):
+        with registry(error="timed out"):
+            self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read (timed out)")
+            self.assertEqual(self.say("/ci require rgw on all"), ["ci require: rgw on " + release for release in ci.tests.RELEASES])
+
+    def test_a_malformed_registry_page_is_answered(self):
+        for page in MALFORMED:
+            with self.subTest(page), registry_page(page):
+                self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read")
+                self.assertEqual(self.github.state(), "success")
+
+    def test_a_registry_that_fails_later_starts_nothing_and_blocks(self):
+        with registry("19.2.9"):
+            self.say("/ci require rgw on 19.2.9", waits=True)
+        with registry(error="timed out"), self.assertRaisesRegex(SystemExit, "could not be read"):
+            self.turn(self.run_id)
+        self.assertEqual(self.github.state("ci require: rgw on 19.2.9"), "error")
+        self.assertEqual(self.github.state(), "failure")
+        with registry(error="timed out"):
+            self.say("/ci drop rgw on 19.2.9")
+        self.assertEqual(self.github.state(), "success")
 
     def test_a_test_that_the_release_cannot_run_is_refused(self):
         # Without its C++ client it skips, and the suites that run it pass.
@@ -487,7 +523,7 @@ class Refusal(Case):
         self.finish({"osd on " + DEFAULT: ["failure"]})
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
-                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.7": "not on 18.2.7",
+                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.7": "not on '18.2.7'",
                              "/ci drop osd\n/ci run TestCephOSDSparseReadIntegration on 20.2.4": "has no test that runs on 20.2.4"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet

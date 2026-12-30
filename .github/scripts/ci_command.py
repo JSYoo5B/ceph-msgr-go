@@ -256,8 +256,6 @@ def planned(comment, number, sha):
     groups, (found, others) = [], tests.find_cases()
     for item in wanted:
         word, release = item.split(" on ")
-        if release not in tests.RELEASES:
-            raise ValueError("the tests run on Ceph %s, not on %s" % (", ".join(tests.RELEASES), release))
         groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
     return wanted, tests.matrix(groups)
 
