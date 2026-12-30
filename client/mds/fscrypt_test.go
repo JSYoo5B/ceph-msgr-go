@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -90,6 +91,88 @@ func TestFscryptFieldsNeedReef(t *testing.T) {
 			}
 			if request, err := mdsproto.DecodeClientRequest(peer.next(t), 0); err != nil || request.Op != cephmds.OpGetattr {
 				t.Fatal("a refused request was sent", request.Op, err)
+			}
+		})
+	}
+}
+
+// lateOpen delivers the OPEN of the MDS at the first check of the context inside
+// SendCaps, after everything that SendCaps decided before it.
+type lateOpen struct {
+	context.Context
+	deliver func()
+}
+
+func (c lateOpen) Err() error {
+	c.deliver()
+	return c.Context.Err()
+}
+
+// TestFscryptCapsWaitForTheFirstOpen uses a synthetic peer. The minimum MON
+// release says Reef, so only the OPEN shows that the MDS is Quincy. It arrives
+// while SendCaps runs, on a session whose OpenSession was cancelled.
+func TestFscryptCapsWaitForTheFirstOpen(t *testing.T) {
+	for _, closing := range []bool{false, true} {
+		t.Run(map[bool]string{false: "opening", true: "closing"}[closing], func(t *testing.T) {
+			c, peers, ctx := cephfsTestClient(t)
+			core := refOf(c).core
+			core.Mu.Lock()
+			core.MonMap.MinimumRelease = 18
+			core.Mu.Unlock()
+			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer := <-peers
+			short, cancel := context.WithCancel(ctx)
+			pending := mdsStartSession(m, short, SessionOptions{RenewInterval: time.Hour})
+			peer.next(t)
+			cancel()
+			got := <-pending
+			s := got.session
+			if s == nil || s.Status().State != SessionOpening {
+				t.Fatal(got.err)
+			}
+			closed := make(chan error, 1)
+			if closing {
+				go func() { closed <- s.Close(ctx) }()
+				mdsSessionNext(t, peer, cephmds.SessionRequestClose)
+				mdsWaitState(t, s, SessionClosing)
+			}
+			delivered := false
+			deliver := func() {
+				if delivered {
+					return
+				}
+				delivered = true
+				peer.send(t, mdsSessionV5())
+				if _, err := s.WaitOpen(ctx); err != nil {
+					t.Error(err)
+				}
+				if !closing {
+					mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
+				}
+			}
+			update := cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 5, Dirty: 1, FscryptFile: []byte{2}}
+			if err := s.SendCaps(lateOpen{ctx, deliver}, update, 9); !errors.Is(err, ErrSessionNotOpen) {
+				t.Error("cap update before the first OPEN", err)
+			}
+			deliver()
+			if err := s.SendCaps(ctx, update, 9); !errors.Is(err, ceph.ErrRelease) {
+				t.Error("cap update after the OPEN of a Quincy MDS", err)
+			}
+			update.FscryptFile = nil
+			if err := s.SendCaps(ctx, update, 10); err != nil {
+				t.Fatal(err)
+			}
+			if sent := peer.next(t); sent.Type != ceph.ClientCapsMessage || sent.Transaction != 10 {
+				t.Fatal("a refused message was sent", sent.Type, sent.Transaction)
+			}
+			if closing {
+				peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
+				if err := <-closed; err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

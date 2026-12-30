@@ -249,7 +249,7 @@ func checkReconnectCalls(t *testing.T, raceOpen bool) {
 	release := []cephmds.RequestRelease{{Ino: 1, CapID: 1, DentryName: "d"}}
 	mkdir, _ := lost.Submit(ctx, Request{Op: cephmds.OpMkdir, Path: cephmds.FilePath{Ino: 1, Path: "d"}, Releases: release, Retry: 2})
 	peer.next(t)
-	getattr, _ := lost.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
+	getattr, _ := lost.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}, FscryptAuth: []byte{7}})
 	peer.next(t)
 	lookup, _ := lost.Submit(ctx, Request{Op: cephmds.OpLookup, Path: cephmds.FilePath{Ino: 1, Path: "x"}})
 	peer.next(t)
@@ -298,7 +298,7 @@ func checkReconnectCalls(t *testing.T, raceOpen bool) {
 		t.Fatal("replayed unsafe request", replay, err)
 	}
 	resend, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || resend.Flags&cephmds.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != cephmds.OpGetattr {
+	if err != nil || resend.Flags&cephmds.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != cephmds.OpGetattr || !reflect.DeepEqual(resend.FscryptAuth, []byte{7}) {
 		t.Fatal("resent unanswered request", resend, err)
 	}
 	for _, wanted := range reconnectTestCapFlushes() {

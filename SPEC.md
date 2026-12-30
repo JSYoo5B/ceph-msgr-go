@@ -653,6 +653,8 @@ reads their beginning and would skip fscrypt fields without an error, so Submit,
 SendCaps and ReconnectSession refuse those with `ceph.ErrRelease` before
 transmission. They do so below a minimum MON release of 18, and for an MDS whose
 OPEN had version 5, which covers an upgrade that has not reached the MDS yet.
+SendCaps refuses them with `ErrSessionNotOpen` until the first OPEN has arrived,
+because the MDS is unknown before.
 
 Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
 striped data, capability flushes, reconnect after an MDS restart and multi-frame

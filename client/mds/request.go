@@ -409,9 +409,13 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		release()
 		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
 	}
-	if err := s.checkFscrypt(request.FscryptAuth, request.FscryptFile); err != nil {
-		release()
-		return nil, err
+	// A resend precedes the OPEN of its new session. Submit has checked the
+	// request against the MDS of the Lost one.
+	if reconnectOldest == nil {
+		if err := s.checkFscrypt(request.FscryptAuth, request.FscryptFile); err != nil {
+			release()
+			return nil, err
+		}
 	}
 	if uint32(len(request.Releases)) > mdsproto.MaxRequestReleases || uint32(len(request.GIDs)) > mdsproto.MaxRequestGIDs {
 		release()

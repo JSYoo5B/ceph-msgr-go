@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -59,7 +60,9 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 // an admitted or refused message on another session by itself.
 //
 // FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS SendCaps
-// refuses them with ceph.ErrRelease, because that MDS would ignore them.
+// refuses them with ceph.ErrRelease, because that MDS would ignore them. Until
+// the first OPEN arrives it refuses them with ErrSessionNotOpen, also on a
+// session that is closing.
 func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
 	if err := s.checkFscrypt(caps.FscryptAuth, caps.FscryptFile); err != nil {
 		return err
@@ -79,14 +82,19 @@ func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint
 
 // checkFscrypt refuses fscrypt fields that the MDS would skip without an error.
 // The decoders of v17.2.8 stop before them. The OPEN also identifies an MDS that
-// is not upgraded yet while the MONs already are.
+// is not upgraded yet while the MONs already are. Before that OPEN the MDS is
+// unknown, so the fields are refused with ErrSessionNotOpen even if the session
+// could carry the message by the time it is sent.
 func (s *Session) checkFscrypt(auth, file []byte) error {
 	if len(auth) == 0 && len(file) == 0 {
 		return nil
 	}
 	s.mu.Lock()
-	refused := s.noFscrypt
+	opened, refused, cause := s.opened, s.noFscrypt, s.err
 	s.mu.Unlock()
+	if !opened {
+		return cmp.Or(cause, ErrSessionNotOpen)
+	}
 	if refused || s.conn.client.owner.Snapshot().Monitor.MinimumRelease < 18 {
 		return fmt.Errorf("%w: CephFS fscrypt fields require Reef or later", ceph.ErrRelease)
 	}
