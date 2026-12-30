@@ -17,11 +17,26 @@ import (
 )
 
 // PoolOpKind selects an MPoolOp operation (include/ceph_fs.h POOL_OP_*). Pool
-// creation and deletion through this message, and the removed AUID change,
-// are not offered: raw MON commands cover them.
+// creation through this message and the removed AUID change are not offered: a
+// raw MON command creates pools. Deletion is offered because the MON command
+// names its pool, while PoolDelete addresses the numeric ID.
 type PoolOpKind uint32
 
 const (
+	// PoolDelete deletes the pool with the ID in PoolOpRequest.Pool and all
+	// its objects. A pool that took over the name of a deleted one has another
+	// ID and is never affected. PoolOpRequest.Name must be empty: the MON
+	// answers 0 and deletes nothing if any pool has the name in the message.
+	//
+	// Code 0 says that no pool has this ID in the OSD map of
+	// PoolOpResult.Epoch. It does not say that this request deleted the pool,
+	// because the MON gives the same answer for an ID that no pool has. That
+	// epoch can precede the map in which the caller found a new pool, so
+	// compare the two. In two unusual clusters the MON answers 0 although the
+	// pool still exists: if some pool was renamed to an empty name, it deletes
+	// nothing, and with the option mon_fake_pool_delete it only renames the
+	// pool. The map of that epoch shows either case.
+	PoolDelete PoolOpKind = PoolOpKind(0x02)
 	// PoolSnapshotCreate and PoolSnapshotRemove name a pool snapshot; they
 	// fail with EINVAL on a pool in self-managed snapshot mode.
 	PoolSnapshotCreate PoolOpKind = PoolOpKind(0x11)
@@ -39,7 +54,8 @@ const (
 // MaxPoolSnapshotName bounds a pool snapshot name sent by PoolOp.
 const MaxPoolSnapshotName = 1024
 
-// PoolOpRequest is one MPoolOp. Pool is the numeric pool id. Name is the pool
+// PoolOpRequest is one MPoolOp. Pool is the numeric pool id; PoolOp never
+// resolves or sends the name of a pool. Name is the pool
 // snapshot name (required for PoolSnapshot* operations, empty otherwise) and
 // Snapshot the id for SelfManagedSnapshotRemove (zero otherwise).
 type PoolOpRequest struct {
@@ -72,13 +88,13 @@ type PoolOpError struct{ Code int32 }
 func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result code %d", e.Code) }
 
 // PoolOp sends one MPoolOp to the admitted MON and waits for its reply (the
-// route Objecter::pool_op uses for snapshot operations that have no CLI
-// command, notably self-managed snapshot id allocation for RBD). The paxos
+// route Objecter uses for pool deletion and for snapshot operations that have
+// no CLI command, notably self-managed snapshot id allocation for RBD). The paxos
 // version is zero, so the MON does not wait for a newer map first. ctx bounds
 // only the local wait: after transmission a cancelled wait or lost session
-// returns a messenger.OutcomeUnknownError, because the MON may have allocated the id
-// or changed the snapshot; the operation is never replayed. Allocating twice
-// allocates two ids. The MON requires its pool-op capabilities for the
+// returns a messenger.OutcomeUnknownError, because the MON may have allocated the id,
+// changed the snapshot or deleted the pool; the operation is never replayed.
+// Allocating twice allocates two ids. The MON requires its pool-op capabilities for the
 // identity (MON "osd" write, or the unmanaged-snapshot rule for self-managed
 // operations) and answers EPERM otherwise.
 //
@@ -88,14 +104,20 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 // a pool is in either self-managed or pool-snapshot mode and the other family
 // is EINVAL; re-creating an existing pool snapshot and removing an absent one
 // answer 0; removing a self-managed id above the pool's sequence is ENOENT;
-// pools attached to a filesystem refuse both families with EOPNOTSUPP. A
-// negative code returns *PoolOpError together with the result. An allocated id
+// pools attached to a filesystem refuse both families with EOPNOTSUPP.
+// PoolDelete differs: an absent pool is 0, a pool that a filesystem or cache
+// tier uses is EBUSY, and one with the nodelete flag, or any pool unless the
+// MON option mon_allow_pool_delete is set, is EPERM. A negative code returns *PoolOpError together with the result. An allocated id
 // is only usable as a write SnapContext once the OSDs hold the updated map;
 // PoolOp does not wait for that. A MON that dies (rather than freezes) after
 // forwarding a pool op is not verified natively.
 func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResult, error) {
 	var result PoolOpResult
 	switch request.Op {
+	case PoolDelete:
+		if request.Name != "" || request.Snapshot != 0 {
+			return result, osd.ErrRequest
+		}
 	case PoolSnapshotCreate, PoolSnapshotRemove:
 		if request.Name == "" || len(request.Name) > MaxPoolSnapshotName || strings.IndexByte(request.Name, 0) >= 0 || request.Snapshot != 0 {
 			return result, osd.ErrRequest

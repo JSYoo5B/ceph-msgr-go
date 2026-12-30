@@ -77,6 +77,7 @@ func freshMDSConfig(o DialOptions, rank int32, supported, required uint64) messe
 	config := lossyConfig(o)
 	config.PeerID, config.Policy = PeerID(uint64(rank)), messenger.StatefulClient
 	config.Supported, config.Required = supported, required
+	config.SharedAddress = true
 	return config
 }
 
@@ -86,15 +87,17 @@ func Handshake(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Tr
 	return messenger.Dial(ctx, conn, lossyConfig(o))
 }
 
-// HandshakeInstance is Handshake identifying as instance: its nonce and its
-// next global sequence. instance must not be nil.
+// HandshakeInstance is Handshake identifying as the client instance: its one
+// address, shared with the fresh MDS handshakes of the instance
+// (messenger.DialConfig.SharedAddress), and its next global sequence.
+// instance must not be nil.
 func HandshakeInstance(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
 	if o.Instance == nil {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: client instance required")
 	}
 	config := lossyConfig(o)
-	config.Instance = o.Instance
+	config.Instance, config.SharedAddress = o.Instance, true
 	return messenger.Dial(ctx, conn, config)
 }
 
@@ -112,7 +115,7 @@ func HandshakeInstance(ctx context.Context, conn net.Conn, o DialOptions) (*mess
 // shared, and no FSCID is asserted. Standby-replay identities, which use the
 // daemon GID (src/mds/MDSRank.cc), are outside this profile.
 //
-// A non-nil instance supplies the address nonce and global sequence; nil
+// A non-nil instance supplies its one address and the global sequence; nil
 // samples a nonce for this transport alone.
 func HandshakeFreshMDS(ctx context.Context, conn net.Conn, o DialOptions, rank int32) (*messenger.Transport, error) {
 	if rank < 0 {

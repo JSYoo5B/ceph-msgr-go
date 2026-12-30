@@ -142,6 +142,20 @@ type Peer struct {
 	Mode uint32
 }
 
+// HelloReporting is a Payload hook that makes the peer's HELLO report address
+// as the client's, as a daemon reports the source address of the connection.
+func HelloReporting(address ceph.Address) func(transport.Tag, []byte) []byte {
+	return func(tag transport.Tag, p []byte) []byte {
+		if tag != transport.Hello {
+			return p
+		}
+		e := wire.Encoder{}
+		e.U8(p[0])
+		codec.EncodeAddress(&e, address)
+		return e.Data
+	}
+}
+
 // Authenticate runs only the synthetic CephX handshake. It rejects map
 // and message options, which require Daemon. It shares the Go frame codec
 // and is not a real-Ceph wire oracle.
@@ -405,7 +419,11 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			if action == Ignore {
 				continue
 			}
-			if err := send(PoolOpReply(cfg.FSID, m)); err != nil {
+			response := PoolOpReply(cfg.FSID, m)
+			if cfg.Reply != nil {
+				cfg.Reply(&response)
+			}
+			if err := send(response); err != nil {
 				return err
 			}
 			continue

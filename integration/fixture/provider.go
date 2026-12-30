@@ -387,9 +387,10 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	} else {
 		clusterConfig = clusterConfig.WithManagerCount(2)
 	}
-	if p.admits(capOSDHeartbeat) || p.admits(capOSDRoleNetwork) {
+	if p.admits(capOSDHeartbeat) || p.admits(capOSDRoleNetwork) || p.admits(capOSDClientNetworks) {
 		// The heartbeat fault isolates the cluster endpoint. The Go
-		// replica instead keeps both planes up and attributes traffic.
+		// replica instead keeps both planes up and attributes traffic. The
+		// client networks test connects from both.
 		networkConfig = networkConfig.WithSeparateClusterNetwork()
 	}
 	if p.mappedIPv6 {
@@ -555,7 +556,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	if p.runtime == "host" {
 		clientOpts = append(clientOpts, testcontainers.WithExposedPorts(relayContainerPort))
 	}
-	if p.admits(capOSDRoleNetwork) {
+	if p.admits(capOSDRoleNetwork) || p.admits(capOSDClientNetworks) {
 		attach, err := osdReplicaNetwork(cluster)
 		if err != nil {
 			return c, err

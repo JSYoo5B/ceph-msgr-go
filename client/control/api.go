@@ -88,7 +88,7 @@ type Options struct {
 	// Messenger session at the same address and retransmits unacknowledged
 	// frames; RESET, an identity change or an exhausted 30 s episode makes the
 	// session Lost. As for every client, all MDS and OSD connections share
-	// one address nonce (State.AddressNonce), so an MDS eviction blocklist
+	// one address (Client, State.AddressNonce), so an MDS eviction blocklist
 	// also fences the client's OSD I/O. Selecting a new MDS incarnation,
 	// request replay and cap
 	// flush resubmission happen only through explicit calls. Path walking,

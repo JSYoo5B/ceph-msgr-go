@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -22,13 +23,14 @@ import (
 type osdScript struct {
 	identities chan peertest.Identity
 	requests   chan message.Message
+	reported   []ceph.Address // client address in the HELLO of each connection
 }
 
-func (p *osdScript) serve(c net.Conn) error {
+func (p *osdScript) serve(c net.Conn, reported ceph.Address) error {
 	defer cleanuptest.Close(c)
 	var hello uint8
 	r, w, err := clienttest.Authenticate(c, clienttest.Peer{Role: uint8(ceph.EntityTypeOSD), ID: 3, ClientID: 4242, ServerFeatures: policy.MGROSDFeatures,
-		HelloEntity: func(e uint8) { hello = e }, ClientIdent: func(i peertest.Identity) { p.identities <- i }})
+		HelloEntity: func(e uint8) { hello = e }, ClientIdent: func(i peertest.Identity) { p.identities <- i }, Payload: clienttest.HelloReporting(reported)})
 	if err != nil {
 		return err
 	}
@@ -72,13 +74,17 @@ func openTestOSD(t *testing.T) (*OSDSession, *osdScript) {
 	f := daemontest.NewFakeMon(t)
 	o := mgrOptions(f)
 	mon := o.DialContext
-	p := &osdScript{make(chan peertest.Identity, 2), make(chan message.Message, 3)}
+	p := &osdScript{identities: make(chan peertest.Identity, 2), requests: make(chan message.Message, 3), reported: []ceph.Address{
+		{Type: 2, Endpoint: netip.MustParseAddrPort("198.51.100.1:4711")}, {Type: 2, Endpoint: netip.MustParseAddrPort("203.0.113.1:4711")}}}
+	var dials int
 	o.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr != "192.0.2.1:6804" {
 			return mon(ctx, network, addr)
 		}
 		c, peer := net.Pipe()
-		peertest.Run(t, peer, func() error { return p.serve(peer) })
+		reported := p.reported[dials]
+		dials++
+		peertest.Run(t, peer, func() error { return p.serve(peer, reported) })
 		return c, nil
 	}
 	ctx := daemontest.Bounded(t)
@@ -109,6 +115,12 @@ func TestMGROSDSessionCarriesCommands(t *testing.T) {
 	first, id := <-p.identities, <-p.identities
 	if len(first.Addresses) != 1 || id.Name != 4242 || id.Flags != 0 || id.Cookie == 0 || id.GlobalSeq <= first.GlobalSeq || id.Supported != policy.MGROSDFeatures || id.Required != policy.MGROSDRequiredFeatures || len(id.Addresses) != 1 || id.Addresses[0].Endpoint.Port() != 0 || id.Addresses[0].Nonce == 0 || id.Addresses[0].Nonce != first.Addresses[0].Nonce {
 		t.Fatalf("ident %+v", id)
+	}
+	// Only a client keeps one address (messenger.DialConfig.SharedAddress).
+	for i, presented := range []ceph.Address{first.Addresses[0], id.Addresses[0]} {
+		if presented.Endpoint.Addr() != p.reported[i].Endpoint.Addr() {
+			t.Fatalf("daemon connection %d presented %v, its peer reported %v", i, presented, p.reported[i])
+		}
 	}
 	local := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
 	query := ceph.Command{JSON: []byte(`{"prefix":"query","pgid":"7.a"}`), Input: []byte("input")}

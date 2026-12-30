@@ -126,9 +126,10 @@ func (m *Connection) openFreshMDS(ctx context.Context, auth messenger.Authentica
 	if err != nil {
 		return nil, err
 	}
-	// A fresh MDS transport identifies as the client's one instance, like
-	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
-	// entry selects fresh stateful admission; ordinary sessions stay lossy.
+	// A fresh MDS transport presents the client's one address, like every
+	// OSD transport (client.Core.OpenInstance), and selects it if it is first.
+	// Only this explicit MDS entry selects fresh stateful admission; ordinary
+	// sessions stay lossy.
 	opts := policy.DialOptions{Target: address, Instance: c.core.Instance, Auth: auth,
 		Mode: connect.Mode(c.options.ConnectionMode), Limit: c.options.MaxFrameSize, Timeout: c.options.ConnectTimeout}
 	if m.standbyGID != 0 {

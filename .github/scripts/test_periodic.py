@@ -90,7 +90,7 @@ class Record(unittest.TestCase):
             periodic.main(["record", "--ledger", str(ledger), "--table", str(table), str(result)])
             self.assertEqual(json.loads(ledger.read_text())[job["release"]][name]["runs"], 1)
             self.assertIn("| %s | 1 of " % job["release"], table.read_text())
-            self.assertRegex(table.read_text(), r"\| 19\.2\.8 \| \d of %d \|" % len(periodic.tests.select(["all"], cases, others, "19.2.8")))
+            self.assertRegex(table.read_text(), r"\| 21\.2\.2 \| \d of %d \|" % len(periodic.tests.select(["all"], cases, others, "21.2.2")))
 
     def releases(self, ledger):
         """What a day visits."""

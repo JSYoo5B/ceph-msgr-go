@@ -34,13 +34,25 @@ import (
 //
 // A Client is one address identity, as one librados client is one Messenger
 // (src/librados/RadosClient.cc connect, src/msg/Messenger.cc
-// create_client_messenger at the pinned tag): Dial samples one random nonzero
-// address nonce, State.AddressNonce, which every OSD and MDS connection
-// presents until Close. Reopened OSD handles, MDS reconnects and Messenger
-// resume keep it, and it is never sampled again, so a client whose exact
-// address was blocklisted stays fenced on every OSD and MDS connection; only
-// a new Client has a new identity. An entry for the whole IP, or a source IP
-// that differs between connections, is outside what the nonce selects. Every
+// create_client_messenger at the pinned tag). Every OSD and MDS connection
+// presents one address, ip:0/nonce, whatever source IP it has:
+//
+//   - Dial samples the random nonzero nonce, State.AddressNonce.
+//   - The first new OSD or MDS connection to get through authentication, a
+//     standby command's included, supplies the IP that its daemon sees. The
+//     address is fixed before it is sent to that daemon, so it stays even if
+//     the attempt then fails, and of concurrent first connections one decides
+//     for all. If the daemon reports no IP, that attempt fails and a later one
+//     decides.
+//
+// The address then stays until Close, across reopened OSD handles, MDS
+// reconnects and Messenger resume, and over paths with another source IP or
+// address family. A client whose exact address was blocklisted therefore
+// stays fenced on every OSD and MDS connection; only a new Client has a new
+// identity. Entries for a whole IP or a range also match by this one address,
+// not by the source IP of a connection. librados learns its address from its
+// first MON connection instead (src/msg/async/AsyncMessenger.cc
+// learned_addr); here MON and MGR connections keep an address each. Every
 // fresh identification and every Messenger resume attempt of the Client takes
 // the next value of one global sequence, raised above a peer's
 // SESSION_RETRY_GLOBAL value, so a daemon that still holds an earlier

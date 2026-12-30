@@ -539,8 +539,8 @@ type Error struct{ Code int32 }
 // the pinned OSD's answer to a request whose source address the PG's OSDMap
 // blocklists (PrimaryLogPG::do_op checks it at admission). Such a reply is a
 // known refusal: Request returns it with an Error and the raw reply, and
-// the request was not executed. The client never changes its address nonce
-// (State.AddressNonce) to get around the fence; every later request of the
+// the request was not executed. The client never changes its address
+// (control.Client) to get around the fence; every later request of the
 // same client, on any OSD connection, is refused the same way while the
 // entry holds. A request sent before the fence that loses its connection
 // still ends with a messenger.OutcomeUnknownError.
