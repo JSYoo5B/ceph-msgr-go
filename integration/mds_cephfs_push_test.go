@@ -523,12 +523,25 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 
 	if !leaf("dentry_lease_revoke_released", func(t *testing.T) {
 		const hold = 2 * time.Second
-		// The holder creates the lease directory and the victim file: as the
+		// The holder makes the lease directory and the victim file: as the
 		// only client with caps on the directory it becomes its loner and keeps
 		// Fsx, so the Go client's later lookup gets no Fs on the directory and
 		// the MDS issues a dentry lease instead (Locker::issue_client_lease).
+		// A CREATE would not do on Reef. Its MDS keeps a lock cache of the
+		// directory for every creator (Locker::create_lock_cache of v18.2.7
+		// does not look at the caps), and dropping that cache for the lookup
+		// takes Fsx away. MKNOD never makes one.
 		dIno = mkdir(t, sessionB, agentB, "holder", pIno, plan.LeaseDir)
-		victimIno = create(t, sessionB, agentB, "holder", dIno, plan.Victim)
+		made, madeSafe, madeTrace, _, m := submit(t, sessionB, agentB, "holder", "mknod "+plan.Victim, mds.Request{Op: cephmds.OpMknod, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMknodArgs(0o100644, 0), Path: cephmds.FilePath{Ino: dIno, Path: plan.Victim}})
+		if made.Result != 0 || madeSafe.Result != 0 || madeTrace.Target == nil || madeTrace.DentryName != plan.Victim {
+			t.Fatalf("mknod of the victim differs: %+v", m)
+		}
+		victimIno = madeTrace.Target.Ino
+		agentB.open(victimIno, cephFileModeRDWR)
+		if _, _, err := agentB.close(victimIno, cephFileModeRDWR); err != nil {
+			t.Fatal("close the victim", err)
+		}
 		holderDir, _ := agentB.cap(dIno)
 		facts["lease_holder_dir_caps"] = cephCapString(holderDir.Issued)
 		first, _, trace, _, e := submit(t, sessionA, agentA, "go", "lookup "+plan.Victim, mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry,

@@ -939,15 +939,20 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	}
 
 	leaf("lease_renew_answered", func(t *testing.T) {
-		// A second client creates lease/leased: as the directory's only
+		// A second client makes lease/leased: as the directory's only
 		// client with caps it keeps Fsx, so the main client's lookup gets a
-		// dentry lease (Locker::issue_client_lease) instead of Fs.
+		// dentry lease (Locker::issue_client_lease) instead of Fs. A CREATE
+		// would not do on Reef. Its MDS keeps a lock cache of the directory for
+		// every creator (Locker::create_lock_cache of v18.2.7 does not look at
+		// the caps), and dropping that cache for the lookup takes Fsx away.
+		// MKNOD never makes one.
 		holder, _ := client(t, "holder", false, nativeControl.mds.Endpoint)
 		leaseEv.HolderGlobalID = holder.Snapshot().GlobalID
 		_, sessionH, agentH, _ := open(t, holder, "holder")
 		_, _, hdir := submit(t, sessionH, agentH, "holder mkdir lease", mkdir(dirIno, "lease"), true)
 		leaseEv.LeaseDirIno = hdir.Target.Ino
-		_, _, hfile := submit(t, sessionH, agentH, "holder create leased", create(leaseEv.LeaseDirIno, "leased"), true)
+		_, _, hfile := submit(t, sessionH, agentH, "holder mknod leased", mds.Request{Op: cephmds.OpMknod, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMknodArgs(0o100644, 0), Path: cephmds.FilePath{Ino: leaseEv.LeaseDirIno, Path: "leased"}}, true)
 		leaseEv.LeasedIno = hfile.Target.Ino
 		agentH.open(leaseEv.LeasedIno, cephFileModeRDWR)
 		if _, _, err := agentH.close(leaseEv.LeasedIno, cephFileModeRDWR); err != nil {
