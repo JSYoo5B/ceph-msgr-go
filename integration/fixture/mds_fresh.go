@@ -278,12 +278,7 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 		}
 		result, err := parseMDSFreshOracle(c.profile, s.token, s.name, "client.mds-fresh-"+s.token, owned, status, get, dump, osd)
 		if err == nil {
-			list, err := c.cluster.Ceph(ctx, "fs", "feature", "ls", "--format", "json")
-			if err != nil {
-				return zero, err
-			}
-			result.Features, err = parseMDSFreshFeatures(list)
-			return result, err
+			return result, nil
 		}
 		if attempt == 2 {
 			return zero, err
@@ -336,6 +331,15 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	}
 	s.oracle, err = c.readMDSFreshOracle(ctx)
 	if err != nil {
+		return err
+	}
+	// Read once: every control request reads the oracle again to prove that the
+	// daemon is still the same, and the features belong to the release.
+	features, err := c.cluster.Ceph(ctx, "fs", "feature", "ls", "--format", "json")
+	if err != nil {
+		return err
+	}
+	if s.oracle.Features, err = parseMDSFreshFeatures(features); err != nil {
 		return err
 	}
 	clientName := "mds-fresh-" + s.token
