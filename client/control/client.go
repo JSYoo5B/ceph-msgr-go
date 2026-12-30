@@ -43,7 +43,7 @@ import (
 //     address is fixed before it is sent to that daemon, so it stays even if
 //     the attempt then fails, and of concurrent first connections one decides
 //     for all. If the daemon reports no IP, that attempt fails and a later one
-//     decides.
+//     decides. State.Address reports the address from then on.
 //
 // The address then stays until Close, across reopened OSD handles, MDS
 // reconnects and Messenger resume, and over paths with another source IP or
