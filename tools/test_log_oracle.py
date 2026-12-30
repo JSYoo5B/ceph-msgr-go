@@ -17,6 +17,11 @@ def native_entry():
             "channel": "cluster", "priority": "[INF]", "message": SENTINEL}
 
 
+def other_entry(number):
+    return {**native_entry(), "name": "mon.a", "rank": "mon.0", "seq": number,
+            "priority": "[WRN]", "message": "unrelated health detail " + str(number)}
+
+
 class NativeLogOracleTests(unittest.TestCase):
     def check(self, entries, sentinel=SENTINEL):
         return log_oracle.select_entry(json.dumps(entries).encode(), sentinel)
@@ -36,7 +41,8 @@ class NativeLogOracleTests(unittest.TestCase):
 
     def test_missing_duplicate_and_wrong_shapes(self):
         entry = native_entry()
-        for value in (None, {}, {"tail": [entry]}, [], [entry, entry], [entry] * 65):
+        for value in (None, {}, {"tail": [entry]}, [], [entry, entry],
+                      [entry] + [{}] * log_oracle.TAIL):
             with self.subTest(shape=type(value).__name__):
                 with self.assertRaises(ValueError):
                     self.check(value)
@@ -74,6 +80,17 @@ class NativeLogOracleTests(unittest.TestCase):
         entry["addrs"] = {"addrvec": [{"type": "v1", "addr": "127.0.0.1:0", "nonce": 0}]}
         self.assertEqual(self.check([entry])["entry"]["addrs"], entry["addrs"])
 
+    def test_entry_and_byte_limits_admit_their_last_value(self):
+        entries = [other_entry(n) for n in range(log_oracle.TAIL - 1)] + [native_entry()]
+        data = json.dumps(entries).encode()
+        self.assertLess(len(data), log_oracle.LIMIT)
+        full = data + b" " * (log_oracle.LIMIT - len(data))
+        self.assertEqual(log_oracle.select_entry(full, SENTINEL)["entry"], native_entry())
+        with self.assertRaisesRegex(ValueError, "metadata limit"):
+            log_oracle.select_entry(full + b" ", SENTINEL)
+        with self.assertRaisesRegex(ValueError, "bounded entry array"):
+            self.check(entries + [other_entry(0)])
+
     def test_malformed_size_and_error_payload_redaction(self):
         for data in (b"{", b"\xff", b"[]" + b" " * log_oracle.LIMIT,
                      b'{"message":"secret-key-sentinel"}'):
@@ -92,10 +109,12 @@ class LaggingMonitors:
     """MONs where only the MON that confirmed an append has applied it yet.
 
     A Session is one client's MON session; a read at any other MON misses the
-    entry, which is the startup race of two separately hunting clients."""
+    entry, which is the startup race of two separately hunting clients. burst
+    is how many newer entries are committed between the append and the read."""
 
-    def __init__(self, entry):
-        self.entry = entry
+    def __init__(self, entry, burst=0):
+        self.entries = [other_entry(n) for n in range(30)] + [entry]
+        self.entries += [other_entry(n) for n in range(burst)]
         self.applied = set()
 
 
@@ -113,8 +132,9 @@ class Session:
         if request["prefix"] == "log":
             self.monitors.applied.add(self.mon)
             return 0, b"", ""
-        entries = [self.monitors.entry] if self.mon in self.monitors.applied else []
-        return 0, json.dumps(entries).encode(), ""
+        # The MON picks the newest num entries of the channel, 20 by default.
+        entries = self.monitors.entries if self.mon in self.monitors.applied else []
+        return 0, json.dumps(entries[-request.get("num", 20):]).encode(), ""
 
 
 class NativeTailTests(unittest.TestCase):
@@ -124,8 +144,31 @@ class NativeTailTests(unittest.TestCase):
         self.assertEqual(log_oracle.select_entry(data, SENTINEL)["entry"], native_entry())
         self.assertEqual(session.calls, [
             ({"prefix": "log", "logtext": [SENTINEL]}, b"", None),
-            ({"prefix": "log last", "num": 20, "channel": "cluster", "format": "json"}, b"", None),
+            ({"prefix": "log last", "num": 10000, "channel": "cluster", "format": "json"}, b"", None),
         ])
+
+    def test_burst_before_the_read_keeps_the_sentinel(self):
+        # A tail of 20 would lose the sentinel to the 20th newer entry.
+        for burst in (19, 20, 21, 1000, log_oracle.TAIL - 1):
+            with self.subTest(burst=burst):
+                data = log_oracle.native_tail(Session(LaggingMonitors(native_entry(), burst), "a"), SENTINEL)
+                self.assertEqual(log_oracle.select_entry(data, SENTINEL),
+                                 {"sentinel": SENTINEL, "entry": native_entry()})
+
+    def test_entry_older_than_the_retained_channel_is_missing(self):
+        data = log_oracle.native_tail(Session(LaggingMonitors(native_entry(), log_oracle.TAIL), "a"), SENTINEL)
+        with self.assertRaisesRegex(ValueError, "exactly one sentinel entry"):
+            log_oracle.select_entry(data, SENTINEL)
+
+    def test_missing_and_repeated_entries_fail_across_a_burst(self):
+        for name, change in (("missing", lambda entries: entries.remove(native_entry())),
+                             ("repeated", lambda entries: entries.insert(0, native_entry()))):
+            with self.subTest(name=name):
+                monitors = LaggingMonitors(native_entry(), 21)
+                change(monitors.entries)
+                data = log_oracle.native_tail(Session(monitors, "a"), SENTINEL)
+                with self.assertRaisesRegex(ValueError, "exactly one sentinel entry"):
+                    log_oracle.select_entry(data, SENTINEL)
 
     def test_read_from_another_mon_is_what_the_oracle_rejects(self):
         # The startup failure: the append confirmed through one client's MON,
