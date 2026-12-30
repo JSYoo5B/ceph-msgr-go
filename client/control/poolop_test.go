@@ -141,17 +141,18 @@ func TestPoolDeleteTargetsTheIDAndPreservesTheReply(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	options := mockOptions(t, 20, fsid)
-	sent := make(chan cephmon.MonPoolOp, 1)
+	type received struct {
+		request cephmon.MonPoolOp
+		err     error
+	}
+	var last atomic.Pointer[received] // stored before the peer replies
 	var code atomic.Int32
 	options.DialContext = func(context.Context, string, string) (net.Conn, error) {
 		local, remote := net.Pipe()
 		clienttest.DaemonUntilDisconnect(t, remote, clienttest.Peer{Role: 1, FSID: fsid, Release: 20, Action: clienttest.ControlScript,
 			Command: func(m message.Message) {
-				if request, err := mon.DecodeMonPoolOp(m, 1<<16); err != nil {
-					t.Error("pool deletion wire", err)
-				} else {
-					sent <- request
-				}
+				request, err := mon.DecodeMonPoolOp(m, 1<<16)
+				last.Store(&received{request, err})
 			},
 			Reply: func(m *message.Message) {
 				const result, epoch = 18 + 16, 18 + 16 + 4 // after the paxos prefix and the fsid
@@ -175,8 +176,14 @@ func TestPoolDeleteTargetsTheIDAndPreservesTheReply(t *testing.T) {
 		if result.Code != want || result.Epoch != 0xfffffff0 || len(result.Data) != 0 {
 			t.Fatalf("pool deletion result for code %d: %+v", want, result)
 		}
-		request := <-sent
-		if request.Pool != 0x01020304 || request.Op != 0x02 || request.Name != "" || request.SnapID != 0 || request.FSID != fsid {
+		got := last.Swap(nil)
+		if got == nil {
+			t.Fatal("no pool deletion reached the peer for code", want)
+		}
+		if got.err != nil {
+			t.Fatal("pool deletion wire", got.err)
+		}
+		if request := got.request; request.Pool != 0x01020304 || request.Op != 0x02 || request.Name != "" || request.SnapID != 0 || request.FSID != fsid {
 			t.Fatalf("pool deletion request %+v", request)
 		}
 	}
