@@ -238,6 +238,19 @@ func (i *Instance) Nonce() uint32 {
 	return i.nonce
 }
 
+// Address is the one address that connections with DialConfig.SharedAddress
+// present: msgr2, port 0 and the instance nonce. It is the zero Address for a
+// nil instance and until the first of them selects it, and never changes after
+// that. Connections without SharedAddress neither select nor report one.
+func (i *Instance) Address() ceph.Address {
+	if i == nil {
+		return ceph.Address{}
+	}
+	i.addressMu.Lock()
+	defer i.addressMu.Unlock()
+	return i.address
+}
+
 // connectionAddress is the address a peer's HELLO reports for this side, as
 // an unbound messenger presents it: msgr2, port 0 and the instance nonce.
 func (i *Instance) connectionAddress(reported ceph.Address) ceph.Address {

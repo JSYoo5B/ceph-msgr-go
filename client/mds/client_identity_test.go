@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -268,8 +269,10 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			if opened.err != nil {
 				t.Fatal(opened.err)
 			}
+			// Every resumed path reports another source IP.
 			waitResumes := func(n uint64) {
 				t.Helper()
+				defer func() { checkStateAddress(t, c, presentedAddress(c, "198.51.100.1")) }()
 				for m.Resumes() < n {
 					select {
 					case <-ctx.Done():
@@ -307,6 +310,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			if _, err := Open(ctx, c, target); err != nil {
 				t.Fatal("reopened MDS handle at the same address", err)
 			}
+			checkStateAddress(t, c, presentedAddress(c, "198.51.100.1"))
 			<-peers
 			mu.Lock()
 			defer mu.Unlock()
@@ -344,6 +348,15 @@ func presentedAddress(c *control.Client, ip string) []ceph.Address {
 	return []ceph.Address{{Type: 2, Nonce: c.Snapshot().AddressNonce, Endpoint: netip.AddrPortFrom(netip.MustParseAddr(ip), 0)}}
 }
 
+// checkStateAddress requires State.Address to be the one address that peers
+// were presented.
+func checkStateAddress(t *testing.T, c *control.Client, presented []ceph.Address) {
+	t.Helper()
+	if got := c.Snapshot().Address; !slices.Equal([]ceph.Address{got}, presented) {
+		t.Fatalf("the state has address %+v, peers were presented %+v", got, presented)
+	}
+}
+
 const (
 	identityOSD0 = "192.0.2.1:6804"
 	identityOSD1 = "192.0.2.2:6804"
@@ -373,7 +386,9 @@ func openIdentityPeer(ctx context.Context, c *control.Client, endpoint string) (
 // TestClientPresentsTheAddressItsFirstOSDOrMDSReports gives the client another
 // source IP on every path, IPv6 included. The first OSD or MDS connection
 // decides for all later ones, reopened ones too. The MON, which reports yet
-// another IP (192.0.2.2), does not.
+// another IP (192.0.2.2), does not. State.Address is zero before that first
+// connection and holds what every peer was presented from then on, also with
+// every connection closed and after Close of the client.
 func TestClientPresentsTheAddressItsFirstOSDOrMDSReports(t *testing.T) {
 	reports := map[string]string{identityOSD0: "198.51.100.1", identityOSD1: "2001:db8::1", identityMDS: "203.0.113.1"}
 	for name, order := range map[string][]string{
@@ -389,6 +404,9 @@ func TestClientPresentsTheAddressItsFirstOSDOrMDSReports(t *testing.T) {
 				return identityPeer{hello: clienttest.HelloReporting(reportedAddress(reports[endpoint]))}
 			})
 			defer cleanuptest.Close(c)
+			if got := c.Snapshot().Address; got != (ceph.Address{}) {
+				t.Fatal("the state has an address before the first OSD or MDS connection", got)
+			}
 			want, last := presentedAddress(c, reports[order[0]]), uint64(0)
 			for round := range 2 {
 				var closes []func() error
@@ -403,20 +421,27 @@ func TestClientPresentsTheAddressItsFirstOSDOrMDSReports(t *testing.T) {
 						t.Fatalf("round %d: %s got %v and global sequence %d, want %v above %d", round, endpoint, got.addresses, got.globalSeq, want, last)
 					}
 					last = got.globalSeq
+					checkStateAddress(t, c, want)
 				}
 				for _, closePeer := range closes {
 					if err := closePeer(); err != nil {
 						t.Fatal(err)
 					}
 				}
+				checkStateAddress(t, c, want)
 			}
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			checkStateAddress(t, c, want)
 		})
 	}
 }
 
 // TestConcurrentFirstConnectionsPresentOneAddress holds the HELLO of both
 // first connections until both are under way, so each learns its own IP before
-// either identifies. One of the two must win for both.
+// either identifies. One of the two must win for both. Snapshots taken
+// meanwhile have no address or the winner, never the loser.
 func TestConcurrentFirstConnectionsPresentOneAddress(t *testing.T) {
 	reports := map[string]string{identityOSD0: "198.51.100.1", identityOSD1: "198.51.100.2", identityMDS: "198.51.100.3"}
 	for _, pair := range [][2]string{{identityOSD0, identityOSD1}, {identityOSD0, identityMDS}} {
@@ -437,19 +462,45 @@ func TestConcurrentFirstConnectionsPresentOneAddress(t *testing.T) {
 				}}
 			})
 			defer cleanuptest.Close(c)
+			observed, stop := make(chan []ceph.Address), make(chan struct{})
+			go func() {
+				var changes []ceph.Address
+				for {
+					if got := c.Snapshot().Address; len(changes) == 0 || changes[len(changes)-1] != got {
+						changes = append(changes, got)
+					}
+					select {
+					case <-stop:
+						observed <- changes
+						return
+					default:
+						runtime.Gosched()
+					}
+				}
+			}()
 			opened := make(chan error, 2)
 			for _, endpoint := range pair {
 				go func() { _, err := openIdentityPeer(ctx, c, endpoint); opened <- err }()
 			}
+			var failed error
 			for range pair {
-				if err := <-opened; err != nil {
-					t.Fatal(err)
-				}
+				failed = errors.Join(failed, <-opened)
+			}
+			close(stop)
+			changes := <-observed
+			if failed != nil {
+				t.Fatal(failed)
 			}
 			a, b := <-idents, <-idents
 			if a.endpoint == b.endpoint || a.globalSeq == b.globalSeq || !slices.Equal(a.addresses, b.addresses) ||
 				!slices.Equal(a.addresses, presentedAddress(c, reports[pair[0]])) && !slices.Equal(a.addresses, presentedAddress(c, reports[pair[1]])) {
 				t.Fatalf("concurrent first connections presented %+v and %+v", a, b)
+			}
+			checkStateAddress(t, c, a.addresses)
+			for i, got := range changes {
+				if got != a.addresses[0] && (i > 0 || got != (ceph.Address{})) {
+					t.Fatalf("snapshots during setup had the addresses %+v, the client's is %+v", changes, a.addresses)
+				}
 			}
 			// A daemon the client has not used yet.
 			next := identityOSD1
@@ -504,6 +555,9 @@ func TestClientAddressAfterAFailedFirstConnection(t *testing.T) {
 				if got := nextClientIdent(t, ctx, idents, identityOSD0); !slices.Equal(got.addresses, want) {
 					t.Fatal("first connection presented", got.addresses)
 				}
+				checkStateAddress(t, c, want)
+			} else if got := c.Snapshot().Address; got != (ceph.Address{}) {
+				t.Fatal("a report without an IP gave the state an address", got)
 			}
 			for _, endpoint := range []string{identityOSD1, identityOSD0} {
 				if _, err := openIdentityPeer(ctx, c, endpoint); err != nil {
@@ -512,6 +566,7 @@ func TestClientAddressAfterAFailedFirstConnection(t *testing.T) {
 				if got := nextClientIdent(t, ctx, idents, endpoint); !slices.Equal(got.addresses, want) {
 					t.Fatalf("%s got %v, want %v", endpoint, got.addresses, want)
 				}
+				checkStateAddress(t, c, want)
 			}
 		})
 	}
@@ -544,6 +599,7 @@ func TestStandbyCommandSelectsTheClientAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := presentedAddress(c, "198.51.100.1")
+	checkStateAddress(t, c, want)
 	for i, got := range [][]ceph.Address{<-presented, <-presented} {
 		if !slices.Equal(got, want) {
 			t.Fatalf("connection %d presented %v, want %v", i, got, want)

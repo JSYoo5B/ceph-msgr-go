@@ -6,6 +6,9 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -21,17 +24,32 @@ import (
 // consumer helpers are test-only and nothing is exported.
 
 // copyFromHistoryWant is what one complete destination snapshot must show
-// for the copy: the destination head, the copy's replay version and the
-// source write's user version.
+// for the copy: the operation of its entry, the destination head, the copy's
+// replay version and the source write's user version. The operation is
+// "modify" for a copy that created the destination and copyOverwriteOp for one
+// that replaced it.
 type copyFromHistoryWant struct {
+	op                string
 	object            string
 	version           string
 	sourceUserVersion uint64
 }
 
+// copyOverwriteOp is what the PG log calls a finished copy onto an existing
+// destination: "replace" since Umbrella and "modify" before. A copy that creates
+// its destination and an ordinary write are "modify" on every release
+// (determined from Ceph v21.2.2 src/osd/PrimaryLogPG.cc finish_copyfrom and
+// prepare_transaction).
+func copyOverwriteOp() string {
+	if testcluster.RunsCeph(21) {
+		return "replace"
+	}
+	return "modify"
+}
+
 // copyFromDestinationBinding checks the positions of the copy's own request
 // identity and of the source write's identity in one destination snapshot.
-// The copy must be exactly one ordinary modify entry for the destination
+// The copy must be exactly one entry of the wanted operation for the destination
 // head at its replay version, and the source write must occur exactly once,
 // as the first extra request ID of that same entry with the source user
 // version. Anything else is refused with its reason.
@@ -40,8 +58,8 @@ func copyFromDestinationBinding(copyKey, sourceKey []pgHistoryLocation, want cop
 		return fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 {
-		return fmt.Errorf("the copy's identity is not an ordinary successful modify entry: %+v", entry)
+	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != want.op || entry.ReturnCode == nil || *entry.ReturnCode != 0 {
+		return fmt.Errorf("the copy's identity is not an ordinary successful %s entry: %+v", want.op, entry)
 	}
 	if entry.Object != want.object || entry.Version != want.version {
 		return fmt.Errorf("the copy's entry is %s at %s; want %s at %s", entry.Object, entry.Version, want.object, want.version)
@@ -198,7 +216,7 @@ func TestCephOSDCopyFromDestinationHistoryIntegration(t *testing.T) {
 	// The destination entry binds the source history to the committed copy.
 	destinationSnapshot := primaryPGHistory(t, ctx, 2, destination, append([]pgHistoryTarget{copyKey, sourceKey}, misses...))
 	requirePGHistoryOnRoute(t, destinationSnapshot, destinationRoute)
-	want := copyFromHistoryWant{object: hobjectHead(destinationRoute), version: version(copied), sourceUserVersion: written.UserVersion}
+	want := copyFromHistoryWant{op: "modify", object: hobjectHead(destinationRoute), version: version(copied), sourceUserVersion: written.UserVersion}
 	if err := copyFromDestinationBinding(destinationSnapshot.Targets[0].Locations, destinationSnapshot.Targets[1].Locations, want); err != nil {
 		t.Fatalf("destination PG log does not bind the copy to the source write: %v", err)
 	}
@@ -211,9 +229,27 @@ func TestCephOSDCopyFromDestinationHistoryIntegration(t *testing.T) {
 		copyKey, destinationRoute.PGID, want.object, want.version, sourceKey, written.UserVersion)
 }
 
+func TestCopyOverwriteOpFollowsTheRelease(t *testing.T) {
+	t.Setenv("CEPH_MSGR_CONTROL_DIR", "")
+	if op := copyOverwriteOp(); op != "modify" {
+		t.Error("without a cluster an overwriting copy is", op)
+	}
+	for number, want := range map[int]string{20: "modify", 21: "replace"} {
+		dir := t.TempDir()
+		release := fmt.Sprintf(`{"family":"synthetic","number":%d,"version":"%d.2.0","commit":"%040d","image":"synthetic"}`, number, number, 0)
+		if err := os.WriteFile(filepath.Join(dir, "ceph-release.json"), []byte(release), 0644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CEPH_MSGR_CONTROL_DIR", dir)
+		if op := copyOverwriteOp(); op != want {
+			t.Errorf("on Ceph %d an overwriting copy is %q, not %q", number, op, want)
+		}
+	}
+}
+
 func TestCopyFromDestinationHistoryBinding(t *testing.T) {
 	zero, one, seven := 0, 1, uint64(7)
-	want := copyFromHistoryWant{object: "3:0000002a:::dst:head", version: "20'1", sourceUserVersion: 7}
+	want := copyFromHistoryWant{op: "modify", object: "3:0000002a:::dst:head", version: "20'1", sourceUserVersion: 7}
 	entry := pgHistoryLocation{Tier: "log", Index: 0, Version: "20'1", Op: "modify", Object: want.object, ReturnCode: &zero}
 	extra := pgHistoryLocation{Tier: "extra_reqids", Index: 0, ExtraIndex: &zero, Version: "20'1", Op: "modify", Object: want.object, UserVersion: &seven}
 	if err := copyFromDestinationBinding([]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, want); err != nil {
@@ -233,6 +269,7 @@ func TestCopyFromDestinationHistoryBinding(t *testing.T) {
 		"copy is an extra request ID": {change(extra, func(*pgHistoryLocation) {}), []pgHistoryLocation{extra}},
 		"copy entry failed":           {change(entry, func(l *pgHistoryLocation) { l.ReturnCode = &failed }), []pgHistoryLocation{extra}},
 		"copy entry is a delete":      {change(entry, func(l *pgHistoryLocation) { l.Op = "delete" }), change(extra, func(l *pgHistoryLocation) { l.Op = "delete" })},
+		"copy is a replace":           {change(entry, func(l *pgHistoryLocation) { l.Op = "replace" }), change(extra, func(l *pgHistoryLocation) { l.Op = "replace" })},
 		"copy on another object":      {change(entry, func(l *pgHistoryLocation) { l.Object = "3:0000002a:::other:head" }), change(extra, func(l *pgHistoryLocation) { l.Object = "3:0000002a:::other:head" })},
 		"copy at another version":     {change(entry, func(l *pgHistoryLocation) { l.Version = "20'2" }), change(extra, func(l *pgHistoryLocation) { l.Version = "20'2" })},
 		"source missing":              {[]pgHistoryLocation{entry}, nil},
@@ -248,5 +285,14 @@ func TestCopyFromDestinationHistoryBinding(t *testing.T) {
 		if err := copyFromDestinationBinding(c.copyKey, c.sourceKey, want); err == nil {
 			t.Error("unbound destination history accepted:", name)
 		}
+	}
+	// A copy that replaced its destination on Umbrella.
+	want.op = "replace"
+	if err := copyFromDestinationBinding([]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, want); err == nil {
+		t.Error("a modify accepted for a replaced destination")
+	}
+	entry.Op, extra.Op = "replace", "replace"
+	if err := copyFromDestinationBinding([]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, want); err != nil {
+		t.Error("a replaced destination refused:", err)
 	}
 }
