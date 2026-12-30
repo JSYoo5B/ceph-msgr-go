@@ -64,7 +64,7 @@ func mgrServiceNativeConfiguration(t *testing.T, ctx context.Context, action str
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "mgr-service-config-native.json"))
 	count := 3
-	if testcluster.FixtureRelease(t).Family == "reef" {
+	if testcluster.FixtureRelease(t).Number < 19 {
 		count = 2
 	}
 	var result mgrServiceConfigNative
@@ -140,7 +140,7 @@ func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *control.C
 	if state := c.Snapshot(); !state.Manager.Available || state.Manager.Name != native.Manager || state.Manager.GlobalID != native.GID {
 		t.Fatal("subscribed active manager does not match the owned native manager")
 	}
-	hasAutotune := testcluster.FixtureRelease(t).Family != "reef"
+	hasAutotune := testcluster.FixtureRelease(t).Number >= 19
 	if hasAutotune {
 		mgrServiceNativeConfiguration(t, ctx, "autotune-off")
 	}

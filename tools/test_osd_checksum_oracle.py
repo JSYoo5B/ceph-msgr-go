@@ -51,6 +51,18 @@ class ChecksumOracleTests(unittest.TestCase):
         result = oracle.Native(Library(empty)).checksum(7, self.request())
         self.assertEqual(base64.b64decode(result["data"]), b"\0\0\0\0")
 
+    def test_whole_object_passes_zero_extent_and_one_digest_of_room(self):
+        for chunk in (0, 4):
+            def checksum(io, name, algorithm, seed, seed_len, length, offset, chunk_size, output, output_size):
+                self.assertEqual((length, offset, chunk_size), (0, 0, chunk))
+                self.assertEqual(output_size, 4 if chunk else 8)
+                if chunk:
+                    return -22
+                C.memmove(output, struct.pack("<II", 1, 9), 8)
+                return 0
+            result = oracle.Native(Library(checksum)).checksum(7, self.request(offset=0, length=0, chunk_size=chunk))
+            self.assertEqual((result["code"], result["values"]), (-22, []) if chunk else (0, [9]))
+
     def test_xxhash_native_abi_keeps_full_width(self):
         for algorithm, width, seed, values in (
                 (0, 4, 0xffffffff, [0x87654321, 0xffffffff]),

@@ -1,6 +1,12 @@
 {
   "reference": "tentacle",
   "releases": {
+    "quincy": {
+      "number": 17,
+      "version": "17.2.8",
+      "commit": "f817ceb7f187defb1d021d6328fa833eb8e943b3",
+      "image": "quay.io/ceph/ceph:v17.2.8@sha256:a0f373aaaf5a5ca5c4379c09da24c771b8266a09dc9e2181f90eacf423d7326f"
+    },
     "reef": {
       "number": 18,
       "version": "18.2.7",
