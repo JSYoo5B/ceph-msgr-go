@@ -25,7 +25,10 @@ import (
 // postconditions independently of the HTTP outcome and daemon identities.
 // Multipart and multisite behavior are outside this checkpoint.
 //
-//ceph:cluster rgw_native=1
+// It needs Squid for the admin socket command "messenger dump", with which it reads
+// the gateway's Messenger identities. v18.2.7 does not have the command.
+//
+//ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeMultiStripeFaultIntegration(t *testing.T) {
 	rgwNativeMultiStripeScenario(t, true)

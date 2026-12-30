@@ -747,6 +747,10 @@ func TestRBDCloneTestOnlyEncodings(t *testing.T) {
 //
 //scenario:covers RBD underlying I/O
 func TestCephRBDCloneIntegration(t *testing.T) {
+	// The native program compares the parent's image and snapshot IDs, which
+	// get_parent_image_spec of the Reef binding (v18.2.7 src/pybind/rbd/rbd.pyx)
+	// leaves out.
+	testcluster.NeedsCeph(t, 19)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
@@ -835,7 +839,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		if plan.Clone == "" {
 			plan = result.Plan
 		}
-		if len(result.Process.Stderr) != 0 {
+		if len(rbdNativeErrors(testcluster.FixtureRelease(t).Number, result.Process.Stderr)) != 0 {
 			t.Fatalf("native RBD clone %s wrote to stderr: %s", action, result.Process.Stderr)
 		}
 		evidence.NativeActions = append(evidence.NativeActions, rbdNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID, ElapsedMS: result.ElapsedMS, StderrBytes: len(result.Process.Stderr)})
