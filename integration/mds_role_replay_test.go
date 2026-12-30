@@ -78,20 +78,15 @@ func runMDSNative(t *testing.T, wrap func(net.Conn) net.Conn, test func(*mdsNati
 		t.Fatal("stock active", stock)
 	}
 	entity := fmt.Sprintf("mds.gonative%d", time.Now().UnixNano())
-	var keys []struct{ Key string }
-	data := adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds"}, "format": "json"})
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds")
+	if err != nil {
+		t.Fatal("MDS credential", err)
+	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	if json.Unmarshal(data, &keys) != nil || len(keys) != 1 {
-		t.Fatal("MDS credential")
-	}
-	key, err := ceph.ParseKey(keys[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort((<-local).String(), "0"))
 	if err != nil {
 		t.Fatal(err)

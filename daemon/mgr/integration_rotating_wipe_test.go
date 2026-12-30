@@ -219,10 +219,8 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 
 	name := fmt.Sprintf("gowipe%d", time.Now().UnixNano()%1_000_000)
 	entity := "mgr." + name
-	var created []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(wipeCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
+	if err != nil {
 		t.Fatal("scoped MGR credential", err)
 	}
 	defer func() {
@@ -230,10 +228,6 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		defer stop()
 		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := ceph.ParseKey(created[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var localMu sync.Mutex
 	var local netip.Addr
 	daemon, err := Dial(ctx, Options{

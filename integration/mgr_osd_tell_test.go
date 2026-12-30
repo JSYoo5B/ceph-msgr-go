@@ -60,23 +60,16 @@ func checkMgrOSDTell(t *testing.T, ctx context.Context, run *testManagerRun, bas
 		t.Fatal("wrong OSD number", err)
 	}
 	entity := "mgr." + run.name + "ro"
-	var created []struct {
-		Key string `json:"key"`
+	o := integrationOptions(t)
+	key, err := testcluster.CreateKey(ctx, run.admin, o.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow r")
+	if err != nil {
+		t.Fatal("read-only manager credential", err)
 	}
-	data := adminCommand(t, ctx, run.admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow r"}, "format": "json"})
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		adminCommand(t, cleanup, run.admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	if err := json.Unmarshal(data, &created); err != nil || len(created) != 1 {
-		t.Fatal("read-only manager credential", err)
-	}
-	key, err := ceph.ParseKey(created[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	o := integrationOptions(t)
 	ro, err := mgr.Dial(ctx, mgr.Options{Identity: entity, Key: key, Monitors: o.Monitors, ConnectionMode: o.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(o.ExpectedFSID), DialContext: o.DialContext, ServiceTicketTTL: runningServiceTicketTTL(t, ctx, run.admin)})
 	if err != nil {
 		t.Fatal("read-only manager", err)

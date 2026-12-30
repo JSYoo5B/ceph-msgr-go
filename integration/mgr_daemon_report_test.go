@@ -399,17 +399,11 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 		}
 	}()
 	daemonOptions := func(entity string) mgr.Options {
-		var created []struct {
-			Key string `json:"key"`
-		}
-		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+		key, err := testcluster.CreateKey(ctx, admin, options.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
+		if err != nil {
 			t.Fatal("scoped MGR credential", entity, err)
 		}
 		entities = append(entities, entity)
-		key, err := ceph.ParseKey(created[0].Key)
-		if err != nil {
-			t.Fatal(err)
-		}
 		return mgr.Options{Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
 			ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: options.DialContext}
 	}

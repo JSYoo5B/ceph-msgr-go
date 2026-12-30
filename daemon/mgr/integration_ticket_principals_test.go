@@ -402,10 +402,8 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 		}
 	}()
 	entity := "mgr." + name
-	var created []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(wipeCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
+	if err != nil {
 		t.Fatal("scoped MGR credential", entity, err)
 	}
 	stops = append(stops, func() {
@@ -413,10 +411,6 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 		defer cancel()
 		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	})
-	key, err := ceph.ParseKey(created[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var localMu sync.Mutex
 	var local netip.Addr
 	daemon, err := Dial(ctx, Options{
