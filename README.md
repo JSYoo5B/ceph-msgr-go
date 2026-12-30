@@ -117,7 +117,7 @@ Daemon roles have their own entry points.
 | Run a MON or MGR command | `MonCommand`, `MgrCommand`, `MonTell`, `MgrTell`, `MonTellTo`, `MgrTellTo` | none |
 | Follow cluster state | `Snapshot`, `WaitMonMap`, `WaitMgrMap`, `WatchLogs`, `WatchConfig`, `WatchDigest` | none |
 | Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | none |
-| Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
+| Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools`. Default CRUSH maps also need `EnableOSDDefaultCrush` |
 | Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
 | Receive MDS maps | `mds.WatchFSMap`, `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
 | Send a raw command to a ranked MDS | `mds.Open`, then `Connection.Command` | `EnableMDS` |
