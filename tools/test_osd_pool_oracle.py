@@ -525,6 +525,34 @@ class ErasureWidthTest(unittest.TestCase):
         self.assertEqual(oracle.ec_nonprimary_shards(4, True), {1, 2, 3})
         self.assertEqual(oracle.ec_nonprimary_shards(2, False), set())
 
+    def test_only_a_pool_before_tentacle_may_not_know_the_optimization(self):
+        class Unknown(FakeErasureRados):
+            def __init__(self, code=-22, field=False):
+                super().__init__()
+                self.code, self.field = code, field
+
+            def dump(self, cluster):
+                if not self.field:
+                    for pool in self.pools:
+                        pool.pop("nonprimary_shards", None)
+                return super().dump(cluster)
+
+            def mon(self, cluster, command, *rest):
+                if command["prefix"] == "osd pool get" and command["var"] == "allow_ec_optimizations":
+                    return self.code, b""
+                return super().mon(cluster, command, *rest)
+
+        for family, release in oracle.native_env.RELEASES.items():
+            with self.subTest(family), patch.object(oracle.native_env, "ORACLE_RELEASE", release):
+                if release["number"] < 20:
+                    self.assertFalse(create(Unknown(), width="k2m2", plugin="isa")["ec_optimized"])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "EC optimization state differs"):
+                        create(Unknown(), width="k2m2", plugin="isa")
+                for rados, optimized in ((Unknown(), True), (Unknown(code=-13), False), (Unknown(field=True), False)):
+                    with self.assertRaisesRegex(RuntimeError, "EC optimization state differs"):
+                        create(rados, width="k2m2", plugin="isa", optimized=optimized)
+
     def test_optimized_k2m2_nonprimary_differences_fail(self):
         for value in ("{}", "{2}", "{1,2}"):
             with self.subTest(value=value), self.assertRaises(RuntimeError):

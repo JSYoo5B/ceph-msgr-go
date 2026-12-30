@@ -559,8 +559,8 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	plan := oracle.Plan
 	payload, payloadErr := hex.DecodeString(plan.FencedPayloadHex)
 	fsName := fresh.FSName
-	// Reef has no switch for async directory operations. The fixture requires
-	// it on every later release.
+	// Quincy and Reef have no switch for async directory operations. The
+	// fixture requires it on every later release.
 	asyncDirops, hasAsyncSwitch := oracle.BaselineConfig["mds_allow_async_dirops"]
 	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" ||

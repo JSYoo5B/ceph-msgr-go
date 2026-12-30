@@ -26,8 +26,9 @@ rejects the v9 profile before object I/O when the MON minimum is below Squid.
 
 Quincy v17.2.8 clients verified IPv4 AES connections: secure MON/MGR commands,
 map waits and ticket renewal, and CRC service registration and replicated object
-I/O with v8 requests. Quincy has no other key type. `client/mds` does not support
-it yet, and an MDS session ends with a version error.
+I/O with v8 requests. CRC CephFS cases covered map watches, inode requests, data, capability
+flushes and multi-frame reconnect. Quincy has no other key type, and its MDS has no
+fscrypt fields, so `client/mds` refuses them there.
 
 A successful connection does not certify every patch, configuration, platform or
 higher-level storage operation.

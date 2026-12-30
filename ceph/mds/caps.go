@@ -48,6 +48,8 @@ type CapPeer struct {
 // flush TID for FLUSH and FLUSH_ACK. The encoder derives the lengths of
 // Xattrs (sent in the middle segment) and SnapTrace from their contents.
 // For EXPORT only Peer is meaningful in the zero-padded wire body.
+// A Quincy MDS sends version 11, which has no fscrypt fields. FscryptAuth and
+// FscryptFile are then nil, whatever the inode holds.
 type Caps struct {
 	// SubvolumeID is present in Umbrella, including when its value is zero.
 	// A nil pointer selects the earlier layout on encode.

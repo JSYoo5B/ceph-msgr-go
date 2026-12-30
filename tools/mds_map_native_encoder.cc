@@ -25,9 +25,12 @@ struct MapFixture: MDSMap {
   epoch=unknown?24:23;enabled=true;fs_name=unknown?"opaque-fs":"native-fs";
   flags=CEPH_MDSMAP_DEFAULTS|CEPH_MDSMAP_ALLOW_STANDBY_REPLAY|0x80000000U;
   last_failure=19;last_failure_osd_epoch=31;root=0;tableserver=1;
-  session_timeout=61;session_autoclose=301;max_file_size=1ULL<<42;max_xattr_size=131072;
+  session_timeout=61;session_autoclose=301;max_file_size=1ULL<<42;
   data_pools={11,12};metadata_pool=10;cas_pool=-1;created=utime_t(1700000000,123456789);modified=utime_t(1700000001,987654321);
-  max_mds=3;old_max_mds=2;standby_count_wanted=-1;balancer="balance-policy";bal_rank_mask="0-2";
+  max_mds=3;old_max_mds=2;standby_count_wanted=-1;balancer="balance-policy";
+#if MSGR_CEPH_RELEASE >= 18
+  max_xattr_size=131072;bal_rank_mask="0-2";
+#endif
   in={0,1,2};up={{0,mds_gid_t(50)},{1,mds_gid_t(51)}};failed={2};stopped={3};damaged={4};
   ever_allowed_features=0xb2;explicitly_allowed_features=0xa2;inline_data_enabled=!unknown;
   compat=MDSMap::get_compat_set_default();compat.incompat.insert(CompatSet::Feature(62,"opaque-wire-feature"));

@@ -68,6 +68,12 @@ func validateRequestVersion(name string, fixture map[string]any, segments map[st
 	if !ok {
 		return fmt.Errorf("native proof has unknown MDS request vector %s", name)
 	}
+	keys := nativeRequestReceiptKeys[want.typ]
+	if want.typ == 24 && version == 6 {
+		// The request of Quincy ends with the alternate name.
+		want.version = 5
+		keys = keys[:len(keys)-2]
+	}
 	h, front, data := segments["header"], segments["front"], segments["data"]
 	if len(h) != 41 || len(data) != 0 || binary.LittleEndian.Uint64(h[:8]) != 1 ||
 		binary.LittleEndian.Uint64(h[8:16]) != nativeRequestTID || binary.LittleEndian.Uint16(h[16:18]) != want.typ ||
@@ -97,7 +103,7 @@ func validateRequestVersion(name string, fixture map[string]any, segments map[st
 		}
 	}
 	receipt, ok := fixture[want.receipt].(map[string]any)
-	if !ok || !nativeReceiptHasKeys(receipt, nativeRequestReceiptKeys[want.typ]...) {
+	if !ok || !nativeReceiptHasKeys(receipt, keys...) {
 		return fmt.Errorf("native proof lacks %s complete independent decoder receipt", name)
 	}
 	for field, n := range map[string]uint64{"message_type": uint64(want.typ), "version": uint64(want.version), "tid": nativeRequestTID} {
@@ -208,12 +214,19 @@ func validateNativeMDSRequestFront(want nativeRequestVector, receipt map[string]
 			bad = append(bad, "gid")
 		}
 	}
-	for _, key := range []string{"alternate_name_hex", "fscrypt_auth_hex", "fscrypt_file_hex"} {
+	blobs := []string{"alternate_name_hex", "fscrypt_auth_hex", "fscrypt_file_hex"}
+	if want.version == 5 {
+		blobs = blobs[:1]
+	}
+	for _, key := range blobs {
 		expectHex(key, c.take(uint64(c.u32())))
 	}
 	features := "08000000ffffff0000000000"
 	if inodeVersion == 7 {
 		features = "08000000ffff3f0000000000" // Reef predates CHARMAP and BLOCKDIFF.
+	}
+	if inodeVersion == 6 {
+		features = "08000000ffff1f0000000000" // Quincy ends with HAS_OWNER_UIDGID.
 	}
 	// Closed identity: current head v3 with its struct_len, the legacy u8
 	// counts as truncated copies of the 32-bit counts, and the reviewed op.

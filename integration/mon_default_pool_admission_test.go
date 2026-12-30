@@ -59,13 +59,9 @@ func TestCephMonDefaultPoolAdmissionIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	entity := fmt.Sprintf("mds.goadmission%d", time.Now().UnixNano()%1_000_000)
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity,
-		"caps": []string{"mon", "allow profile mds"}, "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
-		t.Fatal("MDS credential", err)
-	}
-	mdsKey, err := ceph.ParseKey(keyring[0].Key)
+	mdsKey, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mds")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("MDS credential", err)
 	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)

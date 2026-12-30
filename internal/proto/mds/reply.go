@@ -81,7 +81,7 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	payload := d.Bytes()
 	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
 	b.Fail(d.Err())
-	if (version < 7 || version > 9) || compat != 1 {
+	if (version < 6 || version > 9) || compat != 1 {
 		b.Fail(wire.ErrVersion)
 	}
 	s.Ino, s.SnapID, s.Rdev, s.Version, s.XattrVersion = b.U64(), b.U64(), b.U32(), b.U64(), b.U64()
@@ -118,7 +118,10 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 		s.SnapMetadata = metadata
 	}
 	s.Fscrypt = b.Bool()
-	s.FscryptAuth, s.FscryptFile = cloneOrNil(b.Bytes()), cloneOrNil(b.Bytes())
+	if version >= 7 {
+		// CInode.cc of v17.2.8 ends version 6 after the flag.
+		s.FscryptAuth, s.FscryptFile = cloneOrNil(b.Bytes()), cloneOrNil(b.Bytes())
+	}
 	if version >= inodeStatVersion {
 		// optmetadata_multiton: a v1/compat1 envelope around the option vector.
 		// Its payload is preserved raw; DecodeOptionalMetadata interprets it.

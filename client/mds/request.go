@@ -66,6 +66,9 @@ func (e *RequestForwardedError) Error() string {
 // with ceph.ErrRelease when the minimum MON release is below Squid. The
 // caller decodes Extra.
 //
+// FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS Submit
+// refuses them with ceph.ErrRelease, because that MDS would ignore them.
+//
 // Set OwnerUID and OwnerGID explicitly when creating an inode. The MDS
 // uses these fields independently of CallerUID and CallerGID, except that
 // a setgid parent supplies the group. Leaving OwnerUID zero selects root.
@@ -405,6 +408,14 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < 19 {
 		release()
 		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
+	}
+	// A resend precedes the OPEN of its new session. Submit has checked the
+	// request against the MDS of the Lost one.
+	if reconnectOldest == nil {
+		if err := s.checkFscrypt(request.FscryptAuth, request.FscryptFile); err != nil {
+			release()
+			return nil, err
+		}
 	}
 	if uint32(len(request.Releases)) > mdsproto.MaxRequestReleases || uint32(len(request.GIDs)) > mdsproto.MaxRequestGIDs {
 		release()

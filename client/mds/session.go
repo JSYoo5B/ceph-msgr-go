@@ -116,7 +116,9 @@ func (c *clientRef) mdsClientFeatures() []byte {
 // as SessionOpenInfo.SupportedFeatures or MDSMap.RequiredClientFeatures.
 func FeatureBitsetHas(raw []byte, bit uint) bool { return mdsproto.FeatureBitsetHas(raw, bit) }
 
-// SessionOpenInfo preserves the server OPEN reply.
+// SessionOpenInfo preserves the server OPEN reply. CapAuths is nil when the
+// reply carries no list of grants, as from a Quincy MDS. It is empty when the
+// MDS sent an empty list.
 type SessionOpenInfo struct {
 	Sequence          uint64
 	SupportedFeatures []byte
@@ -220,6 +222,7 @@ type Session struct {
 	opened       bool // A close can start before the first OPEN.
 	push         uint64
 	extendedCaps bool
+	noFscrypt    bool // The OPEN came from an MDS that does not read fscrypt fields.
 	renewSeq     uint64
 	renewSent    map[uint64]time.Time
 	renewal      SessionRenewal

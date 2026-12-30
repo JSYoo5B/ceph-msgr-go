@@ -373,14 +373,8 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		"mds." + name:    {"mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds"},
 		"mds." + capless: {"mon", "allow r", "osd", "allow r", "mds", "allow", "mgr", "allow profile mds"},
 	} {
-		var created []struct {
-			Key string `json:"key"`
-		}
-		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": caps, "format": "json"}), &created); err != nil || len(created) != 1 {
+		if keys[entity], err = testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, caps...); err != nil {
 			t.Fatal("MDS credential", entity, err)
-		}
-		if keys[entity], err = ceph.ParseKey(created[0].Key); err != nil {
-			t.Fatal(err)
 		}
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)

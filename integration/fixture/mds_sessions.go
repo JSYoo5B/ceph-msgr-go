@@ -179,7 +179,10 @@ func mdsSessionsKeyringSecret(keyring []byte) (string, error) {
 	return key, nil
 }
 
-func parseMDSSessionsMap(data []byte, fscid int64, name string) (mdsSessionsMap, error) {
+// parseMDSSessionsMap reads "fs get" of a Ceph release. Quincy (17) has no
+// refuse_client_session flag (src/include/ceph_fs.h), so it never refuses. Every
+// later release must print it.
+func parseMDSSessionsMap(data []byte, fscid int64, name string, release uint8) (mdsSessionsMap, error) {
 	var result mdsSessionsMap
 	if len(data) == 0 || len(data) > mdsFreshJSONLimit || !json.Valid(data) {
 		return result, errors.New("MDS sessions native fs get exceeds its bound or is invalid")
@@ -198,10 +201,11 @@ func parseMDSSessionsMap(data []byte, fscid int64, name string) (mdsSessionsMap,
 		} `json:"mdsmap"`
 	}
 	if err := json.Unmarshal(data, &native); err != nil || native.ID == nil || *native.ID != fscid || native.Map.Name != name || native.Map.Epoch == nil || *native.Map.Epoch == 0 ||
-		native.Map.FlagsState == nil || native.Map.FlagsState.Refuse == nil || native.Map.Required == nil || native.Map.Timeout == nil || native.Map.Autoclose == nil || len(native.Map.Required) > 64 {
+		native.Map.FlagsState == nil || (native.Map.FlagsState.Refuse == nil) != (release == 17) || native.Map.Required == nil || native.Map.Timeout == nil || native.Map.Autoclose == nil || len(native.Map.Required) > 64 {
 		return result, errors.New("MDS sessions native map identity or session fields differ")
 	}
-	return mdsSessionsMap{Epoch: *native.Map.Epoch, Refuse: *native.Map.FlagsState.Refuse, Required: native.Map.Required, Timeout: *native.Map.Timeout, Autoclose: *native.Map.Autoclose}, nil
+	refuse := native.Map.FlagsState.Refuse
+	return mdsSessionsMap{Epoch: *native.Map.Epoch, Refuse: refuse != nil && *refuse, Required: native.Map.Required, Timeout: *native.Map.Timeout, Autoclose: *native.Map.Autoclose}, nil
 }
 
 // mdsSessionsNative is one native Session::dump entry, reduced to the fields
@@ -471,7 +475,7 @@ func (c *fixtureCluster) mdsSessionsReadMap(ctx context.Context) (mdsSessionsMap
 	if err != nil {
 		return mdsSessionsMap{}, err
 	}
-	return parseMDSSessionsMap(data, s.oracle.FSCID, s.name)
+	return parseMDSSessionsMap(data, s.oracle.FSCID, s.name, c.profile.release().Number)
 }
 
 func (c *fixtureCluster) mdsSessionsBlocklist(ctx context.Context) ([]mdsSessionsBlock, error) {
@@ -1175,9 +1179,9 @@ var _ = collectDiagnosticFiles(
 )
 
 // nameMDSSessions fills the auth names that the listing of the MDS lacks.
-// v18.2.7 src/mds/SessionMap.cc accepts the auth_name filter but does not print
-// that field. Bind the full listing to a second, server-filtered observation by
-// GID and address. Never infer ownership from client metadata.
+// src/mds/SessionMap.cc of v17.2.8 and v18.2.7 accepts the auth_name filter but
+// does not print that field. Bind the full listing to a second, server-filtered
+// observation by GID and address. Never infer ownership from client metadata.
 func nameMDSSessions(sessions []mdsSessionsNative, list func(filter string) ([]byte, error), names ...string) error {
 	unnamed := map[uint64]bool{}
 	for _, entry := range sessions {

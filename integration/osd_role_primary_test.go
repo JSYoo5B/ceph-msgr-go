@@ -619,16 +619,9 @@ func bootPrimary(t *testing.T, ctx context.Context, base control.Options, admin 
 	if stock, up := before.osd(0); !up || stock.Up != 1 || !ok || stockX.Features == 0 {
 		t.Fatal("the stock osd.0 is not up with features in the native map")
 	}
-	var keyring []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity,
-		"caps": []string{"mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *"}, "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
-		t.Fatal("OSD credential", err)
-	}
-	key, err := ceph.ParseKey(keyring[0].Key)
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("OSD credential", err)
 	}
 
 	// Listeners on the host address the fixture reaches.

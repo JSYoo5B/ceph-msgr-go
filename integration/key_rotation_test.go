@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -37,20 +38,22 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 		result := append([]byte("[client.revocable]\n\tkey = "), encoded...)
 		return append(result, []byte("\n\tcaps mon = \"allow *\"\n\tcaps mgr = \"allow *\"\n")...)
 	}
+	options := integrationOptions(t)
+	options.Identity = "client.revocable"
+	originalKey, err := ceph.ParseKey(string(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.Key = originalKey
 	defer func() {
 		restore, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
 		if _, err := admin.MonCommand(restore, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring(original)}); err != nil {
 			t.Error("restore fixture credential after key replacement", err)
+		} else if err := testcluster.WaitKey(restore, admin, options.ConnectionMode, options.Identity, originalKey); err != nil {
+			t.Error("restored fixture credential", err)
 		}
 	}()
-	options := integrationOptions(t)
-	options.Identity = "client.revocable"
-	var err error
-	options.Key, err = ceph.ParseKey(string(original))
-	if err != nil {
-		t.Fatal(err)
-	}
 	old, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +99,10 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	options.Key, err = ceph.ParseKey(string(replacement))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The old key can be refused by one MON while another still serves it.
+	if err := testcluster.WaitKey(ctx, admin, options.ConnectionMode, options.Identity, options.Key); err != nil {
+		t.Fatal("replacement credential", err)
 	}
 	fresh, err := control.Dial(ctx, options)
 	if err != nil {

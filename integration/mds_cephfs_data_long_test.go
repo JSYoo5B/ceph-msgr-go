@@ -397,11 +397,11 @@ type nativeMDSCephFSDataObject struct {
 	Version uint64                     `json:"version"`
 }
 
-// v18.2.7 src/tools/rados/rados.cc listsnaps omits seq. Both clone
+// listsnaps of v17.2.8 and v18.2.7 src/tools/rados/rados.cc omits seq. Both clone
 // checks independently compare the OSD sequence with the MDS snap context.
 func matchesNativeSnapSequence(t testing.TB, seq *uint64, want uint64) bool {
 	t.Helper()
-	if testcluster.FixtureRelease(t).Family == "reef" {
+	if testcluster.FixtureRelease(t).Number < 19 {
 		return seq == nil
 	}
 	return seq != nil && *seq == want

@@ -51,7 +51,10 @@ func TestCephOSDErasureIntegration(t *testing.T) { erasureScenario(t, erasureK2M
 // placement still names the primary and its shard, so the same cases apply.
 //
 //scenario:covers CLIENT to OSD
-func TestCephOSDErasureOptimizedIntegration(t *testing.T) { erasureScenario(t, erasureK2M1, true, "") }
+func TestCephOSDErasureOptimizedIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20) // earlier releases have no optimized pools
+	erasureScenario(t, erasureK2M1, true, "")
+}
 
 // The same cases on a pool whose k=2,m=1 profile names the jerasure plugin
 // instead of Tentacle's default isa: the encoding is inside the OSDs, so the

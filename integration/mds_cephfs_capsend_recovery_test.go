@@ -19,7 +19,7 @@ import (
 
 // capHandlerLine is what Locker::handle_client_caps logs for one cap message.
 // Quincy and Reef print two spaces before "on", later releases one
-// (src/mds/Locker.cc of v18.2.7 and v19.2.8).
+// (src/mds/Locker.cc of v17.2.8, v18.2.7 and v19.2.8).
 func capHandlerLine(ino, tid, follows uint64, op string) *regexp.Regexp {
 	return regexp.MustCompile(fmt.Sprintf(`handle_client_caps  ?on 0x%x tid %d follows %x op %s\b`, ino, tid, follows, regexp.QuoteMeta(op)))
 }

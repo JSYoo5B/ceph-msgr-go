@@ -33,6 +33,7 @@ func TestCephOSDErasureSnapshotAndDegradedWriteIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20) // earlier releases have no optimized pools
 	erasureSnapshotScenario(t, erasureK2M1, true, "")
 }
 

@@ -38,6 +38,13 @@
 #include <string>
 #include <utility>
 #include <vector>
+// ceph_mds_cap_peer and ceph_mds_cap_item renamed this field with Reef. The
+// receipts keep the later name.
+#if MSGR_CEPH_RELEASE >= 18
+#define CAP_ISSUE_SEQ issue_seq
+#else
+#define CAP_ISSUE_SEQ seq
+#endif
 namespace {
 // MClientCaps::encode_payload drops to header version 1 without FLOCK and to
 // version 2 without EXPORT_PEER, and omits inline data without
@@ -65,9 +72,11 @@ std::string hex(const std::string& bytes) {
   return out;
 }
 
+#if MSGR_CEPH_RELEASE >= 18
 std::string hex(const std::vector<uint8_t>& bytes) {
   return hex(std::string(bytes.begin(), bytes.end()));
 }
+#endif
 
 std::string json_string(const std::string& value) {
   std::string out = "\"";
@@ -270,6 +279,8 @@ void emit_caps(const std::filesystem::path& root, const std::string& name,
 #if MSGR_CEPH_RELEASE == 21
   source->subvolume_id = 0x1122334455667788ULL;
   emit(root, name, *source, CEPH_MSG_CLIENT_CAPS, 13, tid);
+#elif MSGR_CEPH_RELEASE == 17
+  emit(root, name, *source, CEPH_MSG_CLIENT_CAPS, 11, tid);
 #else
   emit(root, name, *source, CEPH_MSG_CLIENT_CAPS, 12, tid);
 #endif
@@ -290,11 +301,14 @@ void emit_caps(const std::filesystem::path& root, const std::string& name,
       d->get_layout().pool_ns != source->get_layout().pool_ns ||
       d->btime != source->btime || d->change_attr != source->change_attr ||
       d->flags != source->flags || d->nfiles != source->nfiles ||
-      d->nsubdirs != source->nsubdirs || d->fscrypt_auth != source->fscrypt_auth ||
+#if MSGR_CEPH_RELEASE >= 18
+      d->fscrypt_auth != source->fscrypt_auth ||
+      d->fscrypt_file != source->fscrypt_file ||
+#endif
 #if MSGR_CEPH_RELEASE == 21
       d->subvolume_id != source->subvolume_id ||
 #endif
-      d->fscrypt_file != source->fscrypt_file)
+      d->nsubdirs != source->nsubdirs)
     throw std::runtime_error("native caps decode for " + name);
   if (!exported &&
       (d->size != source->size || d->max_size != source->max_size ||
@@ -314,7 +328,7 @@ void emit_caps(const std::filesystem::path& root, const std::string& name,
   // IMPORT; for any other op it is not a decoded field.
   std::string peer = "null";
   if (exported || imported)
-    peer = jobj({jkv("cap_id", jnum(d->peer.cap_id)), jkv("issue_seq", jnum(d->peer.issue_seq)),
+    peer = jobj({jkv("cap_id", jnum(d->peer.cap_id)), jkv("issue_seq", jnum(d->peer.CAP_ISSUE_SEQ)),
                  jkv("mseq", jnum(d->peer.mseq)), jkv("mds", jsnum(int32_t(uint32_t(d->peer.mds)))),
                  jkv("flags", jnum(d->peer.flags))});
   const auto& l = d->get_layout();
@@ -371,9 +385,11 @@ void emit_caps(const std::filesystem::path& root, const std::string& name,
       jkv("change_attr", jnum(d->change_attr)),
       jkv("flags", jnum(d->flags)),
       jkv("nfiles", jsnum(d->nfiles)),
-      jkv("nsubdirs", jsnum(d->nsubdirs)),
+#if MSGR_CEPH_RELEASE >= 18
       jkv("fscrypt_auth_hex", json_string(hex(d->fscrypt_auth))),
-      jkv("fscrypt_file_hex", json_string(hex(d->fscrypt_file)))})));
+      jkv("fscrypt_file_hex", json_string(hex(d->fscrypt_file))),
+#endif
+      jkv("nsubdirs", jsnum(d->nsubdirs))})));
 }
 
 // ------------------------------------------------------- release/lease/snap
@@ -390,7 +406,7 @@ void emit_cap_release(const std::filesystem::path& root, const std::string& name
   for (const auto& item : d->caps)
     items.push_back(jobj({jkv("ino", jnum(item.ino)), jkv("cap_id", jnum(item.cap_id)),
                           jkv("migrate_seq", jnum(item.migrate_seq)),
-                          jkv("issue_seq", jnum(item.issue_seq))}));
+                          jkv("issue_seq", jnum(item.CAP_ISSUE_SEQ))}));
   write_receipt(root, name, with_envelope(*d, jobj({
       jkv("num", jnum(d->head.num)),
       jkv("caps", jarr(items)),
@@ -473,6 +489,22 @@ SnapRealmInfoNew realm(uint64_t ino, uint64_t created, uint64_t parent, uint64_t
 #endif
 }
 
+// The issue sequence is a constructor argument from Reef on. Quincy has it only
+// as a head field.
+ceph::ref_t<MClientCaps> issued_caps(int op, inodeno_t ino, inodeno_t realm, uint64_t id,
+                                     ceph_seq_t seq, int caps, int wanted, int dirty,
+                                     ceph_seq_t mseq, ceph_seq_t issue_seq, epoch_t barrier) {
+#if MSGR_CEPH_RELEASE >= 18
+  return ceph::make_message<MClientCaps>(op, ino, realm, id, seq, caps, wanted, dirty, mseq,
+                                         issue_seq, barrier);
+#else
+  auto m = ceph::make_message<MClientCaps>(op, ino, realm, id, seq, caps, wanted, dirty, mseq,
+                                           barrier);
+  m->head.issue_seq = issue_seq;
+  return m;
+#endif
+}
+
 ceph::buffer::list xattr_blob(const std::vector<std::pair<std::string, std::string>>& entries) {
   using ceph::encode;
   std::map<std::string, ceph::bufferptr> xattrs;
@@ -519,7 +551,7 @@ int main(int argc, char** argv) {
     // GRANT for a regular file with every head and body field distinctive,
     // a one-realm snap trace, xattrs in the middle segment, a flock blob,
     // inline data and every v4..v12 extension.
-    auto grant = ceph::make_message<MClientCaps>(
+    auto grant = issued_caps(
         CEPH_CAP_OP_GRANT, file_ino, dir_ino, uint64_t(0x7777), ceph_seq_t(11),
         file_caps, CEPH_CAP_FILE_RD | CEPH_CAP_FILE_WR | CEPH_CAP_FILE_CACHE,
         CEPH_CAP_AUTH_EXCL, ceph_seq_t(12), ceph_seq_t(13), epoch_barrier);
@@ -557,8 +589,10 @@ int main(int argc, char** argv) {
     grant->flags = MClientCaps::FLAG_SYNC;
     grant->nfiles = 6;
     grant->nsubdirs = 7;
+#if MSGR_CEPH_RELEASE >= 18
     grant->fscrypt_auth = {0xaa, 0xbb};
     grant->fscrypt_file = {0xcc};
+#endif
     emit_caps(root, "mds-caps-native-caps-grant", grant, 0);
 
     // EXPORT as Migrator::finish_export_inode_caps sends it: the six-argument
@@ -573,7 +607,7 @@ int main(int argc, char** argv) {
     // directory layout (legacy pool 0, decoded as pool -1), a two-realm snap
     // trace, no inline data (CEPH_INLINE_NONE) and the source peer appended
     // after the flock blob.
-    auto imported = ceph::make_message<MClientCaps>(
+    auto imported = issued_caps(
         CEPH_CAP_OP_IMPORT, dir_ino, dir_ino, uint64_t(0x8888), ceph_seq_t(3),
         CEPH_CAP_PIN | CEPH_CAP_AUTH_SHARED | CEPH_CAP_FILE_SHARED, CEPH_CAP_FILE_SHARED,
         0, ceph_seq_t(16), ceph_seq_t(2), epoch_barrier);
@@ -598,7 +632,7 @@ int main(int argc, char** argv) {
 
     // FLUSH_ACK as Locker::handle_client_caps acknowledges client flush TID
     // 77; the MDS fills no body, so the default layout and dirstat remain.
-    auto ack = ceph::make_message<MClientCaps>(
+    auto ack = issued_caps(
         CEPH_CAP_OP_FLUSH_ACK, file_ino, inodeno_t(0), uint64_t(0x7777), ceph_seq_t(11),
         file_caps, 0, CEPH_CAP_FILE_WR | CEPH_CAP_XATTR_EXCL, ceph_seq_t(0), ceph_seq_t(0), epoch_barrier);
     ack->set_snap_follows(5);
@@ -610,7 +644,7 @@ int main(int argc, char** argv) {
     // caller -1/-1, an xattr flush in the middle segment, the inode's
     // CEPH_INLINE_NONE inline version for a FILE_WR flush, no layout and
     // default dirstat counts.
-    auto update = ceph::make_message<MClientCaps>(
+    auto update = issued_caps(
         CEPH_CAP_OP_UPDATE, file_ino, inodeno_t(0), uint64_t(0x7777), ceph_seq_t(11),
         file_caps, CEPH_CAP_FILE_RD | CEPH_CAP_FILE_WR, CEPH_CAP_FILE_WR | CEPH_CAP_XATTR_EXCL,
         ceph_seq_t(12), ceph_seq_t(13), epoch_barrier);
@@ -646,12 +680,12 @@ int main(int argc, char** argv) {
       item.ino = 0x10000000003;
       item.cap_id = 0x31;
       item.migrate_seq = 2;
-      item.issue_seq = 7;
+      item.CAP_ISSUE_SEQ = 7;
       release->caps.push_back(item);
       item.ino = 0x10000000004;
       item.cap_id = 0x32;
       item.migrate_seq = 0;
-      item.issue_seq = 1;
+      item.CAP_ISSUE_SEQ = 1;
       release->caps.push_back(item);
     }
     release->osd_epoch_barrier = epoch_barrier;
