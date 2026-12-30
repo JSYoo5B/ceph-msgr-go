@@ -492,14 +492,15 @@ class Refusal(Case):
 
     def test_an_area_that_the_release_does_not_run_is_refused(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
-        for body in ("/ci require osd on 21.2.2", "/ci run osd on 21.2.2", "/ci require rgw osd on 21.2.2",
-                     "/ci require rgw on 21.2.2\n/ci run osd on all"):
+        for body in ("/ci require osd on 19.2.8", "/ci run osd on 19.2.8", "/ci require rgw osd on 19.2.8",
+                     "/ci require rgw on 19.2.8\n/ci run osd on all"):
             with self.subTest(body):
-                self.refused(body, "osd needs osd, and 21.2.2 runs only mon, mgr, mds, rbd, rgw")
-        self.refused("/ci require TestCephOSDIOIntegration on 21.2.2", "21.2.2 runs only mon, mgr, mds, rbd, rgw")
-        self.refused("/ci require TestCeph*DWrit*eIntegration on 21.2.2", "needs osd, and 21.2.2 runs only mon, mgr, mds, rbd, rgw")
-        self.assertEqual(self.say("/ci require mon mgr mds on 21.2.2"),
-                         ["ci require: mon on 21.2.2", "ci require: mgr on 21.2.2", "ci require: mds on 21.2.2"])
+                self.refused(body, "osd needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw")
+        self.refused("/ci require TestCephOSDIOIntegration on 19.2.8", "19.2.8 runs only mon, mgr, mds, rbd, rgw")
+        self.refused("/ci require TestCeph*DWrit*eIntegration on 19.2.8", "needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw")
+        self.assertEqual(self.say("/ci require mon mgr mds on 19.2.8"),
+                         ["ci require: mon on 19.2.8", "ci require: mgr on 19.2.8", "ci require: mds on 19.2.8"])
+        self.assertEqual(self.say("/ci require osd on 20.2.6 21.2.2"), ["ci require: osd on 20.2.6", "ci require: osd on 21.2.2"])
 
     def test_a_selection_that_reef_does_not_run_is_refused_also_on_all(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))

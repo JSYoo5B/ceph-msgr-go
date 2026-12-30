@@ -29,13 +29,29 @@ type State struct {
 	// Close, across OSD handle reopens and MDS Messenger resume. The nonce is
 	// known from Dial, never zero for a dialed client and never sampled
 	// again. The IP is learned later, from the first OSD or MDS connection
-	// (see Client), and is not reported here. A blocklist entry for that
+	// (see Client), and Address then holds both. A blocklist entry for that
 	// exact address, as an MDS eviction or a librbd lock break from a lock
 	// record adds, fences every OSD and MDS connection of the client,
 	// including later ones and those from another source IP; only a new
 	// Client has another address. MON and MGR connections keep an address
 	// each; neither daemon fences clients by address.
 	AddressNonce uint32
+	// Address is the client's one address as every OSD and MDS connection
+	// presents it: Type 2 (msgr2), the IP, port 0 and AddressNonce. It is the
+	// zero Address, nonce included, until the first new OSD or MDS connection
+	// fixes it, so an invalid Endpoint means that it is not known yet. It is
+	// set once that connection opened, or presented it and then failed, and
+	// never changes afterwards, Close included.
+	//
+	// The IP is the one that the first daemon saw. It can differ from the
+	// local address of a socket, behind NAT or on a path from another source
+	// IP, and neither may be used in its place. MON and MGR connections do
+	// not set it. Each of them has a nonce of its own, so no address of
+	// theirs identifies the client, and none is reported.
+	//
+	// The fields are the wire values. The caller formats them, for example
+	// Endpoint, "/" and Nonce for a blocklist command.
+	Address ceph.Address
 }
 
 // MonitorState describes the authenticated MonMap and the held MON session.
@@ -109,7 +125,7 @@ func (c *Client) Snapshot() State {
 // waiter should never have to clone the MGR module option tables.
 func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 	c.core.Mu.Lock()
-	state := State{Closed: c.core.Closed, GlobalID: c.core.Auth.GlobalID, AddressNonce: c.core.Instance.Nonce()}
+	state := State{Closed: c.core.Closed, GlobalID: c.core.Auth.GlobalID, AddressNonce: c.core.Instance.Nonce(), Address: c.core.Instance.Address()}
 	if c.core.FSID != (ceph.FSID{}) {
 		state.FSID = c.core.FSID
 	}

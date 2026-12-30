@@ -143,6 +143,9 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			if !state.Monitor.Ready || !state.Manager.Ready || state.Monitor.Endpoint != listeners[0].Addr().String() || state.Manager.Endpoint != listeners[1].Addr().String() || state.Manager.MapEpoch != 7 || state.Manager.GlobalID != 99 {
 				t.Fatal("discovered TCP sessions did not retain their distinct identities", state)
 			}
+			if state.AddressNonce == 0 || state.Address != (ceph.Address{}) {
+				t.Fatal("MON and MGR connections alone gave the client an address", state.AddressNonce, state.Address)
+			}
 			type response struct {
 				index  int
 				result ceph.Result

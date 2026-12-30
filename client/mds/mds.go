@@ -31,7 +31,7 @@ var (
 	ErrIdentityChanged = errors.New("ceph: MDS connection belongs to an earlier client identity")
 	// ErrAddressInUse refuses a second connection to one MDS address
 	// including a one-shot standby command. Every MDS connection of a client
-	// presents the client's one address (State.AddressNonce), and the MDS
+	// presents the client's one address (State.Address), and the MDS
 	// registers stateful client connections by that address, so a second
 	// one would replace and reset the first.
 	ErrAddressInUse = errors.New("ceph: one client connection per MDS address")

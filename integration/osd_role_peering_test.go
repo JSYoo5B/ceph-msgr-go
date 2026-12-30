@@ -596,8 +596,12 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		t.Cleanup(func() { cleanuptest.Close(frontListener) })
 		t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
+		monitors := base.Monitors
+		if !faults && probe == nil {
+			monitors = []string{monitorOfStockOSD(t, ctx, admin, monitors)} // for checkClusterMaps
+		}
 		options := osd.Options{
-			Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
+			Monitors: monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
 			ServiceTicketTTL: ttl, DialContext: dial,
 		}

@@ -408,7 +408,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	copyKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryCopyIncarnation, TID: staged.TID}
 	firstKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: first.Transaction}
 	s := r.history(moved, copyKey, firstKey)
-	in := copyLossInputs{commits: cell.commits, object: hobjectHead(moved), seeded: seeded, firstSource: firstSource, firstUser: first.UserVersion}
+	in := copyLossInputs{commits: cell.commits, op: copyOverwriteOp(), object: hobjectHead(moved), seeded: seeded, firstSource: firstSource, firstUser: first.UserVersion}
 	survived, logVersion, err := judgeCopyLoss(in, native, s.Targets[0].Locations, s.Targets[1].Locations)
 	if err != nil {
 		t.Fatalf("after losing osd.%d, new primary osd.%d: %v", primary, moved.ID, err)
@@ -470,11 +470,12 @@ func outcomeCause(err error) string {
 }
 
 // copyLossInputs is what the post-loss judgements compare against: the
-// cell's replica commits, the destination head's hobject, the seeded
+// cell's replica commits, the operation of a copy onto the seeded
+// destination (copyOverwriteOp), the destination head's hobject, the seeded
 // destination, both source writes and their user versions.
 type copyLossInputs struct {
 	commits                   int
-	object                    string
+	op, object                string
 	seeded                    nativeXattrSnapshot
 	firstSource, secondSource nativeXattrSnapshot
 	firstUser, secondUser     uint64
@@ -504,7 +505,7 @@ func judgeCopyLoss(in copyLossInputs, native nativeXattrSnapshot, copyLocs, firs
 			return true, "", fmt.Errorf("the surviving copy is in the PG log %d times: %+v", len(copyLocs), copyLocs)
 		}
 		version := copyLocs[0].Version
-		if err := copyFromDestinationBinding(copyLocs, firstLocs, copyFromHistoryWant{object: in.object, version: version, sourceUserVersion: in.firstUser}); err != nil {
+		if err := copyFromDestinationBinding(copyLocs, firstLocs, copyFromHistoryWant{op: in.op, object: in.object, version: version, sourceUserVersion: in.firstUser}); err != nil {
 			return true, version, err
 		}
 		return true, version, nil
@@ -532,12 +533,12 @@ func judgeCopyResubmission(in copyLossInputs, survived bool, logVersion string, 
 			return copyFromHistoryWant{}, fmt.Errorf("the resubmission was not answered from the log: user %d (want %d) replay %s (want %s); destination %s",
 				user, in.firstUser, replay, logVersion, nativeDigest(after))
 		}
-		return copyFromHistoryWant{object: in.object, version: logVersion, sourceUserVersion: in.firstUser}, nil
+		return copyFromHistoryWant{op: in.op, object: in.object, version: logVersion, sourceUserVersion: in.firstUser}, nil
 	}
 	if user != in.secondUser || !sameCopy(after, in.secondSource, user) {
 		return copyFromHistoryWant{}, fmt.Errorf("the resubmission did not copy the second source once: user %d (source %d); destination %s", user, in.secondUser, nativeDigest(after))
 	}
-	return copyFromHistoryWant{object: in.object, version: replay, sourceUserVersion: in.secondUser}, nil
+	return copyFromHistoryWant{op: in.op, object: in.object, version: replay, sourceUserVersion: in.secondUser}, nil
 }
 
 func TestCopyFromDestinationLossJudgements(t *testing.T) {
@@ -647,13 +648,13 @@ func TestCopyFromDestinationLossJudgements(t *testing.T) {
 	seed := nativeXattrSnapshot{Version: 2, Seconds: 1700000001, Data: []byte("seed"), Attributes: attr("seed-attr", 7)}
 	src1 := nativeXattrSnapshot{Version: 1, Seconds: 1700009000, Data: []byte("first"), Attributes: attr("copy-primary-attr", 5)}
 	src2 := nativeXattrSnapshot{Version: 3, Seconds: 1700009200, Data: []byte("second"), Attributes: attr("copy-primary-attr", 6)}
-	in := copyLossInputs{commits: 0, object: "4:e7854363:::dst:head", seeded: seed, firstSource: src1, secondSource: src2, firstUser: 1, secondUser: 3}
+	in := copyLossInputs{commits: 0, op: "replace", object: "4:e7854363:::dst:head", seeded: seed, firstSource: src1, secondSource: src2, firstUser: 1, secondUser: 3}
 	zero, one := 0, uint64(1)
 	copyAt := func(version string) []pgHistoryLocation {
-		return []pgHistoryLocation{{Tier: "log", Index: 4, Version: version, Op: "modify", Object: in.object, ReturnCode: &zero}}
+		return []pgHistoryLocation{{Tier: "log", Index: 4, Version: version, Op: "replace", Object: in.object, ReturnCode: &zero}}
 	}
 	extraAt := func(version string, user uint64) []pgHistoryLocation {
-		return []pgHistoryLocation{{Tier: "extra_reqids", Index: 4, ExtraIndex: &zero, Version: version, Op: "modify", Object: in.object, UserVersion: &user}}
+		return []pgHistoryLocation{{Tier: "extra_reqids", Index: 4, ExtraIndex: &zero, Version: version, Op: "replace", Object: in.object, UserVersion: &user}}
 	}
 	if survived, version, err := judgeCopyLoss(in, src1, copyAt("28'3"), extraAt("28'3", 1)); err != nil || !survived || version != "28'3" {
 		t.Fatal("surviving copy refused:", survived, version, err)
@@ -665,6 +666,11 @@ func TestCopyFromDestinationLossJudgements(t *testing.T) {
 	committed.commits = 1
 	if _, _, err := judgeCopyLoss(committed, seed, nil, nil); err == nil {
 		t.Error("a kept seed accepted after a replica commit")
+	}
+	older := in
+	older.op = "modify"
+	if _, _, err := judgeCopyLoss(older, src1, copyAt("28'3"), extraAt("28'3", 1)); err == nil {
+		t.Error("a replace accepted where the release logs a modify")
 	}
 	partial := src1
 	partial.Attributes = nil
@@ -694,11 +700,11 @@ func TestCopyFromDestinationLossJudgements(t *testing.T) {
 		}
 	}
 
-	if want, err := judgeCopyResubmission(in, true, "28'3", src1, src1, 1, "28'3"); err != nil || want.version != "28'3" || want.sourceUserVersion != one {
+	if want, err := judgeCopyResubmission(in, true, "28'3", src1, src1, 1, "28'3"); err != nil || want.op != in.op || want.version != "28'3" || want.sourceUserVersion != one {
 		t.Fatal("answer from the log refused:", want, err)
 	}
 	executed := src2
-	if want, err := judgeCopyResubmission(in, false, "", seed, executed, 3, "40'2"); err != nil || want.version != "40'2" || want.sourceUserVersion != 3 {
+	if want, err := judgeCopyResubmission(in, false, "", seed, executed, 3, "40'2"); err != nil || want.op != in.op || want.version != "40'2" || want.sourceUserVersion != 3 {
 		t.Fatal("single execution refused:", want, err)
 	}
 	for name, c := range map[string]struct {
