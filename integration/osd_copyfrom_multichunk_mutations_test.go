@@ -190,7 +190,7 @@ func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.Reply
 	}
 	switch {
 	case copiedOK && bound:
-		binding := copyFromHistoryWant{object: hobjectHead(route), version: replayVersion(reply), sourceUserVersion: copied.Version}
+		binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(route), version: replayVersion(reply), sourceUserVersion: copied.Version}
 		if err := copyFromDestinationBinding(s.Targets[0].Locations, others[0], binding); err != nil {
 			t.Fatalf("destination primary osd.%d: %v", route.ID, err)
 		}
@@ -198,7 +198,7 @@ func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.Reply
 			t.Fatalf("the destination PG log names a later source request: %+v", others[1:])
 		}
 	case copiedOK:
-		if err := copyEntryOnly(s.Targets[0].Locations, hobjectHead(route), replayVersion(reply), others...); err != nil {
+		if err := copyEntryOnly(s.Targets[0].Locations, copyOverwriteOp(), hobjectHead(route), replayVersion(reply), others...); err != nil {
 			t.Fatalf("destination primary osd.%d: %v", route.ID, err)
 		}
 	case len(s.Targets[0].Locations) != 0 || slices.ContainsFunc(others, func(l []pgHistoryLocation) bool { return len(l) != 0 }):

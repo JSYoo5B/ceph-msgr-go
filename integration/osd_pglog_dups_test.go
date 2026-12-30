@@ -633,7 +633,7 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	requireLocations(t, s, kTarget, "log", r.want[ki].Version)
 	requireLocations(t, s, sTarget, "extra_reqids", r.want[pi].Version)
 	if err := copyFromDestinationBinding(s.Targets[pTarget].Locations, s.Targets[sTarget].Locations,
-		copyFromHistoryWant{object: hobjectHead(routes[destination]), version: r.want[pi].Version, sourceUserVersion: written.UserVersion}); err != nil {
+		copyFromHistoryWant{op: "modify", object: hobjectHead(routes[destination]), version: r.want[pi].Version, sourceUserVersion: written.UserVersion}); err != nil {
 		t.Fatal(err)
 	}
 	requireMisses(s)

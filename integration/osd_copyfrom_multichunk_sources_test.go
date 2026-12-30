@@ -189,16 +189,17 @@ func checkChunkSent(objecter objecterRequestsSnapshot, route osdFixtureOracle, s
 }
 
 // copyEntryOnly checks one destination snapshot for a copy whose source
-// carries no request ID: the copy's identity is exactly one ordinary
-// successful modify entry of object at version, and none of the source
-// identities occurs.
-func copyEntryOnly(copyKey []pgHistoryLocation, object, version string, sources ...[]pgHistoryLocation) error {
+// carries no request ID, or for an ordinary write: the identity is exactly one
+// ordinary successful entry of op on object at version, and none of the source
+// identities occurs. op is "modify" except for a copy onto an existing
+// destination (copyOverwriteOp).
+func copyEntryOnly(copyKey []pgHistoryLocation, op, object, version string, sources ...[]pgHistoryLocation) error {
 	if len(copyKey) != 1 {
 		return fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != "modify" || entry.ReturnCode == nil || *entry.ReturnCode != 0 || entry.Object != object || entry.Version != version {
-		return fmt.Errorf("the copy's identity is not one successful modify of %s at %s: %+v", object, version, entry)
+	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != op || entry.ReturnCode == nil || *entry.ReturnCode != 0 || entry.Object != object || entry.Version != version {
+		return fmt.Errorf("the copy's identity is not one successful %s of %s at %s: %+v", op, object, version, entry)
 	}
 	for i, source := range sources {
 		if len(source) != 0 {
@@ -860,7 +861,7 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 		others = append(others, s.Targets[1+i].Locations)
 	}
 	if cell.snapshot {
-		if err := copyEntryOnly(s.Targets[0].Locations, hobjectHead(route), replayVersion(got.reply), others...); err != nil {
+		if err := copyEntryOnly(s.Targets[0].Locations, copyOverwriteOp(), hobjectHead(route), replayVersion(got.reply), others...); err != nil {
 			t.Fatalf("destination primary osd.%d: %v", route.ID, err)
 		}
 	} else if len(s.Targets[0].Locations) != 0 || slices.ContainsFunc(others, func(l []pgHistoryLocation) bool { return len(l) != 0 }) {
@@ -1010,8 +1011,14 @@ func TestCopyFromMultiChunkSourceJudgements(t *testing.T) {
 
 	code := 0
 	entry := pgHistoryLocation{Tier: "log", Index: 4, Version: "30'7", Op: "modify", Object: "4:c7a5d36b:::dst:head", ReturnCode: &code}
-	if err := copyEntryOnly([]pgHistoryLocation{entry}, entry.Object, "30'7", nil, nil); err != nil {
-		t.Fatal("copy entry refused:", err)
+	for _, logged := range []string{"modify", "replace"} {
+		for _, want := range []string{"modify", "replace"} {
+			e := entry
+			e.Op = logged
+			if err := copyEntryOnly([]pgHistoryLocation{e}, want, e.Object, "30'7", nil, nil); (err == nil) != (logged == want) {
+				t.Errorf("a logged %s where %s is wanted: %v", logged, want, err)
+			}
+		}
 	}
 	extra, failed := 0, -34
 	for name, edit := range map[string]func() ([]pgHistoryLocation, [][]pgHistoryLocation){
@@ -1047,7 +1054,7 @@ func TestCopyFromMultiChunkSourceJudgements(t *testing.T) {
 		},
 	} {
 		locs, sources := edit()
-		if copyEntryOnly(locs, entry.Object, "30'7", sources...) == nil {
+		if copyEntryOnly(locs, entry.Op, entry.Object, "30'7", sources...) == nil {
 			t.Error("copy entry accepted:", name)
 		}
 	}

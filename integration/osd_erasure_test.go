@@ -18,12 +18,21 @@ import (
 	"time"
 )
 
+// erasureOptimizedAccepts reports whether the cluster's optimized erasure-coded
+// pools accept what Tentacle refuses there with -EOPNOTSUPP: OMAP writes, a copy
+// of an object with OMAP, and class methods that read object data. Umbrella
+// does (determined from Ceph v21.2.2 src/osd/osd_types.h supports_omap,
+// src/mon/OSDMonitor.cc and src/osd/PrimaryLogPG.cc). A pool without
+// optimizations refuses all of them on every release.
+func erasureOptimizedAccepts() bool { return testcluster.RunsCeph(21) }
+
 // An erasure-coded pool (k=2, m=1, OSD failure domain, overwrites enabled)
 // makes MON and OSDs require CRUSH_V2 from every client. Object I/O to it goes
 // to the PG primary with that primary's shard in spg_t (replicated-PG
 // profiles) or with the raw hash the OSD maps itself (object-hash profile).
 // The independent native client observes every result. OMAP SETVALS is
-// refused with -EOPNOTSUPP, and a request with NO_SHARD or another shard is
+// refused with -EOPNOTSUPP (an optimized pool of Umbrella accepts it, which
+// is not checked here), and a request with NO_SHARD or another shard is
 // never answered, so it ends as an unknown outcome. A watch receives a NOTIFY
 // from a second client and its ACK completes the notify. Not verified: pools
 // on MSR rules, partial or direct shard reads, and replica (shard) reads. A
@@ -248,14 +257,19 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		}
 	})
 
-	t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
-		_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
-		var server *osd.Error
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -95 {
-			t.Fatal("OMAP write on an EC pool was not the known refusal -EOPNOTSUPP", err)
-		}
-	})
+	if optimized && erasureOptimizedAccepts() {
+		// Issue 996 brings this back with the effect of the write.
+		t.Log("not run: the OMAP write, which this release accepts on an optimized pool")
+	} else {
+		t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
+			_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -95 {
+				t.Fatal("OMAP write on an EC pool was not the known refusal -EOPNOTSUPP", err)
+			}
+		})
+	}
 
 	if hash {
 		t.Run("the OSD requires the primary's shard", func(t *testing.T) {

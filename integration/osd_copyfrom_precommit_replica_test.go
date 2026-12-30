@@ -160,7 +160,7 @@ func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed 
 		t.Fatalf("copy identity occurs %d times", len(s.Targets[0].Locations))
 	}
 	loss.CopyLogVersion = s.Targets[0].Locations[0].Version
-	binding := copyFromHistoryWant{object: hobjectHead(route), version: loss.CopyLogVersion, sourceUserVersion: copied.Version}
+	binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(route), version: loss.CopyLogVersion, sourceUserVersion: copied.Version}
 	if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 		t.Fatal(err)
 	}

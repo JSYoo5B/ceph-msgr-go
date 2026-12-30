@@ -697,7 +697,7 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.Op
 		t.Fatalf("the resubmission changed the destination: %s; was %s", nativeDigest(after), nativeDigest(native))
 	}
 	secondKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: second.Transaction}
-	binding := copyFromHistoryWant{object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: copied.Version}
+	binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: copied.Version}
 	s := r.history(moved, copyKey, writeKey, secondKey)
 	if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 		t.Fatalf("new primary osd.%d after the resubmission: %v", moved.ID, err)

@@ -863,7 +863,7 @@ func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code osd.
 		t.Fatalf("the resubmission did not copy the second source: %s", nativeDigest(after))
 	}
 	secondKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: second.Transaction}
-	binding := copyFromHistoryWant{object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: second.UserVersion}
+	binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: second.UserVersion}
 	// A complete copy carries up to ten request IDs of the source object's
 	// log (src/osd/PrimaryLogPG.cc:9439-9446), so the held write is bound
 	// too, as an earlier source mutation; the binding names the second.
@@ -976,7 +976,7 @@ func (r *copyPrimaryChangeRun) finishCopyAfterReplicaLoss(h *copyChunkHold, now 
 	if !sameCopy(after, written, h.write.UserVersion) {
 		t.Fatalf("the destination is not the complete copy: %s; source %s", nativeDigest(after), nativeDigest(written))
 	}
-	binding := copyFromHistoryWant{object: hobjectHead(now), version: replayVersion(got.reply), sourceUserVersion: h.write.UserVersion}
+	binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(now), version: replayVersion(got.reply), sourceUserVersion: h.write.UserVersion}
 	s := r.history(now, copyKey, writeKey)
 	if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 		t.Fatalf("osd.%d after the copy: %v", now.ID, err)
