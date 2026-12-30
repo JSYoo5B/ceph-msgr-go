@@ -63,8 +63,11 @@ func (o *Connection) Compression() string {
 // again for a fresh connection.
 //
 // Every OSD connection of a client, including one opened again after Close,
-// identifies with the client's one address (State.AddressNonce), as all OSD
-// sessions of one librados client share its Messenger's address. A blocklist
+// identifies with the one address its control.Client owns, as all OSD
+// sessions of one librados client share its Messenger's address. The first OSD
+// or MDS connection of the client fixes that address (see control.Client);
+// State.AddressNonce is its nonce. Close releases this connection only and
+// never the address, and a different source IP does not change it. A blocklist
 // entry for that exact address therefore refuses requests on every OSD
 // connection of the client (Blocklisted), not only on the connection whose
 // address a lock record or watch listing showed.

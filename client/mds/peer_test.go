@@ -50,6 +50,8 @@ type mdsTestPeer struct {
 	// clientAddresses and clientGlobalSeq observe a fresh ClientIdent.
 	clientAddresses func([]ceph.Address)
 	clientGlobalSeq func(uint64)
+	// payload may rewrite each frame the peer sends during setup.
+	payload func(transport.Tag, []byte) []byte
 }
 
 type mdsTestWritePause struct{ started, release chan struct{} }
@@ -106,7 +108,7 @@ func (p *mdsTestPeer) serve() {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
 	_ = p.conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq, Payload: p.payload})
 	if err != nil {
 		p.errors <- err
 		return

@@ -103,9 +103,10 @@ type Core struct {
 	Calls chan struct{}
 	// WG counts every worker and setup Close must join.
 	WG sync.WaitGroup
-	// Instance is the client's address identity: the one nonce, and the
+	// Instance is the client's address identity: the one address, and the
 	// one increasing global sequence, of every transport opened with
-	// OpenInstance and every Messenger resume attempt. Immutable after New.
+	// OpenInstance, every MDS transport and every Messenger resume attempt.
+	// The pointer is immutable after New.
 	Instance *messenger.Instance
 
 	kindsMu sync.Mutex // after Mu in lock order
