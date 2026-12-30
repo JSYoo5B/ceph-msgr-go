@@ -64,8 +64,8 @@ func copyErasurePairSnapshotLossCells() []copyErasurePairLossCell {
 //     with the clone.
 //
 // Each cell keeps the raw aggregate and per-op results. The destination
-// primary's PG log holds the copy once as a successful modify without any
-// source request ID: the final copy-get returns the request IDs of the
+// primary's PG log holds the copy once as a successful copyOverwriteOp
+// without any source request ID: the final copy-get returns the request IDs of the
 // copied object's own source log entries (get_object_reqids,
 // src/osd/PGLog.h:477-507, called at PrimaryLogPG.cc:9439-9446), and the
 // entry that creates a clone carries an empty request ID
@@ -115,7 +115,7 @@ func (r *copyPrimaryChangeRun) entryOnly(route osdFixtureOracle, copyKey pgHisto
 	for i := range want.sourceKeys {
 		others = append(others, s.Targets[1+i].Locations)
 	}
-	return copyEntryOnly(s.Targets[0].Locations, hobjectHead(route), version, others...)
+	return copyEntryOnly(s.Targets[0].Locations, copyOverwriteOp(), hobjectHead(route), version, others...)
 }
 
 // settleSnapshotDestinationLoss is settleDestinationLoss for a copy from a

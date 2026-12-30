@@ -103,6 +103,16 @@ func ecOmapRemoveRange(begin, end string) ecOp {
 		native: map[string]any{"op": "rmrange", "begin": b64([]byte(begin)), "end": b64([]byte(end))}}
 }
 
+// acceptedWhenOptimized reports an OMAP write or a CALL, the operations that
+// erasureOptimizedAccepts is about. The one CALL here reads object data.
+func (o ecOp) acceptedWhenOptimized() bool {
+	switch o.op.Code {
+	case osd.SetOmapValues, osd.SetOmapHeader, osd.ClearOmap, osd.RemoveOmapKeys, osd.RemoveOmapKeyRange, osd.Call:
+		return true
+	}
+	return false
+}
+
 // ecCallWrite is a write-mode CALL without input.
 func ecCallWrite(class, method string) ecOp {
 	return ecOp{op: osd.Operation{Code: osd.Call, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallWrite, MaxOutputBytes: 64}},
@@ -226,6 +236,9 @@ func erasureOwnedPool(t *testing.T, ctx context.Context, width erasureWidth, opt
 // the same head. These are the pool's restrictions; the client sends the
 // operations unchanged and advertises nothing for them.
 //
+// An optimized pool of Umbrella accepts the OMAP writes and the CALL. Those
+// vectors do not run there, and MAPEXT and the checks below do.
+//
 // Refused by the client before submission, with the transaction ID not
 // consumed: BalanceReads and LocalizeReads with the erasure-coded placement,
 // on the connection to the primary and on a connection the caller opened to
@@ -327,6 +340,11 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		{name: "writefull-then-omap-set-absent", object: absent, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1},
 	}
 	for i, tc := range cases {
+		if optimized && erasureOptimizedAccepts() && slices.ContainsFunc(tc.ops, ecOp.acceptedWhenOptimized) {
+			// Issue 996 brings these back with the effect of each vector.
+			t.Logf("not run: %s, which this release accepts on an optimized pool", tc.name)
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			target := route
 			if tc.object == absent {

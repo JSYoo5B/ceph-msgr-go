@@ -256,7 +256,7 @@ func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools,
 	copyKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryCopyIncarnation, TID: op.TID}
 	writeKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: first.Transaction}
 	history := r.history(returned, copyKey, writeKey)
-	binding := copyFromHistoryWant{object: hobjectHead(returned), version: rep.Version, sourceUserVersion: copied.Version}
+	binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(returned), version: rep.Version, sourceUserVersion: copied.Version}
 	if err := copyFromDestinationBinding(history.Targets[0].Locations, history.Targets[1].Locations, binding); err != nil {
 		t.Fatal(err)
 	}

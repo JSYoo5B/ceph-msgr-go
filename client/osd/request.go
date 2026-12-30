@@ -253,7 +253,8 @@ type Operation struct {
 // the OSD reads in several chunks fails the copy with ERANGE when its head is
 // written between chunks and with ENOENT when its head or the copied snapshot
 // is removed; a copy at a snapshot keeps reading the clone. An erasure-coded
-// target fails a source with OMAP entries or an OMAP header with EOPNOTSUPP.
+// target fails a source with OMAP entries or an OMAP header with EOPNOTSUPP,
+// unless it is an optimized pool of Umbrella, which stores OMAP.
 // The target SnapContext loses the removed snapshots its PG still trims or
 // lists as purged but keeps its sequence, so a context naming only such
 // snapshots makes no clone. A snapshot whose removal record the MON has pruned is no
