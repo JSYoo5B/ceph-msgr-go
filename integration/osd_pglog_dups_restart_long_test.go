@@ -98,7 +98,7 @@ func dupRestartBoot(before, after osdMapState) error {
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
 //scenario:covers CLIENT to OSD
-func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
+func TestCephOSDErasureOptimizedK2M2DupHistoryRestartIntegration(t *testing.T) {
 	requireDupHistory(t, &erasureK2M2)
 	for _, evicted := range []bool{false, true} {
 		if !t.Run(fmt.Sprintf("evicted-%t", evicted), func(t *testing.T) {
@@ -373,7 +373,7 @@ func TestPersistedPGLogResults(t *testing.T) {
 // A broad suite on the wrong topology or without capture must skip before
 // the first restart cell registers its receipt and cleanup checks.
 func TestDupRestartProfileSkip(t *testing.T) {
-	const name = "TestCephOSDErasureDupHistoryRestartIntegration"
+	const name = "TestCephOSDErasureOptimizedK2M2DupHistoryRestartIntegration"
 	for _, store := range []string{"memstore", "bluestore"} {
 		dir := t.TempDir()
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.v", "-test.run=^"+name+"$", "-test.timeout=20s")
