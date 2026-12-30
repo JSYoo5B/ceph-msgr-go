@@ -484,8 +484,8 @@ def evidence_names(names, cases):
     found = {}
     for name in names:
         case = cases[name]
-        others = [cases[other].words.items() for other in names if cases[other].test == case.test]
-        own = ["=".join(word) for word in case.words.items() if not all(word in words for words in others)]
+        others = [cases[other].name.split() for other in names if cases[other].test == case.test]
+        own = [word for word in name.split()[1:] if not all(word in words for words in others)]
         found[name] = file_name(" ".join([case.test, *own]))[:150]
     return found
 

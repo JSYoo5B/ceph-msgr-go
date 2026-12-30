@@ -390,6 +390,16 @@ class Jobs(unittest.TestCase):
             "TestCephAIntegration", "TestCephAIntegration key_type=aes service_cipher=aes",
             "TestCephAIntegration osd_replicas=3", "TestCephBIntegration", "TestCephCIntegration"])
 
+    def test_no_two_cases_save_their_evidence_in_one_place(self):
+        # Periodic and a desk put any cases in one job. The fixture writes over what is there.
+        cases, others = tests.find_cases()
+        for words in (["TestCephIntegration"], ["mon"], ["all"], ["Test*"]):
+            chosen = tests.select(words, cases, others)
+            with self.subTest(words):
+                self.assertEqual(len(set(tests.evidence_names(chosen, cases).values())), len(chosen))
+        pair = ["TestCephIntegration", "TestCephIntegration suite"]
+        self.assertEqual(list(tests.evidence_names(pair, cases).values()), pair)
+
     def test_the_fixture_gets_the_words_of_a_case(self):
         case = tests.Case("TestCephAIntegration", "integration/osd_a_test.go", False, ["osd=1", "since=20", "manual=1"])
         self.assertEqual(tests.case_environment(case, "20.2.6"), {
