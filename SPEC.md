@@ -532,13 +532,19 @@ a synthetic round trip, setup success or a skipped required case.
 
 ## Reference and release admission
 
-| Ceph family | Target scope | Implementation | Native verification |
-| --- | --- | --- | --- |
-| Tentacle (20.2) | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | Clients and existing daemon roles | v21.2.2, caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
-| Squid (19.2) | Clients only | Minimum v19.2.8, AES and AES256K | 11 AES client cases |
-| Reef (18.2) | Clients only | Minimum v18.2.7, AES only, no v9 requests | 10 AES client cases |
-| Quincy (17.2) and earlier | None. Dial refuses them | None | None |
+| Ceph family | First supported patch | Target scope | Implementation | Native verification |
+| --- | --- | --- | --- | --- |
+| Tentacle (20.2) | v20.2.4 | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
+| Umbrella (21.2) | v21.2.2 | Clients and existing daemon roles | Caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
+| Squid (19.2) | v19.2.8 | Clients only | AES and AES256K | 11 AES client cases |
+| Reef (18.2) | v18.2.7 | Clients only | AES only, no v9 requests | 10 AES client cases |
+| Quincy (17.2) and earlier | None | None. Dial refuses them | None | None |
+
+Support of a family starts at its first supported patch and includes the later
+ones. It does not mean that every configuration or every later patch was tested:
+the last column and the evidence below say what was. A patch before the first
+supported one may work, and the library does not refuse it, but it is not
+supported and no test covers it.
 
 The reference is Ceph
 `v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
@@ -575,7 +581,9 @@ LGPL-3, subject to file-specific notices).
 To declare support for a family, pin its source tag and commit and its image
 digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,
-configurations and limits with the evidence for each family.
+configurations and limits with the evidence for each family. Name its first
+supported patch in the table above, and repeat it in `README.md` and
+`docs/contributing/ci.md`.
 
 On Linux amd64 with Docker 29.9.1, IPv4 cases verified against the
 pinned v19.2.8 and v21.2.2 images covered the following configurations.
@@ -666,7 +674,7 @@ tests cover continued delivery after both statistics messages.
 The PG test uses a native Umbrella statistic in a reference envelope.
 These tests do not establish live delivery of the appended fields.
 
-The client patch floors are evidence boundaries. MonMap contains no patch
+The first supported patches are evidence boundaries. MonMap contains no patch
 number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
 force-disabled modules, MDSMap extension 18 without quiesce membership and
 inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
