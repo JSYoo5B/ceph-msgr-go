@@ -84,8 +84,8 @@ func TestCephOSDNameIntegration(t *testing.T) {
 
 Name the file after what the test is about, because the start of the name becomes
 the [name of the job](ci.md#reading-a-failing-run). A job should take about 20 minutes.
-If the cases of the file make it longer, put the line `//ceph:job` below the `package`
-line: the file is then a job of its own. If the file alone takes longer, divide it by
+If the cases of the file make it longer, name the file `*_long_test.go`: it is then a
+job of its own. If the file alone takes longer, divide it by
 what its tests are about.
 
 `tests.py list` shows a new test at once. No list of tests needs an update.

@@ -38,7 +38,7 @@ snapshots do not bound what was inserted and dropped between them. The
 receipt carries the history itself (its size and duration and one identity
 per op, the SHA-256 of the op's initiated_at and description) so that the
 caller can refuse inconsistent reads and report what it saw; it does not
-make a missing entry evidence (integration/osd_erasure_held_subwrite_test.go
+make a missing entry evidence (integration/osd_erasure_held_subwrite_long_test.go
 opHistoryWitness). A
 matched entry is reported only with its whole event list ending in "done";
 an over-bound, malformed or unterminated list fails the observation. It

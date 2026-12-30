@@ -37,7 +37,7 @@ identity is absent from other shards, other epochs or the PG's history in
 general; this module does not make that claim. ``RetryAttempt`` is not part
 of the request key. The native calibrations exercise the ordinary ``log``
 and ``extra_reqids`` tiers; the duplicate-tier control
-(integration/osd_pglog_dups_test.go) also reaches ``dups`` under lowered
+(integration/osd_pglog_dups_long_test.go) also reaches ``dups`` under lowered
 PG-log bounds and decides absence itself, from the complete raw dump and the
 requests it made. No PG-log retention bound, trim boundary or replay safety
 follows from a match here.

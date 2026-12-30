@@ -136,7 +136,7 @@ Tests / 20.2.6 / osd suites ipv6 replicated failures (secure)
 These are tests on Ceph 20.2.6. The topic is the start of the names of their
 files, `integration/osd_erasure_copyfrom_*_test.go`, if at least three files share
 it. Files that share less are together in the job of their area, such as `osd`.
-A file with the line `//ceph:job` is a job of its own. The `//ceph:suite` lines of an
+A file named `*_long_test.go` is a job of its own, named after the rest of its name. The `//ceph:suite` lines of an
 area are its `suites`, one job for each kind of cluster: `aes` keys, `mixed ciphers` (the
 service tickets use another cipher than the keys), `ipv6`, tests that run on the `host`
 instead of in a container, the `race` detector, `replicated` on three OSDs, `soak`. A
@@ -145,7 +145,7 @@ replicated suite has [two parts](testing.md#splitting-a-suite), `failures` and
 
 A job should take about 20 minutes, in every workflow and however large the run is.
 The longest is a single suite, which takes up to 23. Give some files of a longer job a
-common name of their own, or `//ceph:job`, which makes two jobs. After 170 minutes the
+common name of their own, or name a long one `*_long_test.go`. After 170 minutes the
 remaining cases fail, and so they do when it runs again.
 
 Open the failed job. Its annotation names the case, and the job summary shows

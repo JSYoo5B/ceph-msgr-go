@@ -115,8 +115,8 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.select(*areas, release="19.2.8"), own)
         self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & own)
         self.assertEqual(self.select("TestCephRBDCloneIntegration", release="19.2.8"), self.select("TestCephRBDCloneIntegration"))
-        self.assertEqual(self.changed("integration/osd_upmap_test.go", "integration/rbd_mirror_test.go", release="19.2.8"),
-                         self.changed("integration/rbd_mirror_test.go", release="19.2.8"))
+        self.assertEqual(self.changed("integration/osd_upmap_test.go", "integration/rbd_mirror_long_test.go", release="19.2.8"),
+                         self.changed("integration/rbd_mirror_long_test.go", release="19.2.8"))
 
     def test_an_area_or_a_test_that_the_release_does_not_run_is_refused(self):
         case = next(case for case in self.cases.values() if case.area == "osd")
@@ -142,7 +142,7 @@ class Selection(unittest.TestCase):
             self.assertEqual(self.select(area, release="19.2.8"), self.area(area) - late)
         self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & own - late)
         self.assertEqual({self.cases[name].area for name in self.select("smoke", release="19.2.8")}, {"mon", "mgr", "mds", "rgw"})
-        self.assertEqual(self.changed("integration/rbd_group_test.go", "integration/rbd_mirror_test.go", release="19.2.8"),
+        self.assertEqual(self.changed("integration/rbd_group_test.go", "integration/rbd_mirror_long_test.go", release="19.2.8"),
                          self.select("smoke", "TestCephRBDMirrorPathRecoveryIntegration", release="19.2.8"))
         for release in ("20.2.6", "20.2.4", "21.2.2"):
             self.assertLessEqual(late & own, self.select("all", release=release))
@@ -185,7 +185,7 @@ class Selection(unittest.TestCase):
         own = {case.name for case in self.cases.values() if case.path == path}
         self.assertTrue(own)
         self.assertEqual(self.changed(path, "client/osd/client.go", release="18.2.7"), own)
-        for paths in (["client/osd/client.go"], ["integration/osd_upmap_test.go"], ["integration/rbd_mirror_test.go"], ["README.md"]):
+        for paths in (["client/osd/client.go"], ["integration/osd_upmap_test.go"], ["integration/rbd_mirror_long_test.go"], ["README.md"]):
             self.assertEqual(self.changed(*paths, release="18.2.7"), set(), paths)
 
     def test_a_name_that_reaches_a_test_that_starts_later_is_refused(self):
@@ -202,8 +202,8 @@ class Selection(unittest.TestCase):
                 for words in (["all"], ["smoke"], ["rbd", "rgw"], ["TestCephRBDMirror*"]):
                     with self.subTest(release=release, words=words):
                         self.assertEqual(self.select(*words, release=release), self.select(*words, release=pinned))
-                self.assertEqual(self.changed("integration/rbd_mirror_test.go", release=release),
-                                 self.changed("integration/rbd_mirror_test.go", release=pinned))
+                self.assertEqual(self.changed("integration/rbd_mirror_long_test.go", release=release),
+                                 self.changed("integration/rbd_mirror_long_test.go", release=pinned))
             self.assertEqual(self.select("osd", release="21.2.3"), self.select("osd", release="21.2.2"))
             with self.assertRaisesRegex(ValueError, "needs osd, and 19.2.9 runs only mon, mgr, mds, rbd, rgw"):
                 self.select("osd", release="19.2.9")
@@ -263,7 +263,7 @@ class Selection(unittest.TestCase):
             for release in ("20.2.6", "19.2.8"):
                 with self.subTest(test, release=release):
                     self.assertEqual({self.cases[name].words.get("osd") for name in self.select(test, release=release)}, {"1"})
-        for path in ("integration/mon_statfs_test.go", "integration/mon_connected_stall_test.go"):
+        for path in ("integration/mon_statfs_test.go", "integration/mon_connected_stall_long_test.go"):
             self.assertEqual({self.cases[name].words.get("osd") for name in self.changed(path) - self.select("smoke")}, {"1"}, path)
 
     def test_every_test_without_a_line_has_a_suite_that_may_not_skip_it(self):
@@ -273,7 +273,7 @@ class Selection(unittest.TestCase):
             self.assertTrue(test in served or any(not case.suite for case in running), test)
 
     def test_a_file_with_both_kinds_of_tests_runs_both(self):
-        path = "integration/osd_erasure_failover_test.go"
+        path = "integration/osd_erasure_failover_long_test.go"
         own = {case.name for case in self.cases.values() if case.path == path and not case.manual}
         others = {case.name for test, other in self.others.items() if other.path == path
                   for case in tests.cases_running(test, path, self.cases)}
@@ -397,7 +397,7 @@ class Jobs(unittest.TestCase):
             self.assertLessEqual(len(long & set(job["cases"])), 1, job["name"])
 
     def test_the_groups_of_a_run_share_the_runners(self):
-        cases = {case.name: case for case in (tests.Case("TestCephAIntegration", "integration/osd_a%d_b_test.go" % n, False, ["x=%d" % n], own_job=True)
+        cases = {case.name: case for case in (tests.Case("TestCephAIntegration", "integration/osd_a%d_long_test.go" % n, False, ["x=%d" % n])
                                               for n in range(300))}
         def shares(*sizes):
             groups = tests.divide([("g%d" % n, list(cases)[:size], "20.2.6") for n, size in enumerate(sizes)], cases)
@@ -409,13 +409,12 @@ class Jobs(unittest.TestCase):
         self.assertEqual(sum(shares(150, *[1] * 20)), tests.RUNNERS)
         self.assertEqual(shares(*[2] * 40), [1] * 40)  # max-parallel of the groups is the limit here
 
-    def test_a_file_can_be_a_job_of_its_own(self):
+    def test_the_name_of_a_file_can_make_it_a_job_of_its_own(self):
         cases = {case.name: case for case in (
-            tests.Case("TestCeph%sIntegration" % name.title(), "integration/osd_role_%s_long_test.go" % name, False, [], own_job=name == "map")
-            for name in ("map", "scrub", "peer", "network"))}
-        chosen = dict.fromkeys(cases, "all")
-        self.assertEqual({job["name"]: len(job["cases"]) for job in tests.split(chosen, cases, "20.2.6")},
-                         {"osd role map long (secure)": 1, "osd role (secure)": 3})
+            tests.Case("TestCephIntegration%d" % n, "integration/%s_test.go" % name, False, [])
+            for n, name in enumerate(("osd_role_map_long", "osd_role_scrub", "osd_role_peer", "osd_role_network", "osd_long_tickets", "osd_long")))}
+        self.assertEqual({job["name"]: len(job["cases"]) for job in tests.split(dict.fromkeys(cases, "all"), cases, "20.2.6")},
+                         {"osd role map (secure)": 1, "osd role (secure)": 3, "osd (secure)": 2})
 
     def test_the_evidence_of_a_case_is_named_after_it(self):
         self.assertEqual(sorted(tests.evidence_names(self.cases, self.cases).values()), [
@@ -675,12 +674,10 @@ class Declarations(unittest.TestCase):
             with self.subTest(source), self.assertRaisesRegex(ValueError, "is no Ceph release"):
                 self.find(source)
 
-    def test_a_file_says_that_it_is_a_job_of_its_own(self):
+    def test_a_line_outside_the_comment_of_a_test_is_refused(self):
+        # What a job is follows from the names of the files, so nothing else has a line.
         test = "//ceph:cluster\nfunc TestCephXIntegration(t *testing.T) {\n"
-        for source, own in (("package x\n\n//ceph:job\n\n" + test, True), ("package x\n\n" + test, False)):
-            cases, _ = self.find(source)
-            self.assertEqual([case.own_job for case in cases.values()], [own])
-        for wrong in ("//ceph:job long\n\n", "//ceph:jobs\n\n", "//ceph:job\n\n//ceph:job\n\n", "//ceph:cluster osd=1\n\n"):
+        for wrong in ("//ceph:job\n\n", "//ceph:cluster osd=1\n\n"):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, "a //ceph: line belongs to no native test"):
                 self.find(wrong + test)
 

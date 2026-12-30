@@ -29,15 +29,15 @@ Files are named after what they are about, and so are the jobs. The start of a
 name that three files share is a topic, and each topic is one job for each
 connection mode:
 
-  osd_erasure_copyfrom_pairs_test.go   osd erasure copyfrom (secure)
+  osd_erasure_copyfrom_chunks_test.go  osd erasure copyfrom (secure)
   rbd_journal_trim_test.go             rbd journal (crc)
   osd_upmap_test.go                    osd (secure), with the other single files
+  osd_erasure_failover_long_test.go    osd erasure failover (secure), alone
   //ceph:suite in osd_test.go          osd suites ipv6 replicated failures (secure)
 
 The suites of an area are one job for each kind of cluster in SUITE_KINDS. A file
-that takes long is a job of its own, named after itself, if it has a line
-//ceph:job outside the doc comments. A job takes about 20 minutes, whoever asks
-for it and however many others there are.
+named *_long_test.go is a job of its own. A job takes about 20 minutes, whoever
+asks for it and however many others there are.
 
 A selection is a list of words. Each is one of
 
@@ -116,8 +116,8 @@ CHANGED_CASES = 25   # of changed test files in one push; a test of the suites n
 
 class Case:
     """One test on one cluster, or one suite."""
-    def __init__(self, test, path, suite, words, needs=0, since=0, own_job=False):
-        self.test, self.path, self.suite, self.own_job = test, path, suite, own_job  # own_job: of the file
+    def __init__(self, test, path, suite, words, needs=0, since=0):
+        self.test, self.path, self.suite = test, path, suite
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
         self.area = area_of(path)
@@ -214,7 +214,6 @@ def find_cases():
             raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
         since = DAEMON_ROLES_SINCE if path.startswith("daemon/") or USES_DAEMON_ROLE.search(source) else 0
         lines = len(re.findall("^//ceph:", source, re.MULTILINE))
-        own_job = re.search("^//ceph:job$", source, re.MULTILINE) is not None
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
             needs = first_release(limits.get(name))
             found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
@@ -222,13 +221,13 @@ def find_cases():
                 raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
             lines -= len(found)
             for kind, words in found:
-                case = Case(name, path, kind == "suite", words.split(), needs, since, own_job)
+                case = Case(name, path, kind == "suite", words.split(), needs, since)
                 if case.name in cases:
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case
             if is_native(name) and not found:
                 others[name] = Other(path, needs)
-        if lines != own_job:
+        if lines:
             raise ValueError(path + ": a //ceph: line belongs to no native test")
     return cases, others
 
@@ -339,25 +338,25 @@ def job(names, title, release, runner=RUNNER):
 
 def topics(paths):
     """{path: topic}. A topic is the longest start of a file name that
-    TOPIC_FILES files share, and it begins with the area. paths says of each file
-    whether it is a job of its own. The topic of such a file is its whole name."""
+    TOPIC_FILES files share, and it begins with the area. The topic of a file
+    named *_long_test.go is its whole name before that."""
     words, starts = {}, collections.Counter()
     for path in paths:
         area = area_of(path)
-        name = re.sub(r"^integration_|(_integration)?_test\.go$", "", Path(path).name).split("_")
+        name = re.sub(r"^integration_|(_integration)?(_long)?_test\.go$", "", Path(path).name).split("_")
         if SAME_AREA.get(name[0], name[0]) == area:
             name = name[1:]
         words[path] = [area, *name]
         starts.update(tuple(words[path][:end]) for end in range(2, len(words[path]) + 1))
-    return {path: " ".join(name if paths[path] else max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
+    return {path: " ".join(name if path.endswith("_long_test.go") else max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
                                key=len, default=name[:1])) for path, name in words.items()}
 
 
 def split(chosen, cases, release, runner=RUNNER):
     """One job for each topic, or kind of suite, and connection mode. If a job
     takes more than about 20 minutes, name some of its files after a topic of
-    their own, or give a long file the line //ceph:job."""
-    named, members = topics({case.path: case.own_job for case in cases.values()}), collections.defaultdict(list)
+    their own, or name a long file *_long_test.go."""
+    named, members = topics({case.path for case in cases.values()}), collections.defaultdict(list)
     for name in chosen:
         case = cases[name]
         topic = " ".join([case.area, "suites", *case.kinds]) if case.suite else named[case.path]
