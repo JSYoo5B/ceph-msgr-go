@@ -49,6 +49,7 @@ class Selection(unittest.TestCase):
         cls.cases, cls.others = cls.found
 
     TENTACLE = ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration")
+    SQUID = ("TestCephRBDMigrationSourcesIntegration", "TestCephRBDMirrorPathRecoveryIntegration")
 
     def select(self, *words, **options):
         return set(tests.select(words, *self.found, **options))
@@ -157,8 +158,34 @@ class Selection(unittest.TestCase):
                  if re.search(r"^//spec:live (?:.* daemon .*|MGR acceptor|MGR to OSD)$", claims[test], re.MULTILINE)}
         self.assertEqual({tests.area_of(self.cases[name].path) for name in self.cases if self.cases[name].test in roles}, {"mon", "mgr", "osd", "mds"})
         self.assertEqual({test: declared.get(test) for test in roles}, {test: {20} for test in roles})
-        late = {test for test, since in declared.items() if since != {0}} - set(self.TENTACLE)
+        late = {test for test, since in declared.items() if max(since) >= tests.DAEMON_ROLES_SINCE} - set(self.TENTACLE)
         self.assertEqual([test for test in late if "//scenario:covers Daemon-to-daemon\n" not in claims[test]], [])
+
+    def test_reef_runs_rbd_without_the_tests_that_start_later(self):
+        self.assertEqual(tests.RELEASES["18.2.7"], ("rbd",))
+        late = {name for name in self.area("rbd") if self.cases[name].since > 18}
+        self.assertEqual({self.cases[name].test for name in late}, {*self.TENTACLE, *self.SQUID})
+        for word in ("rbd", "all"):
+            self.assertEqual(self.select(word, release="18.2.7"), self.area("rbd") - late)
+        for test in (*self.SQUID, "TestCephRBDCloneIntegration"):  # the last one is in the cluster of another test
+            self.assertTrue(self.select(test, release="19.2.8"))
+            for words in ([test], ["rbd", test], [test[:-1] + "*", "all"]):
+                with self.subTest(words), self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for .*" + test):
+                    self.select(*words, release="18.2.7")
+        for test in {case.test for case in self.cases.values() if case.area == "rgw"}:
+            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only rbd"):
+                self.select(test, release="18.2.7")
+
+    def test_a_release_without_a_smoke_test_refuses_smoke_and_runs_the_changed_tests(self):
+        for words in (["smoke"], ["rbd", "smoke"]):
+            with self.subTest(words), self.assertRaisesRegex(ValueError, "smoke has no test that runs on 18.2.7"):
+                self.select(*words, release="18.2.7")
+        path = "integration/rbd_lock_owner_loss_test.go"
+        own = {case.name for case in self.cases.values() if case.path == path}
+        self.assertTrue(own)
+        self.assertEqual(self.changed(path, "client/osd/client.go", release="18.2.7"), own)
+        for paths in (["client/osd/client.go"], ["integration/osd_upmap_test.go"], ["integration/rbd_mirror_test.go"], ["README.md"]):
+            self.assertEqual(self.changed(*paths, release="18.2.7"), set(), paths)
 
     def test_a_name_that_reaches_a_test_that_starts_later_is_refused(self):
         for test in self.TENTACLE:
@@ -376,7 +403,14 @@ class Commands(unittest.TestCase):
         self.assertIn("has no test that runs on 20.2.4", self.plan("smoke", "TestCephOSDSparseReadIntegration", "--release", "20.2.4"))
         self.assertIn("has no test that runs on 20.2.4", self.plan("TestCephOSDSparseReadIntegration", "--release", "all"))
         with registry("19.2.9"):  # all means the pinned ones
-            self.assertEqual({job["release"] for job in self.plan("smoke", "--release", "all")}, set(tests.RELEASES))
+            self.assertEqual({job["release"] for job in self.plan("rbd", "--release", "all")}, set(tests.RELEASES))
+        # No release is left out without a word.
+        for command in ("plan", "list"):
+            self.assertIn("smoke has no test that runs on 18.2.7", self.plan("smoke", "--release", "all", command=command))
+            for words in (["rgw"], ["rbd", "rgw"]):
+                for release in ("18.2.7", "all"):
+                    with self.subTest(command=command, words=words, release=release):
+                        self.assertIn("rgw needs rgw, and 18.2.7 runs only rbd", self.plan(*words, "--release", release, command=command))
 
     def test_a_run_by_hand_takes_a_later_published_patch_and_no_other(self):
         # The workflow Tests hands its release to plan as it is.
@@ -385,10 +419,12 @@ class Commands(unittest.TestCase):
         # A release that is let through by mistake must not start a cluster here.
         self.enterContext(mock.patch.object(tests, "run", side_effect=AssertionError("it ran")))
         case = next(name for name, case in found[0].items() if case.area == "rgw")
-        with registry("18.2.8", "19.2.7", "19.2.9", "20.2.3"):
+        with registry("18.2.6", "18.2.8", "19.2.7", "19.2.9", "20.2.3"):
             self.assertEqual({job["release"] for job in self.plan("smoke", "--release", "19.2.9")}, {"19.2.9"})
+            self.assertEqual([job["cases"] for job in self.plan("rbd", "--release", "18.2.8")],
+                             [job["cases"] for job in self.plan("rbd", "--release", "18.2.7")])
             for command, word in (("plan", "smoke"), ("list", "smoke"), ("run", "smoke"), ("env", case)):
-                for release in ("20.2.3", "19.2.7", "18.2.7", "18.2.8", "21.2.0", "22.2.0", "20.3.7", "19.2", "19.2.9-1", "19.2.9\n", "v19.2.9",
+                for release in ("20.2.3", "19.2.7", "18.2.6", "17.2.9", "21.2.0", "22.2.0", "20.3.7", "19.2", "19.2.9-1", "19.2.9\n", "v19.2.9",
                                 "$(id)", "", "19.2.9 20.2.6"):
                     with self.subTest(command=command, release=release):
                         self.assertIn("and later patches of these releases, not on %r" % release,
@@ -400,7 +436,7 @@ class Commands(unittest.TestCase):
     def test_a_run_by_hand_without_the_registry(self):
         with registry(error="timed out"):
             for release in tests.RELEASES:
-                self.assertEqual({job["release"] for job in self.plan("smoke", "--release", release)}, {release})
+                self.assertEqual({job["release"] for job in self.plan("rbd", "--release", release)}, {release})
             self.assertIn("could not be read (timed out)", self.plan("smoke", "--release", "19.2.9"))
             self.assertIn("not on '19.2.7'", self.plan("smoke", "--release", "19.2.7"))
 

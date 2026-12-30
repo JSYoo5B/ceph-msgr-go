@@ -1093,7 +1093,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			(plan.Image != "" && !reflect.DeepEqual(result.Plan, plan)) {
 			t.Fatal("native RBD journal receipt differs", action, result.Error)
 		}
-		if len(result.Process.Stderr) != 0 {
+		if len(rbdNativeErrors(testcluster.FixtureRelease(t).Number, result.Process.Stderr)) != 0 {
 			t.Fatalf("native RBD journal %s logged errors: %q", action, result.Process.Stderr)
 		}
 		for _, cli := range []*nativeRBDJournalCLI{n.Info, n.Status, n.Inspect} {

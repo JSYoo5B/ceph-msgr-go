@@ -73,7 +73,7 @@ per line:
 ```text
 /ci run osd                          run it; the result is only information
 /ci require TestCephOSD* on 20.2.4   run it, and block the merge until it passes
-/ci run smoke on all                 run it on every tested release
+/ci run rbd on 19.2.8 18.2.7         run it on these releases
 /ci retry osd                        run it again on the newest commit
 /ci retry                            run every required one that has not passed
 /ci drop osd                         stop requiring it
@@ -177,6 +177,7 @@ that the fixture kept.
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All |
 | Squid 19.2.8 | All but `osd`, without the tests that start with Tentacle, such as those of the daemon roles |
+| Reef 18.2.7 | `rbd`, without the tests that start with Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
 areas, and a selection that names another area or test is refused. So is a pattern that
@@ -184,9 +185,13 @@ reaches one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each are
 cluster that its tests declare, except those that start with a later release.
 `tests.py list rbd --release 19.2.8` shows what is left.
 
-The library supports more releases than CI tests. Reef and the `osd` tests of
-Squid have only the evidence that SPEC.md records. They are added one area at a
-time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
+No smoke test runs on Reef yet, because the one of `rbd` starts with Tentacle. `smoke`
+is therefore refused on 18.2.7, also as part of `all`: name the other releases, or
+`rbd`. A cluster on Reef has AES keys and service tickets, the only type of that release.
+
+The library supports more than CI tests. The `osd` tests of Squid and the other
+areas of Reef have only the evidence that SPEC.md records. They are added one
+area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
 
 ### Later patches
 
