@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
@@ -68,10 +69,15 @@ import (
 // answers this compound with a later operation's error
 // (TestCephOSDReadCompoundLaterErrorIntegration).
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+// It starts with Tentacle for the reason beside NeedsCeph.
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
+	// Before Tentacle a replica serves an object only after two later writes in
+	// its PG, and this test makes at most one (issue 997).
+	testcluster.NeedsCeph(t, 20)
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}

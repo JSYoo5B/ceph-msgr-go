@@ -421,8 +421,11 @@ type copyChunkLossReceipt struct {
 // TestCephOSDCopyFromPrecommitLossIntegration for replication. Not verified:
 // the legacy one-PG pools.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+// It starts with Tentacle, whose OSDs are the first to list temporary objects
+// (bluestore collections and bluestore list).
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromMultiChunkPrimaryLossIntegration(t *testing.T) {
 	requireHashedCopyPools(t)

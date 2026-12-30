@@ -491,8 +491,11 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 // primary's local commit of the final copy transaction, and the OMAP of a
 // replica, which is read through the primary only.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+// It starts with Tentacle, whose OSDs are the first to list temporary objects
+// (bluestore collections and bluestore list).
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromThreeChunkLossIntegration(t *testing.T) {
 	requireHashedCopyPools(t)
@@ -690,8 +693,11 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 // TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration covers
 // EC sources and destinations. The legacy one-PG pools are unverified.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+// It starts with Tentacle, whose OSDs are the first to list temporary objects
+// (bluestore collections and bluestore list).
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromChunkSourceChangeIntegration(t *testing.T) {
 	requireHashedCopyPools(t)
