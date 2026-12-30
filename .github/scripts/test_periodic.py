@@ -107,7 +107,7 @@ class Record(unittest.TestCase):
             with registry("18.2.6", "19.2.7", "19.2.10", "19.2.10-20261201"):
                 planned = self.releases(ledger)
             self.assertEqual(set(planned), pinned | {"19.2.10"})
-            self.assertLessEqual({cases[name].area for name in planned["19.2.10"]["cases"]}, {"mon", "mgr", "mds", "rbd", "rgw"})
+            self.assertEqual([name for name in planned["19.2.10"]["cases"] if not cases[name].runs_on("19.2.10")], [])
             name = planned["19.2.10"]["cases"][0]
             result.write_text(json.dumps({**planned["19.2.10"], "results": {name: {"result": "fail", "seconds": 9}}}))
             # The results of the day are written down whatever the registry says by then.

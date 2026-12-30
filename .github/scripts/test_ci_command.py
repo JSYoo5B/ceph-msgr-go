@@ -456,7 +456,7 @@ class Refusal(Case):
                 with self.subTest(release):
                     self.refused("/ci require rgw on 19.2.9 " + release, "and later patches of these releases, not on '%s'" % release)
             self.refused("/ci require rgw on 19.2.9 19.2.10", "the Ceph registry has no 19.2.10")
-            self.refused("/ci require osd on 19.2.9", "osd needs osd, and 19.2.9 runs only mon, mgr, mds, rbd, rgw")
+            self.refused("/ci require TestCephRBDMigrationIntegration on 19.2.9", "needs a later release than 19.2.9 for TestCephRBDMigrationIntegration")
             self.assertEqual(self.say("/ci require rgw on 19.2.9"), ["ci require: rgw on 19.2.9"])
             self.assertEqual({job["release"] for job in json.loads(self.outputs["jobs"])}, {"19.2.9"})
             self.finish({"rgw on 19.2.9": ["failure"]})
@@ -519,9 +519,7 @@ class Refusal(Case):
                 with self.subTest(body % test):
                     self.refused(body % test, test + " needs a later release than 19.2.8")
         self.refused("/ci require TestCephRBD* on 19.2.8", "needs a later release than 19.2.8 for TestCephRBDGroupSnapshotIntegration, TestCephRBDMigration")
-        self.refused("/ci require mon osd on 19.2.8", "osd needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw")
-        self.assertEqual(self.say("/ci require mon mgr mds on 19.2.8"),
-                         ["ci require: mon on 19.2.8", "ci require: mgr on 19.2.8", "ci require: mds on 19.2.8"])
+        self.assertEqual(self.say("/ci require mon osd on 19.2.8"), ["ci require: mon on 19.2.8", "ci require: osd on 19.2.8"])
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")
