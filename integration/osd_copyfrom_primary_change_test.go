@@ -922,7 +922,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 			copyKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryCopyIncarnation, TID: lost.reply.Submission.Transaction}
 			sourceKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: first.Transaction}
 			secondKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: second.Transaction}
-			binding := copyFromHistoryWant{object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: first.UserVersion}
+			binding := copyFromHistoryWant{op: "modify", object: hobjectHead(moved), version: replayVersion(answered), sourceUserVersion: first.UserVersion}
 			s := r.history(moved, copyKey, sourceKey, secondKey)
 			if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 				t.Fatalf("new primary osd.%d: %v", moved.ID, err)
@@ -1070,7 +1070,7 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 			if copied.Code != 0 || !bytes.Equal(copied.Data, firstSource.Data) || !reflect.DeepEqual(attrNames(copied), attrNames(firstSource)) || copied.Version != executed.UserVersion {
 				t.Fatalf("native destination after the first resubmission: code %d version %d (reply %d) attrs %v", copied.Code, copied.Version, executed.UserVersion, attrNames(copied))
 			}
-			binding := copyFromHistoryWant{object: hobjectHead(moved), version: replayVersion(executed), sourceUserVersion: first.UserVersion}
+			binding := copyFromHistoryWant{op: copyOverwriteOp(), object: hobjectHead(moved), version: replayVersion(executed), sourceUserVersion: first.UserVersion}
 			s := r.history(moved, copyKey, sourceKey)
 			if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
 				t.Fatalf("new primary osd.%d after the first resubmission: %v", moved.ID, err)

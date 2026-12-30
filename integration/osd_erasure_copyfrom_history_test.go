@@ -293,7 +293,7 @@ func (h copyFromShardHistory) String() string {
 // and of the source write's identity in one shard's log. A missing parent and
 // a present parent without the source identity are distinct observations.
 // Every other shape contradicts the single acknowledged copy and is refused:
-// a parent that is not the one successful write of the destination head at
+// a parent that is not the one successful want.op of the destination head at
 // the copy's replay version, or a source identity anywhere but on that
 // parent as its first extra request ID with the source user version.
 func copyFromShardObservation(copyKey, sourceKey []pgHistoryLocation, want copyFromHistoryWant) (copyFromShardHistory, error) {
@@ -307,9 +307,9 @@ func copyFromShardObservation(copyKey, sourceKey []pgHistoryLocation, want copyF
 		return copyFromShardHistory{}, fmt.Errorf("the copy's identity occurs %d times; want one ordinary entry: %+v", len(copyKey), copyKey)
 	}
 	entry := copyKey[0]
-	if entry.Tier != "log" || entry.ExtraIndex != nil || !copyEntryOp(entry.Op) || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
+	if entry.Tier != "log" || entry.ExtraIndex != nil || entry.Op != want.op || entry.ReturnCode == nil || *entry.ReturnCode != 0 ||
 		entry.Object != want.object || entry.Version != want.version {
-		return copyFromShardHistory{}, fmt.Errorf("the copy's identity is not the successful write of %s at %s: %+v", want.object, want.version, entry)
+		return copyFromShardHistory{}, fmt.Errorf("the copy's identity is not the successful %s of %s at %s: %+v", want.op, want.object, want.version, entry)
 	}
 	if len(sourceKey) == 0 {
 		return copyFromShardHistory{Parent: true}, nil
@@ -530,7 +530,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 	version := func(reply osd.Reply) string {
 		return fmt.Sprintf("%d'%d", reply.ReplayVersion.Epoch, reply.ReplayVersion.Version)
 	}
-	want := copyFromHistoryWant{object: hobjectHead(destinationRoute), version: version(copied), sourceUserVersion: written.UserVersion}
+	want := copyFromHistoryWant{op: "modify", object: hobjectHead(destinationRoute), version: version(copied), sourceUserVersion: written.UserVersion}
 
 	// The live primary first: the destination entry binds the source write
 	// to the committed copy, as on a replicated destination.
@@ -614,7 +614,7 @@ func TestCephOSDErasureOptimizedK4M2CopyFromHistoryIntegration(t *testing.T) {
 
 func TestCopyFromShardObservation(t *testing.T) {
 	zero, one, seven := 0, 1, uint64(7)
-	want := copyFromHistoryWant{object: "4:53c99ff5:::dst:head", version: "28'3", sourceUserVersion: 7}
+	want := copyFromHistoryWant{op: "modify", object: "4:53c99ff5:::dst:head", version: "28'3", sourceUserVersion: 7}
 	entry := pgHistoryLocation{Tier: "log", Index: 2, Version: "28'3", Op: "modify", Object: want.object, ReturnCode: &zero}
 	extra := pgHistoryLocation{Tier: "extra_reqids", Index: 2, ExtraIndex: &zero, Version: "28'3", Op: "modify", Object: want.object, UserVersion: &seven}
 	list := func(l ...pgHistoryLocation) []pgHistoryLocation { return l }
@@ -654,6 +654,7 @@ func TestCopyFromShardObservation(t *testing.T) {
 		"parent failed":                {change(entry, func(l *pgHistoryLocation) { l.ReturnCode = &failed }), nil},
 		"parent without a return code": {change(entry, func(l *pgHistoryLocation) { l.ReturnCode = nil }), nil},
 		"parent is a delete":           {change(entry, func(l *pgHistoryLocation) { l.Op = "delete" }), nil},
+		"parent is a replace":          {change(entry, func(l *pgHistoryLocation) { l.Op = "replace" }), nil},
 		"parent on another object":     {change(entry, func(l *pgHistoryLocation) { l.Object = "4:53c99ff5:::other:head" }), nil},
 		"parent at another version":    {change(entry, func(l *pgHistoryLocation) { l.Version = "28'4" }), nil},
 		"source twice":                 {list(entry), list(extra, extra)},
@@ -667,6 +668,15 @@ func TestCopyFromShardObservation(t *testing.T) {
 		if got, err := copyFromShardObservation(c.copyKey, c.sourceKey, want); err == nil || got != (copyFromShardHistory{}) {
 			t.Errorf("contradictory shard history classified as %q: %s", got, name)
 		}
+	}
+	// A copy that replaced its destination on Umbrella.
+	want.op = "replace"
+	if _, err := copyFromShardObservation(list(entry), nil, want); err == nil {
+		t.Error("a modify accepted for a replaced destination")
+	}
+	entry.Op, extra.Op = "replace", "replace"
+	if got, err := copyFromShardObservation(list(entry), list(extra), want); err != nil || !got.Extra {
+		t.Error("a replaced destination refused:", got, err)
 	}
 }
 

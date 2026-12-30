@@ -33,8 +33,9 @@ type copyLossShardReceipt struct {
 // or the live primary's, holds the identities of a copy that was lost with
 // the destination primary and then resubmitted once by the caller:
 //
-//   - the copy's identity exactly once, as the one ordinary successful
-//     modify of the destination head at the resubmission's version;
+//   - the copy's identity exactly once, as the one ordinary successful op
+//     (copyOverwriteOp, as the destination was seeded) of the destination head
+//     at the resubmission's version;
 //   - the first source write's identity exactly once, as the second extra
 //     request ID of that entry with that write's user version: the final
 //     copy-get returns the source object's request IDs newest first
@@ -45,8 +46,8 @@ type copyLossShardReceipt struct {
 //     near misses of the copy) nowhere.
 //
 // It returns the first source write's extra index.
-func copyLossShardObservation(copyKey, firstWrite []pgHistoryLocation, absent [][]pgHistoryLocation, object, version string, firstUser uint64) (int, error) {
-	if err := copyEntryOnly(copyKey, object, version); err != nil {
+func copyLossShardObservation(copyKey, firstWrite []pgHistoryLocation, absent [][]pgHistoryLocation, op, object, version string, firstUser uint64) (int, error) {
+	if err := copyEntryOnly(copyKey, op, object, version); err != nil {
 		return -1, err
 	}
 	entry := copyKey[0]
@@ -77,9 +78,9 @@ func copyLossShardObservation(copyKey, firstWrite []pgHistoryLocation, absent []
 // (copyEntryOnly); it returns -1.
 func copyLossJudge(r *copyPrimaryChangeRun, got [][]pgHistoryLocation, object, version string, firstUser uint64) (int, error) {
 	if len(r.snapshotSources) != 0 {
-		return -1, copyEntryOnly(got[0], object, version, got[1:]...)
+		return -1, copyEntryOnly(got[0], copyOverwriteOp(), object, version, got[1:]...)
 	}
-	return copyLossShardObservation(got[0], got[1], got[2:], object, version, firstUser)
+	return copyLossShardObservation(got[0], got[1], got[2:], copyOverwriteOp(), object, version, firstUser)
 }
 
 // copyLossLocations lists the locations of every target of one log, in order.
@@ -394,8 +395,17 @@ func TestCopyLossShardObservation(t *testing.T) {
 	const object, version = "4:a1b2c3d4:::dst:head", "33'12"
 	entry := pgHistoryLocation{Tier: "log", Index: 7, Version: version, Op: "modify", Object: object, ReturnCode: &zero}
 	extra := pgHistoryLocation{Tier: "extra_reqids", Index: 7, ExtraIndex: &one, Version: version, Op: "modify", Object: object, UserVersion: &user}
-	if index, err := copyLossShardObservation([]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{nil, nil}, object, version, user); err != nil || index != 1 {
+	if index, err := copyLossShardObservation([]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{nil, nil}, "modify", object, version, user); err != nil || index != 1 {
 		t.Fatalf("accepted shape refused: %d %v", index, err)
+	}
+	for _, logged := range []string{"modify", "replace"} {
+		for _, want := range []string{"modify", "replace"} {
+			e, x := entry, extra
+			e.Op, x.Op = logged, logged
+			if _, err := copyLossShardObservation([]pgHistoryLocation{e}, []pgHistoryLocation{x}, nil, want, object, version, user); (err == nil) != (logged == want) {
+				t.Errorf("a logged %s where %s is wanted: %v", logged, want, err)
+			}
+		}
 	}
 	edit := func(f func(*pgHistoryLocation)) []pgHistoryLocation {
 		l := extra
@@ -420,7 +430,7 @@ func TestCopyLossShardObservation(t *testing.T) {
 		"lost blocker on a shard":     {[]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{nil, {entry}}},
 		"near miss of the copy found": {[]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{{entry}}},
 	} {
-		if _, err := copyLossShardObservation(c.copyKey, c.write, c.absent, object, version, user); err == nil {
+		if _, err := copyLossShardObservation(c.copyKey, c.write, c.absent, "modify", object, version, user); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
