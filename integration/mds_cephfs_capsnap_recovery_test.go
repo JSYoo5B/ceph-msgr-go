@@ -53,18 +53,16 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 		t.Fatal("admit first FLUSHSNAP on old session", err)
 	}
 	facts["old_admitted"] = oldAgent.snapshot().CapSnaps
-	// v18.2.7 src/mds/Locker.cc prints two spaces before "on".
-	prefix := "handle_client_caps on"
-	if testcluster.FixtureRelease(t).Family == "reef" {
-		prefix = "handle_client_caps  on"
+	handler := capHandlerLine(ino, first.Transaction, first.Context.Sequence, "flushsnap")
+	handled := func(log *nativeMDSCephFSCompletionLog) bool {
+		return log != nil && slices.ContainsFunc(log.Lines, handler.MatchString)
 	}
-	handler := fmt.Sprintf("%s 0x%x tid %d follows %x op flushsnap", prefix, ino, first.Transaction, first.Context.Sequence)
 	journal := fmt.Sprintf("flushsnap snap %x client.%d", replaySnapshot, identity.GlobalID)
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10))
 		facts["old_caps_log"] = observed.CapLog
-		if len(observed.CapLog.find(handler)) != 0 && len(observed.CapLog.find(journal, fmt.Sprintf("on [inode 0x%x", ino))) != 0 {
+		if handled(observed.CapLog) && len(observed.CapLog.find(journal, fmt.Sprintf("on [inode 0x%x", ino))) != 0 {
 			break
 		}
 		if !pollAgain(deadline, 100*time.Millisecond) {
@@ -203,7 +201,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	for {
 		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10))
 		facts["new_caps_log"] = observed.CapLog
-		if len(observed.CapLog.find(handler)) != 0 &&
+		if handled(observed.CapLog) &&
 			len(observed.CapLog.find(fmt.Sprintf("handle_client_caps already flushed tid %d for client.%d", first.Transaction, identity.GlobalID))) != 0 {
 			break
 		}

@@ -158,22 +158,28 @@ class Selection(unittest.TestCase):
         late = {test for test, since in declared.items() if max(since) >= tests.DAEMON_ROLES_SINCE} - set(self.TENTACLE)
         self.assertEqual([test for test in late if "//scenario:covers Daemon-to-daemon\n" not in claims[test]], [])
 
-    def test_reef_runs_rbd_without_the_tests_that_start_later(self):
-        self.assertEqual(tests.RELEASES["18.2.7"], ("rbd",))
-        late = {name for name in self.area("rbd") if self.cases[name].since > 18}
-        self.assertEqual({self.cases[name].test for name in late}, {*self.TENTACLE, *self.SQUID})
-        for word in ("rbd", "all"):
-            self.assertEqual(self.select(word, release="18.2.7"), self.area("rbd") - late)
+    def test_reef_leaves_out_the_tests_that_start_later(self):
+        areas = ("mds", "rbd")
+        self.assertEqual(tests.RELEASES["18.2.7"], areas)
+        late = {name for name, case in self.cases.items() if case.since > 18}
+        self.assertEqual({self.cases[name].test for name in late & self.area("rbd")}, {*self.TENTACLE, *self.SQUID})
+        # The tests of a daemon role start with Tentacle.
+        self.assertEqual({self.cases[name].test for name in late & self.area("mds") if self.cases[name].since < 20}, {"TestCephMDSCephFSCharmapIntegration"})
+        for area in areas:
+            self.assertEqual(self.select(area, release="18.2.7"), self.area(area) - late)
+        self.assertEqual(self.select("all", release="18.2.7"), (self.area("mds") | self.area("rbd")) - late)
+        self.assertEqual(self.select("smoke", release="18.2.7"), self.select("smoke") & self.area("mds") - late)
         for test in (*self.SQUID, "TestCephRBDCloneIntegration"):  # the last one is in the cluster of another test
             self.assertTrue(self.select(test, release="19.2.8"))
             for words in ([test], ["rbd", test], [test[:-1] + "*", "all"]):
                 with self.subTest(words), self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for .*" + test):
                     self.select(*words, release="18.2.7")
         for test in {case.test for case in self.cases.values() if case.area == "rgw"}:
-            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only rbd"):
+            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mds, rbd"):
                 self.select(test, release="18.2.7")
 
     def test_a_release_without_a_smoke_test_refuses_smoke_and_runs_the_changed_tests(self):
+        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("rbd",)}))
         for words in (["smoke"], ["rbd", "smoke"]):
             with self.subTest(words), self.assertRaisesRegex(ValueError, "smoke has no test that runs on 18.2.7"):
                 self.select(*words, release="18.2.7")
@@ -402,11 +408,12 @@ class Commands(unittest.TestCase):
             self.assertEqual({job["release"] for job in self.plan("rbd", "--release", "all")}, set(tests.RELEASES))
         # No release is left out without a word.
         for command in ("plan", "list"):
-            self.assertIn("smoke has no test that runs on 18.2.7", self.plan("smoke", "--release", "all", command=command))
+            with mock.patch.dict(tests.RELEASES, {"18.2.7": ("rbd",)}):
+                self.assertIn("smoke has no test that runs on 18.2.7", self.plan("smoke", "--release", "all", command=command))
             for words in (["rgw"], ["rbd", "rgw"]):
                 for release in ("18.2.7", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("rgw needs rgw, and 18.2.7 runs only rbd", self.plan(*words, "--release", release, command=command))
+                        self.assertIn("rgw needs rgw, and 18.2.7 runs only mds, rbd", self.plan(*words, "--release", release, command=command))
 
     def test_a_run_by_hand_takes_a_later_published_patch_and_no_other(self):
         # The workflow Tests hands its release to plan as it is.

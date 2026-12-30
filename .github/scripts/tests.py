@@ -73,7 +73,7 @@ PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
 RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("mon", "mgr", "mds", "rbd", "rgw"),
-            "19.2.8": ("mon", "mgr", "mds", "rbd", "rgw"), "18.2.7": ("rbd",)}
+            "19.2.8": ("mon", "mgr", "mds", "rbd", "rgw"), "18.2.7": ("mds", "rbd")}
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -311,5 +312,21 @@ func TestMDSFreshEvidencePermissionsAndSize(t *testing.T) {
 	}
 	if err := writeMDSFreshJSON(out, "too-large.json", strings.Repeat("x", 1<<20)); err == nil {
 		t.Fatal("unbounded public metadata accepted")
+	}
+}
+
+func TestMDSFreshFeatures(t *testing.T) {
+	got, err := parseMDSFreshFeatures([]byte(`[{"index":0,"name":"reserved"},{"index":1,"name":"reserved"},{"index":2,"name":"charmap"}]`))
+	if err != nil || len(got) != 3 || got[2] != (mdsFreshFeature{Index: 2, Name: "charmap"}) {
+		t.Fatal(got, err)
+	}
+	var long []string
+	for i := range 65 {
+		long = append(long, fmt.Sprintf(`{"index":%d,"name":"x"}`, i))
+	}
+	for _, data := range []string{"", "{}", "[]", `[{"index":1,"name":"x"}]`, `[{"index":0,"name":"x"},{"index":2,"name":"y"}]`, `[{"index":0}]`, "[" + strings.Join(long, ",") + "]"} {
+		if got, err := parseMDSFreshFeatures([]byte(data)); err == nil {
+			t.Fatal("a wrong feature list was accepted", data, got)
+		}
 	}
 }

@@ -1021,6 +1021,22 @@ func (c *fixtureCluster) mdsCephFSRanksTell(ctx context.Context, d *mdsCephFSRan
 	return c.cluster.Ceph(ctx, append([]string{"tell", "mds." + d.Name}, args...)...)
 }
 
+// mdsCephFSRanksSessions reads the sessions of one proven daemon with their
+// auth names.
+func (c *fixtureCluster) mdsCephFSRanksSessions(ctx context.Context, d *mdsCephFSRanksDaemon) ([]mdsSessionsNative, error) {
+	data, err := c.mdsCephFSRanksTell(ctx, d, "session", "ls", "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := parseMDSSessionsList(data)
+	if err != nil {
+		return nil, err
+	}
+	return sessions, nameMDSSessions(sessions, func(filter string) ([]byte, error) {
+		return c.mdsCephFSRanksTell(ctx, d, "session", "ls", filter, "--format", "json")
+	}, "mds-cephfs-ranks-"+c.mdsFresh.token, "mds-cephfs-ranks-native-"+c.mdsFresh.token)
+}
+
 // mdsCephFSRanksProve reads the native map and requires the stable topology
 // with the current owned daemons. With daemons, it also requires each rank's
 // own status to report that rank, GID, up:active and at least the map epoch.
@@ -1074,10 +1090,7 @@ func (c *fixtureCluster) mdsCephFSRanksViews(ctx context.Context, t mdsCephFSRan
 			return nil, err
 		}
 		if sessions {
-			if data, err = c.mdsCephFSRanksTell(ctx, d, "session", "ls", "--format", "json"); err != nil {
-				return nil, err
-			}
-			if v.Sessions, err = parseMDSSessionsList(data); err != nil {
+			if v.Sessions, err = c.mdsCephFSRanksSessions(ctx, d); err != nil {
 				return nil, err
 			}
 		}
@@ -1986,13 +1999,7 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 		goPresent := !receipt.RuntimeRestored
 		if receipt.TopologyRestored {
 			for _, d := range t.Ranks {
-				data, err := c.mdsCephFSRanksTell(ctx, d, "session", "ls", "--format", "json")
-				fail(err)
-				if err != nil {
-					goPresent = true
-					continue
-				}
-				sessions, err := parseMDSSessionsList(data)
+				sessions, err := c.mdsCephFSRanksSessions(ctx, d)
 				fail(err)
 				for _, session := range sessions {
 					if session.AuthID == "mds-cephfs-ranks-"+s.token || session.AuthID == nativeName {

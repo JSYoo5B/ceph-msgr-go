@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
@@ -684,7 +685,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("charmap_metadata_without_the_charmap_feature", func(t *testing.T) {
+	hasCharmap := fresh.knows(ceph.CephFSFeatureCharmap) // Reef does not
+	if hasCharmap && !leaf("charmap_metadata_without_the_charmap_feature", func(t *testing.T) {
 		const charmapBit = 22 // CEPHFS_FEATURE_CHARMAP
 		if mds.FeatureBitsetHas(mds.CephFSClientFeatures(), charmapBit) {
 			t.Fatal("the CephFS profile declares CHARMAP; this leaf is the undeclared-bit checkpoint")
@@ -920,7 +922,11 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(recallInos)) {
 			unlink(rIno, name)
 		}
-		for _, name := range []string{plan.LeaseDir, plan.SnapDir, plan.QuotaDir, plan.CharmapDir, plan.RecallDir} {
+		directories := []string{plan.LeaseDir, plan.SnapDir, plan.QuotaDir, plan.RecallDir}
+		if hasCharmap {
+			directories = append(directories, plan.CharmapDir)
+		}
+		for _, name := range directories {
 			rmdir(pIno, name)
 		}
 		rmdir(1, plan.Directory)

@@ -56,6 +56,13 @@ type mdsFreshOracle struct {
 	BeforeSessions []cephfssession.Session `json:"before_sessions"`
 	Filesystem     json.RawMessage         `json:"filesystem"`
 	FSDump         json.RawMessage         `json:"fs_dump"`
+	// Features are the CephFS features that the release knows, as its MON lists
+	// them. The MDS is built with the same list and offers it in its OPEN.
+	Features []mdsFreshFeature `json:"cephfs_features"`
+}
+type mdsFreshFeature struct {
+	Index uint   `json:"index"`
+	Name  string `json:"name"`
 }
 type mdsFreshScope struct {
 	mu               sync.Mutex
@@ -228,6 +235,21 @@ func (c *fixtureCluster) mdsFreshOwnership() map[string]string {
 	return result
 }
 
+// parseMDSFreshFeatures requires the closed range of bits 0 to the last one that
+// MDSMonitor prints for "fs feature ls". Client features fit one 64-bit block.
+func parseMDSFreshFeatures(data []byte) ([]mdsFreshFeature, error) {
+	var features []mdsFreshFeature
+	if len(data) > mdsFreshJSONLimit || json.Unmarshal(data, &features) != nil || len(features) == 0 || len(features) > 64 {
+		return nil, errors.New("MDS fresh native feature list differs")
+	}
+	for i, feature := range features {
+		if feature.Index != uint(i) || feature.Name == "" {
+			return nil, errors.New("MDS fresh native feature list has a gap")
+		}
+	}
+	return features, nil
+}
+
 func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle, error) {
 	s := c.mdsFresh
 	var zero mdsFreshOracle
@@ -256,7 +278,12 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 		}
 		result, err := parseMDSFreshOracle(c.profile, s.token, s.name, "client.mds-fresh-"+s.token, owned, status, get, dump, osd)
 		if err == nil {
-			return result, nil
+			list, err := c.cluster.Ceph(ctx, "fs", "feature", "ls", "--format", "json")
+			if err != nil {
+				return zero, err
+			}
+			result.Features, err = parseMDSFreshFeatures(list)
+			return result, err
 		}
 		if attempt == 2 {
 			return zero, err
