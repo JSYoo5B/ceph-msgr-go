@@ -225,7 +225,7 @@ class Selection(unittest.TestCase):
                     for words in (["osd", "TestCephOSDIOIntegration"], ["TestCephOSDIOIntegration", "osd"])]
             self.assertEqual(*both)
             named = tests.select(["TestCephOSDIOIntegration"], *self.found, release)
-            self.assertLessEqual(set(named), {name for job in both[0] for name in job["cases"]})
+            self.assertLessEqual(set(named), {name for job in tests.jobs_of(both[0]) for name in job["cases"]})
 
     def test_documents_run_nothing(self):
         self.assertEqual(self.changed("README.md", "docs/a/b.md", "LICENSE"), set())
@@ -371,25 +371,43 @@ class Jobs(unittest.TestCase):
             "osd erasure copyfrom (crc)": 1, "osd erasure copyfrom (secure)": 2, "osd suites (secure)": 1})
 
     def test_the_suites_of_each_kind_of_cluster_are_one_job(self):
-        parts = [["key_type=aes", "race=1", "osd=1", "osd_replicas=3", "suite_part=%d/2" % part] for part in (1, 2)]
-        lines = [*parts, ["osd=1"], ["runtime=host", "osd=1"], ["ip_family=6", "connection_mode=crc"], ["osd_replicas=3", "osd_soak=4m"]]
+        parts = [["key_type=aes", "race=1", "osd=1", "osd_replicas=3", "suite_part=" + part] for part in ("failures", "operations")]
+        lines = [*parts, ["osd=1"], ["osd=1", "osd_store=bluestore"], ["runtime=host", "osd=1"], ["key_type=aes", "service_cipher=aes256k"],
+                 ["ip_family=6", "connection_mode=crc"], ["osd_replicas=3", "osd_soak=4m"]]
         cases = {case.name: case for case in (tests.Case("TestCephAIntegration", "integration/osd_a_test.go", True, words) for words in lines)}
         jobs = tests.split(dict.fromkeys(cases, "all"), cases, "20.2.6")
         self.assertEqual({job["name"]: len(job["cases"]) for job in jobs}, {
-            "osd suites (secure)": 2, "osd suites aes race replicated (secure)": 2, "osd suites ipv6 (crc)": 1, "osd suites replicated soak (secure)": 1})
-        both = {"20.2.6": list(cases), "20.2.4": list(cases)}
-        self.assertEqual([job["name"] for job in tests.plan(both, cases)], [job["name"] for job in jobs] * 2)
-        with mock.patch.object(tests, "MATRIX", 7):  # one less than they need
-            self.assertEqual([job["name"] for job in tests.plan(both, cases)], ["osd suites (crc)", "osd suites (secure)", "osd suites soak (secure)"] * 2)
+            "osd suites (secure)": 2, "osd suites aes race replicated failures (secure)": 1, "osd suites aes race replicated operations (secure)": 1,
+            "osd suites host (secure)": 1, "osd suites aes mixed ciphers (secure)": 1, "osd suites ipv6 (crc)": 1, "osd suites replicated soak (secure)": 1})
 
     def test_the_soak_shares_no_job_with_other_suites(self):
         # It is the last case of its area and works for a fixed time, so it was cut off when the suites before it were slow.
         cases, others = tests.find_cases()
         soak = {name for name, case in cases.items() if case.suite and "osd_soak" in case.words}
         self.assertTrue(soak)
-        for wide in (False, True):
-            jobs = tests.split(tests.select(["osd"], cases, others), cases, tests.DEFAULT, wide=wide)
-            self.assertEqual([set(job["cases"]) for job in jobs if soak & set(job["cases"])], [soak])
+        jobs = tests.split(tests.select(["osd"], cases, others), cases, tests.DEFAULT)
+        self.assertEqual([set(job["cases"]) for job in jobs if soak & set(job["cases"])], [soak])
+
+    def test_no_job_runs_two_long_suites(self):
+        # Each of these runs all the tests of its area that its cluster can serve, for 10 to 23 minutes.
+        cases, others = tests.find_cases()
+        long = {name for name, case in cases.items() if case.suite and case.test in ("TestCephIntegration", "TestCephOSDIOIntegration")}
+        self.assertGreater(len(long), 20)
+        for job in tests.split(tests.select(["all"], cases, others), cases, tests.DEFAULT):
+            self.assertLessEqual(len(long & set(job["cases"])), 1, job["name"])
+
+    def test_the_groups_of_a_run_share_the_runners(self):
+        cases = {case.name: case for case in (tests.Case("TestCephAIntegration", "integration/osd_a%d_b_test.go" % n, False, ["x=%d" % n], own_job=True)
+                                              for n in range(300))}
+        def shares(*sizes):
+            groups = tests.divide([("g%d" % n, list(cases)[:size], "20.2.6") for n, size in enumerate(sizes)], cases)
+            self.assertEqual([len(group["jobs"]) for group in groups], [size for size in sizes if size])
+            return [group["parallel"] for group in groups]
+        self.assertEqual(shares(5), [tests.RUNNERS])
+        self.assertEqual(shares(0), [])
+        self.assertEqual(shares(150, 0, 150, 20), [15, 15, 2])  # a run of any size keeps its short jobs
+        self.assertEqual(sum(shares(150, *[1] * 20)), tests.RUNNERS)
+        self.assertEqual(shares(*[2] * 40), [1] * 40)  # max-parallel of the groups is the limit here
 
     def test_a_file_can_be_a_job_of_its_own(self):
         cases = {case.name: case for case in (
@@ -398,7 +416,6 @@ class Jobs(unittest.TestCase):
         chosen = dict.fromkeys(cases, "all")
         self.assertEqual({job["name"]: len(job["cases"]) for job in tests.split(chosen, cases, "20.2.6")},
                          {"osd role map long (secure)": 1, "osd role (secure)": 3})
-        self.assertEqual([job["name"] for job in tests.split(chosen, cases, "20.2.6", wide=True)], ["osd role (secure)"])
 
     def test_the_evidence_of_a_case_is_named_after_it(self):
         self.assertEqual(sorted(tests.evidence_names(self.cases, self.cases).values()), [
@@ -431,11 +448,15 @@ class Jobs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "257 jobs"):
             tests.matrix([("x", [tests.job(["TestA"], "x", "20.2.6")] * 257)])
 
-    def test_every_case_on_every_release_fits_one_run(self):
+    def test_every_case_runs_on_every_release(self):
         cases, others = tests.find_cases()
-        jobs = tests.plan({release: tests.select(["all"], cases, others, release) for release in tests.RELEASES}, cases)
+        groups = tests.plan({release: tests.select(["all"], cases, others, release) for release in tests.RELEASES}, cases)
+        jobs = tests.jobs_of(groups)
+        self.assertEqual([group["name"] for group in groups], list(tests.RELEASES))
+        self.assertLessEqual(sum(group["parallel"] for group in groups), tests.RUNNERS)
         for release, areas in tests.RELEASES.items():
-            alone = tests.plan({release: tests.select(["all"], cases, others, release)}, cases)
+            alone = tests.jobs_of(tests.plan({release: tests.select(["all"], cases, others, release)}, cases))
+            self.assertEqual([job["title"] for job in alone], [job["title"] for job in jobs if job["release"] == release])
             self.assertEqual(sorted(name for job in alone for name in job["cases"]), sorted(name for job in jobs if job["release"] == release for name in job["cases"]))
             self.assertEqual(len({job["artifact"] for job in alone}), len(alone))
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
@@ -449,6 +470,7 @@ class Jobs(unittest.TestCase):
 
 class Commands(unittest.TestCase):
     def plan(self, *words, command="plan"):
+        """The jobs of the plan, or the message that refuses it."""
         printed = io.StringIO()
         with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             try:
@@ -456,7 +478,7 @@ class Commands(unittest.TestCase):
             except SystemExit as stopped:
                 self.assertEqual(stopped.code, 2)
                 return printed.getvalue()
-        return json.loads(printed.getvalue())
+        return tests.jobs_of(json.loads(printed.getvalue()))
 
     def test_a_run_by_hand_that_tests_nothing_is_an_error(self):
         self.assertIn("name the tests", self.plan())

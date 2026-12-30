@@ -22,7 +22,7 @@ jobs:
     outputs:
       sha: ${{ steps.start.outputs.sha }}
       statuses: ${{ steps.start.outputs.statuses }}
-      jobs: ${{ steps.start.outputs.jobs }}
+      groups: ${{ steps.start.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +44,7 @@ jobs:
   commit:
     name: Commit ${{ needs.start.outputs.sha }}
     needs: start
-    if: needs.start.outputs.jobs != '' && needs.start.outputs.jobs != '[]'
+    if: needs.start.outputs.groups != '' && needs.start.outputs.groups != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -64,27 +64,22 @@ jobs:
         run: python3 .github/scripts/ci_command.py current --pull "$PULL" --sha "$HEAD_SHA"
 
   run:
-    name: ${{ matrix.job.title }}
+    name: ${{ matrix.group.name }}
     needs: [start, commit]
     if: needs.commit.outputs.current == 'true'
     permissions:
       contents: read
-    runs-on: ${{ matrix.job.runner }}
-    timeout-minutes: 180
     cache-mode: read
     strategy:
       fail-fast: false
       max-parallel: 32
       matrix:
-        job: ${{ fromJSON(needs.start.outputs.jobs) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ needs.start.outputs.sha }}
-      - uses: ./.github/actions/run-tests
-        with:
-          job: ${{ toJSON(matrix.job) }}
+        group: ${{ fromJSON(needs.start.outputs.groups) }}
+    uses: ./.github/workflows/native-jobs.yml
+    with:
+      ref: ${{ needs.start.outputs.sha }}
+      jobs: ${{ toJSON(matrix.group.jobs) }}
+      parallel: ${{ matrix.group.parallel }}
 
   finish:
     name: Report

@@ -6,6 +6,7 @@ import unittest
 
 import ci_command
 import git_flow
+import tests
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = {path.name: path.read_text(encoding="utf-8") for path in sorted((ROOT / ".github/workflows").glob("*.yml"))}
@@ -133,7 +134,25 @@ class Rules(unittest.TestCase):
         self.assertIn("    name: %s\n" % ci_command.CALLED.removesuffix(" / "), jobs(text)["tests"])
         called = WORKFLOWS["ci-command-run.yml"]
         self.assertIn("name: Commit ${{ needs.start.outputs.sha }}\n", called)
-        self.assertIn("    name: ${{ matrix.job.title }}\n", jobs(called)["run"])
+        self.assertIn("    name: ${{ matrix.group.name }}\n", jobs(called)["run"])
+
+    def test_the_groups_of_a_plan_run_as_planned(self):
+        # Two levels of names make the title of a job, which finish and
+        # git_flow.py evidence look for. A release or a selection of a comment
+        # is a matrix of its own, so no run is too large.
+        for name, job, output in (("tests.yml", "plan", "plan"), ("ci-command-run.yml", "start", "start")):
+            with self.subTest(name):
+                self.assertIn("      groups: ${{ steps.%s.outputs.groups }}\n" % output, jobs(WORKFLOWS[name])[job])
+                run = jobs(WORKFLOWS[name])["run"]
+                self.assertIn("    name: ${{ matrix.group.name }}\n", run)
+                self.assertIn("      max-parallel: %d\n" % tests.RUNNERS, run)
+                self.assertIn("        group: ${{ fromJSON(needs.%s.outputs.groups) }}\n    uses: ./.github/workflows/native-jobs.yml\n" % job, run)
+                self.assertIn("      jobs: ${{ toJSON(matrix.group.jobs) }}\n      parallel: ${{ matrix.group.parallel }}\n", run)
+        self.assertIn("      ref: ${{ needs.start.outputs.sha }}\n", jobs(WORKFLOWS["ci-command-run.yml"])["run"])
+        called = jobs(WORKFLOWS["native-jobs.yml"])["run"]
+        self.assertIn("    name: ${{ matrix.job.name }}\n", called)
+        self.assertIn("      max-parallel: ${{ inputs.parallel }}\n      matrix:\n        job: ${{ fromJSON(inputs.jobs) }}\n", called)
+        self.assertIn("          ref: ${{ inputs.ref }}\n", called)
 
     def test_commands_of_a_pull_request_wait_for_each_other(self):
         # The commit is read inside the queue, and only what runs is in it: a

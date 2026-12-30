@@ -32,12 +32,12 @@ connection mode:
   osd_erasure_copyfrom_pairs_test.go   osd erasure copyfrom (secure)
   rbd_journal_trim_test.go             rbd journal (crc)
   osd_upmap_test.go                    osd (secure), with the other single files
-  //ceph:suite in osd_test.go          osd suites ipv6 replicated (secure)
+  //ceph:suite in osd_test.go          osd suites ipv6 replicated failures (secure)
 
 The suites of an area are one job for each kind of cluster in SUITE_KINDS. A file
 that takes long is a job of its own, named after itself, if it has a line
-//ceph:job outside the doc comments. A run that would have more than MATRIX jobs
-ignores both, except for the soak suites.
+//ceph:job outside the doc comments. A job takes about 20 minutes, whoever asks
+for it and however many others there are.
 
 A selection is a list of words. Each is one of
 
@@ -100,15 +100,14 @@ WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|Snap
 
 # What tells the suites of an area apart in the names of their jobs: the word of a
 # //ceph:suite line that starts with this, and what the name says for it.
-SUITE_KINDS = {"key_type=aes": "aes", "ip_family=6": "ipv6", "race=1": "race", "osd_replicas=3": "replicated", "osd_soak=": "soak"}
-# Also a job of its own in a run with wide jobs. It works for a fixed time, so it
-# cannot finish when slow suites before it have used up the time of the job.
-ALWAYS_ALONE = "soak"
+SUITE_KINDS = {"key_type=aes": "aes", "service_cipher=": "mixed ciphers", "ip_family=6": "ipv6", "runtime=host": "host", "race=1": "race",
+               "osd_replicas=3": "replicated", "suite_part=failures": "failures", "suite_part=operations": "operations", "osd_soak=": "soak"}
 
 RUNNER = "ubuntu-24.04"
-MATRIX = 256         # the jobs that GitHub accepts in one matrix
+MATRIX = 256         # the jobs that GitHub accepts in one matrix; a run can have several
+RUNNERS = 32         # of the account that one run takes at a time
 TOPIC_FILES = 3      # that share the start of their names
-CASE_MINUTES = 40    # the slowest suite needs 27
+CASE_MINUTES = 40    # the slowest suite needs 23
 JOB_MINUTES = 170    # below the job timeout in the workflows
 CHANGED_CASES = 25   # of changed test files in one push; a test of the suites needs 21
 
@@ -354,27 +353,26 @@ def topics(paths):
                                key=len, default=name[:1])) for path, name in words.items()}
 
 
-def split(chosen, cases, release, runner=RUNNER, wide=False):
+def split(chosen, cases, release, runner=RUNNER):
     """One job for each topic, or kind of suite, and connection mode. If a job
-    takes too long, name some of its files after a topic of their own, or give a
-    long file the line //ceph:job. Wide jobs ignore that line and the kinds,
-    except ALWAYS_ALONE."""
-    named, members = topics({case.path: case.own_job and not wide for case in cases.values()}), collections.defaultdict(list)
+    takes more than about 20 minutes, name some of its files after a topic of
+    their own, or give a long file the line //ceph:job."""
+    named, members = topics({case.path: case.own_job for case in cases.values()}), collections.defaultdict(list)
     for name in chosen:
         case = cases[name]
-        topic = " ".join([case.area, "suites", *(kind for kind in case.kinds if not wide or kind == ALWAYS_ALONE)]) if case.suite else named[case.path]
+        topic = " ".join([case.area, "suites", *case.kinds]) if case.suite else named[case.path]
         members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
     return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
 
 def matrix(groups):
-    """The matrix of a workflow, from (group, jobs) pairs. GitHub shows each job
+    """The jobs of one matrix, from (group, jobs) pairs. GitHub shows each job
     as "workflow / group / name", such as "Tests / 20.2.6 / osd role (crc)", and
     saves its artifact as "20.2.6 osd role (crc)"."""
     entries = [{**entry, "title": group + " / " + entry["name"], "artifact": file_name(group + " " + entry["name"])}
                for group, jobs in groups for entry in jobs]
     if len(entries) > MATRIX:
-        raise ValueError("%d jobs are more than the %d of one run" % (len(entries), MATRIX))
+        raise ValueError("%d jobs are more than the %d of one matrix" % (len(entries), MATRIX))
     return entries
 
 
@@ -384,17 +382,24 @@ def file_name(text):
 
 
 def divide(groups, cases, runner=RUNNER):
-    """The matrix that runs the chosen cases of (group, chosen, release) tuples.
-    All jobs are wide if the run would otherwise have more than MATRIX of them."""
-    for wide in (False, True):
-        jobs = [(group, split(chosen, cases, release, runner, wide)) for group, chosen, release in groups]
-        if sum(len(entries) for _, entries in jobs) <= MATRIX:
-            break
-    return matrix(jobs)
+    """The groups of a run, from (group, chosen, release) tuples. Each group is a
+    matrix of its own in native-jobs.yml, so MATRIX does not limit the run. All
+    groups run at once and share RUNNERS by their number of jobs."""
+    planned = [{"name": group, "jobs": matrix([(group, split(chosen, cases, release, runner))])} for group, chosen, release in groups]
+    planned = [group for group in planned if group["jobs"]]
+    total = sum(len(group["jobs"]) for group in planned)
+    shares = [max(1, RUNNERS * len(group["jobs"]) // total) for group in planned]
+    while sum(shares) > max(RUNNERS, len(shares)):
+        shares[shares.index(max(shares))] -= 1
+    return [{**group, "parallel": share} for group, share in zip(planned, shares)]
+
+
+def jobs_of(groups):
+    return [entry for group in groups for entry in group["jobs"]]
 
 
 def plan(chosen, cases, runner=RUNNER):
-    """The matrix that runs the chosen cases of each release."""
+    """The groups that run the chosen cases of each release."""
     return divide([(release, names, release) for release, names in chosen.items()], cases, runner)
 
 
@@ -626,7 +631,7 @@ def main(argv=None):
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]
         return 1 if any([run(entry, cases, others) for entry in jobs]) else 0
-    write_output("jobs", json.dumps(plan(chosen, cases, args.runner)))
+    write_output("groups", json.dumps(plan(chosen, cases, args.runner)))
     return 0
 
 

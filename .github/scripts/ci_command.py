@@ -243,7 +243,7 @@ def asked(commands):
 
 
 def planned(comment, number, sha):
-    """({item: commit status}, matrix) of a comment on this commit. Raises
+    """({item: commit status}, groups of jobs) of a comment on this commit. Raises
     ValueError with the reason if any part of it is wrong."""
     commands = parse(comment["body"])
     required, unknown = change(required_by(number, before=comment)[0], commands)
@@ -297,7 +297,7 @@ def start(event, head_directory):
     comment, number = event["comment"], event["issue"]["number"]
     sha, tests.ROOT = checked_out(head_directory), head_directory
     try:
-        wanted, jobs = planned(comment, number, sha)
+        wanted, groups = planned(comment, number, sha)
     except ValueError as error:  # the tests or the comments have changed since
         for status in asked(parse(comment["body"])).values():
             set_status(sha, status, "error", str(error)[:140])
@@ -309,9 +309,9 @@ def start(event, head_directory):
         set_status(sha, status, "pending", "Running")
     publish_gate(number)
     tests.write_output("sha", sha)
-    tests.write_output("jobs", json.dumps(jobs))
+    tests.write_output("groups", json.dumps(groups))
     tests.write_output("statuses", json.dumps({
-        status: [job["title"] for job in jobs if job["title"].startswith(item + " / ")] for item, status in wanted.items()}))
+        status: [job["title"] for job in tests.jobs_of(groups) if job["title"].startswith(item + " / ")] for item, status in wanted.items()}))
 
 
 def checked_out(directory):

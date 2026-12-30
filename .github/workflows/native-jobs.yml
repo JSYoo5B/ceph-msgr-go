@@ -1,0 +1,45 @@
+name: Native jobs
+
+# One group of a plan of tests.py: the jobs of one release, or of one selection
+# of a /ci comment. GitHub accepts 256 jobs in one matrix, not in one run, so a
+# run of any size keeps its short jobs. It names a job "group / job", which is
+# the title in the plan.
+on:
+  workflow_call:
+    inputs:
+      jobs:
+        description: The jobs of the group, as JSON
+        type: string
+        required: true
+      parallel:
+        description: How many of them run at a time
+        type: number
+        required: true
+      ref:
+        description: The commit to test instead of the one of the run
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  run:
+    name: ${{ matrix.job.name }}
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: 180
+    cache-mode: read
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.parallel }}
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/run-tests
+        with:
+          job: ${{ toJSON(matrix.job) }}

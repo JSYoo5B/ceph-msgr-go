@@ -83,9 +83,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
   `//native:no-path` marks a control of the fixture that establishes none.
 
 Name the file after what the test is about, because the start of the name becomes
-the [name of the job](ci.md#reading-a-failing-run). If its cases take long and make
-that job run for more than about 40 minutes, put the line `//ceph:job` below the
-`package` line: the file is then a job of its own.
+the [name of the job](ci.md#reading-a-failing-run). A job should take about 20 minutes.
+If the cases of the file make it longer, put the line `//ceph:job` below the `package`
+line: the file is then a job of its own. If the file alone takes longer, divide it by
+what its tests are about.
 
 `tests.py list` shows a new test at once. No list of tests needs an update.
 `TestEveryDeclaredClusterIsAdmitted` in `integration/fixture` checks that the
@@ -109,10 +110,11 @@ What a test checks belongs in its doc comment.
 
 ### Splitting a suite
 
-A suite that outgrows one job is declared in parts that differ only in
-`suite_part=K/N`. Part K runs the K-th slice of the selection, so together they run
-each test once. `TestSuitePartsCoverTheirSelectionOnce` checks the parts and their
-size.
+A suite that outgrows one job is declared in two parts, which differ only in
+`suite_part=failures` and `suite_part=operations`. The first runs the tests whose names
+match `failureTest` in `integration/fixture/suite_part.go`, such as failovers, crashes
+and resubmits. The second runs all the others, so a new test always runs in one of them.
+`TestSuitePartsAreDeclaredCompletely` checks that both parts are declared.
 
 ### Adding a Ceph release
 
