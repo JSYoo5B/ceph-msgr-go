@@ -168,7 +168,7 @@ class Selection(unittest.TestCase):
         self.assertEqual({self.cases[name].test for name in late & self.area("rbd")}, {*self.TENTACLE, *self.SQUID})
         # The tests of a daemon role start with Tentacle.
         self.assertEqual({self.cases[name].test for name in late & self.area("mds") if self.cases[name].since < 20},
-                         {"TestCephMDSCephFSCharmapIntegration", "TestCephCephFSMirrorPathRecoveryIntegration"})
+                         {"TestCephMDSCephFSCharmapIntegration", "TestCephMDSCephFSConsumerRequestsIntegration", "TestCephCephFSMirrorPathRecoveryIntegration"})
         for area in areas:
             self.assertEqual(self.select(area, release="18.2.7"), self.area(area) - late)
         self.assertEqual(self.select("all", release="18.2.7"), (self.area("mds") | self.area("rbd")) - late)
