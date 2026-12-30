@@ -588,55 +588,87 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 	}
 }
 
+// lossyConn reports writes as successful without sending them while down is
+// set, as a connection that dies with written bytes in flight does. Each such
+// write is announced on lost.
+type lossyConn struct {
+	net.Conn
+	down *atomic.Bool
+	lost chan<- struct{}
+}
+
+func (c lossyConn) Write(p []byte) (int, error) {
+	if !c.down.Load() {
+		return c.Conn.Write(p)
+	}
+	select {
+	case c.lost <- struct{}{}:
+	default:
+	}
+	return len(p), nil
+}
+
 // An ACK beyond the last written sequence is malformed: it acknowledges
 // nothing, and the written message is requeued by the fault and delivered
 // once after the reconnect.
 func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 	key := messengertest.Key(t, cephx.AES, 0x47)
-	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
+	// While down, b receives nothing from a, so it can neither acknowledge
+	// the message nor claim it when the session resumes, and a cannot
+	// reconnect.
+	var down atomic.Bool
+	lost := make(chan struct{}, 1)
+	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) {
+		dial := c.Dial
+		c.Dial = func(ctx context.Context, addr ceph.Address) (net.Conn, error) {
+			if down.Load() {
+				return nil, errors.New("synthetic unreachable peer")
+			}
+			conn, err := dial(ctx, addr)
+			if err != nil {
+				return nil, err
+			}
+			return lossyConn{conn, &down, lost}, nil
+		}
+	})
+	b := newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	lb := b.published(t)
 	sendAcked(t, la, ping(1))
 	if m := next(t, lb); m.Message.Front[0] != 1 {
 		t.Fatalf("delivered %+v", m.Message.Type)
 	}
-	// Holding lb.mu stops b from reading (and so acknowledging) and from
-	// writing; the test writes on b's transport itself.
-	lb.mu.Lock()
+	down.Store(true)
 	o, err := la.Send(context.Background(), la.Identity().Generation, ping(2))
 	if err != nil {
-		lb.mu.Unlock()
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	var written uint64
-	for {
-		la.mu.Lock()
-		if len(la.sent) == 1 {
-			written = la.outSeq
-		}
-		la.mu.Unlock()
-		if written != 0 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if written == 0 {
-		lb.mu.Unlock()
-		t.Fatal("the message was not written")
-	}
-	if err := lb.transport.writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(written + 1)}}); err != nil {
-		lb.mu.Unlock()
 		t.Fatal(err)
 	}
 	select {
-	case <-o.done:
+	case <-lost:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the message was not written")
+	}
+	s := la.State()
+	if !s.Ready || s.Unacked != 1 || s.OutSeq != 2 {
+		t.Fatalf("the message is not awaiting its ACK: %+v", s)
+	}
+	// Only b's write loop may use its transport's writer: holding lb.mu does
+	// not wait for a frame the loop has already taken.
+	lb.mu.Lock()
+	lb.controlLocked(transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(s.OutSeq + 1)}})
+	lb.poke()
+	lb.mu.Unlock()
+	notReady(t, la)
+	select {
+	case <-o.Done():
 		state, err := o.State()
-		lb.mu.Unlock()
-		t.Fatalf("an ACK of sequence %d, never written, finished the send at %d: state %d, %v", written+1, written, state, err)
+		t.Fatalf("an ACK of sequence %d, never written, finished the send at %d: state %d, %v", s.OutSeq+1, s.OutSeq, state, err)
 	case <-time.After(300 * time.Millisecond):
 	}
-	lb.mu.Unlock()
+	if s := la.State(); s.Queued != 1 || s.Unacked != 0 || s.Resumes != 0 {
+		t.Fatalf("the malformed ACK did not requeue the message: %+v", s)
+	}
+	down.Store(false)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := o.Result(ctx); err != nil {
@@ -649,7 +681,7 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 		t.Fatalf("delivered %+v", m.Message.Front)
 	}
 	if s := la.State(); s.Resumes == 0 {
-		t.Fatalf("the malformed ACK did not fault the transport: %+v", s)
+		t.Fatalf("the session did not resume: %+v", s)
 	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel2()
