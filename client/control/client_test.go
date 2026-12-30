@@ -52,17 +52,27 @@ func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
 		t.Fatal("closed client", err)
 	}
 }
-func TestReefRefusesUnsupportedProfiles(t *testing.T) {
+
+// Quincy and Reef are admitted, so the profile check must refuse here. The error
+// text tells it from the refusal of the MonMap, which is ceph.ErrRelease too.
+func TestReleasesBelowSquidRefuseUnsupportedProfiles(t *testing.T) {
+	for _, release := range []uint8{17, 18} {
+		t.Run(fmt.Sprint(release), func(t *testing.T) { testUnsupportedProfiles(t, release) })
+	}
+}
+
+func testUnsupportedProfiles(t *testing.T, release uint8) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	options := mockOptions(t, 18, [16]byte{1})
+	options := mockOptions(t, release, [16]byte{1})
 	service := uint32(ceph.EntityTypeMDS)
 	options.DialContext = func(_ context.Context, _, endpoint string) (net.Conn, error) {
 		if endpoint != "192.0.2.1:3300" {
 			return nil, fmt.Errorf("unexpected non-MON dial %s", endpoint)
 		}
 		conn, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 1, Release: 18, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | service, Action: clienttest.ControlScript})
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 1, Release: release, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | service, Action: clienttest.ControlScript})
 		return conn, nil
 	}
 	options.EnableMDS, options.EnableCephFS, options.EnableCephFSCharmap = true, true, true
@@ -70,7 +80,7 @@ func TestReefRefusesUnsupportedProfiles(t *testing.T) {
 		if c != nil {
 			_ = c.Close()
 		}
-		t.Fatalf("Reef CHARMAP admission: %v", err)
+		t.Fatalf("CHARMAP admission: %v", err)
 	}
 	options.EnableMDS, options.EnableCephFS, options.EnableCephFSCharmap = false, false, false
 	service = ceph.EntityTypeOSD
@@ -81,7 +91,7 @@ func TestReefRefusesUnsupportedProfiles(t *testing.T) {
 		_ = c.Close()
 	}
 	if c != nil || !errors.Is(err, ceph.ErrRelease) || !strings.Contains(err.Error(), "v9") {
-		t.Fatalf("Reef v9 admission: %v", err)
+		t.Fatalf("v9 admission: %v", err)
 	}
 }
 
@@ -93,14 +103,14 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	// ceph.ErrRelease, a cluster refusal the FSID mismatch, neither an
 	// authentication rejection, and no client is returned.
 	var rejected *ceph.AuthenticationError
-	c, err := Dial(ctx, mockOptions(t, 17, fsid))
+	c, err := Dial(ctx, mockOptions(t, 16, fsid))
 	if c != nil || !errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
 		if c != nil {
 			_ = c.Close()
 		}
-		t.Fatal("Quincy accepted or refused for another reason", err)
+		t.Fatal("Pacific accepted or refused for another reason", err)
 	}
-	options := mockOptions(t, 18, fsid)
+	options := mockOptions(t, 17, fsid)
 	options.ExpectedFSID = ceph.FSID{2}
 	c, err = Dial(ctx, options)
 	if c != nil || errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {

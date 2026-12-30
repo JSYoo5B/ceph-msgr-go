@@ -588,7 +588,7 @@ class Declarations(unittest.TestCase):
                        head + '\tt.Run("x", func(t *testing.T) {\n\t\ttestcluster.NeedsCeph(t, 20)\n\t})\n}\n'):
             with self.subTest(source), self.assertRaisesRegex(ValueError, "NeedsCeph must be the first statement of a native test"):
                 self.find(source)
-        for source in ("//ceph:cluster since=17\n" + head, "//ceph:cluster since=tentacle\n" + head, head + "\ttestcluster.NeedsCeph(t, 22)\n}\n"):
+        for source in ("//ceph:cluster since=16\n" + head, "//ceph:cluster since=tentacle\n" + head, head + "\ttestcluster.NeedsCeph(t, 22)\n}\n"):
             with self.subTest(source), self.assertRaisesRegex(ValueError, "is no Ceph release"):
                 self.find(source)
 

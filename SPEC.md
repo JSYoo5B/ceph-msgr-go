@@ -542,7 +542,8 @@ a synthetic round trip, setup success or a skipped required case.
 | Umbrella (21.2) | v21.2.2 | Clients and existing daemon roles | Caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
 | Squid (19.2) | v19.2.8 | Clients only | AES and AES256K | 11 AES client cases |
 | Reef (18.2) | v18.2.7 | Clients only | AES only, no v9 requests | 10 AES client cases |
-| Quincy (17.2) and earlier | None | None. Dial refuses them | None | None |
+| Quincy (17.2) | v17.2.8 | Clients only | AES only, no v9 requests. No CephFS messages yet | 8 AES client cases of MON, MGR and OSD |
+| Pacific (16.2) and earlier | None | None. Dial refuses them | None | None |
 
 Support of a family starts at its first supported patch and includes the later
 ones. It does not mean that every configuration or every later patch was tested:
@@ -559,7 +560,7 @@ Tentacle v20.2.6 requires explicit service ticket caps instead of the
 
 [Release pins](tools/ceph_releases.json) bind each source commit to its
 image digest. The Go implementation was written independently. Wire facts
-for v18.2.7, v19.2.8, v20.2.4, v20.2.6 and v21.2.2 were determined from the
+for v17.2.8, v18.2.7, v19.2.8, v20.2.4, v20.2.6 and v21.2.2 were determined from the
 following Ceph sources (default license in `COPYING` is LGPL-2.1 or
 LGPL-3, subject to file-specific notices).
 
@@ -568,14 +569,14 @@ LGPL-3, subject to file-specific notices).
   `src/auth/cephx/`, `src/mon/{MonMap.cc,MgrMap.h}` and the out-of-line
   `src/mon/MgrMap.cc` in Umbrella. Umbrella retains MgrMap v14.
   MonMap v10 carries auth epoch and cipher metadata absent in v9.
-  CephX on Reef lacks the AES256K handler. No key substitution is attempted.
+  CephX on Quincy and Reef lacks the AES256K handler. No key substitution is attempted.
 - OSD and CephFS feature limits follow
   `src/osd/{OSDMap.cc,osd_types.cc,ECMsgTypes.cc}` and
   `src/mds/{MDSMap.cc,cephfs_features.h}`. Squid lacks SERVER_TENTACLE
   and the NVMe-oF bits 44 and 45. The daemon read/scrub header changes
   and uninline-data do not extend the client's operation set. Reef lacks SERVER_SQUID
   and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
-  FILE_BLOCKDIFF on Reef before transmission.
+  FILE_BLOCKDIFF on Quincy and Reef before transmission.
 - SnapRealmInfoNew v2 carries flags absent in v1
   (`src/messages/{MClientCaps.h,MClientReply.h}`, `src/common/snap_types.cc`).
   Native vectors for caps, inode replies, rank messages, maps and OSD
@@ -628,11 +629,21 @@ The full FSMap of Reef has structure version 7, without the btime of version 8.
 Over secure IPv4 with AES, WatchFSMap matched the stock fs dump through a
 standby takeover, and StandbyCommand returned the same reply as libcephfs.
 
+Quincy v17.2.8 passed the IPv4 AES command, map, renewal and service
+registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
+there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
+layouts of Reef, so these packages have no codec of their own for it.
+`client/mds` does not support Quincy yet. OpenSession ends with `wire.ErrVersion`
+at the session reply of the MDS, whose version 5 the decoder does not accept.
+WatchMaps ends the same way at the MDSMap, whose extension is 16 instead of 18 or
+19. The MON connection stays usable. The v17.2.8 image has no `ceph-dencoder`, so comparisons with
+the stored `object_info_t` did not run. No CI job runs on Quincy.
+
 IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
 and the cross product of profiles, modes and key types remain unverified
 by these cases. These pins do not broaden Tentacle-only evidence elsewhere.
 
-The authenticated MonMap must report `min_mon_release >= 18` for clients
+The authenticated MonMap must report `min_mon_release >= 17` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
@@ -683,11 +694,11 @@ number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
 force-disabled modules, MDSMap extension 18 without quiesce membership and
 inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
 for those fields and supports both key types. No older Squid key policy is
-inferred. Refuse the v9 request profile at Dial on Reef. The v8 profiles do
+inferred. Refuse the v9 request profile at Dial on Quincy and Reef. The v8 profiles do
 not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
 as a condition for client object I/O. SetAllocHint sends AllocHintLog
 (1024) unchanged. Tentacle defines CEPH_OSD_ALLOC_HINT_FLAG_LOG in
-src/include/rados.h. Neither Squid nor Reef defines that advisory bit,
+src/include/rados.h. Squid, Reef and Quincy do not define that advisory bit,
 so callers cannot rely on it affecting placement or allocation there.
 
 Never advertise unimplemented features or downgrade security. MON requires a narrow
@@ -705,7 +716,7 @@ with `EnableOSDDefaultCrush`, by which the caller states that it evaluates
 these CRUSH features. The option needs a profile with v8 replies, which carries
 bit 58. Bit 41 is also OSD_PRIMARY_AFFINITY. Negotiation cannot tell the two
 apart, so the caller's statement includes primary affinity. Without the option
-such OSDs refuse the session before any object request. Stock OSDs of v18.2.7,
+such OSDs refuse the session before any object request. Stock OSDs of v17.2.8, v18.2.7,
 v19.2.8, v20.2.4, v20.2.6 and v21.2.2 identified a client with the option.
 Placement and object I/O on default maps are left to the consumer to verify.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow

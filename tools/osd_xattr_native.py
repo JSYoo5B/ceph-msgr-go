@@ -30,6 +30,7 @@ import os
 import sys
 from pathlib import Path
 
+import librados_stat2
 from osd_oracle import Timespec
 
 MAX_VALUE = 1 << 20
@@ -190,7 +191,7 @@ def publish_compare_result(out, result):
 
 class Native:
     def __init__(self, library=None):
-        self.lib = library if library is not None else C.CDLL("librados.so.2")
+        self.lib = librados_stat2.load(library)
         p, s, i, u64, char = C.c_void_p, C.c_size_t, C.c_int, C.c_uint64, C.c_char_p
         definitions = {
             "version": ([C.POINTER(i), C.POINTER(i), C.POINTER(i)], None),

@@ -171,8 +171,11 @@ that the fixture kept.
 
 ## Tested releases
 
-The [first supported patch](../../SPEC.md#reference-and-release-admission) of every
-release is tested: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8 and Reef 18.2.7.
+CI tests the [first supported patch](../../SPEC.md#reference-and-release-admission) of
+every release but Quincy: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8 and Reef
+18.2.7. The first supported patch of Quincy is 17.2.8, for clients only. No workflow
+runs on it, and `tests.py` refuses it. Its evidence in SPEC.md comes from single native
+runs outside CI.
 
 | Release | Areas |
 | --- | --- |
@@ -214,9 +217,10 @@ there, but no test covers it, and some tests fail for reasons of their own: they
 what Ceph added to the release in a later patch.
 
 The native tests also need Python 3.9 or later and `ceph-dencoder` in the Ceph image.
-The first supported patches and the later ones published so far have both. The images
-of 18.2.0 to 18.2.4 and 19.2.0 lack `ceph-dencoder`, and those of 18.2.0 to 18.2.2 have
-Python 3.6.
+The first patches that CI tests and the later ones published so far have both. The image
+of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes stored
+structures with it fails there. The images of 18.2.0 to 18.2.4 and 19.2.0 lack
+`ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
 
 ## Periodic runs
 

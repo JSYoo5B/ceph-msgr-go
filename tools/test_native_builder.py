@@ -78,6 +78,7 @@ class NativeBuilderTests(unittest.TestCase):
                     expected_inputs = dict(retained, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
                 if renewed:
                     expected_inputs = {name: native_builder.digest(tools / name) for name in shared}
+                    expected_inputs["native_builder.py"] = pins["native_builder.py"]["osd_versions"]
                 self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
                 modules = proof["pinned_submodules"]
                 self.assertEqual(native_builder.GITLINKS_BY_COMMIT[pin["commit"]], {

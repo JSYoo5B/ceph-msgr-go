@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,6 +79,52 @@ func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected
 	}
 }
 
+// requestV9Refused checks the refusal of the v9 profile on an admitted cluster.
+// The MonMap refusal is ceph.ErrRelease too, so the cluster must admit the same
+// client with v8 requests, and the error must name v9.
+func requestV9Refused(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	options := integrationOptions(t)
+	options.EnableOSD = true
+	var mu sync.Mutex
+	var others []string
+	dial := options.DialContext
+	options.DialContext = func(call context.Context, network, endpoint string) (net.Conn, error) {
+		if _, daemon, _ := testcluster.SplitPeer(endpoint); !strings.HasPrefix(daemon, "mon.") {
+			mu.Lock()
+			others = append(others, endpoint)
+			mu.Unlock()
+		}
+		return dial(call, network, endpoint)
+	}
+	options.OSDProfile = control.OSDProfileReplicatedPGRequestV9ReplyV8
+	c, err := control.Dial(ctx, options)
+	if c != nil {
+		_ = c.Close()
+	}
+	if c != nil || !errors.Is(err, ceph.ErrRelease) || !strings.Contains(err.Error(), "v9") {
+		t.Fatal("v9 requests were not refused for the release", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(others) != 0 {
+		t.Fatal("the refused profile contacted daemons other than MONs", others)
+	}
+	options.OSDProfile = control.OSDProfileReplicatedPGReplyV8
+	c, err = control.Dial(ctx, options)
+	if err != nil {
+		t.Fatal("the cluster refuses v8 requests too", err)
+	}
+	if release := c.Snapshot().Monitor.MinimumRelease; release != testcluster.FixtureRelease(t).Number {
+		t.Error("the MonMap names another minimum release", release)
+	}
+	if err := c.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestCephOSDRequestV9Integration runs STAT+READ, one APPEND, a fresh READ and
 // a bounded PGNLS under the request-v9/reply-v8 profile (single OSD only) with
 // the caller-supplied actual PG, raw hash and NO_SHARD. On CRC connections it
@@ -84,13 +132,19 @@ func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected
 // empty OTEL envelope, reply type 43 v8/compat2); secure traffic stays
 // encrypted and no header is captured. Native bytes and own version must match
 // the Go ONDISK reply. Not verified: a nonempty OTEL trace, three-OSD v9,
-// mutation failover and MemStore restart durability.
+// mutation failover and MemStore restart durability. A cluster before Squid has
+// no v9 requests. There the test checks only that Dial refuses the profile and
+// contacts no daemon but the MONs.
 //
 //scenario:covers CLIENT to OSD
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
 func TestCephOSDRequestV9Integration(t *testing.T) {
 	if nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {
 		t.Skip("requires explicit request-v9/reply-v8 fixture")
+	}
+	if testcluster.FixtureRelease(t).Number < 19 {
+		requestV9Refused(t)
+		return
 	}
 	_, _, base, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
