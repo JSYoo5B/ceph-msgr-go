@@ -1,5 +1,7 @@
 package integration_test
 
+//ceph:job
+
 import "testing"
 
 // The shard captures of a head copy on the k=4,m=2 to k=3,m=1 pair of the

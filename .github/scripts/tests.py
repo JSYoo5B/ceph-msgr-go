@@ -32,7 +32,11 @@ connection mode:
   osd_erasure_copyfrom_pairs_test.go   osd erasure copyfrom (secure)
   rbd_journal_trim_test.go             rbd journal (crc)
   osd_upmap_test.go                    osd (secure), with the other single files
-  //ceph:suite in osd_test.go          osd suites (secure)
+  //ceph:suite in osd_test.go          osd suites ipv6 replicated (secure)
+
+The suites of an area are one job for each kind of cluster in SUITE_KINDS. A file
+that takes long is a job of its own, named after itself, if it has a line
+//ceph:job outside the doc comments. A run of several releases ignores both.
 
 A selection is a list of words. Each is one of
 
@@ -93,6 +97,10 @@ FOR_THIS_SCRIPT = ("since", "manual", "partial", "osd_native_clients")
 # are built for the default release only.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
 
+# What tells the suites of an area apart in the names of their jobs: the word of a
+# //ceph:suite line that starts with this, and what the name says for it.
+SUITE_KINDS = {"key_type=aes": "aes", "ip_family=6": "ipv6", "race=1": "race", "osd_replicas=3": "replicated", "osd_soak=": "soak"}
+
 RUNNER = "ubuntu-24.04"
 MATRIX = 256         # the jobs that GitHub accepts in one matrix
 TOPIC_FILES = 3      # that share the start of their names
@@ -105,11 +113,12 @@ CHANGED_CASES = 25   # of changed test files in one push; a test of the suites n
 
 class Case:
     """One test on one cluster, or one suite."""
-    def __init__(self, test, path, suite, words, needs=0, since=0):
-        self.test, self.path, self.suite = test, path, suite
+    def __init__(self, test, path, suite, words, needs=0, since=0, own_job=False):
+        self.test, self.path, self.suite, self.own_job = test, path, suite, own_job  # own_job: of the file
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
         self.area = area_of(path)
+        self.kinds = [kind for start, kind in SUITE_KINDS.items() if any(word.startswith(start) for word in words)]
         self.manual = "manual" in self.words
         self.since = max(since, first_release(self.words.get("since")))  # of the cluster
         self.needs = needs                                               # of the test itself, by NeedsCeph
@@ -201,18 +210,23 @@ def find_cases():
         if len(limits) != source.count("NeedsCeph(") or not all(map(is_native, limits)):
             raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
         since = DAEMON_ROLES_SINCE if path.startswith("daemon/") or USES_DAEMON_ROLE.search(source) else 0
+        lines = len(re.findall("^//ceph:", source, re.MULTILINE))
+        own_job = re.search("^//ceph:job$", source, re.MULTILINE) is not None
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
             needs = first_release(limits.get(name))
             found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
             if len(found) != len(re.findall("^//ceph:", doc, re.MULTILINE)) or found and not is_native(name):
                 raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
+            lines -= len(found)
             for kind, words in found:
-                case = Case(name, path, kind == "suite", words.split(), needs, since)
+                case = Case(name, path, kind == "suite", words.split(), needs, since, own_job)
                 if case.name in cases:
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case
             if is_native(name) and not found:
                 others[name] = Other(path, needs)
+        if lines != own_job:
+            raise ValueError(path + ": a //ceph: line belongs to no native test")
     return cases, others
 
 
@@ -322,7 +336,8 @@ def job(names, title, release, runner=RUNNER):
 
 def topics(paths):
     """{path: topic}. A topic is the longest start of a file name that
-    TOPIC_FILES files share, and it begins with the area."""
+    TOPIC_FILES files share, and it begins with the area. paths says of each file
+    whether it is a job of its own. The topic of such a file is its whole name."""
     words, starts = {}, collections.Counter()
     for path in paths:
         area = area_of(path)
@@ -331,17 +346,18 @@ def topics(paths):
             name = name[1:]
         words[path] = [area, *name]
         starts.update(tuple(words[path][:end]) for end in range(2, len(words[path]) + 1))
-    return {path: " ".join(max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
+    return {path: " ".join(name if paths[path] else max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
                                key=len, default=name[:1])) for path, name in words.items()}
 
 
-def split(chosen, cases, release, runner=RUNNER):
-    """One job for each topic and connection mode. If a job takes too long, name
-    some of its files after a topic of their own."""
-    named, members = topics({case.path for case in cases.values()}), collections.defaultdict(list)
+def split(chosen, cases, release, runner=RUNNER, wide=False):
+    """One job for each topic, or kind of suite, and connection mode. If a job
+    takes too long, name some of its files after a topic of their own, or give a
+    long file the line //ceph:job. Wide jobs ignore that line and the kinds."""
+    named, members = topics({case.path: case.own_job and not wide for case in cases.values()}), collections.defaultdict(list)
     for name in chosen:
         case = cases[name]
-        topic = case.area + " suites" if case.suite else named[case.path]
+        topic = " ".join([case.area, "suites", *([] if wide else case.kinds)]) if case.suite else named[case.path]
         members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
     return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
@@ -363,8 +379,9 @@ def file_name(text):
 
 
 def plan(chosen, cases, runner=RUNNER):
-    """The matrix that runs the chosen cases of each release."""
-    return matrix((release, split(names, cases, release, runner)) for release, names in chosen.items())
+    """The matrix that runs the chosen cases of each release. Several releases get
+    wide jobs, because all of them would otherwise need more than MATRIX jobs."""
+    return matrix((release, split(names, cases, release, runner, wide=len(chosen) > 1)) for release, names in chosen.items())
 
 
 # --- Running one job -------------------------------------------------------

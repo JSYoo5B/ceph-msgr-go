@@ -366,6 +366,25 @@ class Jobs(unittest.TestCase):
             "mds (secure)": 1, "mon service map (secure)": 3, "osd (secure)": 1, "osd erasure (secure)": 1,
             "osd erasure copyfrom (crc)": 1, "osd erasure copyfrom (secure)": 2, "osd suites (secure)": 1})
 
+    def test_the_suites_of_each_kind_of_cluster_are_one_job(self):
+        parts = [["key_type=aes", "race=1", "osd=1", "osd_replicas=3", "suite_part=%d/2" % part] for part in (1, 2)]
+        lines = [*parts, ["osd=1"], ["runtime=host", "osd=1"], ["ip_family=6", "connection_mode=crc"], ["osd_replicas=3", "osd_soak=4m"]]
+        cases = {case.name: case for case in (tests.Case("TestCephAIntegration", "integration/osd_a_test.go", True, words) for words in lines)}
+        jobs = tests.split(dict.fromkeys(cases, "all"), cases, "20.2.6")
+        self.assertEqual({job["name"]: len(job["cases"]) for job in jobs}, {
+            "osd suites (secure)": 2, "osd suites aes race replicated (secure)": 2, "osd suites ipv6 (crc)": 1, "osd suites replicated soak (secure)": 1})
+        # Several releases together would need more jobs than one run may have.
+        self.assertEqual([job["name"] for job in tests.plan({"20.2.6": list(cases), "20.2.4": list(cases)}, cases)], ["osd suites (crc)", "osd suites (secure)"] * 2)
+
+    def test_a_file_can_be_a_job_of_its_own(self):
+        cases = {case.name: case for case in (
+            tests.Case("TestCeph%sIntegration" % name.title(), "integration/osd_role_%s_long_test.go" % name, False, [], own_job=name == "map")
+            for name in ("map", "scrub", "peer", "network"))}
+        chosen = dict.fromkeys(cases, "all")
+        self.assertEqual({job["name"]: len(job["cases"]) for job in tests.split(chosen, cases, "20.2.6")},
+                         {"osd role map long (secure)": 1, "osd role (secure)": 3})
+        self.assertEqual([job["name"] for job in tests.split(chosen, cases, "20.2.6", wide=True)], ["osd role (secure)"])
+
     def test_the_evidence_of_a_case_is_named_after_it(self):
         self.assertEqual(sorted(tests.evidence_names(self.cases, self.cases).values()), [
             "TestCephAIntegration", "TestCephAIntegration key_type=aes service_cipher=aes",
@@ -391,6 +410,9 @@ class Jobs(unittest.TestCase):
         cases, others = tests.find_cases()
         jobs = tests.plan({release: tests.select(["all"], cases, others, release) for release in tests.RELEASES}, cases)
         for release, areas in tests.RELEASES.items():
+            alone = tests.plan({release: tests.select(["all"], cases, others, release)}, cases)
+            self.assertEqual(sorted(name for job in alone for name in job["cases"]), sorted(name for job in jobs if job["release"] == release for name in job["cases"]))
+            self.assertEqual(len({job["artifact"] for job in alone}), len(alone))
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
                              sorted(name for name, case in cases.items() if not case.manual and case.area in areas
                                     and case.since <= tests.number(release)))
@@ -605,6 +627,15 @@ class Declarations(unittest.TestCase):
         for source in ("//ceph:cluster since=17\n" + head, "//ceph:cluster since=tentacle\n" + head, head + "\ttestcluster.NeedsCeph(t, 22)\n}\n"):
             with self.subTest(source), self.assertRaisesRegex(ValueError, "is no Ceph release"):
                 self.find(source)
+
+    def test_a_file_says_that_it_is_a_job_of_its_own(self):
+        test = "//ceph:cluster\nfunc TestCephXIntegration(t *testing.T) {\n"
+        for source, own in (("package x\n\n//ceph:job\n\n" + test, True), ("package x\n\n" + test, False)):
+            cases, _ = self.find(source)
+            self.assertEqual([case.own_job for case in cases.values()], [own])
+        for wrong in ("//ceph:job long\n\n", "//ceph:jobs\n\n", "//ceph:job\n\n//ceph:job\n\n", "//ceph:cluster osd=1\n\n"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "a //ceph: line belongs to no native test"):
+                self.find(wrong + test)
 
     def test_a_wrong_line_is_refused(self):
         test = "func TestCephXIntegration(t *testing.T) {\n"

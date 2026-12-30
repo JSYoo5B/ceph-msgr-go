@@ -130,17 +130,20 @@ The name of a job says what it ran:
 ```text
 Tests / 20.2.6 / osd erasure copyfrom (secure)
 Tests / 20.2.6 / rbd journal (crc)
-Tests / 20.2.6 / osd suites (secure)
+Tests / 20.2.6 / osd suites ipv6 replicated (secure)
 ```
 
 These are tests on Ceph 20.2.6. The topic is the start of the names of their
 files, `integration/osd_erasure_copyfrom_*_test.go`, if at least three files share
 it. Files that share less are together in the job of their area, such as `osd`.
-The `//ceph:suite` lines of an area are its `suites`. The last word is the
-connection mode of the clusters.
+A file with the line `//ceph:job` is a job of its own. The `//ceph:suite` lines of an
+area are its `suites`, one job for each kind of cluster: `aes` keys, `ipv6`, the `race`
+detector, `replicated` on three OSDs, `soak`. The last word is the connection mode of
+the clusters.
 
-A job has 170 minutes. The cases that do not fit fail, and so they do when it runs
-again. Give some of its files a common name of their own, which makes two jobs.
+A job should take about 30 minutes and no more than 40. Give some files of a longer one
+a common name of their own, or `//ceph:job`, which makes two jobs. After 170 minutes
+the remaining cases fail, and so they do when it runs again.
 
 Open the failed job. Its annotation names the case, and the job summary shows
 the end of the output and the command that runs it again:
@@ -243,6 +246,10 @@ A pull request to `main` or `support/*` runs every automatic test on every
 tested release in its areas. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
+
+Its jobs are longer than those of a single release: `//ceph:job` and the kinds of suites
+do not divide them. GitHub accepts 256 jobs in one run, and the number of runners at a
+time decides how long the whole takes.
 
 After the merge nothing runs again. `git_flow.py evidence` proves that this pull
 request tested the tree of the merge, with every job of every release (see
