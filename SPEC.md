@@ -440,6 +440,8 @@ sparse reads/checksums, snapshots/clones and relevant cache/control operations.
 Every pinned Tentacle opcode has its status, and each unsupported one its
 reason, in `tentacleOpcodes` in `internal/proto/osd/`.
 Detailed supported subsets are the contracts in `internal/proto/osd/`.
+A whole-object checksum is the exception to bounded lengths: the caller selects it
+explicitly, its reply stays bounded, and the OSD's read is as large as the object.
 
 A client has one address identity for its lifetime, as librados has one client
 Messenger: every OSD and MDS connection, including reconnects and reopened
