@@ -315,8 +315,9 @@ protocol (`ceph/command`, `ceph/maps`, `ceph/osd`, `ceph/mgr`, `ceph/mon`,
 `ceph/mds`), with their data accessors; `internal/proto/*` keeps only the
 encode and decode logic and works on those types. Shared timestamps
 (`ceph.UTime`), the placement-group vocabulary more than one protocol carries
-(`ceph.PGID`, `ceph.PGShard`, `ceph.EVersion`, `ceph.SnapInterval`) and the
-errors several protocols return are in `ceph`. The `ceph/*` packages import
+(`ceph.PGID`, `ceph.PGShard`, `ceph.EVersion`, `ceph.SnapInterval`), the
+statistics records MGR and MON messages share (`ceph.ObjectStatSum`,
+`ceph.StoreStatfs`) and the errors several protocols return are in `ceph`. The `ceph/*` packages import
 only `ceph`, `wire` and `message`, never each other.
 
 The daemon roles reach the control API through `client/control` and the OSD

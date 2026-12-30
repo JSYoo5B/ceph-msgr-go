@@ -61,9 +61,9 @@ func decodePGShard(d *wire.Decoder) ceph.PGShard {
 	return s
 }
 
-func decodeStoreStatfs(d *wire.Decoder) cephmgr.StoreStatfs {
+func decodeStoreStatfs(d *wire.Decoder) ceph.StoreStatfs {
 	v, p := d.Struct(1)
-	s := cephmgr.StoreStatfs{Total: p.U64(), Available: p.U64(), InternallyReserved: p.U64()}
+	s := ceph.StoreStatfs{Total: p.U64(), Available: p.U64(), InternallyReserved: p.U64()}
 	for _, f := range []*int64{&s.Allocated, &s.DataStored, &s.DataCompressed, &s.DataCompressedAllocated, &s.DataCompressedOriginal, &s.OmapAllocated, &s.InternalMetadata} {
 		*f = int64(p.U64())
 	}
@@ -78,12 +78,12 @@ func atLeast(d *wire.Decoder, what string, version, minimum uint8) {
 	}
 }
 
-func decodeObjectStatSum(d *wire.Decoder) cephmgr.ObjectStatSum {
+func decodeObjectStatSum(d *wire.Decoder) ceph.ObjectStatSum {
 	v, p := d.Struct(20)
 	if d.Err() == nil && v != 20 {
 		d.Fail(fmt.Errorf("%w: object_stat_sum_t version %d (only 20 is read)", wire.ErrVersion, v))
 	}
-	var s cephmgr.ObjectStatSum
+	var s ceph.ObjectStatSum
 	raw := p.Raw(objectStatSumSize)
 	if raw != nil {
 		i64 := func(i int) int64 { return int64(binary.LittleEndian.Uint64(raw[i*8:])) }
@@ -111,7 +111,7 @@ func decodeObjectStatSum(d *wire.Decoder) cephmgr.ObjectStatSum {
 	return s
 }
 
-func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
+func decodeObjectStatCollection(d *wire.Decoder) ceph.ObjectStatSum {
 	v, p := d.Struct(2)
 	atLeast(d, "object_stat_collection_t", v, 2)
 	sum := decodeObjectStatSum(p)

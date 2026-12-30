@@ -120,10 +120,10 @@ func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, 
 
 // PoolStat is pool_stat_t version 7, the version a Tentacle MGR encodes.
 type PoolStat struct {
-	Sum                    cephmgr.ObjectStatSum
+	Sum                    ceph.ObjectStatSum
 	LogSize, OnDiskLogSize int64
 	Up, Acting             int32
-	Store                  cephmgr.StoreStatfs
+	Store                  ceph.StoreStatfs
 	NumStoreStats          int32
 }
 
@@ -301,20 +301,16 @@ func DecodePGMapDigest(b []byte, limit uint32) (g PGMapDigest, err error) {
 	return g, nil
 }
 
-// DecodePoolUsage reads one pool_stat_t and projects the unscaled object
-// counters. Without OSDENC the MON emits v4, a single version byte followed
-// by the collection and two log sizes. MGR digests still require v7.
-func DecodePoolUsage(d *wire.Decoder, legacy bool) (bytes, objects int64) {
+// DecodePoolStat reads one pool_stat_t. Without OSDENC the MON emits v4, a
+// single version byte followed by the collection and two log sizes, so the
+// other fields stay zero. MGR digests still require v7.
+func DecodePoolStat(d *wire.Decoder, legacy bool) PoolStat {
 	if !legacy {
-		s := decodePoolStat(d)
-		return s.Sum.NumBytes, s.Sum.NumObjects
+		return decodePoolStat(d)
 	}
 	if d.U8() != 4 {
 		d.Fail(wire.ErrVersion)
-		return 0, 0
+		return PoolStat{}
 	}
-	sum := decodeObjectStatCollection(d)
-	d.U64()
-	d.U64()
-	return sum.NumBytes, sum.NumObjects
+	return PoolStat{Sum: decodeObjectStatCollection(d), LogSize: int64(d.U64()), OnDiskLogSize: int64(d.U64())}
 }
