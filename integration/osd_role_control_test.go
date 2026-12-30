@@ -960,15 +960,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	defer purge()
 	osdCaps := func(mon string) []string { return []string{"mon", mon, "mgr", "allow profile osd", "osd", "allow *"} }
-	var keyring []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": osdCaps("allow r"), "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
-		t.Fatal("OSD credential", err)
-	}
-	key, err := ceph.ParseKey(keyring[0].Key)
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, osdCaps("allow r")...)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("OSD credential", err)
 	}
 
 	// The host address the fixture reaches, from the MON connection.
@@ -1056,7 +1050,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	refused("mon caps \"allow r\"", weak, bootWith(before.Epoch, encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), before.Epoch), osdFeatures),
 		func(c osdRoleMONLogCounts) int { return c.Caps })
 	_ = weak.Close()
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "auth caps", "entity": entity, "caps": osdCaps("allow profile osd")})
+	changeCaps(t, ctx, admin, entity, osdCaps("allow profile osd")...)
 
 	daemon, err := osd.Dial(ctx, daemonOptions(entity, key, public))
 	if err != nil {
@@ -1669,15 +1663,11 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": ghostEntity})
 	}
-	keyring = nil
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": ghostEntity, "caps": osdCaps("allow profile osd"), "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
+	ghostKey, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, ghostEntity, osdCaps("allow profile osd")...)
+	if err != nil {
 		t.Fatal("credential of", ghostEntity, err)
 	}
 	defer removeGhost()
-	ghostKey, err := ceph.ParseKey(keyring[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ghostPublic := public
 	ghostPublic.Nonce = nonce | 0x40000000
 	ghost, err := osd.Dial(ctx, daemonOptions(ghostEntity, ghostKey, ghostPublic))
