@@ -456,7 +456,7 @@ class Refusal(Case):
                 with self.subTest(release):
                     self.refused("/ci require rgw on 19.2.9 " + release, "and later patches of these releases, not on '%s'" % release)
             self.refused("/ci require rgw on 19.2.9 19.2.10", "the Ceph registry has no 19.2.10")
-            self.refused("/ci require osd on 19.2.9", "osd needs osd, and 19.2.9 runs only rbd, rgw")
+            self.refused("/ci require osd on 19.2.9", "osd needs osd, and 19.2.9 runs only mon, mgr, mds, rbd, rgw")
             self.assertEqual(self.say("/ci require rgw on 19.2.9"), ["ci require: rgw on 19.2.9"])
             self.assertEqual({job["release"] for job in json.loads(self.outputs["jobs"])}, {"19.2.9"})
             self.finish({"rgw on 19.2.9": ["failure"]})
