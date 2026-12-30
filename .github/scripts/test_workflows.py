@@ -1,7 +1,10 @@
 """Rules that keep the workflows cheap and safe. actionlint checks their syntax."""
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 
 import ci_command
@@ -149,10 +152,51 @@ class Rules(unittest.TestCase):
                 self.assertIn("        group: ${{ fromJSON(needs.%s.outputs.groups) }}\n    uses: ./.github/workflows/native-jobs.yml\n" % job, run)
                 self.assertIn("      jobs: ${{ toJSON(matrix.group.jobs) }}\n      parallel: ${{ matrix.group.parallel }}\n", run)
         self.assertIn("      ref: ${{ needs.start.outputs.sha }}\n", jobs(WORKFLOWS["ci-command-run.yml"])["run"])
+        for name, job in (("tests.yml", "plan"), ("ci-command-run.yml", "start")):
+            body = jobs(WORKFLOWS[name])[job]
+            self.assertIn("--output plan.json", body)
+            self.assertIn("          name: Plan\n          path: plan.json\n", body)
         called = jobs(WORKFLOWS["native-jobs.yml"])["run"]
         self.assertIn("    name: ${{ matrix.job.name }}\n", called)
         self.assertIn("      max-parallel: ${{ inputs.parallel }}\n      matrix:\n        job: ${{ fromJSON(inputs.jobs) }}\n", called)
         self.assertIn("          ref: ${{ inputs.ref }}\n", called)
+
+    def test_a_job_finds_its_entry_in_the_plan(self):
+        body = jobs(WORKFLOWS["native-jobs.yml"])["run"]
+        self.assertIn("          ARTIFACT: ${{ matrix.job.artifact }}\n", body)
+        self.assertIn("          job: ${{ steps.plan.outputs.job }}\n", body)
+        script = re.search(r"id: plan\n(?:.*\n)*?        run: \|\n((?: {10}.*\n)+)", body)[1]
+        cases, others = tests.find_cases()
+        groups = tests.plan({"20.2.6": tests.select(["rgw", "TestCephMapWait*"], cases, others)}, cases)
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "plan").mkdir()
+            tests.save(groups, Path(directory, "plan", "plan.json"))
+            for entry in [*tests.jobs_of(groups), None]:
+                output = Path(directory, "output")
+                output.write_text("")
+                ended = subprocess.run(["bash", "-e", "-c", script], check=False, capture_output=True, env={
+                    "PATH": os.environ["PATH"], "RUNNER_TEMP": directory, "GITHUB_OUTPUT": str(output), "ARTIFACT": entry["artifact"] if entry else "none"})
+                self.assertEqual(ended.returncode == 0, entry is not None)
+                if entry:
+                    self.assertEqual(json.loads(output.read_text().removeprefix("job=")), entry)
+
+    def test_the_result_of_a_run_of_any_size(self):
+        # Linux starts no program with a variable of 128 KiB, so a plan reaches no step as one.
+        for name, text in WORKFLOWS.items():
+            self.assertNotRegex(text, r"\n {10}\w+: \$\{\{ needs\.\w+\.outputs\.groups \}\}", name)
+        cases, others = tests.find_cases()
+        full = tests.outline(tests.plan({release: tests.select(["all"], cases, others, release) for release in tests.RELEASES}, cases))
+        body = jobs(WORKFLOWS["tests.yml"])["result"]
+        self.assertIn("          NOTHING: ${{ needs.plan.outputs.groups == '[]' }}\n", body)
+        script = re.search(r"run: \|\n((?: {10}.*\n)+)", body)[1]
+        for plan, run, groups, passes in (("success", "success", full, True), ("success", "skipped", "[]", True), ("success", "skipped", full, False),
+                                          ("success", "failure", full, False), ("success", "cancelled", full, False),
+                                          ("failure", "skipped", "", False), ("failure", "skipped", "[]", False)):
+            with self.subTest(plan=plan, run=run, nothing=groups == "[]"):
+                values = {"needs.plan.result": plan, "needs.run.result": run, "needs.plan.outputs.groups == '[]'": str(groups == "[]").lower()}
+                env = {key: values[expression] for key, expression in re.findall(r"^ {10}(\w+): \$\{\{ (.*) \}\}$", body, re.MULTILINE)}
+                ended = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, check=False)
+                self.assertEqual(ended.returncode == 0, passes)
 
     def test_commands_of_a_pull_request_wait_for_each_other(self):
         # The commit is read inside the queue, and only what runs is in it: a

@@ -36,7 +36,15 @@ jobs:
       - id: start
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/ci_command.py start --head-directory head
+        run: python3 .github/scripts/ci_command.py start --head-directory head --output plan.json
+      # The cases of the jobs do not fit in the outputs. A rerun reads this too.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.start.outputs.groups != '' && steps.start.outputs.groups != '[]'
+        with:
+          name: Plan
+          path: plan.json
+          retention-days: 30
+          overwrite: true
 
   # Its name tells the job New commit of ci-command.yml which commit this
   # tests. It looks at the head itself, in case that push came before the name

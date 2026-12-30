@@ -260,6 +260,10 @@ each selection of a `/ci` comment (`native-jobs.yml`), so even this run or
 runners at a time, which each release shares by its number of jobs. That decides how
 long the whole takes.
 
+The matrices get only the names of the jobs. The artifact `Plan` of the run has their
+cases, because GitHub limits the outputs of a job to 1 MB. A `/ci` comment that needs
+more jobs than one run can have is refused.
+
 After the merge nothing runs again. `git_flow.py evidence` proves that this pull
 request tested the tree of the merge, with every job of every release (see
 [Check the evidence](releasing.md#check-the-evidence)).

@@ -87,6 +87,7 @@ class Case(unittest.TestCase):
                       mock.patch.object(ci, "checked_out", lambda directory: self.github.sha),
                       mock.patch.object(ci, "all_jobs", lambda run: self.github.jobs_of(int(run))),
                       mock.patch.object(ci.tests, "write_output", self.outputs.__setitem__),
+                      mock.patch.object(ci.tests, "save", lambda groups, path: self.outputs.__setitem__("plan", ci.tests.jobs_of(groups))),
                       mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": "https://g", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "0"}),
                       mock.patch("builtins.print")):
             patch.start()
@@ -107,7 +108,7 @@ class Case(unittest.TestCase):
     def turn(self, run):
         """The queue reaches this run."""
         with mock.patch.dict(os.environ, {"GITHUB_RUN_ID": str(run)}):
-            ci.start(self.events[run], ci.tests.ROOT)
+            ci.start(self.events[run], ci.tests.ROOT, "plan.json")
         self.planned[run] = json.loads(self.outputs["statuses"])
         self.github.jobs[run] = [{"name": COMMIT + self.outputs["sha"], "conclusion": None}]
         return list(self.planned[run])
@@ -185,7 +186,8 @@ class Planned(Case):
 
     def check(self, statuses):
         """Every item has its own jobs, with the cases of its selection and no other."""
-        jobs = ci.tests.jobs_of(json.loads(self.outputs["groups"]))
+        jobs = self.outputs["plan"]
+        self.assertEqual([job["artifact"] for job in ci.tests.jobs_of(json.loads(self.outputs["groups"]))], [job["artifact"] for job in jobs])
         titles = json.loads(self.outputs["statuses"])
         for group in json.loads(self.outputs["groups"]):
             self.assertLessEqual(len(group["jobs"]), ci.tests.MATRIX)
@@ -212,6 +214,26 @@ class Planned(Case):
         self.say(self.SOAK)
         self.push()
         self.assertIn("osd suites aes (crc)", self.check(self.say("/ci retry")))
+
+    def test_the_outputs_of_a_large_retry_fit(self):
+        self.say(self.ALL)
+        self.say("/ci require osd on 20.2.6 20.2.4\n/ci require rbd")
+        self.push()
+        self.check(self.say("/ci retry"))
+        size = sum(len(self.outputs[name].encode("utf-16-le")) for name in ("groups", "statuses", "sha"))
+        self.assertLess(size, ci.tests.OUTPUTS // 2)  # room for the areas that some releases do not run yet
+        self.assertLess(len(self.outputs["statuses"].encode()), ci.tests.ARGUMENT)
+
+    def test_a_comment_that_no_run_can_hold_is_refused(self):
+        names = sorted({case.test for case in self.found[0].values() if not case.manual and case.runs_on(ci.tests.DEFAULT)}, key=lambda name: (len(name), name))
+        words = names[:ci.tests.MATRIX + 1]
+        self.assertEqual(len(self.say("/ci require " + " ".join(words[:-1]))), ci.tests.MATRIX)
+        for limit, value, body in (("MATRIX", ci.tests.MATRIX, "/ci require " + " ".join(words)), ("OUTPUTS", 1000, self.ALL), ("ARGUMENT", 1000, self.ALL)):
+            with self.subTest(limit), mock.patch.object(ci.tests, limit, value):
+                before = self.github.state()
+                self.assertEqual(self.say(body), [])
+                self.assertIn("`/ci` refused: ", self.github.comments[-1]["body"])
+                self.assertEqual(self.github.state(), before)
 
     def test_all_fits_when_every_release_runs_every_area(self):
         with mock.patch.object(ci.tests, "RELEASES", dict.fromkeys(ci.tests.RELEASES, ci.tests.AREAS)):
@@ -504,7 +526,7 @@ class Refusal(Case):
             self.refused("/ci require rgw on 19.2.9 19.2.10", "the Ceph registry has no 19.2.10")
             self.refused("/ci require osd on 19.2.9", "osd needs osd, and 19.2.9 runs only mon, mgr, mds, rbd, rgw")
             self.assertEqual(self.say("/ci require rgw on 19.2.9"), ["ci require: rgw on 19.2.9"])
-            self.assertEqual({job["release"] for job in ci.tests.jobs_of(json.loads(self.outputs["groups"]))}, {"19.2.9"})
+            self.assertEqual({job["release"] for job in self.outputs["plan"]}, {"19.2.9"})
             self.finish({"rgw on 19.2.9": ["failure"]})
             self.assertEqual(self.github.state(), "failure")
             self.assertEqual(self.say("/ci retry"), ["ci require: rgw on 19.2.9"])
@@ -673,8 +695,8 @@ class Commands(Case):
             with mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": event.name}):
                 ci.main(["accept", "--head-directory", str(ci.tests.ROOT)])
                 self.assertEqual(self.outputs, {"accepted": "true"})
-                ci.main(["start", "--head-directory", str(ci.tests.ROOT)])
-        self.assertEqual([(job["title"], job["cases"]) for job in ci.tests.jobs_of(json.loads(self.outputs["groups"]))],
+                ci.main(["start", "--head-directory", str(ci.tests.ROOT), "--output", "plan.json"])
+        self.assertEqual([(job["title"], job["cases"]) for job in self.outputs["plan"]],
                          [("TestCephMapWaitI* on 20.2.4 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
                                                              if case.test == "TestCephMapWaitIntegration"])])
         self.assertEqual(self.outputs["sha"], OLD)

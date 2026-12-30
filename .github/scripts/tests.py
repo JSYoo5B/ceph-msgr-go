@@ -105,6 +105,8 @@ SUITE_KINDS = {"key_type=aes": "aes", "service_cipher=": "mixed ciphers", "ip_fa
 
 RUNNER = "ubuntu-24.04"
 MATRIX = 256         # the jobs that GitHub accepts in one matrix; a run can have several
+OUTPUTS = 1000000    # bytes in UTF-16 that GitHub accepts as the outputs of one job
+ARGUMENT = 131072    # bytes that Linux accepts in one variable or argument
 RUNNERS = 32         # of the account that one run takes at a time
 TOPIC_FILES = 3      # that share the start of their names
 CASE_MINUTES = 40    # the slowest suite needs 23
@@ -386,11 +388,32 @@ def divide(groups, cases, runner=RUNNER):
     groups run at once and share RUNNERS by their number of jobs."""
     planned = [{"name": group, "jobs": matrix([(group, split(chosen, cases, release, runner))])} for group, chosen, release in groups]
     planned = [group for group in planned if group["jobs"]]
+    if len(planned) > MATRIX:  # they are a matrix too
+        raise ValueError("%d selections are more than the %d of one run" % (len(planned), MATRIX))
     total = sum(len(group["jobs"]) for group in planned)
     shares = [max(1, RUNNERS * len(group["jobs"]) // total) for group in planned]
     while sum(shares) > max(RUNNERS, len(shares)):
         shares[shares.index(max(shares))] -= 1
-    return [{**group, "parallel": share} for group, share in zip(planned, shares)]
+    planned = [{**group, "parallel": share} for group, share in zip(planned, shares)]
+    check_outputs(outline(planned))
+    return planned
+
+
+def outline(groups):
+    """What the matrices of a run need, as JSON. The cases are most of a plan and
+    do not fit in the outputs of a job, so save hands them over in a file."""
+    return json.dumps([{**group, "jobs": [{key: entry[key] for key in ("name", "runner", "artifact")} for entry in group["jobs"]]}
+                       for group in groups])
+
+
+def save(groups, path):
+    """The jobs of a plan with all that they need, for native-jobs.yml."""
+    Path(path).write_text(json.dumps(jobs_of(groups)) + "\n", encoding="utf-8")
+
+
+def check_outputs(*texts):
+    if sum(len(text.encode("utf-16-le")) for text in texts) > OUTPUTS:
+        raise ValueError("this needs more jobs than one run can have: ask for less at a time")
 
 
 def jobs_of(groups):
@@ -583,6 +606,7 @@ def main(argv=None):
             child.add_argument("--changed", metavar="BASE", help="what a pull request onto BASE runs")
         if command == "plan":
             child.add_argument("--runner", default=RUNNER)
+            child.add_argument("--output", help="write the jobs to this file, and only the outline of the groups to the outputs of the step")
     child = commands.add_parser("job", help="run one job of a plan")
     child.add_argument("json", help="one entry of the plan")
     child.add_argument("--output", help="write the results to this file, and what the tests saved beside it")
@@ -611,6 +635,7 @@ def main(argv=None):
             print("export %s='%s'" % (name, value))
         return 0
     releases = [r for value in args.release or [DEFAULT] for r in (RELEASES if value == "all" else (value,))]
+    groups = []
     try:
         if args.command != "run" and args.changed:
             paths = changed_paths(args.changed)
@@ -619,6 +644,8 @@ def main(argv=None):
             parser.error("name the tests")
         else:
             chosen = {release: select(args.words, cases, others, release) for release in releases}
+        if args.command == "plan":
+            groups = plan(chosen, cases, args.runner)
     except ValueError as error:
         parser.error(str(error))
     if args.command == "list":
@@ -630,7 +657,9 @@ def main(argv=None):
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]
         return 1 if any([run(entry, cases, others) for entry in jobs]) else 0
-    write_output("groups", json.dumps(plan(chosen, cases, args.runner)))
+    if args.output:
+        save(groups, args.output)
+    write_output("groups", outline(groups) if args.output else json.dumps(groups))
     return 0
 
 
