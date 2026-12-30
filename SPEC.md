@@ -629,10 +629,11 @@ Quincy v17.2.8 passed the IPv4 AES command, map, renewal and service
 registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
 there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
 layouts of Reef, so these packages have no codec of their own for it.
-`client/mds` does not support Quincy yet. Its MDSMap extension is 16, and the
-decoder accepts 18 and 19, so an MDS session or map watch ends with
-`wire.ErrVersion`.
-No CI job runs on Quincy.
+`client/mds` does not support Quincy yet. OpenSession ends with `wire.ErrVersion`
+at the session reply of the MDS, whose version 5 the decoder does not accept.
+WatchMaps ends the same way at the MDSMap, whose extension is 16 instead of 18 or
+19. The MON connection stays usable. The v17.2.8 image has no `ceph-dencoder`, so comparisons with
+the stored `object_info_t` did not run. No CI job runs on Quincy.
 
 IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
 and the cross product of profiles, modes and key types remain unverified
@@ -711,7 +712,7 @@ with `EnableOSDDefaultCrush`, by which the caller states that it evaluates
 these CRUSH features. The option needs a profile with v8 replies, which carries
 bit 58. Bit 41 is also OSD_PRIMARY_AFFINITY. Negotiation cannot tell the two
 apart, so the caller's statement includes primary affinity. Without the option
-such OSDs refuse the session before any object request. Stock OSDs of v18.2.7,
+such OSDs refuse the session before any object request. Stock OSDs of v17.2.8, v18.2.7,
 v19.2.8, v20.2.4, v20.2.6 and v21.2.2 identified a client with the option.
 Placement and object I/O on default maps are left to the consumer to verify.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
