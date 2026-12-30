@@ -13,7 +13,8 @@ import (
 // a replicated primary, without FAILOK, CALL, mutations, snapshots, replica
 // reads, EC placement or resubmission. The summed CHECKSUM, READ and CMPEXT
 // lengths must fit the frame limit, so a small digest output cannot multiply
-// the logical read bound. Tentacle stops at the first ordinary negative
+// the logical read bound. A whole-object CHECKSUM has no length to add and is
+// refused. Tentacle stops at the first ordinary negative
 // operation and keeps earlier output (osd/PrimaryLogPG.cc do_osd_ops and
 // execute_ctx), so the aggregate must equal that result and later operations
 // must be untouched; a missing-object refusal may leave every per-op result
@@ -36,6 +37,9 @@ func validateChecksumCompoundShape(ops []Operation) error {
 		switch op.Code {
 		case ceph.OSDOpChecksum, ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent:
 		default:
+			return cephosd.ErrOperation
+		}
+		if op.Checksum.WholeObject {
 			return cephosd.ErrOperation
 		}
 		// No FAILOK, CALL or staged mutation can make the terminal boundary

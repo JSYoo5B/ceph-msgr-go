@@ -8,7 +8,11 @@ import (
 // Checksum reads CRC32C, xxHash32, or xxHash64 checksums from an explicitly
 // targeted object at ReadSnapshot (zero selects the head). It accepts Fadvise flags
 // and can participate in validated compound requests. Length must be positive and
-// bounded; implicit whole-object reads are unsupported.
+// at most MaxFrameSize, which bounds the OSD's read as well as the reply.
+//
+// ChecksumInput.WholeObject instead selects one checksum of the entire object,
+// whose size that limit does not bound. It must be the only operation of its
+// request, because the work of a compound is bounded by the sum of its lengths.
 const Checksum Opcode = Opcode(ceph.OSDOpChecksum)
 
 // ChecksumResult preserves the echoed checksum union and decoded values.
@@ -16,6 +20,11 @@ const Checksum Opcode = Opcode(ceph.OSDOpChecksum)
 // of chunks. Use len(Values) for the number of digests.
 // Values preserve raw Ceph digests, widened to uint64 for 32-bit algorithms. An empty
 // slice with empty Data means the requested offset was at or past EOF.
+//
+// A WholeObject request returns one value, and Length is then the object size,
+// or zero if the OSD proxied the read. An empty object succeeds with no value
+// and Length zero. Data then holds an encoded count of zero, and there is no
+// digest of empty input. A missing object fails with an Error of code -ENOENT.
 type ChecksumResult struct {
 	ChunkSize uint32
 	Type      uint8
