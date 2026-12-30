@@ -146,8 +146,11 @@ def published(major):
             with urllib.request.urlopen("https://quay.io/api/v1/repository/ceph/ceph/tag/?onlyActiveTags=true&limit=100"
                                         "&page=%d&filter_tag_name=like:v%d.2." % (page, major), timeout=10) as reply:
                 answer = json.load(reply)
-            found.update(tag["name"].removeprefix("v") for tag in answer["tags"])
-            if not answer["has_additional"]:
+            tags, more = answer["tags"], answer["has_additional"]
+            if not isinstance(tags, list) or not all(isinstance(tag["name"], str) for tag in tags) or not isinstance(more, bool):
+                raise ValueError("its answer is not a list of tags")
+            found.update(tag["name"].removeprefix("v") for tag in tags)
+            if not more:
                 return found
         raise ValueError("too many pages")
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:

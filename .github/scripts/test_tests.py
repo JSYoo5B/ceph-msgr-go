@@ -24,6 +24,22 @@ def registry(*patches, error=None):
     return mock.patch.object(tests, "published", published)
 
 
+# Pages that are JSON but not a list of tags. None of them tells what is published.
+MALFORMED = ({"tags": [{"name": None}], "has_additional": False}, {"tags": [], "has_additional": None},
+             {"tags": {}, "has_additional": False}, {"tags": [None], "has_additional": False})
+
+
+@contextlib.contextmanager
+def registry_page(page):
+    """The Ceph registry answers every request with this page."""
+    tests.published.cache_clear()
+    try:
+        with mock.patch.object(tests.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(json.dumps(page).encode())):
+            yield
+    finally:
+        tests.published.cache_clear()
+
+
 class Selection(unittest.TestCase):
     """Uses the tests of this repository, so it also checks their declarations."""
 
@@ -454,6 +470,13 @@ class Registry(unittest.TestCase):
                 self.answer(*replies)
                 with self.assertRaisesRegex(ValueError, r"registry could not be read \(.*%s.*so only 20\.2\.6, .* can run now" % reason):
                     tests.select(["rgw"], *tests.find_cases(), "19.2.9")
+
+    def test_a_malformed_page_is_not_an_empty_one(self):
+        for page in MALFORMED:
+            with self.subTest(page), registry_page(page), self.assertRaisesRegex(ValueError, "registry could not be read"):
+                tests.select(["rgw"], *tests.find_cases(), "19.2.9")
+        with registry_page({"tags": [], "has_additional": False}), self.assertRaisesRegex(ValueError, "registry has no 19.2.9"):
+            tests.select(["rgw"], *tests.find_cases(), "19.2.9")
 
     def test_a_pinned_patch_needs_no_registry(self):
         self.answer()

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import periodic
-from test_tests import registry
+from test_tests import MALFORMED, registry, registry_page
 
 
 NAMES = ["Test%02d" % number for number in range(40)]
@@ -120,6 +120,13 @@ class Record(unittest.TestCase):
         with registry(error="timed out"), contextlib.redirect_stderr(printed):
             self.assertEqual(set(self.releases(Path("missing"))), set(periodic.tests.RELEASES))
         self.assertIn("::warning title=No newer patches of Ceph 19::the Ceph registry could not be read (timed out)", printed.getvalue())
+
+    def test_a_malformed_registry_page_keeps_the_pinned_patches(self):
+        for page in MALFORMED:
+            printed = io.StringIO()
+            with self.subTest(page), registry_page(page), contextlib.redirect_stderr(printed):
+                self.assertEqual(set(self.releases(Path("missing"))), set(periodic.tests.RELEASES))
+                self.assertIn("::warning title=No newer patches of Ceph 19::the Ceph registry could not be read", printed.getvalue())
 
     def test_a_ledger_of_patches_that_no_longer_run_does_not_stop_it(self):
         self.assertEqual(periodic.visited({"19.2.7": {}, "17.2.7": {}, "19.2.9": {}}), [*periodic.tests.RELEASES, "19.2.9"])

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import ci_command as ci
-from test_tests import registry
+from test_tests import MALFORMED, registry, registry_page
 
 OLD, NEW = "a" * 40, "b" * 40
 DEFAULT = ci.tests.DEFAULT
@@ -467,6 +467,12 @@ class Refusal(Case):
         with registry(error="timed out"):
             self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read (timed out)")
             self.assertEqual(self.say("/ci require rgw on all"), ["ci require: rgw on " + release for release in ci.tests.RELEASES])
+
+    def test_a_malformed_registry_page_is_answered(self):
+        for page in MALFORMED:
+            with self.subTest(page), registry_page(page):
+                self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read")
+                self.assertEqual(self.github.state(), "success")
 
     def test_a_registry_that_fails_later_starts_nothing_and_blocks(self):
         with registry("19.2.9"):
