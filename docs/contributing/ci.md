@@ -249,7 +249,8 @@ same commit cannot satisfy it.
 
 GitHub accepts 256 jobs in one run. A run that would have more, such as this one or
 `/ci require all on all`, gets longer jobs, which `//ceph:job` and the kinds of suites do
-not divide. The number of runners at a time decides how long the whole takes.
+not divide. Only the soak suites keep a job of their own, because they need a fixed
+time. The number of runners at a time decides how long the whole takes.
 
 After the merge nothing runs again. `git_flow.py evidence` proves that this pull
 request tested the tree of the merge, with every job of every release (see

@@ -380,7 +380,16 @@ class Jobs(unittest.TestCase):
         both = {"20.2.6": list(cases), "20.2.4": list(cases)}
         self.assertEqual([job["name"] for job in tests.plan(both, cases)], [job["name"] for job in jobs] * 2)
         with mock.patch.object(tests, "MATRIX", 7):  # one less than they need
-            self.assertEqual([job["name"] for job in tests.plan(both, cases)], ["osd suites (crc)", "osd suites (secure)"] * 2)
+            self.assertEqual([job["name"] for job in tests.plan(both, cases)], ["osd suites (crc)", "osd suites (secure)", "osd suites soak (secure)"] * 2)
+
+    def test_the_soak_shares_no_job_with_other_suites(self):
+        # It is the last case of its area and works for a fixed time, so it was cut off when the suites before it were slow.
+        cases, others = tests.find_cases()
+        soak = {name for name, case in cases.items() if case.suite and "osd_soak" in case.words}
+        self.assertTrue(soak)
+        for wide in (False, True):
+            jobs = tests.split(tests.select(["osd"], cases, others), cases, tests.DEFAULT, wide=wide)
+            self.assertEqual([set(job["cases"]) for job in jobs if soak & set(job["cases"])], [soak])
 
     def test_a_file_can_be_a_job_of_its_own(self):
         cases = {case.name: case for case in (

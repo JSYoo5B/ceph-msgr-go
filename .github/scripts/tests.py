@@ -37,7 +37,7 @@ connection mode:
 The suites of an area are one job for each kind of cluster in SUITE_KINDS. A file
 that takes long is a job of its own, named after itself, if it has a line
 //ceph:job outside the doc comments. A run that would have more than MATRIX jobs
-ignores both.
+ignores both, except for the soak suites.
 
 A selection is a list of words. Each is one of
 
@@ -101,6 +101,9 @@ WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|Snap
 # What tells the suites of an area apart in the names of their jobs: the word of a
 # //ceph:suite line that starts with this, and what the name says for it.
 SUITE_KINDS = {"key_type=aes": "aes", "ip_family=6": "ipv6", "race=1": "race", "osd_replicas=3": "replicated", "osd_soak=": "soak"}
+# Also a job of its own in a run with wide jobs. It works for a fixed time, so it
+# cannot finish when slow suites before it have used up the time of the job.
+ALWAYS_ALONE = "soak"
 
 RUNNER = "ubuntu-24.04"
 MATRIX = 256         # the jobs that GitHub accepts in one matrix
@@ -354,11 +357,12 @@ def topics(paths):
 def split(chosen, cases, release, runner=RUNNER, wide=False):
     """One job for each topic, or kind of suite, and connection mode. If a job
     takes too long, name some of its files after a topic of their own, or give a
-    long file the line //ceph:job. Wide jobs ignore that line and the kinds."""
+    long file the line //ceph:job. Wide jobs ignore that line and the kinds,
+    except ALWAYS_ALONE."""
     named, members = topics({case.path: case.own_job and not wide for case in cases.values()}), collections.defaultdict(list)
     for name in chosen:
         case = cases[name]
-        topic = " ".join([case.area, "suites", *([] if wide else case.kinds)]) if case.suite else named[case.path]
+        topic = " ".join([case.area, "suites", *(kind for kind in case.kinds if not wide or kind == ALWAYS_ALONE)]) if case.suite else named[case.path]
         members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
     return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
