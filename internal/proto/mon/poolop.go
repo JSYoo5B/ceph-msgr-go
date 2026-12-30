@@ -14,6 +14,7 @@ import (
 // (POOL_OP_*) and mon/OSDMonitor.cc enforce_pool_op_caps/preprocess_pool_op/
 // prepare_pool_op (LGPL-2.1; no code copied).
 const (
+	PoolOpDelete              uint32 = 0x02
 	PoolOpCreateSnap          uint32 = 0x11
 	PoolOpDeleteSnap          uint32 = 0x12
 	PoolOpCreateUnmanagedSnap uint32 = 0x21
@@ -23,7 +24,8 @@ const (
 // PoolOp encodes one MPoolOp (header v4/compat 2). The paxos version is zero
 // and the deprecated session fields are -1/0, as for MMonCommand; the header
 // TID is assigned by Session.Call. name is the pool snapshot name for the
-// *Snap operations; snapid names the unmanaged snapshot to delete.
+// *Snap operations; snapid names the unmanaged snapshot to delete. Pool
+// deletion needs an empty name, because the MON skips it if a pool has that name.
 func PoolOp(fsid ceph.FSID, pool uint32, op uint32, snapid uint64, name string) message.Message {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)

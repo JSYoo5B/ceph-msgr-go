@@ -2,8 +2,10 @@ package control
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -84,6 +86,9 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 	defer cleanuptest.Close(c)
 	for name, request := range map[string]PoolOpRequest{
 		"unknown op":            {Pool: 1, Op: 0x01},
+		"name on pool deletion": {Pool: 1, Op: PoolDelete, Name: "delete"},
+		"id on pool deletion":   {Pool: 1, Op: PoolDelete, Snapshot: 1},
+		"oversized deleted id":  {Pool: 1 << 31, Op: PoolDelete},
 		"snapshot without name": {Pool: 1, Op: PoolSnapshotCreate},
 		"nul in name":           {Pool: 1, Op: PoolSnapshotCreate, Name: "a\x00b"},
 		"oversized name":        {Pool: 1, Op: PoolSnapshotRemove, Name: strings.Repeat("x", MaxPoolSnapshotName+1)},
@@ -126,6 +131,121 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 	}
 	if got := requests.Load(); got != 2 {
 		t.Fatal("expected one blocked and one follow-up pool operation, got", got)
+	}
+}
+
+// A deletion carries only the numeric ID, and the signed code and the epoch of
+// its reply reach the caller unchanged.
+func TestPoolDeleteTargetsTheIDAndPreservesTheReply(t *testing.T) {
+	fsid := [16]byte{1, 2, 3}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	options := mockOptions(t, 20, fsid)
+	sent := make(chan cephmon.MonPoolOp, 1)
+	var code atomic.Int32
+	options.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		local, remote := net.Pipe()
+		clienttest.DaemonUntilDisconnect(t, remote, clienttest.Peer{Role: 1, FSID: fsid, Release: 20, Action: clienttest.ControlScript,
+			Command: func(m message.Message) {
+				if request, err := mon.DecodeMonPoolOp(m, 1<<16); err != nil {
+					t.Error("pool deletion wire", err)
+				} else {
+					sent <- request
+				}
+			},
+			Reply: func(m *message.Message) {
+				const result, epoch = 18 + 16, 18 + 16 + 4 // after the paxos prefix and the fsid
+				binary.LittleEndian.PutUint32(m.Front[result:], uint32(code.Load()))
+				binary.LittleEndian.PutUint32(m.Front[epoch:], 0xfffffff0)
+			}})
+		return local, nil
+	}
+	c, err := Dial(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(c)
+	for _, want := range []int32{0, -1, -16} {
+		code.Store(want)
+		result, err := c.PoolOp(ctx, PoolOpRequest{Pool: 0x01020304, Op: PoolDelete})
+		var refused *PoolOpError
+		if want == 0 && err != nil || want < 0 && (!errors.As(err, &refused) || refused.Code != want) {
+			t.Fatal("pool deletion error for code", want, err)
+		}
+		if result.Code != want || result.Epoch != 0xfffffff0 || len(result.Data) != 0 {
+			t.Fatalf("pool deletion result for code %d: %+v", want, result)
+		}
+		request := <-sent
+		if request.Pool != 0x01020304 || request.Op != 0x02 || request.Name != "" || request.SnapID != 0 || request.FSID != fsid {
+			t.Fatalf("pool deletion request %+v", request)
+		}
+	}
+}
+
+// A deletion without a reply has an unknown outcome, whether the caller stops
+// waiting or the session ends. No session sends it again.
+func TestPoolDeleteWithoutReplyIsUnknownAndNotReplayed(t *testing.T) {
+	for name, sessionEnds := range map[string]bool{"wait cancelled": false, "session lost": true} {
+		t.Run(name, func(t *testing.T) {
+			fsid := [16]byte{1, 2, 3}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			options := mockOptions(t, 20, fsid)
+			var deletions, dials atomic.Int32
+			received := make(chan struct{}, 1)
+			options.DialContext = func(context.Context, string, string) (net.Conn, error) {
+				dials.Add(1)
+				local, remote := net.Pipe()
+				clienttest.DaemonUntilDisconnect(t, remote, clienttest.Peer{Role: 1, FSID: fsid, Release: 20, Action: func(m message.Message) clienttest.Action {
+					if m.Type != ceph.PoolOpMessage {
+						return clienttest.ControlScript(m)
+					}
+					if deletions.Add(1) == 1 {
+						received <- struct{}{}
+					}
+					if sessionEnds {
+						_ = remote.Close()
+					}
+					return clienttest.Ignore
+				}})
+				return local, nil
+			}
+			c, err := Dial(ctx, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanuptest.Close(c)
+			before := dials.Load()
+			waitCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			done := make(chan error, 1)
+			go func() {
+				_, err := c.PoolOp(waitCtx, PoolOpRequest{Pool: 4, Op: PoolDelete})
+				done <- err
+			}()
+			select {
+			case <-received:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if !sessionEnds {
+				stop()
+			}
+			var unknown *messenger.OutcomeUnknownError
+			if err := <-done; !errors.As(err, &unknown) {
+				t.Fatal("a deletion without a reply is not an unknown outcome", err)
+			}
+			// The answer to a later command shows that nothing was queued before it.
+			if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+				t.Fatal("command after the lost reply", err)
+			}
+			if recovered := dials.Load() > before; recovered != sessionEnds {
+				t.Fatal("new MON session:", recovered)
+			}
+			if got := deletions.Load(); got != 1 {
+				t.Fatal("deletions sent:", got)
+			}
+		})
 	}
 }
 
