@@ -12,6 +12,9 @@ import (
 )
 
 func TestPublicValuesMatchProtocolConstants(t *testing.T) {
+	if control.PoolDelete != control.PoolOpKind(mon.PoolOpDelete) {
+		t.Error("control.PoolDelete differs from its protocol value")
+	}
 	if control.PoolSnapshotCreate != control.PoolOpKind(mon.PoolOpCreateSnap) {
 		t.Error("control.PoolSnapshotCreate differs from its protocol value")
 	}

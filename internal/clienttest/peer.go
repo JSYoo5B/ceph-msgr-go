@@ -405,7 +405,11 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			if action == Ignore {
 				continue
 			}
-			if err := send(PoolOpReply(cfg.FSID, m)); err != nil {
+			response := PoolOpReply(cfg.FSID, m)
+			if cfg.Reply != nil {
+				cfg.Reply(&response)
+			}
+			if err := send(response); err != nil {
 				return err
 			}
 			continue
