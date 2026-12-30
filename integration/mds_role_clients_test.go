@@ -840,11 +840,8 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	start := func(suffix string) *goMDS {
 		name := fmt.Sprintf("gomds%d%s", stamp, suffix)
 		entity := "mds." + name
-		var created []struct {
-			Key string `json:"key"`
-		}
-		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity,
-			"caps": []string{"mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+		key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds")
+		if err != nil {
 			t.Fatal("MDS credential", entity, err)
 		}
 		t.Cleanup(func() {
@@ -852,10 +849,6 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 			defer stop()
 			adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 		})
-		key, err := ceph.ParseKey(created[0].Key)
-		if err != nil {
-			t.Fatal(err)
-		}
 		bound, err := net.Listen("tcp4", net.JoinHostPort(host.String(), "0"))
 		if err != nil {
 			t.Fatal(err)

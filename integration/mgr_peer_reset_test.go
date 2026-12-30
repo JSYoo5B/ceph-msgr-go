@@ -750,10 +750,8 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 	name := fmt.Sprintf("gorst%d", time.Now().UnixNano()%1_000_000)
 	entity := "mgr." + name
-	var created []struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"}), &created); err != nil || len(created) != 1 {
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
+	if err != nil {
 		t.Fatal("scoped MGR credential", err)
 	}
 	defer func() {
@@ -761,10 +759,6 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := ceph.ParseKey(created[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var localMu sync.Mutex
 	var local netip.Addr
 	daemon, err := mgr.Dial(ctx, mgr.Options{

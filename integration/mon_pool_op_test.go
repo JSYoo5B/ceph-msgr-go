@@ -513,25 +513,16 @@ func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
 		}
 		return result
 	}
-	created := mon(ctx, map[string]any{"prefix": "auth get-or-create", "entity": entity, "format": "json",
-		"caps": []string{"mon", "allow r", "osd", "allow rw pool=ceph-msgr-owned-pool-1"}})
+	options := integrationOptions(t)
+	key, err := testcluster.CreateKey(ctx, c, options.ConnectionMode, entity, "mon", "allow r", "osd", "allow rw pool=ceph-msgr-owned-pool-1")
+	if err != nil {
+		t.Fatal("scoped credential", err)
+	}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		mon(cleanup, map[string]any{"prefix": "auth rm", "entity": entity})
 	})
-	var keys []struct {
-		Entity string `json:"entity"`
-		Key    string `json:"key"`
-	}
-	if err := json.Unmarshal(created.Data, &keys); err != nil || len(keys) != 1 || keys[0].Entity != entity {
-		t.Fatal("auth get-or-create output", err)
-	}
-	options := integrationOptions(t)
-	key, err := ceph.ParseKey(keys[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	options.Key, options.Identity = key, entity
 	options.EnableOSD = true
 	if isReplicatedPGFixtureProfile() {

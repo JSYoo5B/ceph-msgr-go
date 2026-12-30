@@ -62,8 +62,8 @@ func TestCephDaemonLogIntegration(t *testing.T) {
 			ctx, stop := context.WithTimeout(ctx, time.Minute)
 			defer stop()
 			entity := tc.role + "." + tc.id
-			var keys []struct{ Key string }
-			if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile " + tc.role, "osd", "allow *", "mds", "allow *", "mgr", "allow *"}, "format": "json"}), &keys); err != nil || len(keys) != 1 {
+			key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile "+tc.role, "osd", "allow *", "mds", "allow *", "mgr", "allow *")
+			if err != nil {
 				t.Fatal("daemon key", err)
 			}
 			defer func() {
@@ -71,10 +71,6 @@ func TestCephDaemonLogIntegration(t *testing.T) {
 				defer cancel()
 				adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 			}()
-			key, err := ceph.ParseKey(keys[0].Key)
-			if err != nil {
-				t.Fatal(err)
-			}
 			addr := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.50:6800"), Nonce: 1}}
 			var session daemonLogSession
 			var next func() (*cephmon.LogAck, map[string]string, error)

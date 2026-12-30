@@ -122,50 +122,18 @@ func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, s
 	t.Helper()
 	name := fmt.Sprintf("gostandby%d", time.Now().UnixNano())
 	entity := "mgr." + name
-	var created []struct{ Key string }
-	data := adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": []string{"mon", "allow profile mgr", "osd", "allow *", "mds", "allow *"}, "format": "json"})
+	base := integrationOptions(t)
+	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
+	if err != nil {
+		t.Fatal("scoped MGR credential", err)
+	}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		defer adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "mgr fail", "who": name})
 	})
-	if json.Unmarshal(data, &created) != nil || len(created) != 1 {
-		t.Fatal("scoped MGR credential")
-	}
-	key, err := ceph.ParseKey(created[0].Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := integrationOptions(t)
 	base.Monitors = []string{seed}
-	// The MON that issued the credential may be ahead of the allocator.
-	// Wait for readback there before the first standby authentication.
-	allocator, err := control.Dial(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(allocator)
-	raw, err := json.Marshal(map[string]string{"prefix": "auth get", "entity": entity, "format": "json"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		result, err := allocator.MonCommand(ctx, ceph.Command{JSON: raw})
-		if result.Code != -2 {
-			var found []struct{ Key string }
-			if err != nil || json.Unmarshal(result.Data, &found) != nil || len(found) != 1 || found[0].Key != created[0].Key {
-				t.Fatal("standby credential readback", result.Code, err)
-			}
-			break
-		}
-		t.Log("standby credential not yet visible at allocating MON")
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
 	d, err := mgr.Dial(ctx, mgr.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: base.DialContext})
 	if err != nil {
 		t.Fatal(err)
