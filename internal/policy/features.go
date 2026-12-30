@@ -35,7 +35,8 @@ func featuresForRole(role uint8) uint64 {
 	if role == uint8(ceph.EntityTypeOSD) {
 		// Implemented OSD object-locator and PGID64 encodings. In particular,
 		// omit CRUSH, upmap, resend-on-split and new OSD reply encoding bits,
-		// except the CRUSH_V2 admission bit erasure-code rules require.
+		// except the CRUSH_V2 admission bit erasure-code rules require. A
+		// caller that evaluates default CRUSH maps adds defaultCrushFeatures.
 		return Features | 1<<ceph.FeatureObjectLocator | clientMapFeatures | crushV2AdmissionFeature
 	}
 	return Features
@@ -60,6 +61,14 @@ const replicatedPGReplyV8Features uint64 = replicatedPGV8Features | 1<<ceph.Feat
 // CRUSH_MSR is a distinct feature (38|57) and is not enabled here.
 const replicatedPGRequestV9Features uint64 = replicatedPGReplyV8Features | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerJewel
 
+// defaultCrushFeatures is what OSDMap::get_features (src/osd/OSDMap.cc)
+// requires for default tunables and straw2 buckets, apart from
+// CRUSH_TUNABLES5 (58), which the reply v8 profile already carries. The bits
+// only admit the session: no OSDMap or CRUSH encoder reads them, and
+// OSDMap::SIGNIFICANT_FEATURES omits them. Bit 41 is also
+// OSD_PRIMARY_AFFINITY, so offering it admits maps with a changed affinity.
+const defaultCrushFeatures uint64 = 1<<ceph.FeatureCrushTunables | 1<<ceph.FeatureCrushTunables2 | 1<<ceph.FeatureCrushTunables3 | 1<<ceph.FeatureCrushV4
+
 func handshakeFeatures(role uint8, profile Profile) (supported, required uint64) {
 	supported, required = featuresForRole(role), messenger.RequiredFeatures
 	if role == uint8(ceph.EntityTypeMon) {
@@ -80,6 +89,9 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 		if profile.OSDCache {
 			supported |= 1 << ceph.FeatureOSDCachePool
 			required |= 1 << ceph.FeatureOSDCachePool
+		}
+		if profile.OSDCrush {
+			supported |= defaultCrushFeatures
 		}
 		if profile.PG || profile.Reply || profile.Request {
 			supported |= replicatedPGV8Features

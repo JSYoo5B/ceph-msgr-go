@@ -50,6 +50,27 @@ type Options struct {
 	// SourceIgnoreCache); it adds no cache-tier discovery, routing, promotion
 	// or replay policy.
 	EnableOSDCachePools bool
+	// EnableOSDDefaultCrush lets OSD sessions meet the CRUSH requirements of a
+	// cluster with default tunables and straw2 buckets. Without it, those OSDs
+	// refuse every session of this client with ceph.ErrFeatures.
+	//
+	// Setting it states that the caller chooses each target as the stock client
+	// does for the current map. That covers straw2 buckets, the local and total
+	// retry tunables, chooseleaf_descend_once, chooseleaf_vary_r,
+	// chooseleaf_stable and the primary affinity of each OSD. Primary affinity
+	// is part of the statement because it shares feature bit 41 with
+	// chooseleaf_vary_r, so an OSD cannot refuse a caller that evaluates only
+	// one of them. The library computes no placement and cannot check the
+	// statement. A request to a wrongly computed target can be dropped without
+	// a reply.
+	//
+	// It requires EnableOSD and a ReplyV8 or RequestV9 OSDProfile, because
+	// chooseleaf_stable shares feature bit 58 with the v8 reply encoding. Dial
+	// refuses other combinations before network activity. It changes only what
+	// OSD sessions offer: MON, MGR and MDS sessions stay as they are, and the
+	// OSD does not have to support the added features. A map that requires
+	// another missing feature, such as CRUSH_MSR, is still refused.
+	EnableOSDDefaultCrush bool
 	// EnableMDSMaps opts MON sessions into the current Tentacle MDSENC map
 	// encoding before Dial. It permits explicit raw filesystem/MDS map watches;
 	// it requests no MDS service ticket and enables no MDS daemon or CephFS API.

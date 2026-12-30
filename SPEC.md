@@ -684,7 +684,18 @@ even for command-only clients. Client, MDS and OSD MON sessions pair bit 21 with
 OSDMAP_ENC (39) to preserve CRUSH choose arguments in full maps. The MGR
 role offers all significant OSDMap bits to receive the stored map encoding.
 These sessions deliver opaque map bytes without computing placement. Client
-OSD sessions negotiate I/O features independently.
+OSD sessions negotiate I/O features independently. A cluster with default
+tunables and straw2 buckets requires CRUSH_TUNABLES (18), CRUSH_TUNABLES2 (25),
+CRUSH_TUNABLES3 (41), CRUSH_V4 (48) and CRUSH_TUNABLES5 (58) from every client
+of an OSD (`OSDMap::get_features` in src/osd/OSDMap.cc). The first four only
+admit the session and select no encoding. Client OSD sessions offer them only
+with `EnableOSDDefaultCrush`, by which the caller states that it evaluates
+these CRUSH features. The option needs a profile with v8 replies, which carries
+bit 58. Bit 41 is also OSD_PRIMARY_AFFINITY. Negotiation cannot tell the two
+apart, so the caller's statement includes primary affinity. Without the option
+such OSDs refuse the session before any object request. Stock OSDs of v18.2.7,
+v19.2.8, v20.2.4, v20.2.6 and v21.2.2 identified a client with the option.
+Placement and object I/O on default maps are left to the consumer to verify.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
 admission-only exception for both roles. Daemon-role sessions follow the stock
 daemon's messenger policy for the same session type. A bit a stock peer requires

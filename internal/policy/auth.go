@@ -70,6 +70,9 @@ type Profile struct {
 	// OSDCache requires the cache-pool capability on OSD sessions only,
 	// independently of the request and reply encodings.
 	OSDCache bool
+	// OSDCrush offers the features of default CRUSH maps on OSD sessions only,
+	// for a caller that evaluates them. The peer need not support them.
+	OSDCrush bool
 	// PG selects the fixed replicated PG request v8 profile on OSD sessions.
 	PG bool
 	// Reply selects OSD reply v8 and includes PG even when PG is false.
