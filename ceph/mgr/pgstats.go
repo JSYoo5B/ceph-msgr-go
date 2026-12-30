@@ -4,20 +4,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// ObjectStatSum is object_stat_sum_t version 20, in its field order.
-type ObjectStatSum struct {
-	NumBytes, NumObjects, NumObjectClones, NumObjectCopies                        int64
-	NumObjectsMissingOnPrimary, NumObjectsDegraded, NumObjectsUnfound             int64
-	NumRead, NumReadKB, NumWrite, NumWriteKB, NumScrubErrors                      int64
-	NumObjectsRecovered, NumBytesRecovered, NumKeysRecovered                      int64
-	NumShallowScrubErrors, NumDeepScrubErrors, NumObjectsDirty, NumWhiteouts      int64
-	NumObjectsOmap, NumObjectsHitSetArchive, NumObjectsMisplaced                  int64
-	NumBytesHitSetArchive, NumFlush, NumFlushKB, NumEvict, NumEvictKB, NumPromote int64
-	NumFlushModeHigh, NumFlushModeLow, NumEvictModeSome, NumEvictModeFull         int32
-	NumObjectsPinned, NumObjectsMissing, NumLegacySnapsets, NumLargeOmapObjects   int64
-	NumObjectsManifest, NumOmapBytes, NumOmapKeys, NumObjectsRepaired             int64
-}
-
 // PGLocationCount is one object_location_counts entry: a set of shards
 // and its count.
 type PGLocationCount struct {
@@ -41,7 +27,7 @@ type PGStat struct {
 	ParentSplitBits                uint32
 	LastScrub                      ceph.EVersion
 	LastScrubStamp                 ceph.UTime
-	Sum                            ObjectStatSum
+	Sum                            ceph.ObjectStatSum
 	LogSize, OnDiskLogSize         int64
 	Up, Acting                     []int32
 	LastFresh, LastChange          ceph.UTime
@@ -83,16 +69,6 @@ type PGStat struct {
 	ScrubNumToReserve              uint8
 }
 
-// StoreStatfs is store_statfs_t.
-type StoreStatfs struct {
-	Total, Available, InternallyReserved uint64
-	Allocated, DataStored                int64
-	DataCompressed                       int64
-	DataCompressedAllocated              int64
-	DataCompressedOriginal               int64
-	OmapAllocated, InternalMetadata      int64
-}
-
 // OSDAlerts is one os_alerts entry: an OSD-local index and its alert map.
 type OSDAlerts struct {
 	Index  int32
@@ -126,7 +102,7 @@ type OSDStat struct {
 	Seq                                uint64
 	NumPGs                             uint32
 	KBUsedData, KBUsedOmap, KBUsedMeta int64
-	Statfs                             StoreStatfs
+	Statfs                             ceph.StoreStatfs
 	Alerts                             []OSDAlerts
 	NumShardsRepaired                  uint64
 	NumOSDs, NumPerPoolOSDs            uint32
@@ -143,7 +119,7 @@ type PGStatEntry struct {
 // PoolStatfs is one pool_stat map entry.
 type PoolStatfs struct {
 	Pool   int64
-	Statfs StoreStatfs
+	Statfs ceph.StoreStatfs
 }
 
 // PGStats is a received MPGStats. PGs and PoolStats are in the encoded

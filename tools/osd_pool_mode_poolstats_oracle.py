@@ -1,5 +1,6 @@
 """Read the first owned pool through the stock librados C client."""
 import ctypes as C
+import json
 
 from osd_pool_oracle import oracle_mode, pool_name
 
@@ -17,17 +18,27 @@ class PoolStat(C.Structure):
 
 @oracle_mode
 def mode_poolstats(rados, cluster, request, out):
-    """Return object count without converting librados storage accounting."""
+    """Return the librados object count and the pool's entry in the MGR's PG dump.
+
+    The entry is what `ceph pg dump pools --format json` prints. It is null
+    until the MGR has the pool's statistics.
+    """
     if request:
         raise ValueError("poolstats takes no arguments")
     stat = PoolStat()
     read = rados.lib.rados_ioctx_pool_stat
     read.argtypes = [C.c_void_p, C.POINTER(PoolStat)]
     read.restype = C.c_int
+    pool_id = rados.lib.rados_ioctx_get_id
+    pool_id.argtypes, pool_id.restype = [C.c_void_p], C.c_int64
     name = pool_name(1)
     io = rados.ioctx(cluster, name)
     try:
         rados.native.check(read(io, C.byref(stat)))
-        return {"pool": name, "num_objects": stat.num_objects}
+        code, raw = rados.mgr(cluster, {"prefix": "pg dump", "dumpcontents": ["pools"], "format": "json"})
+        rados.native.check(code)
+        pool = pool_id(io)
+        entries = [e for e in json.loads(raw)["pool_stats"] if e["poolid"] == pool]
+        return {"pool": name, "num_objects": stat.num_objects, "pool_stats": entries[0] if entries else None}
     finally:
         rados.lib.rados_ioctx_destroy(io)
