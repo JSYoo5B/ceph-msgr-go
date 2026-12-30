@@ -23,7 +23,9 @@ A test that others start, such as one in a suite, names its first release itself
 testcluster.NeedsCeph(t, 20) is its first statement.
 
 The clusters of a file that imports a package of daemon/, or lies in one, start
-with Tentacle without since=: SPEC.md supports the daemon roles from there on.
+with Tentacle without since=: SPEC.md supports the daemon roles from there on. So
+do those of a test with ErasureOptimized in its name, for the optimized
+erasure-coded pools that Tentacle introduced.
 
 Files are named after what they are about, and so are the jobs. The start of a
 name that three files share is a topic, and each topic is one job for each
@@ -81,14 +83,16 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS,
-            "19.2.8": ("mon", "mgr", "mds", "rbd", "rgw"), "18.2.7": ("mon", "mgr", "rbd")}
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": AREAS, "18.2.7": ("mon", "mgr", "rbd")}
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
                    r"|OSDReplicatedPG|OSDReplyV8|OSDRequestV9|OSDRoleControl|MDSSessions|MDSCephFSData|MDSCephFSInodeRequests"
                    r"|MDSCephFSMultiReconnect|MDSRoleControl|RBDGroupSnapshot)?Integration|TestRGWNativeCheckpointIntegration")
+# Erasure-coded pools have allow_ec_optimizations from Tentacle on. A test that
+# creates one with it says so in its name.
+ERASURE_OPTIMIZED_SINCE = 20
 # SPEC.md supports the daemon roles from Tentacle on, and earlier releases only for
 # clients. A test of a role uses the packages of daemon/.
 DAEMON_ROLES_SINCE = 20
@@ -125,7 +129,8 @@ class Case:
         self.area = area_of(path)
         self.kinds = [kind for start, kind in SUITE_KINDS.items() if any(word.startswith(start) for word in words)]
         self.manual = "manual" in self.words
-        self.since = max(since, first_release(self.words.get("since")))  # of the cluster
+        self.since = max(since, ERASURE_OPTIMIZED_SINCE if "ErasureOptimized" in test else 0,
+                         first_release(self.words.get("since")))         # of the cluster
         self.needs = needs                                               # of the test itself, by NeedsCeph
 
     def runs_on(self, release):

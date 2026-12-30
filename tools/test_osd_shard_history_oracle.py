@@ -284,6 +284,23 @@ class SnapshotTest(unittest.TestCase):
         self.assertTrue(shard["complete"], shard["failures"])
         self.assertEqual((shard["partial_writes_last_complete"], shard["partial_writes_last_complete_epoch"]),
                          ([{"shard": 1, "from": "28'2", "to": "28'3"}, {"shard": 3, "from": "28'3", "to": "28'3"}], 28))
+        names = ("shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch")
+        for family, release in shard_history.native_env.RELEASES.items():
+            with self.subTest(family), patch.object(shard_history.native_env, "ORACLE_RELEASE", release):
+                capture = Capture()
+                capture.set_file(1, "info", edited(lambda d: [d.pop(name) for name in names]))
+                if release["number"] < 20:  # only the PG ID names the shard
+                    shard = capture.snapshot()["shards"][1]
+                    self.assertTrue(shard["complete"], shard["failures"])
+                    self.assertEqual((shard["partial_writes_last_complete"], shard["partial_writes_last_complete_epoch"]), ([], 0))
+                else:
+                    self.refused(capture, "shard 1 (osd.3): info: offline info has no shard ID", shard=1)
+                for name in names:  # some of the three are never missing alone
+                    capture = Capture()
+                    capture.set_file(1, "info", edited(lambda d: d.pop(name)))
+                    self.refused(capture, "shard 1 (osd.3): info: ", shard=1)
+                with self.assertRaisesRegex(shard_history.HistoryError, "no shard ID"):  # of a replicated PG
+                    shard_history.info_fields({"pgid": "3.7", "last_update": "1'1", "last_complete": "1'1", "log_tail": "0'0"}, "3.7")
         cases = {
             "no shard": edited(lambda d: d.pop("shard")),
             "numeric shard": edited(lambda d: d.update(shard=1)),

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"reflect"
@@ -169,6 +170,11 @@ type readCompoundModel struct {
 	version uint64
 	seconds int64
 	nanos   int64
+	// valuesClear says that a successful GetOmapValues has the result 0 instead
+	// of the one carried to it. Only Squid does so: do_osd_ops assigns the return
+	// value of omap_iterate to the result of the request (determined from Ceph
+	// v19.2.8 src/osd/PrimaryLogPG.cc; v18.2.7, v20.2.6 and v21.2.2 do not).
+	valuesClear bool
 }
 
 // seedReadCompound writes one owned head natively and returns its model.
@@ -197,7 +203,8 @@ func seedReadCompound(t *testing.T, ctx context.Context, slot int, object string
 			t.Fatal("native seed xattr differs", object, name)
 		}
 	}
-	return readCompoundModel{object: object, data: data, attrs: attrs, omap: omap, version: r.State.Version, seconds: r.State.Seconds, nanos: r.State.Nanos}
+	return readCompoundModel{object: object, data: data, attrs: attrs, omap: omap, version: r.State.Version, seconds: r.State.Seconds, nanos: r.State.Nanos,
+		valuesClear: testcluster.FixtureRelease(t).Number == 19}
 }
 
 func nativeReadCompoundRun(t *testing.T, ctx context.Context, slot int, object string, ops []readCompoundOp) nativeReadCompound {
@@ -292,7 +299,7 @@ func sameXattrMaps(a, b map[string][]byte) bool {
 // STAT, ASSERT_VER, the OMAP page and by-keys reads and OMAP_CMP assign it
 // only on failure), so its per-op result is the previous operation's, for
 // example the 1 of a true CMPXATTR. Every other operation here assigns its
-// own result.
+// own result, and so does GetOmapValues where valuesClear says so.
 func rcCarriesResult(code osd.Opcode) bool {
 	switch code {
 	case osd.Stat, osd.AssertVersion, osd.GetOmapKeys, osd.GetOmapValues, osd.GetOmapValuesByKeys, osd.CompareOmap:
@@ -343,7 +350,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			continue
 		}
 		want := op.want
-		if rcCarriesResult(op.op.Code) {
+		if rcCarriesResult(op.op.Code) && (op.op.Code != osd.GetOmapValues || !model.valuesClear) {
 			want = carry
 		}
 		if i == failing {

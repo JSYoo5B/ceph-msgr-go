@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ func TestCephOSDErasureFailoverIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedFailoverIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20) // earlier releases have no optimized pools
 	erasureFailoverScenario(t, erasureK2M1, true, "")
 }
 
