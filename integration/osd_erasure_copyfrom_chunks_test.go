@@ -40,8 +40,9 @@ import (
 //     support OMAP (9713-9716), before it looks at the cursor; the copy is
 //     answered with reply_op_error (CopyFromCallback::finish, 344-368), which
 //     logs nothing, and a started temporary object is removed afterwards. So
-//     an erasure-coded destination refuses every source with OMAP or a
-//     header: after its data was staged when the OMAP comes in a later
+//     an erasure-coded destination without OMAP support (any before
+//     Umbrella, and one without optimizations) refuses every source with
+//     OMAP or a header: after its data was staged when the OMAP comes in a later
 //     chunk, at once when it comes in the first.
 //   - An erasure-coded PG keeps one collection per shard, and the primary
 //     names its temporary object after its own <pgid>s<shard>
@@ -158,9 +159,11 @@ func (c copyErasureCell) label() string { return c.name + "/" + c.source }
 // log.
 //
 // This classifies a server restriction: an erasure-coded destination refuses
-// a source with OMAP or a header. An optimized destination of Umbrella takes the
-// OMAP, so the cells with an OMAP source do not run there. The client does not inspect the source and
-// does not emulate the copy. The k=3,m=1 and k=4,m=2 destinations, EC
+// a source with OMAP or a header. An optimized destination of Umbrella stores
+// the OMAP. There both copies with an OMAP source are answered with 0 and the
+// source's user version, leave what the data copy leaves, and the destination
+// holds natively the entries and the header of the source. The client does not inspect the
+// source and does not emulate the copy. The k=3,m=1 and k=4,m=2 destinations, EC
 // sources and a loss between chunks follow. Not verified: other plugins,
 // unoptimized EC pools, and pg_temp placements.
 //
@@ -204,11 +207,6 @@ func runCopyErasureChunks(t *testing.T, width erasureWidth, name string) {
 	for _, tc := range copyPrimaryChangeCases {
 		for _, source := range []string{"data", "omap-second-chunk", "omap-single-chunk"} {
 			cell := copyErasureCell{tc, source}
-			if source != "data" && erasureOptimizedAccepts() {
-				// Issue 996 brings these back with the OMAP of the copy.
-				t.Logf("not run: %s, whose copy this release accepts on an optimized pool", cell.label())
-				continue
-			}
 			t.Run(cell.label(), func(t *testing.T) {
 				receipt := copyChunkMutationReceipt{Cell: cell.label(), Mutation: "none", Chunk: uint64(limit)}
 				defer func() {
@@ -231,6 +229,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 
 	var write osd.Reply
 	var copied nativeXattrSnapshot
+	var sourceOmap *omapWriteState
 	switch cell.source {
 	case "data":
 		data := make([]byte, 2*limit)
@@ -257,15 +256,32 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		var state omapWriteState
 		write, state = r.writeOmapSource(data, []byte("ec header"), entries)
 		copied, receipt.OmapEntries, receipt.SourceOmap = state.nativeXattrSnapshot, len(entries), omapDigest(t, state)
+		sourceOmap = &state
+	}
+	sourceKeys := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}}
+	want, user := int32(0), copied.Version
+	if sourceOmap != nil && !erasureOptimizedAccepts() {
+		want, user = -95, 0
+	}
+	settle := func(h *copyChunkHold, reply osd.Reply) {
+		r.settleChunkCopy(h, reply, seeded, copied, sourceKeys, true, receipt)
+		if sourceOmap == nil || want != 0 {
+			return
+		}
+		final := poolOmapState(t, ctx, 2, r.dest)
+		receipt.FinalOmap = omapDigest(t, final)
+		if !sameOmap(t, final, *sourceOmap) {
+			t.Fatalf("the destination OMAP %s is not the source's %s", receipt.FinalOmap, receipt.SourceOmap)
+		}
+		t.Logf("destination OMAP %s equals the source's (%d entries)", receipt.FinalOmap, receipt.OmapEntries)
 	}
 	receipt.SourceBytes, receipt.CopiedUser = len(copied.Data), copied.Version
-	sourceKeys := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}}
 
 	route, src := r.placeForCopy()
 	request := r.copyRequest(cell.code, route)
 	if cell.source == "omap-single-chunk" {
-		// One chunk: the refusal comes with the first copy-get's answer and
-		// no temporary object is started.
+		// One chunk: the answer comes with the first copy-get's and no
+		// temporary object is started.
 		o := mutationConnection(t, r.client, ctx, route)
 		reply, err := o.Request(ctx, request)
 		_ = o.Close()
@@ -273,14 +289,14 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		t.Logf("answered: code=%d ops=%v tid=%d attempt=%d err=%v", reply.Code, receipt.Reply.OpResults, reply.Transaction, reply.RetryAttempt, err)
 		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || server.Code != reply.Code || errors.As(err, &unknown) {
+		if want == 0 && err != nil || want != 0 && (!errors.As(err, &server) || server.Code != reply.Code || errors.As(err, &unknown)) {
 			t.Fatalf("the single-chunk copy ended with %v (code %d)", err, reply.Code)
 		}
-		if err := judgeChunkAnswer(-95, reply, reply.Submission.Transaction, 0); err != nil || reply.Transaction == 0 {
+		if err := judgeChunkAnswer(want, reply, reply.Submission.Transaction, user); err != nil || reply.Transaction == 0 {
 			t.Fatal(err)
 		}
 		h := &copyChunkHold{route: route, op: opsInFlightOp{TID: reply.Transaction}}
-		r.settleChunkCopy(h, reply, seeded, copied, sourceKeys, false, receipt)
+		settle(h, reply)
 		return
 	}
 	cursors := []int{0, 0}
@@ -288,17 +304,13 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 	h := r.holdAtChunk(request, route, src, 2, 0, copied.Version, cursors, &receipt.Steps)
 	receipt.BarrierReqid, receipt.HeldChunk, receipt.Temporary = h.op.Reqid, h.read.OSDOps, h.temp
 	reply := r.awaitHeld(h, receipt)
-	want, user := int32(0), copied.Version
-	if cell.source != "data" {
-		want, user = -95, 0
-	}
 	if err := judgeChunkAnswer(want, reply, h.op.TID, user); err != nil {
 		t.Fatal(err)
 	}
 	if now := poolObserve(t, ctx, 1, r.source, "", ""); !sameNative(now, copied) {
 		t.Fatalf("the copy changed its source: %s; was %s", nativeDigest(now), nativeDigest(copied))
 	}
-	r.settleChunkCopy(h, reply, seeded, copied, sourceKeys, true, receipt)
+	settle(h, reply)
 }
 
 func TestCopyFromErasureChunkJudgements(t *testing.T) {

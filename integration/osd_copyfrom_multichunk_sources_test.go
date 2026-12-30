@@ -485,7 +485,7 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 // destination is the complete copy, OMAP and header included, logged once
 // and bound to the source write.
 //
-// Not verified: EC destinations with OMAP (refused; the losses between
+// Not verified: a loss with OMAP on an EC destination (the losses between
 // chunks on a four-OSD EC destination are covered by
 // TestCephOSDErasureOptimizedK2M2CopyFromChunkLossIntegration), the legacy one-PG
 // pools, a loss before this replicated

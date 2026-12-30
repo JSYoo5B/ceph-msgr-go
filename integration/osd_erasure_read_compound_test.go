@@ -17,7 +17,7 @@ import (
 // read-only compound shapes the client admits for an erasure-coded
 // placement, one shape at a time, on an optimized isa k=2,m=2 pool over the
 // four-OSD BlueStore topology. One head is seeded natively with 8 KiB and
-// two xattrs; the pool takes no OMAP. Each shape is sent by Go to the
+// two xattrs, and no OMAP. Each shape is sent by Go to the
 // primary shard and as one librados C read op of the same operations
 // (tools/osd_pool_mode_readcompound_oracle.py), and judged like
 // TestCephOSDReadCompoundLaterErrorIntegration: aggregate, every operation's
@@ -28,20 +28,22 @@ import (
 // and CMPEXT, READ with a true CMPXATTR, whose result 1 is the aggregate),
 // operations with output without an extent read (STAT, GETXATTRS and a
 // read-mode CALL of cls_hello say_hello; GETXATTRS with a true CMPXATTR), and
-// the OMAP reads, which an EC pool answers as an object without OMAP: empty
+// the OMAP reads, which the pool answers for an object without OMAP: empty
 // pages, an empty by-keys map and an OMAP_CMP of an absent key against an
 // empty value that holds (pinned PrimaryLogPG.cc do_osd_ops reads OMAP only
-// when the object has it, and supports_omap is false for EC in osd_types.h).
+// when the object has it).
 //
 // Refused by the server, each a server restriction or a server answer, not
 // a client feature: an OMAP write gets -EOPNOTSUPP (-95), so an EC object
-// never has OMAP; a read-mode CALL whose method reads object data (cls_hello
+// never has OMAP there; a read-mode CALL whose method reads object data (cls_hello
 // replay, cls_cxx_read) gets -EOPNOTSUPP at that operation, since SYNC_READ
 // is refused on EC, with the earlier STAT output kept; rbd.get_object_prefix
 // gets -ENOENT at that operation for the absent OMAP key; a false CMPXATTR and
 // a CMPEXT mismatch after an asynchronous READ keep that READ's bytes, and
 // ASSERT_VER below the version fails first with no output. Umbrella accepts the
-// OMAP write and hello.replay on this optimized pool, so these two do not run there.
+// OMAP write and hello.replay on this optimized pool: replay returns the first
+// 1,100 bytes of the object to both clients, and the OMAP write, sent to an
+// object of its own, leaves the same entry as the native one.
 //
 // Refused by the client before submission, with the next transaction ID
 // unchanged: the CHECKSUM and SPARSE_READ compound subsets, which stay
@@ -110,6 +112,11 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 	v := model.version
 	wrong := bytes.Clone(data[16:20])
 	wrong[3] ^= 0xff
+	// hello.replay reads object data, and the refusal ends the vector.
+	replay, replayCode, replayFailing := rcCall("hello", "replay", nil, nil), int32(-95), 1
+	if erasureOptimizedAccepts() {
+		replay.output, replayCode, replayFailing = data[:1100], 0, -1
+	}
 	cases := []struct {
 		name    string
 		ops     []readCompoundOp
@@ -122,18 +129,13 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		{"stat-xattrs-say-hello", []readCompoundOp{rcStat(), rcXattrs(), rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))}, 0, -1},
 		{"xattrs-cmpxattr-true", []readCompoundOp{rcXattrs(), rcCmpXattr("b", osd.XattrEqual, []byte{0, 255, 'b', 0})}, 1, -1},
 		{"omap-reads-empty", []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, cephosd.OmapEqual)}, 0, -1},
-		{"stat-replay-eopnotsupp", []readCompoundOp{rcStat(), rcCall("hello", "replay", nil, nil)}, -95, 1},
+		{"stat-replay", []readCompoundOp{rcStat(), replay}, replayCode, replayFailing},
 		{"xattrs-object-prefix-enoent", []readCompoundOp{rcXattrs(), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("z"), rcHello("z"))}, -2, 1},
 		{"read-cmpxattr-false-assert", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcAssert(v)}, -125, 1},
 		{"read-cmpext-mismatch-read", []readCompoundOp{rcRead(0, 8), rcCmpExt(16, wrong), rcRead(8, 8)}, -4098, 1},
 		{"assert-lower-read", []readCompoundOp{rcAssert(v - 1), rcRead(0, 8)}, -34, 0},
 	}
 	for _, tc := range cases {
-		if tc.code == -95 && erasureOptimizedAccepts() {
-			// Issue 996 brings it back with the output of the method.
-			t.Logf("not run: %s, which this release accepts on an optimized pool", tc.name)
-			continue
-		}
 		t.Run(tc.name, func(t *testing.T) {
 			ops := make([]osd.Operation, len(tc.ops))
 			for i, op := range tc.ops {
@@ -148,21 +150,25 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 			return
 		}
 	}
-	if erasureOptimizedAccepts() {
-		// Issue 996 covers the OMAP writes that this release accepts.
-		t.Log("not run: omap-write-eopnotsupp, which this release accepts on an optimized pool")
-	} else {
-		t.Run("omap-write-eopnotsupp", func(t *testing.T) {
-			set := osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k1", Value: []byte("v1")}}}}
-			r := replicatedPGRequest(route, set)
-			r.ModificationTime = osd.Time{Seconds: 1700000800}
-			reply, err := o.Request(ctx, r)
-			var server *osd.Error
-			if !errors.As(err, &server) || server.Code != -95 || reply.Code != -95 || len(reply.Operations) != 1 || reply.Operations[0].Code != osd.SetOmapValues {
-				t.Fatal("an EC OMAP write was not refused with -95", reply.Code, err)
+	t.Run("omap-write", func(t *testing.T) {
+		ops := []ecOp{ecOmapSet("k1", []byte("v1"))}
+		if erasureOptimizedAccepts() {
+			const mine, mirror = object + "-omap", object + "-omap-native"
+			target := poolPlace(t, ctx, 1, mine, "")
+			facts.checkPlacement(t, target)
+			own := mutationConnection(t, c, ctx, target)
+			if own != o { // one OSD has one shared handle, which the later checks use
+				defer cleanuptest.Close(own)
 			}
-		})
-	}
+			seed := &ecHead{data: data, attrs: model.attrs, omap: map[string][]byte{"k0": []byte("v0")}, header: []byte("seeded")}
+			erasureAcceptedVector(t, ctx, own, ecRequest(target, 1700000800, ops), ops, mine, mirror, seed, func(h *ecHead) { h.omap["k1"] = []byte("v1") }, "", c.Snapshot().GlobalID)
+			return
+		}
+		reply, err := o.Request(ctx, ecRequest(route, 1700000800, ops))
+		if err := judgeRefusedVector(ops, 0, -95, reply, err); err != nil {
+			t.Fatal("an EC OMAP write:", err)
+		}
+	})
 	t.Run("re-execution-doubles-a-call-natively", func(t *testing.T) {
 		say := rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))
 		for _, tc := range []struct {

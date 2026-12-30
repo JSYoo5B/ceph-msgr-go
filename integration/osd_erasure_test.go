@@ -31,9 +31,9 @@ func erasureOptimizedAccepts() bool { return testcluster.RunsCeph(21) }
 // to the PG primary with that primary's shard in spg_t (replicated-PG
 // profiles) or with the raw hash the OSD maps itself (object-hash profile).
 // The independent native client observes every result. OMAP SETVALS is
-// refused with -EOPNOTSUPP (an optimized pool of Umbrella accepts it, which
-// is not checked here), and a request with NO_SHARD or another shard is
-// never answered, so it ends as an unknown outcome. A watch receives a NOTIFY
+// refused with -EOPNOTSUPP, except by an optimized pool of Umbrella, where the
+// entries and the header must equal those of a native write. A request with
+// NO_SHARD or another shard is never answered, so it ends as an unknown outcome. A watch receives a NOTIFY
 // from a second client and its ACK completes the notify. Not verified: pools
 // on MSR rules, partial or direct shard reads, and replica (shard) reads. A
 // balanced read routed to a non-primary shard asserts the OSD's EC read
@@ -262,8 +262,22 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	})
 
 	if optimized && erasureOptimizedAccepts() {
-		// Issue 996 brings this back with the effect of the write.
-		t.Log("not run: the OMAP write, which this release accepts on an optimized pool")
+		t.Run("OMAP matches the native client", func(t *testing.T) {
+			const mirror, header = object + "-native", "echeader"
+			set := ecOmapSet("k", []byte{0, 0xff, 'v'})
+			before := poolOmapState(t, ctx, 1, object)
+			reply := must(t, "OMAP write", ecOmapHeader(header).op, set.op)
+			if n := nativeOpWrite(t, ctx, mirror, []ecOp{ecWriteFull(before.Data), set}); *n.NativeOp.Aggregate != 0 {
+				t.Fatal("the native OMAP write was refused", *n.NativeOp.Aggregate)
+			}
+			nativeOmapHeader(t, ctx, mirror, header)
+			after, native := poolOmapState(t, ctx, 1, object), poolOmapState(t, ctx, 1, mirror)
+			want := ecHead{data: before.Data, attrs: callXattrs(before), omap: map[string][]byte{"k": {0, 0xff, 'v'}}, header: []byte(header)}
+			checkECHead(t, "Go", after, want)
+			if after.Version != reply.UserVersion || !sameOmap(t, after, native) {
+				t.Fatalf("user version %d (reply %d), or the entries and header differ from the native write", after.Version, reply.UserVersion)
+			}
+		})
 	} else {
 		t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
 			_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
