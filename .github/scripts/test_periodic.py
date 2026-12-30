@@ -73,19 +73,19 @@ class Record(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(periodic.tests, "write_output") as write:
             ledger, table = Path(directory, "periodic.json"), Path(directory, "README.md")
-            cases, _ = periodic.tests.find_cases()
+            cases, others = periodic.tests.find_cases()
             periodic.main(["plan", "--ledger", str(ledger)])
             jobs = json.loads(write.call_args[0][1])
             self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
             areas = {job["release"]: {cases[name].area for name in job["cases"]} for job in jobs}
-            self.assertLessEqual(areas["21.2.2"], {"mon", "mgr", "mds", "rbd", "rgw"})
+            self.assertLessEqual(areas["19.2.8"], {"rbd", "rgw"})
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))
             periodic.main(["record", "--ledger", str(ledger), "--table", str(table), str(result)])
             self.assertEqual(json.loads(ledger.read_text())[job["release"]][name]["runs"], 1)
             self.assertIn("| %s | 1 of " % job["release"], table.read_text())
-            self.assertRegex(table.read_text(), r"\| 21\.2\.2 \| \d of 259 \|")
+            self.assertRegex(table.read_text(), r"\| 19\.2\.8 \| \d of %d \|" % len(periodic.tests.select(["all"], cases, others, "19.2.8")))
 
 
 if __name__ == "__main__":
