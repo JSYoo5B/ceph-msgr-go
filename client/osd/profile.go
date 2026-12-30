@@ -20,7 +20,8 @@ import (
 // misdirected and never answered; after a primary change the new primary
 // holds a different shard, so derive both from the new map. Operations travel
 // unchanged and the pool decides what it supports (an EC pool refuses OMAP
-// writes with -95 EOPNOTSUPP). One shape is refused before submission with
+// writes with -95 EOPNOTSUPP, except an optimized pool of Umbrella, which
+// stores OMAP). One shape is refused before submission with
 // cephosd.ErrOperation for an erasure-coded placement: a vector that
 // combines an extent read (READ, SPARSE_READ, CHECKSUM, CMPEXT) with an
 // operation that returns output (STAT, GETXATTR, GETXATTRS, the OMAP reads,
