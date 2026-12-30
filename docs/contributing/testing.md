@@ -66,7 +66,8 @@ func TestCephOSDNameIntegration(t *testing.T) {
 - `since=20` starts a cluster with that Ceph release. A test that others start, such
   as one in a suite, says the same with `testcluster.NeedsCeph(t, 20)` as its first
   statement. Write the reason beside either one: what the earlier release lacks.
-  Naming such a test on an earlier release is refused, and a suite leaves it out.
+  On an earlier release, a name chooses the other clusters of the test. It is refused
+  if there are none, and a suite leaves the test out.
 - A file that imports a package of `daemon/`, or lies in one, needs no `since=20`: its
   clusters start with Tentacle, because SPEC.md supports the daemon roles from there
   on. A test that uses a role through a helper of another file says `since=20` itself.

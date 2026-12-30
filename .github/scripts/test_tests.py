@@ -176,6 +176,17 @@ class Selection(unittest.TestCase):
         self.assertEqual({self.cases[name].area for name in self.select("smoke", release="18.2.7")}, {"mon", "mgr"})
         with self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for TestCephManagerModulePolicyIntegration"):
             self.select("TestCephManagerModulePolicyIntegration", release="18.2.7")  # the suites leave it out
+
+    def test_a_name_leaves_out_only_the_clusters_that_start_later(self):
+        own = {name for name, case in self.cases.items() if case.test == "TestCephIntegration"}
+        late = {name for name in own if self.cases[name].since > 18}
+        self.assertTrue(late and own - late)
+        for word in ("TestCephIntegration", "TestCephIntegratio*"):
+            self.assertEqual(self.select(word, release="18.2.7"), own - late)
+            self.assertEqual(self.select(word, release="19.2.8"), own)
+        for name in late:  # a cluster that is named itself
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for TestCephIntegration"):
+                self.select(name, release="18.2.7")
         for test in (*self.SQUID, "TestCephRBDCloneIntegration"):  # the last one is in the cluster of another test
             self.assertTrue(self.select(test, release="19.2.8"))
             for words in ([test], ["rbd", test], [test[:-1] + "*", "all"]):

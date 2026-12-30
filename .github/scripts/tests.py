@@ -236,7 +236,8 @@ def select(words, cases, others, release=DEFAULT):
             found = [name for name in cases if name == word] + own
             named = [test for test in others if fnmatch.fnmatchcase(test, word)]
             starts = {test: cases_running(test, others[test].path, cases) for test in named}
-            late = {cases[name].test for name in found if cases[name].since > number(release)}
+            # A test that some of its clusters can run is not late.
+            late = {cases[name].test for name in found}.difference(cases[name].test for name in found if cases[name].since <= number(release))
             late |= {cases[name].test for name in own if cases[name].needs > number(release)}
             late |= {test for test in named if max(others[test].needs, min(case.since for case in starts[test])) > number(release)}
             found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test) for case in starts[test]]
