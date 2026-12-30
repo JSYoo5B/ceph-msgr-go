@@ -573,8 +573,8 @@ configurations and limits with the evidence for each family.
 
 On Linux amd64 with Docker 29.9.1, IPv4 cases verified against the
 pinned v19.2.8 and v21.2.2 images covered the following configurations.
-CI runs every area on Umbrella, and only RBD and RGW on Squid (see
-[Tested releases](docs/contributing/ci.md#tested-releases)).
+CI runs every area on Umbrella. On Squid it repeats only the MON, MGR and MDS
+cases (see [Tested releases](docs/contributing/ci.md#tested-releases)).
 
 - Secure MON/MGR commands used AES on Squid and AES256K on Umbrella.
   Map waits across MON membership and active MGR changes and fractional

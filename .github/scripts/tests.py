@@ -18,6 +18,9 @@ These words are for this script instead:
 A test that others start, such as one in a suite, names its first release itself:
 testcluster.NeedsCeph(t, 20) is its first statement.
 
+The clusters of a file that imports a package of daemon/, or lies in one, start
+with Tentacle without since=: SPEC.md supports the daemon roles from there on.
+
 Files are named after what they are about, and so are the jobs. The start of a
 name that three files share is a topic, and each topic is one job for each
 connection mode:
@@ -69,13 +72,17 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": ("rbd", "rgw")}
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": ("mon", "mgr", "mds", "rbd", "rgw")}
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}
 SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonControl|OSDIO"
                    r"|OSDReplicatedPG|OSDReplyV8|OSDRequestV9|OSDRoleControl|MDSSessions|MDSCephFSData|MDSCephFSInodeRequests"
                    r"|MDSCephFSMultiReconnect|MDSRoleControl|RBDGroupSnapshot)?Integration|TestRGWNativeCheckpointIntegration")
+# SPEC.md supports the daemon roles from Tentacle on, and earlier releases only for
+# clients. A test of a role uses the packages of daemon/.
+DAEMON_ROLES_SINCE = 20
+USES_DAEMON_ROLE = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/daemon/', re.MULTILINE)
 FOR_THIS_SCRIPT = ("since", "manual", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it. The clients
 # are built for the default release only.
@@ -93,14 +100,14 @@ CHANGED_CASES = 25   # of changed test files in one push; a test of the suites n
 
 class Case:
     """One test on one cluster, or one suite."""
-    def __init__(self, test, path, suite, words, needs=0):
+    def __init__(self, test, path, suite, words, needs=0, since=0):
         self.test, self.path, self.suite = test, path, suite
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
         self.area = area_of(path)
         self.manual = "manual" in self.words
-        self.since = first_release(self.words.get("since"))  # of the cluster
-        self.needs = needs                                   # of the test itself, by NeedsCeph
+        self.since = max(since, first_release(self.words.get("since")))  # of the cluster
+        self.needs = needs                                               # of the test itself, by NeedsCeph
 
     def runs_on(self, release):
         return self.area in areas_on(release) and self.since <= number(release)
@@ -188,13 +195,14 @@ def find_cases():
                                  source, re.MULTILINE))
         if len(limits) != source.count("NeedsCeph(") or not all(map(is_native, limits)):
             raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
+        since = DAEMON_ROLES_SINCE if path.startswith("daemon/") or USES_DAEMON_ROLE.search(source) else 0
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
             needs = first_release(limits.get(name))
             found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
             if len(found) != len(re.findall("^//ceph:", doc, re.MULTILINE)) or found and not is_native(name):
                 raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
             for kind, words in found:
-                case = Case(name, path, kind == "suite", words.split(), needs)
+                case = Case(name, path, kind == "suite", words.split(), needs, since)
                 if case.name in cases:
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case

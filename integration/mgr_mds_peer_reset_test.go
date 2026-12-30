@@ -169,6 +169,9 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 // decoding SESSION_RESET would need a stateful MGR peer, which no stock MGR
 // is. The secure row runs the MDS cells only.
 //
+// It starts with Tentacle because it is the reference of the MGR role, whose
+// acceptor resetSpecimen starts. This file does not import that role.
+//
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/ceph_mds.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,
@@ -176,9 +179,9 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 // ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc.
 //
 //spec:reference MGR acceptor
-//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
-//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
-//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
+//ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
+//ceph:cluster key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control,mgr-peer-mds since=20
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 func TestCephMgrMDSPeerResetIntegration(t *testing.T) {

@@ -110,7 +110,9 @@ def fcntl_probe(extra):
     # One FCNTL probe run: for each closed request an F_GETLK, then a
     # nonblocking F_SETLK that is released again at once when it acquired.
     # The binding has no record-lock call: a second mount through ctypes
-    # uses libcephfs ceph_getlk/ceph_setlk (include/cephfs/libcephfs.h).
+    # uses libcephfs ceph_ll_getlk/ceph_ll_setlk (include/cephfs/libcephfs.h).
+    # Reef and Squid lack ceph_getlk and ceph_setlk, which take a descriptor
+    # and reach the same Client::_getlk and Client::_setlk.
     import ctypes
     lib = ctypes.CDLL('libcephfs.so.2')
     class FL(ctypes.Structure):
@@ -124,10 +126,14 @@ def fcntl_probe(extra):
     lib.ceph_mount.argtypes = [vp, ctypes.c_char_p]
     lib.ceph_get_instance_id.argtypes = [vp]
     lib.ceph_get_instance_id.restype = ctypes.c_uint64
-    lib.ceph_open.argtypes = [vp, ctypes.c_char_p, ctypes.c_int, ctypes.c_uint]
-    lib.ceph_getlk.argtypes = [vp, ctypes.c_int, ctypes.POINTER(FL), ctypes.c_uint64]
-    lib.ceph_setlk.argtypes = [vp, ctypes.c_int, ctypes.POINTER(FL), ctypes.c_uint64, ctypes.c_int]
-    lib.ceph_close.argtypes = [vp, ctypes.c_int]
+    lib.ceph_mount_perms.argtypes = [vp]
+    lib.ceph_mount_perms.restype = vp
+    lib.ceph_ll_walk.argtypes = [vp, ctypes.c_char_p, ctypes.POINTER(vp), vp, ctypes.c_uint, ctypes.c_uint, vp]
+    lib.ceph_ll_open.argtypes = [vp, vp, ctypes.c_int, ctypes.POINTER(vp), vp]
+    lib.ceph_ll_getlk.argtypes = [vp, vp, ctypes.POINTER(FL), ctypes.c_uint64]
+    lib.ceph_ll_setlk.argtypes = [vp, vp, ctypes.POINTER(FL), ctypes.c_uint64, ctypes.c_int]
+    lib.ceph_ll_close.argtypes = [vp, vp]
+    lib.ceph_ll_put.argtypes = [vp, vp]
     lib.ceph_shutdown.argtypes = [vp]
     lib.ceph_shutdown.restype = None
     kinds = {'w': fcntl.F_WRLCK, 'r': fcntl.F_RDLCK}
@@ -153,29 +159,34 @@ def fcntl_probe(extra):
         check(lib.ceph_select_filesystem(cm, fsname.encode()), 'ceph_select_filesystem')
         check(lib.ceph_mount(cm, b'/'), 'ceph_mount')
         probe['global_id'] = lib.ceph_get_instance_id(cm)
-        fd = lib.ceph_open(cm, path.encode(), os.O_RDWR, 0)
-        check(fd, 'ceph_open')
+        perms = lib.ceph_mount_perms(cm)
+        inode, fh = vp(), vp()
+        attributes = (ctypes.c_uint64 * 64)()  # more than a struct ceph_statx, which is not read
+        check(lib.ceph_ll_walk(cm, path.encode(), ctypes.byref(inode), attributes, 0, 0, perms), 'ceph_ll_walk')
         try:
+            check(lib.ceph_ll_open(cm, inode, os.O_RDWR, ctypes.byref(fh), perms), 'ceph_ll_open')
             for kind, start, length in requests:
                 item = {'type': kind, 'start': start, 'len': length, 'errno': 0, 'acquired': False, 'unlocked': False}
                 fl = FL(kinds[kind], os.SEEK_SET, start, length, 0)
-                check(lib.ceph_getlk(cm, fd, ctypes.byref(fl), owner), 'ceph_getlk')
+                check(lib.ceph_ll_getlk(cm, fh, ctypes.byref(fl), owner), 'ceph_ll_getlk')
                 if fl.l_type not in names:
-                    raise ValueError('ceph_getlk returned an unknown lock type')
+                    raise ValueError('ceph_ll_getlk returned an unknown lock type')
                 item['getlk'] = {'type': names[fl.l_type], 'start': fl.l_start, 'len': fl.l_len, 'pid': fl.l_pid}
                 fl = FL(kinds[kind], os.SEEK_SET, start, length, 0)
-                r = lib.ceph_setlk(cm, fd, ctypes.byref(fl), owner, 0)
+                r = lib.ceph_ll_setlk(cm, fh, ctypes.byref(fl), owner, 0)
                 if r == -11:
                     item['errno'] = 11
                 else:
-                    check(r, 'ceph_setlk')
+                    check(r, 'ceph_ll_setlk')
                     item['acquired'] = True
                     fl = FL(fcntl.F_UNLCK, os.SEEK_SET, start, length, 0)
-                    check(lib.ceph_setlk(cm, fd, ctypes.byref(fl), owner, 0), 'ceph_setlk unlock')
+                    check(lib.ceph_ll_setlk(cm, fh, ctypes.byref(fl), owner, 0), 'ceph_ll_setlk unlock')
                     item['unlocked'] = True
                 probe['probes'].append(item)
         finally:
-            lib.ceph_close(cm, fd)
+            if fh:
+                lib.ceph_ll_close(cm, fh)
+            lib.ceph_ll_put(cm, inode)
     finally:
         lib.ceph_shutdown(cm)
     probe['elapsed_ns'] = time.monotonic_ns() - started

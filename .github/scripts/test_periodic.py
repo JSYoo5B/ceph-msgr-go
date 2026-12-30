@@ -82,7 +82,7 @@ class Record(unittest.TestCase):
             jobs = json.loads(write.call_args[0][1])
             self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
             areas = {job["release"]: {cases[name].area for name in job["cases"]} for job in jobs}
-            self.assertLessEqual(areas["19.2.8"], {"rbd", "rgw"})
+            self.assertLessEqual(areas["19.2.8"], {"mon", "mgr", "mds", "rbd", "rgw"})
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))
@@ -106,7 +106,7 @@ class Record(unittest.TestCase):
             with registry("18.2.8", "19.2.7", "19.2.10", "19.2.10-20261201", "20.2.5"):
                 planned = self.releases(ledger)
             self.assertEqual(set(planned), pinned | {"19.2.10", "20.2.5"})
-            self.assertLessEqual({cases[name].area for name in planned["19.2.10"]["cases"]}, {"rbd", "rgw"})
+            self.assertLessEqual({cases[name].area for name in planned["19.2.10"]["cases"]}, {"mon", "mgr", "mds", "rbd", "rgw"})
             name = planned["19.2.10"]["cases"][0]
             result.write_text(json.dumps({**planned["19.2.10"], "results": {name: {"result": "fail", "seconds": 9}}}))
             # The results of the day are written down whatever the registry says by then.

@@ -40,6 +40,7 @@ import (
 //scenario:covers Daemon-to-daemon
 //scenario:covers Messenger/CephX
 func TestCephMonPeerSessionIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 20) // a daemon role, which a suite starts too
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if dir == "" || testcluster.HostRelay() {
 		t.Skip("requires container fixture")

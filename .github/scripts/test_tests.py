@@ -106,9 +106,12 @@ class Selection(unittest.TestCase):
             self.assertEqual(self.select(word, release="21.2.2"), self.select(word))
 
     def test_a_release_runs_only_its_areas(self):
-        self.assertEqual(tests.RELEASES["19.2.8"], ("rbd", "rgw"))
-        self.assertEqual({self.cases[name].area for name in self.select("all", release="19.2.8")}, {"rbd", "rgw"})
-        self.assertEqual(self.select("all", release="19.2.8"), self.select("rbd", "rgw", release="19.2.8"))
+        areas = ("mon", "mgr", "mds", "rbd", "rgw")
+        self.assertEqual(tests.RELEASES["19.2.8"], areas)
+        own = self.select("all", release="19.2.8")
+        self.assertEqual({self.cases[name].area for name in own}, set(areas))
+        self.assertEqual(self.select(*areas, release="19.2.8"), own)
+        self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & own)
         self.assertEqual(self.select("TestCephRBDCloneIntegration", release="19.2.8"), self.select("TestCephRBDCloneIntegration"))
         self.assertEqual(self.changed("integration/osd_upmap_test.go", "integration/rbd_mirror_test.go", release="19.2.8"),
                          self.changed("integration/rbd_mirror_test.go", release="19.2.8"))
@@ -117,9 +120,9 @@ class Selection(unittest.TestCase):
         case = next(case for case in self.cases.values() if case.area == "osd")
         for word in ("osd", case.name, case.test, case.test[:-1] + "*"):
             for words in ([word], ["rbd", word], [word, "all"]):
-                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 19.2.8 runs only rbd, rgw"):
+                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw"):
                     self.select(*words, release="19.2.8")
-        with self.assertRaisesRegex(ValueError, "needs mds, mgr, mon, osd, and"):
+        with self.assertRaisesRegex(ValueError, "needs osd, and"):
             self.select("Test*", release="19.2.8")  # it would leave out most of them
         for test in self.others:  # in the clusters of others
             if tests.area_of(self.others[test].path) == "osd":
@@ -127,15 +130,35 @@ class Selection(unittest.TestCase):
                     self.select(test, release="19.2.8")
 
     def test_a_release_leaves_out_the_tests_that_start_later(self):
+        areas = ("mon", "mgr", "mds", "rbd", "rgw")
+        self.assertEqual(tests.RELEASES["19.2.8"], areas)
         late = {name for name, case in self.cases.items() if case.since > 19}
-        self.assertEqual({self.cases[name].test for name in late}, set(self.TENTACLE))
-        self.assertEqual(self.select("all", release="19.2.8"), (self.area("rbd") | self.area("rgw")) - late)
-        self.assertEqual(self.select("rbd", release="19.2.8"), self.area("rbd") - late)
-        self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & self.area("rgw"))
+        self.assertEqual({self.cases[name].test for name in late & (self.area("rbd") | self.area("rgw"))}, set(self.TENTACLE))
+        own = set().union(*map(self.area, areas))
+        self.assertEqual(self.select("all", release="19.2.8"), own - late)
+        for area in areas:
+            self.assertEqual(self.select(area, release="19.2.8"), self.area(area) - late)
+        self.assertEqual(self.select("smoke", release="19.2.8"), self.select("smoke") & own - late)
+        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="19.2.8")}, {"mon", "mgr", "mds", "rgw"})
         self.assertEqual(self.changed("integration/rbd_group_test.go", "integration/rbd_mirror_test.go", release="19.2.8"),
                          self.select("smoke", "TestCephRBDMirrorPathRecoveryIntegration", release="19.2.8"))
         for release in ("20.2.6", "20.2.4", "21.2.2"):
-            self.assertLessEqual(late, self.select("rbd", release=release))
+            self.assertLessEqual(late & own, self.select("all", release=release))
+
+    def test_the_tests_of_a_daemon_role_start_with_tentacle_and_those_of_clients_do_not(self):
+        # Compares the rule of the imports with what the tests say about themselves.
+        declared, claims = {}, {}
+        for case in self.cases.values():
+            declared.setdefault(case.test, set()).add(case.since)
+        for path in {case.path for case in self.cases.values()} | {other.path for other in self.others.values()}:
+            source = (tests.ROOT / path).read_text(encoding="utf-8")
+            claims.update({test: doc for doc, test in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(", source, re.MULTILINE)})
+        roles = {test for test in [*declared, *self.others]
+                 if re.search(r"^//spec:live (?:.* daemon .*|MGR acceptor|MGR to OSD)$", claims[test], re.MULTILINE)}
+        self.assertEqual({tests.area_of(self.cases[name].path) for name in self.cases if self.cases[name].test in roles}, {"mon", "mgr", "osd", "mds"})
+        self.assertEqual({test: declared.get(test) for test in roles}, {test: {20} for test in roles})
+        late = {test for test, since in declared.items() if since != {0}} - set(self.TENTACLE)
+        self.assertEqual([test for test in late if "//scenario:covers Daemon-to-daemon\n" not in claims[test]], [])
 
     def test_a_name_that_reaches_a_test_that_starts_later_is_refused(self):
         for test in self.TENTACLE:
@@ -154,7 +177,7 @@ class Selection(unittest.TestCase):
                 self.assertEqual(self.changed("integration/rbd_mirror_test.go", release=release),
                                  self.changed("integration/rbd_mirror_test.go", release=pinned))
             self.assertEqual(self.select("osd", release="21.2.3"), self.select("osd", release="21.2.2"))
-            with self.assertRaisesRegex(ValueError, "needs osd, and 19.2.9 runs only rbd, rgw"):
+            with self.assertRaisesRegex(ValueError, "needs osd, and 19.2.9 runs only mon, mgr, mds, rbd, rgw"):
                 self.select("osd", release="19.2.9")
             with self.assertRaisesRegex(ValueError, "needs a later release than 19.2.9"):
                 self.select(self.TENTACLE[0], release="19.2.9")
@@ -390,16 +413,16 @@ class Commands(unittest.TestCase):
             for words in (["osd"], ["rbd", "rgw", "osd"], [case]):
                 for release in ("19.2.8", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("19.2.8 runs only rbd, rgw", self.plan(*words, "--release", release, command=command))
-        self.assertIn("19.2.8 runs only rbd, rgw", self.plan(case, "--release", "19.2.8", command="env"))
+                        self.assertIn("19.2.8 runs only mon, mgr, mds, rbd, rgw", self.plan(*words, "--release", release, command=command))
+        self.assertIn("19.2.8 runs only mon, mgr, mds, rbd, rgw", self.plan(case, "--release", "19.2.8", command="env"))
         # The osd test of this pattern needs a C++ client, so 20.2.4 leaves it out. Here its area counts.
         pattern = "TestCeph*DWrit*eIntegration"
         self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
                          {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
         for word in (pattern, "TestCephOSDWriteSameIntegration"):
-            self.assertIn(word + " needs osd, and 19.2.8 runs only rbd, rgw", self.plan(word, "--release", "19.2.8"))
+            self.assertIn(word + " needs osd, and 19.2.8 runs only mon, mgr, mds, rbd, rgw", self.plan(word, "--release", "19.2.8"))
         self.assertEqual({job["name"] for job in self.plan(pattern, "--release", "20.2.4")}, {"rbd (crc)", "rbd (secure)"})
-        self.assertEqual(self.plan("rbd", "rgw", "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
+        self.assertEqual(self.plan("mon", "mgr", "mds", "rbd", "rgw", "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
 
     def test_a_run_by_hand_refuses_a_test_that_starts_later(self):
         found = tests.find_cases()
@@ -488,11 +511,11 @@ class Registry(unittest.TestCase):
 
 
 class Declarations(unittest.TestCase):
-    def find(self, source):
+    def find(self, source, path="integration/osd_x_test.go"):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(tests, "ROOT", Path(root)):
             for package in tests.PACKAGES:
                 (Path(root) / package).mkdir(parents=True)
-            (Path(root) / "integration/osd_x_test.go").write_text(source)
+            (Path(root) / path).write_text(source)
             return tests.find_cases()
 
     def test_each_line_is_one_case(self):
@@ -509,6 +532,17 @@ class Declarations(unittest.TestCase):
         self.assertEqual({name: (case.since, case.needs) for name, case in cases.items()},
                          {"TestCephXIntegration suite since=20": (20, 21), "TestCephXIntegration suite osd=1": (0, 21)})
         self.assertEqual({test: other.needs for test, other in others.items()}, {"TestCephYIntegration": 19, "TestCephZIntegration": 0})
+
+    def test_the_clusters_of_a_file_that_uses_a_daemon_role_start_with_tentacle(self):
+        test = "\n//ceph:cluster\n//ceph:cluster since=21\nfunc TestCephXIntegration(t *testing.T) {\n"
+        role = '"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"'
+        for source, since in {'import (\n\t"testing"\n\n\t%s\n)\n' % role: 20, "import (\n\tstock %s\n)\n" % role: 20, "import %s\n" % role: 20,
+                              "// It needs no %s.\n" % role: 0, 'import "github.com/JSYoo5B/ceph-msgr-go/client/osd"\n': 0}.items():
+            with self.subTest(source):
+                cases, _ = self.find(source + test)
+                self.assertEqual([case.since for case in cases.values()], [since, 21])
+        cases, _ = self.find(test, "daemon/mgr/x_test.go")
+        self.assertEqual([case.since for case in cases.values()], [20, 21])
 
     def test_a_first_release_that_this_script_cannot_read_is_refused(self):
         head = "func TestCephXIntegration(t *testing.T) {\n"
