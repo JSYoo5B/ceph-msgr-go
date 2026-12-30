@@ -2,12 +2,10 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
-	"maps"
 	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // changeCaps sets the capabilities of entity, alternating service and
@@ -36,6 +34,8 @@ func changeCaps(t *testing.T, ctx context.Context, admin *control.Client, entity
 
 func waitCapsAt(t *testing.T, ctx context.Context, endpoint, entity string, want map[string]string) {
 	t.Helper()
+	ctx, stop := context.WithTimeout(ctx, testcluster.AuthLimit)
+	defer stop()
 	options := integrationOptions(t)
 	options.Monitors = []string{endpoint}
 	client, err := control.Dial(ctx, options)
@@ -43,22 +43,10 @@ func waitCapsAt(t *testing.T, ctx context.Context, endpoint, entity string, want
 		t.Fatal("MON", endpoint, err)
 	}
 	defer func() { _ = client.Close() }()
-	for deadline := time.Now().Add(10 * time.Second); ; {
-		var entries []struct {
-			Caps map[string]string `json:"caps"`
-		}
-		data := adminCommand(t, ctx, client, map[string]any{"prefix": "auth get", "entity": entity, "format": "json"})
-		if err := json.Unmarshal(data, &entries); err != nil || len(entries) != 1 {
-			t.Fatal("auth get output of MON", endpoint, err)
-		}
-		if held := client.Snapshot().Monitor.Endpoint; held != endpoint {
-			t.Fatalf("the answer about %s came from MON %s, not %s", entity, held, endpoint)
-		}
-		if maps.Equal(entries[0].Caps, want) {
-			return
-		}
-		if !pollAgain(deadline, 20*time.Millisecond) {
-			t.Fatalf("MON %s still has the capabilities %v of %s, want %v", endpoint, entries[0].Caps, entity, want)
-		}
+	if err := testcluster.WaitCaps(ctx, client, entity, want); err != nil {
+		t.Fatal("MON", endpoint, err)
+	}
+	if held := client.Snapshot().Monitor.Endpoint; held != endpoint {
+		t.Fatalf("the answer about %s came from MON %s, not %s", entity, held, endpoint)
 	}
 }
