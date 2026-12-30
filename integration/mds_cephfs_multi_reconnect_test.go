@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
@@ -93,6 +94,9 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		client = recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	}
 	snap := client.Snapshot()
+	if snap.Address != (ceph.Address{}) {
+		t.Fatal("the state has an address before the first OSD or MDS connection", snap.Address)
+	}
 	nativeControl.goGIDs[snap.GlobalID] = true
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-split", "root": "/"}
 	options := mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
@@ -467,8 +471,10 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasSuffix(native.Address, ":0/"+strconv.FormatUint(uint64(snap.AddressNonce), 10)) || native.Caps < int64(len(names)) {
-			t.Fatal("split reconnect changed native identity or lost held caps", native)
+		// The new MDS incarnation names the client by the address that the
+		// state reports, IP included.
+		if address := client.Snapshot().Address; address.Nonce != snap.AddressNonce || native.Address != blocklistAddress(address) || native.Caps < int64(len(names)) {
+			t.Fatal("split reconnect changed native identity or lost held caps", native, address)
 		}
 	}) {
 		return

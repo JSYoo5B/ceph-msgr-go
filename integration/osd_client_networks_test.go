@@ -23,10 +23,14 @@ import (
 // one connection from the cluster network and one from the public network.
 // Both stock OSDs must list the watcher under the same address. A second
 // client opens the second OSD first, so its address shows the other IP, the
-// one that this OSD sees on that path. One blocklist entry for exactly the
-// first client's address must then refuse a write on both of its connections,
-// and on the second OSD again after it is reopened, with the objects
-// unchanged. The second client can still write on both paths.
+// one that this OSD sees on that path. The address in the state of each client
+// must be the one its OSDs list, and zero before its first OSD connection.
+//
+// An entry with the first client's nonce and that other IP, which a guess from
+// the second connection would give, must refuse nothing. One blocklist entry
+// for exactly the address in the first client's state must then refuse a write
+// on both of its connections, and on the second OSD again after it is reopened,
+// with the objects unchanged. The second client can still write on both paths.
 //
 // The IPs are compared as the OSDs report them, because the bridges of the
 // host may translate the source address of the connection between networks.
@@ -123,6 +127,11 @@ func TestCephOSDClientNetworksIntegration(t *testing.T) {
 	}
 
 	client, other := dial(), dial()
+	for _, c := range []*control.Client{client, other} {
+		if state := c.Snapshot(); state.Address != (ceph.Address{}) || state.AddressNonce == 0 {
+			t.Fatal("the state before the first OSD connection", state.AddressNonce, state.Address)
+		}
+	}
 	var connections []*osd.Connection
 	var seen []ceph.Address
 	for i, route := range routes {
@@ -132,10 +141,16 @@ func TestCephOSDClientNetworksIntegration(t *testing.T) {
 			t.Fatal("write before the entry", route.ID, err)
 		}
 		seen = append(seen, watch(client, o, i))
+		if got := client.Snapshot().Address; got != seen[i] {
+			t.Errorf("osd.%d sees %+v, the state has %+v", route.ID, seen[i], got)
+		}
 	}
 	otherSecond := open(other, routes[1])
 	otherAddress := watch(other, otherSecond, 1)
 	t.Logf("sockets from %v and %v, the OSDs see %v, the other client is %v", paths.sourceUsed(firstEndpoint), paths.sourceUsed(secondEndpoint), seen, otherAddress)
+	if got := other.Snapshot().Address; got != otherAddress {
+		t.Errorf("osd.%d sees the other client as %+v, its state has %+v", routes[1].ID, otherAddress, got)
+	}
 	if seen[0].Nonce != client.Snapshot().AddressNonce || seen[0].Endpoint.Port() != 0 {
 		t.Fatalf("the first OSD sees %+v, the client's nonce is %d", seen[0], client.Snapshot().AddressNonce)
 	}
@@ -146,23 +161,39 @@ func TestCephOSDClientNetworksIntegration(t *testing.T) {
 		t.Errorf("the second OSD sees %+v, the first %+v", seen[1], seen[0])
 	}
 
-	entry := seen[0].Endpoint.String() + "/" + strconv.FormatUint(uint64(seen[0].Nonce), 10)
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "add", "addr": entry})
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		adminCommand(t, cleanup, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": entry})
-	})
-	var fenced struct {
-		Epoch     uint32            `json:"epoch"`
-		Blocklist map[string]string `json:"blocklist"`
+	// block adds the entry and sets the epoch of both routes to a map that
+	// holds it and no other. The returned function removes it.
+	block := func(entry string) func() {
+		t.Helper()
+		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "add", "addr": entry})
+		remove := sync.OnceFunc(func() {
+			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+			defer stop()
+			adminCommand(t, cleanup, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": entry})
+		})
+		t.Cleanup(remove)
+		var fenced struct {
+			Epoch     uint32            `json:"epoch"`
+			Blocklist map[string]string `json:"blocklist"`
+		}
+		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &fenced); err != nil || len(fenced.Blocklist) != 1 || fenced.Blocklist[entry] == "" {
+			t.Fatal("the map must hold exactly the one entry", entry, fenced, err)
+		}
+		for i := range routes {
+			routes[i].Epoch = fenced.Epoch
+		}
+		return remove
 	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &fenced); err != nil || len(fenced.Blocklist) != 1 || fenced.Blocklist[entry] == "" {
-		t.Fatal("the map must hold exactly the one entry", entry, fenced, err)
+	guess := client.Snapshot().Address
+	guess.Endpoint = otherAddress.Endpoint
+	unblock := block(blocklistAddress(guess))
+	for i, route := range routes {
+		if err := write(connections[i], route, "before"); err != nil {
+			t.Errorf("osd.%d refused a write for an entry of another IP: %v", route.ID, err)
+		}
 	}
-	for i := range routes {
-		routes[i].Epoch = fenced.Epoch
-	}
+	unblock()
+	block(blocklistAddress(client.Snapshot().Address))
 	refused := func(o *osd.Connection, route osdFixtureOracle, when string) {
 		t.Helper()
 		var code *osd.Error
@@ -187,6 +218,12 @@ func TestCephOSDClientNetworksIntegration(t *testing.T) {
 			t.Error("the other client on the same path", route.ID, err)
 		}
 	}
+}
+
+// blocklistAddress is the entry of the osd blocklist command for exactly a,
+// which is also how an MDS lists the address of a session.
+func blocklistAddress(a ceph.Address) string {
+	return a.Endpoint.String() + "/" + strconv.FormatUint(uint64(a.Nonce), 10)
 }
 
 // clientPaths dials chosen endpoints from chosen local addresses.
