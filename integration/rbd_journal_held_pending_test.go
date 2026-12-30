@@ -1,5 +1,7 @@
 package integration_test
 
+//ceph:job
+
 import (
 	"context"
 	"crypto/sha256"

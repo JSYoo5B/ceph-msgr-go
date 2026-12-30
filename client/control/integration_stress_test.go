@@ -1,5 +1,7 @@
 package control_test
 
+//ceph:job
+
 import (
 	"context"
 	"encoding/json"
