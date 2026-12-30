@@ -16,6 +16,7 @@ import re
 import time
 import math
 
+import librados_stat2
 from osd_oracle import Timespec
 
 MAX_INPUT_BYTES = 4 << 20
@@ -306,7 +307,7 @@ def collect(root, out):
     request = bounded_json(out / "osd-mutation-input.json")
     metadata = bounded_json(out / "osd-oracle.json")
     object_name, namespace = validate_mutation_request(request, metadata)
-    lib = C.CDLL("librados.so.2")
+    lib = librados_stat2.load()
     ptr, char, integer, u64, size = C.c_void_p, C.c_char_p, C.c_int, C.c_uint64, C.c_size_t
     defs = {
         "create2": ([C.POINTER(ptr), char, char, u64], integer),
