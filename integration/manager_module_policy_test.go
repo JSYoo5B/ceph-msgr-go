@@ -19,6 +19,7 @@ import (
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephManagerModulePolicyIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 19) // Reef 18.2.7 has no "mgr module force disable"
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

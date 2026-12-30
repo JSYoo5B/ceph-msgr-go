@@ -38,9 +38,11 @@ import (
 
 // TestCephServiceKeyEpochIntegration checks held and cold client
 // authentication after service-key disposal for the configured epoch cycles.
+// It starts with Squid: the MonMap of Reef has no authentication epoch, and its
+// MON has no command that disposes of the service keys.
 //
-//ceph:suite key_type=aes auth_epoch=1
-//ceph:suite ip_family=6 auth_epoch=1
+//ceph:suite key_type=aes auth_epoch=1 since=19
+//ceph:suite ip_family=6 auth_epoch=1 since=19
 //scenario:covers Messenger/CephX
 func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_AUTH_EPOCH") != "1" {
@@ -107,7 +109,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
 		var m serverMap
 		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &m) != nil || m.Epoch == 0 || m.AuthEpoch == nil {
-			t.Fatalf("query current Tentacle authentication epoch: %q", fmt.Sprint(err))
+			t.Fatalf("query the current authentication epoch: %q", fmt.Sprint(err))
 		}
 		return m
 	}
