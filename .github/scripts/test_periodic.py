@@ -77,7 +77,7 @@ class Record(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, registry(), \
                 mock.patch.object(periodic.tests, "write_output") as write:
             ledger, table = Path(directory, "periodic.json"), Path(directory, "README.md")
-            cases, _ = periodic.tests.find_cases()
+            cases, others = periodic.tests.find_cases()
             periodic.main(["plan", "--ledger", str(ledger)])
             jobs = json.loads(write.call_args[0][1])
             self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
@@ -90,7 +90,7 @@ class Record(unittest.TestCase):
             periodic.main(["record", "--ledger", str(ledger), "--table", str(table), str(result)])
             self.assertEqual(json.loads(ledger.read_text())[job["release"]][name]["runs"], 1)
             self.assertIn("| %s | 1 of " % job["release"], table.read_text())
-            self.assertRegex(table.read_text(), r"\| 21\.2\.2 \| \d of 259 \|")
+            self.assertRegex(table.read_text(), r"\| 21\.2\.2 \| \d of %d \|" % len(periodic.tests.select(["all"], cases, others, "21.2.2")))
 
     def releases(self, ledger):
         """What a day visits."""
