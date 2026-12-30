@@ -45,7 +45,7 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 	}
 	identity := func(state control.State) {
 		t.Helper()
-		if state.GlobalID != initial.GlobalID || state.FSID != initial.FSID || state.AuthRejection != nil || state.Closed || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
+		if state.GlobalID != initial.GlobalID || state.FSID != initial.FSID || state.AuthRejection != nil || state.Closed || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < testcluster.FixtureRelease(t).Number || state.Manager.MapEpoch == 0 {
 			t.Fatal("log recovery lost authenticated identity", state)
 		}
 	}
