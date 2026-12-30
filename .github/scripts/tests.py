@@ -7,12 +7,16 @@ A native test names the cluster it needs in its doc comment. One line is one run
   //ceph:suite ip_family=6              run every test that such a cluster can serve
   func TestCephNameIntegration(t *testing.T) {
 
+A test without a line runs in the suites of its area, or where run= names it. It
+may skip only in a suite with partial=1, so it cannot skip everywhere unnoticed.
+
 A word name=value reaches the fixture as CEPH_MSGR_TEST_NAME=value, and the
 fixture owns the defaults (integration/fixture/profile.go and defineInput).
 These words are for this script instead:
 
   since=20               the first Ceph release that can run it, with the reason above
   manual=1               a long run; only by name
+  partial=1              a suite that cannot serve every test of its area
   osd_native_clients=1   compare with the C++ clients (tools/osd_native_clients.py)
 
 A test that others start, such as one in a suite, names its first release itself:
@@ -25,10 +29,15 @@ Files are named after what they are about, and so are the jobs. The start of a
 name that three files share is a topic, and each topic is one job for each
 connection mode:
 
-  osd_erasure_copyfrom_pairs_test.go   osd erasure copyfrom (secure)
+  osd_erasure_copyfrom_chunks_test.go  osd erasure copyfrom (secure)
   rbd_journal_trim_test.go             rbd journal (crc)
   osd_upmap_test.go                    osd (secure), with the other single files
-  //ceph:suite in osd_test.go          osd suites (secure)
+  osd_erasure_failover_long_test.go    osd erasure failover (secure), alone
+  //ceph:suite in osd_test.go          osd suites ipv6 replicated failures (secure)
+
+The suites of an area are one job for each kind of cluster in SUITE_KINDS. A file
+named *_long_test.go is a job of its own. A job takes about 20 minutes, whoever
+asks for it and however many others there are.
 
 A selection is a list of words. Each is one of
 
@@ -84,15 +93,23 @@ SMOKE = re.compile(r"TestCeph(MapWait|MonRole|MgrServiceRegistration|MgrDaemonCo
 # clients. A test of a role uses the packages of daemon/.
 DAEMON_ROLES_SINCE = 20
 USES_DAEMON_ROLE = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/daemon/', re.MULTILINE)
-FOR_THIS_SCRIPT = ("since", "manual", "osd_native_clients")
+FOR_THIS_SCRIPT = ("since", "manual", "partial", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it. The clients
 # are built for the default release only.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
 
+# What tells the suites of an area apart in the names of their jobs: the word of a
+# //ceph:suite line that starts with this, and what the name says for it.
+SUITE_KINDS = {"key_type=aes": "aes", "service_cipher=": "mixed ciphers", "ip_family=6": "ipv6", "runtime=host": "host", "race=1": "race",
+               "osd_replicas=3": "replicated", "suite_part=failures": "failures", "suite_part=operations": "operations", "osd_soak=": "soak"}
+
 RUNNER = "ubuntu-24.04"
-MATRIX = 256         # the jobs that GitHub accepts in one matrix
+MATRIX = 256         # the jobs that GitHub accepts in one matrix; a run can have several
+OUTPUTS = 1000000    # bytes in UTF-16 that GitHub accepts as the outputs of one job
+ARGUMENT = 131072    # bytes that Linux accepts in one variable or argument
+RUNNERS = 32         # of the account that one run takes at a time
 TOPIC_FILES = 3      # that share the start of their names
-CASE_MINUTES = 40    # the slowest suite needs 27
+CASE_MINUTES = 40    # the slowest suite needs 23
 JOB_MINUTES = 170    # below the job timeout in the workflows
 CHANGED_CASES = 25   # of changed test files in one push; a test of the suites needs 21
 
@@ -106,6 +123,7 @@ class Case:
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
         self.area = area_of(path)
+        self.kinds = [kind for start, kind in SUITE_KINDS.items() if any(word.startswith(start) for word in words)]
         self.manual = "manual" in self.words
         self.since = max(since, first_release(self.words.get("since")))  # of the cluster
         self.needs = needs                                               # of the test itself, by NeedsCeph
@@ -197,11 +215,13 @@ def find_cases():
         if len(limits) != source.count("NeedsCeph(") or not all(map(is_native, limits)):
             raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
         since = DAEMON_ROLES_SINCE if path.startswith("daemon/") or USES_DAEMON_ROLE.search(source) else 0
+        lines = len(re.findall("^//ceph:", source, re.MULTILINE))
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
             needs = first_release(limits.get(name))
             found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
             if len(found) != len(re.findall("^//ceph:", doc, re.MULTILINE)) or found and not is_native(name):
                 raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
+            lines -= len(found)
             for kind, words in found:
                 case = Case(name, path, kind == "suite", words.split(), needs, since)
                 if case.name in cases:
@@ -209,6 +229,8 @@ def find_cases():
                 cases[case.name] = case
             if is_native(name) and not found:
                 others[name] = Other(path, needs)
+        if lines:
+            raise ValueError(path + ": a //ceph: line belongs to no native test")
     return cases, others
 
 
@@ -269,6 +291,13 @@ def cases_running(test, path, cases):
         or [case for case in cases.values() if case.suite and case.area == area_of(path)]
 
 
+def tests_served(case, cases, others):
+    """The tests without a //ceph: line that this suite may not skip."""
+    if not case.suite or "partial" in case.words:
+        return set()
+    return {test for test, other in others.items() if case in cases_running(test, other.path, cases)}
+
+
 def is_smoke(case):
     return SMOKE.fullmatch(case.test) is not None and not case.suite
 
@@ -312,49 +341,95 @@ def job(names, title, release, runner=RUNNER):
 
 def topics(paths):
     """{path: topic}. A topic is the longest start of a file name that
-    TOPIC_FILES files share, and it begins with the area."""
+    TOPIC_FILES files share, and it begins with the area. The topic of a file
+    named *_long_test.go is its whole name before that."""
     words, starts = {}, collections.Counter()
     for path in paths:
         area = area_of(path)
-        name = re.sub(r"^integration_|(_integration)?_test\.go$", "", Path(path).name).split("_")
+        name = re.sub(r"^integration_|(_integration)?(_long)?_test\.go$", "", Path(path).name).split("_")
         if SAME_AREA.get(name[0], name[0]) == area:
             name = name[1:]
         words[path] = [area, *name]
         starts.update(tuple(words[path][:end]) for end in range(2, len(words[path]) + 1))
-    return {path: " ".join(max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
+    return {path: " ".join(name if path.endswith("_long_test.go") else max((name[:end] for end in range(2, len(name) + 1) if starts[tuple(name[:end])] >= TOPIC_FILES),
                                key=len, default=name[:1])) for path, name in words.items()}
 
 
 def split(chosen, cases, release, runner=RUNNER):
-    """One job for each topic and connection mode. If a job takes too long, name
-    some of its files after a topic of their own."""
+    """One job for each topic, or kind of suite, and connection mode. If a job
+    takes more than about 20 minutes, name some of its files after a topic of
+    their own, or name a long file *_long_test.go."""
     named, members = topics({case.path for case in cases.values()}), collections.defaultdict(list)
     for name in chosen:
         case = cases[name]
-        topic = case.area + " suites" if case.suite else named[case.path]
+        topic = " ".join([case.area, "suites", *case.kinds]) if case.suite else named[case.path]
         members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
     return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
 
 def matrix(groups):
-    """The matrix of a workflow, from (group, jobs) pairs. GitHub shows each job
+    """The jobs of one matrix, from (group, jobs) pairs. GitHub shows each job
     as "workflow / group / name", such as "Tests / 20.2.6 / osd role (crc)", and
     saves its artifact as "20.2.6 osd role (crc)"."""
-    entries = [{**entry, "title": group + " / " + entry["name"], "artifact": file_name(group + " " + entry["name"])}
+    entries = [{**entry, "title": group + " / " + entry["name"], "artifact": artifact_name(group + " " + entry["name"])}
                for group, jobs in groups for entry in jobs]
     if len(entries) > MATRIX:
-        raise ValueError("%d jobs are more than the %d of one run" % (len(entries), MATRIX))
+        raise ValueError("%d jobs are more than the %d of one matrix" % (len(entries), MATRIX))
     return entries
 
 
+def artifact_name(text):
+    """The text with every character that an artifact may not have in its name as
+    %XX. Two texts never get one name: a job finds its entry of the plan by it."""
+    return re.sub(r'[%"<>|*?:/\\\r\n]', lambda found: "%%%02X" % ord(found[0]), text)
+
+
 def file_name(text):
-    """The text without what an artifact may not have in a name."""
+    """The text without what a file in an artifact may not have in its name."""
     return re.sub(r'["<>|*?:/\\]+', "_", text)
 
 
+def divide(groups, cases, runner=RUNNER):
+    """The groups of a run, from (group, chosen, release) tuples. Each group is a
+    matrix of its own in native-jobs.yml, so MATRIX does not limit the run. All
+    groups run at once and share RUNNERS by their number of jobs."""
+    planned = [{"name": group, "jobs": matrix([(group, split(chosen, cases, release, runner))])} for group, chosen, release in groups]
+    planned = [group for group in planned if group["jobs"]]
+    if len(planned) > MATRIX:  # they are a matrix too
+        raise ValueError("%d selections are more than the %d of one run" % (len(planned), MATRIX))
+    total = sum(len(group["jobs"]) for group in planned)
+    shares = [max(1, RUNNERS * len(group["jobs"]) // total) for group in planned]
+    while sum(shares) > max(RUNNERS, len(shares)):
+        shares[shares.index(max(shares))] -= 1
+    planned = [{**group, "parallel": share} for group, share in zip(planned, shares)]
+    check_outputs(outline(planned))
+    return planned
+
+
+def outline(groups):
+    """What the matrices of a run need, as JSON. The cases are most of a plan and
+    do not fit in the outputs of a job, so save hands them over in a file."""
+    return json.dumps([{**group, "jobs": [{key: entry[key] for key in ("name", "runner", "artifact")} for entry in group["jobs"]]}
+                       for group in groups])
+
+
+def save(groups, path):
+    """The jobs of a plan with all that they need, for native-jobs.yml."""
+    Path(path).write_text(json.dumps(jobs_of(groups)) + "\n", encoding="utf-8")
+
+
+def check_outputs(*texts):
+    if sum(len(text.encode("utf-16-le")) for text in texts) > OUTPUTS:
+        raise ValueError("this needs more jobs than one run can have: ask for less at a time")
+
+
+def jobs_of(groups):
+    return [entry for group in groups for entry in group["jobs"]]
+
+
 def plan(chosen, cases, runner=RUNNER):
-    """The matrix that runs the chosen cases of each release."""
-    return matrix((release, split(names, cases, release, runner)) for release, names in chosen.items())
+    """The groups that run the chosen cases of each release."""
+    return divide([(release, names, release) for release, names in chosen.items()], cases, runner)
 
 
 # --- Running one job -------------------------------------------------------
@@ -400,13 +475,13 @@ def native_clients():
     return osd_native_clients.prepared(ROOT, Path.home() / ".cache/ceph-msgr-native-clients")
 
 
-def read_results(lines, case, compared):
+def read_results(lines, case, compared, served=()):
     """(problems, skipped tests, {test: the release it needs}) of the output of one case.
 
     The fixture first says which tests each package selects. Each of them needs a
     result. A test may skip because of testcluster.NeedsCeph, and the third value
-    names it. For another reason only a suite may skip some: its cluster cannot
-    serve every test."""
+    names it. For another reason only a suite may skip some, but not the tests that
+    it has to serve: other areas have clusters for the rest."""
     selected, results, problems, late = [case.test] if case.words.get("rgw_native") else [], {}, [], {}
     for line in lines:
         announced = re.match(r"Ceph test suite \w+ selects \d+ top-level tests: (.*)", line)
@@ -422,7 +497,8 @@ def read_results(lines, case, compared):
             results[result[3]] = result[2]
     for test in selected:
         result = results.get(test, "no result")
-        may_skip = test in late or case.suite and not (compared and WITH_NATIVE_CLIENT.fullmatch(test))
+        needs_client = WITH_NATIVE_CLIENT.fullmatch(test) is not None
+        may_skip = test in late or case.suite and (not compared if needs_client else test not in served)
         if result != "PASS" and not (result == "SKIP" and may_skip):
             problems.append("%s: %s" % (test, result.lower()))
     if "PASS" not in results.values() and not problems:
@@ -430,7 +506,7 @@ def read_results(lines, case, compared):
     return problems, sorted(test for test, result in results.items() if result == "SKIP" and test not in late), late
 
 
-def run_case(case, release, evidence, deadline):
+def run_case(case, release, evidence, deadline, served=()):
     """Start the cluster of one case and run its tests. Returns its record."""
     compared = "osd_native_clients" in case.words and release == DEFAULT
     environment = {name: value for name, value in os.environ.items() if not name.startswith("CEPH_MSGR_")}
@@ -443,7 +519,7 @@ def run_case(case, release, evidence, deadline):
         for line in process.stdout:
             print(line, end="", flush=True)
             lines.append(line)
-    problems, skipped, late = read_results(lines, case, compared)
+    problems, skipped, late = read_results(lines, case, compared, served)
     if process.returncode and not problems:
         problems.append("the fixture exited with %d" % process.returncode)
     return {"result": "fail" if problems else "pass", "seconds": round(time.monotonic() - started),
@@ -456,8 +532,8 @@ def evidence_names(names, cases):
     found = {}
     for name in names:
         case = cases[name]
-        others = [cases[other].words.items() for other in names if cases[other].test == case.test]
-        own = ["=".join(word) for word in case.words.items() if not all(word in words for words in others)]
+        others = [cases[other].name.split() for other in names if cases[other].test == case.test]
+        own = [word for word in name.split()[1:] if not all(word in words for words in others)]
         found[name] = file_name(" ".join([case.test, *own]))[:150]
     return found
 
@@ -471,7 +547,7 @@ def fresh_directory(release):
     return Path(directory)
 
 
-def run(entry, cases, output=None):
+def run(entry, cases, others, output=None):
     """Run one job. Returns the problems, one line each."""
     release, ends = entry["release"], time.time() + JOB_MINUTES * 60
     pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
@@ -482,7 +558,8 @@ def run(entry, cases, output=None):
         minutes = JOB_MINUTES if cases[name].manual else CASE_MINUTES
         directory = evidence / directories[name]
         directory.mkdir(parents=True, exist_ok=True)
-        records[name] = run_case(cases[name], release, directory, min(ends, time.time() + minutes * 60))
+        records[name] = run_case(cases[name], release, directory, min(ends, time.time() + minutes * 60),
+                                 tests_served(cases[name], cases, others))
         problems += [name + ": " + problem for problem in records[name]["problems"]]
     # On a desk other work looks like a leftover.
     if os.environ.get("CI"):
@@ -536,6 +613,7 @@ def main(argv=None):
             child.add_argument("--changed", metavar="BASE", help="what a pull request onto BASE runs")
         if command == "plan":
             child.add_argument("--runner", default=RUNNER)
+            child.add_argument("--output", help="write the jobs to this file, and only the outline of the groups to the outputs of the step")
     child = commands.add_parser("job", help="run one job of a plan")
     child.add_argument("json", help="one entry of the plan")
     child.add_argument("--output", help="write the results to this file, and what the tests saved beside it")
@@ -546,7 +624,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     cases, others = find_cases()
     if args.command == "job":
-        return 1 if run(json.loads(args.json), cases, args.output) else 0
+        return 1 if run(json.loads(args.json), cases, others, args.output) else 0
     if args.command == "cases":
         print(json.dumps({"cases": [{"name": case.name, "test": case.test, "since": case.since, "env": case_environment(case, DEFAULT)}
                                     for case in cases.values()],
@@ -564,6 +642,7 @@ def main(argv=None):
             print("export %s='%s'" % (name, value))
         return 0
     releases = [r for value in args.release or [DEFAULT] for r in (RELEASES if value == "all" else (value,))]
+    groups = []
     try:
         if args.command != "run" and args.changed:
             paths = changed_paths(args.changed)
@@ -572,6 +651,8 @@ def main(argv=None):
             parser.error("name the tests")
         else:
             chosen = {release: select(args.words, cases, others, release) for release in releases}
+        if args.command == "plan":
+            groups = plan(chosen, cases, args.runner)
     except ValueError as error:
         parser.error(str(error))
     if args.command == "list":
@@ -582,8 +663,10 @@ def main(argv=None):
         return 0
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]
-        return 1 if any([run(entry, cases) for entry in jobs]) else 0
-    write_output("jobs", json.dumps(plan(chosen, cases, args.runner)))
+        return 1 if any([run(entry, cases, others) for entry in jobs]) else 0
+    if args.output:
+        save(groups, args.output)
+    write_output("groups", outline(groups) if args.output else json.dumps(groups))
     return 0
 
 

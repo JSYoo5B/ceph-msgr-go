@@ -36,6 +36,7 @@ func (ctx stressSnapshotContext) Err() error {
 // acknowledged mgr fail commands, ticket renewals and stable snapshot identity
 // during the selected interval. Session and worker counts are samples.
 //
+//ceph:cluster stress_duration=3m
 //scenario:covers CLIENT to MON/MGR
 func TestCephStressIntegration(t *testing.T) {
 	value := os.Getenv("CEPH_MSGR_TEST_STRESS_DURATION")

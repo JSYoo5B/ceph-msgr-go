@@ -31,8 +31,10 @@ def validate_request(raw):
     algorithm = omap.integer(raw["type"], 2, "type")
     for field, maximum in (("offset", (1 << 64)-1), ("length", MAX_READ), ("chunk_size", MAX_READ), ("seed", (1 << (8*WIDTHS[algorithm]))-1), ("type", 2)):
         request[field] = omap.integer(raw[field], maximum, field)
-    if not request["length"] or request["offset"] + request["length"] >= 1 << 64:
-        raise ValueError("only bounded checksum reads are supported")
+    # Zero offset and length select the whole object. A chunk size is kept
+    # with them, so that the server's refusal can be observed.
+    if not request["length"] and request["offset"] or request["offset"] + request["length"] >= 1 << 64:
+        raise ValueError("only bounded or whole-object checksum reads are supported")
     chunk = request["chunk_size"]
     if chunk and request["length"] % chunk:
         raise ValueError("unaligned checksum request")

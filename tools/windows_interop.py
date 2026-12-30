@@ -48,7 +48,7 @@ PROFILES = (
         ("api", API_TESTS, 6),
         ("client", ("TestCephIntegration",), 6),
     )),
-    ("TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1", (
+    ("TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1 partial=1", (
         ("api", ("TestCephOSDIOIntegration", "TestCephOSDMutationsIntegration",
                  "TestCephOSDCompoundIntegration", "TestCephOSDXattrsIntegration",
                  "TestCephOSDWatchNotifyIntegration"), 6),

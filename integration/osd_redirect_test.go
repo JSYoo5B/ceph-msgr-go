@@ -95,6 +95,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 		"SPARSE_READ":       {sparse},
 		"sparse compound":   {sparse, read},
 		"CHECKSUM":          {{Code: osd.Checksum, Length: 4096, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 8}}},
+		"whole CHECKSUM":    {{Code: osd.Checksum, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, WholeObject: true}}},
 		"CALL":              {compoundCallOp(osd.CallRead, "hello", "say_hello", nil)},
 	} {
 		at := func(slot int, object string) osd.Reply {

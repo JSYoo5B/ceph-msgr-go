@@ -62,8 +62,8 @@ type profile struct {
 	// rgwNative routes the row to one dedicated RGW checkpoint of this
 	// module instead of the controller's fixture.
 	rgwNative bool
-	// monFreeze opts in to the connected-MON freeze tests, which can leave the
-	// OSD on an old OSDMap (an unexplained fixture failure).
+	// monFreeze prepares a cluster for a connected-MON freeze test, which can
+	// leave the OSD on an old OSDMap (an unexplained fixture failure).
 	monFreeze optionalFlag
 	// inputs holds the inputs declared with defineInput, the one
 	// field for all of them. The fields above are frozen: a new input is
@@ -294,7 +294,7 @@ func admitProfile(p profile, getenv func(string) string) (profile, error) {
 		fixtureMode{"CEPH_MSGR_TEST_SHORT_TICKETS", p.shortTickets, twoManagers, "^TestCephFractionalTicketRenewalIntegration$"},
 		fixtureMode{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection != "", twoManagers, "^TestCephConnectionModeRejectionIntegration$"},
 		fixtureMode{"CEPH_MSGR_TEST_MAPPED_IPV6", p.mappedIPv6, ordinary && p.ipFamily == "6" && p.runtime == "container", "^TestCephMappedAddressIntegration$"},
-		fixtureMode{"CEPH_MSGR_TEST_OSD", p.osd, ordinary, "^TestCeph(OSD|MonOSDMaps|MonPoolOp|MonStatfs|MonMapVersion|MonServiceMap).*Integration$"},
+		fixtureMode{"CEPH_MSGR_TEST_OSD", p.osd, ordinary, "^TestCeph(OSD|MonOSDMaps).*Integration$"},
 		fixtureMode{"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION", p.nativeMgrPreparation, ordinary, "^TestCephNativeManagerPreparationIntegration$"},
 		fixtureMode{"CEPH_MSGR_TEST_MON_PING", p.monPing, ordinary && !p.monFreeze.set, ""},
 		fixtureMode{"CEPH_MSGR_TEST_MGR_SERVICE", p.mgrService && !p.osd, p.mgrCount == "0" && p.runtime == "container", ""},
