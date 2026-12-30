@@ -573,7 +573,7 @@ configurations and limits with the evidence for each family.
 
 On Linux amd64 with Docker 29.9.1, IPv4 cases verified against the
 pinned v19.2.8 and v21.2.2 images covered the following configurations.
-CI repeats only the MON, MGR and MDS cases on Umbrella (see
+CI repeats only their MON, MGR and MDS cases (see
 [Tested releases](docs/contributing/ci.md#tested-releases)).
 
 - Secure MON/MGR commands used AES on Squid and AES256K on Umbrella.

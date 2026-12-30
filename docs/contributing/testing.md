@@ -67,6 +67,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
   as one in a suite, says the same with `testcluster.NeedsCeph(t, 20)` as its first
   statement. Write the reason beside either one: what the earlier release lacks.
   Naming such a test on an earlier release is refused, and a suite leaves it out.
+- A file that imports a package of `daemon/`, or lies in one, needs no `since=20`: its
+  clusters start with Tentacle, because SPEC.md supports the daemon roles from there
+  on. A test that uses a role through a helper of another file says `since=20` itself.
+  One that also passes in the plain suites needs `NeedsCeph` for them.
 - `manual=1` keeps a long run out of every choice except its own name.
   `osd_native_clients=1` compares the Go client with C++ clients that are built
   from the Ceph source.
