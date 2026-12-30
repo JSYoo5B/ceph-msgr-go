@@ -190,9 +190,11 @@ const (
 // target (1 through cephosd.MaxSnap) and ListSnapshots the ListSnapshots
 // budget; both opcodes carry no other field and no flags. ListWatchers is the
 // local output budget for head-only, standalone ListWatchers. MapExt selects
-// a bounded standalone extent read at ReadSnapshot; Checksum selects a bounded read at ReadSnapshot using Offset/Length. Head
+// a bounded standalone extent read at ReadSnapshot; Checksum selects a bounded
+// read at ReadSnapshot using Offset/Length, or the entire object with zero
+// Offset/Length and Checksum.WholeObject. Head
 // checksum compounds admit only Read/Stat/AssertVersion/CompareExtent alongside
-// checksums, without FAILOK, CALL or writing operations.
+// bounded checksums, without FAILOK, CALL or writing operations.
 // Caller must not mutate the vector, Data or Omap inputs until Request returns.
 type Operation struct {
 	Code           Opcode

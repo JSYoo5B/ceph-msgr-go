@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -174,4 +175,111 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		}
 	}
 
+}
+
+// TestCephOSDChecksumWholeObjectIntegration compares whole-object CHECKSUM
+// with the C rados_checksum API given a zero offset and length: result code,
+// raw output and values for each algorithm. An object with data returns one
+// digest, equal to that of its full extent, and its size as the length. An
+// empty object returns a zero count and length zero, a missing one -ENOENT.
+// The stock OSD answers -EINVAL to a chunk size without a length, and the
+// client refuses that request before submission.
+//
+//scenario:covers CLIENT to OSD
+func TestCephOSDChecksumWholeObjectIntegration(t *testing.T) {
+	c, _, base, _ := osdFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
+	defer cancel()
+	baseline := []byte("whole\x00\xff\x80object bytes")
+	prepared := false
+	t.Cleanup(func() {
+		if prepared {
+			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+			defer stop()
+			if !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+				t.Error("checksum fixture cleanup failed")
+			}
+		}
+	})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: baseline}, Reserve: 2})
+	prepared = true
+	if len(owned.Objects) != 3 {
+		t.Fatal("checksum fixture ownership missing")
+	}
+	full, empty, missing := owned.Objects[0], owned.Objects[1], owned.Objects[2]
+	send := func(object string, op osd.Operation) (osd.Reply, error) {
+		route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": object, "namespace": ""}).Placement
+		o := mutationConnection(t, c, ctx, route)
+		defer func() { _ = o.Close() }()
+		r := osdObjectRequest(route, op)
+		if op.Code == osd.Create {
+			r.ModificationTime = osd.Time{Seconds: 1760200400}
+		}
+		return o.Request(ctx, r)
+	}
+	if _, err := send(empty, osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate}); err != nil {
+		t.Fatal("create the empty object", err)
+	}
+	for _, algorithm := range []struct {
+		name string
+		kind uint8
+		seed uint64
+	}{{"CRC32C", cephosd.ChecksumCRC32C, 0xffffffff}, {"XXHASH32", cephosd.ChecksumXXHash32, 0x12345678}, {"XXHASH64", cephosd.ChecksumXXHash64, 0xfedcba9812345678}} {
+		input := cephosd.ChecksumInput{Type: algorithm.kind, Seed: algorithm.seed, WholeObject: true}
+		for _, tc := range []struct {
+			name, object string
+			code         int32
+			data         []byte
+			digests      int
+		}{
+			{"object with data", full, 0, baseline, 1},
+			{"empty object", empty, 0, nil, 0},
+			{"missing object", missing, -2, nil, 0},
+		} {
+			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
+				native := nativeChecksum(t, ctx, tc.object, 0, 0, 0, algorithm.seed, algorithm.kind, 0)
+				if native.Code != tc.code || native.Before.Code != int(tc.code) || !bytes.Equal(native.Before.Data, tc.data) || len(native.Values) != tc.digests {
+					t.Fatal("native whole-object checksum or object state", native)
+				}
+				reply, err := send(tc.object, osd.Operation{Code: osd.Checksum, Checksum: input})
+				if tc.code < 0 {
+					var server *osd.Error
+					if !errors.As(err, &server) || server.Code != tc.code {
+						t.Fatal("missing object error", err)
+					}
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				if reply.Code != native.Code || len(reply.Operations) != 1 {
+					t.Fatal("result differs from librados", reply, native)
+				}
+				op := reply.Operations[0]
+				t.Logf("length %d, raw %x, librados raw %x", op.Length, op.Data, native.Data)
+				if op.Length != uint64(len(tc.data)) || !bytes.Equal(op.Data, native.Data) || !slices.Equal(op.Checksum.Values, native.Values) {
+					t.Fatal("whole-object checksum differs from librados", op, native)
+				}
+				if tc.code == 0 && len(op.Data) == 0 {
+					t.Fatal("whole-object checksum lacks its value count")
+				}
+				if tc.digests == 1 {
+					extent := nativeChecksum(t, ctx, tc.object, 0, uint64(len(tc.data)), 0, algorithm.seed, algorithm.kind, 0)
+					if !slices.Equal(extent.Values, op.Checksum.Values) {
+						t.Fatal("whole-object checksum differs from that of its extent", op, extent)
+					}
+				}
+			})
+		}
+		t.Run(algorithm.name+"/chunk size", func(t *testing.T) {
+			if native := nativeChecksum(t, ctx, full, 0, 0, 4, algorithm.seed, algorithm.kind, 0); native.Code != -22 {
+				t.Fatal("stock OSD accepted a chunk size without a length", native)
+			}
+			chunked := input
+			chunked.ChunkSize = 4
+			reply, err := send(full, osd.Operation{Code: osd.Checksum, Checksum: chunked})
+			var server *osd.Error
+			if err == nil || errors.As(err, &server) || reply.Submission.Transaction != 0 {
+				t.Fatal("chunked whole-object checksum was submitted", reply, err)
+			}
+		})
+	}
 }

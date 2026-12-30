@@ -61,6 +61,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
 - `//ceph:suite` runs every test that such a cluster can serve. A test without a
   line of its own runs only there, or where `run=` names it. Its name chooses all
   of those cases.
+- A suite fails if it skips a test of its area that has no line of its own. If a test
+  needs more than those suites have, such as an OSD for a `mon` test, declare its
+  cluster. Tests that need the same one share it with `run=`. `partial=1` marks a suite
+  that may skip some, such as one with a single OSD.
 - A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
   fixture owns the defaults, so write only what differs.
 - `since=20` starts a cluster with that Ceph release. A test that others start, such
@@ -79,7 +83,9 @@ func TestCephOSDNameIntegration(t *testing.T) {
   `//native:no-path` marks a control of the fixture that establishes none.
 
 Name the file after what the test is about, because the start of the name becomes
-the [name of the job](ci.md#reading-a-failing-run).
+the [name of the job](ci.md#reading-a-failing-run). If its cases take long and make
+that job run for more than about 40 minutes, put the line `//ceph:job` below the
+`package` line: the file is then a job of its own.
 
 `tests.py list` shows a new test at once. No list of tests needs an update.
 `TestEveryDeclaredClusterIsAdmitted` in `integration/fixture` checks that the

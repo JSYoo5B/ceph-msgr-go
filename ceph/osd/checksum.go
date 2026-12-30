@@ -28,4 +28,12 @@ type ChecksumInput struct {
 	ChunkSize uint32
 	Type      uint8
 	Seed      uint64
+	// WholeObject requests one checksum over the object at whatever size it
+	// has when the OSD runs the operation. Offset, Length and ChunkSize must
+	// be zero. A zero Length without WholeObject is refused.
+	//
+	// The caller accepts the server's cost with this field. The OSD reads the
+	// whole object into memory, up to its osd_max_object_size, and no client
+	// limit lowers that. The client itself receives at most one digest.
+	WholeObject bool
 }

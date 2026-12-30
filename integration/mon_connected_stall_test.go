@@ -22,9 +22,11 @@ import (
 // is frozen the native pool shows no allocation, and after it resumes the
 // client's next allocation follows whatever the native pool then holds (the
 // frozen MON may still deliver the request it had buffered).
-// The test accepts either fate of the buffered request. It runs only with
-// CEPH_MSGR_TEST_MON_FREEZE=1.
+// The test accepts either fate of the buffered request. It has a cluster of its
+// own, because a MON freeze can leave the OSD on an old OSDMap.
 //
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mon_freeze=1
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore mon_freeze=1
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	requireMonFreezeOptIn(t)
@@ -172,6 +174,8 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 // requests from the remaining quorum, and its next allocation follows the
 // native snap_seq whatever happened to the held one.
 //
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mon_freeze=1
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore mon_freeze=1
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	requireMonFreezeOptIn(t)
@@ -354,8 +358,8 @@ func quorumPeonSeed(t *testing.T, ctx context.Context, c *control.Client) (leade
 
 // recycleResumedMon restarts a MON that was frozen and resumed. This attempts
 // to retire its daemon sessions, but is not an OSDMap recovery barrier: a later
-// pool probe still failed in one recorded run with this restart. Keep these
-// tests opt-in until that failure is explained.
+// pool probe still failed in one recorded run with this restart. Keep each of
+// these tests on a cluster of its own until that failure is explained.
 func recycleResumedMon(ctx context.Context, controlDir, name string) error {
 	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", name); err != nil {
 		return err
@@ -363,10 +367,10 @@ func recycleResumedMon(ctx context.Context, controlDir, name string) error {
 	return testcluster.ControlDaemon(ctx, controlDir, "start", "mon", name)
 }
 
-// requireMonFreezeOptIn skips the connected-MON freeze tests unless
-// CEPH_MSGR_TEST_MON_FREEZE=1: after a MON freeze the fixture's OSD sometimes
-// keeps an old OSDMap and breaks later tests: the next pool creation times
-// out with the new PG unknown, its cause not established.
+// requireMonFreezeOptIn skips the connected-MON freeze tests in the clusters of
+// other tests, which do not declare mon_freeze=1. After a MON freeze the
+// fixture's OSD sometimes keeps an old OSDMap and breaks later tests: the next
+// pool creation times out with the new PG unknown. Its cause is not established.
 func requireMonFreezeOptIn(t *testing.T) {
 	t.Helper()
 	if nativeProfile().MonFreeze != "1" {
