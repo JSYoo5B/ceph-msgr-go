@@ -17,7 +17,8 @@ import (
 // carry LGPL-2.1 notices; no upstream implementation is copied.
 
 // ChecksumResult is the union echoed by the OSD. The result's outer Length
-// may be shortened at EOF. A proxy keeps the requested length.
+// may be shortened at EOF or, for a whole-object request, set to the object
+// size. A proxy keeps the requested length.
 // Raw data contains a count and little-endian digests.
 type ChecksumResult struct {
 	ChunkSize uint32
@@ -32,14 +33,24 @@ func validateChecksumOperation(op Operation, limit uint32) error {
 	if width == 4 && op.Checksum.Seed > math.MaxUint32 {
 		return ErrRequest
 	}
+	if op.Checksum.WholeObject {
+		// The OSD refuses a chunk size without a length.
+		if op.Offset != 0 || op.Length != 0 || op.Checksum.ChunkSize != 0 || len(op.Data) != 0 {
+			return ErrRequest
+		}
+		if checksumReplyBytes(op) > uint64(limit) {
+			return wire.ErrLimit
+		}
+		return nil
+	}
 	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 {
 		return ErrRequest
 	}
 	if op.Checksum.ChunkSize != 0 && op.Length%uint64(op.Checksum.ChunkSize) != 0 {
 		return ErrRequest
 	}
-	// Bound server work as well as receipt allocation. The unbounded whole
-	// object shorthand (offset=length=0) is deliberately unavailable.
+	// Bound server work as well as receipt allocation. Only WholeObject
+	// selects the unbounded shorthand (offset=length=0).
 	if op.Length > uint64(limit) || checksumReplyBytes(op) > uint64(limit) || limit < 4 {
 		return wire.ErrLimit
 	}
@@ -132,11 +143,14 @@ func validateChecksumReply(requested Operation, reply OperationResult, policy ou
 	if requested.Code != ceph.OSDOpChecksum || checksumWidth(requested.Checksum.Type) == 0 {
 		return cephosd.ErrOperation
 	}
-	if reply.Code != ceph.OSDOpChecksum || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.Checksum.ChunkSize != requested.Checksum.ChunkSize || reply.Checksum.Type != requested.Checksum.Type || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || uint64(reply.PayloadLength) > checksumReplyBytes(requested) {
+	if reply.Code != ceph.OSDOpChecksum || reply.Offset != requested.Offset || !requested.Checksum.WholeObject && reply.Length > requested.Length || reply.Checksum.ChunkSize != requested.Checksum.ChunkSize || reply.Checksum.Type != requested.Checksum.Type || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || uint64(reply.PayloadLength) > checksumReplyBytes(requested) {
 		return errors.New("OSD checksum reply differs from submitted extent or budget")
 	}
 	if !success {
 		return nil
+	}
+	if requested.Checksum.WholeObject {
+		return validateWholeObjectChecksum(requested, reply)
 	}
 	// do_checksum returns immediately with the original union and no output
 	// when offset >= size. The raw union/data distinguish that EOF case.
@@ -167,6 +181,24 @@ func validateChecksumReply(requested Operation, reply OperationResult, policy ou
 	n := uint64(len(values))
 	if n != count && (reply.Length != requested.Length || n == 0 || n > count) {
 		return errors.New("OSD checksum value count differs from returned extent")
+	}
+	return nil
+}
+
+// validateWholeObjectChecksum checks successful whole-object output. The OSD
+// replaces the zero length with the object size before it reads, so an echoed
+// length has no request bound. It always encodes a count: one for an object
+// with data and zero for an empty one. A proxy echoes length zero with either.
+func validateWholeObjectChecksum(requested Operation, reply OperationResult) error {
+	if reply.PayloadLength == 0 {
+		return errors.New("OSD whole-object checksum lacks its value count")
+	}
+	values, err := DecodeChecksum(requested.Checksum.Type, reply.Data)
+	if err != nil {
+		return err
+	}
+	if len(values) > 1 || len(values) == 0 && reply.Length != 0 {
+		return errors.New("OSD whole-object checksum value count differs from the object")
 	}
 	return nil
 }

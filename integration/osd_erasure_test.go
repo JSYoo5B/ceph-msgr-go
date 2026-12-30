@@ -195,7 +195,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	defer cleanuptest.Close(o)
 	send := func(timeout time.Duration, edit func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(route, ops...)
-		if ops[0].Code != osd.Read && ops[0].Code != osd.Stat && ops[0].Code != osd.GetXattr {
+		if ops[0].Code != osd.Read && ops[0].Code != osd.Stat && ops[0].Code != osd.GetXattr && ops[0].Code != osd.Checksum {
 			r.ModificationTime = osd.Time{Seconds: 1700002000}
 		}
 		if edit != nil {
@@ -254,6 +254,13 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		must(t, "truncate", osd.Operation{Code: osd.Truncate, Offset: 4000})
 		if n := native(); !bytes.Equal(n.Data, want[:4000]) {
 			t.Fatal("native bytes after truncate differ", len(n.Data))
+		}
+		// The EC primary answers a checksum after an asynchronous read.
+		checksum := func(length uint64) osd.OperationResult {
+			return must(t, "checksum", osd.Operation{Code: osd.Checksum, Length: length, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: 0xffffffff, WholeObject: length == 0}}).Operations[0]
+		}
+		if whole, bounded := checksum(0), checksum(4000); whole.Length != 4000 || len(whole.Checksum.Values) != 1 || !slices.Equal(whole.Checksum.Values, bounded.Checksum.Values) {
+			t.Fatal("whole-object checksum differs from the checksum of its extent", whole, bounded)
 		}
 	})
 

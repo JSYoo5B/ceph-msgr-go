@@ -24,7 +24,7 @@ import (
 // and xxHash64 the cases cover an old clone with holes, a rewritten head, an
 // unchanged object, an object created after the snap, a deleted head with a
 // retained clone, later snaps resolving to the head, trimming, exact and past
-// clone EOF and a signed ENOENT for an absent clone. The OSD resolves the
+// clone EOF, whole-object requests and a signed ENOENT for an absent clone. The OSD resolves the
 // selected object before CHECKSUM dispatch
 // (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc) and does not echo the read
 // snap in its reply. Not verified: EC, pool snapshot mode and compound
@@ -121,6 +121,9 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 			code                 int32
 			selected             []byte
 		}{
+			{"clone whole object", x, s1, 0, 0, 0, 0, oldX},
+			{"later snap whole object resolves head", x, s2, 0, 0, 0, 0, newX},
+			{"whole object created after snapshot", z, s1, 0, 0, 0, -2, nil},
 			{"clone whole trimmed", x, s1, 0, 16, 0, 0, oldX},
 			{"clone chunks with hole", x, s1, 0, 12, 4, 0, oldX},
 			{"clone aligned trim", x, s1, 8, 8, 4, 0, oldX},
@@ -148,7 +151,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 					t.Fatal("native selected state differs from clone/head model", native)
 				}
 				route := routes[tc.object]
-				req := osdObjectRequest(route, osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: cephosd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed}})
+				req := osdObjectRequest(route, osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: cephosd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed, WholeObject: tc.length == 0}})
 				req.ReadSnapshot = tc.snap
 				reply, err := connections[route.ID].Request(ctx, req)
 				evidence = append(evidence, step{tc.name, algorithm.kind, algorithm.seed, tc.snap, native, reply, nil})

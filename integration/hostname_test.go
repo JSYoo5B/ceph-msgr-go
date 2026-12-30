@@ -19,6 +19,7 @@ import (
 // TestCephHostnameSeedIntegration checks authentication and command completion
 // through one resolvable monitor hostname.
 //
+//ceph:cluster
 //scenario:covers Messenger/CephX
 func TestCephHostnameSeedIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().Proxy != "" {

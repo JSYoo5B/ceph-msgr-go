@@ -243,7 +243,7 @@ def asked(commands):
 
 
 def planned(comment, number, sha):
-    """({item: commit status}, matrix) of a comment on this commit. Raises
+    """({commit status: titles of its jobs}, groups of jobs) of a comment on this commit. Raises
     ValueError with the reason if any part of it is wrong."""
     commands = parse(comment["body"])
     required, unknown = change(required_by(number, before=comment)[0], commands)
@@ -256,8 +256,16 @@ def planned(comment, number, sha):
     groups, (found, others) = [], tests.find_cases()
     for item in wanted:
         word, release = item.split(" on ")
-        groups.append((item, tests.split(tests.select([word], found, others, release), found, release)))
-    return wanted, tests.matrix(groups)
+        groups.append((item, tests.select([word], found, others, release), release))
+    groups = tests.divide(groups, found)
+    titles = {status: [job["title"] for job in tests.jobs_of(groups) if job["title"].startswith(item + " / ")] for item, status in wanted.items()}
+    # finish gets the titles as one argument. They come from the outputs and not
+    # from the file with the plan, which the code of the pull request can replace.
+    statuses = json.dumps(titles)
+    tests.check_outputs(tests.outline(groups), statuses)
+    if len(statuses.encode()) >= tests.ARGUMENT:
+        raise ValueError("this needs more jobs than one comment can have: ask for less at a time")
+    return titles, groups
 
 
 def accept(event, head_directory):
@@ -292,12 +300,13 @@ def accept(event, head_directory):
     tests.write_output("accepted", "true" if wanted else "false")
 
 
-def start(event, head_directory):
-    """Plan the runs of an accepted comment for the commit that is now the newest."""
+def start(event, head_directory, output):
+    """Plan the runs of an accepted comment for the commit that is now the newest,
+    and write the jobs to the file output."""
     comment, number = event["comment"], event["issue"]["number"]
     sha, tests.ROOT = checked_out(head_directory), head_directory
     try:
-        wanted, jobs = planned(comment, number, sha)
+        wanted, groups = planned(comment, number, sha)
     except ValueError as error:  # the tests or the comments have changed since
         for status in asked(parse(comment["body"])).values():
             set_status(sha, status, "error", str(error)[:140])
@@ -305,13 +314,13 @@ def start(event, head_directory):
             "; ".join(command_lines(comment["body"])), sha, error))
         publish_gate(number)
         sys.exit("did not start: %s" % error)
-    for status in wanted.values():
+    for status in wanted:
         set_status(sha, status, "pending", "Running")
     publish_gate(number)
     tests.write_output("sha", sha)
-    tests.write_output("jobs", json.dumps(jobs))
-    tests.write_output("statuses", json.dumps({
-        status: [job["title"] for job in jobs if job["title"].startswith(item + " / ")] for item, status in wanted.items()}))
+    tests.save(groups, output)
+    tests.write_output("groups", tests.outline(groups))
+    tests.write_output("statuses", json.dumps(wanted))
 
 
 def checked_out(directory):
@@ -376,6 +385,8 @@ def main(argv=None):
     for name, text in (("accept", "check a new comment"), ("start", "plan the runs of an accepted comment")):
         child = commands.add_parser(name, help=text)
         child.add_argument("--head-directory", required=True, help="checkout of the pull request, read as data")
+        if name == "start":
+            child.add_argument("--output", required=True, help="write the jobs to this file")
     child = commands.add_parser("gate", help="set the gate again after a comment has changed")
     child.add_argument("--pull", type=int, required=True)
     child = commands.add_parser("push", help="give the pull requests of a branch their gate again")
@@ -389,7 +400,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command in ("accept", "start"):
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
-            (accept if args.command == "accept" else start)(json.load(event), tests.Path(args.head_directory).resolve())
+            event, head = json.load(event), tests.Path(args.head_directory).resolve()
+        accept(event, head) if args.command == "accept" else start(event, head, args.output)
     elif args.command == "gate":
         publish_gate(args.pull)
     elif args.command == "current":

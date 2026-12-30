@@ -164,6 +164,8 @@ func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs mds.FSMapUserUpdate, 
 // covered by the native codec vectors only. The renewed-source branch, MDS
 // authentication and sessions are not verified here.
 //
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to MON/MGR
 func TestCephMDSMapsIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

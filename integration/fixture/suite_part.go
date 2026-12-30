@@ -6,63 +6,50 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 )
 
 // A suite (//ceph:suite) runs every test its fixture configuration enables,
 // the api, daemon and client package in this order. When that takes too long
-// for one job, the suite is declared as several lines that differ only in
-// suite_part=K/N. Part K runs the K-th of N slices of the selection, in the
-// order that -test.list prints it (suitePartTests). A new test joins the part
-// that its place in the listing gives it. The client package's final recovery
-// test, which leaves a MON down, stays the last test of its part.
-// TestSuitePartsAreDeclaredCompletely requires the parts 1..N of every
-// partitioned suite.
+// for one job, the suite is declared as two lines that differ only in
+// suite_part=failures and suite_part=operations. The first runs the tests that
+// failureTest matches by name, the second all the others, so a new test always
+// joins one of them. Both keep the order that -test.list prints
+// (suitePartTests). The client package's final recovery test, which leaves a
+// MON down, stays the last test of its part.
+// TestSuitePartsAreDeclaredCompletely requires both parts of every partitioned
+// suite.
 //
 // Before the first package runs, runSuites announces the tests of each one
 // ("Ceph test suite <suite> selects ..."). A run fails when an announced test
 // printed no verdict, and tests.py reads the same lines, so a run that was cut
 // off reports the tests it did not reach.
 
-// suitePartInput is the word suite_part=K/N; empty runs the whole
+// suitePartInput is the word suite_part=<part>; empty runs the whole
 // selection.
 var suitePartInput = defineInput("suite_part", "")
 
-// suitePartMaxParts bounds N.
-const suitePartMaxParts = 8
+const (
+	failuresPart   = "failures"
+	operationsPart = "operations"
+)
 
-var suitePartSyntax = regexp.MustCompile(`^([1-9][0-9]*)/([1-9][0-9]*)$`)
-
-// suitePart is the profile's part (K, N), or (0, 0) for the whole selection.
-func (p profile) suitePart() (int, int, error) {
-	return parseSuitePart(p.input(suitePartInput))
-}
-
-func parseSuitePart(value string) (int, int, error) {
-	if value == "" {
-		return 0, 0, nil
-	}
-	match := suitePartSyntax.FindStringSubmatch(value)
-	if match == nil {
-		return 0, 0, fmt.Errorf("%s=%q is not K/N", suitePartInput.variable, value)
-	}
-	k, errK := strconv.Atoi(match[1])
-	n, errN := strconv.Atoi(match[2])
-	if errK != nil || errN != nil || n < 2 || n > suitePartMaxParts || k > n {
-		return 0, 0, fmt.Errorf("%s=%q needs 2 <= N <= %d and 1 <= K <= N", suitePartInput.variable, value, suitePartMaxParts)
-	}
-	return k, n, nil
-}
+// failureTest matches the tests of failuresPart: a daemon, a connection or the
+// free space is lost, and what the client and the pools do about it.
+var failureTest = regexp.MustCompile("Failover|Crash|Restart|Loss|Lost|LeaderStop|Resubmit|Degraded|Change|Recovery|Durability|" +
+	"Disconnect|Expired|Reconnect|Full|Redelivery|Blocklist|Erasure|ReplicaRead|Bounce")
 
 // suitePartProblem admits a part only of a run of the fixture's own default
 // selection: not with an explicit or capability-admitted selection, a soak or a routed RGW checkpoint, whose selections are already
 // one test or fixed.
 func suitePartProblem(p profile) error {
-	k, _, err := p.suitePart()
-	if err != nil || k == 0 {
-		return err
+	switch p.input(suitePartInput) {
+	case "":
+		return nil
+	case failuresPart, operationsPart:
+	default:
+		return fmt.Errorf("%s=%q is neither %s nor %s", suitePartInput.variable, p.input(suitePartInput), failuresPart, operationsPart)
 	}
 	if p.rgwNative || p.osdSoak != "" || !p.runsDefault() || p.capabilities != "" {
 		return fmt.Errorf("%s partitions only a fixture's default selection, without CEPH_MSGR_TEST_RUN, a capability, a soak or %s", suitePartInput.variable, rgwNativeEnv)
@@ -70,36 +57,20 @@ func suitePartProblem(p profile) error {
 	return nil
 }
 
-// suitePartTests is part k of n of the selection (one listing per suite, in
-// suiteNames order), per suite; k == 0 is the whole selection. A name listed
-// twice in one suite counts once.
-func suitePartTests(selection [][]string, k, n int) [][]string {
-	type entry struct {
-		suite int
-		name  string
-	}
-	var all []entry
+// suitePartTests is one part of the selection (one listing per suite, in
+// suiteNames order), per suite; an empty part is the whole selection. A name
+// listed twice in one suite counts once.
+func suitePartTests(selection [][]string, part string) [][]string {
+	selected := make([][]string, len(selection))
 	for suite, names := range selection {
-		seen := map[string]bool{}
+		selected[suite] = []string{}
 		for _, name := range names {
-			if !seen[name] {
-				seen[name] = true
-				all = append(all, entry{suite, name})
+			if (part == "" || failureTest.MatchString(name) == (part == failuresPart)) && !slices.Contains(selected[suite], name) {
+				selected[suite] = append(selected[suite], name)
 			}
 		}
 	}
-	first, last := 0, len(all)
-	if k != 0 {
-		first, last = (k-1)*len(all)/n, k*len(all)/n
-	}
-	part := make([][]string, len(selection))
-	for suite := range part {
-		part[suite] = []string{}
-	}
-	for _, e := range all[first:last] {
-		part[e.suite] = append(part[e.suite], e.name)
-	}
-	return part
+	return selected
 }
 
 // suiteSelectionLine announces the tests a suite run selects; the result
@@ -135,10 +106,7 @@ var listedTest = regexp.MustCompile(`^Test[\p{L}\p{N}_]*$`)
 // runSuites runs the fixture's selection: each suite in order, the whole selection or the
 // profile's part of it, after announcing the tests of every suite run.
 func runSuites(ctx context.Context, p profile, steps suiteSteps) error {
-	k, n, err := p.suitePart()
-	if err != nil {
-		return err
-	}
+	part := p.input(suitePartInput)
 	selection := make([][]string, len(suiteNames))
 	for i, suite := range suiteNames {
 		if err := steps.alive(); err != nil {
@@ -155,9 +123,9 @@ func runSuites(ctx context.Context, p profile, steps suiteSteps) error {
 			}
 		}
 	}
-	selected := suitePartTests(selection, k, n)
-	if k != 0 && !slices.ContainsFunc(selected, func(tests []string) bool { return len(tests) != 0 }) {
-		return fmt.Errorf("suite part %d/%d selects no test", k, n)
+	selected := suitePartTests(selection, part)
+	if part != "" && !slices.ContainsFunc(selected, func(tests []string) bool { return len(tests) != 0 }) {
+		return fmt.Errorf("the suite part %s selects no test", part)
 	}
 	// Every suite's selection is announced before any suite runs, so a suite
 	// that exits early still leaves the tests of the later suites required.
@@ -166,7 +134,7 @@ func runSuites(ctx context.Context, p profile, steps suiteSteps) error {
 	}
 	for i, suite := range suiteNames {
 		selector := p.testRun
-		if k != 0 {
+		if part != "" {
 			if len(selected[i]) == 0 {
 				continue
 			}

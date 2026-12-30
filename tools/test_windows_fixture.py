@@ -17,7 +17,7 @@ FIXTURE = PROJECT / "integration/windows-fixture.sh"
 SHELL = shutil.which("sh")
 VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
 # A case the Windows driver runs (tools/windows_interop.py PROFILES).
-CASE = "TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1"
+CASE = "TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1 partial=1"
 
 # An independent provider implements the published marker contract. It never
 # starts Docker or Ceph; all state belongs to one test's temporary directory.
@@ -325,7 +325,7 @@ esac
         self.assertIn("was not launched", finished.stderr)
 
     def test_a_case_outside_the_relay_starts_no_controller(self):
-        for case, reason in (("TestCephOSDIOIntegration suite osd=1 osd_store=bluestore osd_native_clients=1", "does not use the host runtime"),
+        for case, reason in (("TestCephOSDIOIntegration suite osd=1 osd_store=bluestore osd_native_clients=1 partial=1", "does not use the host runtime"),
                             ("TestCephIdleSessionsIntegration suite ip_family=6 runtime=host idle_sessions=1", "is not IPv4"),
                             ("TestCephNoSuchIntegration", "no case TestCephNoSuchIntegration")):
             with self.subTest(case=case):

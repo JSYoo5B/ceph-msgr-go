@@ -26,7 +26,7 @@ import (
 //ceph:suite key_type=aes
 //ceph:suite key_type=aes connection_mode=crc runtime=host
 //ceph:suite service_cipher=aes
-//ceph:suite stress_duration=3m
+//ceph:suite
 //ceph:suite connection_mode=crc runtime=host
 //ceph:suite runtime=host
 //ceph:suite runtime=host race=1

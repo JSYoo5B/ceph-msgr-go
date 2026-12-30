@@ -193,8 +193,8 @@ func TestWindowsWrapperRefusesRowsOutsideTheRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	for row, want := range map[string]string{
-		"TestCephOSDIOIntegration suite osd=1 osd_store=bluestore osd_native_clients=1":  "does not use the host runtime",
-		"TestCephIdleSessionsIntegration suite ip_family=6 runtime=host idle_sessions=1": "is not IPv4",
+		"TestCephOSDIOIntegration suite osd=1 osd_store=bluestore osd_native_clients=1 partial=1": "does not use the host runtime",
+		"TestCephIdleSessionsIntegration suite ip_family=6 runtime=host idle_sessions=1":          "is not IPv4",
 		"TestCephNoSuchIntegration": "no case TestCephNoSuchIntegration",
 	} {
 		t.Run(row, func(t *testing.T) {

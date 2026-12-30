@@ -149,6 +149,7 @@ func (o *crcOfferObserver) check(mon, mgr string) (int, error) {
 // replies on explicitly selected CRC connections without testing secure
 // framing.
 //
+//ceph:cluster connection_mode=crc
 //scenario:covers Messenger/CephX
 func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	if nativeProfile().ConnectionMode != "crc" {

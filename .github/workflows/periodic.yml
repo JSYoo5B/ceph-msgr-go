@@ -1,12 +1,12 @@
 name: Periodic
 
-# A few hours a day on one runner: the native tests and Ceph patches that have
+# Two hours three times a day on one runner: the native tests and Ceph patches that have
 # run least so far (.github/scripts/periodic.py). The scenario-history branch
 # keeps the counts and a readable table. This is also the only workflow that
 # saves the caches that pull requests restore from the default branch.
 on:
   schedule:
-    - cron: '41 4 * * *'
+    - cron: '41 4,12,20 * * *'
   workflow_dispatch:
 
 permissions:
