@@ -17,10 +17,11 @@ func TestCephReleasesAreTheDeclaredOnes(t *testing.T) {
 }
 
 func TestReleaseSelection(t *testing.T) {
-	umbrella := cephReleases.Releases["umbrella"]
+	quincy, umbrella := cephReleases.Releases["quincy"], cephReleases.Releases["umbrella"]
 	for version, want := range map[string]cephRelease{
 		"":               cephReleases.reference(),
 		umbrella.Version: umbrella,
+		quincy.Version:   quincy,
 		"18.2.0":         {Family: "reef", Number: 18, Version: "18.2.0", Image: "quay.io/ceph/ceph:v18.2.0"},
 	} {
 		p, err := loadProfile(func(name string) string { return map[string]string{cephEnv: version}[name] })
@@ -28,7 +29,7 @@ func TestReleaseSelection(t *testing.T) {
 			t.Errorf("%q selects %+v, %v", version, p.release(), err)
 		}
 	}
-	for _, version := range []string{"17.2.8", "20.3.0", "20.2", "v20.2.6", "tentacle", "20.2.6-1"} {
+	for _, version := range []string{"16.2.15", "20.3.0", "20.2", "v20.2.6", "tentacle", "20.2.6-1"} {
 		if _, err := loadProfile(func(name string) string { return map[string]string{cephEnv: version}[name] }); err == nil {
 			t.Errorf("%q is admitted", version)
 		}
