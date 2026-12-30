@@ -70,7 +70,7 @@ PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
 RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": ("mon", "mgr", "mds", "rbd", "rgw"),
-            "19.2.8": ("rbd", "rgw")}
+            "19.2.8": ("rbd", "rgw"), "18.2.7": ("rbd",)}
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}
@@ -220,7 +220,7 @@ def select(words, cases, others, release=DEFAULT):
     for word in words:
         named, late = [], set()
         if word == "smoke":
-            found = [name for name, case in cases.items() if SMOKE.fullmatch(case.test) and not case.suite and case.area in areas]
+            found = [name for name, case in cases.items() if is_smoke(case) and case.area in areas]
         elif word == "all":
             found = [name for name, case in cases.items() if not case.manual and case.area in areas]
         elif word.startswith("Test"):
@@ -260,14 +260,20 @@ def cases_running(test, path, cases):
         or [case for case in cases.values() if case.suite and case.area == area_of(path)]
 
 
+def is_smoke(case):
+    return SMOKE.fullmatch(case.test) is not None and not case.suite
+
+
 def select_changed(paths, cases, others, release=DEFAULT):
     """{case name: why} for a pull request that changes these paths: smoke, and
     the cases of the changed test files that the release runs.
 
     A push never runs a whole area, which takes hours. /ci require does that for
-    the change that needs it.
+    the change that needs it. Nobody named smoke here, so a release without a
+    smoke test in its areas runs only the changed files.
     """
-    chosen, own = select(["smoke"], cases, others, release), {}
+    select([], cases, others, release)  # refuses a release that the tests do not run on
+    chosen, own = {name: "smoke" for name, case in cases.items() if is_smoke(case) and case.runs_on(release)}, {}
     if all(is_document(path) for path in paths):
         return {}
     for path in paths:

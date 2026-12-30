@@ -448,11 +448,11 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 20.2.4 18.2.7", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8 and later patches of these releases, not on '18.2.7'")
+        self.refused("/ci require rbd on 20.2.4 18.2.6", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8, 18.2.7 and later patches of these releases, not on '18.2.6'")
 
     def test_only_a_later_published_patch_is_taken(self):
-        with registry("18.2.8", "19.2.7", "19.2.9", "20.2.3"):
-            for release in ("18.2.8", "19.2.7", "20.2.3", "21.2.0", "19.2", "v19.2.9"):
+        with registry("18.2.6", "19.2.7", "19.2.9", "20.2.3"):
+            for release in ("18.2.6", "19.2.7", "20.2.3", "21.2.0", "19.2", "v19.2.9"):
                 with self.subTest(release):
                     self.refused("/ci require rgw on 19.2.9 " + release, "and later patches of these releases, not on '%s'" % release)
             self.refused("/ci require rgw on 19.2.9 19.2.10", "the Ceph registry has no 19.2.10")
@@ -466,7 +466,7 @@ class Refusal(Case):
     def test_without_the_registry_the_pinned_patches_still_run(self):
         with registry(error="timed out"):
             self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read (timed out)")
-            self.assertEqual(self.say("/ci require rgw on all"), ["ci require: rgw on " + release for release in ci.tests.RELEASES])
+            self.assertEqual(self.say("/ci require rbd on all"), ["ci require: rbd on " + release for release in ci.tests.RELEASES])
 
     def test_a_malformed_registry_page_is_answered(self):
         for page in MALFORMED:
@@ -501,6 +501,17 @@ class Refusal(Case):
         self.assertEqual(self.say("/ci require mon mgr mds on 21.2.2"),
                          ["ci require: mon on 21.2.2", "ci require: mgr on 21.2.2", "ci require: mds on 21.2.2"])
 
+    def test_a_selection_that_reef_does_not_run_is_refused_also_on_all(self):
+        self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
+        for body in ("/ci require rgw on 18.2.7", "/ci run rgw on all", "/ci require rbd rgw on all", "/ci require rbd on all\n/ci run rgw on 18.2.7"):
+            with self.subTest(body):
+                self.refused(body, "rgw needs rgw, and 18.2.7 runs only rbd")
+        for body in ("/ci run smoke on 18.2.7", "/ci require smoke on all"):
+            with self.subTest(body):
+                self.refused(body, "smoke has no test that runs on 18.2.7")
+        self.refused("/ci require TestCephRBDCloneIntegration on 18.2.7", "needs a later release than 18.2.7 for TestCephRBDCloneIntegration")
+        self.assertEqual(self.say("/ci require rbd on 18.2.7"), ["ci require: rbd on 18.2.7"])
+
     def test_a_test_that_starts_with_a_later_release_is_refused(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for test in ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration"):
@@ -523,7 +534,7 @@ class Refusal(Case):
         self.finish({"osd on " + DEFAULT: ["failure"]})
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
-                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 18.2.7": "not on '18.2.7'",
+                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 17.2.9": "not on '17.2.9'",
                              "/ci drop osd\n/ci run TestCephOSDSparseReadIntegration on 20.2.4": "has no test that runs on 20.2.4"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet
