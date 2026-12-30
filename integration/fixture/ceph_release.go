@@ -95,6 +95,15 @@ func (p profile) release() cephRelease {
 	return p.ceph
 }
 
+// keyTypes are the CephX key types that the release has, the fixture's default
+// first. Reef has no AES256K handler (src/auth/Crypto.cc of v18.2.7 and v18.2.8).
+func (r cephRelease) keyTypes() []string {
+	if r.Number < 19 {
+		return []string{"aes"}
+	}
+	return []string{"aes256k", "aes"}
+}
+
 func (r cephRelease) daemonVersion() string {
 	return fmt.Sprintf("ceph version %s (%s)", r.Version, r.Commit)
 }

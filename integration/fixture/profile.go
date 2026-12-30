@@ -166,7 +166,7 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 		writeSameOracle:      getenv("CEPH_MSGR_TEST_WRITESAME_ORACLE"),
 		ceph:                 release,
 		image:                value("CEPH_MSGR_TEST_IMAGE", release.Image),
-		keyType:              value("CEPH_MSGR_TEST_KEY_TYPE", "aes256k"),
+		keyType:              value("CEPH_MSGR_TEST_KEY_TYPE", release.keyTypes()[0]),
 		ipFamily:             value("CEPH_MSGR_TEST_IP_FAMILY", "4"),
 		mgrCount:             value("CEPH_MSGR_TEST_MGR_COUNT", "2"),
 		runtime:              value("CEPH_MSGR_TEST_RUNTIME", "container"),
@@ -210,8 +210,8 @@ func admitProfile(p profile, getenv func(string) string) (profile, error) {
 		name, value string
 		allowed     []string
 	}{
-		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, []string{"aes", "aes256k"}},
-		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, []string{"aes", "aes256k"}},
+		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, p.release().keyTypes()},
+		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, p.release().keyTypes()},
 		{"CEPH_MSGR_TEST_RUNTIME", p.runtime, []string{"container", "host"}},
 		{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection, []string{"", "mon", "mgr"}},
 		{"CEPH_MSGR_TEST_CONNECTION_MODE", p.connectionMode, []string{"secure", "crc"}},

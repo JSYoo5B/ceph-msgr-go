@@ -83,6 +83,7 @@ class Record(unittest.TestCase):
             self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
             areas = {job["release"]: {cases[name].area for name in job["cases"]} for job in jobs}
             self.assertLessEqual(areas["21.2.2"], {"mon", "mgr", "mds", "rbd", "rgw"})
+            self.assertEqual(areas["18.2.7"], {"rbd"})
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))
@@ -103,9 +104,9 @@ class Record(unittest.TestCase):
         cases, _ = periodic.tests.find_cases()
         with tempfile.TemporaryDirectory() as directory:
             ledger, table, result = (Path(directory, name) for name in ("periodic.json", "README.md", "results.json"))
-            with registry("18.2.8", "19.2.7", "19.2.10", "19.2.10-20261201", "20.2.5"):
+            with registry("18.2.6", "19.2.7", "19.2.10", "19.2.10-20261201"):
                 planned = self.releases(ledger)
-            self.assertEqual(set(planned), pinned | {"19.2.10", "20.2.5"})
+            self.assertEqual(set(planned), pinned | {"19.2.10"})
             self.assertLessEqual({cases[name].area for name in planned["19.2.10"]["cases"]}, {"mon", "mgr", "mds", "rbd", "rgw"})
             name = planned["19.2.10"]["cases"][0]
             result.write_text(json.dumps({**planned["19.2.10"], "results": {name: {"result": "fail", "seconds": 9}}}))
@@ -113,7 +114,6 @@ class Record(unittest.TestCase):
             with registry(error="timed out"):
                 periodic.main(["record", "--ledger", str(ledger), "--table", str(table), str(result)])
             self.assertRegex(table.read_text(), r"\| 19\.2\.10 \| 1 of \d+ \| .* \| %s \|" % re.escape(name))
-            self.assertNotIn("20.2.5", table.read_text())
 
     def test_without_the_registry_the_pinned_patches_are_visited(self):
         printed = io.StringIO()

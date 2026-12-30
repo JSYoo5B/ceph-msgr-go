@@ -325,8 +325,12 @@ type rbdMigrationSourcesEvidence struct {
 // an abort of a mirrored or cloned image, and migration with rbd-mirror
 // running (TestCephRBDMirrorPathRecoveryIntegration's migration phases).
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration-sources
-//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration-sources
+// It needs Squid for its native program, which reads the image and snapshot IDs of
+// a clone's parent with get_parent_image_spec. The Python binding of v18.2.7
+// returns only the names.
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration-sources since=19
+//ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration-sources since=19
 //scenario:covers RBD underlying I/O
 func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
