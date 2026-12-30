@@ -196,8 +196,8 @@ func TestEveryDeclaredClusterIsAdmitted(t *testing.T) {
 	}
 }
 
-// A cluster that names no key type gets AES keys and service tickets on Reef, which
-// has no other, and keeps the default of the reference on the other releases.
+// A cluster that names no key type gets AES keys and service tickets on Quincy and
+// Reef, which have no other, and keeps the default of the reference on the other releases.
 func TestEveryDeclaredClusterGetsAKeyTypeOfItsRelease(t *testing.T) {
 	seen := 0
 	for _, release := range cephReleases.Releases {
@@ -209,7 +209,7 @@ func TestEveryDeclaredClusterGetsAKeyTypeOfItsRelease(t *testing.T) {
 			on.Params["ceph"] = release.Version
 			p, err := on.profile()
 			want := "aes256k"
-			if release.Family == "reef" {
+			if release.Number < 19 {
 				want = "aes"
 			}
 			env := p.containerEnvironment()
@@ -223,7 +223,7 @@ func TestEveryDeclaredClusterGetsAKeyTypeOfItsRelease(t *testing.T) {
 		t.Fatal("every cluster names its key type")
 	}
 	for _, name := range []string{"CEPH_MSGR_TEST_KEY_TYPE", "CEPH_MSGR_TEST_SERVICE_CIPHER"} {
-		for _, version := range []string{"18.2.7", "18.2.8"} {
+		for _, version := range []string{"17.2.8", "18.2.7", "18.2.8"} {
 			env := map[string]string{cephEnv: version, name: "aes256k"}
 			if _, err := loadProfile(func(name string) string { return env[name] }); err == nil || !strings.Contains(err.Error(), name) {
 				t.Errorf("%s=aes256k is admitted on %s: %v", name, version, err)
@@ -337,11 +337,9 @@ func TestSuitePartsAreDeclaredCompletely(t *testing.T) {
 			continue
 		}
 		partitioned++
-		for k := range declared {
-			want := strings.Join([]string{string(rune('1' + k)), string(rune('0' + len(declared)))}, "/")
-			if !slices.Contains(declared, want) {
-				t.Errorf("%s: the parts %v lack %s", key, declared, want)
-			}
+		slices.Sort(declared)
+		if !slices.Equal(declared, []string{failuresPart, operationsPart}) {
+			t.Errorf("%s: the parts are %v", key, declared)
 		}
 	}
 	if partitioned == 0 {

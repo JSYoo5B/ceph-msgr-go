@@ -72,7 +72,7 @@ func fixtureRejectsOldProof(ctx context.Context, options control.Options, initia
 // TestCephExpiredTicketRecoveryIntegration checks global ID handling with
 // expired tickets under the fixture's secure reclaim policy.
 //
-//ceph:suite expire_tickets=1
+//ceph:cluster expire_tickets=1 run=^TestCeph(ExpiredTicketRecovery|DiscardedTicketProof)Integration$
 //scenario:covers Messenger/CephX
 func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

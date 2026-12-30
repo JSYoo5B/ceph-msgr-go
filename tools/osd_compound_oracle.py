@@ -19,6 +19,7 @@ import os
 import pathlib
 import sys
 
+import librados_stat2
 from osd_oracle import Timespec
 
 
@@ -28,7 +29,7 @@ def collect(root, out):
     label = request["label"]
     if label not in ("before", "after"):
         raise ValueError("invalid compound observation phase")
-    lib = C.CDLL("librados.so.2")
+    lib = librados_stat2.load()
     ptr, char, integer = C.c_void_p, C.c_char_p, C.c_int
     u64, size = C.c_uint64, C.c_size_t
     definitions = {

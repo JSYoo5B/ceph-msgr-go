@@ -21,7 +21,7 @@ class DeclaredReleasesTest(unittest.TestCase):
             "image": lambda pins: pins["releases"]["reef"].update(image="quay.io/ceph/ceph:v18.2.7"),
             "shared commit": lambda pins: pins["releases"]["reef"].update(commit=pins["releases"]["squid"]["commit"]),
             "field": lambda pins: pins["releases"]["reef"].update(note="x"),
-            "reference": lambda pins: pins.update(reference="quincy"),
+            "reference": lambda pins: pins.update(reference="pacific"),
         }.items():
             with self.subTest(name):
                 pins = copy.deepcopy(PINS)
@@ -43,7 +43,7 @@ class SelectedReleaseTest(unittest.TestCase):
 
     def test_an_inconsistent_release_is_refused(self):
         pin = native_env.RELEASES["reef"]
-        for change in ({"family": "quincy"}, {"number": 19}, {"version": "19.2.0"}, {"version": 18}, {"commit": ""},
+        for change in ({"family": "pacific"}, {"number": 19}, {"version": "19.2.0"}, {"version": 18}, {"commit": ""},
                        {"image": ""}, {"commit": "0" * 40}, {"note": "x"}):
             with self.subTest(change), self.assertRaises(ValueError):
                 self.select(dict(pin, **change))

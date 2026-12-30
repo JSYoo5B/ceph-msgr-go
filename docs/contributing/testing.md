@@ -61,6 +61,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
 - `//ceph:suite` runs every test that such a cluster can serve. A test without a
   line of its own runs only there, or where `run=` names it. Its name chooses all
   of those cases.
+- A suite fails if it skips a test of its area that has no line of its own. If a test
+  needs more than those suites have, such as an OSD for a `mon` test, declare its
+  cluster. Tests that need the same one share it with `run=`. `partial=1` marks a suite
+  that may skip some, such as one with a single OSD.
 - A word `name=value` reaches the fixture as `CEPH_MSGR_TEST_NAME=value`. The
   fixture owns the defaults, so write only what differs.
 - `since=20` starts a cluster with that Ceph release. A test that others start, such
@@ -79,7 +83,10 @@ func TestCephOSDNameIntegration(t *testing.T) {
   `//native:no-path` marks a control of the fixture that establishes none.
 
 Name the file after what the test is about, because the start of the name becomes
-the [name of the job](ci.md#reading-a-failing-run).
+the [name of the job](ci.md#reading-a-failing-run). A job should take about 20 minutes.
+If the cases of the file make it longer, name the file `*_long_test.go`: it is then a
+job of its own. If the file alone takes longer, divide it by
+what its tests are about.
 
 `tests.py list` shows a new test at once. No list of tests needs an update.
 `TestEveryDeclaredClusterIsAdmitted` in `integration/fixture` checks that the
@@ -103,10 +110,11 @@ What a test checks belongs in its doc comment.
 
 ### Splitting a suite
 
-A suite that outgrows one job is declared in parts that differ only in
-`suite_part=K/N`. Part K runs the K-th slice of the selection, so together they run
-each test once. `TestSuitePartsCoverTheirSelectionOnce` checks the parts and their
-size.
+A suite that outgrows one job is declared in two parts, which differ only in
+`suite_part=failures` and `suite_part=operations`. The first runs the tests whose names
+match `failureTest` in `integration/fixture/suite_part.go`, such as failovers, crashes
+and resubmits. The second runs all the others, so a new test always runs in one of them.
+`TestSuitePartsAreDeclaredCompletely` checks that both parts are declared.
 
 ### Adding a Ceph release
 

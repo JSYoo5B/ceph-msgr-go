@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      jobs: ${{ steps.plan.outputs.jobs }}
+      groups: ${{ steps.plan.outputs.groups }}
     steps:
       - name: Accept only develop into main
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -74,33 +74,36 @@ jobs:
           RUNNER_LABEL: ${{ inputs.runner }}
         run: |
           set -f  # test name patterns are not file names
-          plan() { python3 .github/scripts/tests.py plan "$@"; }
+          plan() { python3 .github/scripts/tests.py plan --output plan.json "$@"; }
           case "$EVENT:$BASE" in
             pull_request:develop) plan --changed HEAD^1 ;;
             pull_request:*)       plan all --release all ;;
             schedule:*)           plan smoke --runner ubuntu-24.04-arm ;;
             *)                    plan $TESTS --release "$RELEASE" --runner "$RUNNER_LABEL" ;;
           esac
+      # The cases of the jobs do not fit in the outputs. A rerun reads this too.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.groups != '' && steps.plan.outputs.groups != '[]'
+        with:
+          name: Plan
+          path: plan.json
+          retention-days: 30
+          overwrite: true
 
   run:
-    name: ${{ matrix.job.title }}
+    name: ${{ matrix.group.name }}
     needs: plan
-    if: needs.plan.outputs.jobs != '[]'
-    runs-on: ${{ matrix.job.runner }}
-    timeout-minutes: 180
+    if: needs.plan.outputs.groups != '[]'
     cache-mode: read
     strategy:
       fail-fast: false
       max-parallel: 32
       matrix:
-        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/run-tests
-        with:
-          job: ${{ toJSON(matrix.job) }}
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    uses: ./.github/workflows/native-jobs.yml
+    with:
+      jobs: ${{ toJSON(matrix.group.jobs) }}
+      parallel: ${{ matrix.group.parallel }}
 
   # The name that branch rules require, whatever Plan chose. A pull request to
   # main or support/* has another one, because the same commit can also be the
@@ -116,8 +119,8 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           RUN: ${{ needs.run.result }}
-          JOBS: ${{ needs.plan.outputs.jobs }}
+          NOTHING: ${{ needs.plan.outputs.groups == '[]' }}
         run: |
           echo "plan: $PLAN, run: $RUN"
           test "$PLAN" = success
-          test "$RUN" = success || { test "$RUN" = skipped && test "$JOBS" = '[]'; }
+          test "$RUN" = success || { test "$RUN" = skipped && test "$NOTHING" = true; }

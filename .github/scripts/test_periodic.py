@@ -48,6 +48,10 @@ class Plan(unittest.TestCase):
             self.assertEqual(len(chosen), 4)
             self.assertEqual(len(set(chosen)), 4)
 
+    def test_a_suite_that_has_not_run_fills_a_share(self):
+        names = {"20.2.6": ["Test%d suite" % number for number in range(9)]}
+        self.assertEqual([len(chosen) for _, chosen in periodic.plan({}, names, "seed")], [1])
+
     def test_a_case_longer_than_a_share_still_runs(self):
         ledger = {"20.2.6": {"TestLong": {"runs": 1, "seconds": 9999}}}
         self.assertEqual(periodic.plan(ledger, {"20.2.6": ["TestLong"]}, "seed"), [("20.2.6", ["TestLong"])])

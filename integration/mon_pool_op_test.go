@@ -31,6 +31,12 @@ import (
 // leader) gets consecutive ids. Refusals (mode mismatch, absent pool, missing
 // capability) are known signed codes that leave the native pool unchanged.
 //
+// Its clusters also run the other MON tests that need an OSD, which no suite of
+// the area mon has. The first one is the only one that runs them with the race
+// detector.
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host race=1 osd=1 osd_store=bluestore run=^TestCephMon(MapVersion(ConnectedStop|LeaderStop)?|PoolOp(FilesystemPool|LeaderStop|LostReply|ScopedCaps)?|ServiceMap|Statfs)Integration$
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore run=^TestCephMon(MapVersion(LeaderStop)?|PoolOp(FilesystemPool|LeaderStop|LostReply|ScopedCaps)?|ServiceMap|Statfs)Integration$
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpIntegration(t *testing.T) {
 	fixture := osdFixture

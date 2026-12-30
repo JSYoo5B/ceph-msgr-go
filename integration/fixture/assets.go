@@ -21,7 +21,7 @@ func stageAssets(project, out string, p profile) error {
 	if err := os.WriteFile(filepath.Join(out, "ceph-release.json"), pin, 0644); err != nil {
 		return err
 	}
-	files := []string{"tools/native_env.py", "tools/ceph_releases.json", "tools/native_features.h", "tools/native_features.py", "integration/cluster.sh", "integration/osd-fixture.sh", "integration/publish-ack.sh", "integration/fixture/legacy.crush.txt", "tools/osd_xattr_native.py", "tools/osd_omap_native.py", "tools/osd_omap_write_native.py", "tools/osd_command_native.py"}
+	files := []string{"tools/native_env.py", "tools/librados_stat2.py", "tools/ceph_releases.json", "tools/native_features.h", "tools/native_features.py", "integration/cluster.sh", "integration/osd-fixture.sh", "integration/publish-ack.sh", "integration/fixture/legacy.crush.txt", "tools/osd_xattr_native.py", "tools/osd_omap_native.py", "tools/osd_omap_write_native.py", "tools/osd_command_native.py"}
 	oracles, err := filepath.Glob(filepath.Join(project, "tools", "*_oracle.py"))
 	if err != nil {
 		return err
