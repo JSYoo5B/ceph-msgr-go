@@ -71,8 +71,8 @@ func splitCutHeldLocks() *splitHeldFlock {
 // and one FLOCK lock on the first split file across the owned MDS restart.
 // Its capability record carries the three-record, two-section blob in a
 // nonfinal fragment of the split reconnect. Before the restart and after
-// adoption the native FCNTL probe of that file (ceph_getlk and nonblocking
-// ceph_setlk from a second native mount) and its exclusive FLOCK probe must
+// adoption the native FCNTL probe of that file (ceph_ll_getlk and nonblocking
+// ceph_ll_setlk from a second native mount) and its exclusive FLOCK probe must
 // match the records still held, and so after each explicit unlock;
 // GETFILELOCK of each rule names the first record of that rule still held.
 // Not covered: FCNTL ranges in the final fragment or on several inodes of a

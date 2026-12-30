@@ -141,7 +141,7 @@ func TestCephMDSCephFSInterruptedFlockRecoveryIntegration(t *testing.T) {
 // TestCephMDSCephFSFcntlMergedRangeRecoveryIntegration holds one owner's
 // merged exclusive FCNTL range and another owner's split shared range
 // (fcntlRangeHeldLocks) across the owned MDS restart. Before the restart the
-// native ceph_getlk results show the MDS's own merge and split (the merged
+// native ceph_ll_getlk results show the MDS's own merge and split (the merged
 // lock reported as [0,32), the hole [80,96) free); after the restart they
 // must be the same from the three-record blob, and after each unlock match
 // the records still held. Not covered: a merge or split made after the
