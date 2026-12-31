@@ -569,21 +569,22 @@ class Refusal(Case):
         for body in ("/ci require osd on 18.2.7", "/ci run osd on 18.2.7", "/ci require rbd osd on 18.2.7",
                      "/ci require rbd on 18.2.7\n/ci run osd on all"):
             with self.subTest(body):
-                self.refused(body, "osd needs osd, and 18.2.7 runs only mon, mgr, rbd")
-        self.refused("/ci require TestCephOSDIOIntegration on 18.2.7", "18.2.7 runs only mon, mgr, rbd")
-        self.refused("/ci require TestCeph*DWrit*eIntegration on 18.2.7", "needs osd, and 18.2.7 runs only mon, mgr, rbd")
+                self.refused(body, "osd needs osd, and 18.2.7 runs only mon, mgr, mds, rbd")
+        self.refused("/ci require TestCephOSDIOIntegration on 18.2.7", "18.2.7 runs only mon, mgr, mds, rbd")
+        self.refused("/ci require TestCeph*DWrit*eIntegration on 18.2.7", "needs osd, and 18.2.7 runs only mon, mgr, mds, rbd")
         self.assertEqual(self.say("/ci require osd on 20.2.6 21.2.2"), ["ci require: osd on 20.2.6", "ci require: osd on 21.2.2"])
 
     def test_a_selection_that_reef_does_not_run_is_refused_also_on_all(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for body in ("/ci require rgw on 18.2.7", "/ci run rgw on all", "/ci require rbd rgw on all", "/ci require rbd on all\n/ci run rgw on 18.2.7"):
             with self.subTest(body):
-                self.refused(body, "rgw needs rgw, and 18.2.7 runs only mon, mgr, rbd")
+                self.refused(body, "rgw needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd")
         for body in ("/ci run smoke on 18.2.7", "/ci require smoke on all"):
             with self.subTest(body), mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("rbd",)}):  # without a smoke test
                 self.refused(body, "smoke has no test that runs on 18.2.7")
         self.refused("/ci require TestCephRBDCloneIntegration on 18.2.7", "needs a later release than 18.2.7 for TestCephRBDCloneIntegration")
         self.assertEqual(self.say("/ci require rbd mon on 18.2.7"), ["ci require: rbd on 18.2.7", "ci require: mon on 18.2.7"])
+        self.assertEqual(self.say("/ci require mds rbd on 18.2.7"), ["ci require: mds on 18.2.7", "ci require: rbd on 18.2.7"])
 
     def test_quincy_takes_the_rbd_tests_and_no_others(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))

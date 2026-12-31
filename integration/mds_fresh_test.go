@@ -76,6 +76,26 @@ type nativeMDSFresh struct {
 	BeforeSessions json.RawMessage `json:"before_sessions"`
 	Filesystem     json.RawMessage `json:"filesystem"`
 	FSDump         json.RawMessage `json:"fs_dump"`
+	// Features are the CephFS features that the MON of the cluster lists.
+	Features []struct {
+		Index uint   `json:"index"`
+		Name  string `json:"name"`
+	} `json:"cephfs_features"`
+}
+
+// knows reports whether the release of the cluster has a CephFS feature.
+func (f nativeMDSFresh) knows(bit uint) bool {
+	return bit < uint(len(f.Features)) && f.Features[bit].Index == bit
+}
+
+// supportedFeatures is the image of the features in the OPEN of the MDS, which
+// offers every one that its release knows, as one 64-bit block.
+func (f nativeMDSFresh) supportedFeatures() []byte {
+	var bits uint64
+	for _, feature := range f.Features {
+		bits |= 1 << feature.Index
+	}
+	return binary.LittleEndian.AppendUint64(nil, bits)
 }
 
 type nativeMDSFreshSessions struct {

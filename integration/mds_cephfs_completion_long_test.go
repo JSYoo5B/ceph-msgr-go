@@ -559,6 +559,9 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	plan := oracle.Plan
 	payload, payloadErr := hex.DecodeString(plan.FencedPayloadHex)
 	fsName := fresh.FSName
+	// Quincy and Reef have no switch for async directory operations. The
+	// fixture requires it on every later release.
+	asyncDirops, hasAsyncSwitch := oracle.BaselineConfig["mds_allow_async_dirops"]
 	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
 		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" ||
 		identity != "client.mds-cephfs-completion-"+oracle.Token || oracle.ClientIdentity != identity || oracle.NativeIdentity != "client.mds-cephfs-completion-native-"+oracle.Token ||
@@ -569,7 +572,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		payloadErr != nil || len(payload) != 5000 || oracle.DataPoolName != fsName+"-data" || oracle.DataPool < 0 ||
 		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce ||
 		oracle.BaselineConfig["ms_blackhole_client"] != "false" || oracle.BaselineConfig["mds_early_reply"] != "true" || oracle.BaselineConfig["mds_log_pause"] != "false" ||
-		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" {
+		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || hasAsyncSwitch && asyncDirops != "true" {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
@@ -936,15 +939,20 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	}
 
 	leaf("lease_renew_answered", func(t *testing.T) {
-		// A second client creates lease/leased: as the directory's only
+		// A second client makes lease/leased: as the directory's only
 		// client with caps it keeps Fsx, so the main client's lookup gets a
-		// dentry lease (Locker::issue_client_lease) instead of Fs.
+		// dentry lease (Locker::issue_client_lease) instead of Fs. A CREATE
+		// would not do on Reef. Its MDS keeps a lock cache of the directory for
+		// every creator (Locker::create_lock_cache of v18.2.7 does not look at
+		// the caps), and dropping that cache for the lookup takes Fsx away.
+		// MKNOD never makes one.
 		holder, _ := client(t, "holder", false, nativeControl.mds.Endpoint)
 		leaseEv.HolderGlobalID = holder.Snapshot().GlobalID
 		_, sessionH, agentH, _ := open(t, holder, "holder")
 		_, _, hdir := submit(t, sessionH, agentH, "holder mkdir lease", mkdir(dirIno, "lease"), true)
 		leaseEv.LeaseDirIno = hdir.Target.Ino
-		_, _, hfile := submit(t, sessionH, agentH, "holder create leased", create(leaseEv.LeaseDirIno, "leased"), true)
+		_, _, hfile := submit(t, sessionH, agentH, "holder mknod leased", mds.Request{Op: cephmds.OpMknod, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMknodArgs(0o100644, 0), Path: cephmds.FilePath{Ino: leaseEv.LeaseDirIno, Path: "leased"}}, true)
 		leaseEv.LeasedIno = hfile.Target.Ino
 		agentH.open(leaseEv.LeasedIno, cephFileModeRDWR)
 		if _, _, err := agentH.close(leaseEv.LeasedIno, cephFileModeRDWR); err != nil {
@@ -1096,12 +1104,22 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		// Without async directory operations the session gets the bare 8-byte
 		// inode and no delegation. Committing this first create preallocates
 		// the session's inodes, so the next reply has something to delegate.
-		runtime("async-dirops-off", "false")
-		plain, plainRaw, nativePlain := delegCreate(t, ev, sessionD, agentD, gidD, "deleg-plain")
-		if plain.Delegation || len(plainRaw) != 8 || plain.Delegated != nil || len(nativePlain) != 0 {
-			t.Fatalf("bare create extra %x, native delegated %v", plainRaw, nativePlain)
+		// Reef has no switch and always answers in the delegated form, here
+		// with an empty set (v18.2.7 src/mds/Server.cc, set_reply_extra_bl).
+		if hasAsyncSwitch {
+			runtime("async-dirops-off", "false")
 		}
-		runtime("async-dirops-on", oracle.BaselineConfig["mds_allow_async_dirops"])
+		plain, plainRaw, nativePlain := delegCreate(t, ev, sessionD, agentD, gidD, "deleg-plain")
+		wantRaw := 18
+		if hasAsyncSwitch {
+			wantRaw = 8
+		}
+		if plain.Delegation == hasAsyncSwitch || len(plainRaw) != wantRaw || len(plain.Delegated) != 0 || len(nativePlain) != 0 {
+			t.Fatalf("first create extra %x, native delegated %v", plainRaw, nativePlain)
+		}
+		if hasAsyncSwitch {
+			runtime("async-dirops-on", asyncDirops)
+		}
 
 		// Default settings: a grant. It is claimed only for an observed
 		// positive interval count that the native session reports identically.
@@ -1808,7 +1826,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 			facts["delegation_percentage_zero"] = ev
 			cfg := req(t, "config-read").Config
 			ev["incarnation_gid"], ev["incarnation_config"] = nativeControl.mds.GID, cfg
-			if nativeControl.mds.GID == delegZeroArmedGID || cfg["mds_client_delegate_inos_pct"] != "0" || cfg["mds_allow_async_dirops"] != "true" {
+			if nativeControl.mds.GID == delegZeroArmedGID || cfg["mds_client_delegate_inos_pct"] != "0" || cfg["mds_allow_async_dirops"] != asyncDirops {
 				t.Fatal("the restarted MDS does not run with delegation percentage zero", nativeControl.mds.GID, cfg)
 			}
 			sessionZ, agentZ, gidZ := delegSession(t, "deleg-zero")
