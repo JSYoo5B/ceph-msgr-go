@@ -214,6 +214,13 @@ class Selection(unittest.TestCase):
                     served = tests.tests_served(suite, self.cases, self.others, release)
                     self.assertEqual(tests.read_results(lines, suite, False, served)[0], problems)
 
+    def test_the_msr_admission_test_starts_with_squid(self):
+        test = "TestCephOSDErasureMSRRuleAdmissionIntegration"
+        self.assertFalse(self.select(test) & self.select("osd", release="18.2.7"))
+        with self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for " + test):
+            self.select(test, release="18.2.7")
+        self.assertEqual(self.select(test, release="19.2.8"), self.select(test))
+
     def test_quincy_runs_the_rbd_tests_of_reef(self):
         self.assertEqual(tests.RELEASES["17.2.8"], ("rbd",))
         for word in ("rbd", "all", "TestCephRBDJournal*"):
