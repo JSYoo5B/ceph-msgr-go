@@ -50,6 +50,9 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 	return result.Placement, nil
 }
 
+// soakOutage is how long the failover soak keeps its victim down.
+const soakOutage = 12 * time.Second
+
 // The failover soak keeps four writers running while an OSD of one worker's
 // acting set (every other time its primary) is SIGKILLed and restarted every
 // cycle. Workers act as a
@@ -69,9 +72,10 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 // Fault timing is fixed: a cycle starts 15 s after the previous one is clean,
 // keeps its victim down for 12 s, and the next cycle follows active+clean, so
 // cycle starts are at least 27 s apart (tools/osd_soak_receipts.py derives its
-// bounds from that). The 4-minute pair runs this workload after the steady
-// one on one fixture; the 60-minute run is alone on its own fixture and
-// starts only by name.
+// bounds from that). A cycle whose outage would outlast the workload is not
+// started, so writers run through every outage. The 4-minute pair runs this
+// workload after the steady one on one fixture; the 60-minute run is alone on
+// its own fixture and starts only by name.
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 osd_soak=60m manual=1
 //scenario:covers CLIENT to OSD
@@ -320,6 +324,12 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			victim = strconv.Itoa(int(r.ID))
 		}
 		soakOracle.Lock()
+		// The placement query and the wait for the lock take time of their
+		// own, so the remaining workload is read just before the kill.
+		if deadline, _ := work.Deadline(); work.Err() != nil || time.Until(deadline) < soakOutage {
+			soakOracle.Unlock()
+			break
+		}
 		phaseStarted := time.Now()
 		err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim)
 		soakOracle.Unlock()
@@ -328,7 +338,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			receipts.failure("kill osd." + victim + ": " + err.Error())
 			t.Fatal("kill", victim, err)
 		}
-		time.Sleep(12 * time.Second)
+		time.Sleep(soakOutage)
 		soakOracle.Lock()
 		phaseStarted = time.Now()
 		err = testcluster.ControlDaemon(ctx, dir, "start", "osd", victim)
