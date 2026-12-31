@@ -38,8 +38,8 @@ import (
 
 // TestCephServiceKeyEpochIntegration checks held and cold client
 // authentication after service-key disposal for the configured epoch cycles.
-// It starts with Squid: the MonMap of Reef has no authentication epoch, and its
-// MON has no command that disposes of the service keys.
+// It starts with Squid: the MonMap of Quincy and Reef has no authentication
+// epoch, and their MON has no command that disposes of the service keys.
 //
 //ceph:suite key_type=aes auth_epoch=1 since=19
 //ceph:suite ip_family=6 auth_epoch=1 since=19

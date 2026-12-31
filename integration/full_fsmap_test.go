@@ -78,9 +78,12 @@ func compareFullMap(t *testing.T, m mds.FSMapUpdate, w fullMapDump) {
 // TestCephFullFSMapIntegration compares a one-time and a continuous MFSMap
 // with stock fs dump, then follows the owned standby into active rank zero.
 // Both filesystems and all three stock daemons belong to cluster teardown.
+// It starts with Reef: the MON of Quincy has no refuse_standby_for_another_fs,
+// so the fixture cannot keep the standby of one filesystem from the other and
+// refuses to create a second one.
 //
 //spec:live MDS/CephFS transport
-//ceph:cluster osd=1 capabilities=full-fsmap
+//ceph:cluster osd=1 capabilities=full-fsmap since=18
 //scenario:covers CLIENT to MON/MGR
 func TestCephFullFSMapIntegration(t *testing.T) {
 	dir := stockFixture(t, false)

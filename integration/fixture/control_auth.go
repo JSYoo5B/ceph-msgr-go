@@ -29,14 +29,14 @@ import (
 // retried here.
 const managerAuthRejectionText = "monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
 
-// managerMethodsLine is the only line that a ceph-mgr of Reef logs when a MON
+// managerMethodsLine is the only line that a ceph-mgr of Quincy or Reef logs when a MON
 // ends its authentication (ceph/ceph/blob/v18.2.7/src/mon/MonClient.cc, 1828-1850).
 // It does not name the error, and it is the same when the two sides have no
 // method in common.
 var managerMethodsLine = regexp.MustCompile(`^\S+ [0-9a-f]+ +-?\d+ monclient\(hunting\): handle_auth_bad_method server allowed_methods \[([0-9,]*)\] but i only support \[([0-9,]*)\]$`)
 
 // isManagerAuthRejection reports whether a line of a ceph-mgr is the refusal of
-// its credentials. The line of Reef is one only when the server allows a method
+// its credentials. The line of Quincy and Reef is one only when the server allows a method
 // that the MGR supports: the method was then not what the MON refused.
 func isManagerAuthRejection(line string) bool {
 	if strings.Contains(line, managerAuthRejectionText) {
@@ -99,7 +99,7 @@ func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph
 	return interpretManagerRefusals(observed, scanAlways)
 }
 
-// addMethodRefusals adds the refusals that Reef logs without an error to
+// addMethodRefusals adds the refusals that Quincy and Reef log without an error to
 // those of the same MGR process. process is nil on later releases. A process
 // that has been replaced since is not the latest one, so its lines do not count.
 func addMethodRefusals(observed *ctdiagnostics.ManagerRefusals, process *ctdiagnostics.ProcessLog) {

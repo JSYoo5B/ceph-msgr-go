@@ -65,7 +65,7 @@ func TestServiceMapFreezeChangeReadsBack(t *testing.T) {
 	}
 }
 
-// The MONs of Reef would drop the MGRs on a host that has not been up for the
+// The MONs of Quincy and Reef would drop the MGRs on a host that has not been up for the
 // grace, so the freeze names the uptime instead.
 func TestServiceMapFreezeRefusesAYoungHost(t *testing.T) {
 	for clock, want := range map[string]string{
