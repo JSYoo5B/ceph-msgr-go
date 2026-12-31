@@ -204,6 +204,19 @@ class Selection(unittest.TestCase):
             with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mon, mgr, rbd"):
                 self.select(test, release="18.2.7")
 
+    def test_quincy_runs_the_rbd_tests_of_reef(self):
+        self.assertEqual(tests.RELEASES["17.2.8"], ("rbd",))
+        for word in ("rbd", "all", "TestCephRBDJournal*"):
+            self.assertEqual(self.select(word, release="17.2.8"), self.select("rbd" if word == "all" else word, release="18.2.7"))
+        for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration"):
+            with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
+                self.select(test, release="17.2.8")
+        for word in ("rgw", "osd", "mds"):
+            with self.subTest(word), self.assertRaisesRegex(ValueError, word + " needs " + word + ", and 17.2.8 runs only rbd"):
+                self.select(word, release="17.2.8")
+        with self.assertRaisesRegex(ValueError, "smoke has no test that runs on 17.2.8"):
+            self.select("smoke", release="17.2.8")
+
     def test_a_release_without_a_smoke_test_refuses_smoke_and_runs_the_changed_tests(self):
         # As a new release is while it has only the area rbd.
         self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("rbd",)}))
@@ -554,7 +567,7 @@ class Commands(unittest.TestCase):
             self.assertEqual([job["cases"] for job in self.plan("rbd", "--release", "18.2.8")],
                              [job["cases"] for job in self.plan("rbd", "--release", "18.2.7")])
             for command, word in (("plan", "smoke"), ("list", "smoke"), ("run", "smoke"), ("env", case)):
-                for release in ("20.2.3", "19.2.7", "18.2.6", "17.2.9", "21.2.0", "22.2.0", "20.3.7", "19.2", "19.2.9-1", "19.2.9\n", "v19.2.9",
+                for release in ("20.2.3", "19.2.7", "18.2.6", "17.2.7", "21.2.0", "22.2.0", "20.3.7", "19.2", "19.2.9-1", "19.2.9\n", "v19.2.9",
                                 "$(id)", "", "19.2.9 20.2.6"):
                     with self.subTest(command=command, release=release):
                         self.assertIn("and later patches of these releases, not on %r" % release,

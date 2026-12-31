@@ -23,7 +23,15 @@ ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc (mgr_command).
 3. The answered client, a second cluster handle, sends one command and
    reports its instance ID and the code, status and output it received; a
    reply on another connection or with another TID never completes it
-   (handle_command_reply looks the TID up in its own command table).
+   (handle_command_reply looks the TID up in its own command table). Once
+   the command has returned, the oracle connects to the completion address
+   and closes that connection, so the MGR can end its sessions after the
+   reply arrived. This handle's messenger delays its connection events by
+   DISPATCH_DELAY (ms_inject_internal_delays): the reply then waits in the
+   dispatch queue, where the end of the connection would discard it
+   (DispatchQueue::discard_queue in
+   ceph/ceph/blob/v20.2.4/src/msg/DispatchQueue.cc). An MGR that closes
+   right after its write therefore fails every time.
 4. After the EOF, the ESTABLISHED TCP connections from this network
    namespace to the MGR's address are counted from /proc/net/tcp and tcp6
    until none remains (at most 10 s); the count is reported.
@@ -47,6 +55,7 @@ from osd_pool_oracle import integer, oracle_mode
 
 BANNER = b"ceph v2\n"
 ESTABLISHED = "01"
+DISPATCH_DELAY = {"ms_inject_internal_delays": "0.2", "ms_inject_delay_probability": "1"}
 
 
 def endpoint(value):
@@ -158,15 +167,20 @@ def wait_eof(s, seconds):
         extra += len(data)
 
 
+def signal_completion(target):
+    """Tell the test that the answered command returned: one empty connection."""
+    socket.create_connection(target, timeout=10).close()
+
+
 @oracle_mode
 def mode_mgrpeers(rados, cluster, request, out):
     """A stalled handshake, a held native command and an answered one against the active MGR."""
-    if set(request) != {"mgr_name", "address", "stalled", "answered", "stall_timeout", "close_wait"}:
-        raise ValueError("mgrpeers takes mgr_name, address, stalled, answered, stall_timeout and close_wait")
+    if set(request) != {"mgr_name", "address", "completion", "stalled", "answered", "stall_timeout", "close_wait"}:
+        raise ValueError("mgrpeers takes mgr_name, address, completion, stalled, answered, stall_timeout and close_wait")
     name = request["mgr_name"]
     if type(name) is not str or not 0 < len(name) <= 64 or not name.isascii():
         raise ValueError("invalid MGR name")
-    target = endpoint(request["address"])
+    target, completion = endpoint(request["address"]), endpoint(request["completion"])
     stalled, answered = step(request["stalled"], "stalled command"), step(request["answered"], "answered command")
     stall_timeout = integer(request["stall_timeout"], 5, 40, "stall timeout")
     close_wait = integer(request["close_wait"], 5, 40, "close wait")
@@ -191,11 +205,12 @@ def mode_mgrpeers(rados, cluster, request, out):
         thread = threading.Thread(target=run_held, daemon=True)
         try:
             thread.start()
-            handle = connect(rados, {"rados_mon_op_timeout": "20"})
+            handle = connect(rados, {"rados_mon_op_timeout": "20", **DISPATCH_DELAY})
             try:
                 result["answered"] = {"instance_id": lib.rados_get_instance_id(handle),
                                       "reply": command(lib, handle, name if answered[0] else None, answered[1], answered[2])}
                 replied = time.monotonic()
+                signal_completion(completion)
                 eof, extra = wait_eof(s, close_wait)
                 result["handshake"].update(eof=eof, bytes_after_banner=extra, eof_seconds=round(time.monotonic() - replied, 3))
                 remaining = established_to(read_tables(), target)

@@ -522,7 +522,7 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 20.2.4 18.2.6", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8, 18.2.7 and later patches of these releases, not on '18.2.6'")
+        self.refused("/ci require rbd on 20.2.4 18.2.6", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8, 18.2.7, 17.2.8 and later patches of these releases, not on '18.2.6'")
 
     def test_only_a_later_published_patch_is_taken(self):
         with registry("18.2.6", "19.2.7", "19.2.9", "20.2.3"):
@@ -585,6 +585,13 @@ class Refusal(Case):
         self.refused("/ci require TestCephRBDCloneIntegration on 18.2.7", "needs a later release than 18.2.7 for TestCephRBDCloneIntegration")
         self.assertEqual(self.say("/ci require rbd mon on 18.2.7"), ["ci require: rbd on 18.2.7", "ci require: mon on 18.2.7"])
 
+    def test_quincy_takes_the_rbd_tests_and_no_others(self):
+        self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
+        self.refused("/ci require rgw on 17.2.8", "rgw needs rgw, and 17.2.8 runs only rbd")
+        self.refused("/ci run smoke on 17.2.8", "smoke has no test that runs on 17.2.8")
+        self.refused("/ci require TestCephRBDCloneIntegration on 17.2.8", "needs a later release than 17.2.8 for TestCephRBDCloneIntegration")
+        self.assertEqual(self.say("/ci require rbd on 17.2.8"), ["ci require: rbd on 17.2.8"])
+
     def test_a_test_that_starts_with_a_later_release_is_refused(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for test in ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration", "TestCephMgrDaemonControlIntegration"):
@@ -607,7 +614,7 @@ class Refusal(Case):
         self.finish({"osd on " + DEFAULT: ["failure"]})
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
-                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 17.2.9": "not on '17.2.9'",
+                             "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 17.2.7": "not on '17.2.7'",
                              "/ci drop osd\n/ci run TestCephOSDSparseReadIntegration on 20.2.4": "has no test that runs on 20.2.4"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet
