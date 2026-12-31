@@ -2,6 +2,7 @@ package mds
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // mdsSessionV5 is the OPEN of a Quincy MDS, which ends after the flags.
@@ -17,6 +19,15 @@ func mdsSessionV5() message.Message {
 	m := mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false)
 	m.Version, m.Front = 5, m.Front[:len(m.Front)-4-8]
 	return m
+}
+
+const setattrMode = 1 << 0
+
+func setattrRequest(mask uint32) Request {
+	r := Request{Op: cephmds.OpSetattr, Path: cephmds.FilePath{Ino: 5}}
+	binary.LittleEndian.PutUint32(r.Args[0:], 0o600)
+	binary.LittleEndian.PutUint32(r.Args[44:], mask)
+	return r
 }
 
 // TestFscryptFieldsNeedReef uses a synthetic MDS peer. It checks that a refused
@@ -78,6 +89,39 @@ func TestFscryptFieldsNeedReef(t *testing.T) {
 				if err != nil || len(caps.FscryptAuth) != len(blobs[0]) || len(caps.FscryptFile) != len(blobs[1]) {
 					t.Fatal("sent caps", caps, err)
 				}
+			}
+			// A SETATTR selects the attributes by its mask, so an empty field is
+			// a value too. Without either bit it is an ordinary request.
+			for _, mask := range []uint32{setattrMode | setattrFscryptAuth, setattrMode | setattrFscryptFile, setattrFscryptAuth, setattrFscryptFile, setattrMode} {
+				refused := tc.refused && mask != setattrMode
+				call, err := s.Submit(ctx, setattrRequest(mask))
+				if errors.Is(err, ceph.ErrRelease) != refused || (call == nil) != refused {
+					t.Fatalf("setattr with mask %#x: %v %v", mask, call, err)
+				}
+				if refused {
+					continue
+				}
+				if request, err := mdsproto.DecodeClientRequest(peer.next(t), 0); err != nil || request.Op != cephmds.OpSetattr || request.Args != setattrRequest(mask).Args {
+					t.Fatalf("sent setattr with mask %#x: %v %v", mask, request, err)
+				}
+				peer.send(t, cephfsReply(cephmds.OpSetattr, call.Transaction(), 0, true, nil))
+				if _, err := call.WaitSafe(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The same bits mean something else in the arguments of another request.
+			other := setattrRequest(setattrFscryptAuth)
+			other.Op = cephmds.OpGetattr
+			call, err := s.Submit(ctx, other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if request, err := mdsproto.DecodeClientRequest(peer.next(t), 0); err != nil || request.Op != cephmds.OpGetattr {
+				t.Fatal("a refused setattr was sent", request.Op, err)
+			}
+			peer.send(t, cephfsReply(cephmds.OpGetattr, call.Transaction(), 0, true, nil))
+			if _, err := call.WaitSafe(ctx); err != nil {
+				t.Fatal(err)
 			}
 			// Empty fields say nothing that the MDS could ignore.
 			if err := s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 6, Dirty: 1, FscryptAuth: []byte{}}, 10); err != nil {
@@ -211,5 +255,59 @@ func TestReconnectRefusesFscryptFlushBeforeSending(t *testing.T) {
 	peer.send(t, mdsSessionV5())
 	if opened := <-pending; opened.err != nil {
 		t.Fatal(opened.err)
+	}
+}
+
+// TestForwardedSetattrChecksTheDestination uses synthetic peers. The rank that
+// forwards the request reads fscrypt fields and the destination does not, as
+// while an upgrade is under way. A refusal leaves the call to be resubmitted.
+func TestForwardedSetattrChecksTheDestination(t *testing.T) {
+	c, peers, ctx := forwardBindingClient(t)
+	core := refOf(c).core
+	core.Mu.Lock()
+	core.MonMap.MinimumRelease = 18
+	core.Mu.Unlock()
+	source, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
+	destination, p1 := openForwardBindingSession(t, c, peers, ctx, 7, 1, "0")
+	setNoFscrypt := func(v bool) {
+		destination.mu.Lock()
+		destination.noFscrypt = v
+		destination.mu.Unlock()
+	}
+	setNoFscrypt(true)
+	for _, mask := range []uint32{setattrMode | setattrFscryptAuth, setattrMode | setattrFscryptFile} {
+		call, err := source.Submit(ctx, setattrRequest(mask))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p0.next(t)
+		f := wire.Encoder{}
+		f.U32(1) // destination rank
+		f.U32(1) // forward count
+		f.U8(1)
+		p0.send(t, message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+		var forwarded *RequestForwardedError
+		if _, err := call.Wait(ctx); !errors.As(err, &forwarded) {
+			t.Fatal("source did not forward the call", err)
+		}
+		if resent, err := destination.ResubmitForwarded(ctx, call); resent != nil || !errors.Is(err, ceph.ErrRelease) {
+			t.Fatalf("forwarded setattr with mask %#x: %v %v", mask, resent, err)
+		}
+		// The first message after the refusal is the one that was admitted.
+		setNoFscrypt(false)
+		if _, err := destination.ResubmitForwarded(ctx, call); err != nil {
+			t.Fatal(err)
+		}
+		if sent := p1.next(t); sent.Transaction != call.Transaction() {
+			t.Fatal("a refused request was sent", sent.Transaction)
+		}
+		setNoFscrypt(true)
+	}
+	ordinary, err := destination.Submit(ctx, setattrRequest(setattrMode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := p1.next(t); sent.Transaction != ordinary.Transaction() {
+		t.Fatal("ordinary setattr", sent.Transaction)
 	}
 }

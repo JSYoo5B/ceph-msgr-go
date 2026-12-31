@@ -64,7 +64,7 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 // the first OPEN arrives it refuses them with ErrSessionNotOpen, also on a
 // session that is closing.
 func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
-	if err := s.checkFscrypt(caps.FscryptAuth, caps.FscryptFile); err != nil {
+	if err := s.checkFscrypt(capsUseFscrypt(caps)); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -80,13 +80,20 @@ func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint
 	return s.sendMessage(ctx, message)
 }
 
-// checkFscrypt refuses fscrypt fields that the MDS would skip without an error.
-// The decoders of v17.2.8 stop before them. The OPEN also identifies an MDS that
+// capsUseFscrypt reports whether an MDS without fscrypt fields would lose a part
+// of caps. Empty fields say nothing that it could ignore.
+func capsUseFscrypt(caps cephmds.Caps) bool {
+	return len(caps.FscryptAuth) != 0 || len(caps.FscryptFile) != 0
+}
+
+// checkFscrypt refuses a message that uses fscrypt fields if the MDS would skip
+// them without an error. The decoders of v17.2.8 stop before them, and its SETATTR
+// ignores the mask bits that select them. The OPEN also identifies an MDS that
 // is not upgraded yet while the MONs already are. Before that OPEN the MDS is
 // unknown, so the fields are refused with ErrSessionNotOpen even if the session
 // could carry the message by the time it is sent.
-func (s *Session) checkFscrypt(auth, file []byte) error {
-	if len(auth) == 0 && len(file) == 0 {
+func (s *Session) checkFscrypt(used bool) error {
+	if !used {
 		return nil
 	}
 	s.mu.Lock()

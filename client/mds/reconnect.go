@@ -144,7 +144,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		return nil, nil, err
 	}
 	for _, flush := range state.PendingCapFlushes {
-		if err := previous.checkFscrypt(flush.Caps.FscryptAuth, flush.Caps.FscryptFile); err != nil {
+		if err := previous.checkFscrypt(capsUseFscrypt(flush.Caps)); err != nil {
 			return nil, nil, err
 		}
 	}

@@ -2,6 +2,7 @@ package mds
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -67,7 +68,10 @@ func (e *RequestForwardedError) Error() string {
 // caller decodes Extra.
 //
 // FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS Submit
-// refuses them with ceph.ErrRelease, because that MDS would ignore them.
+// refuses them with ceph.ErrRelease, because that MDS would ignore them. The
+// same holds for a SETATTR whose mask in Args selects either attribute, even if
+// its field is empty: Reef would clear the attribute. ResubmitForwarded checks
+// the destination in the same way.
 //
 // Set OwnerUID and OwnerGID explicitly when creating an inode. The MDS
 // uses these fields independently of CallerUID and CallerGID, except that
@@ -319,6 +323,25 @@ func requestFrameBytes(r Request) uint64 {
 	})
 }
 
+// Position of the mask in the SETATTR arguments and its bits for the fscrypt
+// attributes, determined from Ceph v17.2.8 src/include/ceph_fs.h.
+const (
+	setattrMaskOffset  = 44
+	setattrFscryptAuth = 1 << 11
+	setattrFscryptFile = 1 << 12
+)
+
+// requestUsesFscrypt reports whether an MDS without fscrypt fields would lose a
+// part of r. A SETATTR selects the attributes by its mask, and an empty field
+// then clears the attribute.
+func requestUsesFscrypt(r Request) bool {
+	if len(r.FscryptAuth) != 0 || len(r.FscryptFile) != 0 {
+		return true
+	}
+	return r.Op == cephmds.OpSetattr &&
+		binary.LittleEndian.Uint32(r.Args[setattrMaskOffset:])&(setattrFscryptAuth|setattrFscryptFile) != 0
+}
+
 func (s *Session) checkDirectoryRequest(r Request) error {
 	async := r.Flags&cephmds.RequestFlagAsync != 0
 	if !async || r.Op == cephmds.OpUnlink {
@@ -413,7 +436,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	// A resend precedes the OPEN of its new session. Submit has checked the
 	// request against the MDS of the Lost one.
 	if reconnectOldest == nil {
-		if err := s.checkFscrypt(request.FscryptAuth, request.FscryptFile); err != nil {
+		if err := s.checkFscrypt(requestUsesFscrypt(request)); err != nil {
 			release()
 			return nil, err
 		}
