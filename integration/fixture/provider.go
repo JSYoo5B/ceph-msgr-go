@@ -18,7 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -551,7 +550,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		ip, _ := netip.ParseAddr(monHost)
 		host.ExtraHosts = append(host.ExtraHosts, "fixture-mon-a:"+ip.Unmap().String())
 		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeBind, Source: out, Target: "/out"})
-		host.PortBindings = network.PortMap{network.MustParsePort(relayContainerPort): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: "0"}}}
+		host.PortBindings = relayPortBindings()
 	})}
 	if p.runtime == "host" {
 		clientOpts = append(clientOpts, testcontainers.WithExposedPorts(relayContainerPort))
