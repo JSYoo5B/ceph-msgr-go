@@ -132,7 +132,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 		after := tierGoObserve(t, ctx, source, 0, length)
 		current := poolObserve(t, ctx, 2, target, "", "")
 		record[label] = map[string]any{"local": after, "chunk": current}
-		if !tierGoHolds(after, tierGoEvicted(seed, length), false, before.Version) ||
+		if !tierGoHolds(after, tierGoEvicted(seed, length), tierGoEvictDirties(), before.Version) ||
 			after.Seconds != before.Seconds || after.Nanos != before.Nanos ||
 			!tierGoProxied(after, targetData[:length]) || !setChunkGoSame(current, chunk) {
 			t.Fatal("evicted extent, proxied bytes, timestamps or target reference differ", label)
