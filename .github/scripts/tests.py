@@ -262,11 +262,11 @@ def select(words, cases, others, release=DEFAULT):
             own = [name for name, case in cases.items() if fnmatch.fnmatchcase(case.test, word)]
             found = [name for name in cases if name == word] + own
             named = [test for test in others if fnmatch.fnmatchcase(test, word)]
-            starts = {test: cases_running(test, others[test].path, cases) for test in named}
+            starts = {test: cases_running(test, others[test].path, cases, release) for test in named}
             # A test that some of its clusters can run is not late.
             late = {cases[name].test for name in found}.difference(cases[name].test for name in found if cases[name].since <= number(release))
             late |= {cases[name].test for name in own if cases[name].needs > number(release)}
-            late |= {test for test in named if max(others[test].needs, min(case.since for case in starts[test])) > number(release)}
+            late |= {test for test in named if others[test].needs > number(release) or not starts[test]}
             found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test) for case in starts[test]]
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
@@ -289,18 +289,20 @@ def is_document(path):
     return path.endswith(".md") or path == "LICENSE"
 
 
-def cases_running(test, path, cases):
+def cases_running(test, path, cases, release=DEFAULT):
     """The cases for a test without a //ceph: line: those whose run= matches it,
-    or else the suites of its area."""
-    return [case for case in cases.values() if not case.manual and re.search(case.words.get("run", "(?!)"), test)] \
-        or [case for case in cases.values() if case.suite and case.area == area_of(path)]
+    or else the suites of its area. Only those that start by this release count, so
+    the suites have the test where every case that names it starts later."""
+    started = [case for case in cases.values() if case.since <= number(release)]
+    return [case for case in started if not case.manual and re.search(case.words.get("run", "(?!)"), test)] \
+        or [case for case in started if case.suite and case.area == area_of(path)]
 
 
-def tests_served(case, cases, others):
+def tests_served(case, cases, others, release=DEFAULT):
     """The tests without a //ceph: line that this suite may not skip."""
     if not case.suite or "partial" in case.words:
         return set()
-    return {test for test, other in others.items() if case in cases_running(test, other.path, cases)}
+    return {test for test, other in others.items() if case in cases_running(test, other.path, cases, release)}
 
 
 def is_smoke(case):
@@ -321,7 +323,7 @@ def select_changed(paths, cases, others, release=DEFAULT):
         return {}
     for path in paths:
         found = [case for case in cases.values() if case.path == path]
-        found += [case for test, other in others.items() if other.path == path for case in cases_running(test, path, cases)]
+        found += [case for test, other in others.items() if other.path == path for case in cases_running(test, path, cases, release)]
         for case in found:
             if not case.manual and case.runs_on(release) and case.name not in chosen:
                 own.setdefault(case.name, path)
@@ -564,7 +566,7 @@ def run(entry, cases, others, output=None):
         directory = evidence / directories[name]
         directory.mkdir(parents=True, exist_ok=True)
         records[name] = run_case(cases[name], release, directory, min(ends, time.time() + minutes * 60),
-                                 tests_served(cases[name], cases, others))
+                                 tests_served(cases[name], cases, others, release))
         problems += [name + ": " + problem for problem in records[name]["problems"]]
     # On a desk other work looks like a leftover.
     if os.environ.get("CI"):

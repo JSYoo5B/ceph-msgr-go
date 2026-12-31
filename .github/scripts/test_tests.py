@@ -197,6 +197,23 @@ class Selection(unittest.TestCase):
         for test in {self.cases[name].test for name in v9 - refusal}:
             self.assertEqual(self.select(test, release="18.2.7"), {name for name in self.select(test) if name not in v9})
 
+    def test_the_suites_serve_a_test_whose_named_clusters_start_later(self):
+        # On Reef no cluster is left whose run= names these.
+        moved = {test for test, other in self.others.items() if tests.area_of(other.path) == "osd"
+                 and not any(case.since <= 18 for case in tests.cases_running(test, other.path, self.cases))}
+        self.assertIn("TestCephOSDWatchPermissionsIntegration", moved)
+        suites = {name for name in self.select("osd", release="18.2.7") if self.cases[name].suite}
+        suite = next(self.cases[name] for name in sorted(suites) if "partial" not in self.cases[name].words)
+        for test in moved:
+            with self.subTest(test):
+                self.assertEqual(self.select(test, release="18.2.7"), suites)
+                self.assertFalse(self.select(test, release="19.2.8") & suites)
+                lines = ["Ceph test suite integration selects 2 top-level tests: TestCephOSDIOIntegration " + test,
+                         "--- PASS: TestCephOSDIOIntegration (1.00s)", "--- SKIP: %s (0.00s)" % test]
+                for release, problems in {"18.2.7": [test + ": skip"], "19.2.8": []}.items():
+                    served = tests.tests_served(suite, self.cases, self.others, release)
+                    self.assertEqual(tests.read_results(lines, suite, False, served)[0], problems)
+
     def test_quincy_runs_the_rbd_tests_of_reef(self):
         self.assertEqual(tests.RELEASES["17.2.8"], ("rbd",))
         for word in ("rbd", "all", "TestCephRBDJournal*"):
@@ -361,9 +378,14 @@ class FirstReleases(unittest.TestCase):
                 self.select(*words)
             self.assertTrue(self.select(*words, release="20.2.4"))
 
+    def test_the_suites_run_a_test_that_only_later_clusters_name(self):
+        self.assertEqual(self.select("TestCephBesideIntegration"), self.select("TestCephEarlyIntegration"))
+        self.assertEqual(self.select("TestCephBesideIntegration", release="20.2.4"), {"TestCephOwnIntegration since=20 run=Own|Beside"})
+
     def test_a_test_that_only_later_clusters_run_is_refused_also_in_a_pattern(self):
+        self.cases = {name: case for name, case in self.cases.items() if not case.suite}
         for word in ("TestCephBesideIntegration", "TestCeph[BE][ea]*"):
-            with self.subTest(word), self.assertRaisesRegex(ValueError, "for TestCephBesideIntegration$"):
+            with self.subTest(word), self.assertRaisesRegex(ValueError, "for TestCephBesideIntegration"):
                 self.select(word)
 
     def test_a_suite_runs_without_the_test_that_declares_it(self):
