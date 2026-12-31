@@ -849,6 +849,7 @@ func copyPrimaryChangeFixture(t *testing.T, bound time.Duration) (context.Contex
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSDCopyFrom((LostReply|InFlight)PrimaryChange|StagedDestinationLoss)Integration$ since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 900*time.Second)
 	for _, tc := range copyPrimaryChangeCases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -100,6 +100,7 @@ func copyFromDestinationBinding(copyKey, sourceKey []pgHistoryLocation, want cop
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromDestinationHistoryIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
 		fixture = replicatedPGFixture

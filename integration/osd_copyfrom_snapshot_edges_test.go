@@ -62,6 +62,7 @@ import (
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which decodes the stored object_info
 	fixture, request := osdFixture, osdObjectRequest
 	if isReplicatedPGFixtureProfile() {
 		fixture, request = replicatedPGFixture, replicatedPGRequest

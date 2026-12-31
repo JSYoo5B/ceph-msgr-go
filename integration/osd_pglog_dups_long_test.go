@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
 	"slices"
@@ -927,6 +928,7 @@ func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDReplicatedDupHistoryIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	requireDupHistory(t, nil)
 	dupHistoryScenario(t, nil, nil)
 }

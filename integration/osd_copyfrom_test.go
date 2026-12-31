@@ -289,8 +289,17 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			}
 			checkReceipt(t, reply, tc.dst, op, 0, 0)
 		}
+		// The OSD of Quincy grows an object to the offset of a write that it trims
+		// to nothing, and keeps the digest of the old size. Every later read then
+		// fails, and the PG stays in recovery_unfound (src/osd/PrimaryLogPG.cc of
+		// v17.2.8, corrected in v18.2.7). There the write starts inside the object,
+		// so that four of its bytes remain.
+		offset, kept := uint64(40), uint64(0)
+		if !testcluster.RunsCeph(18) {
+			offset, kept = 28, 4
+		}
 		write := func(dst string) (osd.OperationResult, omapWriteState) {
-			op := osd.Operation{Code: osd.Write, Offset: 40, Length: 8, Data: []byte("TRUNCATE"), TruncateSize: 100, TruncateSequence: 4}
+			op := osd.Operation{Code: osd.Write, Offset: offset, Length: 8, Data: []byte("TRUNCATE"), TruncateSize: 100, TruncateSequence: 4}
 			reply, err := send(dst, op)
 			if err != nil {
 				t.Fatal("older-sequence write", err)
@@ -307,7 +316,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		}
 		// The sequenced copy keeps sequence 5, so the same write is old and
 		// trimmed at the 32-byte object size, past which it writes nothing.
-		if seqResult.Length != 0 || len(seqState.Data) != 32 {
+		if seqResult.Length != kept || len(seqState.Data) != 32 {
 			t.Fatal("TRUNCATE_SEQ copy did not install the supplied truncate sequence", seqResult.Length, len(seqState.Data))
 		}
 	})
