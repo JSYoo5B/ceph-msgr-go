@@ -77,13 +77,13 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 
 # The Ceph patches that the tests run on, each with the areas that run there. Pull
 # requests to develop use the default, the reference that tools/ceph_releases.json
-# pins. A release that SPEC.md supports is added one area at a time (issue 972).
+# pins. A release that SPEC.md supports is added one area at a time (issue 950).
 # Once all of them have every area, this needs no areas any more. A later patch of
 # these releases can be named as soon as it is published (areas_on and published).
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": AREAS, "18.2.7": ("mon", "mgr", "osd", "rbd"), "17.2.8": ("rbd",)}
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": AREAS, "18.2.7": AREAS, "17.2.8": ("rbd",)}
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}

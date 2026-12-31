@@ -486,7 +486,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 	var sA, sB *mds.Session
 	metaA, metaB := metadata(""), metadata("-b")
-	supported, _ := hex.DecodeString(mdsSessionNativeSupportedHex)
+	supported := fresh.supportedFeatures()
 	metric, _ := hex.DecodeString(mdsSessionNativeMetricHex)
 	if testcluster.FixtureRelease(t).Family == "umbrella" {
 		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS
@@ -797,6 +797,14 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			{name: "R-cephfs-profile", configure: func(o *control.Options) { o.EnableCephFS = true }},
 			{name: "S-charmap-opt-in", configure: func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true }},
 		}
+		// Reef knows neither: its MON cannot require BLOCKDIFF, and Dial
+		// refuses the opt-in there.
+		if last := len(withheld) - 1; !fresh.knows(withheld[last].bit) {
+			withheld = withheld[:last]
+		}
+		if !fresh.knows(ceph.CephFSFeatureCharmap) {
+			profiles = profiles[:2]
+		}
 		for i := range profiles {
 			p := &profiles[i]
 			p.client, p.conn, _ = newClient(t, ctx, p.name[:1], identity, freshKey, p.configure)
@@ -1014,7 +1022,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// filesystem that requires it refuses the default CephFS profile with the
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
-	if !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T, ctx context.Context) {
+	if fresh.knows(ceph.CephFSFeatureCharmap) && !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "require-charmap-on")
 		if err != nil || on.Map.Required["feature_22"] != "charmap" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("charmap requirement was not applied", err)
@@ -1324,8 +1332,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 		}
 		// Two of them (O and P) belong to the CHARMAP admission leaf and three
-		// (Q, R and S) to the withheld-feature refusals.
-		if len(dialRecords) != 20 {
+		// (Q, R and S) to the withheld-feature refusals. O, P and S need
+		// CHARMAP, which Reef lacks.
+		want := 20
+		if !fresh.knows(ceph.CephFSFeatureCharmap) {
+			want -= 3
+		}
+		if len(dialRecords) != want {
 			t.Fatal("unexpected number of session clients", len(dialRecords))
 		}
 	})

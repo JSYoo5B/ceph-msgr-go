@@ -187,7 +187,7 @@ every release: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8, Reef 18.2.7 and Q
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All |
 | Squid 19.2.8 | All, without the tests that start with Tentacle, such as those of the daemon roles and of optimized erasure-coded pools |
-| Reef 18.2.7 | `mon`, `mgr`, `osd` and `rbd`, without the tests that start with Squid or Tentacle, such as those with v9 requests |
+| Reef 18.2.7 | All but `rgw`, without the tests that start with Squid or Tentacle, such as those with v9 requests. All `rgw` tests start with Squid |
 | Quincy 17.2.8 | `rbd`, without the tests that start with Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
@@ -201,10 +201,13 @@ A request for `smoke` on 17.2.8 or `smoke on all` is refused. Name the other
 releases for `smoke`, or choose `rbd` on Quincy. Reef and Quincy use AES for
 both keys and service tickets.
 
-The library supports more than CI tests. The other areas of Reef and Quincy have only the
+On Reef, `smoke` runs the smoke tests of `mon`, `mgr`, `osd` and `mds`. The MDS of Reef
+knows fewer CephFS features, so some tests leave out a step there. They ask the
+MON of the cluster which features exist.
+
+On Quincy the library supports more than CI tests. The other areas have only the
 evidence that SPEC.md records. They are added one area at a time
-([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972),
-[#950](https://github.com/JSYoo5B/ceph-msgr-go/issues/950)).
+([#950](https://github.com/JSYoo5B/ceph-msgr-go/issues/950)).
 
 ### Later patches
 

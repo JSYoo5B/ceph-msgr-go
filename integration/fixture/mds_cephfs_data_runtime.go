@@ -337,10 +337,10 @@ func (c *fixtureCluster) mdsCephFSDataSessions(ctx context.Context) ([]mdsSessio
 		return nil, nil, err
 	}
 	sessions, err := parseMDSSessionsList(data)
-	if err == nil && c.profile.release().Number < 19 {
-		err = bindReefSessionNames(sessions, "mds-cephfs-data-", c.mdsFresh.token, func(filter string) ([]byte, error) {
+	if err == nil {
+		err = nameMDSSessions(sessions, func(filter string) ([]byte, error) {
 			return c.mdsCephFSDataAsok(ctx, "session", "ls", filter)
-		})
+		}, "mds-cephfs-data-"+c.mdsFresh.token, "mds-cephfs-data-native-"+c.mdsFresh.token)
 	}
 	if err != nil {
 		return nil, nil, err
