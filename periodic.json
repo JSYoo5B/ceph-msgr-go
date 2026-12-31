@@ -1,5 +1,23 @@
 {
  "17.2.8": {
+  "TestCephAppliedOSDCommandIsNotReplayedIntegration ip_family=6 osd=1 osd_store=bluestore run=^TestCephApplied(OSD|PG)CommandIsNotReplayedIntegration$": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 121
+  },
+  "TestCephNamedMonitorTargetChangeIntegration ip_family=6 capabilities=named-mon-target-change": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 78
+  },
+  "TestCephOSDErasureRecoveryBackfillIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 190
+  },
   "TestCephRBDJournalDeadPrimaryIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-dead-primary": {
    "last": "2026-12-31",
    "result": "pass",
@@ -12,11 +30,23 @@
    "runs": 1,
    "seconds": 98
   },
+  "TestCephRBDJournalErasureFencedHoldIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-hold": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 124
+  },
   "TestCephRBDJournalErasureFencedSpreadIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-spread": {
    "last": "2026-12-31",
    "result": "pass",
    "runs": 1,
    "seconds": 103
+  },
+  "TestCephRBDJournalErasureMultiPGThreeIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 129
   },
   "TestCephRBDJournalMultiPGFencedIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-multi-pg-fenced": {
    "last": "2026-12-31",
@@ -124,6 +154,24 @@
   }
  },
  "18.2.8": {
+  "TestCephMDSCephFSFcntlMergedRangeRecoveryIntegration ip_family=6 osd=1 mds_fresh=1 mds_cephfs=1 capabilities=mds-held-fcntl-ranges": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 276
+  },
+  "TestCephMDSCephFSWritebackFenceIntegration ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=mds-writeback-fence": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 310
+  },
+  "TestCephMDSMapsRecoveryIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-v8": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 66
+  },
   "TestCephRBDJournalErasureDeadPrimaryIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-dead-primary": {
    "last": "2026-12-31",
    "result": "pass",
@@ -135,6 +183,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 122
+  },
+  "TestCephRBDJournalForcedBreakInflightIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-journal-forced-break-inflight": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 77
   },
   "TestCephRBDJournalOwnerLossIntegration ip_family=6 osd=1 rbd=1 capabilities=rbd-journal-owner-loss": {
    "last": "2026-12-31",
@@ -153,6 +207,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 89
+  },
+  "TestCephRBDJournalReplicaHoldIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-replica-hold": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 87
   }
  },
  "19.2.8": {
@@ -260,6 +320,12 @@
    "runs": 1,
    "seconds": 96
   },
+  "TestCephFullFSMapIntegration osd=1 capabilities=full-fsmap since=18": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 172
+  },
   "TestCephIdleSessionsIntegration suite ip_family=6 runtime=host idle_sessions=1": {
    "last": "2026-12-30",
    "result": "pass",
@@ -326,6 +392,12 @@
    "runs": 1,
    "seconds": 72
   },
+  "TestCephRBDJournalTrimIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-journal-trim": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 101
+  },
   "TestRGWNativeMultiStripeFaultIntegration rgw_native=1 since=19": {
    "last": "2026-12-30",
    "result": "pass",
@@ -340,6 +412,12 @@
   }
  },
  "20.2.4": {
+  "TestCephIntegration suite runtime=host": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 645
+  },
   "TestCephOSDErasureOptimizedK2M2Integration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width": {
    "last": "2026-12-31",
    "result": "pass",
@@ -360,6 +438,12 @@
    "runs": 1,
    "seconds": 341
   },
+  "TestCephMgrDaemonPeersIntegration osd=1 capabilities=mgr-daemon-control,mgr-peer-mds": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 152
+  },
   "TestCephMgrPeerResetIntegration key_type=aes connection_mode=crc ip_family=6 osd=1 capabilities=mgr-daemon-control": {
    "last": "2026-12-30",
    "result": "pass",
@@ -371,6 +455,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 101
+  },
+  "TestCephMonPoolOpConnectedStallIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mon_freeze=1": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 125
   },
   "TestCephMonServiceMapLifecycleFailureReportIntegration": {
    "last": "2026-12-30",
@@ -390,6 +480,12 @@
    "runs": 1,
    "seconds": 159
   },
+  "TestCephOSDErasureMSRRuleAdmissionIntegration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width since=19": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 74
+  },
   "TestCephOSDErasureOptimizedK2M2AsyncRecoveryWriteIntegration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history": {
    "last": "2026-12-30",
    "result": "pass",
@@ -402,6 +498,12 @@
    "runs": 1,
    "seconds": 1031
   },
+  "TestCephOSDErasureOptimizedK4M2DegradedWaitAtDyingPrimaryIntegration osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 99
+  },
   "TestCephOSDErasureOptimizedK4M2InFlightMutationIntegration osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six": {
    "last": "2026-12-31",
    "result": "pass",
@@ -413,6 +515,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 365
+  },
+  "TestCephOSDRoleControlIntegration osd=1 capabilities=osd-role-control": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 131
   },
   "TestCephOSDRolePeeringIntegration osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults": {
    "last": "2026-12-30",
@@ -470,11 +578,35 @@
   }
  },
  "20.2.6": {
+  "TestCephMDSCephFSCapSendRecoveryIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 420
+  },
+  "TestCephMDSCephFSHeldFcntlSplitReconnectIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-held-fcntl-split,mds-held-flock-split": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 252
+  },
+  "TestCephMDSSessionRetryIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 mds_fresh=1 capabilities=mds-session-retry": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 112
+  },
   "TestCephMgrStandbySessionIntegration osd=1 capabilities=mgr-daemon-control": {
    "last": "2026-12-30",
    "result": "pass",
    "runs": 1,
    "seconds": 87
+  },
+  "TestCephMgrVIPIntegration osd=1 capabilities=mgr-daemon-control,mgr-vip": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 97
   },
   "TestCephMonMapVersionConnectedKillIntegration connection_mode=crc ip_family=6 osd=1 osd_store=bluestore capabilities=mon-forced-kill": {
    "last": "2026-12-30",
@@ -529,6 +661,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 353
+  },
+  "TestCephOSDReplicatedRecoveryBackfillIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths": {
+   "last": "2026-12-31",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 173
   },
   "TestCephOSDRoleBackfillIntegration osd=1 capabilities=osd-role-peering": {
    "last": "2026-12-30",
