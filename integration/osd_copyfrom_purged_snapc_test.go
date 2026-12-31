@@ -392,7 +392,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		dst := destination(code, name)
 		l := s.ListSnaps[dst].listing(t, dst)
 		head := l.Clones[len(l.Clones)-1]
-		if l.Seq != int64(removed) || !head.ID.Head || head.Size != uint64(len(source.Data)) {
+		if !matchesNativeSnapSequence(t, l.Seq, removed) || !head.ID.Head || head.Size != uint64(len(source.Data)) {
 			t.Fatalf("%s: native listsnaps head or seq differs: %s", dst, s.ListSnaps[dst].JSON)
 		}
 		if clone == nil {

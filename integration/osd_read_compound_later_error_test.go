@@ -53,8 +53,11 @@ import (
 // TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration. Not
 // verified: FAILOK and daemon faults during a compound.
 //
+// The cluster with v9 requests starts with Squid, the first release that has
+// them.
+//
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
 //scenario:covers CLIENT to OSD
 func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	fixture := osdFixture
