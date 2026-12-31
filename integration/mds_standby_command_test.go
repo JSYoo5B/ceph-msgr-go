@@ -21,9 +21,12 @@ import (
 // credentials. Stock fs dump checks the full map at the selected epoch.
 // The disposable cluster owns both filesystems, the daemons and the key.
 // This covers secure IPv4 on Tentacle and Reef, without promotion or reply loss.
+// It starts with Reef: the MON of Quincy has no refuse_standby_for_another_fs,
+// so the fixture cannot keep the standby of one filesystem from the other and
+// refuses to create a second one.
 //
 //spec:live MDS/CephFS transport
-//ceph:cluster osd=1 capabilities=full-fsmap
+//ceph:cluster osd=1 capabilities=full-fsmap since=18
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSStandbyCommandIntegration(t *testing.T) {
 	dir := stockFixture(t, false)

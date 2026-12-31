@@ -246,24 +246,25 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.select(test, release="19.2.8"), self.select(test))
 
     def test_quincy_runs_the_tests_of_reef_without_those_that_start_there(self):
-        self.assertEqual(tests.RELEASES["17.2.8"], ("mon", "mgr", "osd", "rbd"))
+        self.assertEqual(tests.RELEASES["17.2.8"], tests.AREAS)
         late = {name for name, case in self.cases.items() if case.since == 18}
         self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration", "TestCephMonServiceMapBindingIntegration",
                                                                      "TestCephMonServiceMapLifecycleFailureReportIntegration",
+                                                                     "TestCephMDSStandbyCommandIntegration",
                                                                      "TestCephOSDMapDeliveryIntegration", "TestCephOSDCopyFromClassificationIntegration",
                                                                      "TestCephOSDCopyFromCloneIDIntegration", "TestCephOSDCopyFromSnapTruncateIntegration",
                                                                      "TestCephOSDCopyFromSnapshotEdgesIntegration", "TestCephOSDCopyFromDestinationHistoryIntegration",
                                                                      "TestCephOSDCopyFromLostReplyPrimaryChangeIntegration", "TestCephOSDReplicatedDupHistoryIntegration"})
-        for word in ("mon", "mgr", "osd", "rbd", "all", "smoke", "TestCephRBDJournal*"):
-            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late - self.area("mds"))
+        for word in ("mon", "mgr", "osd", "mds", "rbd", "all", "smoke", "TestCephMDSCephFS*Flock*", "TestCephRBDJournal*"):
+            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late)
         for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephManagerModulePolicyIntegration", "TestCephFullFSMapIntegration",
-                     "TestCephMonOSDMapsRecoveryIntegration", "TestCephOSDMapDeliveryIntegration", "TestCephOSDAllocationHintIntegration",
-                     "TestCephOSDCopyFromInFlightPrimaryChangeIntegration", "TestCephOSDCopyFromStagedDestinationLossIntegration"):
+                     "TestCephMonOSDMapsRecoveryIntegration", "TestCephMDSStandbyCommandIntegration", "TestCephOSDMapDeliveryIntegration",
+                     "TestCephOSDAllocationHintIntegration", "TestCephOSDCopyFromInFlightPrimaryChangeIntegration",
+                     "TestCephOSDCopyFromStagedDestinationLossIntegration"):
             with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
                 self.select(test, release="17.2.8")
-        for word in ("rgw", "mds"):
-            with self.subTest(word), self.assertRaisesRegex(ValueError, word + " needs " + word + ", and 17.2.8 runs only mon, mgr, osd, rbd"):
-                self.select(word, release="17.2.8")
+        with self.assertRaisesRegex(ValueError, "rgw has no test that runs on 17.2.8"):
+            self.select("rgw", release="17.2.8")
 
     def test_a_release_without_a_smoke_test_refuses_smoke_and_runs_the_changed_tests(self):
         # As a new release is while it has only the area rbd.

@@ -69,9 +69,11 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 // Fault timing is fixed: a cycle starts 15 s after the previous one is clean,
 // keeps its victim down for 12 s, and the next cycle follows active+clean, so
 // cycle starts are at least 27 s apart (tools/osd_soak_receipts.py derives its
-// bounds from that). The 4-minute pair runs this workload after the steady
-// one on one fixture; the 60-minute run is alone on its own fixture and
-// starts only by name.
+// bounds from that). The writers stop only when the configured duration has
+// passed and no cycle is running. They write through every kill, restart and
+// recovery however long these take, so the last cycle can extend the workload.
+// The 4-minute pair runs this workload after the steady one on one fixture;
+// the 60-minute run is alone on its own fixture and starts only by name.
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 osd_soak=60m manual=1
 //scenario:covers CLIENT to OSD
@@ -131,7 +133,8 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	}
 	results := make([]outcome, workers)
 	receipts.beginWorkload(t)
-	work, stop := context.WithTimeout(ctx, duration)
+	// The fault loop below ends the writers' work, not a timer of their own.
+	work, stop := context.WithCancel(ctx)
 	defer stop()
 	monitor.begin(ctx, receipts.started, stop)
 	var wg sync.WaitGroup
@@ -301,12 +304,12 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	// current primary of a worker's object and another acting member,
 	// restarted and clean before the next.
 	started := time.Now()
-	for work.Err() == nil {
+	for end := receipts.started.Add(duration); ; {
 		select {
 		case <-work.Done():
-		case <-time.After(15 * time.Second):
+		case <-time.After(min(15*time.Second, time.Until(end))):
 		}
-		if work.Err() != nil {
+		if work.Err() != nil || !time.Now().Before(end) {
 			break
 		}
 		r, err := soakPlace(ctx, names[faults%workers])
@@ -346,6 +349,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 		faults++
 		t.Logf("elapsed=%s fault %d: osd.%s killed and back clean; appends=%d reads=%d unknown=%d resubmissions=%d resent=%d replacements=%d", time.Since(started).Round(time.Second), faults, victim, appends.Load(), reads.Load(), unknowns.Load(), resubmissions.Load(), resent.Load(), replacements.Load())
 	}
+	stop()
 	wg.Wait()
 	receipts.finishWorkload()
 	if t.Failed() {

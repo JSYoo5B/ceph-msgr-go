@@ -134,7 +134,8 @@ func (r Reply) DecodeReaddir() (cephmds.Readdir, error) { return mdsproto.Decode
 // and the session declared DELEG_INO. Delegated ranges are raw server grants
 // for asynchronous creates. The caller allocates from them and must discard
 // unused ranges at session end, including loss. Other replies carry no
-// created inode and fail to decode.
+// created inode and fail to decode. So does the reply of a Quincy MDS to a
+// retried CREATE that it had already completed: only the trace names the inode.
 func (r Reply) DecodeCreateExtra() (cephmds.CreateExtra, error) {
 	return mdsproto.DecodeCreateExtra(r.Extra)
 }

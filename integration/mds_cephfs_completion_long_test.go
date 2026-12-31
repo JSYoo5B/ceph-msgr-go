@@ -861,7 +861,12 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	}
 
 	if extensions {
-		checkSessionMetrics(t, ctx, sessionA, gidA, req)
+		// Quincy keeps no counters per client and has no admin socket command
+		// "counter dump" to read them (src/mds/MetricAggregator.cc and
+		// src/common/ceph_context.cc of v17.2.8 and v18.2.7).
+		if testcluster.FixtureRelease(t).Number >= 18 {
+			checkSessionMetrics(t, ctx, sessionA, gidA, req)
+		}
 		safeSubmit := func(name string, r mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace) {
 			return submit(t, sessionA, agentA, name, r, true)
 		}
@@ -893,16 +898,25 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		if err != nil {
 			t.Fatal("first async replay reply", err)
 		}
-		if _, _, err := agentA.applyReply("async resend", reply); err != nil {
+		trace, _, err := agentA.applyReply("async resend", reply)
+		if err != nil {
 			t.Fatal("apply async replay trace", err)
 		}
 		if safe, err := calls[0].WaitSafe(wait); err != nil || safe.Result != 0 {
 			t.Fatal("safe async replay", safe.Result, err)
 		}
 		requests = append(requests, describeCompletionReply("async resend", calls[0], reply, err, fired))
-		extra, decodeErr := reply.DecodeCreateExtra()
-		if err != nil || reply.Result != 0 || decodeErr != nil || extra.Ino != preset+1 {
-			t.Fatal("async resend", reply.Result, extra, err, decodeErr)
+		if reply.Result != 0 || trace.Target == nil || trace.Target.Ino != preset+1 {
+			t.Fatal("async resend", reply.Result, trace.Target)
+		}
+		// Quincy opens a create that it had completed without an extra, as in
+		// lost_reply_and_completed_replay below.
+		if testcluster.FixtureRelease(t).Number < 18 {
+			if len(reply.Extra) != 0 {
+				t.Fatalf("async resend extra of Quincy: %x", reply.Extra)
+			}
+		} else if extra, err := reply.DecodeCreateExtra(); err != nil || extra.Ino != preset+1 {
+			t.Fatal("async resend", extra, err)
 		}
 		waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:active" })
 		req(t, "restart-adopt")
@@ -1354,14 +1368,24 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 			"REPLAY answer differs: %+v", rR)
 		// Both completed answers were queued for replay, so the MDS chose the
 		// delegated form for this DELEG_INO session but delegated nothing with
-		// them (Server::set_reply_extra_bl skips a queued request).
-		check(rR.ExtraDelegation && len(rR.ExtraDelegated) == 0 && rL.ExtraDelegation && len(rL.ExtraDelegated) == 0,
-			"completed create extras are not empty delegated forms: %+v %+v", rR, rL)
+		// them (Server::set_reply_extra_bl skips a queued request). Quincy
+		// answers the REPLAY with the bare inode, and the retried create as a
+		// plain open without an extra (v17.2.8 src/mds/Server.cc,
+		// handle_client_request and dispatch_client_request).
+		retriedIno := inos["lost-file"]
+		if testcluster.FixtureRelease(t).Number < 18 {
+			retriedIno = 0
+			check(!rR.ExtraDelegation && len(rR.ExtraHex) == 16 && rL.ExtraHex == "", "completed create extras of Quincy differ: %+v %+v", rR, rL)
+		} else {
+			check(rR.ExtraDelegation && len(rR.ExtraDelegated) == 0 && rL.ExtraDelegation && len(rL.ExtraDelegated) == 0,
+				"completed create extras are not empty delegated forms: %+v %+v", rR, rL)
+		}
 		check(len(log.find("already completed client."+strconv.FormatUint(gidA, 10)+":"+strconv.FormatUint(e.ReplayedTID, 10))) == 1, "log lacks the already-completed line")
 		check(len(log.find("queuing replayed op")) >= 1 && len(log.find("queuing completed op")) >= 2, "log lacks the replay queue lines")
 		// Retried create without REPLAY during clientreplay: opened, not
-		// recreated; the reply carries the trace and the created inode.
-		check(rL.Error == "" && rL.Op == cephmds.OpCreate && rL.Result == 0 && rL.Safe && rL.IsDentry && rL.IsTarget && rL.TargetIno == inos["lost-file"] && rL.ExtraIno == inos["lost-file"] &&
+		// recreated; the reply carries the trace and, from Reef on, the
+		// created inode.
+		check(rL.Error == "" && rL.Op == cephmds.OpCreate && rL.Result == 0 && rL.Safe && rL.IsDentry && rL.IsTarget && rL.TargetIno == inos["lost-file"] && rL.ExtraIno == retriedIno &&
 			rL.DentryName == "lost-file", "retried create answer differs: %+v", rL)
 		check(e.NativeListing["replayed"] == e.ReplayedIno && e.NativeListing["lost-file"] == inos["lost-file"] && e.NativeListing["lost-dir"] == inos["lost-dir"] &&
 			e.NativeLostDirMode == 0o40755, "native listing differs: %+v", e.NativeListing)
