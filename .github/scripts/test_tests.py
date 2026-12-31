@@ -206,18 +206,20 @@ class Selection(unittest.TestCase):
             with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd"):
                 self.select(test, release="18.2.7")
 
-    def test_quincy_runs_the_rbd_tests_of_reef(self):
-        self.assertEqual(tests.RELEASES["17.2.8"], ("rbd",))
-        for word in ("rbd", "all", "TestCephRBDJournal*"):
-            self.assertEqual(self.select(word, release="17.2.8"), self.select("rbd" if word == "all" else word, release="18.2.7"))
-        for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration"):
+    def test_quincy_runs_the_mds_and_rbd_tests_of_reef_without_those_that_start_there(self):
+        self.assertEqual(tests.RELEASES["17.2.8"], ("mds", "rbd"))
+        late = {name for name, case in self.cases.items() if case.since == 18}
+        self.assertEqual({self.cases[name].test for name in late}, {"TestCephMDSStandbyCommandIntegration"})
+        for word in ("mds", "rbd", "TestCephMDSCephFS*Flock*", "TestCephRBDJournal*"):
+            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late)
+        self.assertEqual(self.select("all", release="17.2.8"), self.select("mds", "rbd", release="18.2.7") - late)
+        self.assertEqual(self.select("smoke", release="17.2.8"), self.select("smoke", release="18.2.7") & self.area("mds"))
+        for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephMDSStandbyCommandIntegration"):
             with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
                 self.select(test, release="17.2.8")
-        for word in ("rgw", "osd", "mds"):
-            with self.subTest(word), self.assertRaisesRegex(ValueError, word + " needs " + word + ", and 17.2.8 runs only rbd"):
+        for word in ("rgw", "osd", "mon"):
+            with self.subTest(word), self.assertRaisesRegex(ValueError, word + " needs " + word + ", and 17.2.8 runs only mds, rbd"):
                 self.select(word, release="17.2.8")
-        with self.assertRaisesRegex(ValueError, "smoke has no test that runs on 17.2.8"):
-            self.select("smoke", release="17.2.8")
 
     def test_a_release_without_a_smoke_test_refuses_smoke_and_runs_the_changed_tests(self):
         # As a new release is while it has only the area rbd.

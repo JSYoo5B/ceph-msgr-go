@@ -586,12 +586,13 @@ class Refusal(Case):
         self.assertEqual(self.say("/ci require rbd mon on 18.2.7"), ["ci require: rbd on 18.2.7", "ci require: mon on 18.2.7"])
         self.assertEqual(self.say("/ci require mds rbd on 18.2.7"), ["ci require: mds on 18.2.7", "ci require: rbd on 18.2.7"])
 
-    def test_quincy_takes_the_rbd_tests_and_no_others(self):
+    def test_quincy_takes_the_tests_of_its_areas_and_no_others(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
-        self.refused("/ci require rgw on 17.2.8", "rgw needs rgw, and 17.2.8 runs only rbd")
-        self.refused("/ci run smoke on 17.2.8", "smoke has no test that runs on 17.2.8")
+        self.refused("/ci require rgw on 17.2.8", "rgw needs rgw, and 17.2.8 runs only mds, rbd")
+        self.refused("/ci require TestCephMDSStandbyCommandIntegration on 17.2.8", "needs a later release than 17.2.8 for TestCephMDSStandbyCommandIntegration")
         self.refused("/ci require TestCephRBDCloneIntegration on 17.2.8", "needs a later release than 17.2.8 for TestCephRBDCloneIntegration")
-        self.assertEqual(self.say("/ci require rbd on 17.2.8"), ["ci require: rbd on 17.2.8"])
+        self.assertEqual(self.say("/ci require mds rbd on 17.2.8"), ["ci require: mds on 17.2.8", "ci require: rbd on 17.2.8"])
+        self.assertEqual(self.say("/ci require smoke on all"), ["ci require: smoke on " + release for release in ci.tests.RELEASES])
 
     def test_a_test_that_starts_with_a_later_release_is_refused(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
