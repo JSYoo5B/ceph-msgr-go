@@ -35,7 +35,10 @@ import (
 // (filter_snapc) are TestCephOSDCopyFromSnapshotEdgesIntegration's. Not
 // verified: multi-chunk truncated copies and fault timing.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
+// It starts with Reef: the checks need the stored object_info, and the image of
+// Quincy 17.2.8 has no ceph-dencoder to decode it.
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	fixture, request := osdFixture, osdObjectRequest

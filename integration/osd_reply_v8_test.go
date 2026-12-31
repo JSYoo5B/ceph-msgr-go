@@ -115,7 +115,8 @@ func replyV8Omap(t *testing.T, state omapWriteState) map[string]string {
 // exactly into RawData. The native C mirrors reconstruct only the write part,
 // never the mixed READ plus write vector, and versions of different objects
 // are never equated. ONDISK has the fixture store's semantics; a MemStore
-// success does not show restart durability.
+// success does not show restart durability. Without ceph-dencoder in the image,
+// as on Quincy, the hint in the stored object_info is not compared.
 //
 //scenario:covers CLIENT to OSD
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
@@ -132,6 +133,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	guardValue, changedValue := []byte{255, 0, 128, 'g'}, []byte{0, 254, 128, 's', 0}
 	seed := &omapWriteSeed{Baseline: baseline, Attributes: []nativeXattrEntry{attr}, Entries: []omapNativeEntry{{Key: []byte(guardKey), Value: guardValue}}}
 	keys := [][]byte{[]byte(guardKey), []byte(changedKey), []byte("missing")}
+	decode := storesDecode()
 	fixtureBefore := replicatedPGNative(t, ctx, base.Name).Actual
 	var fixtureAfter mutationSnapshot
 	var evidence []replyV8Case
@@ -177,7 +179,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	}
 	name := owned.Objects[0]
 	observe := func() omapWriteReceipt {
-		return replicatedPGOwned(t, ctx, base, "observe", omapWriteInput{Object: name, InventoryKeys: keys, ObjectInfo: true})
+		return replicatedPGOwned(t, ctx, base, "observe", omapWriteInput{Object: name, InventoryKeys: keys, ObjectInfo: decode})
 	}
 	native := replicatedPGNative(t, ctx, name)
 	route := native.Placement
@@ -197,7 +199,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		if hint {
 			ops = append(ops, omapWriteAction{Op: "allochint", Flags: uint32(osd.FailOK), ObjectSize: 1 << 20, WriteSize: 4096, HintFlags: uint32(osd.AllocHintSequentialWrite | osd.AllocHintCompressible)})
 		}
-		r := replicatedPGOwned(t, ctx, base, "compare", omapWriteInput{Seed: seed, Operations: ops, MTime: &omapWriteMTime{Seconds: stamp.Seconds, Nanos: stamp.Nanoseconds}, InventoryKeys: keys, ObjectInfo: true})
+		r := replicatedPGOwned(t, ctx, base, "compare", omapWriteInput{Seed: seed, Operations: ops, MTime: &omapWriteMTime{Seconds: stamp.Seconds, Nanos: stamp.Nanoseconds}, InventoryKeys: keys, ObjectInfo: decode})
 		if !r.Cleanup.Mirror || r.Aggregate == nil || len(r.Prvals) != 1 || r.Prvals[0].Index != 0 || r.Prvals[0].Prval != -125 || r.Object == name {
 			t.Fatal("independent distinct native write-part mirror missing", r)
 		}
@@ -242,7 +244,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		request.ClientIncarnation = 103
 		request.ModificationTime = osd.Time{Seconds: 1700001201, Nanoseconds: 987654321}
 		nativeMirror := mirror(osd.FailOK, request.ModificationTime, true)
-		if *nativeMirror.Aggregate != 0 || nativeMirror.ObjectInfo == nil {
+		if *nativeMirror.Aggregate != 0 || decode && nativeMirror.ObjectInfo == nil {
 			t.Fatal("native FAILOK write-part mirror failed", nativeMirror)
 		}
 		reply, err := o.Request(ctx, request)
@@ -255,7 +257,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		}
 		after := observe()
 		s := after.State
-		if s.Code != 0 || !bytes.Equal(s.Data, baseline) || s.Version <= before.State.Version || s.Version != reply.UserVersion || s.Seconds != int64(request.ModificationTime.Seconds) || s.Nanos != int64(request.ModificationTime.Nanoseconds) || after.ObjectInfo == nil || after.ObjectInfo.UserVersion != s.Version {
+		if s.Code != 0 || !bytes.Equal(s.Data, baseline) || s.Version <= before.State.Version || s.Version != reply.UserVersion || s.Seconds != int64(request.ModificationTime.Seconds) || s.Nanos != int64(request.ModificationTime.Nanoseconds) || decode && (after.ObjectInfo == nil || after.ObjectInfo.UserVersion != s.Version) {
 			t.Fatal("native own-head FAILOK bytes/version/mtime differ", after.State.Version, replyV8Summary(reply))
 		}
 		if reply.LegacyVersion.Version != s.Version || reply.ReplayVersion.Version != s.Version || reply.ReplayVersion.Epoch == 0 || reply.LegacyVersion.Epoch != reply.ReplayVersion.Epoch {
@@ -264,8 +266,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		if !reflect.DeepEqual(replyV8Omap(t, s), map[string]string{guardKey: string(guardValue), changedKey: string(changedValue)}) || !reflect.DeepEqual(replyV8Omap(t, s), replyV8Omap(t, nativeMirror.After)) || !reflect.DeepEqual(xattrInventory(s.nativeXattrSnapshot), xattrInventory(nativeMirror.After.nativeXattrSnapshot)) {
 			t.Fatal("native own-head and distinct mirror metadata differ")
 		}
-		a, b := after.ObjectInfo, nativeMirror.ObjectInfo
-		if a.ExpectedObjectSize != hint.AllocHint.ExpectedObjectSize || a.ExpectedWriteSize != hint.AllocHint.ExpectedWriteSize || a.AllocHintFlags != uint32(hint.AllocHint.Flags) || a.ExpectedObjectSize != b.ExpectedObjectSize || a.ExpectedWriteSize != b.ExpectedWriteSize || a.AllocHintFlags != b.AllocHintFlags || a.Size != uint64(len(baseline)) {
+		if a, b := after.ObjectInfo, nativeMirror.ObjectInfo; decode && (a.ExpectedObjectSize != hint.AllocHint.ExpectedObjectSize || a.ExpectedWriteSize != hint.AllocHint.ExpectedWriteSize || a.AllocHintFlags != uint32(hint.AllocHint.Flags) || a.ExpectedObjectSize != b.ExpectedObjectSize || a.ExpectedWriteSize != b.ExpectedWriteSize || a.AllocHintFlags != b.AllocHintFlags || a.Size != uint64(len(baseline))) {
 			t.Fatal("native alloc hint record differs", a, b)
 		}
 		evidence = append(evidence, replyV8Case{Name: "FAILOK signed result commits metadata and hint", Request: request, Reply: reply, Before: before, After: after, WritePartMirror: &nativeMirror})
