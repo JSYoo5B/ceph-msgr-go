@@ -86,7 +86,9 @@ func readCrashStore(ctx context.Context, observer *control.Client, id string) (c
 //     key holds the module's serialization of exactly those fields.
 //   - module status: malformed input returns the module's own status and
 //     text unchanged, and nothing is stored; a module command that takes no
-//     input refuses one with -22. The crash module refuses with a positive 22
+//     input refuses one with -22. Quincy has no check for that input: the call
+//     of the module's function fails, and the text is Python's
+//     (ceph/ceph/blob/v17.2.8/src/pybind/mgr/mgr_module.py). The crash module refuses with a positive 22
 //     before Umbrella, which is a Result without a CommandError, and with -22
 //     since then (ceph/ceph/blob/v21.2.2/src/pybind/mgr/crash/module.py).
 //   - canceled before transmission: a client's dial to the manager is held
@@ -187,7 +189,11 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`), Input: []byte("unexpected input")})
 		var server *ceph.CommandError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || !strings.Contains(result.Message, "not supported") {
+		refusal := "not supported"
+		if testcluster.FixtureRelease(t).Number < 18 {
+			refusal = "got an unexpected keyword argument 'inbuf'"
+		}
+		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || !strings.Contains(result.Message, refusal) {
 			t.Fatal("a module command without input did not refuse the input", result.Code, result.Message, err)
 		}
 	})

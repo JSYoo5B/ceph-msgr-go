@@ -188,7 +188,7 @@ every release: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8, Reef 18.2.7 and Q
 | Umbrella 21.2.2 | All |
 | Squid 19.2.8 | All, without the tests that start with Tentacle, such as those of the daemon roles and of optimized erasure-coded pools |
 | Reef 18.2.7 | All but `rgw`, without the tests that start with Squid or Tentacle, such as those with v9 requests. All `rgw` tests start with Squid |
-| Quincy 17.2.8 | `mds` and `rbd`, without the tests that start with Reef, Squid or Tentacle |
+| Quincy 17.2.8 | `mon`, `mgr`, `mds` and `rbd`, without the tests that start with Reef, Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
 areas, and a selection that names another area or test is refused. So is a pattern that
@@ -199,8 +199,9 @@ cluster that its tests declare, except those that start with a later release.
 Reef and Quincy use AES for both keys and service tickets.
 
 On Reef, `smoke` runs the smoke tests of `mon`, `mgr`, `osd` and `mds`, and on Quincy
-those of `mds`. The MDS of these releases knows fewer CephFS features, so some tests
-leave out a step there. They ask the MON of the cluster which features exist.
+those of `mon`, `mgr` and `mds`. The MDS of these releases knows fewer CephFS
+features, so some tests leave out a step there. They ask the MON of the cluster
+which features exist.
 
 On Quincy the library supports more than CI tests. The other areas have only the
 evidence that SPEC.md records. They are added one area at a time
@@ -225,8 +226,9 @@ what Ceph added to the release in a later patch.
 
 The native tests also need Python 3.9 or later and `ceph-dencoder` in the Ceph image.
 The image of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes
-stored structures with it fails there. No `mds` or `rbd` test does. The other first patches that
-CI tests and the later ones published so far have both. The images of 18.2.0 to 18.2.4
+stored structures or encodes maps with it cannot run there. The tests in `mon`, `mgr`
+and `rbd` that need it start with Reef. No `mds` test needs it. The other first
+patches that CI tests and the later ones published so far have both. The images of 18.2.0 to 18.2.4
 and 19.2.0 lack `ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
 
 ## Periodic runs

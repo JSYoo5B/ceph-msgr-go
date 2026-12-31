@@ -14,7 +14,7 @@ func osdAppliedEpoch(data []byte, selected int32, fsid string, expected uint32) 
 	var applied struct {
 		Who    *int32      `json:"whoami"`
 		FSID   string      `json:"cluster_fsid"`
-		Newest json.Number `json:"newest_map"` // a string since Squid, a number on Reef
+		Newest json.Number `json:"newest_map"` // a string since Squid, a number before
 		Lower  uint32      `json:"cluster_osdmap_trim_lower_bound"`
 	}
 	if err := json.Unmarshal(data, &applied); err != nil {

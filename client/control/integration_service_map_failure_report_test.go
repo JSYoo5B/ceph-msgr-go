@@ -75,7 +75,10 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 // and the options are unset and read back. It runs only when exclusively
 // selected.
 //
-//ceph:cluster
+// It starts with Reef: the MonClient of Quincy has no mon_client_target_rank,
+// so no native ServiceMap read there can be attributed to one MON.
+//
+//ceph:cluster since=18
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapFailureReportSelector {

@@ -46,7 +46,10 @@ const serviceMapBindingSelector = "^TestCephMonServiceMapBindingIntegration$"
 // check of the diagnostic read, not of the Go client and not an explanation
 // of any lifecycle failure. It runs only when exclusively selected.
 //
-//ceph:cluster
+// It starts with Reef: the MonClient of Quincy has no mon_client_target_rank,
+// so a native handle there cannot be bound to one MON.
+//
+//ceph:cluster since=18
 //native:no-path
 func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapBindingSelector {

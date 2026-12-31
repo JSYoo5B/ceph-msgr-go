@@ -51,7 +51,7 @@ const (
 	// serviceMapFreezeGrace, in seconds, has two bounds. It must outlast the
 	// freeze: the test reads its last evidence about 80 seconds after the
 	// freeze began, or 140 if holder B takes the whole minute that it has to
-	// register. And on Reef the host must have been up for longer (see
+	// register. And before Squid the host must have been up for longer (see
 	// serviceMapFreezeNeedsUptime), so 15 minutes would fail on a new CI runner.
 	serviceMapFreezeGrace = "180"
 )
