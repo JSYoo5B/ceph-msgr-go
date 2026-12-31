@@ -5,16 +5,16 @@ import (
 	"testing"
 )
 
-// rbdKeyringSearch matches the two lines that librados of Reef logs at error level
+// rbdKeyringSearch matches the two lines that librados of Quincy and Reef logs at error level
 // when it looks for a keyring file, although the caller then sets the key
-// (v18.2.7 src/auth/KeyRing.cc and src/auth/AuthRegistry.cc). Squid and later return
+// (v17.2.8 and v18.2.7 src/auth/KeyRing.cc and src/auth/AuthRegistry.cc). Squid and later return
 // this error to the caller and log nothing.
 var rbdKeyringSearch = regexp.MustCompile(`(?m)^\S+ [0-9a-f]+ -1 (?:` +
 	`auth: unable to find a keyring on /etc/ceph/\S+: \(2\) No such file or directory|` +
 	`AuthRegistry\(0x[0-9a-f]+\) no keyring found at /etc/ceph/\S+, disabling cephx)(?:\n|\z)`)
 
 // rbdNativeErrors is what a native RBD program wrote to stderr on this Ceph
-// release, without the search for a keyring on Reef.
+// release, without the search for a keyring on Quincy and Reef.
 func rbdNativeErrors(release uint8, stderr []byte) []byte {
 	if release >= 19 {
 		return stderr
@@ -30,8 +30,10 @@ func TestRBDNativeErrorsKeepsEveryOtherLine(t *testing.T) {
 		cephx   = head + "AuthRegistry(0x5633d0a1b2c8) no keyring found at " + paths + ", disabling cephx\n"
 		failure = head + "librbd::Journal: failed to append\n"
 	)
-	if got := rbdNativeErrors(18, []byte(file+cephx+file+cephx)); len(got) != 0 {
-		t.Fatalf("the search for a keyring is an error on Reef: %q", got)
+	for _, release := range []uint8{17, 18} {
+		if got := rbdNativeErrors(release, []byte(file+cephx+file+cephx)); len(got) != 0 {
+			t.Fatalf("the search for a keyring is an error on Ceph %d: %q", release, got)
+		}
 	}
 	if got := rbdNativeErrors(18, []byte(file+failure+cephx)); string(got) != failure {
 		t.Fatalf("another error is lost: %q", got)

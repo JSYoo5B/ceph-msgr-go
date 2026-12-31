@@ -87,6 +87,7 @@ class Record(unittest.TestCase):
             self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
             areas = {job["release"]: {cases[name].area for name in job["cases"]} for job in jobs}
             self.assertEqual(areas["18.2.7"], {"rbd"})
+            self.assertEqual(areas["17.2.8"], {"rbd"})
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))
@@ -107,9 +108,15 @@ class Record(unittest.TestCase):
         cases, _ = periodic.tests.find_cases()
         with tempfile.TemporaryDirectory() as directory:
             ledger, table, result = (Path(directory, name) for name in ("periodic.json", "README.md", "results.json"))
+            # Every pinned patch has run before, so the new one comes first although
+            # the patches together are more than the jobs of a run.
+            ran = {"runs": 1, "last": "2026-12-01", "result": "pass", "seconds": 9}
+            ledger.write_text(json.dumps({release: {names[0]: ran} for release, names in periodic.automatic(pinned).items()}))
             with registry("18.2.6", "19.2.7", "19.2.10", "19.2.10-20261201"):
                 planned = self.releases(ledger)
-            self.assertEqual(set(planned), pinned | {"19.2.10"})
+            self.assertIn("19.2.10", planned)
+            self.assertLessEqual(set(planned), pinned | {"19.2.10"})
+            self.assertEqual(len(planned), periodic.JOBS)
             self.assertEqual([name for name in planned["19.2.10"]["cases"] if not cases[name].runs_on("19.2.10")], [])
             name = planned["19.2.10"]["cases"][0]
             result.write_text(json.dumps({**planned["19.2.10"], "results": {name: {"result": "fail", "seconds": 9}}}))
