@@ -631,7 +631,7 @@ Its MDS always sends the delegated form of a created inode.
 The full FSMap of Reef has structure version 7, without the btime of version 8.
 Over secure IPv4 with AES, WatchFSMap matched the stock fs dump through a
 standby takeover, and StandbyCommand returned the same reply as libcephfs.
-CI repeats only its MON, MGR, MDS and RBD cases (see
+CI runs every area on Reef but RGW, whose tests start with Squid (see
 [Tested releases](docs/contributing/ci.md#tested-releases)).
 
 Quincy v17.2.8 passed the IPv4 AES command, map, renewal and service
