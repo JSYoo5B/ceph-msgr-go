@@ -21,14 +21,11 @@ import (
 // every replica, and an object the replica is still missing after it rejoined
 // with recovery held. Both are known refusals with no effect, answered at
 // attempt 0 (the test does not observe transmissions), and the caller's
-// later read (after the next write in the PG, or after recovery) is served
+// later read (after later writes in the PG, or after recovery) is served
 // with the native bytes.
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
-	// Before Tentacle a replica serves an object only after two later writes in
-	// its PG, and this test makes at most one (issue 997).
-	testcluster.NeedsCeph(t, 20)
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
@@ -47,8 +44,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 	if len(route.Acting) != 3 || route.ID != route.PrimaryID {
 		t.Fatalf("expected a healthy three-replica placement: %+v", route)
 	}
-	// fillPG writes another object of the same PG through Go, which advances
-	// the PG's committed point past every earlier write.
+	// fillPG writes another object of the same PG through Go.
 	fill := 0
 	fillPG := func(t *testing.T) {
 		t.Helper()
@@ -124,14 +120,14 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 
 	t.Run("unstable write", func(t *testing.T) {
 		fillPG(t)
-		data := []byte("unstable until the next write")
+		data := []byte("unstable until later writes")
 		write(t, data)
 		// The subject's write is the PG's last one: no replica may serve it yet.
 		expectBounce(t, replicas[0], "last write not known committed")
 		if n := poolObserve(t, ctx, 1, object, "", ""); !bytes.Equal(n.Data, data) {
 			t.Fatal("native bytes differ from the write")
 		}
-		fillPG(t)
+		settleReplicas(func() { fillPG(t) })
 		time.Sleep(time.Second)
 		expectServed(t, replicas[0], data)
 	})
@@ -187,18 +183,19 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		if reply.Code != -11 {
 			t.Fatalf("rejoined replica osd.%d without the object did not bounce: code %d %v", victim, reply.Code, err)
 		}
-		// Another write in the PG, now replicated to the rejoined OSD too, rules
-		// out the unstable-write cause: only the missing object remains.
-		fillPG(t)
+		// Later writes, now replicated to the rejoined OSD too, rule out the
+		// unstable-write cause on Tentacle: only the missing object remains. Before
+		// it, the missing object also holds back the committed point of the PG.
+		settleReplicas(func() { fillPG(t) })
 		time.Sleep(time.Second)
 		expectBounce(t, victim, "object missing while recovery is held")
 		expectServed(t, route.ID, data)
 		recovery.release(ctx)
 		waitOSDFixtureClean(t, ctx, base)
 		// Recovery re-establishes the PG; the recovered replica may still bounce
-		// until a write in the new interval. Reads are idempotent, so the
-		// caller simply asks again after one.
-		fillPG(t)
+		// until later writes in the new interval. Reads are idempotent, so the
+		// caller simply asks again after them.
+		settleReplicas(func() { fillPG(t) })
 		for i := 0; ; i++ {
 			reply, err := balancedRead(t, victim)
 			if err == nil {

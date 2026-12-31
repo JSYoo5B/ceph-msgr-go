@@ -42,15 +42,18 @@ import (
 // on that replica's connection, and the next request on that connection gets
 // the next transaction ID. These checks observe the accepted reply and the
 // client's allocation, not the transmissions, so they do not show that the
-// request was sent only once. A Go write of another object in the same
-// PG after the rejoin rules out the unstable-write bounce of
-// TestCephOSDSparseReadCompoundReplicaReadIntegration. The primary and the other
-// replica serve the subject; each served compound's per-op unions, results,
+// request was sent only once. Go writes of another object in the same
+// PG after the rejoin rule out the unstable-write bounce of
+// TestCephOSDSparseReadCompoundReplicaReadIntegration on Tentacle. The primary
+// serves the subject, and so does the other replica from Tentacle on. Before it,
+// the committed point is the oldest one that any acting member has completed, so
+// the rejoined replica holds it before the subject's writes and the other replica
+// bounces the subject as well. Each served compound's per-op unions, results,
 // extent maps, bytes and user version must equal the native rados mapext
 // map and bytes read through the primary at the same snapshot, and each
 // SPARSE_READ the same operation sent alone to the same member. After the
 // flags are cleared and the fixture is clean the primary reports the PG
-// active+clean, and after the next write in the PG every member serves
+// active+clean, and after later writes in the PG every member serves
 // both compounds of the subject with the native bytes. Native heads and the
 // clone are unchanged by the reads.
 //
@@ -59,15 +62,10 @@ import (
 // backfill or async-recovery target (not in the acting set), EC, and
 // MemStore.
 //
-// It starts with Tentacle for the reason beside NeedsCeph.
-//
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
-	// Before Tentacle a replica serves an object only after two later writes in
-	// its PG, and this test makes at most one (issue 997).
-	testcluster.NeedsCeph(t, 20)
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
@@ -322,9 +320,9 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	}
 
 	victimRoute := route(subject, &victim)
-	// A write in the PG after the rejoin, replicated to the victim too, rules
-	// out the unstable-write cause.
-	fillPG()
+	// Writes in the PG after the rejoin, replicated to the victim too, carry the
+	// committed point past the companion.
+	settleReplicas(fillPG)
 	if complete, state := peerComplete(t); complete || !strings.Contains(state, "degraded") || !strings.HasPrefix(state, "active") {
 		t.Fatalf("native PG state %q does not show the victim missing objects", state)
 	}
@@ -366,7 +364,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 			served(t, companionRoute, companion, at(flag.set, snap.SnapID), models[companion+"@snap"], companionOps)
 		}
 	})
-	t.Run("other-members-serve-the-subject", func(t *testing.T) {
+	t.Run("other-members-and-the-subject", func(t *testing.T) {
 		for _, id := range first.Acting {
 			if id == victim {
 				continue
@@ -374,6 +372,12 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 			id := id
 			r := route(subject, &id)
 			for _, flag := range flags {
+				if id != first.ID && !testcluster.RunsCeph(20) {
+					// The victim's missing object holds back the committed point.
+					bounced(t, r, at(flag.set, 0), "head past the committed point "+flag.name)
+					bounced(t, r, at(flag.set, snap.SnapID), "clone of a head past the committed point "+flag.name)
+					continue
+				}
 				served(t, r, subject, at(flag.set, 0), models[subject], librbd)
 				served(t, r, subject, at(flag.set, snap.SnapID), models[subject+"@snap"], librbd)
 			}
@@ -390,8 +394,9 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		t.Fatalf("native PG state %q after recovery is not active+clean", state)
 	}
 	// Recovery starts a new interval; the recovered replica may bounce until
-	// a write in it. Reads are idempotent, so the caller asks again after one.
-	fillPG()
+	// later writes in it. Reads are idempotent, so the caller asks again after
+	// them.
+	settleReplicas(fillPG)
 	for i := 0; ; i++ {
 		reply, err := send(victimRoute, flags[0].set, librbd...)
 		if err == nil {
@@ -421,5 +426,5 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	if after := poolSparseMapAt(t, ctx, subject, snapName); !reflect.DeepEqual(after.SparseMap, models[subject+"@snap"].SparseMap) {
 		t.Fatal("replica reads changed the native clone")
 	}
-	t.Logf("osd.%d bounced the subject's head and snapshot compounds with -EAGAIN while missing it and served the companion; other members served the subject; after recovery every member served it", victim)
+	t.Logf("osd.%d bounced the subject's head and snapshot compounds with -EAGAIN while missing it and served the companion; the primary served the subject; after recovery every member served it", victim)
 }
