@@ -27,9 +27,6 @@ import (
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
-	// Before Tentacle a replica serves an object only after two later writes in
-	// its PG, and this test makes at most one (issue 997).
-	testcluster.NeedsCeph(t, 20)
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
@@ -49,8 +46,8 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	if len(route.Acting) != 3 || route.ID != route.PrimaryID {
 		t.Fatalf("expected a healthy three-replica placement: %+v", route)
 	}
-	// A Go write to another object of the PG makes the seeded write stable on
-	// every replica (see TestCephOSDReplicaReadBounceIntegration).
+	// Go writes to another object of the PG make the seeded write stable on
+	// every replica.
 	for i := 0; ; i++ {
 		if i == 400 {
 			t.Fatal("no further object name maps to the subject's PG")
@@ -58,13 +55,14 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 		name := fmt.Sprintf("replica-failover-filler-%d", i)
 		if r := poolPlace(t, ctx, 1, name, ""); r.PGID == route.PGID {
 			o := mutationConnection(t, c, ctx, r)
-			w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
-			w.ModificationTime = osd.Time{Seconds: 1700001400}
-			_, err := o.Request(ctx, w)
+			settleReplicas(func() {
+				w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
+				w.ModificationTime = osd.Time{Seconds: 1700001400}
+				if _, err := o.Request(ctx, w); err != nil {
+					t.Fatal("filler write", err)
+				}
+			})
 			_ = o.Close()
-			if err != nil {
-				t.Fatal("filler write", err)
-			}
 			break
 		}
 	}

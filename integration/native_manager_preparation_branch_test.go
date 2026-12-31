@@ -54,3 +54,25 @@ func TestManagerRestorationBranches(t *testing.T) {
 		}
 	}
 }
+
+// TestMonClientAuthRefusal checks the two texts of a refusal, and that methods
+// without a common one are none.
+func TestMonClientAuthRefusal(t *testing.T) {
+	const head = "2026-12-30T01:17:27.801+0000 7f663f410100 -1 monclient(hunting): "
+	for text, want := range map[string]bool{
+		"handle_auth_bad_method failed to auth with my available methods: (13) Permission denied":       true,
+		"handle_auth_bad_method failed to auth with my available methods: (95) Operation not supported": false,
+		"handle_auth_bad_method server allowed_methods [2] but i only support [2]":                      true,
+		"handle_auth_bad_method server allowed_methods [1,2] but i only support [2,4]":                  true,
+		"handle_auth_bad_method server allowed_methods [2] but i only support [1]":                      false,
+		"handle_auth_bad_method server allowed_methods [2] but i only support [12,22]":                  false,
+		"handle_auth_bad_method server allowed_methods [] but i only support [2]":                       false,
+		"handle_auth_bad_method server allowed_methods [] but i only support []":                        false,
+		"handle_auth_bad_method server allowed_methods [2] and I support [2]":                           false,
+		"": false,
+	} {
+		if got := isMonClientAuthRefusal(head + text); got != want {
+			t.Errorf("%q is a refusal: %t", text, got)
+		}
+	}
+}

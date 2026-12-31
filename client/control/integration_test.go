@@ -20,12 +20,14 @@ import (
 
 // TestCephIntegration compares the negotiated service ticket cipher with the
 // fixture keys and checks JSON replies under concurrent read-only commands.
+// The two clusters that name a service_cipher start with Squid. Reef has no
+// AES256K, and with AES alone the second one would repeat key_type=aes.
 //
 //ceph:cluster
-//ceph:suite key_type=aes service_cipher=aes256k
+//ceph:suite key_type=aes service_cipher=aes256k since=19
 //ceph:suite key_type=aes
 //ceph:suite key_type=aes connection_mode=crc runtime=host
-//ceph:suite service_cipher=aes
+//ceph:suite service_cipher=aes since=19
 //ceph:suite
 //ceph:suite connection_mode=crc runtime=host
 //ceph:suite runtime=host

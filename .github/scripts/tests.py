@@ -83,7 +83,7 @@ AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has n
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
 IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": AREAS, "18.2.7": ("mds", "rbd"), "17.2.8": ("rbd",)}
+RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": AREAS, "18.2.7": ("mon", "mgr", "mds", "rbd"), "17.2.8": ("rbd",)}
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}
@@ -263,7 +263,8 @@ def select(words, cases, others, release=DEFAULT):
             found = [name for name in cases if name == word] + own
             named = [test for test in others if fnmatch.fnmatchcase(test, word)]
             starts = {test: cases_running(test, others[test].path, cases) for test in named}
-            late = {cases[name].test for name in found if cases[name].since > number(release)}
+            # A test that some of its clusters can run is not late.
+            late = {cases[name].test for name in found}.difference(cases[name].test for name in found if cases[name].since <= number(release))
             late |= {cases[name].test for name in own if cases[name].needs > number(release)}
             late |= {test for test in named if max(others[test].needs, min(case.since for case in starts[test])) > number(release)}
             found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test) for case in starts[test]]
