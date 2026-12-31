@@ -112,7 +112,7 @@ class Selection(unittest.TestCase):
         case = next(case for case in self.cases.values() if case.area == "osd")
         for word in ("osd", case.name, case.test, case.test[:-1] + "*"):
             for words in ([word], ["rbd", word], [word, "all"]):
-                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 18.2.7 runs only mon, mgr, rbd"):
+                with self.subTest(words), self.assertRaisesRegex(ValueError, " needs osd, and 18.2.7 runs only mon, mgr, mds, rbd"):
                     self.select(*words, release="18.2.7")
         with self.assertRaisesRegex(ValueError, "needs .*osd.*, and"):
             self.select("Test*", release="18.2.7")  # it would leave out most of them
@@ -167,7 +167,7 @@ class Selection(unittest.TestCase):
         self.assertTrue(self.select("TestCephOSDErasureK2M2Integration", release="19.2.8"))
 
     def test_reef_runs_its_areas_without_the_tests_that_start_later(self):
-        areas = ("mon", "mgr", "rbd")
+        areas = ("mon", "mgr", "mds", "rbd")
         self.assertEqual(tests.RELEASES["18.2.7"], areas)
         late = {name for name, case in self.cases.items() if case.since > 18}
         self.assertEqual({self.cases[name].test for name in late & self.area("rbd")}, {*self.TENTACLE, *self.SQUID})
@@ -176,12 +176,14 @@ class Selection(unittest.TestCase):
                          {"TestCephIntegration suite key_type=aes service_cipher=aes256k since=19", "TestCephIntegration suite service_cipher=aes since=19",
                           "TestCephServiceKeyEpochIntegration suite key_type=aes auth_epoch=1 since=19",
                           "TestCephServiceKeyEpochIntegration suite ip_family=6 auth_epoch=1 since=19"})
+        self.assertEqual({self.cases[name].test for name in late & self.area("mds") if self.cases[name].since < 20},
+                         {"TestCephMDSCephFSCharmapIntegration", "TestCephMDSCephFSConsumerRequestsIntegration", "TestCephCephFSMirrorPathRecoveryIntegration"})
         for area in areas:
             self.assertEqual(self.select(area, release="18.2.7"), self.area(area) - late)
         own = set().union(*map(self.area, areas))
         self.assertEqual(self.select("all", release="18.2.7"), own - late)
         self.assertEqual(self.select("smoke", release="18.2.7"), self.select("smoke") & own - late)
-        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="18.2.7")}, {"mon", "mgr"})
+        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="18.2.7")}, {"mon", "mgr", "mds"})
         with self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for TestCephManagerModulePolicyIntegration"):
             self.select("TestCephManagerModulePolicyIntegration", release="18.2.7")  # the suites leave it out
 
@@ -201,16 +203,16 @@ class Selection(unittest.TestCase):
                 with self.subTest(words), self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for .*" + test):
                     self.select(*words, release="18.2.7")
         for test in {case.test for case in self.cases.values() if case.area == "rgw"}:
-            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mon, mgr, rbd"):
+            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd"):
                 self.select(test, release="18.2.7")
 
     def test_quincy_runs_the_tests_of_reef_without_those_that_start_there(self):
-        self.assertEqual(tests.RELEASES["17.2.8"], tests.RELEASES["18.2.7"])
+        self.assertEqual(tests.RELEASES["17.2.8"], ("mon", "mgr", "rbd"))
         late = {name for name, case in self.cases.items() if case.since == 18}
         self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration", "TestCephMonServiceMapBindingIntegration",
                                                                      "TestCephMonServiceMapLifecycleFailureReportIntegration"})
         for word in ("mon", "mgr", "rbd", "all", "smoke", "TestCephRBDJournal*"):
-            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late)
+            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late - self.area("mds"))
         for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephManagerModulePolicyIntegration", "TestCephFullFSMapIntegration",
                      "TestCephMonOSDMapsRecoveryIntegration"):
             with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
@@ -250,7 +252,7 @@ class Selection(unittest.TestCase):
                                  self.changed("integration/rbd_mirror_long_test.go", release=pinned))
             self.assertEqual(self.select("osd", release="21.2.3"), self.select("osd", release="21.2.2"))
             self.assertEqual(self.select("osd", release="19.2.9"), self.select("osd", release="19.2.8"))
-            with self.assertRaisesRegex(ValueError, "needs osd, and 18.2.8 runs only mon, mgr, rbd"):
+            with self.assertRaisesRegex(ValueError, "needs osd, and 18.2.8 runs only mon, mgr, mds, rbd"):
                 self.select("osd", release="18.2.8")
             with self.assertRaisesRegex(ValueError, "needs a later release than 19.2.9"):
                 self.select(self.TENTACLE[0], release="19.2.9")
@@ -555,7 +557,7 @@ class Commands(unittest.TestCase):
             for words in (["rgw"], ["rbd", "rgw"]):
                 for release in ("18.2.7", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("rgw needs rgw, and 18.2.7 runs only mon, mgr, rbd", self.plan(*words, "--release", release, command=command))
+                        self.assertIn("rgw needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
 
     def test_a_run_by_hand_takes_a_later_published_patch_and_no_other(self):
         # The workflow Tests hands its release to plan as it is.
@@ -594,14 +596,14 @@ class Commands(unittest.TestCase):
             for words in (["osd"], ["rbd", "rgw", "osd"], [case]):
                 for release in ("18.2.7", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("18.2.7 runs only mon, mgr, rbd", self.plan(*words, "--release", release, command=command))
-        self.assertIn("18.2.7 runs only mon, mgr, rbd", self.plan(case, "--release", "18.2.7", command="env"))
+                        self.assertIn("18.2.7 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
+        self.assertIn("18.2.7 runs only mon, mgr, mds, rbd", self.plan(case, "--release", "18.2.7", command="env"))
         # The osd test of this pattern needs a C++ client, so 20.2.4 leaves it out. Here its area counts.
         pattern = "TestCeph*DWrit*eIntegration"
         self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
                          {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
         for word in (pattern, "TestCephOSDWriteSameIntegration"):
-            self.assertIn(word + " needs osd, and 18.2.7 runs only mon, mgr, rbd", self.plan(word, "--release", "18.2.7"))
+            self.assertIn(word + " needs osd, and 18.2.7 runs only mon, mgr, mds, rbd", self.plan(word, "--release", "18.2.7"))
         self.assertEqual({job["name"] for job in self.plan(pattern, "--release", "20.2.4")}, {"rbd (crc)", "rbd (secure)"})
         self.assertEqual(self.plan(*tests.AREAS, "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
 

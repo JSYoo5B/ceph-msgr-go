@@ -9,12 +9,20 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+// capHandlerLine is what Locker::handle_client_caps logs for one cap message.
+// Quincy and Reef print two spaces before "on", later releases one
+// (src/mds/Locker.cc of v17.2.8, v18.2.7 and v19.2.8).
+func capHandlerLine(ino, tid, follows uint64, op string) *regexp.Regexp {
+	return regexp.MustCompile(fmt.Sprintf(`handle_client_caps  ?on 0x%x tid %d follows %x op %s\b`, ino, tid, follows, regexp.QuoteMeta(op)))
+}
 
 // capSendUpdateBranch classifies the owned MDS's processing of one UPDATE in
 // a filtered cap log: the fixture keeps a handler line only after its exact
@@ -26,10 +34,10 @@ func capSendUpdateBranch(log *nativeMDSCephFSCompletionLog, gid, ino, tid, follo
 	if log == nil {
 		return "", nil
 	}
-	handler := fmt.Sprintf("handle_client_caps on 0x%x tid %d follows %x op update", ino, tid, follows)
+	handler := capHandlerLine(ino, tid, follows, "update")
 	at := -1
 	for i, line := range log.Lines {
-		if strings.Contains(line, handler) {
+		if handler.MatchString(line) {
 			if at >= 0 {
 				return "", fmt.Errorf("UPDATE tid %d was handled more than once", tid)
 			}
@@ -273,6 +281,7 @@ func TestCephFSCapSendUpdateBranchClassification(t *testing.T) {
 	const gid, ino = 123, 0x10000000017
 	source := "2026-10-18T01:02:03.000+0000 7fffff012345 1 --  <== client.123 v2:172.19.0.9:0/77 9 ==== client_caps(update ino 0x10000000017 1 seq 0 issue_seq 0 tid 7 caps=pAsxLsXsxFsxcrwb dirty=Fw wanted=pAsxXsxFxwb follows 1 size 200000/4194304) ==== 300+0+0 (crc 0 0 0)"
 	handler := "2026-10-18T01:02:03.001+0000 7fffff012345 7 mds.0.locker handle_client_caps on 0x10000000017 tid 7 follows 1 op update flags 0x1"
+	reefHandler := "2026-10-18T01:02:03.001+0000 7fffff012345 7 mds.0.locker handle_client_caps  on 0x10000000017 tid 7 follows 1 op update flags 0x1"
 	flush := "2026-10-18T01:02:03.002+0000 7fffff012345 7 mds.0.locker  flush client.123 dirty Fw seq 0 on [inode 0x10000000017 [2,head] /d/f auth v12]"
 	dedupe := "2026-10-18T01:02:03.002+0000 7fffff012345 7 mds.0.locker handle_client_caps already flushed tid 7 for client.123"
 	for _, tc := range []struct {
@@ -284,6 +293,12 @@ func TestCephFSCapSendUpdateBranchClassification(t *testing.T) {
 		{[]string{source, handler, flush}, "applied", false},
 		{[]string{source, handler, dedupe}, "completed", false},
 		{[]string{source, handler}, "handled", false},
+		{[]string{source, reefHandler, flush}, "applied", false},
+		{[]string{source, reefHandler, dedupe}, "completed", false},
+		{[]string{source, handler, flush, source, reefHandler, flush}, "", true},
+		{[]string{source, strings.ReplaceAll(reefHandler, "  on", "   on"), flush}, "", false},
+		{[]string{source, strings.ReplaceAll(reefHandler, "tid 7", "tid 77"), flush}, "", false},
+		{[]string{source, strings.ReplaceAll(reefHandler, "op update", "op flushsnap"), flush}, "", false},
 		{[]string{source, handler, strings.ReplaceAll(flush, "client.123", "client.124")}, "handled", false},
 		{[]string{source, handler, strings.ReplaceAll(flush, "0x10000000017", "0x10000000018")}, "handled", false},
 		{[]string{source, handler, flush, source, handler, flush}, "", true},

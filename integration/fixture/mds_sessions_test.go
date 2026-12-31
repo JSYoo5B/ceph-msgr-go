@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -385,7 +386,7 @@ func TestReefSessionFilterOwnership(t *testing.T) {
 	} {
 		got := slices.Clone(rows)
 		got[0].ID, got[0].Address = test.id, test.address
-		err := bindReefSessionNames(got, "data-", "owned", func(filter string) ([]byte, error) {
+		err := nameMDSSessions(got, func(filter string) ([]byte, error) {
 			switch filter {
 			case "auth_name=data-owned":
 				return data, nil
@@ -395,12 +396,18 @@ func TestReefSessionFilterOwnership(t *testing.T) {
 				t.Fatal(filter)
 				return nil, nil
 			}
-		})
+		}, "data-owned", "data-native-owned")
 		if err != nil || got[0].AuthID != test.want {
 			t.Fatal(test, got, err)
 		}
 	}
-	if err := bindReefSessionNames(rows, "data-", "owned", func(string) ([]byte, error) { return data, nil }); err == nil {
+	if err := nameMDSSessions(slices.Clone(rows), func(string) ([]byte, error) { return data, nil }, "data-owned", "data-native-owned"); err == nil {
 		t.Fatal("same session matched two auth names")
+	}
+	// A listing that prints the names needs no second observation.
+	named := slices.Clone(rows)
+	named[0].AuthType, named[0].AuthID = "client", "someone-else"
+	if err := nameMDSSessions(named, func(string) ([]byte, error) { return nil, errors.New("asked again") }, "data-owned"); err != nil || named[0].AuthID != "someone-else" {
+		t.Fatal("a printed auth name was replaced", named, err)
 	}
 }
