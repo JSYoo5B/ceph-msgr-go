@@ -226,9 +226,10 @@ what Ceph added to the release in a later patch.
 The native tests also need Python 3.9 or later and `ceph-dencoder` in the Ceph image.
 The image of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes
 stored structures or encodes maps with it cannot run there. The tests in `mon`, `mgr`,
-`osd` and `rbd` that need it start with Reef, or leave out that comparison on Quincy. The other first patches that
-CI tests and the later ones published so far have both. The images of 18.2.0 to 18.2.4
-and 19.2.0 lack `ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
+`osd` and `rbd` that need it start with Reef, or leave out that comparison on Quincy.
+The other first patches that CI tests and the later ones published so far have both.
+The images of 18.2.0 to 18.2.4 and 19.2.0 lack `ceph-dencoder` too, and those of
+18.2.0 to 18.2.2 have Python 3.6.
 
 ## Periodic runs
 
