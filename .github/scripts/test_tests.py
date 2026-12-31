@@ -204,10 +204,11 @@ class Selection(unittest.TestCase):
             with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mon, mgr, rbd"):
                 self.select(test, release="18.2.7")
 
-    def test_quincy_runs_the_tests_of_reef_without_a_second_filesystem(self):
+    def test_quincy_runs_the_tests_of_reef_without_those_that_start_there(self):
         self.assertEqual(tests.RELEASES["17.2.8"], tests.RELEASES["18.2.7"])
         late = {name for name, case in self.cases.items() if case.since == 18}
-        self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration"})
+        self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration", "TestCephMonServiceMapBindingIntegration",
+                                                                     "TestCephMonServiceMapLifecycleFailureReportIntegration"})
         for word in ("mon", "mgr", "rbd", "all", "smoke", "TestCephRBDJournal*"):
             self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late)
         for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephManagerModulePolicyIntegration", "TestCephFullFSMapIntegration"):
