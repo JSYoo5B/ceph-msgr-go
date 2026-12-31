@@ -1094,8 +1094,7 @@ func (c *fixtureCluster) finishRBDBase(ctx context.Context) error {
 		if pgid == "" {
 			return "", nil
 		}
-		_, err := c.cluster.Ceph(ctx, "osd", "rm-primary-temp", pgid)
-		fail(err)
+		fail(rbdJournalClearPrimaryTemp(ctx, c.profile.release().Number, pgid, c.cluster.Ceph))
 		set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
 		fail(err)
 		restored := err == nil && !set

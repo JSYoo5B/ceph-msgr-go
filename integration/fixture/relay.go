@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/moby/moby/api/types/network"
 )
 
 // The host-runtime relay listens inside the owned messenger-oracles container.
@@ -20,6 +23,20 @@ const (
 	relayStartupTimeout = 60 * time.Second
 	relayLogLimit       = 4096
 )
+
+// relayHostPorts are the host ports that Docker may publish the relay on. They lie
+// below the default ephemeral range, from which Docker takes a port that nobody
+// names. Docker keeps a position in that range for each host address and gives up
+// after ten ports in use (libnetwork/drivers/bridge in Docker 28.0.4). The
+// first request for 127.0.0.1 after the daemon started would therefore fail once ten
+// ports are published on all addresses. The Ceph image of v17.2.8 exposes nine ports,
+// and testcontainers publishes them for every daemon that names no port of its own.
+const relayHostPorts = "20000-29999"
+
+// relayPortBindings publishes the relay on the loopback address of the host.
+func relayPortBindings() network.PortMap {
+	return network.PortMap{network.MustParsePort(relayContainerPort): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: relayHostPorts}}}
+}
 
 // relayLogFailure returns nil for blank output. Before readiness, waitRelay
 // treats any other output as a startup failure and reports bind errors separately.

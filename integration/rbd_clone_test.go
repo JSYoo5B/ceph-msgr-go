@@ -748,8 +748,8 @@ func TestRBDCloneTestOnlyEncodings(t *testing.T) {
 //scenario:covers RBD underlying I/O
 func TestCephRBDCloneIntegration(t *testing.T) {
 	// The native program compares the parent's image and snapshot IDs, which
-	// get_parent_image_spec of the Reef binding (v18.2.7 src/pybind/rbd/rbd.pyx)
-	// leaves out.
+	// get_parent_image_spec of the Quincy and Reef bindings (v17.2.8 and v18.2.7
+	// src/pybind/rbd/rbd.pyx) leaves out.
 	testcluster.NeedsCeph(t, 19)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {

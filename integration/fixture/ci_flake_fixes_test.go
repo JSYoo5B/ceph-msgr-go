@@ -11,6 +11,7 @@ import (
 
 	ctdiagnostics "github.com/JSYoo5B/ceph-testcontainers-go/ceph/diagnostics"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -183,5 +184,22 @@ func TestRelayListensBelowEphemeralRangeAndFailsFastOnBind(t *testing.T) {
 	}
 	if err := waitRelay(context.Background(), t.TempDir(), 200*time.Millisecond); err == nil || !strings.HasPrefix(err.Error(), "fixture error: relay did not become ready") {
 		t.Fatal("silent relay not bounded", err)
+	}
+}
+
+// Docker must not take the relay's host port from the range of the ports that nobody
+// names, and the relay must stay on the loopback address.
+func TestRelayHostPortsLieOutsideTheEphemeralRange(t *testing.T) {
+	bindings := relayPortBindings()[network.MustParsePort(relayContainerPort)]
+	if len(relayPortBindings()) != 1 || len(bindings) != 1 || bindings[0].HostIP.String() != "127.0.0.1" {
+		t.Fatal("the relay is not published on the loopback address alone", relayPortBindings())
+	}
+	ports, err := network.ParsePortRange(bindings[0].HostPort + "/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The default of ip_local_port_range starts at 32768. Ten ports are what Docker tries.
+	if ports.Start() < 1024 || ports.End() >= 32768 || ports.End()-ports.Start() < 10 {
+		t.Fatal("host ports of the relay", bindings[0].HostPort)
 	}
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +93,44 @@ func TestRBDJournalPrimaryTempNames(t *testing.T) {
 		}
 		if _, err := rbdJournalPrimaryTempNames(values, "4.0"); err == nil {
 			t.Fatal("primary_temp shape accepted", bad)
+		}
+	}
+}
+
+// Quincy drops an override that names the PG's own primary, because it has no command
+// that removes one. The later releases remove it by the PG alone.
+func TestRBDJournalClearPrimaryTemp(t *testing.T) {
+	refused := errors.New("refused")
+	for name, c := range map[string]struct {
+		release uint8
+		placed  string
+		fail    string
+		want    []string
+		ok      bool
+	}{
+		"Reef":                {release: 18, want: []string{"osd rm-primary-temp 4.1"}, ok: true},
+		"Tentacle refuses":    {release: 20, fail: "osd rm-primary-temp 4.1", want: []string{"osd rm-primary-temp 4.1"}},
+		"Quincy":              {release: 17, placed: `{"pgid":"4.1","up":[2,0,1],"acting":[2,0,1]}`, want: []string{"pg map 4.1 --format json", "osd primary-temp 4.1 2"}, ok: true},
+		"osd.0 leads":         {release: 17, placed: `{"pgid":"4.1","up":[0,2,1]}`, want: []string{"pg map 4.1 --format json", "osd primary-temp 4.1 0"}, ok: true},
+		"first shard missing": {release: 17, placed: `{"pgid":"4.1","up":[2147483647,1,0]}`, want: []string{"pg map 4.1 --format json", "osd primary-temp 4.1 1"}, ok: true},
+		"no OSD up":           {release: 17, placed: `{"pgid":"4.1","up":[2147483647,-1]}`, want: []string{"pg map 4.1 --format json"}},
+		"another PG":          {release: 17, placed: `{"pgid":"4.0","up":[2,0,1]}`, want: []string{"pg map 4.1 --format json"}},
+		"no placement":        {release: 17, placed: `[]`, want: []string{"pg map 4.1 --format json"}},
+		"map refused":         {release: 17, fail: "pg map 4.1 --format json", want: []string{"pg map 4.1 --format json"}},
+		"override refused": {release: 17, placed: `{"pgid":"4.1","up":[2,0,1]}`, fail: "osd primary-temp 4.1 2",
+			want: []string{"pg map 4.1 --format json", "osd primary-temp 4.1 2"}},
+	} {
+		var sent []string
+		err := rbdJournalClearPrimaryTemp(t.Context(), c.release, "4.1", func(_ context.Context, args ...string) ([]byte, error) {
+			line := strings.Join(args, " ")
+			sent = append(sent, line)
+			if line == c.fail {
+				return nil, refused
+			}
+			return []byte(c.placed), nil
+		})
+		if (err == nil) != c.ok || c.fail != "" && !errors.Is(err, refused) || !slices.Equal(sent, c.want) {
+			t.Errorf("%s: sent %q, %v", name, sent, err)
 		}
 	}
 }
