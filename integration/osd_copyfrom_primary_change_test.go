@@ -842,8 +842,11 @@ func copyPrimaryChangeFixture(t *testing.T, bound time.Duration) (context.Contex
 // EC destinations, pinned source versions, snapshot sources, compound
 // copy/xattr vectors and MemStore; PG-log observations are not absence proofs.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSDCopyFrom((LostReply|InFlight)PrimaryChange|StagedDestinationLoss)Integration$
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSDCopyFrom((LostReply|InFlight)PrimaryChange|StagedDestinationLoss)Integration$
+// It starts with Reef: the OSD of Quincy has no command that prints the PG log
+// (src/osd/OSD.cc of v17.2.8 and v18.2.7).
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSDCopyFrom((LostReply|InFlight)PrimaryChange|StagedDestinationLoss)Integration$ since=18
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSDCopyFrom((LostReply|InFlight)PrimaryChange|StagedDestinationLoss)Integration$ since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 900*time.Second)
@@ -952,6 +955,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 900*time.Second)
 	for _, tc := range copyPrimaryChangeCases {
 		t.Run(tc.name, func(t *testing.T) {

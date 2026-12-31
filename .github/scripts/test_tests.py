@@ -252,11 +252,13 @@ class Selection(unittest.TestCase):
                                                                      "TestCephMonServiceMapLifecycleFailureReportIntegration",
                                                                      "TestCephOSDMapDeliveryIntegration", "TestCephOSDCopyFromClassificationIntegration",
                                                                      "TestCephOSDCopyFromCloneIDIntegration", "TestCephOSDCopyFromSnapTruncateIntegration",
-                                                                     "TestCephOSDCopyFromSnapshotEdgesIntegration"})
+                                                                     "TestCephOSDCopyFromSnapshotEdgesIntegration", "TestCephOSDCopyFromDestinationHistoryIntegration",
+                                                                     "TestCephOSDCopyFromLostReplyPrimaryChangeIntegration", "TestCephOSDReplicatedDupHistoryIntegration"})
         for word in ("mon", "mgr", "osd", "rbd", "all", "smoke", "TestCephRBDJournal*"):
             self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late - self.area("mds"))
         for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephManagerModulePolicyIntegration", "TestCephFullFSMapIntegration",
-                     "TestCephMonOSDMapsRecoveryIntegration", "TestCephOSDMapDeliveryIntegration", "TestCephOSDAllocationHintIntegration"):
+                     "TestCephMonOSDMapsRecoveryIntegration", "TestCephOSDMapDeliveryIntegration", "TestCephOSDAllocationHintIntegration",
+                     "TestCephOSDCopyFromInFlightPrimaryChangeIntegration", "TestCephOSDCopyFromStagedDestinationLossIntegration"):
             with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
                 self.select(test, release="17.2.8")
         for word in ("rgw", "mds"):

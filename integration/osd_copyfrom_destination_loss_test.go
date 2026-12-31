@@ -242,6 +242,7 @@ func copyLossFrozen(acting []int32, primary, sourcePrimary int32, commits int) (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex

@@ -920,8 +920,11 @@ func TestCephOSDErasureOptimizedK2M2DupHistoryIntegration(t *testing.T) {
 // owned replicated pool of the fixture's replica count (three BlueStore
 // OSDs), live primary only.
 //
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+// It starts with Reef: the OSD of Quincy has no command that prints the PG log
+// (src/osd/OSD.cc of v17.2.8 and v18.2.7).
+//
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=18
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDReplicatedDupHistoryIntegration(t *testing.T) {
 	requireDupHistory(t, nil)
