@@ -590,10 +590,12 @@ class Refusal(Case):
 
     def test_quincy_takes_the_tests_of_its_areas_and_no_others(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
-        self.refused("/ci require rgw on 17.2.8", "rgw needs rgw, and 17.2.8 runs only mon, mgr, rbd")
+        self.refused("/ci require rgw on 17.2.8", "rgw needs rgw, and 17.2.8 runs only mon, mgr, mds, rbd")
         self.refused("/ci require TestCephFullFSMapIntegration on 17.2.8", "needs a later release than 17.2.8 for TestCephFullFSMapIntegration")
+        self.refused("/ci require TestCephMDSStandbyCommandIntegration on 17.2.8", "needs a later release than 17.2.8 for TestCephMDSStandbyCommandIntegration")
         self.refused("/ci require TestCephRBDCloneIntegration on 17.2.8", "needs a later release than 17.2.8 for TestCephRBDCloneIntegration")
         self.assertEqual(self.say("/ci require mon mgr on 17.2.8"), ["ci require: mon on 17.2.8", "ci require: mgr on 17.2.8"])
+        self.assertEqual(self.say("/ci require mds rbd on 17.2.8"), ["ci require: mds on 17.2.8", "ci require: rbd on 17.2.8"])
         self.assertEqual(self.say("/ci require smoke on all"), ["ci require: smoke on " + release for release in ci.tests.RELEASES])
 
     def test_a_test_that_starts_with_a_later_release_is_refused(self):

@@ -506,11 +506,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		e.Metadata = metaA
 		sessions = append(sessions, e)
 		// The identity's MDS cap "allow r fsname=<fs>" is one grant: any UID,
-		// no GIDs, no path, this filesystem name, read without write.
+		// no GIDs, no path, this filesystem name, read without write. Quincy
+		// sends no list of grants.
 		if status.State != mds.SessionOpen || status.Generation != 1 || status.ConnectionGeneration != 1 || status.GlobalID != gidA || status.Target != target || status.Err != nil || status.ReadOnly || status.PushSequence != 0 ||
-			status.Open.Sequence != 0 || status.Open.Flags != 0 || len(status.Open.Metadata) != 0 || len(status.Open.CapAuths) != 1 ||
-			status.Open.CapAuths[0].UID != -1 || len(status.Open.CapAuths[0].GIDs) != 0 || status.Open.CapAuths[0].Path != "" || status.Open.CapAuths[0].FilesystemName != fresh.FSName ||
-			status.Open.CapAuths[0].RootSquash || !status.Open.CapAuths[0].Readable || status.Open.CapAuths[0].Writeable {
+			status.Open.Sequence != 0 || status.Open.Flags != 0 || len(status.Open.Metadata) != 0 ||
+			!isFilesystemGrant(testcluster.FixtureRelease(t).Number, status.Open.CapAuths, fresh.FSName, false) {
 			t.Fatalf("Go session OPEN state differs from the read-only fsname grant: %+v", e)
 		}
 		if !bytes.Equal(status.Open.SupportedFeatures, supported) || !bytes.Equal(status.Open.MetricFlags, metric) {
@@ -717,7 +717,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return rejected
 	}
 
-	if !leaf("reject_refused_sessions", func(t *testing.T, ctx context.Context) {
+	// Quincy has no refuse_client_session, neither the setting of the MON nor the
+	// check of the MDS (src/mon/FSCommands.cc and src/mds/Server.cc of v17.2.8 and
+	// v18.2.7).
+	refusesSessions := testcluster.FixtureRelease(t).Number >= 18
+	if refusesSessions && !leaf("reject_refused_sessions", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "refuse-on")
 		if err != nil || !on.Map.Refuse || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("refuse_client_session was not applied", err)
@@ -778,12 +782,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// get the native REJECT. Its reason names exactly the required bit: the
 	// pinned handle_client_session prints the missing features as the
 	// feature_bitset_t hex of one 64-bit block. A refused open leaves no local
-	// session, so each profile reuses one connection for all six bits.
+	// session, so each profile reuses one connection for all bits.
 	if !leaf("reject_required_withheld_features", func(t *testing.T, ctx context.Context) {
-		withheld := []struct {
+		type feature struct {
 			action, feature string
 			bit             uint
-		}{
+		}
+		withheld := []feature{
 			{"require-lazy", "lazy_caps_wanted", 11}, {"require-metric", "metric_collect", 14}, {"require-notify", "notify_session_state", 16},
 			{"require-getvxattr", "op_getvxattr", 17}, {"require-authcaps", "client_mds_auth_caps", 21}, {"require-blockdiff", "blockdiff", 23},
 		}
@@ -797,11 +802,10 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			{name: "R-cephfs-profile", configure: func(o *control.Options) { o.EnableCephFS = true }},
 			{name: "S-charmap-opt-in", configure: func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true }},
 		}
-		// Reef knows neither: its MON cannot require BLOCKDIFF, and Dial
-		// refuses the opt-in there.
-		if last := len(withheld) - 1; !fresh.knows(withheld[last].bit) {
-			withheld = withheld[:last]
-		}
+		// A MON cannot require a feature that its release does not know: Reef
+		// lacks BLOCKDIFF, and Quincy also CLIENT_MDS_AUTH_CAPS. Dial refuses the
+		// CHARMAP opt-in on both.
+		withheld = slices.DeleteFunc(withheld, func(f feature) bool { return !fresh.knows(f.bit) })
 		if !fresh.knows(ceph.CephFSFeatureCharmap) {
 			profiles = profiles[:2]
 		}
@@ -1337,6 +1341,9 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		want := 20
 		if !fresh.knows(ceph.CephFSFeatureCharmap) {
 			want -= 3
+		}
+		if !refusesSessions { // C
+			want--
 		}
 		if len(dialRecords) != want {
 			t.Fatal("unexpected number of session clients", len(dialRecords))

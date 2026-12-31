@@ -640,7 +640,7 @@ there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
 layouts of Reef, so these packages have no codec of their own for it.
 The v17.2.8 image has no `ceph-dencoder`, so comparisons with
 the stored `object_info_t` did not run. CI runs only the
-`mon`, `mgr` and `rbd` tests on Quincy.
+`mon`, `mgr`, `mds` and `rbd` tests on Quincy.
 
 A Quincy MDS writes four older CephFS layouts. Native vectors of v17.2.8 cover
 each of them:
@@ -663,12 +663,20 @@ because the MDS is unknown before.
 Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
 striped data, capability flushes, reconnect after an MDS restart and multi-frame
 reconnect. FSMapUser and MDSMap watches survived a ticket renewal and the loss of
-their MON connection. The other CephFS tests, among them
-those of session renewal and rejection, several ranks, held file locks and the full
-FSMap, did not run on Quincy.
+their MON connection. The MDS tests of CI also cover session renewal and rejection,
+several ranks and held file locks there, with CRC on IPv4 and secure mode on IPv6.
+The test of a standby command and the one of the full FSMap need a second
+filesystem. The fixture creates none on Quincy, whose MON cannot keep a standby from
+the other filesystem.
 
-IPv6, mixed-version clusters, other patches, Squid AES256K live sessions
-and the cross product of profiles, modes and key types remain unverified
+A Quincy MDS answers a CREATE that it had already completed differently: a replayed
+one with the bare inode instead of the delegated form, and a retried one without
+the created inode, which only the trace names then. It has no
+`refuse_client_session`. It also has no counters per client, so the values that
+SendMetrics reports are not verified there.
+
+IPv6 apart from the MDS tests of CI, mixed-version clusters, other patches, Squid
+AES256K live sessions and the cross product of profiles, modes and key types remain unverified
 by these cases. These pins do not broaden Tentacle-only evidence elsewhere.
 
 The authenticated MonMap must report `min_mon_release >= 17` for clients

@@ -246,18 +246,19 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.select(test, release="19.2.8"), self.select(test))
 
     def test_quincy_runs_the_tests_of_reef_without_those_that_start_there(self):
-        self.assertEqual(tests.RELEASES["17.2.8"], ("mon", "mgr", "rbd"))
+        self.assertEqual(tests.RELEASES["17.2.8"], ("mon", "mgr", "mds", "rbd"))
         late = {name for name, case in self.cases.items() if case.since == 18}
         self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration", "TestCephMonServiceMapBindingIntegration",
-                                                                     "TestCephMonServiceMapLifecycleFailureReportIntegration"})
-        for word in ("mon", "mgr", "rbd", "all", "smoke", "TestCephRBDJournal*"):
-            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late - self.area("mds") - self.area("osd"))
+                                                                     "TestCephMonServiceMapLifecycleFailureReportIntegration",
+                                                                     "TestCephMDSStandbyCommandIntegration"})
+        for word in ("mon", "mgr", "mds", "rbd", "all", "smoke", "TestCephMDSCephFS*Flock*", "TestCephRBDJournal*"):
+            self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late - self.area("osd"))
         for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephManagerModulePolicyIntegration", "TestCephFullFSMapIntegration",
-                     "TestCephMonOSDMapsRecoveryIntegration"):
+                     "TestCephMonOSDMapsRecoveryIntegration", "TestCephMDSStandbyCommandIntegration"):
             with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
                 self.select(test, release="17.2.8")
-        for word in ("rgw", "osd", "mds"):
-            with self.subTest(word), self.assertRaisesRegex(ValueError, word + " needs " + word + ", and 17.2.8 runs only mon, mgr, rbd"):
+        for word in ("rgw", "osd"):
+            with self.subTest(word), self.assertRaisesRegex(ValueError, word + " needs " + word + ", and 17.2.8 runs only mon, mgr, mds, rbd"):
                 self.select(word, release="17.2.8")
 
     def test_a_release_without_a_smoke_test_refuses_smoke_and_runs_the_changed_tests(self):
