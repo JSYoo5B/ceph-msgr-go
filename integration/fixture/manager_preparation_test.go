@@ -402,6 +402,61 @@ func TestInterpretManagerRefusalsKeepsLatestExactLineAndReclaimedIDs(t *testing.
 	}
 }
 
+// Reef names the methods of both sides instead of the error. The two texts are
+// the refusal of the same credentials.
+func TestManagerRefusalOfReef(t *testing.T) {
+	start := ctdiagnostics.LogLine{Time: time.Date(2026, 12, 30, 1, 17, 0, 0, time.UTC), Text: "ceph version 18.2.7 (6b0e988) reef (stable), process ceph-mgr, pid 7"}
+	const (
+		head    = "2026-12-30T01:17:27.801+0000 7f663f410100 -1 monclient(hunting): handle_auth_bad_method "
+		refused = head + "server allowed_methods [2] but i only support [2]"
+		denied  = head + "failed to auth with my available methods: (13) Permission denied"
+	)
+	line := func(text string) ctdiagnostics.LogLine {
+		return ctdiagnostics.LogLine{Time: start.Time.Add(time.Second), Text: text}
+	}
+	observe := func(refusals ...ctdiagnostics.LogLine) *ctdiagnostics.ManagerRefusals {
+		return &ctdiagnostics.ManagerRefusals{
+			LogSource: ctdiagnostics.LogSource{Role: "mgr", Name: "b", Status: ctdiagnostics.LogComplete}, Start: start, Refusals: refusals,
+			Monitors: []ctdiagnostics.MonitorRefusals{{LogSource: ctdiagnostics.LogSource{Role: "mon", Name: "a", Status: ctdiagnostics.LogComplete},
+				Refusals: []ctdiagnostics.MonitorRefusal{{Reason: "using bad ticket", GlobalID: 4239}}}},
+		}
+	}
+	process := func(status ctdiagnostics.LogStatus, texts ...string) *ctdiagnostics.ProcessLog {
+		read := &ctdiagnostics.ProcessLog{LogSource: ctdiagnostics.LogSource{Status: status}, Start: start, Lines: []ctdiagnostics.LogLine{start}}
+		for _, text := range texts {
+			read.Lines = append(read.Lines, line(text))
+		}
+		return read
+	}
+	replaced := process(ctdiagnostics.LogComplete, refused)
+	replaced.Start.Time = start.Time.Add(-time.Minute)
+	for name, tc := range map[string]struct {
+		observed *ctdiagnostics.ManagerRefusals
+		process  *ctdiagnostics.ProcessLog
+		want     string
+	}{
+		"the text since Squid":        {observe(line(denied)), nil, denied},
+		"the text of Reef":            {observe(), process(ctdiagnostics.LogComplete, "other", refused, "other"), refused},
+		"several methods, one common": {observe(), process(ctdiagnostics.LogComplete, head+"server allowed_methods [1,2] but i only support [2,4]"), head + "server allowed_methods [1,2] but i only support [2,4]"},
+		"no common method":            {observe(), process(ctdiagnostics.LogComplete, head+"server allowed_methods [2] but i only support [1]"), ""},
+		"digits in common":            {observe(), process(ctdiagnostics.LogComplete, head+"server allowed_methods [2] but i only support [12,22]"), ""},
+		"no method":                   {observe(), process(ctdiagnostics.LogComplete, head+"server allowed_methods [] but i only support []"), ""},
+		"a quoted line":               {observe(), process(ctdiagnostics.LogComplete, "2026-12-30T01:17:28.000+0000 7f663f410100  0 log_channel(cluster) log [DBG] : "+refused), ""},
+		"the process before":          {observe(), replaced, ""},
+	} {
+		addMethodRefusals(tc.observed, tc.process)
+		got, err := interpretManagerRefusals(tc.observed, false)
+		if err != nil || got.Line != tc.want || (tc.want != "") != slices.Equal(got.Refused, []uint64{4239}) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	truncated := observe()
+	addMethodRefusals(truncated, process(ctdiagnostics.LogTruncated, refused))
+	if got, err := interpretManagerRefusals(truncated, false); err == nil || !strings.Contains(err.Error(), "truncated") {
+		t.Error("a truncated log was judged:", got, err)
+	}
+}
+
 // dockerLogFrame is one frame of a multiplexed Docker log.
 func dockerLogFrame(stream byte, text string) string {
 	return string(binary.BigEndian.AppendUint32([]byte{stream, 0, 0, 0}, uint32(len(text)))) + text
