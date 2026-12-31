@@ -106,6 +106,7 @@ func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *osd.MapStream, epoch 
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonOSDMapsIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which encodes the native maps
 	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 60*time.Second)
 	initial := c.Snapshot()
@@ -191,6 +192,7 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which encodes the native maps
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
