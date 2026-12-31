@@ -60,7 +60,8 @@ func TestCephOSDNameIntegration(t *testing.T) {
 - `//ceph:cluster` runs this test on such a cluster.
 - `//ceph:suite` runs every test that such a cluster can serve. A test without a
   line of its own runs only there, or where `run=` names it. Its name chooses all
-  of those cases.
+  of those cases. On a release that starts none of the clusters that name it, the
+  suites have to run it.
 - A suite fails if it skips a test of its area that has no line of its own. If a test
   needs more than those suites have, such as an OSD for a `mon` test, declare its
   cluster. Tests that need the same one share it with `run=`. `partial=1` marks a suite

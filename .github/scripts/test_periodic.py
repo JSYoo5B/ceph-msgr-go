@@ -86,8 +86,8 @@ class Record(unittest.TestCase):
             jobs = json.loads(write.call_args[0][1])
             self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
             areas = {job["release"]: {cases[name].area for name in job["cases"]} for job in jobs}
-            self.assertLessEqual(areas["18.2.7"], {"mon", "mgr", "mds", "rbd"})
-            self.assertLessEqual(areas["17.2.8"], {"mds", "rbd"})
+            for release in ("18.2.7", "17.2.8"):
+                self.assertLessEqual(areas[release], set(periodic.tests.RELEASES[release]))
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))

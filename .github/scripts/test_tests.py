@@ -109,6 +109,7 @@ class Selection(unittest.TestCase):
             self.assertEqual(self.select(word, release="21.2.2"), self.select(word))
 
     def test_an_area_or_a_test_that_the_release_does_not_run_is_refused(self):
+        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
         case = next(case for case in self.cases.values() if case.area == "osd")
         for word in ("osd", case.name, case.test, case.test[:-1] + "*"):
             for words in ([word], ["rbd", word], [word, "all"]):
@@ -167,7 +168,7 @@ class Selection(unittest.TestCase):
         self.assertTrue(self.select("TestCephOSDErasureK2M2Integration", release="19.2.8"))
 
     def test_reef_runs_its_areas_without_the_tests_that_start_later(self):
-        areas = ("mon", "mgr", "mds", "rbd")
+        areas = tests.AREAS
         self.assertEqual(tests.RELEASES["18.2.7"], areas)
         late = {name for name, case in self.cases.items() if case.since > 18}
         self.assertEqual({self.cases[name].test for name in late & self.area("rbd")}, {*self.TENTACLE, *self.SQUID})
@@ -178,12 +179,15 @@ class Selection(unittest.TestCase):
                           "TestCephServiceKeyEpochIntegration suite ip_family=6 auth_epoch=1 since=19"})
         self.assertEqual({self.cases[name].test for name in late & self.area("mds") if self.cases[name].since < 20},
                          {"TestCephMDSCephFSCharmapIntegration", "TestCephMDSCephFSConsumerRequestsIntegration", "TestCephCephFSMirrorPathRecoveryIntegration"})
-        for area in areas:
+        self.assertLessEqual(self.area("rgw"), late)
+        with self.assertRaisesRegex(ValueError, "rgw has no test that runs on 18.2.7"):
+            self.select("rgw", release="18.2.7")
+        for area in set(areas) - {"rgw"}:
             self.assertEqual(self.select(area, release="18.2.7"), self.area(area) - late)
         own = set().union(*map(self.area, areas))
         self.assertEqual(self.select("all", release="18.2.7"), own - late)
         self.assertEqual(self.select("smoke", release="18.2.7"), self.select("smoke") & own - late)
-        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="18.2.7")}, {"mon", "mgr", "mds"})
+        self.assertEqual({self.cases[name].area for name in self.select("smoke", release="18.2.7")}, {"mon", "mgr", "osd", "mds"})
         with self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for TestCephManagerModulePolicyIntegration"):
             self.select("TestCephManagerModulePolicyIntegration", release="18.2.7")  # the suites leave it out
 
@@ -203,12 +207,47 @@ class Selection(unittest.TestCase):
                 with self.subTest(words), self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for .*" + test):
                     self.select(*words, release="18.2.7")
         for test in {case.test for case in self.cases.values() if case.area == "rgw"}:
-            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd"):
+            with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for " + test):
                 self.select(test, release="18.2.7")
+
+    def test_the_clusters_with_v9_requests_start_with_squid(self):
+        v9 = {name for name in self.area("osd") if "request-v9" in self.cases[name].words.get("osd_profile", "")}
+        # This one checks on Reef that Dial refuses the profile.
+        refusal = self.select("TestCephOSDRequestV9Integration") - {name for name in v9 if "run" in self.cases[name].words}
+        self.assertEqual(len(refusal), 1)
+        self.assertEqual(v9 & self.select("osd", release="18.2.7"), refusal)
+        self.assertLessEqual(v9, self.select("osd", release="19.2.8"))
+        # The other clusters of such a test can be named.
+        for test in {self.cases[name].test for name in v9 - refusal}:
+            self.assertEqual(self.select(test, release="18.2.7"), {name for name in self.select(test) if name not in v9})
+
+    def test_the_suites_serve_a_test_whose_named_clusters_start_later(self):
+        # On Reef no cluster is left whose run= names these.
+        moved = {test for test, other in self.others.items() if tests.area_of(other.path) == "osd"
+                 and not any(case.since <= 18 for case in tests.cases_running(test, other.path, self.cases))}
+        self.assertIn("TestCephOSDWatchPermissionsIntegration", moved)
+        suites = {name for name in self.select("osd", release="18.2.7") if self.cases[name].suite}
+        suite = next(self.cases[name] for name in sorted(suites) if "partial" not in self.cases[name].words)
+        for test in moved:
+            with self.subTest(test):
+                self.assertEqual(self.select(test, release="18.2.7"), suites)
+                self.assertFalse(self.select(test, release="19.2.8") & suites)
+                lines = ["Ceph test suite integration selects 2 top-level tests: TestCephOSDIOIntegration " + test,
+                         "--- PASS: TestCephOSDIOIntegration (1.00s)", "--- SKIP: %s (0.00s)" % test]
+                for release, problems in {"18.2.7": [test + ": skip"], "19.2.8": []}.items():
+                    served = tests.tests_served(suite, self.cases, self.others, release)
+                    self.assertEqual(tests.read_results(lines, suite, False, served)[0], problems)
+
+    def test_the_msr_admission_test_starts_with_squid(self):
+        test = "TestCephOSDErasureMSRRuleAdmissionIntegration"
+        self.assertFalse(self.select(test) & self.select("osd", release="18.2.7"))
+        with self.assertRaisesRegex(ValueError, "needs a later release than 18.2.7 for " + test):
+            self.select(test, release="18.2.7")
+        self.assertEqual(self.select(test, release="19.2.8"), self.select(test))
 
     def test_quincy_runs_the_mds_and_rbd_tests_of_reef_without_those_that_start_there(self):
         self.assertEqual(tests.RELEASES["17.2.8"], ("mds", "rbd"))
-        late = {name for name, case in self.cases.items() if case.since == 18}
+        late = {name for name, case in self.cases.items() if case.since == 18 and case.area in ("mds", "rbd")}
         self.assertEqual({self.cases[name].test for name in late}, {"TestCephMDSStandbyCommandIntegration"})
         for word in ("mds", "rbd", "TestCephMDSCephFS*Flock*", "TestCephRBDJournal*"):
             self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late)
@@ -252,8 +291,7 @@ class Selection(unittest.TestCase):
                                  self.changed("integration/rbd_mirror_long_test.go", release=pinned))
             self.assertEqual(self.select("osd", release="21.2.3"), self.select("osd", release="21.2.2"))
             self.assertEqual(self.select("osd", release="19.2.9"), self.select("osd", release="19.2.8"))
-            with self.assertRaisesRegex(ValueError, "needs osd, and 18.2.8 runs only mon, mgr, mds, rbd"):
-                self.select("osd", release="18.2.8")
+            self.assertEqual(self.select("osd", release="18.2.8"), self.select("osd", release="18.2.7"))
             with self.assertRaisesRegex(ValueError, "needs a later release than 19.2.9"):
                 self.select(self.TENTACLE[0], release="19.2.9")
 
@@ -374,9 +412,14 @@ class FirstReleases(unittest.TestCase):
                 self.select(*words)
             self.assertTrue(self.select(*words, release="20.2.4"))
 
+    def test_the_suites_run_a_test_that_only_later_clusters_name(self):
+        self.assertEqual(self.select("TestCephBesideIntegration"), self.select("TestCephEarlyIntegration"))
+        self.assertEqual(self.select("TestCephBesideIntegration", release="20.2.4"), {"TestCephOwnIntegration since=20 run=Own|Beside"})
+
     def test_a_test_that_only_later_clusters_run_is_refused_also_in_a_pattern(self):
+        self.cases = {name: case for name, case in self.cases.items() if not case.suite}
         for word in ("TestCephBesideIntegration", "TestCeph[BE][ea]*"):
-            with self.subTest(word), self.assertRaisesRegex(ValueError, "for TestCephBesideIntegration$"):
+            with self.subTest(word), self.assertRaisesRegex(ValueError, "for TestCephBesideIntegration"):
                 self.select(word)
 
     def test_a_suite_runs_without_the_test_that_declares_it(self):
@@ -544,6 +587,7 @@ class Commands(unittest.TestCase):
         return tests.jobs_of(json.loads(printed.getvalue()))
 
     def test_a_run_by_hand_that_tests_nothing_is_an_error(self):
+        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
         self.assertIn("name the tests", self.plan())
         self.assertIn("no test matches", self.plan("smoke", "TestNothing"))
         self.assertIn("has no test that runs on 20.2.4", self.plan("smoke", "TestCephOSDSparseReadIntegration", "--release", "20.2.4"))
@@ -588,6 +632,7 @@ class Commands(unittest.TestCase):
             self.assertIn("not on '19.2.7'", self.plan("smoke", "--release", "19.2.7"))
 
     def test_a_run_by_hand_refuses_what_the_release_does_not_run(self):
+        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
         # The workflow Tests calls plan. A desk uses the other commands too.
         found = tests.find_cases()
         case = next(name for name, case in found[0].items() if case.area == "osd")

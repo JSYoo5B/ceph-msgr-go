@@ -57,15 +57,15 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var applied struct {
-		Who    *int32 `json:"whoami"`
-		FSID   string `json:"cluster_fsid"`
-		Newest string `json:"newest_map"`
-		Trim   uint32 `json:"cluster_osdmap_trim_lower_bound"`
+		Who    *int32      `json:"whoami"`
+		FSID   string      `json:"cluster_fsid"`
+		Newest json.Number `json:"newest_map"` // a string since Squid, a number on Reef
+		Trim   uint32      `json:"cluster_osdmap_trim_lower_bound"`
 	}
 	if err := json.Unmarshal(encoded, &applied); err != nil {
 		t.Fatal(err)
 	}
-	newest, err := strconv.ParseUint(applied.Newest, 10, 32)
+	newest, err := strconv.ParseUint(applied.Newest.String(), 10, 32)
 	if err != nil || applied.Who == nil || *applied.Who != oracle.ID || applied.FSID != current.FSID || current.FSID == "" || newest < uint64(current.Epoch) || applied.Trim < 2 || uint64(applied.Trim) > newest {
 		t.Fatalf("native selected OSD applied-map receipt: target=%d who=%v fsid=%s newest=%s trim=%d error=%v", oracle.ID, applied.Who, applied.FSID, applied.Newest, applied.Trim, err)
 	}

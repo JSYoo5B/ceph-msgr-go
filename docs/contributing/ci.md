@@ -89,7 +89,7 @@ per line:
   them, or `all` for the tested ones. Without it the default release, 20.2.6, runs.
 - A command with a mistake is refused as a whole, with the reason in a reply.
   Naming a release that does not run the selected area or test is such a mistake,
-  also as part of `all`: name the releases for `osd` instead. So is naming a test
+  also as part of `all`: name the releases for `rgw` instead. So is naming a test
   that [starts with a later release](testing.md#declaring-the-cluster), also with a
   pattern that reaches others: name the area, which leaves it out. The five tests that
   compare with a C++ client run only on the default release, for which it is built.
@@ -187,7 +187,7 @@ every release: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8, Reef 18.2.7 and Q
 | Tentacle 20.2.4 | All |
 | Umbrella 21.2.2 | All |
 | Squid 19.2.8 | All, without the tests that start with Tentacle, such as those of the daemon roles and of optimized erasure-coded pools |
-| Reef 18.2.7 | `mon`, `mgr`, `mds` and `rbd`, without the tests that start with Squid or Tentacle |
+| Reef 18.2.7 | All but `rgw`, without the tests that start with Squid or Tentacle, such as those with v9 requests. All `rgw` tests start with Squid |
 | Quincy 17.2.8 | `mds` and `rbd`, without the tests that start with Reef, Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
@@ -198,14 +198,13 @@ cluster that its tests declare, except those that start with a later release.
 
 Reef and Quincy use AES for both keys and service tickets.
 
-On Reef, `smoke` runs the smoke tests of `mon`, `mgr` and `mds`, and on Quincy those
-of `mds`. The MDS of these releases knows fewer CephFS features, so some tests leave
-out a step there. They ask the MON of the cluster which features exist.
+On Reef, `smoke` runs the smoke tests of `mon`, `mgr`, `osd` and `mds`, and on Quincy
+those of `mds`. The MDS of these releases knows fewer CephFS features, so some tests
+leave out a step there. They ask the MON of the cluster which features exist.
 
-The library supports more than CI tests. The other areas of Reef and Quincy have only the
+On Quincy the library supports more than CI tests. The other areas have only the
 evidence that SPEC.md records. They are added one area at a time
-([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972),
-[#950](https://github.com/JSYoo5B/ceph-msgr-go/issues/950)).
+([#950](https://github.com/JSYoo5B/ceph-msgr-go/issues/950)).
 
 ### Later patches
 
