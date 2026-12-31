@@ -178,10 +178,8 @@ that the fixture kept.
 ## Tested releases
 
 CI tests the [first supported patch](../../SPEC.md#reference-and-release-admission) of
-every release but Quincy: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8 and Reef
-18.2.7. The first supported patch of Quincy is 17.2.8, for clients only. No workflow
-runs on it, and `tests.py` refuses it. Its evidence in SPEC.md comes from single native
-runs outside CI.
+every release: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8, Reef 18.2.7 and Quincy
+17.2.8.
 
 | Release | Areas |
 | --- | --- |
@@ -190,6 +188,7 @@ runs outside CI.
 | Umbrella 21.2.2 | All |
 | Squid 19.2.8 | All, without the tests that start with Tentacle, such as those of the daemon roles and of optimized erasure-coded pools |
 | Reef 18.2.7 | `mds` and `rbd`, without the tests that start with Squid or Tentacle |
+| Quincy 17.2.8 | `rbd`, without the tests that start with Squid or Tentacle |
 
 On a release that does not run every area, `all` and `smoke` mean their tests in its
 areas, and a selection that names another area or test is refused. So is a pattern that
@@ -197,12 +196,18 @@ reaches one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each are
 cluster that its tests declare, except those that start with a later release.
 `tests.py list rbd --release 19.2.8` shows what is left.
 
-A cluster on Reef has AES keys and service tickets, the only type of that release. Its
-MDS knows fewer CephFS features, so some tests leave out a step there. They ask the MON
-of the cluster which features exist.
+On Quincy the only area is `rbd`, and its smoke test starts with Tentacle.
+So `smoke` is refused on 17.2.8, also as part of `--release all`. On Reef,
+`smoke` runs the smoke tests of `mds`.
 
-The library supports more than CI tests. The other areas of Reef have only the
-evidence that SPEC.md records. They are added one area at a time ([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972)).
+Reef and Quincy use AES keys and service tickets. The MDS of Reef knows fewer
+CephFS features, so some tests leave out a step there. They ask the MON of
+the cluster which features exist.
+
+The library supports more than CI tests. The other areas of Reef and Quincy have only the
+evidence that SPEC.md records. They are added one area at a time
+([#972](https://github.com/JSYoo5B/ceph-msgr-go/issues/972),
+[#950](https://github.com/JSYoo5B/ceph-msgr-go/issues/950)).
 
 ### Later patches
 
@@ -222,10 +227,10 @@ there, but no test covers it, and some tests fail for reasons of their own: they
 what Ceph added to the release in a later patch.
 
 The native tests also need Python 3.9 or later and `ceph-dencoder` in the Ceph image.
-The first patches that CI tests and the later ones published so far have both. The image
-of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes stored
-structures with it fails there. The images of 18.2.0 to 18.2.4 and 19.2.0 lack
-`ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
+The image of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes
+stored structures with it fails there. No `rbd` test does. The other first patches that
+CI tests and the later ones published so far have both. The images of 18.2.0 to 18.2.4
+and 19.2.0 lack `ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
 
 ## Periodic runs
 

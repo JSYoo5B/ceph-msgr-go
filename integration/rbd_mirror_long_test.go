@@ -290,8 +290,8 @@ func rbdMirrorPeerWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSes
 // migration.
 //
 // It needs Squid for the admin socket command "messenger dump", with which the
-// fixture finds the mirror daemon's session on the source OSD. v18.2.7 does not
-// have the command.
+// fixture finds the mirror daemon's session on the source OSD. v17.2.8 and
+// v18.2.7 do not have the command.
 //
 //ceph:cluster osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
 //scenario:covers Service-induced paths

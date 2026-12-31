@@ -50,8 +50,9 @@ class MgrPeersInputs(unittest.TestCase):
 
     def test_request_shape_is_closed_before_any_native_call(self):
         good = {"tell": False, "command": "c", "input": ""}
-        base = {"mgr_name": "x", "address": "10.0.0.2:6800", "stalled": good, "answered": good, "stall_timeout": 30, "close_wait": 30}
-        for request in ({}, dict(base, extra=1), dict(base, stall_timeout=41), dict(base, close_wait=4), dict(base, address="x")):
+        base = {"mgr_name": "x", "address": "10.0.0.2:6800", "completion": "10.0.0.2:6801", "stalled": good, "answered": good, "stall_timeout": 30, "close_wait": 30}
+        for request in ({}, dict(base, extra=1), dict(base, stall_timeout=41), dict(base, close_wait=4), dict(base, address="x"),
+                        dict(base, completion="x"), {k: v for k, v in base.items() if k != "completion"}):
             with self.assertRaises(ValueError):
                 mgrpeers.mode_mgrpeers(None, None, request, None)
 
@@ -77,6 +78,15 @@ class MgrPeersInputs(unittest.TestCase):
         finally:
             s.close()
             server.close()
+
+    def test_completion_is_one_empty_connection(self):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            server.settimeout(5)
+            mgrpeers.signal_completion(server.getsockname())
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(5)
+                self.assertEqual(conn.recv(1), b"")
 
     def test_wait_eof_times_out_on_an_open_connection(self):
         server = socket.create_server(("127.0.0.1", 0))

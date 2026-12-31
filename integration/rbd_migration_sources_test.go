@@ -326,8 +326,8 @@ type rbdMigrationSourcesEvidence struct {
 // running (TestCephRBDMirrorPathRecoveryIntegration's migration phases).
 //
 // It needs Squid for its native program, which reads the image and snapshot IDs of
-// a clone's parent with get_parent_image_spec. The Python binding of v18.2.7
-// returns only the names.
+// a clone's parent with get_parent_image_spec. The Python bindings of
+// v17.2.8 and v18.2.7 return only the names.
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore rbd=1 capabilities=rbd-migration-sources since=19
 //ceph:cluster ip_family=6 osd=1 rbd=1 capabilities=rbd-migration-sources since=19

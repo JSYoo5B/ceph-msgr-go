@@ -103,14 +103,10 @@ func ecOmapRemoveRange(begin, end string) ecOp {
 		native: map[string]any{"op": "rmrange", "begin": b64([]byte(begin)), "end": b64([]byte(end))}}
 }
 
-// acceptedWhenOptimized reports an OMAP write or a CALL, the operations that
-// erasureOptimizedAccepts is about. The one CALL here reads object data.
-func (o ecOp) acceptedWhenOptimized() bool {
-	switch o.op.Code {
-	case osd.SetOmapValues, osd.SetOmapHeader, osd.ClearOmap, osd.RemoveOmapKeys, osd.RemoveOmapKeyRange, osd.Call:
-		return true
-	}
-	return false
+// ecOmapHeader has no native form in a C write op: mode nativeop sets the
+// header with the rados CLI (nativeOmapHeader).
+func ecOmapHeader(header string) ecOp {
+	return ecOp{op: osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte(header)}}}
 }
 
 // ecCallWrite is a write-mode CALL without input.
@@ -133,6 +129,67 @@ func nativeOpWrite(t *testing.T, ctx context.Context, object string, ops []ecOp)
 		t.Fatal("native write-op receipt is incomplete", object)
 	}
 	return r
+}
+
+// nativeOmapHeader sets the OMAP header of one object of the owned pool in
+// slot 1 with the pinned rados CLI and requires its success.
+func nativeOmapHeader(t *testing.T, ctx context.Context, object, header string) {
+	t.Helper()
+	var n nativeOpReceipt
+	nativePoolResult(t, ctx, "nativeop", map[string]any{"action": "tool", "slot": 1, "object": object, "tool": "setomapheader", "value": header}, &n)
+	if n.NativeOp.Tool == nil || n.NativeOp.Tool.Exit != 0 {
+		t.Fatalf("native rados setomapheader of %s: %+v", object, n.NativeOp.Tool)
+	}
+}
+
+// ecHead is the complete state of one object: bytes, xattrs, OMAP entries and
+// OMAP header.
+type ecHead struct {
+	data        []byte
+	attrs, omap map[string][]byte
+	header      []byte
+}
+
+// judgeECHead compares a native observation (poolOmapState) with want.
+func judgeECHead(t *testing.T, state omapWriteState, want ecHead) error {
+	t.Helper()
+	if state.Code != 0 {
+		return fmt.Errorf("the object is absent (%d)", state.Code)
+	}
+	page := omapPage(t, state)
+	if !bytes.Equal(state.Data, want.data) || !sameXattrMaps(callXattrs(state), want.attrs) || !equalOmapModel(page, want.omap) || !bytes.Equal(*state.Header, want.header) {
+		return fmt.Errorf("%d bytes, xattrs %q, OMAP %q, header %q; want %d bytes, xattrs %q, OMAP %q, header %q",
+			len(state.Data), callXattrs(state), page, *state.Header, len(want.data), want.attrs, want.omap, want.header)
+	}
+	return nil
+}
+
+func checkECHead(t *testing.T, who string, state omapWriteState, want ecHead) {
+	t.Helper()
+	if err := judgeECHead(t, state, want); err != nil {
+		t.Fatalf("%s: %v", who, err)
+	}
+}
+
+// judgeAcceptedVector checks a Go reply to a write vector that the pool
+// executes: a committed 0 under its own submission, with every operation
+// echoed in order, result 0 and no output.
+func judgeAcceptedVector(ops []ecOp, reply osd.Reply, err error) error {
+	if err != nil || reply.Code != 0 {
+		return fmt.Errorf("aggregate %d (error %v), want 0", reply.Code, err)
+	}
+	if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Flags&cephosd.FlagOnDisk == 0 {
+		return fmt.Errorf("the answer is not a commit of its own submission: flags %#x, %+v", reply.Flags, reply.Submission)
+	}
+	if len(reply.Operations) != len(ops) {
+		return fmt.Errorf("%d operations echoed, sent %d", len(reply.Operations), len(ops))
+	}
+	for i, got := range reply.Operations {
+		if got.Code != ops[i].op.Code || got.Result != 0 || len(got.Data) != 0 {
+			return fmt.Errorf("operation %d: opcode %#x result %d with %d output bytes, want opcode %#x result 0 and no output", i, got.Code, got.Result, len(got.Data), ops[i].op.Code)
+		}
+	}
+	return nil
 }
 
 // sameNativeHead reports two native snapshots of one object that agree in
@@ -236,8 +293,16 @@ func erasureOwnedPool(t *testing.T, ctx context.Context, width erasureWidth, opt
 // the same head. These are the pool's restrictions; the client sends the
 // operations unchanged and advertises nothing for them.
 //
-// An optimized pool of Umbrella accepts the OMAP writes and the CALL. Those
-// vectors do not run there, and MAPEXT and the checks below do.
+// An optimized pool of Umbrella accepts the OMAP writes and the CALL. There
+// Go sends each vector to an object of its own and the native client sends it
+// to a second one. Both start as the same natively seeded bytes, xattr, OMAP
+// entries and header, or absent. Required: a committed 0 with every operation
+// at 0, the user version of the reply on the object, and on both objects
+// exactly the bytes, xattrs, entries and header that the vector leaves. The
+// CALL leaves the first 1,100 bytes in upper case and names its caller in the
+// xattr amplified_by, which is the one difference between the two. An
+// OMAPCLEAR of an absent object gets -ENOENT from both and creates nothing.
+// MAPEXT stays refused, and the checks below are the same.
 //
 // Refused by the client before submission, with the transaction ID not
 // consumed: BalanceReads and LocalizeReads with the erasure-coded placement,
@@ -325,27 +390,56 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		// tool names the rados CLI command that is the native form of a
 		// single operation the C write op cannot carry.
 		tool, value string
+		// accepted edits the seeded head, or the empty head of an absent
+		// object, into what the vector leaves where the pool executes it.
+		// Without it the pool answers -ENOENT.
+		accepted func(*ecHead)
 	}{
-		{name: "omap-set", object: object, ops: []ecOp{ecOmapSet("k", []byte("v"))}},
-		{name: "omap-set-header", object: object, ops: []ecOp{{op: osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("hdr")}}}}, tool: "setomapheader", value: "hdr"},
-		{name: "omap-clear", object: object, ops: []ecOp{ecOmapClear()}},
-		{name: "omap-remove-keys", object: object, ops: []ecOp{ecOmapRemove("k")}},
-		{name: "omap-remove-range", object: object, ops: []ecOp{ecOmapRemoveRange("a", "z")}},
-		{name: "writefull-then-omap-set", object: object, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1},
-		{name: "setxattr-then-omap-clear", object: object, ops: []ecOp{ecSetXattr("b", []byte("beta")), ecOmapClear()}, failing: 1},
-		{name: "omap-remove-keys-then-append", object: object, ops: []ecOp{ecOmapRemove("k"), ecAppend([]byte("tail"))}},
-		{name: "call-write-reading-data", object: object, ops: []ecOp{ecCallWrite("hello", "turn_it_to_11")}},
-		{name: "omap-set-absent", object: absent, ops: []ecOp{ecOmapSet("k", []byte("v"))}},
+		{name: "omap-set", object: object, ops: []ecOp{ecOmapSet("k", []byte("v"))}, accepted: func(h *ecHead) { h.omap["k"] = []byte("v") }},
+		{name: "omap-set-header", object: object, ops: []ecOp{ecOmapHeader("hdr")}, tool: "setomapheader", value: "hdr", accepted: func(h *ecHead) { h.header = []byte("hdr") }},
+		{name: "omap-clear", object: object, ops: []ecOp{ecOmapClear()}, accepted: func(h *ecHead) { h.omap, h.header = nil, nil }},
+		{name: "omap-remove-keys", object: object, ops: []ecOp{ecOmapRemove("k")}, accepted: func(h *ecHead) { delete(h.omap, "k") }},
+		{name: "omap-remove-range", object: object, ops: []ecOp{ecOmapRemoveRange("a", "z")}, accepted: func(h *ecHead) {
+			delete(h.omap, "b")
+			delete(h.omap, "k")
+		}},
+		{name: "writefull-then-omap-set", object: object, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1, accepted: func(h *ecHead) {
+			h.data, h.omap["k"] = replaced, []byte("v")
+		}},
+		{name: "setxattr-then-omap-clear", object: object, ops: []ecOp{ecSetXattr("b", []byte("beta")), ecOmapClear()}, failing: 1, accepted: func(h *ecHead) {
+			h.attrs["b"], h.omap, h.header = []byte("beta"), nil, nil
+		}},
+		{name: "omap-remove-keys-then-append", object: object, ops: []ecOp{ecOmapRemove("k"), ecAppend([]byte("tail"))}, accepted: func(h *ecHead) {
+			delete(h.omap, "k")
+			h.data = append(h.data, "tail"...)
+		}},
+		{name: "call-write-reading-data", object: object, ops: []ecOp{ecCallWrite("hello", "turn_it_to_11")}, accepted: func(h *ecHead) {
+			h.data = h.data[:1100]
+			for i, b := range h.data {
+				if 'a' <= b && b <= 'z' {
+					h.data[i] = b - 'a' + 'A'
+				}
+			}
+		}},
+		{name: "omap-set-absent", object: absent, ops: []ecOp{ecOmapSet("k", []byte("v"))}, accepted: func(h *ecHead) { h.omap["k"] = []byte("v") }},
 		{name: "omap-clear-absent", object: absent, ops: []ecOp{ecOmapClear()}},
-		{name: "writefull-then-omap-set-absent", object: absent, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1},
+		{name: "writefull-then-omap-set-absent", object: absent, ops: []ecOp{ecWriteFull(replaced), ecOmapSet("k", []byte("v"))}, failing: 1, accepted: func(h *ecHead) {
+			h.data, h.omap["k"] = replaced, []byte("v")
+		}},
 	}
 	for i, tc := range cases {
-		if optimized && erasureOptimizedAccepts() && slices.ContainsFunc(tc.ops, ecOp.acceptedWhenOptimized) {
-			// Issue 996 brings these back with the effect of each vector.
-			t.Logf("not run: %s, which this release accepts on an optimized pool", tc.name)
-			continue
-		}
 		t.Run(tc.name, func(t *testing.T) {
+			if optimized && erasureOptimizedAccepts() {
+				var seed *ecHead
+				if tc.object != absent {
+					seed = &ecHead{data: data, attrs: map[string][]byte{"a": []byte("alpha")}, omap: map[string][]byte{"b": []byte("bravo"), "k": []byte("kilo"), "zz": {0, 0xff}}, header: []byte("seeded")}
+				}
+				mine, mirror := "ec-accepted-go-"+tc.name, "ec-accepted-native-"+tc.name
+				target := poolPlace(t, ctx, 1, mine, "")
+				facts.checkPlacement(t, target)
+				erasureAcceptedVector(t, ctx, connection(target), ecRequest(target, 1700004000+uint32(i), tc.ops), tc.ops, mine, mirror, seed, tc.accepted, tc.value, c.Snapshot().GlobalID)
+				return
+			}
 			target := route
 			if tc.object == absent {
 				target = gone
@@ -454,6 +548,139 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 	}
 	if final := poolObserve(t, ctx, 1, absent, "", ""); final.Code != -2 {
 		t.Fatal("the absent object exists at the end", final.Code)
+	}
+}
+
+// erasureAcceptedVector sends one vector that the pool executes by Go to the
+// object mine and natively to mirror, both seeded as seed or left absent, and
+// requires on both the head that accepted makes of it. header is the value of
+// a vector whose native form is the rados CLI, and empty for the others.
+func erasureAcceptedVector(t *testing.T, ctx context.Context, o *osd.Connection, request osd.Request, ops []ecOp, mine, mirror string, seed *ecHead, accepted func(*ecHead), header string, gid uint64) {
+	t.Helper()
+	want := ecHead{attrs: map[string][]byte{}, omap: map[string][]byte{}}
+	if seed != nil {
+		for _, name := range []string{mine, mirror} {
+			seedReadCompound(t, ctx, 1, name, seed.data, seed.attrs, seed.omap)
+			nativeOmapHeader(t, ctx, name, string(seed.header))
+			checkECHead(t, "seed of "+name, poolOmapState(t, ctx, 1, name), *seed)
+		}
+		want = ecHead{data: bytes.Clone(seed.data), attrs: maps.Clone(seed.attrs), omap: maps.Clone(seed.omap), header: seed.header}
+	}
+	before := poolObserve(t, ctx, 1, mine, "", "")
+	if (before.Code == -2) != (seed == nil) {
+		t.Fatal("the object's presence before the vector differs", before.Code)
+	}
+	reply, err := o.Request(ctx, request)
+	if accepted == nil {
+		if err := judgeRefusedVector(ops, 0, -2, reply, err); err != nil {
+			t.Fatal("Go:", err)
+		}
+		n := nativeOpWrite(t, ctx, mirror, ops)
+		if after := poolObserve(t, ctx, 1, mine, "", ""); *n.NativeOp.Aggregate != -2 || after.Code != -2 || n.NativeOp.After.Code != -2 {
+			t.Fatalf("native: code %d; the object of Go is %d and the native one %d, want both absent", *n.NativeOp.Aggregate, after.Code, n.NativeOp.After.Code)
+		}
+		t.Log("Go and native: -2, and the object stays absent")
+		return
+	}
+	if err := judgeAcceptedVector(ops, reply, err); err != nil {
+		t.Fatal("Go:", err)
+	}
+	if header != "" {
+		nativeOmapHeader(t, ctx, mirror, header)
+	} else {
+		n := nativeOpWrite(t, ctx, mirror, ops)
+		if *n.NativeOp.Aggregate != 0 {
+			t.Fatal("the native vector was refused", *n.NativeOp.Aggregate)
+		}
+		for _, call := range n.NativeOp.Calls {
+			if call.Prval != 0 {
+				t.Fatal("the native CALL failed", call.Prval)
+			}
+		}
+	}
+	accepted(&want)
+	got, native := poolOmapState(t, ctx, 1, mine), poolOmapState(t, ctx, 1, mirror)
+	if got.Version != reply.UserVersion || got.Version <= before.Version || got.Seconds != int64(request.ModificationTime.Seconds) {
+		t.Fatalf("the object has user version %d and mtime %d; the reply says %d, the request %d", got.Version, got.Seconds, reply.UserVersion, request.ModificationTime.Seconds)
+	}
+	if slices.ContainsFunc(ops, func(o ecOp) bool { return o.op.Code == osd.Call }) {
+		// The method writes the name of its caller.
+		const attr = "amplified_by"
+		goCaller, nativeCaller := callXattrs(got)[attr], callXattrs(native)[attr]
+		self := fmt.Appendf(nil, "client.%d ", gid)
+		if !bytes.HasPrefix(goCaller, self) || !bytes.HasPrefix(nativeCaller, []byte("client.")) || bytes.HasPrefix(nativeCaller, self) {
+			t.Fatalf("%s is %q on the object of Go (client.%d) and %q on the native one", attr, goCaller, gid, nativeCaller)
+		}
+		other := want
+		other.attrs = maps.Clone(want.attrs)
+		want.attrs[attr], other.attrs[attr] = goCaller, nativeCaller
+		checkECHead(t, "Go", got, want)
+		checkECHead(t, "native", native, other)
+	} else {
+		checkECHead(t, "Go", got, want)
+		checkECHead(t, "native", native, want)
+	}
+	t.Logf("Go and native: 0, and the same head of %d bytes, %d xattrs, %d OMAP entries and a %d-byte header", len(want.data), len(want.attrs), len(want.omap), len(want.header))
+}
+
+func TestErasureAcceptedVectorJudgement(t *testing.T) {
+	ops := []ecOp{ecWriteFull([]byte("x")), ecOmapSet("k", []byte("v"))}
+	good := func() osd.Reply {
+		return osd.Reply{Transaction: 7, Submission: osd.Submission{Transaction: 7}, Flags: cephosd.FlagOnDisk, Operations: []osd.OperationResult{{Code: osd.WriteFull}, {Code: osd.SetOmapValues}}}
+	}
+	if err := judgeAcceptedVector(ops, good(), nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*osd.Reply){
+		"aggregate":      func(r *osd.Reply) { r.Code = -95 },
+		"not committed":  func(r *osd.Reply) { r.Flags = 0 },
+		"submission":     func(r *osd.Reply) { r.Submission.Transaction = 6 },
+		"missing op":     func(r *osd.Reply) { r.Operations = r.Operations[:1] },
+		"per-op result":  func(r *osd.Reply) { r.Operations[1].Result = -95 },
+		"another opcode": func(r *osd.Reply) { r.Operations[1].Code = osd.ClearOmap },
+		"output":         func(r *osd.Reply) { r.Operations[0].Data = []byte("x") },
+	} {
+		r := good()
+		edit(&r)
+		if judgeAcceptedVector(ops, r, nil) == nil {
+			t.Error("accepted:", name)
+		}
+	}
+	if judgeAcceptedVector(ops, good(), errors.New("lost")) == nil {
+		t.Error("accepted a failed request")
+	}
+}
+
+func TestErasureHeadJudgement(t *testing.T) {
+	var state omapWriteState
+	raw := `{"code":0,"data":"eA==","attributes":[{"name":"YQ==","value":"YjE="}],"header":"aGRy",
+		"omap":{"operations":[{"result":0,"more":false,"entries":[{"key":"aw==","value":"dg=="}]},{"result":0,"entries":[]}]}}`
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		t.Fatal(err)
+	}
+	good := func() ecHead {
+		return ecHead{data: []byte("x"), attrs: map[string][]byte{"a": []byte("b1")}, omap: map[string][]byte{"k": []byte("v")}, header: []byte("hdr")}
+	}
+	if err := judgeECHead(t, state, good()); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*ecHead){
+		"bytes":         func(h *ecHead) { h.data = []byte("y") },
+		"xattr":         func(h *ecHead) { h.attrs["a"] = nil },
+		"OMAP value":    func(h *ecHead) { h.omap["k"] = []byte("w") },
+		"missing entry": func(h *ecHead) { h.omap["l"] = nil },
+		"extra entry":   func(h *ecHead) { h.omap = nil },
+		"header":        func(h *ecHead) { h.header = nil },
+	} {
+		want := good()
+		edit(&want)
+		if judgeECHead(t, state, want) == nil {
+			t.Error("accepted another", name)
+		}
+	}
+	state.Code = -2
+	if judgeECHead(t, state, good()) == nil {
+		t.Error("accepted an absent object")
 	}
 }
 
