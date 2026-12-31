@@ -158,7 +158,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		t.Fatalf("native clones and head differ from the model: s2=%+v s3=%+v head=%+v", cloneS2.ObjectInfo, cloneS3.ObjectInfo, head.ObjectInfo)
 	}
 	sl := receipt.Source.listing(t)
-	if sl.Seq != int64(s3) || len(sl.Clones) != 3 || sl.Clones[0].ID.Head || sl.Clones[0].ID.ID != s2 || len(sl.Clones[0].Snapshots) != 2 ||
+	if !matchesNativeSnapSequence(t, sl.Seq, s3) || len(sl.Clones) != 3 || sl.Clones[0].ID.Head || sl.Clones[0].ID.ID != s2 || len(sl.Clones[0].Snapshots) != 2 ||
 		sl.Clones[1].ID.Head || sl.Clones[1].ID.ID != s3 || len(sl.Clones[1].Snapshots) != 1 || sl.Clones[1].Snapshots[0].ID != s3 || !sl.Clones[2].ID.Head {
 		t.Fatalf("native source listsnaps differs: %s", receipt.Source.JSON)
 	}
@@ -241,7 +241,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				t.Fatalf("%s: per-op echo %+v", tc.name, res)
 			}
 			l := entry.After.List.listing(t)
-			if len(l.Clones) != 1 || !l.Clones[0].ID.Head || l.Seq != 0 {
+			if len(l.Clones) != 1 || !l.Clones[0].ID.Head || !matchesNativeSnapSequence(t, l.Seq, 0) {
 				t.Fatalf("%s: native destination listsnaps is not head-only: %s", tc.name, entry.After.List.JSON)
 			}
 			if tc.aggregate != 0 {

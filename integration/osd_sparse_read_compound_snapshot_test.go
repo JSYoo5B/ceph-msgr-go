@@ -69,8 +69,11 @@ func poolSparseMapAt(t *testing.T, ctx context.Context, object, snap string) poo
 // resubmission; no stock daemon answers this compound with a later
 // operation's error (TestCephOSDReadCompoundLaterErrorIntegration).
 //
+// The cluster with v9 requests starts with Squid, the first release that has
+// them.
+//
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 	fixture := osdFixture

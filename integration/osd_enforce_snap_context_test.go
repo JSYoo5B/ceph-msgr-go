@@ -192,7 +192,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	}
 	checkClone := func(t *testing.T, n enforceSnapNative) {
 		t.Helper()
-		if n.Head.Code != 0 || n.Snapshot.Code != 0 || !bytes.Equal(n.Snapshot.Data, enforceSnapshotA) || n.Snapshot.Version == 0 || n.List.Name != n.Identity.Object || n.List.Seq != int64(snap) {
+		if n.Head.Code != 0 || n.Snapshot.Code != 0 || !bytes.Equal(n.Snapshot.Data, enforceSnapshotA) || n.Snapshot.Version == 0 || n.List.Name != n.Identity.Object || !matchesNativeSnapSequence(t, n.List.Seq, snap) {
 			t.Fatal("native selected snapshot differs", n)
 		}
 		found := false

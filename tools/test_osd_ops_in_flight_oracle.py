@@ -4,6 +4,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import osd_ops_in_flight_oracle as ops
@@ -64,6 +65,15 @@ class ParseTest(unittest.TestCase):
         parsed = ops.parse_ops(dump([op(pgid="2.1f")]))
         self.assertEqual(ops.client_ops(parsed, 4171, 21)[0]["pgid"], "2.1f")
         self.assertEqual(ops.parse_ops(dump([])), [])
+
+    def test_only_releases_before_squid_print_no_continuous(self):
+        old = {key: value for key, value in op().items() if key != "continuous"}
+        for release in ops.native_env.RELEASES.values():
+            known, unknown = (op(), old) if release["number"] >= 19 else (old, op())
+            with self.subTest(release["family"]), mock.patch.object(ops.native_env, "ORACLE_RELEASE", release):
+                self.assertEqual(len(ops.client_ops(ops.parse_ops(dump([known])), 4171, 21)), 1)
+                with self.assertRaisesRegex(ops.OpsError, "unexpected shape"):
+                    ops.parse_ops(dump([unknown]))
 
     def test_refuses_untrusted_shapes(self):
         bad = {

@@ -565,6 +565,7 @@ class Refusal(Case):
         self.assertTrue(self.say("/ci require TestCephOSDSparseReadIntegration"))
 
     def test_an_area_that_the_release_does_not_run_is_refused(self):
+        self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for body in ("/ci require osd on 18.2.7", "/ci run osd on 18.2.7", "/ci require rbd osd on 18.2.7",
                      "/ci require rbd on 18.2.7\n/ci run osd on all"):
@@ -575,6 +576,7 @@ class Refusal(Case):
         self.assertEqual(self.say("/ci require osd on 20.2.6 21.2.2"), ["ci require: osd on 20.2.6", "ci require: osd on 21.2.2"])
 
     def test_a_selection_that_reef_does_not_run_is_refused_also_on_all(self):
+        self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for body in ("/ci require rgw on 18.2.7", "/ci run rgw on all", "/ci require rbd rgw on all", "/ci require rbd on all\n/ci run rgw on 18.2.7"):
             with self.subTest(body):

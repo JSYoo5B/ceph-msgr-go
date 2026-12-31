@@ -91,6 +91,21 @@ class EnforceSnapshotOracleTests(unittest.TestCase):
         self.assertEqual(oracle.base64.b64decode(result["list_snaps_raw"]), raw)
         self.assertEqual(run.call_args.args[0], ["rados", "--conf", str(root / "ceph.conf"), "--keyring", str(root / "keyring"), "--name", "client.test", "--pool", "ceph-msgr-owned-pool-1", "listsnaps", oracle.HEADS[0], "--format", "json"])
 
+    def test_only_releases_before_squid_print_no_sequence(self):
+        rados = SimpleNamespace(ioctx=lambda *args: 1,
+                                lib=SimpleNamespace(rados_ioctx_snap_set_read=lambda *args: None, rados_ioctx_destroy=lambda *args: None),
+                                native=SimpleNamespace(snapshot=lambda *args: {"code": 0}))
+        printed = {True: b'{"name":"enforce-snap-control","seq":7}', False: b'{"name":"enforce-snap-control"}'}
+        for release in oracle.native_env.RELEASES.values():
+            for has_seq, raw in printed.items():
+                with self.subTest(release["family"], seq=has_seq), mock.patch.object(oracle.native_env, "ORACLE_RELEASE", release), \
+                        mock.patch.object(oracle.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=raw, stderr=b"")):
+                    observe = lambda: oracle.observe(rados, None, Path("/fixture"), {"object": oracle.HEADS[0], "snap_id": 7})
+                    if has_seq == (release["number"] >= 19):
+                        self.assertEqual(observe()["list_snaps"], json.loads(raw))
+                    else:
+                        self.assertRaises(ValueError, observe)
+
     def test_foreign_or_unbounded_native_listing_is_refused(self):
         for result in (SimpleNamespace(returncode=1, stdout=b"", stderr=b"failed"),
                        SimpleNamespace(returncode=0, stdout=b"x" * (65536 + 1), stderr=b""),
