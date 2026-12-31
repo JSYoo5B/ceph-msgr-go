@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
@@ -27,13 +26,13 @@ import (
 // an object unchanged since the snapshot and one created after it.
 //
 // A replica serves the vector only while no log entry of the object's head is
-// newer than its pg_committed_to (pinned PrimaryLogPG.cc do_op and
-// PeeringState.cc can_serve_replica_read; PGLog.h has_write_since compares
-// heads, so a clone read is no exception). The primary sends that point with
-// each later write in the PG, so a Go write of another object in the same PG,
-// acknowledged after every subject write, is the barrier before the replica
-// cells: once it is acknowledged every replica has applied its log entry and
-// with it the newer committed point.
+// newer than the committed point that the primary sent (pinned PrimaryLogPG.cc
+// do_op and PeeringState.cc can_serve_replica_read; PGLog.h has_write_since
+// compares heads, so a clone read is no exception). The primary sends that point
+// with each later write in the PG, so the Go writes of another object in the same
+// PG that settleReplicas asks for, acknowledged after every subject write, are
+// the barrier before the replica cells: once they are acknowledged every replica
+// has applied their log entries and with them the newer committed point.
 //
 // Each cell compares every per-op union, result, extent map and byte with the
 // intersection of the pinned rados mapext full map at the same snapshot with
@@ -49,7 +48,7 @@ import (
 // last write of its PG, every replica answers both the head and the snapshot
 // compound with -EAGAIN before any operation runs, a known server code with
 // untouched per-op results at attempt 0, while the primary serves the new
-// head with the flag. After the next write in the PG every replica serves
+// head with the flag. After later writes in the PG every replica serves
 // the new head and the unchanged clone. A compound without a flag at a
 // replica is refused locally on the replicated-PG profiles, whose placement
 // names the primary, and on the legacy profile is dropped unanswered by the
@@ -69,15 +68,10 @@ import (
 // answers this compound with a later operation's error
 // (TestCephOSDReadCompoundLaterErrorIntegration).
 //
-// It starts with Tentacle for the reason beside NeedsCeph.
-//
-//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20
+//ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
-	// Before Tentacle a replica serves an object only after two later writes in
-	// its PG, and this test makes at most one (issue 997).
-	testcluster.NeedsCeph(t, 20)
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}
@@ -179,8 +173,8 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	write(primaries[clone], data(0x24000, 'h', 4))
 	write(primaries[created], data(0, 'c', 32))
 
-	// fillers[pgid] is an owned object of that PG; its write after every
-	// subject write is the replicas' committed-point barrier.
+	// fillers[pgid] is an owned object of that PG; its writes after every
+	// subject write are the replicas' committed-point barrier.
 	fillers := map[string]osdFixtureOracle{}
 	fill := 0
 	fillPG := func(t *testing.T, pgid string) {
@@ -211,7 +205,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		done := map[string]bool{}
 		for _, name := range objects {
 			if pgid := primaries[name].PGID; !done[pgid] {
-				fillPG(t, pgid)
+				settleReplicas(func() { fillPG(t, pgid) })
 				done[pgid] = true
 			}
 		}
@@ -396,8 +390,8 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 				bounced(t, atSnap, route, flag.set)
 			}
 		}
-		// The next write in the PG carries the committed point past it.
-		fillPG(t, primaries[clone].PGID)
+		// Later writes in the PG carry the committed point past it.
+		settleReplicas(func() { fillPG(t, primaries[clone].PGID) })
 		for _, id := range primaries[clone].Acting {
 			for _, flag := range flags {
 				check(t, head, routes[clone][id], flag.set, after)
@@ -406,7 +400,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 			}
 		}
 		headBefore[clone] = after
-		t.Logf("replicas of %v bounced head and snapshot compounds with -EAGAIN until the next write of PG %s; primary osd.%d served them", primaries[clone].Acting, primaries[clone].PGID, primaries[clone].ID)
+		t.Logf("replicas of %v bounced head and snapshot compounds with -EAGAIN until later writes of PG %s; primary osd.%d served them", primaries[clone].Acting, primaries[clone].PGID, primaries[clone].ID)
 	})
 	var replica osdFixtureOracle
 	for _, id := range primaries[clone].Acting {
