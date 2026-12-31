@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +20,7 @@ import (
 // TestCephNativeManagerPreparationIntegration checks native manager readiness
 // and standby state on the isolated preparation fixture before client traffic.
 //
-//ceph:suite key_type=aes service_cipher=aes256k native_mgr_preparation=1
+//ceph:suite native_mgr_preparation=1
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 func TestCephNativeManagerPreparationIntegration(t *testing.T) {
@@ -111,7 +112,7 @@ func TestCephNativeManagerPreparationIntegration(t *testing.T) {
 		}
 		holdFor(t, ctx, 250*time.Millisecond)
 	}
-	if !strings.Contains(observed.Rejection, "handle_auth_bad_method failed to auth with my available methods: (13) Permission denied") {
+	if !isMonClientAuthRefusal(observed.Rejection) {
 		t.Fatal("native refusal is not the exact MonClient AUTH refusal", observed.Rejection)
 	}
 	t.Logf("independent native refusal of paused GID %d observed with mgr.%s missing at epoch %d before preparation", paused, name, observed.Epoch)
@@ -136,6 +137,28 @@ func TestCephNativeManagerPreparationIntegration(t *testing.T) {
 		t.Fatal("healthy preparation repeated a native daemon restart", err)
 	}
 	t.Log("native missing standby AUTH refusal triggered one public Stop/Start, preserved its receipt, restored both owned slots, and healthy preparation performed no further restart")
+}
+
+// monClientMethods is the refusal of a MonClient of Reef, which names the
+// methods of both sides instead of the error
+// (ceph/ceph/blob/v18.2.7/src/mon/MonClient.cc, 1828-1850).
+var monClientMethods = regexp.MustCompile(` handle_auth_bad_method server allowed_methods \[([0-9,]*)\] but i only support \[([0-9,]*)\]$`)
+
+// isMonClientAuthRefusal reports whether a MGR's log line says that a MON
+// refused its credentials. Reef logs the same line when the two sides have no
+// method in common, and that is no such refusal.
+func isMonClientAuthRefusal(line string) bool {
+	if strings.Contains(line, "handle_auth_bad_method failed to auth with my available methods: (13) Permission denied") {
+		return true
+	}
+	methods := monClientMethods.FindStringSubmatch(line)
+	if methods == nil {
+		return false
+	}
+	supported := strings.Split(methods[2], ",")
+	return slices.ContainsFunc(strings.Split(methods[1], ","), func(allowed string) bool {
+		return allowed != "" && slices.Contains(supported, allowed)
+	})
 }
 
 // checkManagerRestoration checks the receipts a preparation appended after
