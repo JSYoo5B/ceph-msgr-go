@@ -628,12 +628,11 @@ to the MDS snapshot context and compare clone details against the CLI.
 Reef does not expose the later MGR autotune and MDS async directory
 operation switches. The tests make no claims about those settings.
 Its MDS always sends the delegated form of a created inode.
-CI repeats the MDS cases (see
-[Tested releases](docs/contributing/ci.md#tested-releases)).
 The full FSMap of Reef has structure version 7, without the btime of version 8.
 Over secure IPv4 with AES, WatchFSMap matched the stock fs dump through a
 standby takeover, and StandbyCommand returned the same reply as libcephfs.
-CI repeats only its MON, MGR and RBD cases.
+CI repeats only its MON, MGR, MDS and RBD cases (see
+[Tested releases](docs/contributing/ci.md#tested-releases)).
 
 Quincy v17.2.8 passed the IPv4 AES command, map, renewal and service
 registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
