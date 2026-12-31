@@ -566,8 +566,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		e.Metadata = metadata
 		openEvidence = &e
 		if status.State != mds.SessionOpen || status.GlobalID != gid || status.Target != target || status.Err != nil || status.ReadOnly || status.PushSequence != 0 ||
-			!bytes.Equal(status.Open.SupportedFeatures, fresh.supportedFeatures()) || len(status.Open.CapAuths) != 1 || status.Open.CapAuths[0].UID != -1 || len(status.Open.CapAuths[0].GIDs) != 0 ||
-			status.Open.CapAuths[0].Path != "" || status.Open.CapAuths[0].FilesystemName != fresh.FSName || status.Open.CapAuths[0].RootSquash || !status.Open.CapAuths[0].Readable || !status.Open.CapAuths[0].Writeable {
+			!bytes.Equal(status.Open.SupportedFeatures, fresh.supportedFeatures()) || !isFilesystemGrant(testcluster.FixtureRelease(t).Number, status.Open.CapAuths, fresh.FSName, true) {
 			t.Fatalf("Go CephFS session OPEN state differs from the read-write fsname grant: %+v", e)
 		}
 		for _, bit := range []uint{9, 18, 19, 20} {

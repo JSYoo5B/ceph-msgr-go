@@ -14,7 +14,8 @@ import (
 
 // TestCephMDSSessionExtensionsIntegration compares explicit client metrics
 // with stock rank-zero counters and ASYNC operations with libcephfs statx
-// and listing. A committed create loses its reply before rank restart.
+// and listing. Quincy has no such counters, so only its session declaration
+// covers the metrics there. A committed create loses its reply before rank restart.
 // The test waits for replies and never speculates on local dentries.
 // At v20.2.4 Locker::create_lock_cache requires a previously issued
 // operation bit while Locker::issue_caps masks directory operation bits
