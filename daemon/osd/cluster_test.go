@@ -361,7 +361,10 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 			break
 		}
 	}
-	if st := p.serverCluster.State(); st.Accepted != 1 || st.Continued != 1 || st.Peers != 1 {
+	// Delivery can precede the accept handler's accounting, which updates
+	// the counters and finishes the handshake under one lock.
+	st := awaitClusterState(t, p.serverCluster, func(s ClusterState) bool { return s.Handshakes == 0 })
+	if st.Accepted != 1 || st.Continued != 1 || st.Peers != 1 {
 		t.Fatalf("server state %+v", st)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
