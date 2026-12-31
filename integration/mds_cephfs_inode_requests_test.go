@@ -68,8 +68,10 @@ type nativeMDSCephFSInodeOutput struct {
 // requests (pinned include/ceph_fs.h and mds/mdstypes.h, v20.2.4, LGPL-2.1,
 // no code copied).
 const (
-	cephSetattrMode = 1 << 0
-	cephSetattrSize = 1 << 5
+	cephSetattrMode        = 1 << 0
+	cephSetattrSize        = 1 << 5
+	cephSetattrFscryptAuth = 1 << 11
+	cephSetattrFscryptFile = 1 << 12
 
 	cephfsErrNoEnt  = -2
 	cephfsErrInval  = -22
@@ -485,6 +487,17 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 			}
 			if err := session.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: fileIno, FscryptFile: []byte{1}}, 1); !errors.Is(err, ceph.ErrRelease) {
 				t.Error("cap update with fscrypt fields", err)
+			}
+			// This MDS would apply the mode alone and report success.
+			before := read(t).FileStat.Mode
+			for _, mask := range []uint32{cephSetattrFscryptAuth, cephSetattrFscryptFile} {
+				if call, err := session.Submit(ctx, mds.Request{Op: cephmds.OpSetattr, MDSMapEpoch: epoch, Path: cephmds.FilePath{Ino: fileIno},
+					Args: cephfsSetattrArgs(cephSetattrMode|mask, before^0o020, 0, 0)}); call != nil || !errors.Is(err, ceph.ErrRelease) {
+					t.Errorf("setattr with mask %#x and empty fscrypt fields: %v %v", mask, call, err)
+				}
+			}
+			if after := read(t).FileStat.Mode; after != before {
+				t.Errorf("a refused setattr changed the mode from %o to %o", before, after)
 			}
 		})
 	}
