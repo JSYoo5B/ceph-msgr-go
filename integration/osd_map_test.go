@@ -23,9 +23,13 @@ import (
 // TestCephOSDMapDeliveryIntegration advances the map and checks the observed
 // epoch against the native OSD for the selected change.
 //
-//ceph:cluster osd=1 osd_store=bluestore run=^TestCeph(MonOSDMaps|OSDMapDelivery)Integration$
+// It starts with Reef: the maps are compared with those that ceph-dencoder
+// encodes, and the image of Quincy 17.2.8 does not have it.
+//
+//ceph:cluster osd=1 osd_store=bluestore run=^TestCeph(MonOSDMaps|OSDMapDelivery)Integration$ since=18
 //scenario:covers Daemon-to-daemon
 func TestCephOSDMapDeliveryIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which encodes the native maps
 	c, ctx, oracle, data := osdFixture(t)
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd set","key":"noout"}`)}); err != nil {
@@ -59,7 +63,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 	var applied struct {
 		Who    *int32      `json:"whoami"`
 		FSID   string      `json:"cluster_fsid"`
-		Newest json.Number `json:"newest_map"` // a string since Squid, a number on Reef
+		Newest json.Number `json:"newest_map"` // a string since Squid, a number before
 		Trim   uint32      `json:"cluster_osdmap_trim_lower_bound"`
 	}
 	if err := json.Unmarshal(encoded, &applied); err != nil {

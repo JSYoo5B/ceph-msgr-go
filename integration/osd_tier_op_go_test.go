@@ -139,6 +139,11 @@ func tierGoFingerprints(seed []byte) ([]string, [][]byte) {
 	return names, chunks
 }
 
+// tierGoEvictDirties reports whether TIER_EVICT leaves a clean manifest dirty.
+// Reef is the first release whose OSD keeps it clean (src/osd/PrimaryLogPG.cc of
+// v17.2.8 and v18.2.7).
+func tierGoEvictDirties() bool { return !testcluster.RunsCeph(18) }
+
 type tierGoRecord struct {
 	Label        string      `json:"label"`
 	Request      osd.Request `json:"request"`
@@ -227,6 +232,10 @@ func tierGoBind(t *testing.T, ctx context.Context, pools ownedPools) {
 // target) and promote; a redirect evict and promote; a sha256 fixed-chunk
 // dedup flush, evict and promote, with chunk objects polled by fingerprint
 // name and released on DELETE.
+//
+// On Quincy TIER_FLUSH of an object without a manifest is a no-op with code 0,
+// so nothing is deduplicated there and the last case ends after that flush. Its
+// evict leaves the object dirty.
 //
 // The dedup flush reply has aggregate 0 with per-op -11 and no ACK:
 // finish_set_dedup answers through reply_op_error, which copies the request's
@@ -420,7 +429,11 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			// A plain object has no manifest; the source pool has no
 			// fingerprint algorithm or dedup tier yet.
 			pair(t, "plain-evict", osd.TierEvict, tierGoPlain, -22)
-			pair(t, "plain-flush", osd.TierFlush, tierGoPlain, -22)
+			flushed := int32(-22)
+			if !testcluster.RunsCeph(18) {
+				flushed = 0
+			}
+			pair(t, "plain-flush", osd.TierFlush, tierGoPlain, flushed)
 			pair(t, "plain-promote", osd.TierPromote, tierGoPlain, 0)
 			for i, twin := range tierGoPlain {
 				if after := observe(t, "plain-after", twin.name); !tierGoSame(after, plain[i]) {
@@ -467,7 +480,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 				// A proxied read of exactly that range is served from the chunk
 				// target, which shows the chunk is marked missing.
 				after := observe(t, "chunk-evicted", twin.name, 0, 16)
-				if !tierGoHolds(after, tierGoEvicted(twin.seed, 16), false, chunked[i].Version) || after.Seconds != chunked[i].Seconds || after.Nanos != chunked[i].Nanos ||
+				if !tierGoHolds(after, tierGoEvicted(twin.seed, 16), tierGoEvictDirties(), chunked[i].Version) || after.Seconds != chunked[i].Seconds || after.Nanos != chunked[i].Nanos ||
 					!tierGoProxied(after, twin.data[:16]) {
 					t.Fatalf("evicted chunked object differs: %s local %q v%d (was v%d) proxied %+v", twin.name, after.Data, after.Version, chunked[i].Version, after.Proxied)
 				}
@@ -550,6 +563,15 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 						t.Fatal("dedup chunk already exists", name)
 					}
 				}
+			}
+			if !testcluster.RunsCeph(18) {
+				pair(t, "dedup-flush", osd.TierFlush, tierGoDedup, 0)
+				for i, twin := range tierGoDedup {
+					if after := observe(t, "dedup-flush", twin.name); !tierGoSame(after, deduped[i]) {
+						t.Fatal("no-op flush changed the plain object", twin.name)
+					}
+				}
+				return
 			}
 			// The dirty plain object is chunked into the dedup pool. The reply
 			// (reply_op_error from finish_set_dedup) follows the chunk

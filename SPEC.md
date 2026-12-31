@@ -639,8 +639,10 @@ registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
 there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
 layouts of Reef, so these packages have no codec of their own for it.
 The v17.2.8 image has no `ceph-dencoder`, so comparisons with
-the stored `object_info_t` did not run. CI runs only the
-`mon`, `mgr`, `mds` and `rbd` tests on Quincy.
+the stored `object_info_t` did not run. Its OSD has no command that prints the PG
+log, so no test shows there that a resubmitted copy is in the log once. TIER_FLUSH
+does nothing to an object without a manifest and answers 0, and TIER_EVICT leaves a
+clean object dirty. CI runs every area on Quincy but RGW, as on Reef.
 
 A Quincy MDS writes four older CephFS layouts. Native vectors of v17.2.8 cover
 each of them:

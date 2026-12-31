@@ -94,9 +94,13 @@ func copyFromDestinationBinding(copyKey, sourceKey []pgHistoryLocation, want cop
 // one identity; the ten-identity cap of COPY_GET, existing extra request IDs,
 // the duplicate index and trimmed logs are not exercised.
 //
-//ceph:cluster ip_family=6 osd=1 osd_store=bluestore
+// It starts with Reef: the OSD of Quincy has no command that prints the PG log
+// (src/osd/OSD.cc of v17.2.8 and v18.2.7).
+//
+//ceph:cluster ip_family=6 osd=1 osd_store=bluestore since=18
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromDestinationHistoryIntegration(t *testing.T) {
+	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	fixture := osdFixture
 	if isReplicatedPGFixtureProfile() {
 		fixture = replicatedPGFixture

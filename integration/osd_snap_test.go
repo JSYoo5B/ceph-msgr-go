@@ -31,6 +31,9 @@ import (
 // absent, and ROLLBACK to a snap before the object existed deletes it; DELETE
 // under a context leaves a whiteout head whose clones stay readable.
 //
+// On Quincy the image has no ceph-dencoder, so the stored object_info and the
+// decode of the raw LIST_SNAPS bytes are not compared there.
+//
 // Later tests on the shared pool send an empty SnapContext to objects without
 // a snapset, so they create no clones; pool snapshots on this pool would be
 // refused by the MON. Not verified: response loss or SIGKILL during ROLLBACK
@@ -42,7 +45,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
-	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	dir, decode := os.Getenv("CEPH_MSGR_CONTROL_DIR"), storesDecode()
 	v1, v2 := []byte{0, 'v', '1', 0xff, 's', 'n', 'a', 'p'}, []byte("v2-longer\x00tail-of-head")
 	attr, key := []byte("snap-attr"), []byte("snap-key")
 	keys := [][]byte{key}
@@ -184,10 +187,10 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			binary.LittleEndian.Uint64(ops[0].Data) != *stat.Size || int64(binary.LittleEndian.Uint32(ops[0].Data[8:])) != *stat.Seconds || int64(binary.LittleEndian.Uint32(ops[0].Data[12:])) != *stat.Nanos ||
 			!reflect.DeepEqual(goXattrs, nativeXattrs) || goXattrs[string(attr)] != attrValue ||
 			more == nil || *more || len(goOmap) != len(nativeOmap) || len(goOmap) != 1 || string(goOmap[0].Key) != string(key) || string(goOmap[0].Value) != omapValue || !bytes.Equal(nativeOmap[string(key)], goOmap[0].Value) ||
-			reply.UserVersion != read.Version || read.ObjectInfo == nil || read.ObjectInfo.UserVersion != reply.UserVersion {
+			reply.UserVersion != read.Version || decode && (read.ObjectInfo == nil || read.ObjectInfo.UserVersion != reply.UserVersion) {
 			t.Fatalf("%s: Go snapshot read differs from native: data=%q native=%q xattrs=%v/%v omap=%v version=%d/%d", name, ops[1].Data, read.Operations[1].Data, goXattrs, nativeXattrs, goOmap, reply.UserVersion, read.Version)
 		}
-		t.Logf("%s: snap=%#x data=%q size=%d mtime=%d.%09d user_version=%d object_info{oid.snapid=%d version=%s}", name, snap, ops[1].Data, *stat.Size, *stat.Seconds, *stat.Nanos, reply.UserVersion, read.ObjectInfo.OID.Snap, read.ObjectInfo.Version)
+		t.Logf("%s: snap=%#x data=%q size=%d mtime=%d.%09d user_version=%d object_info=%+v", name, snap, ops[1].Data, *stat.Size, *stat.Seconds, *stat.Nanos, reply.UserVersion, read.ObjectInfo)
 	}
 	// sameListing compares a Go listing with the native CLI listing of the
 	// same object, and with the native CLI listing of its twin.
@@ -259,7 +262,8 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			t.Fatal("Go SnapContext write version/data differs from the native head", reply.UserVersion, head.Version)
 		}
 		clone := nativeRead("native S1 after Go v2", g, s1)
-		if clone.Aggregate != 0 || !bytes.Equal(clone.Operations[1].Data, v1) || clone.ObjectInfo == nil || clone.ObjectInfo.OID.Snap != int64(s1) || clone.ObjectInfo.UserVersion != owned.State.Version {
+		if clone.Aggregate != 0 || !bytes.Equal(clone.Operations[1].Data, v1) || clone.Version != owned.State.Version ||
+			decode && (clone.ObjectInfo == nil || clone.ObjectInfo.OID.Snap != int64(s1) || clone.ObjectInfo.UserVersion != owned.State.Version) {
 			t.Fatal("Go SnapContext write did not clone the v1 head at S1", clone.Aggregate, clone.ObjectInfo)
 		}
 		_, reply, err = send("go partial write under {S2,[S2,S1]}", g, true, mutate(c2, true), osd.Operation{Code: osd.Write, Offset: 2, Length: 2, Data: []byte("XY")})
@@ -267,7 +271,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		nativeWrite("native twin v1", twin, snapOracleContext{}, false, 0, snapWriteFull(v1), snapSetXattr(attr, []byte("a1")), snapOmapSet(omapNativeEntry{Key: key, Value: []byte("o1")}))
 		nativeWrite("native twin v2 under {S1,[S1]}", twin, native1, false, 0, nativeV2...)
 		nativeWrite("native twin partial write under {S2,[S2,S1]}", twin, native2, false, 0, snapWrite(2, []byte("XY")))
-		t.Logf("Go clone writes: v2 user_version=%d, clone S1 user_version=%d", head.Version, clone.ObjectInfo.UserVersion)
+		t.Logf("Go clone writes: v2 user_version=%d, clone S1 user_version=%d", head.Version, clone.Version)
 	})
 	if t.Failed() {
 		return
@@ -291,6 +295,9 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			t.Fatalf("Go listing of two clones differs: %+v", got)
 		}
 		sameListing("two clones", got, nativeList("native list two clones", g), nativeList("native twin list two clones", twin))
+		if !decode {
+			return
+		}
 		decoded := nativeDecodeSnapList(t, ctx, base, raw)
 		record("dencoder decode of Go raw listing", nil, decoded)
 		d := decoded.dencoderListing(t)

@@ -402,16 +402,21 @@ func nativeSnapCreate(t *testing.T, ctx context.Context, base osdFixtureOracle, 
 	return snaps
 }
 
+// storesDecode reports whether the Ceph image can decode stored structures. The
+// image of Quincy 17.2.8 has the plugins of ceph-dencoder but not the program,
+// so there the native receipts have no object_info.
+func storesDecode() bool { return testcluster.RunsCeph(18) }
+
 // nativeSnapWrite runs one native write vector under snapc; keys extend the
 // before/after head OMAP inventory beyond the empty key.
 func nativeSnapWrite(t *testing.T, ctx context.Context, base osdFixtureOracle, object string, keys [][]byte, snapc snapOracleContext, orderSnap bool, mtime omapWriteMTime, ops ...snapOracleAction) snapOracleReceipt {
 	t.Helper()
-	return nativeSnapOracle(t, ctx, base, "snapwrite", snapOracleInput{Object: object, SnapContext: &snapc, OrderSnap: orderSnap, MTime: &mtime, Operations: ops, InventoryKeys: keys, ObjectInfo: true})
+	return nativeSnapOracle(t, ctx, base, "snapwrite", snapOracleInput{Object: object, SnapContext: &snapc, OrderSnap: orderSnap, MTime: &mtime, Operations: ops, InventoryKeys: keys, ObjectInfo: storesDecode()})
 }
 
 func nativeSnapRead(t *testing.T, ctx context.Context, base osdFixtureOracle, object string, snap uint64, keys [][]byte) snapOracleRead {
 	t.Helper()
-	result := nativeSnapOracle(t, ctx, base, "snapread", snapOracleInput{Object: object, Snap: &snap, InventoryKeys: keys, ObjectInfo: true})
+	result := nativeSnapOracle(t, ctx, base, "snapread", snapOracleInput{Object: object, Snap: &snap, InventoryKeys: keys, ObjectInfo: storesDecode()})
 	if result.Read == nil || len(result.Read.Operations) != 5 || result.Snap == nil || *result.Snap != snap {
 		t.Fatal("native snapshot read receipt is incomplete")
 	}
@@ -420,7 +425,7 @@ func nativeSnapRead(t *testing.T, ctx context.Context, base osdFixtureOracle, ob
 
 func nativeSnapRollback(t *testing.T, ctx context.Context, base osdFixtureOracle, object string, keys [][]byte, snap uint64, snapc snapOracleContext) snapOracleReceipt {
 	t.Helper()
-	return nativeSnapOracle(t, ctx, base, "snaprollback", snapOracleInput{Object: object, Snap: &snap, SnapContext: &snapc, InventoryKeys: keys, ObjectInfo: true})
+	return nativeSnapOracle(t, ctx, base, "snaprollback", snapOracleInput{Object: object, Snap: &snap, SnapContext: &snapc, InventoryKeys: keys, ObjectInfo: storesDecode()})
 }
 
 func nativeListSnaps(t *testing.T, ctx context.Context, base osdFixtureOracle, object string) snapToolResult {
