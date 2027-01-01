@@ -201,17 +201,6 @@ func (m *Connection) Close() error {
 	})
 }
 
-func (m *Connection) operationError(err error) error {
-	if m.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
-		return err
-	}
-	var unknown *messenger.OutcomeUnknownError
-	if errors.As(err, &unknown) {
-		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
-	}
-	return errors.Join(err, messenger.ErrClosed)
-}
-
 // resumeTransport authenticates a new connection to the same MDS address and
 // resumes the stateful Messenger session. The client GlobalID must be
 // unchanged; an expired ticket waits for renewal within ctx.

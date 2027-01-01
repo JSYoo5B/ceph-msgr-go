@@ -46,6 +46,6 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 }
 
 func (m *Connection) tell(ctx context.Context, input ceph.Command, submitted func(uint64)) (ceph.Result, error) {
-	t := client.TargetTell{Core: m.client.core, Context: m.ctx, Session: m.session, Closed: &m.closed, Identity: m.globalID, IdentityError: ErrIdentityChanged, Limit: m.client.options.MaxFrameSize, OperationError: m.operationError, Submitted: submitted}
+	t := client.TargetTell{Core: m.client.core, Context: m.ctx, Session: m.session, Closed: &m.closed, Identity: m.globalID, IdentityError: ErrIdentityChanged, Limit: m.client.options.MaxFrameSize, Submitted: submitted}
 	return t.Call(ctx, input)
 }

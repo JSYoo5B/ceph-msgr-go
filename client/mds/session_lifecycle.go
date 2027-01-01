@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"time"
@@ -137,7 +138,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		if s.Err() != nil {
 			return nil, err
 		}
-		return nil, m.operationError(err)
+		return nil, client.TargetError(m.ctx, err)
 	}
 	go session.renewLoop()
 	if _, err := session.WaitOpen(ctx); err != nil {
