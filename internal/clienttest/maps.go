@@ -140,6 +140,6 @@ func (p Release) mgrMapTail(e *wire.Encoder) {
 	e.U32(0) // v12 client names
 	e.U64(0) // v13 flags
 	if p.MgrMap >= 14 {
-		e.U32(0)
-	} // force_disabled_modules
+		e.U32(0) // force_disabled_modules
+	}
 }

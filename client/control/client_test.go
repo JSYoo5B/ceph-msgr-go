@@ -81,13 +81,14 @@ func testUnsupportedProfiles(t *testing.T, release uint8) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	options := mockOptions(t, release, [16]byte{1})
+	_, cred := clienttest.AESCredential(t)
 	service := uint32(ceph.EntityTypeMDS)
 	options.DialContext = func(_ context.Context, _, endpoint string) (net.Conn, error) {
 		if endpoint != "192.0.2.1:3300" {
 			return nil, fmt.Errorf("unexpected non-MON dial %s", endpoint)
 		}
 		conn, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 1, Release: release, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | service, Action: clienttest.ControlScript})
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: uint8(ceph.EntityTypeMon), Release: release, Credential: cred, ServerFeatures: clienttest.Profile(release).Supported, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | service, Action: clienttest.ControlScript})
 		return conn, nil
 	}
 	options.EnableMDS, options.EnableCephFS, options.EnableCephFSCharmap = true, true, true

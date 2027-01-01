@@ -33,6 +33,9 @@ func MDSMonitor(conn net.Conn, cfg Peer) error {
 	if release == 0 {
 		release = 20
 	}
+	if release < 17 || release > 21 {
+		return fmt.Errorf("unsupported synthetic MDS monitor release %d", release)
+	}
 	cfg.Release = 0
 	p := Profile(release)
 	if cfg.ServerFeatures == 0 {
