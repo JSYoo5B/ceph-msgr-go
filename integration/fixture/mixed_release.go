@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
+	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 var (
@@ -81,14 +84,35 @@ type versionSocket interface {
 	AdminSocket(context.Context, ...string) ([]byte, error)
 }
 
+// The mirror and the replacement rank each own a known socket, but
+// their container handles have no AdminSocket method.
+func socketVersion(ctx context.Context, ctr testcontainers.Container, socket string, want cephRelease) (string, error) {
+	code, output, err := ctr.Exec(ctx, []string{"ceph", "--admin-daemon", socket, "version"}, tcexec.Multiplexed())
+	if err != nil || code != 0 {
+		return "", fmt.Errorf("version at %s: exit %d: %v", socket, code, err)
+	}
+	data, err := io.ReadAll(io.LimitReader(output, 4097))
+	if err != nil || len(data) > 4096 {
+		return "", fmt.Errorf("read version at %s: %v", socket, err)
+	}
+	return checkSocketVersion(socket, data, want)
+}
+
+func checkSocketVersion(name string, data []byte, want cephRelease) (string, error) {
+	var got struct{ Version, Release string }
+	if json.Unmarshal(data, &got) != nil || got.Release != want.Family || got.Version != want.Version {
+		return "", fmt.Errorf("%s reports %.256q, want %s %s", name, data, want.Family, want.Version)
+	}
+	return got.Version, nil
+}
+
 func (e releaseEvidence) record(ctx context.Context, name string, d versionSocket, want cephRelease) error {
 	data, err := d.AdminSocket(ctx, "version")
 	if err != nil {
 		return fmt.Errorf("%s version: %w", name, err)
 	}
-	var got struct{ Version, Release string }
-	if json.Unmarshal(data, &got) != nil || got.Release != want.Family || got.Version != want.Version {
-		return fmt.Errorf("%s reports %.256q, want %s %s", name, data, want.Family, want.Version)
+	if _, err = checkSocketVersion(name, data, want); err != nil {
+		return err
 	}
 	e.Daemons[name] = want
 	return nil
