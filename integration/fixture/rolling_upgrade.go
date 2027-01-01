@@ -224,6 +224,22 @@ func (c *fixtureCluster) observeUpgrade(ctx context.Context, s *upgradeStep) err
 		if err != nil {
 			return err
 		}
+		// A quorum can still publish a manager whose socket went away
+		// with the previous MON session. Require a live tell and the same
+		// active daemon on both sides of that read before releasing the client.
+		if !mgr.Available || len(mgr.Standbys) != 1 || mgr.ActiveName == "" {
+			return errors.New("waiting for active and standby MGRs")
+		}
+		if _, err = c.cephCommand(call, "tell", "mgr."+mgr.ActiveName, "version", "--format", "json"); err != nil {
+			return err
+		}
+		after, err := observe(c.cluster).ManagerStatus(call)
+		if err != nil {
+			return err
+		}
+		if !after.Available || after.ActiveGID != mgr.ActiveGID || after.ActiveName != mgr.ActiveName || len(after.Standbys) != 1 {
+			return errors.New("manager changed during version probe")
+		}
 		if mon.Epoch == 0 || mon.Minimum == 0 || osd.Required == "" || mgr.ActiveGID == 0 {
 			return errors.New("incomplete upgrade maps")
 		}
