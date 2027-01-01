@@ -826,40 +826,28 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		e.FirstMicros, e.FirstSafe, e.FirstResult, e.FirstArrival = time.Since(begin).Microseconds(), first.Safe, first.Result, first.Arrival
 		e.IsDentry, e.IsTarget = first.IsDentry, first.IsTarget
-		trace, _, err := agent(rank).applyReply(name, first)
-		if err != nil {
-			e.Error = err.Error()
-			t.Fatal("decode reply trace", name, err)
+		out := cephfsResponse{call: call, first: first}
+		consumer := cephfsConsumer{agent: agent(rank)}
+		if rank == 0 {
+			consumer.realms = realms
 		}
+		if err := out.apply(consumer, name, e.Op); err != nil {
+			e.Error = err.Error()
+			t.Fatal(name, err)
+		}
+		trace := out.trace
 		e.DentryName = trace.DentryName
 		if trace.Target != nil {
 			e.TargetIno, e.TargetCapID, e.TargetCaps = trace.Target.Ino, trace.Target.Cap.CapID, cephCapString(trace.Target.Cap.Caps)
 		}
-		snaps, err := first.DecodeSnapTrace()
-		if err != nil {
-			e.Error = err.Error()
-			t.Fatal("decode snap trace", name, err)
-		}
-		if rank == 0 {
-			for _, r := range snaps {
-				realms[r.Ino] = r
-			}
-		}
-		safe := first
-		if !first.Safe {
-			if err := s.FlushJournal(ctx); err != nil {
-				t.Fatal("flush journal", name, err)
-			}
-			e.FlushRequested = true
-			if safe, err = call.WaitSafe(waitCtx); err != nil {
-				e.Error = err.Error()
-				t.Fatal("safe reply", name, err)
-			}
+		errSafe := out.complete(waitCtx, s, e.Op)
+		safe := out.safe
+		e.FlushRequested = out.flushed
+		if errSafe != nil {
+			e.Error = errSafe.Error()
+			t.Fatal(e.Name, errSafe)
 		}
 		e.SafeMicros, e.SafeResult, e.SafeArrival, e.PushAfter = time.Since(begin).Microseconds(), safe.Result, safe.Arrival, s.Status().PushSequence
-		if !safe.Safe || safe.Transaction != call.Transaction() || safe.Op != request.Op {
-			t.Fatal("safe reply identity differs", name)
-		}
 		return first, safe, trace, e
 	}
 	create := func(t *testing.T, rank int32, parent uint64, name string) uint64 {
@@ -1347,28 +1335,11 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		optSubmit := func(t *testing.T, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
 			t.Helper()
 			r.MDSMapEpoch = epoch
-			call, err := optSession.Submit(ctx, r)
+			out, err := (cephfsConsumer{session: optSession, agent: optAgent}).request(ctx, name, r, nil)
 			if err != nil {
 				t.Fatal(name, err)
 			}
-			wait, stop := context.WithTimeout(ctx, 30*time.Second)
-			defer stop()
-			first, err := call.Wait(wait)
-			if err != nil {
-				t.Fatal(name, err)
-			}
-			trace, _, err := optAgent.applyReply(name, first)
-			if err != nil {
-				t.Fatal(name, err)
-			}
-			if first.Result == 0 && !first.Safe {
-				if err := optSession.FlushJournal(wait); err != nil {
-					t.Fatal(err)
-				}
-				if safe, err := call.WaitSafe(wait); err != nil || safe.Result != 0 {
-					t.Fatal(name, "safe", safe.Result, err)
-				}
-			}
+			first, trace := out.first, out.trace
 			facts["charmap_opt_in_"+name] = map[string]any{"result": first.Result, "dentry": trace.DentryName}
 			return first, trace
 		}
@@ -1480,61 +1451,17 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		lostAgents = append(lostAgents, previous)
 		// Native: wait for the standby in rank 0's reconnect phase.
-		var newRank0 *nativeMDSCephFSRanksDaemon
-		deadline := time.Now().Add(60 * time.Second)
-		for newRank0 == nil {
-			r, err := nativeControl.request(ctx, "takeover-status")
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := r.Status
-			sample := ranksStatusSample{AfterFireMillis: time.Since(takeover.FireStarted).Milliseconds(), FSMapEpoch: s.Topology.FSMapEpoch, Standbys: s.Topology.Standbys,
-				Failed: s.Topology.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist}
-			if len(s.Topology.Ranks) == 2 {
-				sample.Rank0, sample.Rank1 = s.Topology.Ranks[0], s.Topology.Ranks[1]
-			}
-			takeover.Timeline = append(takeover.Timeline, sample)
-			if r0 := sample.Rank0; r0 != nil && r0.GID == armed.Standby.GID && r0.Name == armed.Standby.Name && r0.State == "up:reconnect" {
-				newRank0 = r0
-				break
-			}
-			if r0 := sample.Rank0; r0 != nil && r0.GID == armed.Standby.GID && r0.State != "up:replay" && r0.State != "up:resolve" && r0.State != "up:reconnect" {
-				t.Fatal("the standby left rank 0's reconnect phase before the Go client reconnected", r0)
-			}
-			if !pollAgain(deadline, 100*time.Millisecond) {
-				t.Fatal("the standby did not reach rank 0's reconnect phase", s)
-			}
-		}
+		transition := rankTakeover{native: nativeControl, armed: armed, record: rankTimeline(takeover.FireStarted, &takeover.Timeline)}
+		newRank0 := transition.awaitReconnect(t, ctx)
 		takeover.ReconnectState = newRank0.State
-		if newRank0.Endpoint != armed.Standby.Endpoint || newRank0.Nonce != armed.Standby.Nonce || newRank0.Incarnation == armed.Armed.Incarnation {
-			t.Fatal("rank 0 is not the standby daemon at its registered address in a new incarnation", newRank0, armed.Standby)
-		}
 		dials.allowMDS(newRank0.Endpoint)
 		takeover.ReconnectTarget = newRank0.target(fresh.FSCID, 0)
-		if err := lostConn.Close(); err != nil {
-			t.Fatal(err)
-		}
-		previous.mu.Lock()
-		maps.Copy(realms, previous.realms)
-		previous.mu.Unlock()
-		caps, realmState, err := previous.reconnectState(realms)
-		if err != nil {
-			t.Fatal(err)
-		}
-		takeover.ReconnectCaps, takeover.ReconnectRealms = caps, realmState
-		if len(caps) == 0 {
-			t.Fatal("the Go client holds no rank-0 caps to reconnect")
-		}
+		state := takeoverState(t, lostConn, previous, realms)
+		takeover.ReconnectCaps, takeover.ReconnectRealms = state.Caps, state.Realms
 		takeover.ReconnectStarted = time.Now()
 		takeover.ReconnectAfterFireMillis = afterFire(takeover.ReconnectStarted)
-		conn, err := mds.Open(ctx, client, takeover.ReconnectTarget)
-		if err != nil {
-			t.Fatal("open the new rank-0 daemon", err)
-		}
-		conns[0] = conn
-		reconnectCtx, stopReconnect := context.WithTimeout(ctx, 30*time.Second)
-		session, calls, err := conn.ReconnectSession(reconnectCtx, lost, mds.ReconnectState{Caps: caps, Realms: realmState}, options)
-		stopReconnect()
+		reconnect := cephfsReconnect{client: client, target: takeover.ReconnectTarget, lost: lost, state: state, options: options}
+		session, calls, err := reconnect.open(ctx, &conns[0])
 		takeover.ReconnectMicros, takeover.ReconnectError = time.Since(takeover.ReconnectStarted).Microseconds(), describeRecoveryError(err)
 		if err != nil {
 			t.Fatal("CephFS reconnect to the new rank-0 daemon", err)
@@ -1548,44 +1475,16 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if st.State != mds.SessionOpen || st.ReconnectedFrom != takeover.LostGeneration || st.GlobalID != gid || st.Target != takeover.ReconnectTarget || len(calls) != 0 {
 			t.Fatalf("reconnected rank-0 session differs: %+v", st)
 		}
-		deadline = time.Now().Add(60 * time.Second)
-		for {
-			r, err := nativeControl.request(ctx, "takeover-status")
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := r.Status
-			sample := ranksStatusSample{AfterFireMillis: time.Since(takeover.FireStarted).Milliseconds(), FSMapEpoch: s.Topology.FSMapEpoch, Standbys: s.Topology.Standbys,
-				Failed: s.Topology.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist}
-			if len(s.Topology.Ranks) == 2 {
-				sample.Rank0, sample.Rank1 = s.Topology.Ranks[0], s.Topology.Ranks[1]
-			}
-			takeover.Timeline = append(takeover.Timeline, sample)
-			if r0 := sample.Rank0; r0 != nil && r0.GID == newRank0.GID && r0.State == "up:active" && len(s.Topology.Standbys) == 1 {
-				takeover.ActiveAfterFireMillis = afterFire(time.Now())
-				break
-			}
-			if !pollAgain(deadline, 250*time.Millisecond) {
-				t.Fatal("the new rank-0 daemon did not become active with a standby", s)
-			}
-		}
-		adopted, err := nativeControl.request(ctx, "takeover-adopt")
-		if err != nil {
-			t.Fatal(err)
-		}
-		takeover.Adopted, takeover.OldFencing = adopted.Takeover.Adopted, adopted.Takeover.OldFencing
-		for _, address := range adopted.Takeover.ArmedAddresses {
-			if !slices.ContainsFunc(adopted.Takeover.OldFencing, func(b nativeMDSSessionsBlock) bool { return b.Address == address && !b.Range }) {
-				t.Fatal("the failed rank-0 incarnation's address is not blocklisted", address, adopted.Takeover.OldFencing)
-			}
-		}
+		adopted, active := transition.adopt(t, ctx)
+		takeover.ActiveAfterFireMillis = afterFire(active)
+		takeover.Adopted, takeover.OldFencing = adopted.Adopted, adopted.OldFencing
 		after := observe(t)
 		takeover.Rank0After, takeover.Rank1After = after.view(0).session(gid), after.view(1).session(gid)
 		if err := checkNativeCephFSSession(takeover.Rank0After, identity, metadata); err != nil {
 			t.Fatal("the reconnected session is not open on the new rank-0 daemon", err)
 		}
-		if takeover.Rank0After.Caps != int64(len(caps)) || takeover.Rank0After.Address != takeover.Rank0Before.Address {
-			t.Fatalf("new rank-0 daemon holds %d caps at %s, the reconnect sent %d from %s", takeover.Rank0After.Caps, takeover.Rank0After.Address, len(caps), takeover.Rank0Before.Address)
+		if takeover.Rank0After.Caps != int64(len(state.Caps)) || takeover.Rank0After.Address != takeover.Rank0Before.Address {
+			t.Fatalf("new rank-0 daemon holds %d caps at %s, the reconnect sent %d from %s", takeover.Rank0After.Caps, takeover.Rank0After.Address, len(state.Caps), takeover.Rank0Before.Address)
 		}
 		if err := checkNativeCephFSSession(takeover.Rank1After, identity, metadata); err != nil {
 			t.Fatal("the rank-1 session changed natively", err)
@@ -1709,13 +1608,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		before := numCaps(observe(t))
 		for _, rank := range []int32{0, 1} {
-			items, barrier := agent(rank).releaseAll()
-			releaseCtx, stop := context.WithTimeout(ctx, 10*time.Second)
-			err := sessions[rank].ReleaseCaps(releaseCtx, items, barrier)
-			stop()
-			if err != nil {
-				t.Fatal("release caps on rank", rank, err)
-			}
+			items, _ := cephfsConsumer{session: sessions[rank], agent: agent(rank)}.release(t, ctx)
 			facts[fmt.Sprintf("release_items_rank%d", rank)] = items
 		}
 		samples := [][2]int64{before}
@@ -1731,20 +1624,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			t.Fatal("native num_caps did not drop after the release", samples)
 		}
 		for _, rank := range []int32{0, 1} {
-			closing, stop := context.WithTimeout(ctx, 15*time.Second)
-			err := sessions[rank].Close(closing)
-			stop()
-			if err != nil || sessions[rank].Status().State != mds.SessionClosed || !errors.Is(sessions[rank].Err(), mds.ErrSessionClosed) {
-				t.Fatal("Close was not confirmed by rank", rank, err, sessions[rank].Err())
-			}
-			select {
-			case <-agent(rank).done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("capability agent did not observe the session end on rank", rank)
-			}
-			if s := agent(rank).snapshot(); len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, mds.ErrSessionClosed.Error()) {
-				t.Fatal("capability agent ended with errors or unapplied pushes on rank", rank, s.Errors, s.Pending, s.EndError)
-			}
+			cephfsConsumer{session: sessions[rank], agent: agent(rank)}.close(t, ctx)
 		}
 		r := observe(t)
 		for rank := range r.Views {

@@ -312,36 +312,17 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	send := func(t *testing.T, name string, r mds.Request) mds.Reply {
 		t.Helper()
 		r.MDSMapEpoch = epoch
+		out, err := (cephfsConsumer{session: session}).request(ctx, name, r, nil)
 		e := inodeReply{Name: name, Op: r.Op}
-		call, err := session.Submit(ctx, r)
+		e.Transaction, e.Result, e.Safe = out.tid(), out.first.Result, out.first.Safe
 		if err != nil {
 			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("submit", name, err)
-		}
-		e.Transaction = call.Transaction()
-		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		first, err := call.Wait(wait)
-		e.Result, e.Safe = first.Result, first.Safe
-		if err != nil {
-			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("first reply", name, err)
 		}
 		replies = append(replies, e)
-		if first.Op != r.Op || first.Transaction != call.Transaction() {
-			t.Fatal("reply op or transaction differs", name, first.Op, first.Transaction)
+		if err != nil {
+			t.Fatal(name, err)
 		}
-		if first.Result == 0 && !first.Safe {
-			if err := session.FlushJournal(wait); err != nil {
-				t.Fatal(err)
-			}
-			if safe, err := call.WaitSafe(wait); err != nil || safe.Result != 0 || !safe.Safe {
-				t.Fatal("safe reply", name, safe.Result, err)
-			}
-		}
-		return first
+		return out.first
 	}
 	// head applies a reply of head inodes to the cap agent, as the native
 	// client's insert_trace does.

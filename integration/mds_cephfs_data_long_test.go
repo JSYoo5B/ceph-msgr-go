@@ -1178,20 +1178,18 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	osdIO := &cephfsDataIO{ctx: ctx, client: client, pool: oracle.DataPool, poolName: oracle.DataPoolName}
 
 	var (
-		connection *mds.Connection
-		session    *mds.Session
-		agent      *cephfsCapAgent
-		epoch      uint32
-		dirIno     uint64
-		requests   []cephfsDataReply
-		files      = map[string]*cephfsDataFileEvidence{}
-		facts      = map[string]any{}
-		findings   []string
-		caseTimes  = map[string]int64{}
-		realms     = map[uint64]cephmds.SnapRealm{}
-		started    = time.Now()
-		// truncExpected is the object size the native truncate leaves on each
-		// object of trunc-file (after the MDS trimmed them).
+		connection    *mds.Connection
+		session       *mds.Session
+		agent         *cephfsCapAgent
+		epoch         uint32
+		dirIno        uint64
+		requests      []cephfsDataReply
+		files         = map[string]*cephfsDataFileEvidence{}
+		facts         = map[string]any{}
+		findings      []string
+		caseTimes     = map[string]int64{}
+		realms        = map[uint64]cephmds.SnapRealm{}
+		started       = time.Now()
 		truncExpected map[uint64]uint64
 	)
 	t.Cleanup(func() {
@@ -1264,6 +1262,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		epoch = r.Map.Epoch
 		return r, r.session(gid)
 	}
+	restartData := func(facts map[string]any) dataRestart {
+		return dataRestart{native: nativeControl, client: client, dials: dials, connection: connection, session: session, agent: agent, realms: realms, metadata: metadata, io: osdIO, facts: facts}
+	}
 	// submit sends one request, applies its first reply to the agent and
 	// waits for the safe reply (asking the MDS to flush its journal).
 	submit := func(t *testing.T, name string, request mds.Request) (mds.Reply, cephmds.Trace) {
@@ -1285,24 +1286,17 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if len(first.Extra) <= 64 {
 			e.ExtraHex = hex.EncodeToString(first.Extra)
 		}
-		trace, _, err := agent.applyReply(name, first)
-		if err != nil {
-			t.Fatal("decode reply trace", name, err)
+		out := cephfsResponse{call: call, first: first}
+		if err := out.apply(cephfsConsumer{agent: agent, realms: realms}, name, request.Op); err != nil {
+			t.Fatal(name, err)
 		}
+		trace := out.trace
 		e.Target = summarizeInode(trace.Target)
-		if e.Realms, err = first.DecodeSnapTrace(); err != nil {
-			t.Fatal("decode snap trace", name, err)
-		}
-		for _, r := range e.Realms {
-			realms[r.Ino] = r
-		}
+		e.Realms = out.snaps
 		if !first.Safe {
-			if err := session.FlushJournal(ctx); err != nil {
-				t.Fatal("flush journal", name, err)
-			}
-			safe, err := call.WaitSafe(wait)
-			if err != nil || safe.Result != first.Result {
-				t.Fatal("safe reply", name, err, safe.Result)
+			err := out.complete(wait, session, request.Op)
+			if err != nil {
+				t.Fatal(name, err)
 			}
 			e.SafeAfter, e.SafeMicros = true, time.Since(begin).Microseconds()
 		}
@@ -1776,7 +1770,6 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	// sequence (PrimaryLogPG trims it at the object size), read with a newer
 	// sequence than an object's (the OSD clips at truncate_size) and send
 	// sequenced TRUNCATEs that are not newer (no-ops) and one that is.
-	const probeBytes = 1000
 	var (
 		truncObject, truncObjectStart, truncObjectSize uint64
 		truncImage                                     []byte
@@ -1803,6 +1796,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		nativeRead(t, f, "trunc-file", truncImage)
 	}
 	if !leaf("write_after_truncate_with_truncate_seq", func(t *testing.T) {
+		const probeBytes = 1000
 		base := files["trunc-file"]
 		f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: base.Ino}
 		files["trunc-file-extend"] = f
@@ -2312,7 +2306,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		recoveryFacts := map[string]any{"context": context, "sizes": sizes}
 		facts["cap_send_recovery"] = recoveryFacts
 		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
+		connection, session, agent, target, refused = restartData(recoveryFacts).recoverUncertainCapSends(t, ctx, uncertain, prepareRefused)
 		osdIO.mu.Lock()
 		var written []cephfsDataObjectIO
 		for _, op := range osdIO.log {
@@ -2430,7 +2424,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 
 		// 1. A completes (ONDISK) and its metadata flush is acknowledged.
 		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "revoke-a", f.Ino, layout, 0, dataA, context, timeA, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		if out := ledger.writeback(osdIO, "revoke-a", writebackRange{ino: f.Ino, layout: layout, offset: 0, data: dataA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 			t.Fatal("A did not complete", out, ledger.Writes)
 		}
 		if err := agent.markDirty(f.Ino, plan.SharedSize, timeA, context.Sequence, false, 0, nil); err != nil {
@@ -2450,7 +2444,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		timeB := newMTime(f.Ino)
 		buffered := time.Now()
 		if err := agent.markDirty(f.Ino, plan.SharedSize, timeB, context.Sequence, true, callbackHold,
-			ledger.bufferedWriteback(osdIO, "revoke-b", f.Ino, layout, su, dataB, context, timeB, trunc, 5*time.Second)); err != nil {
+			ledger.bufferedWriteback(osdIO, "revoke-b", writebackRange{ino: f.Ino, layout: layout, offset: su, data: dataB, snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 
@@ -2632,7 +2626,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 1. Generation A: every object write completes (ONDISK) before its
 		// metadata flush, which reports only the committed end.
 		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "a", f.Ino, layout, 0, genA, context, timeA, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted, cephfsWriteCompleted}) {
+		if out := ledger.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: 0, data: genA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted, cephfsWriteCompleted}) {
 			t.Fatal("generation A writeback did not complete", out, ledger.Writes)
 		}
 		if end := ledger.committedEnd(0); end != sizes[0] {
@@ -2662,7 +2656,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		wb["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
 		timeB := newMTime(f.Ino)
 		uncertainAt := time.Now()
-		out := ledger.writeback(osdIO, "b", f.Ino, layout, sizes[0], genB[sizes[0]:], context, timeB, trunc, 5*time.Second)
+		out := ledger.writeback(osdIO, "b", writebackRange{ino: f.Ino, layout: layout, offset: sizes[0], data: genB[sizes[0]:], snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second)
 		if !slices.Equal(out, []string{cephfsWriteUncertain}) {
 			t.Fatal("interrupted writeback was not an unknown outcome", out, ledger.Writes[len(ledger.Writes)-1])
 		}
@@ -2707,7 +2701,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		restartFacts := map[string]any{}
 		wb["restart"] = restartFacts
 		preRestart := agent
-		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
+		connection, session, agent, target = restartData(restartFacts).restartAcrossInterruptedWriteback(t, ctx, f.Ino)
 		after := req(t, "stat", f.Name).Native.Stat
 		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != sizes[0] || after.MTime != int64(timeA.Seconds) {
 			t.Fatal("the accepted flush did not survive the restart", after)
@@ -2777,7 +2771,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if !cephfsTimeAfter(timeC, timeB) {
 			timeC = cephmds.Time{Seconds: timeB.Seconds + 1}
 		}
-		out = ledger.writeback(osdIO, "c", f.Ino, layout, sizes[1], genC[sizes[1]:], context, timeC, trunc, 30*time.Second)
+		out = ledger.writeback(osdIO, "c", writebackRange{ino: f.Ino, layout: layout, offset: sizes[1], data: genC[sizes[1]:], snapc: context, mtime: timeC, trunc: trunc}, 30*time.Second)
 		if !slices.Equal(out, []string{cephfsWriteFenced}) {
 			t.Fatal("the evicted client's object write was not fenced", out, ledger.Writes[len(ledger.Writes)-1])
 		}
@@ -2792,7 +2786,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			// extent with new bytes (never B's uncertain write again): the
 			// OSD refuses it with -EBLOCKLISTED, so it is known not applied.
 			probe := cephfsDataStream("ceph-msgr-cephfs-data-revoke-fence:"+oracle.Token, revoke.Length)
-			out := revoke.Ledger.writeback(osdIO, "revoke-fence", revoke.Ino, layout, revoke.Offset, probe, revoke.Context, timeC, revoke.Trunc, 30*time.Second)
+			out := revoke.Ledger.writeback(osdIO, "revoke-fence", writebackRange{ino: revoke.Ino, layout: layout, offset: revoke.Offset, data: probe, snapc: revoke.Context, mtime: timeC, trunc: revoke.Trunc}, 30*time.Second)
 			fenced := revoke.Ledger.Writes[len(revoke.Ledger.Writes)-1]
 			if !slices.Equal(out, []string{cephfsWriteFenced}) || fenced.IO.OSDError != cephEBLOCKLISTED {
 				t.Fatal("the evicted client's probe of the revoke-time extent was not fenced", out, fenced)
@@ -2911,7 +2905,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 
 		// 1. A, the prefix, completes (ONDISK). No metadata is flushed yet.
 		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "a", f.Ino, layout, m.A[0], dataA, context, timeA, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		if out := ledger.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: m.A[0], data: dataA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 			t.Fatal("A did not complete", out, ledger.Writes)
 		}
 
@@ -2924,7 +2918,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		mx["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
 		timeB := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "b", f.Ino, layout, m.B[0], dataB, context, timeB, trunc, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
+		if out := ledger.writeback(osdIO, "b", writebackRange{ino: f.Ino, layout: layout, offset: m.B[0], data: dataB, snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
 			t.Fatal("B was not an unknown outcome", out, ledger.Writes[len(ledger.Writes)-1])
 		}
 		uncertain := ledger.Writes[1].IO
@@ -2958,7 +2952,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 3. C, beyond B, is a new deliberate write on A's object; B is not
 		// resent. It completes, so the ledger holds a completed end past the gap.
 		timeC := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "c", f.Ino, layout, m.C[0], dataC, context, timeC, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		if out := ledger.writeback(osdIO, "c", writebackRange{ino: f.Ino, layout: layout, offset: m.C[0], data: dataC, snapc: context, mtime: timeC, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 			t.Fatal("C did not complete", out, ledger.Writes)
 		}
 		if writes := leafWrites(); len(writes) != 3 || len(ledger.Writes) != 3 || writes[2].ObjectNo == uncertain.ObjectNo {
@@ -2991,7 +2985,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		restartFacts := map[string]any{}
 		mx["restart"] = restartFacts
 		preRestart := agent
-		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
+		connection, session, agent, target = restartData(restartFacts).restartAcrossInterruptedWriteback(t, ctx, f.Ino)
 		after := req(t, "stat", f.Name).Native.Stat
 		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != committed || after.MTime != int64(timeC.Seconds) {
 			t.Fatal("the accepted prefix flush did not survive the restart", after)
@@ -3119,7 +3113,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 
 		// 1. Writer 1 completes A (ONDISK).
 		timeA := newMTime(f.Ino)
-		if out := w1.writeback(osdIO, "a", f.Ino, layout, m.A[0], dataA, snapContext, timeA, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		if out := w1.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: m.A[0], data: dataA, snapc: snapContext, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 			t.Fatal("A did not complete", out, w1.Writes)
 		}
 		endpoint := osdEndpoint(t, osdIO.addresses[osdIO.osdID])
@@ -3232,7 +3226,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		ox["native_before_withheld_reply"] = objectBytes(t, 0, imagesA, [2]uint64{w1.Writes[0].IO.UserVersion, 0})
 		fault2.arm(endpoint, true, false)
 		timeB := newMTime(f.Ino)
-		out := w2.writeback(osdIO2, "b", f.Ino, layout, m.B[0], dataB, snapContext, timeB, trunc, 5*time.Second)
+		out := w2.writeback(osdIO2, "b", writebackRange{ino: f.Ino, layout: layout, offset: m.B[0], data: dataB, snapc: snapContext, mtime: timeB, trunc: trunc}, 5*time.Second)
 		withheld := cephfsAwaitFault(fault2.blocked, 10*time.Second)
 		fault2.disarm(endpoint)
 		osdIO2.reset()
@@ -3286,7 +3280,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		waitCap(t, f.Ino, "Fw for P", 15*time.Second, hasFw)
 		timeP := newMTime(f.Ino)
-		out = w1.writeback(osdIO, "p", f.Ino, layout, m.P()[0], append(slices.Clone(dataC), dataD...), snapContext, timeP, trunc, 5*time.Second)
+		out = w1.writeback(osdIO, "p", writebackRange{ino: f.Ino, layout: layout, offset: m.P()[0], data: append(slices.Clone(dataC), dataD...), snapc: snapContext, mtime: timeP, trunc: trunc}, 5*time.Second)
 		osdIO.beforeSend = nil
 		dropped := cephfsAwaitFault(fault.dropped, 10*time.Second)
 		fault.disarm(endpoint)
@@ -3461,7 +3455,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			timeF = cephmds.Time{Seconds: o.MTime.Seconds + 1}
 		}
 		dataF := cephfsDataStream("ceph-msgr-cephfs-data-outcomes-f:"+oracle.Token, m.D[1])
-		out := o.Writer1.writeback(osdIO, "f", f.Ino, layout, m.D[0], dataF, o.Context, timeF, o.Trunc, 30*time.Second)
+		out := o.Writer1.writeback(osdIO, "f", writebackRange{ino: f.Ino, layout: layout, offset: m.D[0], data: dataF, snapc: o.Context, mtime: timeF, trunc: o.Trunc}, 30*time.Second)
 		fenced := o.Writer1.Writes[len(o.Writer1.Writes)-1]
 		if !slices.Equal(out, []string{cephfsWriteFenced}) || fenced.IO.OSDError != cephEBLOCKLISTED {
 			t.Fatal("the evicted writer's object write was not fenced", out, fenced)
@@ -3583,7 +3577,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// drop is restored. The owned OSD's drop log shows exactly one
 		// received request of this client, and the consumer invokes B once.
 		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "a", f.Ino, layout, m.A[0], dataA, snapContext, timeA, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		if out := ledger.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: m.A[0], data: dataA, snapc: snapContext, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 			t.Fatal("A did not complete", out, ledger.Writes)
 		}
 		_, n := observe(t)
@@ -3592,7 +3586,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		px["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
 		timeB := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "b", f.Ino, layout, m.B[0], dataB, snapContext, timeB, trunc, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
+		if out := ledger.writeback(osdIO, "b", writebackRange{ino: f.Ino, layout: layout, offset: m.B[0], data: dataB, snapc: snapContext, mtime: timeB, trunc: trunc}, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
 			t.Fatal("B was not an unknown outcome", out, ledger.Writes)
 		}
 		var dropLog *nativeMDSCephFSDataOSDDropLog
@@ -3614,7 +3608,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		px["osd_drop_restored"] = req(t, "osd-drop-off", "").OSDDrop
 		timeC := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "c", f.Ino, layout, m.C[0], dataC, snapContext, timeC, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		if out := ledger.writeback(osdIO, "c", writebackRange{ino: f.Ino, layout: layout, offset: m.C[0], data: dataC, snapc: snapContext, mtime: timeC, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 			t.Fatal("C did not complete", out, ledger.Writes)
 		}
 		committed := ledger.committedEnd(0)
@@ -3634,7 +3628,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var timeD cephmds.Time
 		prepareRefused := func() *cephfsHeadFlush {
 			timeD = newMTime(f.Ino)
-			if out := ledger.writeback(osdIO, "d", f.Ino, layout, m.D[0], dataD, snapContext, timeD, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+			if out := ledger.writeback(osdIO, "d", writebackRange{ino: f.Ino, layout: layout, offset: m.D[0], data: dataD, snapc: snapContext, mtime: timeD, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
 				t.Fatal("D did not complete", out, ledger.Writes)
 			}
 			if end := ledger.committedEnd(0); end != committed {
@@ -3650,7 +3644,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		px["cap_send_recovery"] = recoveryFacts
 		preRestart := agent
 		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
+		connection, session, agent, target, refused = restartData(recoveryFacts).recoverUncertainCapSends(t, ctx, uncertain, prepareRefused)
 		var acks [2]*cephfsFlushAck
 		for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; {
 			for _, ack := range agent.snapshot().FlushAcks {
@@ -3911,7 +3905,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		recoveryFacts := map[string]any{"writeback": written}
 		facts["capsnap_recovery"] = recoveryFacts
-		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
+		connection, session, agent, target = restartData(recoveryFacts).reconnectPreparedCapSnaps(t, ctx, f.Ino, ids[0])
 		_, nativeSession := observe(t)
 		if err := checkNativeCephFSSession(nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
 			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().AddressNonce), 10)) {

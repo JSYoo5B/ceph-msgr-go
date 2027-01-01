@@ -180,25 +180,16 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if err != nil || first.Result != 0 {
 			t.Fatal("first reply", name, first.Result, err)
 		}
-		trace, _, err := agent.applyReply(name, first)
-		if err != nil {
-			t.Fatal(err)
+		out := cephfsResponse{call: call, first: first}
+		if err := out.apply(cephfsConsumer{agent: agent, realms: realms}, name, r.Op); err != nil {
+			t.Fatal(name, err)
 		}
-		rs, err := first.DecodeSnapTrace()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, r := range rs {
-			realms[r.Ino] = r
-		}
+		trace := out.trace
 		if !first.Safe {
-			if err := session.FlushJournal(wait); err != nil {
-				t.Fatal(err)
-			}
-			safe, err := call.WaitSafe(wait)
-			requests = append(requests, describeCompletionReply(name+" safe", call, safe, err, at))
-			if err != nil || safe.Result != 0 || !safe.Safe {
-				t.Fatal("safe reply", name, safe.Result, err)
+			err := out.complete(wait, session, r.Op)
+			requests = append(requests, describeCompletionReply(name+" safe", call, out.safe, err, at))
+			if err != nil {
+				t.Fatal(name, err)
 			}
 		}
 		return first, trace
@@ -352,21 +343,8 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if held != nil && held.FrameLimit != 0 {
 			facts["reconnect_message_limit"] = frameLimit
 		}
-		var next *nativeMDSCephFSDaemon
-		until := time.Now().Add(60 * time.Second)
-		for next == nil {
-			status := req(t, "restart-status").RankStatus
-			if status.Rank0 != nil && status.Rank0.GID != armed.Armed.GID && status.Rank0.Name == armed.Armed.Name && status.Rank0.State != "up:replay" {
-				next = status.Rank0
-				break
-			}
-			if !pollAgain(until, 100*time.Millisecond) {
-				t.Fatal("split replacement never reached reconnect", status)
-			}
-		}
-		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
-			t.Fatal("split replacement incarnation differs", next)
-		}
+		status := restartStatus(func() *nativeMDSCephFSRankStatus { return req(t, "restart-status").RankStatus })
+		next := status.replacement(t, armed.Armed)
 		facts["replacement"] = next
 		req(t, debugOn)
 		req(t, "mds-log-mark")
@@ -385,29 +363,15 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				t.Fatal(err)
 			}
 		}
-		connection, err = mds.Open(ctx, client, target(*next))
-		if err != nil {
-			t.Fatal(err)
-		}
-		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := connection.ReconnectSession(opening, lost, mds.ReconnectState{MaxMessageSize: frameLimit, Caps: caps, Realms: rs}, options)
-		cancel()
+		reconnect := cephfsReconnect{client: client, target: target(*next), lost: lost, state: mds.ReconnectState{MaxMessageSize: frameLimit, Caps: caps, Realms: rs}, options: options}
+		reopened, calls, err := reconnect.open(ctx, &connection)
 		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.SessionOpen || reopened.Status().ReconnectedFrom != lost.Status().Generation || reopened.Status().GlobalID != snap.GlobalID {
 			t.Fatal("split reconnect did not OPEN without replay", err)
 		}
 		session = reopened
 		agent = startCephFSCapAgentFrom(ctx, reopened, agent)
 		facts["reconnected"] = session.Status()
-		until = time.Now().Add(60 * time.Second)
-		for {
-			status := req(t, "restart-status").RankStatus
-			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
-				break
-			}
-			if !pollAgain(until, 100*time.Millisecond) {
-				t.Fatal("split replacement never became active", status)
-			}
-		}
+		status.awaitActive(t, next, 60*time.Second)
 		req(t, "restart-adopt")
 		log := req(t, "reconnect-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.AddressNonce), 10)).Log
 		if log == nil || log.Dropped != 0 {

@@ -397,34 +397,26 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		}
 		e.FirstMicros, e.FirstSafe, e.FirstResult, e.FirstArrival = first.Received.Sub(begin).Microseconds(), first.Safe, first.Result, first.Arrival
 		e.IsDentry, e.IsTarget = first.IsDentry, first.IsTarget
-		trace, listing, err := a.applyReply(name, first)
-		if err != nil {
+		out := cephfsResponse{call: call, first: first}
+		if err := out.apply(cephfsConsumer{agent: a}, name, e.Op); err != nil {
 			e.Error = err.Error()
-			t.Fatal("decode reply trace", name, err)
+			t.Fatal(name, err)
 		}
+		trace := out.trace
+		listing := out.listing
 		e.Dir, e.Target, e.DentryName, e.Lease = summarizeInode(trace.DirInode), summarizeInode(trace.Target), trace.DentryName, trace.Lease
 		if listing != nil {
 			e.ReaddirEntries = len(listing.Entries)
 		}
-		if e.Realms, err = first.DecodeSnapTrace(); err != nil {
-			e.Error = err.Error()
-			t.Fatal("decode snap trace", name, err)
-		}
-		safe := first
-		if !first.Safe {
-			if err := s.FlushJournal(ctx); err != nil {
-				t.Fatal("flush journal", name, err)
-			}
-			e.FlushJournal = true
-			if safe, err = call.WaitSafe(waitCtx); err != nil {
-				e.Error = err.Error()
-				t.Fatal("safe reply", name, err)
-			}
+		e.Realms = out.snaps
+		errSafe := out.complete(waitCtx, s, e.Op)
+		safe := out.safe
+		e.FlushJournal = out.flushed
+		if errSafe != nil {
+			e.Error = errSafe.Error()
+			t.Fatal(e.Name, errSafe)
 		}
 		e.SafeMicros, e.SafeResult, e.SafeArrival, e.PushAfter = safe.Received.Sub(begin).Microseconds(), safe.Result, safe.Arrival, s.Status().PushSequence
-		if !safe.Safe || safe.Transaction != call.Transaction() || safe.Op != request.Op {
-			t.Fatal("safe reply identity differs", name)
-		}
 		return first, safe, trace, listing, e
 	}
 	mkdir := func(t *testing.T, s *mds.Session, a *cephfsCapAgent, label string, parent uint64, name string) uint64 {
@@ -958,13 +950,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			beforeCaps := n.Caps
-			items, barrier := side.agent.releaseAll()
-			releaseCtx, stop := context.WithTimeout(ctx, 10*time.Second)
-			err := side.session.ReleaseCaps(releaseCtx, items, barrier)
-			stop()
-			if err != nil {
-				t.Fatal("release caps", side.role, err)
-			}
+			consumer := cephfsConsumer{session: side.session, agent: side.agent}
+			items, barrier := consumer.release(t, ctx)
 			samples := []int64{beforeCaps}
 			for range 8 {
 				if _, n = observe(t, side.gid); n == nil {
@@ -979,27 +966,13 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			if samples[len(samples)-1] >= beforeCaps && beforeCaps != 0 || len(items) == 0 {
 				t.Fatal("native num_caps did not drop after the release", side.role, samples, len(items))
 			}
-			closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
-			closeErr := side.session.Close(closing)
-			stopClose()
-			if closeErr != nil || side.session.Status().State != mds.SessionClosed || !errors.Is(side.session.Err(), mds.ErrSessionClosed) {
-				t.Fatal("Close was not confirmed by the MDS", side.role, closeErr, side.session.Err())
-			}
-			select {
-			case <-side.agent.done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("capability agent did not observe the session end", side.role)
-			}
+			s := consumer.close(t, ctx)
 			r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(side.gid, 10))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if r.session(side.gid) != nil {
 				t.Fatal("closed session remains in the native session map", side.role)
-			}
-			s := side.agent.snapshot()
-			if len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, mds.ErrSessionClosed.Error()) {
-				t.Fatal("capability agent ended with errors or unapplied pushes", side.role, s.Errors, s.Pending, s.EndError)
 			}
 			var kinds []string
 			for _, r := range s.Records {

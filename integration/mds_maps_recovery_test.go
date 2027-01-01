@@ -132,7 +132,8 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 		t.Fatal("MDS map watch renewal crossed expiry or changed identity")
 	}
 	const tebibyte = uint64(1) << 40
-	beforeFS, beforeMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 2*tebibyte, &fsCursor, fs, &mdsCursor, mdsStream)
+	publication := mdsRecoveryPublication{admin: admin, dir: dir, name: native.FSName, fsCursor: &fsCursor, fs: fs, mdsCursor: &mdsCursor, mdsStream: mdsStream}
+	beforeFS, beforeMDS := publication.publish(t, ctx, 2*tebibyte)
 
 	if _, role, err := testcluster.SplitPeer(c.Snapshot().Monitor.Endpoint); err != nil || role != "mon.a" {
 		t.Fatal("MDS map watches did not stay on the sole MON a seed before the fault", role, err)
@@ -143,7 +144,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Monitor.Endpoint != renewed.Monitor.Endpoint
 	})
-	afterFS, afterMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 3*tebibyte, &fsCursor, fs, &mdsCursor, mdsStream)
+	afterFS, afterMDS := publication.publish(t, ctx, 3*tebibyte)
 	if afterFS.SourceGeneration <= beforeFS.SourceGeneration || afterMDS.SourceGeneration <= beforeMDS.SourceGeneration {
 		t.Fatal("recovered maps did not come from a newer MON source", beforeFS.SourceGeneration, afterFS.SourceGeneration, beforeMDS.SourceGeneration, afterMDS.SourceGeneration)
 	}
@@ -229,19 +230,27 @@ func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *mds.Map
 	}
 }
 
-// mdsRecoveryPublish sends one `fs set max_file_size` (never retried), reads
+type mdsRecoveryPublication struct {
+	admin               *control.Client
+	dir, name           string
+	fsCursor, mdsCursor *mdsRecoveryCursor
+	fs                  *mds.FSMapUserStream
+	mdsStream           *mds.MapStream
+}
+
+// publish sends one `fs set max_file_size` (never retried), reads
 // the resulting native maps independently and returns the watches' maps at
 // those epochs, compared with them.
-func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *mds.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mdsStream *mds.MapStream) (mds.FSMapUserUpdate, mds.MapUpdate) {
+func (p mdsRecoveryPublication) publish(t *testing.T, ctx context.Context, size uint64) (mds.FSMapUserUpdate, mds.MapUpdate) {
 	t.Helper()
-	command, err := newCommand("fs set", map[string]any{"fs_name": name, "var": "max_file_size", "val": strconv.FormatUint(size, 10)})
+	command, err := newCommand("fs set", map[string]any{"fs_name": p.name, "var": "max_file_size", "val": strconv.FormatUint(size, 10)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result, err := admin.MonCommand(ctx, command); err != nil || result.Code != 0 {
+	if result, err := p.admin.MonCommand(ctx, command); err != nil || result.Code != 0 {
 		t.Fatal("once-only disposable max_file_size change", result.Code, err)
 	}
-	native, err := mdsMapsControl(ctx, dir, "observe")
+	native, err := mdsMapsControl(ctx, p.dir, "observe")
 	if err != nil {
 		t.Fatal("independent native filesystem observation", err)
 	}
@@ -253,8 +262,8 @@ func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client
 	if err := json.Unmarshal(native.Filesystem, &f); err != nil || f.Map.MaxFileSize != size {
 		t.Fatal("native fs get does not hold the new max_file_size", f.Map.MaxFileSize, size, err)
 	}
-	fsUpdate := fsCursor.fsMap(t, ctx, fs, native.FSMapEpoch)
-	mdsUpdate := mdsCursor.mdsMap(t, ctx, mdsStream, native.MDSMapEpoch)
+	fsUpdate := p.fsCursor.fsMap(t, ctx, p.fs, native.FSMapEpoch)
+	mdsUpdate := p.mdsCursor.mdsMap(t, ctx, p.mdsStream, native.MDSMapEpoch)
 	mdsMapsCompare(t, native, fsUpdate, mdsUpdate)
 	if mdsUpdate.Map.MaxFileSize != size {
 		t.Fatal("received MDSMap max_file_size differs from native fs get", mdsUpdate.Map.MaxFileSize, size)

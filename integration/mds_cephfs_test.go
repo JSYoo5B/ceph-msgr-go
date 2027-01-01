@@ -501,11 +501,13 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		if len(first.Extra) <= 64 {
 			e.ExtraHex = hex.EncodeToString(first.Extra)
 		}
-		trace, listing, err := agent.applyReply(name, first)
-		if err != nil {
+		out := cephfsResponse{call: call, first: first}
+		if err := out.apply(cephfsConsumer{agent: agent}, name, e.Op); err != nil {
 			e.Error = err.Error()
-			t.Fatal("decode reply trace", name, err)
+			t.Fatal(name, err)
 		}
+		trace := out.trace
+		listing := out.listing
 		e.Dir, e.Target, e.DentryName, e.Lease, e.DirStat = summarizeInode(trace.DirInode), summarizeInode(trace.Target), trace.DentryName, trace.Lease, trace.Dir
 		if listing != nil {
 			e.ReaddirFlags = listing.Flags
@@ -513,23 +515,18 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 				e.ReaddirEntries = append(e.ReaddirEntries, entry.Name)
 			}
 		}
-		if e.Realms, err = first.DecodeSnapTrace(); err != nil {
-			e.Error = err.Error()
-			t.Fatal("decode snap trace", name, err)
+		e.Realms = out.snaps
+		errSafe := out.complete(waitCtx, nil, e.Op)
+		safe := out.safe
+		if errSafe != nil {
+			e.Error = errSafe.Error()
+			t.Fatal(e.Name, errSafe)
 		}
-		safe := first
 		if !first.Safe {
 			e.UnsafeSeen = true
-			if safe, err = call.WaitSafe(waitCtx); err != nil {
-				e.Error = err.Error()
-				t.Fatal("safe reply", name, err)
-			}
 			e.SafeTraceBytes, e.SafeExtraBytes = len(safe.Trace), len(safe.Extra)
 		}
 		e.SafeMillis, e.SafeResult, e.PushAfter = time.Since(begin).Milliseconds(), safe.Result, session.Status().PushSequence
-		if !safe.Safe || safe.Transaction != call.Transaction() || safe.Op != request.Op {
-			t.Fatal("safe reply identity differs", name)
-		}
 		return first, safe, trace, listing, e
 	}
 	observe := func(t *testing.T) (nativeMDSCephFSReceipt, *nativeMDSSession) {

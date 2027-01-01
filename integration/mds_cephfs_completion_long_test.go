@@ -723,26 +723,16 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		if err != nil {
 			t.Fatal("first reply", name, err)
 		}
-		trace, _, err := a.applyReply(name, first)
-		if err != nil {
-			t.Fatal("decode reply trace", name, err)
+		out := cephfsResponse{call: call, first: first}
+		if err := out.apply(cephfsConsumer{agent: a, realms: realms}, name, request.Op); err != nil {
+			t.Fatal(name, err)
 		}
-		snaps, err := first.DecodeSnapTrace()
-		if err != nil {
-			t.Fatal("decode snap trace", name, err)
-		}
-		for _, r := range snaps {
-			realms[r.Ino] = r
-		}
+		trace := out.trace
 		if safe && !first.Safe {
-			if err := s.FlushJournal(ctx); err != nil {
-				t.Fatal("flush journal", name, err)
-			}
-			last, err := call.WaitSafe(wait)
-			e := describeCompletionReply(name+" safe", call, last, err, begin)
-			requests = append(requests, e)
-			if err != nil || last.Result != first.Result {
-				t.Fatal("safe reply", name, err, last.Result)
+			err := out.complete(wait, s, request.Op)
+			requests = append(requests, describeCompletionReply(name+" safe", call, out.safe, err, begin))
+			if err != nil {
+				t.Fatal(name, err)
 			}
 		}
 		return call, first, trace
@@ -861,94 +851,97 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	}
 
 	if extensions {
-		// Quincy keeps no counters per client and has no admin socket command
-		// "counter dump" to read them (src/mds/MetricAggregator.cc and
-		// src/common/ceph_context.cc of v17.2.8 and v18.2.7).
-		if testcluster.FixtureRelease(t).Number >= 18 {
-			checkSessionMetrics(t, ctx, sessionA, gidA, req)
-		}
-		safeSubmit := func(name string, r mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace) {
-			return submit(t, sessionA, agentA, name, r, true)
-		}
-		pending, preset := prepareAsyncRestart(t, ctx, nativeControl, sessionA, agentA, dirIno, epoch, create, safeSubmit, req, facts)
-		fired, _ := fire(t, sessionA)
-		rank := waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:reconnect" })
-		dialsA.allowMDS(rank.Endpoint)
-		if err := connA.Close(); err != nil {
-			t.Fatal(err)
-		}
-		caps, realmState, err := agentA.reconnectState(realms)
-		if err != nil {
-			t.Fatal(err)
-		}
-		connA, err = mds.Open(ctx, clientA, target(*rank))
-		if err != nil {
-			t.Fatal(err)
-		}
-		wait, stop := context.WithTimeout(ctx, 30*time.Second)
-		defer stop()
-		next, calls, err := connA.ReconnectSession(wait, sessionA, mds.ReconnectState{Caps: caps, Realms: realmState, Resubmit: []*mds.RequestCall{pending}}, sessionOptions("main"))
-		if err != nil || len(calls) != 1 || calls[0].Transaction() != pending.Transaction() {
-			t.Fatal("async reconnect", err)
-		}
-		sessionA = next
-		agentA = startCephFSCapAgentFrom(ctx, next, agentA)
-		agents["main"] = agentA
-		reply, err := calls[0].Wait(wait)
-		if err != nil {
-			t.Fatal("first async replay reply", err)
-		}
-		trace, _, err := agentA.applyReply("async resend", reply)
-		if err != nil {
-			t.Fatal("apply async replay trace", err)
-		}
-		if safe, err := calls[0].WaitSafe(wait); err != nil || safe.Result != 0 {
-			t.Fatal("safe async replay", safe.Result, err)
-		}
-		requests = append(requests, describeCompletionReply("async resend", calls[0], reply, err, fired))
-		if reply.Result != 0 || trace.Target == nil || trace.Target.Ino != preset+1 {
-			t.Fatal("async resend", reply.Result, trace.Target)
-		}
-		// Quincy opens a create that it had completed without an extra, as in
-		// lost_reply_and_completed_replay below.
-		if testcluster.FixtureRelease(t).Number < 18 {
-			if len(reply.Extra) != 0 {
-				t.Fatalf("async resend extra of Quincy: %x", reply.Extra)
+		t.Run("async_restart_and_resend", func(t *testing.T) {
+			// Quincy keeps no counters per client and has no admin socket command
+			// "counter dump" to read them (src/mds/MetricAggregator.cc and
+			// src/common/ceph_context.cc of v17.2.8 and v18.2.7).
+			if testcluster.FixtureRelease(t).Number >= 18 {
+				checkSessionMetrics(t, ctx, sessionA, gidA, req)
 			}
-		} else if extra, err := reply.DecodeCreateExtra(); err != nil || extra.Ino != preset+1 {
-			t.Fatal("async resend", extra, err)
-		}
-		waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:active" })
-		req(t, "restart-adopt")
-		if _, _, err := agentA.close(dirIno, cephFileModeRDWR); err != nil {
-			t.Fatal(err)
-		}
-		listing := req(t, "list")
-		count := 0
-		for _, entry := range listing.Native.Entries {
-			if entry.Name == "lost-file" || entry.Stat.Ino == preset+1 {
-				if entry.Name != "lost-file" || entry.Stat.Ino != preset+1 {
-					t.Fatal("wrong name or inode", entry)
+			safeSubmit := func(name string, r mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace) {
+				return submit(t, sessionA, agentA, name, r, true)
+			}
+			async := asyncRestart{native: nativeControl, session: sessionA, agent: agentA, dirIno: dirIno, epoch: epoch, create: create, submit: safeSubmit, req: req, facts: facts}
+			pending, preset := async.prepareAsyncRestart(t, ctx)
+			fired, _ := fire(t, sessionA)
+			rank := waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:reconnect" })
+			dialsA.allowMDS(rank.Endpoint)
+			if err := connA.Close(); err != nil {
+				t.Fatal(err)
+			}
+			caps, realmState, err := agentA.reconnectState(realms)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connA, err = mds.Open(ctx, clientA, target(*rank))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait, stop := context.WithTimeout(ctx, 30*time.Second)
+			defer stop()
+			next, calls, err := connA.ReconnectSession(wait, sessionA, mds.ReconnectState{Caps: caps, Realms: realmState, Resubmit: []*mds.RequestCall{pending}}, sessionOptions("main"))
+			if err != nil || len(calls) != 1 || calls[0].Transaction() != pending.Transaction() {
+				t.Fatal("async reconnect", err)
+			}
+			sessionA = next
+			agentA = startCephFSCapAgentFrom(ctx, next, agentA)
+			agents["main"] = agentA
+			reply, err := calls[0].Wait(wait)
+			if err != nil {
+				t.Fatal("first async replay reply", err)
+			}
+			trace, _, err := agentA.applyReply("async resend", reply)
+			if err != nil {
+				t.Fatal("apply async replay trace", err)
+			}
+			if safe, err := calls[0].WaitSafe(wait); err != nil || safe.Result != 0 {
+				t.Fatal("safe async replay", safe.Result, err)
+			}
+			requests = append(requests, describeCompletionReply("async resend", calls[0], reply, err, fired))
+			if reply.Result != 0 || trace.Target == nil || trace.Target.Ino != preset+1 {
+				t.Fatal("async resend", reply.Result, trace.Target)
+			}
+			// Quincy opens a create that it had completed without an extra, as in
+			// lost_reply_and_completed_replay below.
+			if testcluster.FixtureRelease(t).Number < 18 {
+				if len(reply.Extra) != 0 {
+					t.Fatalf("async resend extra of Quincy: %x", reply.Extra)
 				}
-				count++
+			} else if extra, err := reply.DecodeCreateExtra(); err != nil || extra.Ino != preset+1 {
+				t.Fatal("async resend", extra, err)
 			}
-		}
-		if count != 1 {
-			t.Fatal("stock listing count", count)
-		}
-		facts["async"] = map[string]uint64{"created": preset, "resent": preset + 1, "tid": pending.Transaction()}
-		for _, name := range []string{"lost-file", "deleg-grant", "deleg-plain", plan.Directory} {
-			r := mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: dirIno, Path: name}}
-			if name == plan.Directory {
-				r.Op, r.Path.Ino = cephmds.OpRmdir, 1
+			waitRank(t, time.Minute, nil, fired, func(d *nativeMDSCephFSDaemon) bool { return d.State == "up:active" })
+			req(t, "restart-adopt")
+			if _, _, err := agentA.close(dirIno, cephFileModeRDWR); err != nil {
+				t.Fatal(err)
 			}
-			_, removed, _ := submit(t, sessionA, agentA, "remove "+name, r, true)
-			if removed.Result != 0 {
-				t.Fatal("cleanup", name, removed.Result)
+			listing := req(t, "list")
+			count := 0
+			for _, entry := range listing.Native.Entries {
+				if entry.Name == "lost-file" || entry.Stat.Ino == preset+1 {
+					if entry.Name != "lost-file" || entry.Stat.Ino != preset+1 {
+						t.Fatal("wrong name or inode", entry)
+					}
+					count++
+				}
 			}
-		}
-		closeSession(t, sessionA, agentA, gidA)
-		sessionA = nil
+			if count != 1 {
+				t.Fatal("stock listing count", count)
+			}
+			facts["async"] = map[string]uint64{"created": preset, "resent": preset + 1, "tid": pending.Transaction()}
+			for _, name := range []string{"lost-file", "deleg-grant", "deleg-plain", plan.Directory} {
+				r := mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: dirIno, Path: name}}
+				if name == plan.Directory {
+					r.Op, r.Path.Ino = cephmds.OpRmdir, 1
+				}
+				_, removed, _ := submit(t, sessionA, agentA, "remove "+name, r, true)
+				if removed.Result != 0 {
+					t.Fatal("cleanup", name, removed.Result)
+				}
+			}
+			closeSession(t, sessionA, agentA, gidA)
+			sessionA = nil
+		})
 		return
 	}
 

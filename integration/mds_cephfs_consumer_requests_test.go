@@ -309,37 +309,18 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	submit := func(t *testing.T, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
+		out, err := (cephfsConsumer{session: session, agent: agent}).request(ctx, name, r, nil)
 		e := consumerReply{Name: name, Op: r.Op}
-		call, err := session.Submit(ctx, r)
+		e.Transaction, e.Result, e.Safe = out.tid(), out.first.Result, out.first.Safe
+		e.ExtraHex = hex.EncodeToString(out.first.Extra)
 		if err != nil {
 			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("submit", name, err)
-		}
-		e.Transaction = call.Transaction()
-		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		first, err := call.Wait(wait)
-		e.Result, e.Safe, e.ExtraHex = first.Result, first.Safe, hex.EncodeToString(first.Extra)
-		if err != nil {
-			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("first reply", name, err)
 		}
 		replies = append(replies, e)
-		trace, _, err := agent.applyReply(name, first)
 		if err != nil {
-			t.Fatal("decode reply", name, err)
+			t.Fatal(name, err)
 		}
-		if first.Result == 0 && !first.Safe {
-			if err := session.FlushJournal(wait); err != nil {
-				t.Fatal(err)
-			}
-			if safe, err := call.WaitSafe(wait); err != nil || safe.Result != 0 || !safe.Safe {
-				t.Fatal("safe reply", name, safe.Result, err)
-			}
-		}
-		return first, trace
+		return out.first, out.trace
 	}
 	vxattr := func(t *testing.T, ino uint64, name string) (string, int32) {
 		t.Helper()

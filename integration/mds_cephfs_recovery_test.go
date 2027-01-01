@@ -948,21 +948,14 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		e.firstSeen = first.Received
 		e.FirstMicros, e.FirstSafe, e.FirstResult, e.FirstArrival = first.Received.Sub(e.submitted).Microseconds(), first.Safe, first.Result, first.Arrival
 		e.IsDentry, e.IsTarget, e.ExtraHex = first.IsDentry, first.IsTarget, hex.EncodeToString(first.Extra)
-		trace, _, err := a.applyReply(name, first)
-		if err != nil {
+		out := cephfsResponse{call: call, first: first}
+		if err := out.apply(cephfsConsumer{agent: a, realms: realms}, name, e.Op); err != nil {
 			e.Error = err.Error()
-			t.Fatal("decode reply trace", name, err)
+			t.Fatal(name, err)
 		}
+		trace := out.trace
 		if trace.Target != nil {
 			e.TargetIno, e.TargetCaps = trace.Target.Ino, cephCapString(trace.Target.Cap.Caps)
-		}
-		snaps, err := first.DecodeSnapTrace()
-		if err != nil {
-			e.Error = err.Error()
-			t.Fatal("decode snap trace", name, err)
-		}
-		for _, r := range snaps {
-			realms[r.Ino] = r
 		}
 		return call, first, trace, e
 	}
@@ -992,8 +985,10 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			e.UnsafeToSafeMicros = safe.Received.Sub(first.Received).Microseconds()
 		}
 		e.SafeMicros, e.SafeResult, e.SafeArrival, e.SafeTraceBytes, e.SafeExtraHex = safe.Received.Sub(e.submitted).Microseconds(), safe.Result, safe.Arrival, len(safe.Trace), hex.EncodeToString(safe.Extra)
-		if !safe.Safe || safe.Transaction != call.Transaction() || safe.Op != first.Op {
-			t.Fatal("safe reply identity differs", e.Name)
+		out := cephfsResponse{call: call, first: first, safe: safe}
+		if err := out.checkSafe(e.Op); err != nil {
+			e.Error = err.Error()
+			t.Fatal(e.Name, err)
 		}
 		return safe
 	}

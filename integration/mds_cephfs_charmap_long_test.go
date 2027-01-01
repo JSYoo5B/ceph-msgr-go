@@ -280,32 +280,10 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	submit := func(t *testing.T, label string, s *mds.Session, a *cephfsCapAgent, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
+		out, err := (cephfsConsumer{session: s, agent: a, realms: realms}).request(ctx, name, r, nil)
 		e := charmapReply{Name: name, Session: label, Op: r.Op}
-		call, err := s.Submit(ctx, r)
-		if err != nil {
-			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("submit", name, err)
-		}
-		e.Transaction = call.Transaction()
-		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		first, err := call.Wait(wait)
-		e.Result, e.Safe = first.Result, first.Safe
-		if err != nil {
-			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("first reply", name, err)
-		}
-		trace, _, err := a.applyReply(name, first)
-		if err == nil {
-			var rs []cephmds.SnapRealm
-			if rs, err = first.DecodeSnapTrace(); err == nil {
-				for _, realm := range rs {
-					realms[realm.Ino] = realm
-				}
-			}
-		}
+		e.Transaction, e.Result, e.Safe = out.tid(), out.first.Result, out.first.Safe
+		trace := out.trace
 		e.DentryName = trace.DentryName
 		if trace.Lease != nil {
 			e.AlternateName = string(trace.Lease.AlternateName)
@@ -313,19 +291,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if trace.Target != nil {
 			e.TargetIno, e.TargetMode, e.TargetNLink = trace.Target.Ino, trace.Target.Mode, trace.Target.NLink
 		}
+		if err != nil {
+			e.Error = err.Error()
+		}
 		replies = append(replies, e)
 		if err != nil {
-			t.Fatal("decode reply", name, err)
+			t.Fatal(name, err)
 		}
-		if first.Result == 0 && !first.Safe {
-			if err := s.FlushJournal(wait); err != nil {
-				t.Fatal(err)
-			}
-			if safe, err := call.WaitSafe(wait); err != nil || safe.Result != 0 || !safe.Safe {
-				t.Fatal("safe reply", name, safe.Result, err)
-			}
-		}
-		return first, trace
+		return out.first, out.trace
 	}
 	getattr := func(t *testing.T, name string, ino uint64) cephmds.OptionalMetadata {
 		t.Helper()
@@ -686,32 +659,15 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			}
 		}
 		facts["reconnect_caps"], facts["reconnect_realms"], facts["lost"] = caps, rs, lost.Status()
-		var next *nativeMDSCephFSDaemon
-		until := time.Now().Add(60 * time.Second)
-		for next == nil {
-			status := req(t, "restart-status").RankStatus
-			if status.Rank0 != nil && status.Rank0.GID != armed.Armed.GID && status.Rank0.Name == armed.Armed.Name && status.Rank0.State != "up:replay" {
-				next = status.Rank0
-				break
-			}
-			if !pollAgain(until, 100*time.Millisecond) {
-				t.Fatal("charmap replacement never reached reconnect", status)
-			}
-		}
-		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
-			t.Fatal("charmap replacement incarnation differs", next)
-		}
+		status := restartStatus(func() *nativeMDSCephFSRankStatus { return req(t, "restart-status").RankStatus })
+		next := status.replacement(t, armed.Armed)
 		facts["replacement"] = next
 		if err := connection.Close(); err != nil {
 			t.Fatal(err)
 		}
 		dials.allowMDS(next.Endpoint)
-		if connection, err = mds.Open(ctx, client, target(*next)); err != nil {
-			t.Fatal(err)
-		}
-		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := connection.ReconnectSession(opening, lost, mds.ReconnectState{Caps: caps, Realms: rs}, options)
-		cancel()
+		reconnect := cephfsReconnect{client: client, target: target(*next), lost: lost, state: mds.ReconnectState{Caps: caps, Realms: rs}, options: options}
+		reopened, calls, err := reconnect.open(ctx, &connection)
 		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.SessionOpen || reopened.Status().ReconnectedFrom != lost.Status().Generation ||
 			reopened.Status().GlobalID != snap.GlobalID || !mds.FeatureBitsetHas(reopened.Status().Open.SupportedFeatures, 22) {
 			t.Fatal("charmap reconnect did not OPEN", err)
@@ -719,16 +675,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		session = reopened
 		agent = startCephFSCapAgentFrom(ctx, reopened, agent)
 		facts["reconnected"] = session.Status()
-		until = time.Now().Add(60 * time.Second)
-		for {
-			status := req(t, "restart-status").RankStatus
-			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
-				break
-			}
-			if !pollAgain(until, 100*time.Millisecond) {
-				t.Fatal("charmap replacement never became active", status)
-			}
-		}
+		status.awaitActive(t, next, 60*time.Second)
 		req(t, "restart-adopt")
 		native := observe(t, snap.GlobalID)
 		if err := checkNativeCephFSCharmapSession(native, identity, options.Metadata); err != nil {
@@ -855,33 +802,16 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if err != nil || !slices.ContainsFunc(heldCaps, func(c cephmds.CapReconnect) bool { return c.Ino == cIno }) {
 			t.Fatal("the held session has no reconnect cap on the charmap directory", heldCaps, err)
 		}
-		var next *nativeMDSCephFSDaemon
-		until := time.Now().Add(60 * time.Second)
-		for next == nil {
-			status := req(t, "restart-status").RankStatus
-			if status.Rank0 != nil && status.Rank0.GID != armed.Armed.GID && status.Rank0.Name == armed.Armed.Name && status.Rank0.State != "up:replay" {
-				next = status.Rank0
-				break
-			}
-			if !pollAgain(until, 100*time.Millisecond) {
-				t.Fatal("the second replacement never reached reconnect", status)
-			}
-		}
-		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
-			t.Fatal("the second replacement incarnation differs", next)
-		}
+		status := restartStatus(func() *nativeMDSCephFSRankStatus { return req(t, "restart-status").RankStatus })
+		next := status.replacement(t, armed.Armed)
 		facts["second_replacement"] = next
 		req(t, "mds-log-mark")
 		if err := connection.Close(); err != nil {
 			t.Fatal(err)
 		}
 		dials.allowMDS(next.Endpoint)
-		if connection, err = mds.Open(ctx, client, target(*next)); err != nil {
-			t.Fatal(err)
-		}
-		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := connection.ReconnectSession(opening, session, mds.ReconnectState{Caps: caps, Realms: rs}, options)
-		cancel()
+		reconnect := cephfsReconnect{client: client, target: target(*next), lost: session, state: mds.ReconnectState{Caps: caps, Realms: rs}, options: options}
+		reopened, calls, err := reconnect.open(ctx, &connection)
 		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.SessionOpen || reopened.Status().GlobalID != snap.GlobalID {
 			t.Fatal("the opt-in reconnect did not OPEN while CHARMAP is required", err)
 		}
@@ -897,23 +827,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opening, cancel = context.WithTimeout(ctx, 30*time.Second)
+		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
 		denied, _, err := plainConn2.ReconnectSession(opening, held, mds.ReconnectState{Caps: heldCaps, Realms: heldRealms}, plainOptions)
 		cancel()
 		facts["missing_reconnect_error"] = describeRecoveryError(err)
 		if denied != nil || !errors.Is(err, mds.ErrSessionReconnectDenied) || !errors.Is(err, mds.ErrSessionClosed) {
 			t.Fatal("the reconnect of a session lacking the required bit was not answered CLOSE", err)
 		}
-		until = time.Now().Add(90 * time.Second)
-		for {
-			status := req(t, "restart-status").RankStatus
-			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
-				break
-			}
-			if !pollAgain(until, 100*time.Millisecond) {
-				t.Fatal("the second replacement never became active", status)
-			}
-		}
+		status.awaitActive(t, next, 90*time.Second)
 		req(t, "restart-adopt")
 		// The pinned handler logs the reason once without the client and once
 		// in the cluster log line that names it; the opt-in reconnect is the
