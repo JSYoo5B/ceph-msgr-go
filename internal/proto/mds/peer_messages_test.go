@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"io"
 	"reflect"
+	"strings"
 
 	"testing"
 
@@ -311,14 +312,28 @@ func TestPeerMessagesRoundTripEveryMessage(t *testing.T) {
 }
 
 func TestPeerMessagesRefuseMalformedEnvelopes(t *testing.T) {
+	rankNames := map[string]string{
+		"peer": "MMDSPeerRequest", "lock": "MLock", "caps": "MInodeFileCaps",
+		"table": "MMDSTableRequest", "heartbeat": "MHeartbeat", "ping": "MMDSPing",
+		"metrics": "MMDSMetrics", "scrub": "MMDSScrub", "stats": "MMDSScrubStats",
+		"listing": "MMDSQuiesceDbListing", "ack": "MMDSQuiesceDbAck",
+		"rank-request": "MClientRequest", "rank-reply": "MClientReply",
+	}
 	for name, p := range samplePeerMessages() {
 		t.Run(name, func(t *testing.T) {
 			m, err := EncodePeerMessage(p, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
+			rankName := rankNames[name]
 			decode := func(m message.Message, limit uint32) error {
-				_, _, err := DecodePeerMessage(m, limit)
+				got, known, err := DecodePeerMessage(m, limit)
+				if !known || err != nil && got != (cephmds.PeerMessage{}) {
+					t.Fatalf("known=%v, decoded %+v on error %v", known, got, err)
+				}
+				if err != nil && (!errors.Is(err, message.ErrFrame) || rankName != "" && !strings.Contains(err.Error(), rankName+":")) {
+					t.Fatalf("want frame error naming %s, got %v", rankName, err)
+				}
 				return err
 			}
 			for cut := range len(m.Front) {
@@ -430,6 +445,16 @@ func TestPeerMessagesRefuseContentThePinnedEncoderCannotWrite(t *testing.T) {
 		typ   uint16
 		front []byte
 	}{
+		"scrub duplicate fragments": {ceph.MDSScrubMessage, peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(22)
+			e.U32(2)
+			e.U32(0)
+			e.U32(0)
+			e.String("tag")
+			e.U64(19)
+			e.U32(1)
+		})},
 		"unsorted subtrees": {ceph.MDSResolveMessage, peerRaw(func(e *wire.Encoder) {
 			encodeSubtrees(e, []cephmds.SubtreeBounds{{Root: a}, {Root: b}})
 			e.U32(0)
