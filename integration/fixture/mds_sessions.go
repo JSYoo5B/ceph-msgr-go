@@ -257,8 +257,9 @@ func parseMDSSessionsList(data []byte) ([]mdsSessionsNative, error) {
 		Caps     *int64  `json:"num_caps"`
 		Leases   *int64  `json:"num_leases"`
 		AuthName struct {
-			Type string `json:"type_str"`
-			ID   string `json:"id"`
+			Type   string  `json:"type_str"`
+			Number *uint32 `json:"type"`
+			ID     string  `json:"id"`
 		} `json:"auth_name"`
 		Entity struct {
 			Name struct {
@@ -290,6 +291,14 @@ func parseMDSSessionsList(data []byte) ([]mdsSessionsNative, error) {
 		address, err := mdsSessionsAddress(n.Entity.Addr.Addr, *n.Entity.Addr.Nonce)
 		if err != nil {
 			return nil, err
+		}
+		// Tentacle 20.2.3 reports CEPH_ENTITY_TYPE_CLIENT (8) without
+		// type_str. Check both representations when the MDS sends both.
+		if n.AuthName.Number != nil {
+			if *n.AuthName.Number != 8 || n.AuthName.Type != "" && n.AuthName.Type != "client" {
+				return nil, errors.New("MDS session auth type differs from client")
+			}
+			n.AuthName.Type = "client"
 		}
 		entry := mdsSessionsNative{ID: *n.ID, State: n.State, AuthType: n.AuthName.Type, AuthID: n.AuthName.ID, EntityType: n.Entity.Name.Type, AddressType: n.Entity.Addr.Type, Address: address, Caps: *n.Caps, Leases: *n.Leases, Metadata: map[string]string{}}
 		for key, raw := range n.Metadata {
