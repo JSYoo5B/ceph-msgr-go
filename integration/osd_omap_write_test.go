@@ -128,7 +128,7 @@ type omapWriteReceipt struct {
 func nativeOmapWrite(t *testing.T, ctx context.Context, base osdFixtureOracle, mode string, input omapWriteInput) omapWriteReceipt {
 	t.Helper()
 	var result omapWriteReceipt
-	osdOracleControl(t, ctx, "osd-omap-write", mode, "osd-omap-write-input.json", "osd-omap-write-result.json", input, &result)
+	osdOracleControl(t, ctx, "osd-omap-write", mode, input, &result)
 	source := testcluster.FixtureRelease(t).Commit
 	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) {
 		t.Fatal("native OMAP write receipt provenance differs")

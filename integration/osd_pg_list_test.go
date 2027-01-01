@@ -28,7 +28,7 @@ type nativePGList struct {
 func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string) nativePGList {
 	t.Helper()
 	var result nativePGList
-	osdOracleControl(t, ctx, "osd-pg-list", "observe", "osd-pg-list-input.json", "osd-pg-list-result.json", map[string]any{"pg_seed": pg, "namespace": namespace}, &result)
+	osdOracleControl(t, ctx, "osd-pg-list", "observe", map[string]any{"pg_seed": pg, "namespace": namespace}, &result)
 	if !testcluster.FixtureSource(result.Commit) || result.PG != pg || result.Namespace != namespace || result.Scope == "" {
 		t.Fatal("native PG inventory identity differs", result)
 	}

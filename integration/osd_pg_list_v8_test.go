@@ -21,7 +21,7 @@ func pgListV8NamespaceNative(t *testing.T, ctx context.Context, name, namespace 
 		return replicatedPGNative(t, ctx, name)
 	}
 	var result mutationOracle
-	osdOracleControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", map[string]any{"compare": false, "placement": true, "object": name, "namespace": namespace}, &result)
+	osdOracleControl(t, ctx, "osd-mutation", "compare", map[string]any{"compare": false, "placement": true, "object": name, "namespace": namespace}, &result)
 	r := result.Placement
 	if r.Name != name || r.Namespace != namespace || r.Pool < 0 || r.PG >= 8 || r.Hash == r.PG || r.Epoch == 0 || r.ID < 0 || r.Address == "" || len(r.Acting) == 0 || r.Acting[0] != r.ID {
 		t.Fatal("native isolated namespace placement differs", result)

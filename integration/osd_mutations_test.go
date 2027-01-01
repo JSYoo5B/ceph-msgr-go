@@ -37,7 +37,7 @@ type mutationOracle struct {
 func nativeMutation(t *testing.T, ctx context.Context, input any) mutationOracle {
 	t.Helper()
 	var result mutationOracle
-	osdOracleControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", input, &result)
+	osdOracleControl(t, ctx, "osd-mutation", "compare", input, &result)
 	return result
 }
 

@@ -156,3 +156,18 @@ func TestCopyEffectAfterReopen(t *testing.T) {
 		t.Fatal("copied the replacement source")
 	}
 }
+
+// The fixture archives the PG seed and namespace. The host collector
+// needs to read them even when a container published the request.
+func osdOracleInput(kind string, data []byte) testcluster.ControlInput {
+	return testcluster.ControlInput{Name: kind + "-input.json", Data: data, Private: kind != "osd-pg-list"}
+}
+
+func TestOSDOracleInputVisibility(t *testing.T) {
+	for kind, private := range map[string]bool{"osd-pg-list": false, "osd-mutation": true, "osd-omap-write": true} {
+		in := osdOracleInput(kind, []byte("{}"))
+		if in.Name != kind+"-input.json" || in.Private != private || string(in.Data) != "{}" {
+			t.Fatal(kind, in)
+		}
+	}
+}

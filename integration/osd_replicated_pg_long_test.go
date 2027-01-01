@@ -109,18 +109,19 @@ func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFix
 
 // Native observations and mutation construction here are consumer-only helpers.
 // No placement, PG folding or retry policy is delegated to the product.
-func osdOracleControl(t *testing.T, ctx context.Context, kind, action, inputName, resultName string, input any, result any) {
+func osdOracleControl(t *testing.T, ctx context.Context, kind, action string, input, result any) {
 	t.Helper()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	data, err := json.Marshal(input)
 	if err != nil || len(data) > 1<<20 {
-		t.Fatal("bounded replicated-PG native input", err)
+		t.Fatal("bounded OSD oracle input", err)
 	}
+	resultName := kind + "-result.json"
 	if err := os.Remove(filepath.Join(dir, resultName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if err := testcluster.ControlDaemonInput(ctx, dir, "verify", kind, action, testcluster.ControlInput{Name: inputName, Data: data, Private: true}); err != nil {
-		t.Fatal("replicated-PG native oracle", err)
+	if err := testcluster.ControlDaemonInput(ctx, dir, "verify", kind, action, osdOracleInput(kind, data)); err != nil {
+		t.Fatal("OSD oracle", kind, err)
 	}
 	file, err := os.Open(filepath.Join(dir, resultName))
 	if err != nil {
@@ -129,7 +130,7 @@ func osdOracleControl(t *testing.T, ctx context.Context, kind, action, inputName
 	defer cleanuptest.Close(file)
 	data, err = io.ReadAll(io.LimitReader(file, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
-		t.Fatal("bounded replicated-PG native result", err)
+		t.Fatal("bounded OSD oracle result", err)
 	}
 	if err := json.Unmarshal(data, result); err != nil {
 		t.Fatal(err)
@@ -138,7 +139,7 @@ func osdOracleControl(t *testing.T, ctx context.Context, kind, action, inputName
 func replicatedPGNative(t *testing.T, ctx context.Context, name string) mutationOracle {
 	t.Helper()
 	var result mutationOracle
-	osdOracleControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}, &result)
+	osdOracleControl(t, ctx, "osd-mutation", "compare", map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}, &result)
 	r := result.Placement
 	if r.Name != name || r.Namespace != "" || r.ID < 0 || r.Address == "" || r.Epoch == 0 || r.Pool < 0 || r.RawPGID != fmt.Sprintf("%d.%x", r.Pool, r.Hash) || r.PGID != fmt.Sprintf("%d.%x", r.Pool, r.PG) || len(r.Acting) == 0 || r.Acting[0] != r.ID {
 		t.Fatal("native raw hash/actual PG/primary identity inconsistent", r)
