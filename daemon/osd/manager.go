@@ -137,7 +137,7 @@ func (o *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 	}
 	return &managerSession{session}, nil
 }
-func (o *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+func (o *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Inbox[ControlMessage] {
 	return daemoncore.QueueDelivery(o.role.maxInboundBytes, func(msg message.Message) (ControlMessage, error) {
 		return decodeOSDControl(msg, uint8(ceph.EntityTypeMgr), gen, limit)
 	}, func() error { return ErrInboundOverflow })

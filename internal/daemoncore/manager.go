@@ -24,7 +24,7 @@ type ManagerRole[T any] struct {
 	Name       string
 	Identity   policy.DaemonIdentity
 	Generation func() uint64
-	Receive    func(uint64, uint32) Delivery
+	Receive    func(uint64, uint32) Inbox[T]
 	Expire     func(error) error
 }
 type managerPeer[T any] struct {
@@ -108,7 +108,7 @@ func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], add
 	}
 	gen := role.Generation()
 	delivery := role.Receive(gen, options.MaxFrameSize)
-	p := &managerPeer[T]{role: role, inbound: delivery.Queue.(*daemon.Queue[T]), generation: gen, features: transport.Features, limit: options.MaxFrameSize}
+	p := &managerPeer[T]{role: role, inbound: delivery.Queue, generation: gen, features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{}
 	config.OnMessage = delivery.Deliver
 	p.session, err = d.StartService(transport, config)

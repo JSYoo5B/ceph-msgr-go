@@ -42,12 +42,14 @@ type ObjectReply struct {
 
 // ObjectSession is a concurrent, lossy connection from an OSD's unbound
 // objecter to a stock public peer. Daemon shutdown also closes it.
-type ObjectSession struct{ session *objectsession.Session }
+type ObjectSession struct {
+	session *objectsession.Session[ControlMessage]
+}
 
-func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role {
-	return objectsession.Role{Identity: func() policy.DaemonIdentity {
+func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role[ControlMessage] {
+	return objectsession.Role[ControlMessage]{Identity: func() policy.DaemonIdentity {
 		return policy.DaemonIdentity{Unbound: true, UnboundLossy: true, EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Instance: instance, Supported: policy.OSDObjecterFeatures, Required: policy.OSDObjecterRequiredFeatures}
-	}, Expire: osdPeerExpired, Deliver: func(gen uint64, limit uint32) daemoncore.Delivery {
+	}, Expire: osdPeerExpired, Deliver: func(gen uint64, limit uint32) daemoncore.Inbox[ControlMessage] {
 		return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
 			if m.Type == ceph.OSDBackoffMessage {
 				out := rawOSDControl(m, uint8(ceph.EntityTypeOSD), gen)
@@ -100,7 +102,7 @@ func (s *ObjectSession) Err() error { return s.session.Err() }
 // and its queue drained it returns ErrPeerExpired with the cause. ctx
 // bounds only this wait.
 func (s *ObjectSession) Next(ctx context.Context) (ControlMessage, error) {
-	return objectsession.Next[ControlMessage](ctx, s.session)
+	return s.session.Next(ctx)
 }
 
 // Close ends the session and joins its workers. A request whose frame

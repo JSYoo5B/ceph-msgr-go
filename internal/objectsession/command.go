@@ -3,6 +3,7 @@ package objectsession
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -12,11 +13,11 @@ import (
 )
 
 // Command sends one local or PG tell and retains submission metadata on loss.
-func (s *Session) Command(ctx context.Context, input ceph.Command, pg *osd.CommandPG) (osd.CommandResult, error) {
+func (s *Session[T]) Command(ctx context.Context, input ceph.Command, pg *osd.CommandPG) (osd.CommandResult, error) {
 	var result osd.CommandResult
 	id := s.owner.core.Identity()
 	err := s.call(ctx, func() (message.Message, error) {
-		if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(s.limit) {
+		if !command.FitsCommand(input, s.limit) {
 			return message.Message{}, messenger.ErrLimitExceeded
 		}
 		object, err := command.TargetObject(input.JSON)
@@ -33,19 +34,13 @@ func (s *Session) Command(ctx context.Context, input ceph.Command, pg *osd.Comma
 		if !command.TargetsPG(object, pgid) {
 			return message.Message{}, osd.ErrCommandTarget
 		}
-		return command.TellCommand(id.FSID, []string{string(input.JSON)}, append([]byte(nil), input.Input...)), nil
+		return command.TargetRequest(id.FSID, input), nil
 	}, func(tid uint64) {
 		result.Submission = osd.CommandSubmission{Transaction: tid, GlobalID: id.GlobalID, OSD: s.target.ID, PG: pg}
 	}, func(reply message.Message) error {
 		var err error
-		result.Result, err = command.TargetReply(reply, s.limit)
-		if err != nil {
-			return s.invalid(err)
-		}
-		if result.Code < 0 {
-			return &ceph.CommandError{Code: result.Code, Message: result.Message}
-		}
-		return nil
+		result.Result, err = client.TargetResult(s.session, reply, s.limit)
+		return err
 	})
 	return result, err
 }

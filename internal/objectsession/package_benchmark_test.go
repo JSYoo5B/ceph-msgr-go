@@ -64,7 +64,7 @@ func benchmarkReadReply(data []byte) message.Message {
 	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
-func benchmarkSession(b *testing.B, reply message.Message) *Session {
+func benchmarkSession(b *testing.B, reply message.Message) *Session[struct{}] {
 	b.Helper()
 	const role = uint8(ceph.EntityTypeOSD)
 	client, peer := net.Pipe()
@@ -102,8 +102,8 @@ func benchmarkSession(b *testing.B, reply message.Message) *Session {
 	if err != nil {
 		b.Fatal(err)
 	}
-	owner := New(&daemoncore.Daemon{}, Role{Expire: func(err error) error { return err }}, 1)
-	s := &Session{owner: owner, limit: wire.DefaultLimit, features: tr.Features,
+	owner := New(&daemoncore.Daemon{}, Role[struct{}]{Expire: func(err error) error { return err }}, 1)
+	s := &Session[struct{}]{owner: owner, limit: wire.DefaultLimit, features: tr.Features,
 		session: messenger.New(tr, messenger.Config{NextTransaction: owner.take, Replies: policy.Replies()}),
 	}
 	b.Cleanup(func() { _ = s.Close() })

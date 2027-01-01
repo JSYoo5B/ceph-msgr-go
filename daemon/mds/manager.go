@@ -57,7 +57,7 @@ func (m *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 	}
 	return session, nil
 }
-func (m *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+func (m *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Inbox[ControlMessage] {
 	return daemoncore.QueueDelivery(m.role.maxInboundBytes, func(msg message.Message) (ControlMessage, error) {
 		return decodeMDSControl(msg, uint8(ceph.EntityTypeMgr), gen, 0, limit)
 	}, func() error { return ErrInboundOverflow })

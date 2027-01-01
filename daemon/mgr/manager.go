@@ -72,7 +72,7 @@ func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 	return s, nil
 }
 
-func (d *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+func (d *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Inbox[ManagerMessage] {
 	return daemoncore.QueueDelivery(d.inboundLimit, func(m message.Message) (ManagerMessage, error) {
 		out := ManagerMessage{Generation: gen, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 		switch m.Type {

@@ -11,14 +11,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
-func (d *Daemon) osdRole() objectsession.Role {
-	return objectsession.Role{
+func (d *Daemon) osdRole() objectsession.Role[struct{}] {
+	return objectsession.Role[struct{}]{
 		Identity: func() policy.DaemonIdentity {
 			return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMgr), ID: d.Identity().GlobalID,
 				Instance: d.instance, Unbound: true, Supported: policy.MGROSDFeatures, Required: policy.MGROSDRequiredFeatures}
 		},
-		Deliver: func(uint64, uint32) daemoncore.Delivery {
-			return daemoncore.Delivery{Deliver: func(message.Message) error { return nil }}
+		Deliver: func(uint64, uint32) daemoncore.Inbox[struct{}] {
+			return daemoncore.Inbox[struct{}]{Deliver: func(message.Message) error { return nil }}
 		},
 		Expire: peerExpired,
 	}
@@ -26,7 +26,9 @@ func (d *Daemon) osdRole() objectsession.Role {
 
 // OSDSession is one MGR command connection. Its methods are safe for concurrent use.
 // The caller closes it. Closing the daemon also ends all its sessions.
-type OSDSession struct{ session *objectsession.Session }
+type OSDSession struct {
+	session *objectsession.Session[struct{}]
+}
 
 // OpenOSD authenticates with the daemon's OSD service ticket. Supply the OSD
 // number and numeric v2 public address including the nonce from the OSDMap.

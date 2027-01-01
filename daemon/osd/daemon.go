@@ -174,7 +174,7 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 // session with ErrInboundOverflow, never by dropping a message. A
 // session's queue is drained through its handle after the session ended.
 type Daemon struct {
-	objects *objectsession.Sessions
+	objects *objectsession.Sessions[ControlMessage]
 	core    *daemoncore.Daemon
 	role    *presenceRole
 	id      int32
@@ -445,7 +445,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {
 	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
 		return decodeOSDControl(m, uint8(ceph.EntityTypeMon), admission.Generation, admission.MaxFrameSize)
-	}, func() error { return ErrInboundOverflow })
+	}, func() error { return ErrInboundOverflow }).Monitor()
 }
 
 // pushOSD queues out, the delivered form of m, refusing it with

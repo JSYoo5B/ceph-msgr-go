@@ -94,16 +94,18 @@ var mdsObjectOperations = map[osd.Opcode]bool{
 // the OSD shares, MOSDBackoff) are delivered raw in arrival order through
 // Next, bounded by MaxInboundBytes; overflow ends the session with
 // ErrInboundOverflow.
-type ObjectSession struct{ session *objectsession.Session }
+type ObjectSession struct {
+	session *objectsession.Session[ControlMessage]
+}
 
-func (r *presenceRole) objectDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+func (r *presenceRole) objectDelivery(gen uint64, limit uint32) daemoncore.Inbox[ControlMessage] {
 	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
 		return decodeMDSControl(m, uint8(ceph.EntityTypeOSD), gen, 0, limit)
 	}, func() error { return ErrInboundOverflow })
 }
 
-func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role {
-	return objectsession.Role{Identity: func() policy.DaemonIdentity {
+func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role[ControlMessage] {
+	return objectsession.Role[ControlMessage]{Identity: func() policy.DaemonIdentity {
 		self := r.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 		self.Instance = instance
 		return self
@@ -152,7 +154,7 @@ func (s *ObjectSession) Err() error { return s.session.Err() }
 // and its queue drained it returns ErrPeerExpired with the cause. ctx
 // bounds only this wait.
 func (s *ObjectSession) Next(ctx context.Context) (ControlMessage, error) {
-	return objectsession.Next[ControlMessage](ctx, s.session)
+	return s.session.Next(ctx)
 }
 
 // Close ends the session and joins its workers. A request whose frame

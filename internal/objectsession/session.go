@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -21,16 +21,16 @@ import (
 )
 
 // Role supplies the identity, unsolicited message sink and terminal error of a daemon.
-type Role struct {
+type Role[T any] struct {
 	Identity func() policy.DaemonIdentity
-	Deliver  func(uint64, uint32) daemoncore.Delivery
+	Deliver  func(uint64, uint32) daemoncore.Inbox[T]
 	Expire   func(error) error
 }
 
 // Sessions owns a daemon's transaction namespace and outstanding call budget.
-type Sessions struct {
+type Sessions[T any] struct {
 	core       *daemoncore.Daemon
-	role       Role
+	role       Role[T]
 	generation atomic.Uint64
 	// Transactions is the last allocated TID. Only the exhaustion test sets it directly.
 	Transactions atomic.Uint64
@@ -38,37 +38,29 @@ type Sessions struct {
 }
 
 // New shares one budget across all OSD targets of core.
-func New(core *daemoncore.Daemon, role Role, max int) *Sessions {
-	return &Sessions{core: core, role: role, calls: make(chan struct{}, max)}
+func New[T any](core *daemoncore.Daemon, role Role[T], max int) *Sessions[T] {
+	return &Sessions[T]{core: core, role: role, calls: make(chan struct{}, max)}
 }
 
 // InFlight counts calls holding a slot.
-func (m *Sessions) InFlight() int { return len(m.calls) }
+func (m *Sessions[T]) InFlight() int { return len(m.calls) }
 
 // Session is a single authenticated connection to a caller-selected OSD.
-type Session struct {
-	owner                      *Sessions
+type Session[T any] struct {
+	owner                      *Sessions[T]
 	session                    *messenger.Session
-	inbound                    any
+	inbound                    *daemon.Queue[T]
 	target                     osd.Target
 	name, generation, features uint64
 	limit                      uint32
 }
 
-func (t *Sessions) take() (uint64, error) {
-	for {
-		previous := t.Transactions.Load()
-		if previous == math.MaxUint64 {
-			return 0, errors.New("ceph: OSD transaction IDs exhausted")
-		}
-		if t.Transactions.CompareAndSwap(previous, previous+1) {
-			return previous + 1, nil
-		}
-	}
+func (t *Sessions[T]) take() (uint64, error) {
+	return client.NextTargetTransaction(&t.Transactions)
 }
 
 // Open binds the current identity to target for the session lifetime.
-func (m *Sessions) Open(ctx context.Context, target osd.Target) (*Session, error) {
+func (m *Sessions[T]) Open(ctx context.Context, target osd.Target) (*Session[T], error) {
 	d := m.core
 	options := d.Options()
 	if err := ctx.Err(); err != nil {
@@ -83,7 +75,7 @@ func (m *Sessions) Open(ctx context.Context, target osd.Target) (*Session, error
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{owner: m, target: target,
+	s := &Session[T]{owner: m, target: target,
 		name: self.ID, generation: m.generation.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{}
 	config.NextTransaction = m.take
@@ -100,38 +92,38 @@ func (m *Sessions) Open(ctx context.Context, target osd.Target) (*Session, error
 }
 
 // Target is the OSD this session was opened to.
-func (s *Session) Target() osd.Target { return s.target }
+func (s *Session[T]) Target() osd.Target { return s.target }
 
 // MessengerName is the numeric name the session presented.
-func (s *Session) MessengerName() uint64 { return s.name }
+func (s *Session[T]) MessengerName() uint64 { return s.name }
 
 // Generation is the session's local open count across the daemon's OSD
 // sessions.
-func (s *Session) Generation() uint64 { return s.generation }
+func (s *Session[T]) Generation() uint64 { return s.generation }
 
 // Features are the session's negotiated features.
-func (s *Session) Features() uint64 { return s.features }
+func (s *Session[T]) Features() uint64 { return s.features }
 
 // Done is closed once the session has ended; Err is then its cause.
-func (s *Session) Done() <-chan struct{} { return s.session.Done() }
+func (s *Session[T]) Done() <-chan struct{} { return s.session.Done() }
 
 // Err returns the session's terminal cause, or nil while it is live.
-func (s *Session) Err() error { return s.session.Err() }
+func (s *Session[T]) Err() error { return s.session.Err() }
 
 // Next drains the role's unsolicited messages in arrival order.
-func Next[T any](ctx context.Context, s *Session) (T, error) {
-	return s.inbound.(*daemon.Queue[T]).Next(ctx, s.session, s.owner.role.Expire)
+func (s *Session[T]) Next(ctx context.Context) (T, error) {
+	return s.inbound.Next(ctx, s.session, s.owner.role.Expire)
 }
 
 // Close ends the session and joins its workers. A request whose frame
 // write had started ends with a messenger.OutcomeUnknownError.
-func (s *Session) Close() error {
+func (s *Session[T]) Close() error {
 	s.session.Fail(messenger.ErrClosed)
 	s.session.Wait()
 	return nil
 }
 
-func (s *Session) call(ctx context.Context, encode func() (message.Message, error), submitted func(uint64), check func(message.Message) error) error {
+func (s *Session[T]) call(ctx context.Context, encode func() (message.Message, error), submitted func(uint64), check func(message.Message) error) error {
 	if err := ctx.Err(); err != nil {
 		return daemon.NotSent(err)
 	}
@@ -170,7 +162,7 @@ func (s *Session) call(ctx context.Context, encode func() (message.Message, erro
 	return check(reply)
 }
 
-func (s *Session) invalid(err error) error {
+func (s *Session[T]) invalid(err error) error {
 	cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
 	s.session.Fail(cause)
 	return &messenger.OutcomeUnknownError{Cause: cause}
@@ -179,13 +171,17 @@ func (s *Session) invalid(err error) error {
 var conversions = clientconv.OSDOf[osd.Operation, osd.Reply, osd.MapBatch]()
 
 // Request encodes a role-approved operation vector and validates its reply.
-func (s *Session) Request(ctx context.Context, request osd.Request) (osd.Reply, error) {
-	return s.RequestWith(ctx, request, nil)
+func (s *Session[T]) Request(ctx context.Context, request osd.Request) (osd.Reply, error) {
+	return s.request(ctx, request, conversions.Operation, nil)
 }
 
 // RequestWith applies daemon-specific inputs after taking a request slot.
 // The caller has already checked the role's operation subset and length.
-func (s *Session) RequestWith(ctx context.Context, request osd.Request, adjust func(*osdproto.Request)) (osd.Reply, error) {
+func (s *Session[T]) RequestWith(ctx context.Context, request osd.Request, adjust func(*osdproto.Request)) (osd.Reply, error) {
+	return s.request(ctx, request, conversions.RequestOperation, adjust)
+}
+
+func (s *Session[T]) request(ctx context.Context, request osd.Request, convert func(osd.Operation) osdproto.Operation, adjust func(*osdproto.Request)) (osd.Reply, error) {
 	var result osd.Reply
 	if cause := s.session.Err(); cause != nil {
 		return result, s.owner.role.Expire(cause)
@@ -208,11 +204,7 @@ func (s *Session) RequestWith(ctx context.Context, request osd.Request, adjust f
 			EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads,
 			LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks}
 		for i, op := range request.Operations {
-			if adjust != nil {
-				input.Operations[i] = conversions.RequestOperation(op)
-			} else {
-				input.Operations[i] = conversions.Operation(op)
-			}
+			input.Operations[i] = convert(op)
 		}
 		if adjust != nil {
 			adjust(&input)

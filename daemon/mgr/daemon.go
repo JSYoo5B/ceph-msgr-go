@@ -158,7 +158,7 @@ type Daemon struct {
 	generations  atomic.Uint64
 	inboundLimit uint64
 	core         *daemoncore.Daemon
-	osds         *objectsession.Sessions
+	osds         *objectsession.Sessions[struct{}]
 
 	// Guarded by the core's lock.
 	mgrEpoch  uint32
@@ -273,7 +273,7 @@ func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, transport 
 	delivery := daemoncore.QueueDelivery(r.daemon.inboundLimit, h.decode,
 		func() error {
 			return &presence.TerminalError{Err: ErrInboundOverflow}
-		})
+		}).Monitor()
 	// Only accepted maps may change State. Serialize the enqueue and
 	// publication with State and admission. Next may consume the map as
 	// soon as Push returns, so publish from a private copy of the fields.

@@ -205,7 +205,7 @@ type Daemon struct {
 	core        *daemoncore.Daemon
 	role        *presenceRole
 	generations atomic.Uint64
-	objects     *objectsession.Sessions
+	objects     *objectsession.Sessions[ControlMessage]
 	// messenger is the open MDS messenger (Serve), at most one.
 	messenger atomic.Pointer[Messenger]
 }
@@ -463,7 +463,7 @@ func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, transport
 	globalID := transport.GlobalID
 	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
 		return decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
-	}, func() error { return &presence.TerminalError{Err: ErrInboundOverflow} })
+	}, func() error { return &presence.TerminalError{Err: ErrInboundOverflow} }).Monitor()
 }
 
 // MonitorSession is a handle bound to one admitted MON session of a
