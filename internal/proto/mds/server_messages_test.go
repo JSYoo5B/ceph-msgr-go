@@ -227,7 +227,9 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 	unsorted.String("1")
 	unsorted.String("a")
 	unsorted.String("2")
-	unsorted.Raw(encodeSessionFront(cephmds.ClientSession{Metadata: map[string]string{"k": "v"}})[SessionHeadBytes+4+5+5:])
+	// Append a valid extended trailer so key order is the only defect.
+	const metadataCountBytes = 4
+	unsorted.Raw(empty7.Data[SessionHeadBytes+metadataCountBytes:])
 	capsWith := func(f func(c *cephmds.Caps)) message.Message {
 		c := *in["caps-flush"].Caps
 		f(&c)
@@ -282,16 +284,35 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 		"cap release count": mutate("cap-release", func(m *message.Message) { m.Front[releaseItems] = 9 }),
 	}
 	for name, m := range refused {
-		_, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
+		got, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
+		if !known || got != (ClientInbound{}) || !errors.Is(err, message.ErrFrame) {
+			t.Fatalf("%s: known %v, inbound %+v, error %v", name, known, got, err)
+		}
 		want := cephmds.ErrServerMessageContent
 		switch name {
 		case "session v7 without metadata or features", "request head v4", "request head v0":
 			want = cephmds.ErrServerMessageVersion
 		case "reconnect front":
-			want = message.ErrFrame
+			if errors.Is(err, cephmds.ErrServerMessageContent) || errors.Is(err, cephmds.ErrServerMessageVersion) {
+				t.Fatalf("reconnect front must fail the segment check: %v", err)
+			}
+			continue
 		}
-		if !known || !errors.Is(err, want) {
-			t.Fatalf("%s: known %v, got %v, want %v", name, known, err, want)
+		if !errors.Is(err, want) {
+			t.Fatalf("%s: got %v, want %v", name, err, want)
+		}
+		switch name {
+		case "session unsorted metadata":
+			want = ErrSession
+		case "request releases bound", "metric count", "cap release count":
+			want = wire.ErrLimit
+		case "caps export padding":
+			want = cephmds.ErrRequest
+		default:
+			continue
+		}
+		if !errors.Is(err, want) {
+			t.Fatalf("%s: missing cause %v in %v", name, want, err)
 		}
 	}
 }
