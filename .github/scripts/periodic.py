@@ -87,9 +87,12 @@ def table(ledger, names, today):
         counts = [runs(ledger, release, name) for name in names[release]]
         failing = sorted(name for name in names[release] if cell.get(name, {}).get("result") == "fail")
         dates = [cell[name]["last"] for name in names[release] if name in cell]
-        age = "%d days" % (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(min(dates))).days if dates else "never"
-        if dates and len(dates) < len(counts):
-            age += " (some never run)"
+        age = "never"
+        if dates:
+            days = (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(min(dates))).days
+            age = "1 day" if days == 1 else "%d days" % days
+            if len(dates) < len(counts):
+                age += " (some never run)"
         lines.append("| %s | %d of %d | %d | %d | %s | %s | %s |" % (
             release, sum(1 for count in counts if count), len(counts), min(counts), max(counts),
             max(dates, default="never"), age, ", ".join(failing) or "none"))

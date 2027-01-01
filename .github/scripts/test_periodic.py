@@ -88,6 +88,8 @@ class Record(unittest.TestCase):
                             "removed": {"runs": 2, "result": "fail", "last": "2026-01-01"}}}
         self.assertIn("| 20.2.6 | 2 of 3 | 0 | 1 | 2027-01-01 | 4 days (some never run) | Test01 |",
                       periodic.table(ledger, names, "2027-01-02"))
+        self.assertIn("| 1 day (some never run) |",
+                      periodic.table({"20.2.6": {"Test02": ledger["20.2.6"]["Test02"]}}, names, "2027-01-02"))
 
     def test_the_commands_read_and_write_the_ledger(self):
         with tempfile.TemporaryDirectory() as directory, registry(), \
