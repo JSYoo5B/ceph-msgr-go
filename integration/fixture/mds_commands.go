@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -44,23 +42,7 @@ func (c *fixtureCluster) prepareMDSCommands(ctx context.Context, out string) err
 	x := &mdsCommandsScope{}
 	c.mdsCommands = x
 	name := "mds-commands-" + s.token
-	var err error
-	x.client, err = c.cluster.CreateClient(ctx, name, mdsCommandsCaps())
-	if err != nil {
-		return fmt.Errorf("create dedicated MDS command identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.client.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return fmt.Errorf("MDS commands identity: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-commands.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-commands.keyring"), keyring, 0600); err != nil {
+	if err := c.createFixtureIdentity(ctx, fixtureIdentity{name: name, caps: mdsCommandsCaps(), client: &x.client, keyFile: filepath.Join(out, "mds-commands.key"), keyring: true}); err != nil {
 		return err
 	}
 	c.profile.mdsCommandsIdentity = "client." + name

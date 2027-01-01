@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -533,32 +532,42 @@ func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNati
 // daemon has applied at least that MDSMap epoch. MON command completion alone
 // does not prove that the MDS evaluates the next session request with it.
 func (c *fixtureCluster) mdsSessionsSettle(ctx context.Context, check func(mdsSessionsMap) bool) (mdsSessionsMap, uint32, error) {
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		current, err := c.mdsSessionsReadMap(ctx)
+
+	return waitMDSMap(ctx, "MDS sessions native map", check, c.mdsSessionsReadMap, func(ctx context.Context) (uint32, error) {
+		data, err := c.mdsSessionsDaemon(ctx, "status", "--format", "json")
 		if err != nil {
-			return current, 0, err
+			return 0, err
 		}
+		return parseMDSSessionsDaemonEpoch(data)
+	})
+}
+
+func waitMDSMap(ctx context.Context, what string, check func(mdsSessionsMap) bool, read func(context.Context) (mdsSessionsMap, error), daemon func(context.Context) (uint32, error)) (mdsSessionsMap, uint32, error) {
+	var current mdsSessionsMap
+	var epoch uint32
+	seen := "not queried"
+	err := pollUntil(ctx, 250*time.Millisecond, what+" did not settle", func(last *pollEvidence) (bool, error) {
+		next, err := read(ctx)
+		if err != nil {
+			return false, fmt.Errorf("filesystem map: %w", err)
+		}
+		current = next
 		if check(current) {
-			data, err := c.mdsSessionsDaemon(ctx, "status", "--format", "json")
+			value, err := daemon(ctx)
 			if err != nil {
-				return current, 0, err
+				last.record(fmt.Sprintf("last daemon epoch=%s, map=%+v", seen, current), nil)
+				return false, fmt.Errorf("daemon status: %w", err)
 			}
-			epoch, err := parseMDSSessionsDaemonEpoch(data)
-			if err != nil {
-				return current, 0, err
-			}
+			epoch = value
+			seen = strconv.FormatUint(uint64(epoch), 10)
 			if epoch >= current.Epoch {
-				return current, epoch, nil
+				return true, nil
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return current, 0, fmt.Errorf("MDS sessions native map did not settle (last %+v): %w", current, ctx.Err())
-		case <-tick.C:
-		}
-	}
+		last.record(fmt.Sprintf("last daemon epoch=%s, map=%+v", seen, current), nil)
+		return false, nil
+	})
+	return current, epoch, err
 }
 
 func (c *fixtureCluster) mdsSessionsWaitDaemonConfig(ctx context.Context, name, want string) (string, error) {
@@ -624,27 +633,8 @@ func (c *fixtureCluster) prepareMDSSessions(ctx context.Context, out string) err
 	x.baseline.BlocklistObservedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	x.baselineReady = true
 	// Record the identity name before the provider mutation creates it.
-	x.identityCreateIntent = true
-	if err := c.mdsSessionsJournal(); err != nil {
-		return err
-	}
 	name := "mds-sessions-foreign-" + s.token
-	x.foreign, err = c.cluster.CreateClient(ctx, name, mdsSessionsForeignCaps(x.foreignFS))
-	if err != nil {
-		return fmt.Errorf("create dedicated MDS sessions foreign identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.foreign.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-sessions-foreign.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-sessions-foreign.keyring"), keyring, 0600); err != nil {
+	if err := c.provisionIdentities(ctx, c.mdsSessionsJournal, fixtureIdentity{name: name, caps: mdsSessionsForeignCaps(x.foreignFS), intent: &x.identityCreateIntent, client: &x.foreign, keyFile: filepath.Join(out, "mds-sessions-foreign.key"), keyring: true}); err != nil {
 		return err
 	}
 	c.profile.mdsSessionsForeignIdentity = "client." + name

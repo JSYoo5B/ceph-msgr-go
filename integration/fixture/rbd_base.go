@@ -657,42 +657,12 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 		return errors.New("owned RBD pool missing from the native OSDMap")
 	}
 	x.poolID = owned.ID
-	x.goIntent = true
-	if err := c.rbdBaseJournal(); err != nil {
+	if err := c.provisionIdentities(ctx, c.rbdBaseJournal,
+		fixtureIdentity{name: "rbd-base-" + token, caps: x.caps(), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "rbd-base.key")},
+		fixtureIdentity{name: "rbd-base-native-" + token, caps: x.caps(), intent: &x.nativeIntent, client: &x.native},
+	); err != nil {
 		return err
 	}
-	x.goClient, err = c.cluster.CreateClient(ctx, "rbd-base-"+token, x.caps())
-	if err != nil {
-		return fmt.Errorf("create dedicated RBD base identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.goClient.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "rbd-base.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	x.nativeIntent = true
-	if err := c.rbdBaseJournal(); err != nil {
-		return err
-	}
-	x.native, err = c.cluster.CreateClient(ctx, "rbd-base-native-"+token, x.caps())
-	if err != nil {
-		return fmt.Errorf("create dedicated native RBD oracle identity: %w", err)
-	}
-	nativeKeyring, err := connectionKeyring(x.native.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	if _, err := mdsSessionsKeyringSecret(nativeKeyring); err != nil {
-		return err
-	}
-	// The native-only key stays in memory and reaches each worker on its
-	// standard input (runKeyedNative); no host keyring file is written.
 	c.profile.rbdBaseIdentity = "client.rbd-base-" + token
 	m, err = c.rbdBaseBegin("native-setup", x.plan.Image, 0)
 	if err != nil {

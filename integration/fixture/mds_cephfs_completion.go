@@ -1070,9 +1070,9 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 		return errors.Join(err, errors.New("MDS CephFS completion acceptance requires a filesystem that already allows snapshots"))
 	}
 	x.baselineReady = true
-	if err := c.provisionCephFS(ctx, c.mdsCephFSCompletionJournal,
-		cephFSIdentity{name: "mds-cephfs-completion-" + s.token, caps: mdsCephFSCompletionGoCapsFor(c.profile, s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-completion.key")},
-		cephFSIdentity{name: "mds-cephfs-completion-native-" + s.token, caps: mdsCephFSCompletionNativeCapsFor(c.profile, s.name), intent: &x.nativeIntent, client: &x.native},
+	if err := c.provisionIdentities(ctx, c.mdsCephFSCompletionJournal,
+		fixtureIdentity{name: "mds-cephfs-completion-" + s.token, caps: mdsCephFSCompletionGoCapsFor(c.profile, s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-completion.key")},
+		fixtureIdentity{name: "mds-cephfs-completion-native-" + s.token, caps: mdsCephFSCompletionNativeCapsFor(c.profile, s.name), intent: &x.nativeIntent, client: &x.native},
 	); err != nil {
 		return err
 	}

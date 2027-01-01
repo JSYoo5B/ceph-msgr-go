@@ -185,6 +185,8 @@ func TestMDSFinishBudgetsIncludeReadbackAndRemoval(t *testing.T) {
 		p     profile
 		extra time.Duration
 	}{
+		{profile{mdsFresh: true, mdsCephFSRanks: true}, time.Minute + 2*mdsRestoreBound + 2*mdsCheckBound + 3*90*time.Second + 2*identityRemoveBound},
+		{profile{mdsFresh: true, mdsCephFSRanks: true, mdsCephFSRanksReplay: true}, time.Minute + 2*mdsRestoreBound + 2*mdsCheckBound + 5*90*time.Second + 2*identityRemoveBound},
 		{profile{mdsFresh: true, mdsCephFS: true}, 3*30*time.Second + mdsRestoreBound + 2*mdsCheckBound + 4*identityRemoveBound},
 		{profile{mdsFresh: true, mdsCephFSData: true}, mdsCephFSDataOSDRestartWait + mdsReaderBound + 2*mdsRestoreBound + mdsCheckBound + 2*identityRemoveBound},
 		{profile{mdsFresh: true, mdsSessions: true}, 2*mdsRestoreBound + 2*mdsCheckBound + identityRemoveBound},

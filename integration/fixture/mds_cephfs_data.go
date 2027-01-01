@@ -768,9 +768,9 @@ func (c *fixtureCluster) prepareMDSCephFSData(ctx context.Context, out string) e
 		return errors.New("DATA journal and client transport must be running before acceptance")
 	}
 	x.baselineReady = true
-	if err := c.provisionCephFS(ctx, c.mdsCephFSDataJournal,
-		cephFSIdentity{name: "mds-cephfs-data-" + s.token, caps: mdsCephFSDataGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-data.key")},
-		cephFSIdentity{name: "mds-cephfs-data-native-" + s.token, caps: mdsCephFSDataNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
+	if err := c.provisionIdentities(ctx, c.mdsCephFSDataJournal,
+		fixtureIdentity{name: "mds-cephfs-data-" + s.token, caps: mdsCephFSDataGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-data.key")},
+		fixtureIdentity{name: "mds-cephfs-data-native-" + s.token, caps: mdsCephFSDataNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
 	); err != nil {
 		return err
 	}
@@ -935,8 +935,13 @@ func (x *mdsCephFSDataScope) extra(action, target string) []string {
 	return nil
 }
 
-func (c *fixtureCluster) mdsCephFSDataAct(ctx context.Context, id int64, action mdsCephFSDataAction, result *mdsCephFSDataResult) error {
-	s, x := c.mdsFresh, c.mdsCephFSData
+func (c *fixtureCluster) mdsCephFSDataAct(ctx context.Context, id int64, action mdsCephFSDataAction, result *mdsCephFSDataResult) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("DATA %s: %w", action.name, err)
+		}
+	}()
+	x := c.mdsCephFSData
 	if x.restart.pending() {
 		return errors.New("MDS CephFS data action refused while the owned restart is not adopted")
 	}
@@ -952,24 +957,35 @@ func (c *fixtureCluster) mdsCephFSDataAct(ctx context.Context, id int64, action 
 		return c.mdsCephFSDataRestartAct(ctx, id, action, result)
 	}
 	if action.name == "observe" {
-		sessions, _, err := c.mdsCephFSDataSessions(ctx)
-		if err != nil {
-			return err
-		}
-		result.Sessions = sessions
-		for _, session := range sessions {
-			if session.ID == action.gid && session.AuthID == "mds-cephfs-data-"+s.token && x.owned[session.Address] == 0 {
-				// The test named this owned identity's GlobalID: its address
-				// is owned evidence for cleanup of a later blocklist entry.
-				x.owned[session.Address] = session.ID
-				if err := c.mdsCephFSDataJournal(); err != nil {
-					return err
-				}
-			}
-		}
-		result.Blocklist, err = c.mdsSessionsBlocklist(ctx)
+
+		return c.observeDataSessions(ctx, action, result)
+	}
+	return c.applyDataNative(ctx, id, action, result)
+}
+
+func (c *fixtureCluster) observeDataSessions(ctx context.Context, action mdsCephFSDataAction, result *mdsCephFSDataResult) error {
+	s, x := c.mdsFresh, c.mdsCephFSData
+	sessions, _, err := c.mdsCephFSDataSessions(ctx)
+	if err != nil {
 		return err
 	}
+	result.Sessions = sessions
+	for _, session := range sessions {
+		if session.ID == action.gid && session.AuthID == "mds-cephfs-data-"+s.token && x.owned[session.Address] == 0 {
+			// The test named this owned identity's GlobalID: its address
+			// is owned evidence for cleanup of a later blocklist entry.
+			x.owned[session.Address] = session.ID
+			if err := c.mdsCephFSDataJournal(); err != nil {
+				return err
+			}
+		}
+	}
+	result.Blocklist, err = c.mdsSessionsBlocklist(ctx)
+	return err
+}
+
+func (c *fixtureCluster) applyDataNative(ctx context.Context, id int64, action mdsCephFSDataAction, result *mdsCephFSDataResult) error {
+	x := c.mdsCephFSData
 	if action.name == "object-bytes" && !c.profile.admits(capMDSWritebackMixed) {
 		return errors.New("DATA object-bytes view requires capability " + capMDSWritebackMixed.name)
 	}

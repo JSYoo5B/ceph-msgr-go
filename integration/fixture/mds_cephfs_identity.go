@@ -14,8 +14,8 @@ import (
 )
 
 // Journal the intent before creation and retain even a partial handle.
-// Only Go clients need a key file. The native oracle reads its key on stdin.
-type cephFSIdentity struct {
+// Set keyFile only for clients that read a file. Some also require the full keyring.
+type fixtureIdentity struct {
 	name    string
 	caps    ceph.ClientCaps
 	intent  *bool
@@ -24,35 +24,44 @@ type cephFSIdentity struct {
 	keyring bool
 }
 
-func (c *fixtureCluster) provisionCephFS(ctx context.Context, journal func() error, identities ...cephFSIdentity) error {
+func (c *fixtureCluster) provisionIdentities(ctx context.Context, journal func() error, identities ...fixtureIdentity) error {
 	for _, id := range identities {
 		*id.intent = true
 		if err := journal(); err != nil {
 			return err
 		}
-		client, err := c.cluster.CreateClient(ctx, id.name, id.caps)
-		*id.client = client
-		if err != nil {
-			return fmt.Errorf("create %s: %w", id.name, err)
-		}
-		ring, err := connectionKeyring(client.ConnectionConfig())
-		if err != nil {
+		if err := c.createFixtureIdentity(ctx, id); err != nil {
 			return err
 		}
-		key, err := mdsSessionsKeyringSecret(ring)
-		if err != nil {
+	}
+	return nil
+}
+
+// Fresh filesystem and command identities have no separate intent journal.
+// They use the same handle retention and key validation as journaled clients.
+func (c *fixtureCluster) createFixtureIdentity(ctx context.Context, id fixtureIdentity) error {
+	client, err := c.cluster.CreateClient(ctx, id.name, id.caps)
+	*id.client = client
+	if err != nil {
+		return fmt.Errorf("create %s: %w", id.name, err)
+	}
+	ring, err := connectionKeyring(client.ConnectionConfig())
+	if err != nil {
+		return err
+	}
+	key, err := mdsSessionsKeyringSecret(ring)
+	if err != nil {
+		return err
+	}
+	if id.keyFile == "" {
+		return nil
+	}
+	if err := os.WriteFile(id.keyFile, []byte(key+"\n"), 0600); err != nil {
+		return err
+	}
+	if id.keyring {
+		if err := os.WriteFile(id.keyFile+"ring", ring, 0600); err != nil {
 			return err
-		}
-		if id.keyFile == "" {
-			continue
-		}
-		if err := os.WriteFile(id.keyFile, []byte(key+"\n"), 0600); err != nil {
-			return err
-		}
-		if id.keyring {
-			if err := os.WriteFile(id.keyFile+"ring", ring, 0600); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

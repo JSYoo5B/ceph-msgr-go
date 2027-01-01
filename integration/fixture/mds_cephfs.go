@@ -722,10 +722,10 @@ func (c *fixtureCluster) prepareMDSCephFS(ctx context.Context, out string) error
 	}
 	x.baselineReady = true
 	// Record each identity name before the provider mutation creates it.
-	if err := c.provisionCephFS(ctx, c.mdsCephFSJournal,
-		cephFSIdentity{name: "mds-cephfs-" + s.token, caps: mdsCephFSGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs.key"), keyring: true},
-		cephFSIdentity{name: "mds-cephfs-native-" + s.token, caps: mdsCephFSNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
-		cephFSIdentity{name: "mds-cephfs-recovery-" + s.token, caps: mdsCephFSRecoveryCaps(s.name), intent: &x.recIntent, client: &x.recClient, keyFile: filepath.Join(out, "mds-cephfs-recovery.key"), keyring: true},
+	if err := c.provisionIdentities(ctx, c.mdsCephFSJournal,
+		fixtureIdentity{name: "mds-cephfs-" + s.token, caps: mdsCephFSGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs.key"), keyring: true},
+		fixtureIdentity{name: "mds-cephfs-native-" + s.token, caps: mdsCephFSNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
+		fixtureIdentity{name: "mds-cephfs-recovery-" + s.token, caps: mdsCephFSRecoveryCaps(s.name), intent: &x.recIntent, client: &x.recClient, keyFile: filepath.Join(out, "mds-cephfs-recovery.key"), keyring: true},
 	); err != nil {
 		return err
 	}
