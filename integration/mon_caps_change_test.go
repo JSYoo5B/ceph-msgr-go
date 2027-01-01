@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // A MON capability change made with `auth caps` while a client holds a MON
@@ -74,7 +75,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 		return 0
 	}
 	held := dial()
-	if code := attempt(held); code != -13 {
+	if code := attempt(held); code != -cephEACCES {
 		t.Fatal("config write under mon 'allow r'", code)
 	}
 	if read, err := held.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid"}`)}); err != nil || read.Code != 0 {
@@ -87,7 +88,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	if fresh != 0 {
 		t.Fatal("a newly dialed client did not get the widened grant", fresh)
 	}
-	if existing != 0 && existing != -13 {
+	if existing != 0 && existing != -cephEACCES {
 		t.Fatal("existing session answered neither the old nor the new grant", existing)
 	}
 }

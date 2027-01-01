@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // TestCephConfigCommandsIntegration reads back a config change and removes it
@@ -62,7 +63,7 @@ func waitIostatState(t *testing.T, c *control.Client, ctx context.Context, enabl
 	for {
 		result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"iostat"}`)})
 		var commandError *ceph.CommandError
-		missing := errors.As(err, &commandError) && commandError.Code == -95 && strings.Contains(result.Message, "Module 'iostat' is not enabled")
+		missing := errors.As(err, &commandError) && commandError.Code == -cephEOPNOTSUPP && strings.Contains(result.Message, "Module 'iostat' is not enabled")
 		if enabled && err == nil && strings.Contains(string(result.Data), "B/s") || !enabled && missing {
 			if missing {
 				t.Logf("disabled module preserves server code=%d and status", result.Code)

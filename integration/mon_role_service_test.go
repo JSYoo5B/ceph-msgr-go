@@ -696,7 +696,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *mon
 		defer stop()
 		for {
 			result, err := admin.MonCommand(cleanup, ceph.Command{JSON: []byte(`{"prefix":"mon rm","name":"` + name + `"}`)})
-			if err == nil && (result.Code == 0 || result.Code == -2) {
+			if err == nil && (result.Code == 0 || result.Code == -cephENOENT) {
 				t.Logf("mon rm %s: code %d", name, result.Code)
 				return
 			}

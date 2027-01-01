@@ -5,21 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MPoolOp is the only route to self-managed snapshot ids (no CLI command
@@ -39,11 +39,7 @@ import (
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore run=^TestCephMon(MapVersion(LeaderStop)?|PoolOp(FilesystemPool|LeaderStop|LostReply|ScopedCaps)?|ServiceMap|Statfs)Integration$
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -101,7 +97,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 			t.Fatal("repeated removal is not idempotent", again, err)
 		}
 		_, err = c.PoolOp(ctx, control.PoolOpRequest{Pool: selfPool, Op: control.SelfManagedSnapshotRemove, Snapshot: native.SnapID + 100})
-		if !errors.As(err, &refused) || refused.Code != -2 {
+		if !errors.As(err, &refused) || refused.Code != -cephENOENT {
 			t.Fatal("an id beyond the sequence was not ENOENT", err)
 		}
 		// Removing the id that holds a clone makes the OSDs trim it: the independent
@@ -111,7 +107,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		}
 		deadline := time.Now().Add(120 * time.Second)
 		for {
-			if state := poolObserveSnap(t, ctx, 1, object, "", "", native.SnapID); state.Code == -2 || !bytes.Equal(state.Data, original) {
+			if state := poolObserveSnap(t, ctx, 1, object, "", "", native.SnapID); state.Code == -cephENOENT || !bytes.Equal(state.Data, original) {
 				t.Logf("clone for the removed id %d trimmed (native code %d)", native.SnapID, state.Code)
 				break
 			}
@@ -172,10 +168,10 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 			req  control.PoolOpRequest
 			code int32
 		}{
-			"pool snapshot in a self-managed pool": {control.PoolOpRequest{Pool: selfPool, Op: control.PoolSnapshotCreate, Name: "x"}, -22},
-			"self-managed id in a pool-snap pool":  {control.PoolOpRequest{Pool: namedPool, Op: control.SelfManagedSnapshotCreate}, -22},
-			"snapshot operation on an absent pool": {control.PoolOpRequest{Pool: 99999, Op: control.SelfManagedSnapshotCreate}, -2},
-			"pool snapshot removal on absent pool": {control.PoolOpRequest{Pool: 99999, Op: control.PoolSnapshotRemove, Name: "x"}, -2},
+			"pool snapshot in a self-managed pool": {control.PoolOpRequest{Pool: selfPool, Op: control.PoolSnapshotCreate, Name: "x"}, -cephEINVAL},
+			"self-managed id in a pool-snap pool":  {control.PoolOpRequest{Pool: namedPool, Op: control.SelfManagedSnapshotCreate}, -cephEINVAL},
+			"snapshot operation on an absent pool": {control.PoolOpRequest{Pool: 99999, Op: control.SelfManagedSnapshotCreate}, -cephENOENT},
+			"pool snapshot removal on absent pool": {control.PoolOpRequest{Pool: 99999, Op: control.PoolSnapshotRemove, Name: "x"}, -cephENOENT},
 		} {
 			result, err := c.PoolOp(ctx, request.req)
 			var unknown *messenger.OutcomeUnknownError
@@ -189,41 +185,16 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 	// client pinned to each monitor allocates an id: the sequence is shared,
 	// and at least one of them is a peon.
 	t.Run("every monitor, peons forwarding to the leader", func(t *testing.T) {
-		status := fixtureQuorum(t, ctx, c, true)
-		var leaderAddr string
-		for _, m := range status.Map.Mons {
-			for _, a := range m.Addrs.Vec {
-				if m.Name == status.Leader && a.Type == "v2" {
-					leaderAddr = a.Addr
-				}
-			}
-		}
-		seeds := integrationOptions(t).Monitors
-		if len(seeds) < 2 || leaderAddr == "" {
-			t.Fatal("needs at least two monitors and a known leader address")
-		}
-		before := info(1).SnapSeq
-		last, peons := before, 0
-		for _, seed := range seeds {
-			options := integrationOptions(t)
-			options.Monitors = []string{seed}
-			options.EnableOSD = true
-			if isReplicatedPGFixtureProfile() {
-				options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-			}
-			pinned, err := control.Dial(ctx, options)
-			if err != nil {
-				t.Fatal(err)
-			}
+		last, peons := info(1).SnapSeq, 0
+		for _, pinned := range pinnedMonitorClients(t, ctx, c) {
 			endpoint := pinned.Snapshot().Monitor.Endpoint
 			result, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: selfPool, Op: control.SelfManagedSnapshotCreate})
-			_ = pinned.Close()
 			id, idErr := result.SnapshotID()
 			if err != nil || idErr != nil || id != last+1 {
 				t.Fatalf("allocation through %s: id %d after %d: %v %v", endpoint, id, last, err, idErr)
 			}
 			last = id
-			leader := strings.Contains(endpoint, leaderAddr)
+			leader := pinned.Leader
 			if !leader {
 				peons++
 			}
@@ -241,15 +212,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 	// identity with only "allow r" for mon and osd is answered EPERM (not
 	// dropped) for every kind, and the native pool state does not move.
 	t.Run("capability refusals are EPERM", func(t *testing.T) {
-		options := integrationOptions(t)
-		encoded, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "readonly.key"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-			t.Fatal(err)
-		}
-		options.Identity = "client.readonly"
+		options := restrictedOptions(t, "readonly")
 		// Admission follows the fixture's OSD profile, as for the admin client.
 		options.EnableOSD = true
 		if isReplicatedPGFixtureProfile() {
@@ -271,7 +234,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		} {
 			result, err := readonly.PoolOp(ctx, req)
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.As(err, &refused) || errors.As(err, &unknown) || refused.Code != -1 || result.Code != -1 || result.Epoch == 0 {
+			if !errors.As(err, &refused) || errors.As(err, &unknown) || refused.Code != -cephEPERM || result.Code != -cephEPERM || result.Epoch == 0 {
 				t.Fatal(name, "expected a known EPERM reply", result, err)
 			}
 		}
@@ -293,11 +256,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 //
 //scenario:covers Messenger/CephX
 func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	_, _, base, _ := fixture(t)
+	_, _, base, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -383,11 +342,7 @@ func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
@@ -496,11 +451,7 @@ func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 //
 //scenario:covers Messenger/CephX
 func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -548,7 +499,7 @@ func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
 		"pool snapshot in the granted pool":    {Pool: granted, Op: control.PoolSnapshotCreate, Name: "scoped"},
 	} {
 		result, err := scoped.PoolOp(ctx, req)
-		if !errors.As(err, &refused) || refused.Code != -1 || result.Code != -1 {
+		if !errors.As(err, &refused) || refused.Code != -cephEPERM || result.Code != -cephEPERM {
 			t.Fatal(name, "expected EPERM", result, err)
 		}
 	}

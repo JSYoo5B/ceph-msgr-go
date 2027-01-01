@@ -3,17 +3,14 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -101,14 +98,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 			options.MaxInFlight = 1
 			options.ConnectTimeout = 2 * time.Second
 			options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
-			dial := options.DialContext
-			options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-				_, role, _ := testcluster.SplitPeer(endpoint)
-				if role == "mgr.a" || role == "mgr.b" {
-					managerDials.Add(1)
-				}
-				return dial(ctx, network, endpoint)
-			}
+			countManagerDials(&options, &managerDials)
 			fault = installSeedPathFault(&options)
 		}
 		c, err := control.Dial(ctx, options)
@@ -135,31 +125,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 
 	// Hold the sole command slot before transmission while config, log and
 	// digest registration proceed independently on the same admitted session.
-	held, stopHeld := context.WithCancel(ctx)
-	gate := &configSlotContext{Context: held, entered: make(chan struct{}), release: make(chan struct{})}
-	finished := make(chan error, 1)
-	heldDone := make(chan struct{})
-	go func() {
-		defer close(heldDone)
-		_, err := subject.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
-		finished <- err
-	}()
-	t.Cleanup(func() {
-		stopHeld()
-		gate.unblock()
-		joined, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		defer stop()
-		select {
-		case <-heldDone:
-		case <-joined.Done():
-			t.Error("held hostname test command did not join")
-		}
-	})
-	select {
-	case <-gate.entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	releaseSlot := holdCommandSlot(t, ctx, subject)
 	logs, err := subject.WatchLogs(ctx, control.LogOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -177,17 +143,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	want["fixture-host-a"] = "43"
 	waitEffectiveConfig(t, ctx, viewers["fixture-host-a"].stream, map[string]string{configFixtureOption: "43"})
 	verifyNativeHostnameConfig(t, ctx, controlDir, "subscriptions", want)
-	stopHeld()
-	gate.unblock()
-	select {
-	case err := <-finished:
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
-			t.Fatal("held unsent command lost cancellation", err)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	releaseSlot()
 
 	for hostname, v := range viewers {
 		if err := v.stream.Close(); err != nil {
