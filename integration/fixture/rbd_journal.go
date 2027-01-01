@@ -403,7 +403,7 @@ func rbdJournalChangePrimary(ctx context.Context, pool string, objects []string,
 			m := &r.Objects[i]
 			after, err := ops.place(ctx, m.Object)
 			if err != nil {
-				return r, err
+				return r, fmt.Errorf("read placement of PG %s (last %+v): %w", m.Before.PGID, m.After, err)
 			}
 			m.After = after
 			if ops.primaryTemp != nil {
@@ -417,11 +417,11 @@ func rbdJournalChangePrimary(ctx context.Context, pool string, objects []string,
 			return r, nil
 		}
 		if !time.Now().Before(deadline) {
-			return r, errors.New("the acting primary did not move")
+			return r, fmt.Errorf("the acting primary did not move (last placements %.1024s): %w", fmt.Sprintf("%+v", r.Objects), context.DeadlineExceeded)
 		}
 		select {
 		case <-ctx.Done():
-			return r, ctx.Err()
+			return r, fmt.Errorf("waiting for primary movement (last placements %.1024s): %w", fmt.Sprintf("%+v", r.Objects), ctx.Err())
 		case <-time.After(ops.pause):
 		}
 	}

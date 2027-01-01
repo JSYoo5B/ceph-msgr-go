@@ -556,19 +556,18 @@ func mdsCephFSCharmapRankUnheld(status mdsCephFSRankStatus) bool {
 func (c *fixtureCluster) mdsCephFSCharmapOrderedFire(ctx context.Context, id int64, armed uint64, o *mdsCephFSCharmapOrdered) error {
 	var requireErr error
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
-	for requireErr == nil && o.BeforeRequire == nil {
+	requireErr = pollUntil(bounded, 250*time.Millisecond, "MDS CephFS charmap ordered requirement: rank 0 did not become failed and unheld", func(last *pollEvidence) (bool, error) {
 		status, err := c.mdsCephFSCompletionRankStatus(bounded, armed)
-		switch {
-		case err != nil:
-			requireErr = err
-		case mdsCephFSCharmapRankUnheld(status) && !status.ArmedPresent:
-			o.BeforeRequire = &status
-		case bounded.Err() != nil:
-			requireErr = fmt.Errorf("MDS CephFS charmap ordered requirement: rank 0 did not become failed and unheld: %w", bounded.Err())
-		default:
-			time.Sleep(250 * time.Millisecond)
+		if err != nil {
+			return false, err
 		}
-	}
+		last.record(status, nil)
+		if !mdsCephFSCharmapRankUnheld(status) || status.ArmedPresent {
+			return false, nil
+		}
+		o.BeforeRequire = &status
+		return true, nil
+	})
 	stop()
 	if requireErr == nil {
 		o.Required, requireErr = c.mdsCephFSCharmapRequireCommand(ctx, id, true, nil)
@@ -631,28 +630,14 @@ func (c *fixtureCluster) mdsCephFSCharmapJoinableReconcile(ctx context.Context) 
 func (c *fixtureCluster) mdsCephFSCharmapSettle(ctx context.Context, required bool) error {
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		current, err := c.mdsSessionsReadMap(bounded)
-		if err != nil {
-			return err
-		}
-		if mdsCephFSCharmapRequiresOnly(current, required) {
-			daemon, err := c.mdsCephFSCompletionStatus(bounded)
-			if err != nil {
-				return err
-			}
-			if daemon.MDSMapEpoch >= current.Epoch {
-				return nil
-			}
-		}
-		select {
-		case <-bounded.Done():
-			return fmt.Errorf("MDS CephFS charmap requirement did not settle: %w", bounded.Err())
-		case <-tick.C:
-		}
-	}
+
+	_, _, err := waitMDSMap(bounded, fmt.Sprintf("MDS CephFS charmap requirement (required=%t)", required), func(m mdsSessionsMap) bool {
+		return mdsCephFSCharmapRequiresOnly(m, required)
+	}, c.mdsSessionsReadMap, func(ctx context.Context) (uint32, error) {
+		status, err := c.mdsCephFSCompletionStatus(ctx)
+		return status.MDSMapEpoch, err
+	})
+	return err
 }
 
 // mdsCephFSCharmapReconcile removes a requirement the run left behind. It

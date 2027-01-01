@@ -276,18 +276,18 @@ func (ops rbdJournalFenceOps) awaitMap(ctx context.Context, pgid string, epoch u
 		// The PG's own map epoch is its query's.
 		q, err := ops.held.query(ctx, pgid)
 		if err != nil {
-			return last, polls, fmt.Errorf("read the map epoch of PG %s: %w", pgid, err)
+			return last, polls, fmt.Errorf("read the map epoch of PG %s (last %d, want %d): %w", pgid, last.Epoch, epoch, err)
 		}
 		last = q
 		if q.Epoch >= epoch {
 			return last, polls, nil
 		}
 		if err := ops.fetch(ctx, pgid); err != nil {
-			return last, polls, fmt.Errorf("request the fenced map for PG %s: %w", pgid, err)
+			return last, polls, fmt.Errorf("request the fenced map for PG %s (last %d, want %d): %w", pgid, last.Epoch, epoch, err)
 		}
 		select {
 		case <-ctx.Done():
-			return last, polls, fmt.Errorf("PG %s did not reach the fenced map: %w", pgid, ctx.Err())
+			return last, polls, fmt.Errorf("PG %s did not reach the fenced map (last %d, want %d): %w", pgid, last.Epoch, epoch, ctx.Err())
 		case <-time.After(ops.pause):
 		}
 	}
@@ -568,7 +568,7 @@ func rbdJournalObservePrimaryDead(ctx context.Context, osd int, address string, 
 		}
 		select {
 		case <-ctx.Done():
-			return r, ctx.Err()
+			return r, fmt.Errorf("primary-dead window for osd.%d (last sample %.1024s): %w", osd, fmt.Sprintf("%+v", sample), ctx.Err())
 		case <-time.After(pause):
 		}
 	}

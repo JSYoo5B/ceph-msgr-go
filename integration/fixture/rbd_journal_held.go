@@ -452,7 +452,7 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 	sleep := func() error {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("%s: last PG %s epoch %d down %v ops %d: %w", action, r.PGID, r.Epoch, r.Down, len(r.Ops), ctx.Err())
 		case <-time.After(ops.pause):
 			return nil
 		}

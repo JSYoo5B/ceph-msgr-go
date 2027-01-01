@@ -167,7 +167,7 @@ func TestJournalCatchUpInterruptedRead(t *testing.T) {
 				t.Fatal(calls, err)
 			}
 			if mismatch {
-				if errors.Is(err, cause) || !strings.Contains(err.Error(), "digest mismatch") {
+				if errors.Is(err, cause) || !strings.Contains(err.Error(), "digest mismatch") || !strings.Contains(err.Error(), "older") || !strings.Contains(err.Error(), "wanted") {
 					t.Fatal(err)
 				}
 			} else if !errors.Is(err, cause) {
@@ -254,4 +254,79 @@ func TestPollRecoveryAfterIncompleteCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestIdentityJournalBeforeCreation(t *testing.T) {
+	var first, second bool
+	failure := errors.New("journal unavailable")
+	c := fixtureCluster{}
+	err := c.provisionIdentities(t.Context(), func() error {
+		if !first || second {
+			t.Fatal("wrong intent at journal write")
+		}
+		return failure
+	}, fixtureIdentity{intent: &first}, fixtureIdentity{intent: &second})
+	if !errors.Is(err, failure) || !first || second {
+		t.Fatalf("provisioning after journal failure: %t, %t, %v", first, second, err)
+	}
+}
+
+func TestMapWaitReportsRequirementAndDaemon(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			m := mdsSessionsMap{Epoch: 19}
+			if applied {
+				m.Required = map[string]string{mdsCephFSCharmapFeatureKey: mdsCephFSCharmapFeature}
+			}
+			_, _, err := waitMDSMap(ctx, "charmap", func(v mdsSessionsMap) bool { return mdsCephFSCharmapRequiresOnly(v, true) }, func(context.Context) (mdsSessionsMap, error) { return m, nil }, func(context.Context) (uint32, error) {
+				if !applied {
+					t.Fatal("read daemon before requirement")
+				}
+				return 17, nil
+			})
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "Epoch:19") {
+				t.Fatal(err)
+			}
+			if applied && (!strings.Contains(err.Error(), "daemon epoch=17") || !strings.Contains(err.Error(), mdsCephFSCharmapFeature)) {
+				t.Fatal(err)
+			}
+			if !applied && !strings.Contains(err.Error(), "daemon epoch=not queried") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestJournalCatchUpReadErrorAfterDigest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		failure := errors.New("read unavailable")
+		calls := 0
+		err := waitJournalObject(ctx, "target", func(context.Context) (string, error) {
+			calls++
+			if calls == 1 {
+				return "stale", nil
+			}
+			return "", failure
+		})
+		if !errors.Is(err, failure) || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "stale") || !strings.Contains(err.Error(), "target") {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestFixtureActionErrorNamesPhase(t *testing.T) {
+	c := fixtureCluster{mdsCephFS: &mdsCephFSScope{}, mdsCephFSRanks: &mdsCephFSRanksScope{}}
+	for phase, err := range map[string]error{
+		"restart-pause":   c.mdsCephFSRestartAct(t.Context(), 1, mdsCephFSAction{name: "restart-pause"}, nil),
+		"takeover-fire":   c.mdsCephFSRanksTakeoverAct(t.Context(), 2, mdsCephFSRanksAction{name: "takeover-fire"}, nil),
+		"push-cache-drop": c.mdsCephFSPushAct(t.Context(), 3, mdsCephFSAction{name: "push-cache-drop"}, nil),
+	} {
+		if err == nil || !strings.HasPrefix(err.Error(), phase+": ") {
+			t.Errorf("%s: %v", phase, err)
+		}
+	}
 }

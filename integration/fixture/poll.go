@@ -54,14 +54,11 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-// sampleWindow calls sample on a schedule of one call per every from its
-// start, the duration of a call not added to the interval, and once more when
-// window has elapsed. It goes on until a sample begun at or after the end of
-// window has returned and minimum samples were taken: a status query that
-// takes seconds while a fault holds thins the schedule (one cut window once
-// took 3 samples in 32.6 s), and a sample past its scheduled start follows at
-// once. It returns the seconds from the
-// first sample's start to the last sample's end.
+// sampleWindow schedules samples from the start of the window. Overdue
+// samples run immediately. A slow status query can thin the schedule, so
+// sampling continues until at least minimum samples have completed and one
+// began at or after the end of the window. It returns the elapsed seconds
+// from the first sample's start to the last sample's end.
 func sampleWindow(ctx context.Context, window, every time.Duration, minimum int, sample func() error) (float64, error) {
 	if window <= 0 || every <= 0 || minimum < 1 {
 		return 0, errors.New("invalid sampling window")

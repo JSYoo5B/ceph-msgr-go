@@ -237,13 +237,13 @@ func rbdLockAdvanceMap(ctx context.Context, pool string, ops rbdLockAdvanceOps) 
 				}
 				select {
 				case <-ctx.Done():
-					return r, ctx.Err()
+					return r, fmt.Errorf("lock settle at epoch %d (target %d, last operations %d): %w", r.EpochAfter, r.EpochTarget, len(r.OpsAfter), ctx.Err())
 				case <-time.After(ops.pause):
 				}
 			}
 		}
 	}
-	return r, errors.New("the OSDMap epoch did not reach its target")
+	return r, fmt.Errorf("the OSDMap epoch did not reach its target (last %d, want %d)", r.EpochAfter, r.EpochTarget)
 }
 
 // decodeRBDLockOps projects one OSD's `dump_ops_in_flight` output. Only
