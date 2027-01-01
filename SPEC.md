@@ -726,6 +726,26 @@ and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even dur
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
 
+**OSD peers during an upgrade.** The Go OSD role and its cluster peers
+support Tentacle from 20.2.4 and Umbrella from 21.2.2. Before booting a Go
+OSD or opening cluster links, the consumer must check the current
+`ceph osd dump -f json` for `require_osd_release` of `tentacle` or
+`umbrella` and verify each peer's patch with `ceph osd metadata`.
+If the floor or a peer is unknown, wait. A MON upgrade can leave Reef
+OSDs on the way to Tentacle or Squid OSDs on the way to either release.
+Wait for their upgrade and the raised OSD floor. The module delivers raw
+OSDMaps and does not enforce that check. A Tentacle floor alone is no
+evidence for a particular mixed deployment.
+
+A 3/1 MOSDECSubOpRead (Reef or Squid 19.2.8) lacks cost, and a 1/1
+MOSDScrubReserve (Reef) lacks nonce and wait-for-resources. Accepting
+these requests would not make the reverse path interoperable. In
+`src/osd/ECMsgTypes.cc` at v18.2.7 and v19.2.8, ECSubReadReply reads
+version 1 and cannot consume the newer 2/2 or 3/2 payloads that the
+consumer can supply. The role ends the cluster session with
+`ceph/osd.ErrOSDPeerVersion` reporting the received and admitted header
+versions. A newer header alone cannot prove a peer's release.
+
 Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
 and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
 Sessions retain the capability layout observed in pushes for subsequent

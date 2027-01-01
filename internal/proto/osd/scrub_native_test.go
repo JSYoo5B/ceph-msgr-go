@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -42,6 +43,16 @@ func TestOSDScrubMatchesNative(t *testing.T) {
 		}
 	}
 	p := peeringProof{vectors: proof.Fixtures}
+	// Construct pre-Tentacle forms from the native Tentacle vectors.
+	// These are refusal tests, not evidence from an older live peer.
+	reserve := p.message(t, fmt.Sprintf("reserve%d", cephosd.ScrubRequest))
+	reserve.Version = 1
+	reserve.Front = reserve.Front[:len(reserve.Front)-5] // no nonce or wait flag
+	r, err := DecodeOSDScrubReserve(reserve, 1<<20)
+	checkOldOSDRefusal(t, err, "header 1/1", "Reef")
+	if !reflect.ValueOf(r).IsZero() {
+		t.Fatal("returned a partial scrub reservation")
+	}
 	pg := cephosd.SPGID{PG: ceph.PGID{Seed: 3, Pool: 6}, Shard: 2}
 	from := ceph.PGShard{OSD: 7, Shard: 1}
 	for op := cephosd.ScrubRequest; op <= cephosd.ScrubReject; op++ {
@@ -123,5 +134,13 @@ func TestScrubInvalidContent(t *testing.T) {
 	m.Front[len(m.Front)-14] = 0
 	if _, err := DecodeOSDRepScrub(m, 1024); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("seed", err)
+	}
+}
+
+func checkOldOSDRefusal(t *testing.T, err error, header, layout string) {
+	t.Helper()
+	if !errors.Is(err, cephosd.ErrOSDPeerVersion) || !errors.Is(err, wire.ErrVersion) || !errors.Is(err, message.ErrFrame) ||
+		!strings.Contains(err.Error(), header) || !strings.Contains(err.Error(), layout) || !strings.Contains(err.Error(), "require_osd_release") {
+		t.Fatal("missing peer version or upgrade diagnostic", err)
 	}
 }

@@ -88,6 +88,13 @@ const maxOSDPeerEntries = 1 << 20
 func osdPeerDecoder(m message.Message, h codec.Header, limit uint32) (*wire.Decoder, error) {
 	d, err := codec.ExactDecoder(m, h, limit)
 	if errors.Is(err, wire.ErrVersion) {
+		// The header identifies the layout, not an exact daemon release.
+		switch {
+		case m.Type == ceph.OSDECSubOpReadMessage && m.Version == 3 && m.CompatVersion == 1:
+			err = fmt.Errorf("%w (Reef or Squid 19.2.8 peer layout; check require_osd_release >= tentacle)", err)
+		case m.Type == ceph.OSDScrubReserveMessage && m.Version == 1 && m.CompatVersion == 1:
+			err = fmt.Errorf("%w (Reef peer layout; check require_osd_release >= tentacle)", err)
+		}
 		return nil, fmt.Errorf("%w: %w", cephosd.ErrOSDPeerVersion, err)
 	}
 	return d, err

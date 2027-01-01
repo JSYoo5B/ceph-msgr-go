@@ -414,6 +414,18 @@
 // bytes (ownership section); the library exposes each session's negotiated
 // features so the consumer encodes them for that peer.
 //
+// # OSD peers during an upgrade
+//
+// The role and its OSD peers support Tentacle from 20.2.4 and Umbrella
+// from 21.2.2. Dial checks min_mon_release >= 20 for MONs only. Before
+// boot or cluster sessions, check require_osd_release in ceph osd dump
+// -f json for tentacle or umbrella and verify peer patches with ceph osd
+// metadata. The consumer owns this check because OSDMaps are raw.
+// Wait if either check is inconclusive or Reef or Squid OSDs remain.
+// MOSDECSubOpRead 3/1 and MOSDScrubReserve 1/1 end a cluster session
+// with ErrOSDPeerVersion. The error names the wire version. A header
+// cannot identify the exact peer patch.
+//
 // # Admitted header versions
 //
 // A message's compat version says which older encodings a pinned decoder may
