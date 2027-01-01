@@ -46,7 +46,7 @@ func TestStandaloneReadOnlyOpcodesStayOutOfCompounds(t *testing.T) {
 					}
 					r := sparseReadCompoundRequest(ops)
 					r.ReadSnap = snap
-					for version, encode := range inactiveCopyFromEncoders() {
+					for version, encode := range requestEncoders() {
 						if m, err := encode(r); err == nil || m.Type != 0 || len(m.Front) != 0 || len(m.Data) != 0 {
 							t.Fatal("standalone opcode compound encoded", name, companion, snap, version, err)
 						}
@@ -54,7 +54,7 @@ func TestStandaloneReadOnlyOpcodesStayOutOfCompounds(t *testing.T) {
 				}
 			}
 		}
-		for version, encode := range inactiveCopyFromEncoders() {
+		for version, encode := range requestEncoders() {
 			if _, err := encode(sparseReadCompoundRequest([]Operation{op})); err != nil {
 				t.Fatal("standalone opcode refused alone", name, version, err)
 			}

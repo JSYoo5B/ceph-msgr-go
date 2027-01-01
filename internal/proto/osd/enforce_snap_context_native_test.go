@@ -11,7 +11,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type enforceSnapContextNativeFixture struct {
@@ -92,12 +91,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 					}
 					checkNativeTrace(t, front, version)
 					if version >= 8 {
-						var target RequestAdmissionTarget
-						if version == 8 {
-							target, err = DecodeRequestV8AdmissionTarget(native, wire.DefaultLimit)
-						} else {
-							target, err = DecodeRequestV9AdmissionTarget(native, wire.DefaultLimit)
-						}
+						target, err := nativeAdmissionTarget(version, native)
 						if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != cephosd.NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
 							t.Fatal("ENFORCE_SNAPC changed backoff admission identity", target, err)
 						}

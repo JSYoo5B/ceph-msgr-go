@@ -16,16 +16,13 @@ func cachePoolEncode(version int, r RoutedRequest, cacheFeature bool) (message.M
 	if cacheFeature {
 		features |= FeatureCachePool
 	}
-	switch version {
-	case 6:
-		return EncodeRequest(r.Request, features, 4096)
-	case 8:
-		return EncodeRequestV8(r, features|featureNewOSDOp|featureResendOnSplitMask, 4096)
-	case 9:
-		return EncodeRequestV9(r, features|featureNewOSDOp|featureResendOnSplitMask|featureServerSquidMask, 4096)
-	default:
-		panic("unsupported test version")
+	if version >= 8 {
+		features |= featureNewOSDOp | featureResendOnSplitMask
 	}
+	if version == 9 {
+		features |= featureServerSquidMask
+	}
+	return encodeRoutedVersion(uint16(version), r, features, 4096)
 }
 
 func cachePoolInput(op Operation) RoutedRequest {
@@ -56,10 +53,7 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				offset := 8
-				if version != 6 {
-					offset = 32
-				}
+				offset := nativeFlagsOffset(uint16(version))
 				flags := binary.LittleEndian.Uint32(got.Front[offset:])
 				want := binary.LittleEndian.Uint32(plain.Front[offset:]) | uint32(FlagIgnoreCache)
 				if flags != want || got.Version != plain.Version || got.CompatVersion != plain.CompatVersion || string(got.Data) != string(plain.Data) {
