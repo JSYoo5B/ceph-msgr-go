@@ -192,6 +192,14 @@ every planned case. A failed upload leaves the job failed even when the
 tests passed. If finalization failed, look in the job log for that attempt.
 A retry cannot recover an artifact that was never finalized.
 
+If the log says the artifact was successfully finalized but the readback
+cannot find its ID, the artifact list may be behind. The job retries the
+lookup of that same ID after two seconds and then after eight more seconds.
+A lookup error followed by a successful readback and result check needs
+no test rerun. A third lookup failure fails the job. A failure after the
+download starts, a digest mismatch or an invalid result fails immediately.
+Use the ID in the upload log to check the archive separately.
+
 ## Tested releases
 
 The [support policy](../../SPEC.md#reference-and-release-admission) sets
