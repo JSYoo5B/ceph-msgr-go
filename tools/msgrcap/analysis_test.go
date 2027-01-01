@@ -580,3 +580,70 @@ func crcSessionReport(t *testing.T, reply transport.Tag, messageFrom string) *re
 	rep.Capture = &coverage{Source: "synthetic"}
 	return rep
 }
+
+func TestTraceCorrelation(t *testing.T) {
+	now := time.Unix(100, 0)
+	server := monAddr.String()
+	rep := report{Connections: []connReport{
+		{ID: 1, First: now.Add(2 * time.Second), Client: cliAddr.String(), Server: server},
+		{ID: 2, First: now.Add(-2 * time.Second), Server: server},
+		{ID: 3, First: now, Server: server},
+	}}
+	tr := traceFile{
+		Connections: []traceConn{
+			{Phase: "wrong peer", Local: cliAddr.String(), Remote: "10.0.0.3:3300"},
+			{Phase: "connected", Local: "[::ffff:10.0.0.1]:40000", Remote: server},
+			{Phase: "duplicate", Local: cliAddr.String(), Remote: server},
+			{Phase: "unavailable", Target: server, DialError: "refused", DialStart: now, DialEnd: now},
+		},
+		Commands: []traceCommand{{Phase: "connected", Prefix: "status"}},
+	}
+	correlate(&rep, &tr)
+	for i, want := range []string{"", "unavailable (failed dial)", "connected"} {
+		if rep.Connections[i].Phase != want {
+			t.Errorf("connection %d: got %q, want %q", i, rep.Connections[i].Phase, want)
+		}
+	}
+	if len(rep.Unmatched) != 2 || rep.Unmatched[0].Phase != "wrong peer" || rep.Unmatched[1].Phase != "duplicate" ||
+		len(rep.Commands) != 1 || rep.Commands[0].Prefix != "status" {
+		t.Fatalf("unmatched %v commands %v", rep.Unmatched, rep.Commands)
+	}
+}
+
+func TestAuthenticationRetry(t *testing.T) {
+	var client, server bytes.Buffer
+	client.Write(banner())
+	server.Write(banner())
+	cw, sw := transport.NewWriter(&client, 0), transport.NewWriter(&server, 0)
+	frame(t, cw, transport.Hello, []byte{8, 0})
+	frame(t, sw, transport.Hello, []byte{2, 0})
+	frame(t, cw, transport.AuthRequest, make([]byte, 12))
+	frame(t, sw, transport.AuthBadMethod, make([]byte, 16))
+	read := func() connReport {
+		t.Helper()
+		b := newPcap(65535)
+		conversation(b, cliAddr, monAddr, client.Bytes(), server.Bytes(), 64, true)
+		rep, err := analyze("synthetic", &b.buf, analysisOptions{ServerPorts: []uint16{3300}, MaxBytes: 1 << 20, FrameLimit: 1 << 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.Connections[0]
+	}
+	if got := read().MsgrOutcome; got != "authentication refused (AUTH_BAD_METHOD)" {
+		t.Fatal(got)
+	}
+	frame(t, cw, transport.AuthRequest, []byte{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+	frame(t, sw, transport.AuthReplyMore, []byte("challenge"))
+	frame(t, cw, transport.AuthRequestMore, []byte("reply"))
+	var done wire.Encoder
+	done.U64(42)
+	done.U32(modeSecure)
+	done.Bytes(nil)
+	frame(t, sw, transport.AuthDone, done.Data)
+	client.WriteString("opaque")
+	got := read()
+	if got.MsgrOutcome != "authenticated; post-auth secure traffic opaque" || len(got.S2C.Msgr.Frames) != 4 ||
+		len(got.C2S.Msgr.Frames) != 4 || got.C2S.Msgr.OpaqueBytes != 6 {
+		t.Fatalf("outcome %q, client %+v, server %+v", got.MsgrOutcome, got.C2S.Msgr, got.S2C.Msgr)
+	}
+}

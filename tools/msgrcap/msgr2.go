@@ -20,7 +20,11 @@ const (
 	bannerPrefix          = "ceph v2\n"
 	modeCRC               = 1
 	modeSecure            = 2
+	tagHello              = 1
+	tagAuthBadMethod      = 3
+	tagAuthReplyMore      = 4
 	tagAuthDone           = 6
+	tagServerIdent        = 9
 	tagSessionReconnectOK = 15
 	tagMessage            = 17
 	tagAck                = 20
@@ -28,9 +32,9 @@ const (
 )
 
 var tagNames = map[uint8]string{
-	1: "HELLO", 2: "AUTH_REQUEST", 3: "AUTH_BAD_METHOD", 4: "AUTH_REPLY_MORE",
-	5: "AUTH_REQUEST_MORE", 6: "AUTH_DONE", 7: "AUTH_SIGNATURE", 8: "CLIENT_IDENT",
-	9: "SERVER_IDENT", 10: "IDENT_MISSING_FEATURES", 11: "SESSION_RECONNECT",
+	tagHello: "HELLO", 2: "AUTH_REQUEST", tagAuthBadMethod: "AUTH_BAD_METHOD", tagAuthReplyMore: "AUTH_REPLY_MORE",
+	5: "AUTH_REQUEST_MORE", tagAuthDone: "AUTH_DONE", 7: "AUTH_SIGNATURE", 8: "CLIENT_IDENT",
+	tagServerIdent: "SERVER_IDENT", 10: "IDENT_MISSING_FEATURES", 11: "SESSION_RECONNECT",
 	12: "SESSION_RESET", 13: "SESSION_RETRY", 14: "SESSION_RETRY_GLOBAL",
 	tagSessionReconnectOK: "SESSION_RECONNECT_OK", 16: "WAIT", 17: "MESSAGE", 18: "KEEPALIVE2",
 	19: "KEEPALIVE2_ACK", 20: "ACK", 21: "COMPRESSION_REQUEST", 22: "COMPRESSION_DONE",
@@ -318,7 +322,7 @@ func annotate(f *frameInfo, segs [][]byte) {
 	u32 := func(o int) uint32 { return binary.LittleEndian.Uint32(s[o:]) }
 	u64 := func(o int) uint64 { return binary.LittleEndian.Uint64(s[o:]) }
 	switch f.TagNumber {
-	case 1: // HELLO: entity type, peer address
+	case tagHello: // HELLO: entity type, peer address
 		if len(s) >= 1 {
 			v := s[0]
 			f.EntityType = &v
