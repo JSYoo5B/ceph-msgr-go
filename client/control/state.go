@@ -76,6 +76,8 @@ type MonitorMember struct {
 
 // ManagerState separates advertised MGR availability from a ready client
 // session. Ready also requires MON admission, which MGR operations wait for.
+// When Available is true but Endpoints is empty, commands, tells to the active
+// daemon and WaitMgrReady return ceph/mgr.ErrNoMsgr2Address until a map update.
 // MGR connections are opened lazily by MgrCommand, MgrTell or WaitMgrReady.
 type ManagerState struct {
 	// PeerSupported is the full SERVER_IDENT Messenger mask of the held

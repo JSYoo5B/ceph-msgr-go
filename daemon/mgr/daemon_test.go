@@ -18,6 +18,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -709,5 +710,33 @@ func TestDaemonMinimumRelease(t *testing.T) {
 				t.Fatal("daemon admission", err)
 			}
 		})
+	}
+}
+
+func TestLegacyManagerKeepsDaemonMonitor(t *testing.T) {
+	f := daemontest.NewFakeMon(t)
+	ctx := daemontest.Bounded(t)
+	d, err := Dial(ctx, mgrOptions(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(d)
+	c := f.Next(t)
+	legacy := []ceph.Address{{Type: ceph.AddressLegacy, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}}
+	if err := c.Push(daemontest.MgrMap(2, 99, true, legacy, 4242)); err != nil {
+		t.Fatal(err)
+	}
+	e := nextEvent(t, d)
+	if !e.Map.Available || !slices.Equal(e.Map.ActiveAddresses, legacy) || e.Role != RoleStandby {
+		t.Fatal(e)
+	}
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: e.Map.ActiveGlobalID, Addresses: e.Map.ActiveAddresses}); !errors.Is(err, cephmgr.ErrNoMsgr2Address) {
+		t.Fatal(err)
+	}
+	if err := c.Push(daemontest.MgrMap(3, 99, false, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextEvent(t, d); got.MonitorGeneration != e.MonitorGeneration || got.Map.Epoch != 3 {
+		t.Fatal(got)
 	}
 }

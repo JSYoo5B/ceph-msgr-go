@@ -2,6 +2,10 @@ package mgr
 
 import "errors"
 
+// ErrNoMsgr2Address means the active MGR or supplied target has no msgr2
+// address. No connection was attempted. A later MgrMap may supply one.
+var ErrNoMsgr2Address = errors.New("ceph: no msgr2 MGR address")
+
 // ErrMgrCounterSchema reports packed MGR report counters that do not match
 // the declarations of their connection.
 var ErrMgrCounterSchema = errors.New("ceph messenger: MGR report counters do not match their declarations")

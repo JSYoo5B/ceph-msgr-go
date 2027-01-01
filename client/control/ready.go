@@ -19,6 +19,7 @@ func (c *Client) WaitMonReady(ctx context.Context) error {
 // again as MgrCommand does. It submits no management command and does not
 // reserve a MaxInFlight command slot. Cancellation only ends this
 // wait; the client owns an established connection until Close or replacement.
+// An available MGR without an msgr2 endpoint returns ceph/mgr.ErrNoMsgr2Address.
 // Success does not guarantee a later command succeeds.
 func (c *Client) WaitMgrReady(ctx context.Context) error {
 	return c.waitReady(ctx, true)

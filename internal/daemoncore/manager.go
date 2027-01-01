@@ -97,7 +97,7 @@ func TryManagers[T any](ctx context.Context, addresses []ceph.Address, dial func
 		}
 	}
 	if len(failures) == 0 {
-		return nil, errors.New("ceph: no msgr2 MGR address")
+		return nil, cephmgr.ErrNoMsgr2Address
 	}
 	return nil, errors.Join(failures...)
 }
