@@ -72,7 +72,7 @@ func wrapperEnvironment(t *testing.T, script, row string) ([]string, error) {
 // pythonOutput runs one of the repository's Python tools from the project root.
 func pythonOutput(t *testing.T, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("python3", args...)
+	cmd := exec.CommandContext(t.Context(), fixturePython(t), args...)
 	cmd.Dir = filepath.Join("..", "..")
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	var stderr strings.Builder

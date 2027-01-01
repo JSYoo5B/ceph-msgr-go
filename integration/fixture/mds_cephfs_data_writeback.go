@@ -292,7 +292,7 @@ func (c *fixtureCluster) mdsCephFSDataWritebackAct(ctx context.Context, id int64
 		go func() {
 			// The reader outlives this control request, bounded by its own
 			// process timeout.
-			ctx, stop := context.WithTimeout(context.Background(), mdsCephFSDataReaderTimeout+15*time.Second)
+			ctx, stop := context.WithTimeout(context.Background(), mdsReaderBound)
 			defer stop()
 			process, native, err := c.mdsCephFSDataRunNativeAdmitted(ctx, "read-shared", "shared-file")
 			r.finish(process, native, err)
@@ -559,12 +559,14 @@ func (c *fixtureCluster) mdsCephFSDataEvict(ctx context.Context, id int64, gid u
 	for {
 		sessions, _, err := c.mdsCephFSDataSessions(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSDataJournal())
 		}
 		present := slices.ContainsFunc(sessions, func(n mdsSessionsNative) bool { return n.ID == gid })
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSDataJournal())
 		}
 		if entry := mdsSessionsFindBlock(blocks, victim.Address); entry != nil && !present {
 			m.State, m.Until = "evicted", entry.Until
@@ -573,7 +575,7 @@ func (c *fixtureCluster) mdsCephFSDataEvict(ctx context.Context, id int64, gid u
 		}
 		select {
 		case <-ctx.Done():
-			err := fmt.Errorf("DATA eviction did not remove the session and blocklist its address: %w", ctx.Err())
+			err := fmt.Errorf("DATA eviction did not remove the session and blocklist its address (present=%t, entries=%d): %w", present, len(blocks), ctx.Err())
 			m.State, m.Error = "uncertain", err.Error()
 			return errors.Join(err, c.mdsCephFSDataJournal())
 		case <-tick.C:

@@ -75,7 +75,7 @@ func (c *fixtureCluster) cacheCopyFlagsOverlay(ctx context.Context, set bool) er
 	if set {
 		argv, step = []string{"osd", "tier", "set-overlay", x.Plan.Base, x.Plan.Tier}, "copy-flags-overlay-set"
 	}
-	if err := x.mutate(step, func() error { _, e := c.cluster.Ceph(ctx, argv...); return e }); err != nil {
+	if err := x.mutate(step, func() error { _, e := c.cephCommand(ctx, argv...); return e }); err != nil {
 		return err
 	}
 	after, err := cacheCopyFlagsTiers(ctx, c, x.Plan)
@@ -144,7 +144,7 @@ func cacheCopyFlagsOverlayDone(before, after cacheCopyFlagsTierState, set bool) 
 }
 
 func cacheCopyFlagsTiers(ctx context.Context, c *fixtureCluster, plan ignoreCacheProbePlan) (cacheCopyFlagsTierState, error) {
-	raw, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+	raw, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	if err != nil {
 		return cacheCopyFlagsTierState{}, err
 	}

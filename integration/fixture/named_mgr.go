@@ -59,7 +59,7 @@ func (c *fixtureCluster) namedManagerOracle(ctx context.Context, out string, fie
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	version, err := c.cluster.Ceph(call, "tell", "mgr."+before.ActiveName, "version", "--format", "json")
+	version, err := c.cephCommand(call, "tell", "mgr."+before.ActiveName, "version", "--format", "json")
 	if err != nil {
 		return fmt.Errorf("native named MGR tell: %w", err)
 	}

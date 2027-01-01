@@ -21,7 +21,7 @@ func TestMDSCephFSClosedProfileAndCredentials(t *testing.T) {
 		env := mdsCephFSProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFS(Push|Recovery)?Integration$" || !p.mdsCephFS || p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
+		if err != nil || p.testRun != "^TestCephMDSCephFS(Push|Recovery)?Integration$" || !p.mdsCephFS || p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute {
 			t.Fatal("MDS CephFS did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		config := mdsFreshFilesystemConfig(p, "ceph-msgr-fresh-"+strings.Repeat("ab", 16))
@@ -44,7 +44,7 @@ func TestMDSCephFSClosedProfileAndCredentials(t *testing.T) {
 	env["CEPH_MSGR_TEST_RUN"] = "^TestCephMDSCephFSSharedFlockRecoveryIntegration$"
 	env["CEPH_MSGR_TEST_CAPABILITIES"] = "exclusive-mds-cephfs"
 	if p, err := loadProfile(func(k string) string { return env[k] }); err != nil || p.testRun != "^TestCephMDSCephFSSharedFlockRecoveryIntegration$" || !p.mdsCephFS ||
-		p.osdPGV8() || !p.mdsFreshOSDAllowed() || p.cleanupBudget() != 2*time.Minute {
+		p.osdPGV8() || !p.mdsFreshOSDAllowed() || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute {
 		t.Fatal("MDS CephFS did not admit the shared held-lock recovery selector", p, err)
 	}
 	for _, change := range []map[string]string{

@@ -4,19 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 	"github.com/testcontainers/testcontainers-go"
-	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 // The checkpoints run in a child process that gets the release of the run
@@ -61,16 +61,7 @@ func rgwNativeSource(t *testing.T, version string) cephRelease {
 //ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeCheckpointIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
-		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")
-	}
-	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") != "1" {
-		t.Fatal("CEPH_MSGR_TEST_RGW_NATIVE must be 1")
-	}
-	if runtime.GOOS != "linux" {
-		t.Fatal("RGW native checkpoint requires an authorized Linux Docker runner")
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
+	ctx, cancel := rgwNativeContext(t, 8*time.Minute)
 	defer cancel()
 	cluster, gateway := rgwNativeStartFixture(t, ctx, 1)
 	control := cluster.Container.Container
@@ -246,17 +237,11 @@ func TestRGWNativeCheckpointIntegration(t *testing.T) {
 
 func rgwNativeExec(t *testing.T, parent context.Context, container testcontainers.Container, argv ...string) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
-	defer cancel()
-	code, reader, err := container.Exec(ctx, argv, tcexec.Multiplexed())
+	out, err := rgwNativeTryExec(parent, container, argv...)
 	if err != nil {
-		t.Fatal("bounded native checkpoint command:", err)
+		t.Fatal(err)
 	}
-	output, err := io.ReadAll(io.LimitReader(reader, (32<<20)+1))
-	if err != nil || len(output) > 32<<20 || code != 0 {
-		t.Fatalf("bounded native checkpoint command exit=%d read_error=%v bytes=%d", code, err, len(output))
-	}
-	return output
+	return out
 }
 
 func rgwNativeLines(output []byte) []string {
@@ -371,4 +356,21 @@ func rgwNativePools(t *testing.T, ctx context.Context, cluster *rgw.Container) (
 		t.Fatal("missing actual RGW data/index pools")
 	}
 	return
+}
+
+func rgwNativeContext(t *testing.T, bound time.Duration) (context.Context, context.CancelFunc) {
+	t.Helper()
+	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
+		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")
+	}
+	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") != "1" {
+		t.Fatal("CEPH_MSGR_TEST_RGW_NATIVE must be 1")
+	}
+	if runtime.GOOS != "linux" {
+		t.Fatal("RGW native checkpoint requires an authorized Linux Docker runner")
+	}
+
+	interrupt, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithTimeout(interrupt, bound)
+	return ctx, func() { cancel(); stop() }
 }

@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -111,15 +110,18 @@ func (c *fixtureCluster) classifyControlFailure(out string, cause error) error {
 	defer cancel()
 	report, err := ctdiagnostics.CollectCrashMetadata(ctx, c.cluster, ctdiagnostics.CrashMetadataConfig{Timeout: nativeCrashTimeout})
 	crashes := nativeCrashes(report)
-	if err != nil && len(crashes) == 0 {
-		return cause
+	if err != nil {
+		err = fmt.Errorf("collect crash metadata: %w", err)
 	}
+	var saveErr error
 	if len(crashes) != 0 {
-		if data, encodeErr := json.Marshal(crashes); encodeErr == nil {
-			_ = os.WriteFile(filepath.Join(out, "native-crash.json"), data, 0644)
+		data, encodeErr := json.Marshal(crashes)
+		saveErr = encodeErr
+		if saveErr == nil {
+			saveErr = publishAckData(out, "native-crash.json", data)
 		}
 	}
-	return classifyNativeCrash(cause, crashes)
+	return errors.Join(classifyNativeCrash(cause, crashes), err, saveErr)
 }
 
 // saveMetadata collects these public receipts of this

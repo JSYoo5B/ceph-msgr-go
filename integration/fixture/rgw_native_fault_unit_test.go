@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -185,7 +186,7 @@ def native(argv,**kwargs):
     return types.SimpleNamespace(returncode=0,stdout=json.dumps(value).encode())
 subprocess.run=native
 `
-	output, err := exec.Command("python3", "-c", setup+rgwNativeGatewayPeerInspector).CombinedOutput()
+	output, err := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", setup+rgwNativeGatewayPeerInspector).CombinedOutput()
 	if err != nil {
 		t.Fatalf("gateway peer inspector: %v: %s", err, output)
 	}
@@ -251,21 +252,23 @@ func TestRGWNativeFaultReceptionPredicates(t *testing.T) {
 }
 
 func TestRGWNativeFaultWaitObservesWithoutRepeating(t *testing.T) {
-	calls := 0
-	err := rgwNativeWaitFor(context.Background(), time.Second, time.Millisecond, "ready", func(context.Context) (bool, error) {
-		calls++
-		return calls == 3, nil
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		err := rgwNativeWaitFor(context.Background(), time.Second, time.Millisecond, "ready", func(context.Context, *pollEvidence) (bool, error) {
+			calls++
+			return calls == 3, nil
+		})
+		if err != nil || calls != 3 {
+			t.Fatalf("wait: calls=%d err=%v", calls, err)
+		}
+		if err := rgwNativeWaitFor(context.Background(), 20*time.Millisecond, time.Millisecond, "never", func(context.Context, *pollEvidence) (bool, error) { return false, nil }); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("bounded wait: %v", err)
+		}
+		stop := errors.New("invalid observation")
+		if err := rgwNativeWaitFor(context.Background(), time.Second, time.Millisecond, "broken", func(context.Context, *pollEvidence) (bool, error) { return false, stop }); !errors.Is(err, stop) {
+			t.Fatalf("observation error: %v", err)
+		}
 	})
-	if err != nil || calls != 3 {
-		t.Fatalf("wait: calls=%d err=%v", calls, err)
-	}
-	if err := rgwNativeWaitFor(context.Background(), 20*time.Millisecond, time.Millisecond, "never", func(context.Context) (bool, error) { return false, nil }); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("bounded wait: %v", err)
-	}
-	stop := errors.New("invalid observation")
-	if err := rgwNativeWaitFor(context.Background(), time.Second, time.Millisecond, "broken", func(context.Context) (bool, error) { return false, stop }); !errors.Is(err, stop) {
-		t.Fatalf("observation error: %v", err)
-	}
 }
 
 func TestRGWNativeFaultPayloadsAreDistinctAndFixed(t *testing.T) {

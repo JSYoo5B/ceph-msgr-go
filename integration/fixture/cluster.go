@@ -34,7 +34,7 @@ func imageArchitecture(ctx context.Context, image string) (architecture string, 
 	if errdefs.IsNotFound(err) {
 		if err := pullFixtureImage(ctx, image, func(ctx context.Context) error {
 			return provider.PullImage(ctx, image)
-		}, waitImageFetch, os.Stderr); err != nil {
+		}, sleepContext, os.Stderr); err != nil {
 			return "", fmt.Errorf("pull fixture image: %w", err)
 		}
 		inspected, err = provider.Client().ImageInspect(ctx, image)
@@ -79,20 +79,6 @@ func registryFetchStatus(err error) int {
 		return 504
 	default:
 		return 0
-	}
-}
-
-func waitImageFetch(ctx context.Context, delay time.Duration) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
 	}
 }
 

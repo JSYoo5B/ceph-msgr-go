@@ -152,15 +152,8 @@ if not directory.startswith('ceph-msgr-completion-') or any(c in directory for c
     raise ValueError('path outside the owned directory')
 base = '/' + directory + '/' + p['dir']
 sub, path, layout = base + '/' + p['sub'], base + '/' + p['file'], base + '/' + p['layout_file']
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(q):
-    try:
-        s = fs.statx(q, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-def value(q, name):
+STAT_FLAGS = 0
+` + cephFSProbeStat + `def value(q, name):
     try:
         return {'errno': 0, 'value_hex': fs.getxattr(q, name, 4096).hex()}
     except cephfs.NoData:

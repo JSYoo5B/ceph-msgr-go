@@ -169,6 +169,28 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 		<-c.done
 		<-c.leaseDone
 	}
+	restoreErr := c.restoreFeatures(ctx)
+	var clientErr, clusterErr error
+	if c.Container != nil {
+		clientErr = removeOwned(ctx, func(call context.Context) error { return c.Container.Terminate(call, opts...) })
+	}
+	if c.cluster != nil {
+		clusterErr = removeOwned(ctx, func(call context.Context) error { return c.cluster.Terminate(call) })
+	}
+	return errors.Join(restoreErr, clientErr, clusterErr)
+}
+
+// Neither a stalled restore nor a failed client removal may spend the
+// cluster's removal budget. teardownReserve accounts for both calls.
+const removalBudget = time.Minute
+
+func removeOwned(ctx context.Context, remove func(context.Context) error) error {
+	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), removalBudget)
+	defer cancel()
+	return remove(call)
+}
+
+func (c *fixtureCluster) restoreFeatures(ctx context.Context) error {
 	var errs []error
 	errs = append(errs, c.restoreMgrServiceConfig(ctx), c.terminateMgrVIP(ctx))
 	errs = append(errs, c.finishMDSFresh(ctx), c.finishRBDBase(ctx), c.finishOSDCachePools(ctx), c.finishOSDHeartbeat(ctx))
@@ -199,12 +221,6 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 	if c.mgrPeerMDS != nil && !c.mgrPeerMDS.finished {
 		// The owned filesystem goes before the cluster that holds it.
 		errs = append(errs, c.mgrPeerMDSFinish(ctx, c.mgrPeerMDS), c.mgrPeerMDS.save())
-	}
-	if c.Container != nil {
-		errs = append(errs, c.Container.Terminate(ctx, opts...))
-	}
-	if c.cluster != nil {
-		errs = append(errs, c.cluster.Terminate(ctx))
 	}
 	return errors.Join(errs...)
 }
@@ -458,7 +474,11 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 			if inspected.NetworkSettings == nil || inspected.NetworkSettings.Networks[clusterNetworkName(cluster)] == nil {
 				return c, errors.New("MGR has no fixture network endpoint")
 			}
-			ip = inspected.NetworkSettings.Networks[clusterNetworkName(cluster)].GlobalIPv6Address.String()
+			addr := inspected.NetworkSettings.Networks[clusterNetworkName(cluster)].GlobalIPv6Address
+			if !addr.Is6() || addr.Is4In6() {
+				return c, errors.New("MGR has no native IPv6 address")
+			}
+			ip = addr.String()
 		}
 		if e != nil || ip == "" {
 			return c, errors.New("MGR has no selected native IP address")
@@ -545,9 +565,15 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	// root-owned __pycache__ there would keep the runner from removing the
 	// directory after the run.
 	env["PYTHONDONTWRITEBYTECODE"] = "1"
+	monHost, _, err := net.SplitHostPort(peers["mon.a"])
+	if err != nil {
+		return c, fmt.Errorf("mon.a endpoint %q: %w", peers["mon.a"], err)
+	}
+	ip, err := netip.ParseAddr(monHost)
+	if err != nil {
+		return c, fmt.Errorf("mon.a address %q: %w", monHost, err)
+	}
 	clientOpts := []testcontainers.ContainerCustomizer{cluster.WithClient(ceph.ClientContainerOptions{}.WithMessengerPolicy(ceph.ClientMessengerPolicy{MonitorsAndManagers: []ceph.MessengerConnectionMode{ceph.MessengerSecure, ceph.MessengerCRC}, OtherDaemons: []ceph.MessengerConnectionMode{ceph.MessengerSecure, ceph.MessengerCRC}})), ceph.WithIdleEntrypoint(), testcontainers.WithEnv(env), testcontainers.WithLabels(map[string]string{"ceph-msgr-go.integration": "true"}), testcontainers.WithHostConfigModifier(func(host *container.HostConfig) {
-		monHost, _, _ := net.SplitHostPort(peers["mon.a"])
-		ip, _ := netip.ParseAddr(monHost)
 		host.ExtraHosts = append(host.ExtraHosts, "fixture-mon-a:"+ip.Unmap().String())
 		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeBind, Source: out, Target: "/out"})
 		host.PortBindings = relayPortBindings()
@@ -562,84 +588,97 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		}
 		clientOpts = append(clientOpts, attach)
 	}
-	c.Container, err = testcontainers.Run(ctx, p.image, clientOpts...)
+	err = c.adoptClient(testcontainers.Run(ctx, p.image, clientOpts...))
 	if err != nil {
 		return c, err
 	}
 	if err = cluster.RefreshClientMonitorConfig(ctx, c.Container); err != nil {
 		return c, err
 	}
+	return c, c.startControls(ctx, p, out)
+}
+
+// Keep partial clients for teardown without boxing a nil pointer.
+func (c *fixtureCluster) adoptClient(client *testcontainers.DockerContainer, err error) error {
+	if client != nil {
+		c.Container = client
+	}
+	return err
+}
+
+func (c *fixtureCluster) startControls(ctx context.Context, p profile, out string) error {
+	var err error
 	if p.monPing {
 		if err = c.prepareMonPing(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.osd {
 		if err = c.prepareOSD(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsFresh {
 		// prepareOSD installs the fixture CRUSH hierarchy first. CephFS then
 		// adds its owned pool rules; a later CRUSH overwrite would lose them.
 		if err = c.prepareMDSFresh(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsCommands {
 		if err = c.prepareMDSCommands(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsSessions {
 		if err = c.prepareMDSSessions(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsCephFS {
 		if err = c.prepareMDSCephFS(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsCephFSRanks {
 		if err = c.prepareMDSCephFSRanks(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsCephFSCompletion {
 		if err = c.prepareMDSCephFSCompletion(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.mdsCephFSData {
 		if err = c.prepareMDSCephFSData(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if err = c.launch(ctx, "sh", "-c", "sh /out/cluster.sh > /out/native-oracles.log 2>&1 &"); err != nil {
-		return c, err
+		return err
 	}
 	if err = wait.ForExec([]string{"test", "-f", "/out/ready"}).WithStartupTimeout(fixtureStartupTimeout).WaitUntilReady(ctx, c.Container); err != nil {
-		return c, fmt.Errorf("native oracle startup: %w", err)
+		return fmt.Errorf("native oracle startup: %w", err)
 	}
 	if p.runtime == "host" {
 		if err = c.launch(ctx, "sh", "-c", "/out/relay -listen :"+relayListenPort+" -peers /out/peers.json -ready /out/relay.ready > /out/relay.log 2>&1 &"); err != nil {
-			return c, err
+			return err
 		}
 		if err = waitRelay(ctx, out, relayStartupTimeout); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.rbdBase {
 		// After the oracle worker: the base OSD fixture is settled and the
 		// native driver's configuration copy exists.
 		if err = c.prepareRBDBase(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.osdCachePools {
 		if err = c.prepareOSDCachePools(ctx, out); err != nil {
-			return c, err
+			return err
 		}
 	}
 	controlCtx, cancel := context.WithCancel(ctx)
@@ -653,7 +692,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		defer leaseTick.Stop()
 		c.leaseLoop(controlCtx, out, c.leases, leaseTick.C)
 	}()
-	return c, nil
+	return nil
 }
 func (c *fixtureCluster) exec(ctx context.Context, args ...string) error {
 	result, err := c.cluster.RunNativeCommand(ctx, c.Container, ceph.NativeCommand{Argv: args, Timeout: fixtureStartupTimeout, MaxStdout: 16 << 20, MaxStderr: 64 << 10, Label: "fixture native recipe"})
@@ -843,3 +882,10 @@ var _ = collectDiagnosticFiles(
 	"tell-oracle-mgr.json",
 	"tell-oracle-mon.json",
 )
+
+func removalFailure(kind, id string, err error) error {
+	if err == nil {
+		return fmt.Errorf("%s %s still exists", kind, id)
+	}
+	return fmt.Errorf("%s %s removal not independently confirmed: %w", kind, id, err)
+}

@@ -18,7 +18,7 @@ import (
 
 func (c *fixtureCluster) mdsCephFSDataRankStatus(ctx context.Context) (mdsCephFSRankStatus, error) {
 	s, x := c.mdsFresh, c.mdsCephFSData
-	data, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err != nil {
 		return mdsCephFSRankStatus{}, err
 	}
@@ -97,7 +97,7 @@ func (c *fixtureCluster) mdsCephFSDataRestartAct(ctx context.Context, id int64, 
 	case "restart-fire":
 		result.Restart = x.restart
 		return x.fireRestart(ctx, id, c.mdsCephFSDataJournal, func(ctx context.Context, args ...string) ([]byte, error) {
-			return c.cluster.Ceph(ctx, args...)
+			return c.cephCommand(ctx, args...)
 		})
 	case "restart-status":
 		r := x.restart

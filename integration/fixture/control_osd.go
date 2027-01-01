@@ -100,7 +100,7 @@ func (c *fixtureCluster) controlOSDEpochRequest(ctx context.Context, out string)
 		if _, err = c.daemon(ctx, "osd", fields[2]); err != nil {
 			return err
 		}
-		dump, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+		dump, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 		if err != nil {
 			return err
 		}

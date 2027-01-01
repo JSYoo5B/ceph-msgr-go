@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,9 +62,7 @@ type mgrAuthLogReceipt struct {
 // scanAuthRefusals reads one complete log within limit bytes and keeps its
 // authorizer refusal lines in log order.
 func scanAuthRefusals(r io.Reader, limit, maxEvents int) ([]mgrHandshakeProcess, []mgrAuthEvent, error) {
-	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
-	scanner := bufio.NewScanner(counted)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	scanner := newLogScanner(r, limit)
 	processes := []mgrHandshakeProcess{}
 	events := []mgrAuthEvent{}
 	for number := 1; scanner.Scan(); number++ {
@@ -92,9 +89,6 @@ func scanAuthRefusals(r io.Reader, limit, maxEvents int) ([]mgrHandshakeProcess,
 			return nil, nil, errAuthEventsExceedBound
 		}
 		events = append(events, e)
-	}
-	if counted.n > int64(limit) {
-		return nil, nil, errContainerLogExceedsBound
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, nil, err

@@ -221,7 +221,7 @@ func (s *osdLimitsScope) waitEffective(ctx context.Context, target map[string]ma
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, fmt.Errorf("all-owned-OSD limit effective gate: %w", ctx.Err())
+			return nil, fmt.Errorf("all-owned-OSD limit effective gate: got %v, want %v: %w", current, target, ctx.Err())
 		case <-timer.C:
 		}
 	}

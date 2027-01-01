@@ -127,7 +127,7 @@ type osdHeartbeatScope struct {
 }
 
 func (c *fixtureCluster) osdHeartbeatMap(ctx context.Context) (osdHeartbeatMap, error) {
-	data, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	if err != nil {
 		return osdHeartbeatMap{}, fmt.Errorf("native osd dump: %w", err)
 	}
@@ -172,142 +172,173 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 	if err != nil || id < 0 {
 		return errors.New("invalid OSD heartbeat target")
 	}
-	s := c.osdHeartbeat
 	switch fields[1] {
 	case "cut":
-		if s != nil {
-			return errors.New("the OSD heartbeat control already cut an endpoint")
-		}
-		osds, err := c.cluster.OSDs(ctx)
-		if err != nil {
-			return err
-		}
-		s = &osdHeartbeatScope{receipt: osdHeartbeatFixtureReceipt{Target: id, ClusterNetwork: true}}
-		for _, osd := range osds {
-			if osd.ID == id {
-				s.target = osd
-			}
-		}
-		if s.target == nil {
-			return fmt.Errorf("osd.%d is not owned by the fixture", id)
-		}
-		for _, setting := range []struct {
-			who, name string
-			value     *string
-		}{
-			{"osd", "osd_heartbeat_grace", &s.receipt.Grace},
-			{"mon", "mon_osd_min_down_reporters", &s.receipt.MinReporters},
-			{"mon", "mon_osd_reporter_subtree_level", &s.receipt.SubtreeLevel},
-		} {
-			value, err := c.cluster.Ceph(ctx, "config", "get", setting.who, setting.name)
-			if err != nil {
-				return fmt.Errorf("native config get %s %s: %w", setting.who, setting.name, err)
-			}
-			*setting.value = strings.TrimSpace(string(value))
-		}
-		before, err := c.osdHeartbeatMap(ctx)
-		if err != nil {
-			return err
-		}
-		s.receipt.Before = &before
-		// The clock of this process bounds the records the test attributes
-		// to this cut: nothing logged before the cut started or after the
-		// map with the OSD down (or its container's exit) was read belongs to
-		// it.
-		s.receipt.CutStartedAt = time.Now().UTC()
-		cutCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		cut, err := fault.InterruptNetwork(cutCtx, c.cluster, s.target, ceph.ClusterNetworkPlane)
-		cancel()
-		if cut != nil {
-			// A handle returned with an error may still have disconnected
-			// the endpoint; Terminate restores it.
-			s.cut = cut
-			c.osdHeartbeat = s
-		}
-		if err != nil {
-			return fmt.Errorf("interrupt the cluster endpoint of osd.%d: %w", id, err)
-		}
-		s.receipt.CutAt = time.Now().UTC()
-		down, err := c.osdHeartbeatWaitMap(ctx, osdHeartbeatDownBound, fmt.Sprintf("a map with osd.%d down", id), func(m osdHeartbeatMap) bool {
-			state, ok := m.osd(id)
-			return ok && state.Up == 0
-		})
-		if err != nil {
-			return err
-		}
-		s.receipt.DownSeenAt = time.Now().UTC()
-		s.receipt.Down, s.receipt.MarkedAfter = &down, s.receipt.DownSeenAt.Sub(s.receipt.CutAt).Round(time.Second).Seconds()
+		err = c.cutOSDHeartbeat(ctx, id)
 	case "exit":
-		if s == nil || s.target.ID != id || s.receipt.Phase != "cut" {
-			return errors.New("an exit request needs the cut of the same OSD first")
-		}
-		wait, cancel := context.WithTimeout(ctx, osdHeartbeatExitBound)
-		for {
-			state, err := s.target.State(wait)
-			if err == nil && !state.Running {
-				s.receipt.Exited, s.receipt.ExitCode, s.receipt.ExitSeenAt = true, state.ExitCode, time.Now().UTC()
-				break
-			}
-			select {
-			case <-wait.Done():
-				cancel()
-				return fmt.Errorf("osd.%d still runs %s after the cut was marked: %v", id, osdHeartbeatExitBound, err)
-			case <-time.After(time.Second):
-			}
-		}
-		cancel()
-		err := scanContainerLog(ctx, s.target.Logs, 64<<20, func(reader io.Reader) error {
-			scanner := bufio.NewScanner(reader)
-			scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-			for scanner.Scan() {
-				if line := scanner.Text(); strings.Contains(line, "rebind cluster_messenger failed") && len(s.receipt.RebindLines) < 16 {
-					s.receipt.RebindLines = append(s.receipt.RebindLines, boundedLine(line))
-				}
-			}
-			return scanner.Err()
-		})
-		if err != nil {
-			return fmt.Errorf("read the logs of osd.%d: %w", id, err)
-		}
-		log, err := c.cluster.Ceph(ctx, "log", "last", strconv.Itoa(osdHeartbeatLogLines), "info", "cluster")
-		if err != nil {
-			return fmt.Errorf("native log last: %w", err)
-		}
-		name := fmt.Sprintf("osd.%d ", id)
-		for _, line := range strings.Split(string(log), "\n") {
-			if strings.Contains(line, name) {
-				s.receipt.ClusterLog = append(s.receipt.ClusterLog, boundedLine(line))
-			}
-		}
+		err = c.observeOSDHeartbeatExit(ctx, id)
 	case "restore":
-		if s == nil || s.target.ID != id || s.receipt.Phase != "exit" {
-			return errors.New("a restore request needs the exit of the same OSD first")
-		}
-		if err := boundedControl(ctx, s.cut.Restore); err != nil {
-			return fmt.Errorf("restore the cluster endpoint of osd.%d: %w", id, err)
-		}
-		s.receipt.Restored = true
-		if err := boundedControl(ctx, s.target.Start); err != nil {
-			return fmt.Errorf("start osd.%d: %w", id, err)
-		}
-		s.receipt.Started = true
-		after, err := c.osdHeartbeatWaitMap(ctx, osdHeartbeatUpBound, fmt.Sprintf("a map with osd.%d up", id), func(m osdHeartbeatMap) bool {
-			state, ok := m.osd(id)
-			return ok && state.Up == 1
-		})
-		if err != nil {
-			return err
-		}
-		s.receipt.After = &after
+		err = c.restoreOSDHeartbeat(ctx, id)
 	default:
 		return errors.New("invalid OSD heartbeat action")
 	}
+	if err != nil {
+		return fmt.Errorf("OSD heartbeat %s osd.%d: %w", fields[1], id, err)
+	}
+	s := c.osdHeartbeat
 	s.receipt.Phase = fields[1]
 	data, err := json.Marshal(s.receipt)
 	if err != nil {
 		return err
 	}
 	return publishAckData(out, osdHeartbeatReceiptFile, data)
+}
+
+func (c *fixtureCluster) cutOSDHeartbeat(ctx context.Context, id int) error {
+	s := c.osdHeartbeat
+	if s != nil {
+		return errors.New("the OSD heartbeat control already cut an endpoint")
+	}
+	osds, err := c.cluster.OSDs(ctx)
+	if err != nil {
+		return err
+	}
+	s = &osdHeartbeatScope{receipt: osdHeartbeatFixtureReceipt{Target: id, ClusterNetwork: true}}
+	for _, osd := range osds {
+		if osd.ID == id {
+			s.target = osd
+		}
+	}
+	if s.target == nil {
+		return fmt.Errorf("osd.%d is not owned by the fixture", id)
+	}
+	for _, setting := range []struct {
+		who, name string
+		value     *string
+	}{
+		{"osd", "osd_heartbeat_grace", &s.receipt.Grace},
+		{"mon", "mon_osd_min_down_reporters", &s.receipt.MinReporters},
+		{"mon", "mon_osd_reporter_subtree_level", &s.receipt.SubtreeLevel},
+	} {
+		value, err := c.cephCommand(ctx, "config", "get", setting.who, setting.name)
+		if err != nil {
+			return fmt.Errorf("native config get %s %s: %w", setting.who, setting.name, err)
+		}
+		*setting.value = strings.TrimSpace(string(value))
+	}
+	before, err := c.osdHeartbeatMap(ctx)
+	if err != nil {
+		return err
+	}
+	s.receipt.Before = &before
+	// The clock of this process bounds the records the test attributes
+	// to this cut: nothing logged before the cut started or after the
+	// map with the OSD down (or its container's exit) was read belongs to
+	// it.
+	s.receipt.CutStartedAt = time.Now().UTC()
+	cutCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	cut, err := fault.InterruptNetwork(cutCtx, c.cluster, s.target, ceph.ClusterNetworkPlane)
+	cancel()
+	if cut != nil {
+		// A handle returned with an error may still have disconnected
+		// the endpoint; Terminate restores it.
+		s.cut = cut
+		c.osdHeartbeat = s
+	}
+	if err != nil {
+		return fmt.Errorf("interrupt the cluster endpoint of osd.%d: %w", id, err)
+	}
+	s.receipt.CutAt = time.Now().UTC()
+	down, err := c.osdHeartbeatWaitMap(ctx, osdHeartbeatDownBound, fmt.Sprintf("a map with osd.%d down", id), func(m osdHeartbeatMap) bool {
+		state, ok := m.osd(id)
+		return ok && state.Up == 0
+	})
+	if err != nil {
+		return err
+	}
+	s.receipt.DownSeenAt = time.Now().UTC()
+	s.receipt.Down, s.receipt.MarkedAfter = &down, s.receipt.DownSeenAt.Sub(s.receipt.CutAt).Round(time.Second).Seconds()
+	return nil
+}
+
+func (c *fixtureCluster) observeOSDHeartbeatExit(ctx context.Context, id int) error {
+	s := c.osdHeartbeat
+	if s == nil || s.target.ID != id || s.receipt.Phase != "cut" {
+		return errors.New("an exit request needs the cut of the same OSD first")
+	}
+	wait, cancel := context.WithTimeout(ctx, osdHeartbeatExitBound)
+
+	err := pollUntil(wait, time.Second, "wait for container exit", func(last *pollEvidence) (bool, error) {
+		state, err := s.target.State(wait)
+		if err != nil {
+			last.record(nil, err)
+			return false, nil
+		}
+		last.record(state.Status, nil)
+		if state.Running {
+			return false, nil
+		}
+		s.receipt.Exited, s.receipt.ExitCode, s.receipt.ExitSeenAt = true, state.ExitCode, time.Now().UTC()
+
+		return true, nil
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	return c.collectOSDHeartbeatLogs(ctx, id)
+}
+
+func (c *fixtureCluster) collectOSDHeartbeatLogs(ctx context.Context, id int) error {
+	s := c.osdHeartbeat
+	err := scanContainerLog(ctx, s.target.Logs, 64<<20, func(reader io.Reader) error {
+		scanner := bufio.NewScanner(reader)
+		scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
+		for scanner.Scan() {
+			if line := scanner.Text(); strings.Contains(line, "rebind cluster_messenger failed") && len(s.receipt.RebindLines) < 16 {
+				s.receipt.RebindLines = append(s.receipt.RebindLines, boundedLine(line))
+			}
+		}
+		return scanner.Err()
+	})
+	if err != nil {
+		return fmt.Errorf("read the logs of osd.%d: %w", id, err)
+	}
+	log, err := c.cephCommand(ctx, "log", "last", strconv.Itoa(osdHeartbeatLogLines), "info", "cluster")
+	if err != nil {
+		return fmt.Errorf("native log last: %w", err)
+	}
+	name := fmt.Sprintf("osd.%d ", id)
+	for _, line := range strings.Split(string(log), "\n") {
+		if strings.Contains(line, name) {
+			s.receipt.ClusterLog = append(s.receipt.ClusterLog, boundedLine(line))
+		}
+	}
+	return nil
+}
+
+func (c *fixtureCluster) restoreOSDHeartbeat(ctx context.Context, id int) error {
+	s := c.osdHeartbeat
+	if s == nil || s.target.ID != id || s.receipt.Phase != "exit" {
+		return errors.New("a restore request needs the exit of the same OSD first")
+	}
+	if err := boundedControl(ctx, s.cut.Restore); err != nil {
+		return fmt.Errorf("restore the cluster endpoint of osd.%d: %w", id, err)
+	}
+	s.receipt.Restored = true
+	if err := boundedControl(ctx, s.target.Start); err != nil {
+		return fmt.Errorf("start osd.%d: %w", id, err)
+	}
+	s.receipt.Started = true
+	after, err := c.osdHeartbeatWaitMap(ctx, osdHeartbeatUpBound, fmt.Sprintf("a map with osd.%d up", id), func(m osdHeartbeatMap) bool {
+		state, ok := m.osd(id)
+		return ok && state.Up == 1
+	})
+	if err != nil {
+		return err
+	}
+	s.receipt.After = &after
+	return nil
 }
 
 // finishOSDHeartbeat restores a cut the test left in place and starts an

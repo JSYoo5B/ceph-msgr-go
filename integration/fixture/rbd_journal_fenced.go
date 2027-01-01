@@ -213,7 +213,7 @@ func decodeRBDJournalOSDInfo(fsid string, osd int, data []byte) (rbdJournalOSDIn
 }
 
 func (c *fixtureCluster) rbdJournalOSDInfo(ctx context.Context, osd int) (rbdJournalOSDInfo, error) {
-	data, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	if err != nil {
 		return rbdJournalOSDInfo{}, err
 	}
@@ -276,18 +276,18 @@ func (ops rbdJournalFenceOps) awaitMap(ctx context.Context, pgid string, epoch u
 		// The PG's own map epoch is its query's.
 		q, err := ops.held.query(ctx, pgid)
 		if err != nil {
-			return last, polls, fmt.Errorf("read the map epoch of PG %s: %w", pgid, err)
+			return last, polls, fmt.Errorf("read the map epoch of PG %s (last %d, want %d): %w", pgid, last.Epoch, epoch, err)
 		}
 		last = q
 		if q.Epoch >= epoch {
 			return last, polls, nil
 		}
 		if err := ops.fetch(ctx, pgid); err != nil {
-			return last, polls, fmt.Errorf("request the fenced map for PG %s: %w", pgid, err)
+			return last, polls, fmt.Errorf("request the fenced map for PG %s (last %d, want %d): %w", pgid, last.Epoch, epoch, err)
 		}
 		select {
 		case <-ctx.Done():
-			return last, polls, fmt.Errorf("PG %s did not reach the fenced map: %w", pgid, ctx.Err())
+			return last, polls, fmt.Errorf("PG %s did not reach the fenced map (last %d, want %d): %w", pgid, last.Epoch, epoch, ctx.Err())
 		case <-time.After(ops.pause):
 		}
 	}
@@ -418,6 +418,7 @@ func rbdJournalAlignPrimaryTo(ctx context.Context, pool, journalPool, header, ob
 			return r, err
 		}
 	}
+	var last pollEvidence
 	for deadline := time.Now().Add(ops.bound); ; {
 		r.Polls++
 		if r.After, err = ops.place(ctx, object); err != nil {
@@ -426,17 +427,18 @@ func rbdJournalAlignPrimaryTo(ctx context.Context, pool, journalPool, header, ob
 		moved := len(r.Commands) == 0 && r.After.samePlacement(r.Before) || len(r.Commands) != 0 && r.After.erasureMovedFrom(r.Before, target)
 		if moved {
 			q, err := ops.query(ctx, r.After.PGID)
+			last.record(q, err)
 			if err == nil && q.State == "active+clean" && slices.Equal(q.Acting, r.Before.Acting) && slices.Equal(q.Up, r.Before.Up) {
 				r.Query = &q
 				return r, nil
 			}
 		}
 		if !time.Now().Before(deadline) {
-			return r, fmt.Errorf("journal PG %s did not settle cleanly under osd.%d", r.Before.PGID, target)
+			return r, last.failure(fmt.Errorf("journal PG %s did not settle cleanly under osd.%d: placement %+v: %w", r.Before.PGID, target, r.After, context.DeadlineExceeded))
 		}
 		select {
 		case <-ctx.Done():
-			return r, ctx.Err()
+			return r, last.failure(ctx.Err())
 		case <-time.After(ops.pause):
 		}
 	}
@@ -491,7 +493,7 @@ func (c *fixtureCluster) rbdJournalFlagNoDown(ctx context.Context, osd int, comm
 		return before, after, err
 	}
 	*commands = append(*commands, "osd add-nodown "+strconv.Itoa(osd))
-	if _, err := c.cluster.Ceph(ctx, "osd", "add-nodown", strconv.Itoa(osd)); err != nil {
+	if _, err := c.cephCommand(ctx, "osd", "add-nodown", strconv.Itoa(osd)); err != nil {
 		return before, after, err
 	}
 	if after, err = c.rbdJournalOSDInfo(ctx, osd); err == nil && (!slices.Contains(after.State, "nodown") || !after.Up || after.Address == "") {
@@ -566,7 +568,7 @@ func rbdJournalObservePrimaryDead(ctx context.Context, osd int, address string, 
 		}
 		select {
 		case <-ctx.Done():
-			return r, ctx.Err()
+			return r, fmt.Errorf("primary-dead window for osd.%d (last sample %.1024s): %w", osd, fmt.Sprintf("%+v", sample), ctx.Err())
 		case <-time.After(pause):
 		}
 	}
@@ -602,11 +604,11 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 			// listing of the PG goes on to the next PG, which that OSD may
 			// lead.
 			fetch: func(ctx context.Context, pgid string) error {
-				_, err := c.cluster.Ceph(ctx, "tell", "osd."+strconv.Itoa(primaries[pgid]), "get_latest_osdmap")
+				_, err := c.cephCommand(ctx, "tell", "osd."+strconv.Itoa(primaries[pgid]), "get_latest_osdmap")
 				return err
 			},
 			add: func(ctx context.Context, address string) error {
-				_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "add", address)
+				_, err := c.cephCommand(ctx, "osd", "blocklist", "add", address)
 				return err
 			}}
 		var also []string
@@ -640,21 +642,7 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 				if !strings.HasPrefix(pgid, strconv.FormatInt(x.group.secondPool.ID, 10)+".") {
 					return errors.New("primary override does not name the owned journal PG")
 				}
-				set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
-				if err != nil {
-					return err
-				}
-				if set {
-					return errors.New("owned journal PG already has a primary override")
-				}
-				// Recorded before the command, so that the cleanup
-				// removes it whatever the command's outcome.
-				x.journalPrimaryTemp = pgid
-				if err := c.rbdBaseJournal(); err != nil {
-					return err
-				}
-				_, err = c.cluster.Ceph(ctx, "osd", "primary-temp", pgid, strconv.Itoa(osd))
-				return err
+				return c.installJournalPrimary(ctx, pgid, osd, &x.journalPrimaryTemp)
 			}}
 		align, err := rbdJournalAlignPrimary(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], objects[1], c.profile.admits(capRBDJournalErasureFencedSpread), ops)
 		return "align", align, err
@@ -693,7 +681,7 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 func (c *fixtureCluster) rbdJournalRemoveNoDown(ctx context.Context, osds []int) ([]int, error) {
 	var errs []error
 	for _, osd := range osds {
-		_, err := c.cluster.Ceph(ctx, "osd", "rm-nodown", strconv.Itoa(osd))
+		_, err := c.cephCommand(ctx, "osd", "rm-nodown", strconv.Itoa(osd))
 		errs = append(errs, err)
 	}
 	var cleared []int

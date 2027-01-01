@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,18 +37,13 @@ type mgrReportMONLogReceipt struct {
 // scanIgnoredReports counts the ignored-report lines of gid in one complete
 // log within limit bytes.
 func scanIgnoredReports(r io.Reader, gid uint64, limit int) (int, error) {
-	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
-	scanner := bufio.NewScanner(counted)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	scanner := newLogScanner(r, limit)
 	want := strconv.FormatUint(gid, 10)
 	n := 0
 	for scanner.Scan() {
 		if m := monIgnoredReportLine.FindStringSubmatch(scanner.Text()); m != nil && m[1] == want {
 			n++
 		}
-	}
-	if counted.n > int64(limit) {
-		return 0, errContainerLogExceedsBound
 	}
 	return n, scanner.Err()
 }

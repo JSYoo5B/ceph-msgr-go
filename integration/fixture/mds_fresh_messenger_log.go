@@ -150,15 +150,15 @@ func (c *fixtureCluster) mdsFreshMessengerLog(ctx context.Context, s *mdsFreshSc
 		err := window.Restore(ctx)
 		restored := window.Receipt()
 		receipt.Debug = &restored
-		mdsFreshMessengerDebug.Lock()
-		delete(mdsFreshMessengerDebug.windows, s)
-		mdsFreshMessengerDebug.Unlock()
 		if err != nil {
 			return err
 		}
 		if restored.State != override.DebugLevelRestored {
 			return fmt.Errorf("debug_ms window on %s ended %s", daemon, restored.State)
 		}
+		mdsFreshMessengerDebug.Lock()
+		delete(mdsFreshMessengerDebug.windows, s)
+		mdsFreshMessengerDebug.Unlock()
 		return nil
 	}
 	endpoint, err := parseHandshakeEndpoint(fields[3])

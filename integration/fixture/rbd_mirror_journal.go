@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -303,19 +304,17 @@ func (c *fixtureCluster) rbdMirrorJournalSettled(ctx context.Context, image stri
 	bounded, stop := context.WithTimeout(ctx, rbdMirrorJournalSettleBound)
 	defer stop()
 	polls := 0
-	for {
+	var status rbdMirrorJournalStatus
+	err := pollUntil(bounded, time.Second, "journal peer catch-up", func(last *pollEvidence) (bool, error) {
 		polls++
-		status, err := c.rbdMirrorSourceJournalStatus(bounded, image)
-		if err == nil && status.settled() {
-			return status, polls, nil
-		}
+		got, err := c.rbdMirrorSourceJournalStatus(bounded, image)
+		last.record(got, err)
 		if err == nil {
-			err = fmt.Errorf("the journal's peer client has not reached the image client: %+v", status)
+			status = got
 		}
-		if sleepErr := sleepContext(bounded, time.Second); sleepErr != nil {
-			return status, polls, errors.Join(sleepErr, err)
-		}
-	}
+		return err == nil && got.settled(), nil
+	})
+	return status, polls, err
 }
 
 // rbdMirrorJournalCut is the journal-cut phase.
@@ -368,13 +367,7 @@ func (c *fixtureCluster) rbdMirrorJournalCut(ctx context.Context, s *rbdMirrorSc
 	// tools/rbd_mirror/image_replayer/journal/Replayer.cc
 	// handle_process_entry_safe, schedule_flush_local_replay_task), so a
 	// last write with no flush after it is replayed but not committed.
-	write := fmt.Sprintf("python3 -c 'import rados, rbd, sys\n"+
-		"data = open(\"/tmp/rbd-mirror-jpatch\", \"rb\").read()\n"+
-		"with rados.Rados(conffile=\"\") as cluster:\n"+
-		"    with cluster.open_ioctx(\"%s\") as io:\n"+
-		"        with rbd.Image(io, \"%s\") as image:\n"+
-		"            if image.write(data, %d) != len(data): sys.exit(1)\n"+
-		"            image.flush()\n' && rm -f /tmp/rbd-mirror-jpatch", rbdMirrorPool, rbdMirrorJournalImage, rbdMirrorJournalPatchAt)
+	write := fmt.Sprintf("python3 -c '%s' %s %s %d && rm -f /tmp/rbd-mirror-jpatch", mirrorWriter, rbdMirrorPool, rbdMirrorJournalImage, rbdMirrorJournalPatchAt)
 	if _, err := c.rbdMirrorSourceShell(ctx, write); err != nil {
 		return fmt.Errorf("native journaled patch write: %w", err)
 	}
@@ -532,18 +525,19 @@ func (c *fixtureCluster) rbdMirrorMigrationPrepare(ctx context.Context, s *rbdMi
 	// The destination bootstraps the replica and replays the writes.
 	bounded, stop := context.WithTimeout(ctx, rbdMirrorSyncBound)
 	defer stop()
-	for {
-		state, _, behind, statusErr := s.journalStatus(bounded, source)
+	if err := pollUntil(bounded, 2*time.Second, "destination replay of "+source, func(last *pollEvidence) (bool, error) {
+		state, description, behind, statusErr := s.journalStatus(bounded, source)
 		if statusErr == nil && state == "up+replaying" && behind != nil && *behind == 0 {
 			if m.Replica, statusErr = rbdMirrorImageInfo(bounded, s.destinationRun, source); statusErr == nil {
 				if m.ReplicaSHA256, statusErr = s.rbdMirrorDestinationObject(bounded, m.Replica.ID); statusErr == nil && m.ReplicaSHA256 == m.SourceSHA256 {
-					break
+					return true, nil
 				}
 			}
 		}
-		if err := sleepContext(bounded, 2*time.Second); err != nil {
-			return errors.Join(fmt.Errorf("the destination did not replay %s", source), err, statusErr)
-		}
+		last.record(fmt.Sprintf("state=%s description=%s digest=%s", state, description, m.ReplicaSHA256), statusErr)
+		return false, nil
+	}); err != nil {
+		return err
 	}
 	if _, err := c.rbdMirrorSourceShell(ctx, "rbd migration prepare "+source+" "+target); err != nil {
 		return fmt.Errorf("native migration prepare: %w", err)
@@ -559,16 +553,17 @@ func (c *fixtureCluster) rbdMirrorMigrationPrepare(ctx context.Context, s *rbdMi
 	started := time.Now()
 	removal, stopRemoval := context.WithTimeout(ctx, rbdMirrorMigrationBound)
 	defer stopRemoval()
-	for {
+	if err := pollUntil(removal, 2*time.Second, "removal of "+source, func(last *pollEvidence) (bool, error) {
 		m.RemovalPolls++
-		listed, listErr := rbdMirrorListed(removal, s.destinationRun)
-		if listErr == nil && !slices.Contains(listed, rbdMirrorMigrationSource) {
+		listed, err := rbdMirrorListed(removal, s.destinationRun)
+		last.record(listed, err)
+		if err == nil && !slices.Contains(listed, rbdMirrorMigrationSource) {
 			m.DestinationListed = listed
-			break
+			return true, nil
 		}
-		if err := sleepContext(removal, 2*time.Second); err != nil {
-			return errors.Join(fmt.Errorf("the destination still lists its replica of %s", source), err, listErr)
-		}
+		return false, nil
+	}); err != nil {
+		return err
 	}
 	m.RemovalSeconds = time.Since(started).Seconds()
 	return nil
@@ -609,20 +604,21 @@ func (c *fixtureCluster) rbdMirrorMigrationCommit(ctx context.Context, s *rbdMir
 	started := time.Now()
 	bounded, stop := context.WithTimeout(ctx, rbdMirrorMigrationBound)
 	defer stop()
-	for {
+	if err := pollUntil(bounded, 2*time.Second, "destination replay of "+target, func(last *pollEvidence) (bool, error) {
 		m.CommitPolls++
 		var statusErr error
 		m.State, m.Description, m.EntriesBehind, statusErr = s.journalStatus(bounded, target)
 		if statusErr == nil && m.State == "up+replaying" && m.EntriesBehind != nil && *m.EntriesBehind == 0 {
 			if m.TargetReplica, statusErr = rbdMirrorImageInfo(bounded, s.destinationRun, target); statusErr == nil {
 				if m.TargetReplicaSHA256, statusErr = s.rbdMirrorDestinationObject(bounded, m.TargetReplica.ID); statusErr == nil && m.TargetReplicaSHA256 == m.TargetSHA256 {
-					break
+					return true, nil
 				}
 			}
 		}
-		if err := sleepContext(bounded, 2*time.Second); err != nil {
-			return errors.Join(fmt.Errorf("the destination did not replay %s", target), err, statusErr)
-		}
+		last.record(fmt.Sprintf("state=%s description=%s digest=%s", m.State, m.Description, m.TargetReplicaSHA256), statusErr)
+		return false, nil
+	}); err != nil {
+		return err
 	}
 	m.CommitSeconds = time.Since(started).Seconds()
 	m.DestinationListedCommit, err = rbdMirrorListed(ctx, s.destinationRun)
@@ -631,6 +627,11 @@ func (c *fixtureCluster) rbdMirrorMigrationCommit(ctx context.Context, s *rbdMir
 
 func waitJournalObject(ctx context.Context, want string, read func(context.Context) (string, error)) error {
 	var last pollFailures
+
+	var mismatch error
+	failure := func(err error) error {
+		return fmt.Errorf("destination journal catch-up (want %.64q): %w", want, errors.Join(err, mismatch, last.observation, last.interruption))
+	}
 	for {
 		got, err := read(ctx)
 		if err == nil && got == want {
@@ -639,15 +640,20 @@ func waitJournalObject(ctx context.Context, want string, read func(context.Conte
 		// An interrupted read says nothing about the object. Keep the
 		// previous observation alongside the error that ended the wait.
 		if err != nil && errors.Is(err, ctx.Err()) {
-			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last.observation, last.interruption))
+			return failure(err)
 		}
 		if err != nil {
 			last.record(fmt.Errorf("last destination object read: %w", err))
 		} else {
-			last.record(errors.New("last destination object read: digest mismatch"))
+			mismatch = fmt.Errorf("last destination object read: digest mismatch, got %.64q", got)
+			// A completed read supersedes any earlier missing-object error.
+			last = pollFailures{}
 		}
 		if err := sleepContext(ctx, 2*time.Second); err != nil {
-			return fmt.Errorf("destination journal catch-up: %w", errors.Join(err, last.observation, last.interruption))
+			return failure(err)
 		}
 	}
 }
+
+//go:embed drivers/rbd_mirror_journal.py
+var mirrorWriter string

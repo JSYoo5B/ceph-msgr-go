@@ -439,62 +439,92 @@ func mgrTellOutcome(ctx context.Context, out string, fields []string, backend mg
 	receipt := mgrTellReceipt{RequestID: requestID, Token: token, Phase: phase, Target: target}
 	ownerPath := filepath.Join(out, mgrTellPrefix+token+".baseline.json")
 	if phase == "initial" {
-		receipt.Views = backend.views(ctx, target)
-		receipt.Baseline = mgrTellRestorable(receipt.Views, target)
-		if receipt.Baseline != nil {
-			// A repeated initial request cannot replace the first baseline.
-			if err := mgrTellWriteExclusive(ownerPath, mgrTellOwner{token, target, receipt.Views.ManagerBefore.ActiveGID, *receipt.Baseline}); err != nil {
-				return fmt.Errorf("record the MGR Tell baseline: %w", err)
-			}
-		}
+		err = backend.recordTellBaseline(ctx, ownerPath, &receipt)
 	} else {
-		data, err := os.ReadFile(ownerPath)
-		var owner mgrTellOwner
-		if err != nil || len(data) > 4096 || json.Unmarshal(data, &owner) != nil || owner.Token != token || !mgrTellTargets[owner.Target] ||
-			(owner.Target == target) != mgrTellSubjectPhases[phase] {
-			return errors.New("MGR Tell outcome has no matching baseline receipt for this target")
-		}
-		receipt.Baseline = &owner.Baseline
-		if phase == "overwrite" || phase == "restore" {
-			var args []string
-			if phase == "overwrite" {
-				args, err = mgrTellOverwriteArgs(owner.Baseline)
-			} else {
-				args, err = mgrTellRestoreArgs(owner.Baseline)
-			}
-			if err != nil {
-				return err
-			}
-			receipt.Mutation = &mgrTellMutation{Action: phase, Args: args}
-			// The values come from one process's baseline. A stale or
-			// unverifiable owner is refused before anything is claimed or sent.
-			if !owner.incarnation(backend.manager(ctx)) {
-				receipt.Mutation.Refused, receipt.Mutation.Error = true, mgrTellRefusal
-			} else {
-				// Claim the one allowed mutation before crossing the native
-				// call. A call that does not return leaves this marker
-				// uncertain; no retry may repeat it.
-				started := receipt
-				started.State = phase + "-started-outcome-unknown"
-				if err := mgrTellWriteExclusive(filepath.Join(out, mgrTellPrefix+token+"."+phase+"-started.json"), started); err != nil {
-					return fmt.Errorf("MGR Tell %s was already claimed: %w", phase, err)
-				}
-				if err := mgrTellJournal(out, started); err != nil {
-					return err
-				}
-				output, callErr := backend.call(ctx, target, args...)
-				receipt.Mutation.OK, receipt.Mutation.Error, receipt.Mutation.OutputBytes = callErr == nil, mgrTellDiagnostic(callErr), len(output)
-			}
-		}
-		receipt.Views = backend.views(ctx, target)
-		if m := receipt.Mutation; m != nil && !m.Refused {
-			m.SameIncarnationAfter = owner.incarnation(receipt.Views.ManagerBefore) && owner.incarnation(receipt.Views.ManagerAfter)
-		}
+		err = backend.observeTell(ctx, out, ownerPath, &receipt)
+	}
+	if err != nil {
+		return fmt.Errorf("MGR Tell %s: %w", phase, err)
 	}
 	if err := mgrTellPublish(out, mgrTellPrefix+token+"."+phase+".json", receipt); err != nil {
+		return fmt.Errorf("publish MGR Tell %s: %w", phase, err)
+	}
+	if err := mgrTellJournal(out, receipt); err != nil {
+		return fmt.Errorf("journal MGR Tell %s: %w", phase, err)
+	}
+	return nil
+}
+
+func (backend mgrTellBackend) recordTellBaseline(ctx context.Context, ownerPath string, receipt *mgrTellReceipt) error {
+	target, token := receipt.Target, receipt.Token
+	receipt.Views = backend.views(ctx, target)
+	receipt.Baseline = mgrTellRestorable(receipt.Views, target)
+	if receipt.Baseline != nil {
+		// A repeated initial request cannot replace the first baseline.
+		if err := mgrTellWriteExclusive(ownerPath, mgrTellOwner{token, target, receipt.Views.ManagerBefore.ActiveGID, *receipt.Baseline}); err != nil {
+			return fmt.Errorf("record the MGR Tell baseline: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (backend mgrTellBackend) observeTell(ctx context.Context, out, ownerPath string, receipt *mgrTellReceipt) error {
+	token, target, phase := receipt.Token, receipt.Target, receipt.Phase
+	data, err := os.ReadFile(ownerPath)
+	var owner mgrTellOwner
+	if err != nil || len(data) > 4096 || json.Unmarshal(data, &owner) != nil || owner.Token != token || !mgrTellTargets[owner.Target] ||
+		(owner.Target == target) != mgrTellSubjectPhases[phase] {
+		return errors.New("MGR Tell outcome has no matching baseline receipt for this target")
+	}
+	receipt.Baseline = &owner.Baseline
+	if phase == "overwrite" || phase == "restore" {
+
+		if err := backend.mutateTell(ctx, out, owner, receipt); err != nil {
+			return err
+		}
+	}
+	receipt.Views = backend.views(ctx, target)
+	if m := receipt.Mutation; m != nil && !m.Refused {
+		m.SameIncarnationAfter = owner.incarnation(receipt.Views.ManagerBefore) && owner.incarnation(receipt.Views.ManagerAfter)
+	}
+
+	return nil
+}
+
+func (backend mgrTellBackend) mutateTell(ctx context.Context, out string, owner mgrTellOwner, receipt *mgrTellReceipt) error {
+	token, target, phase := receipt.Token, receipt.Target, receipt.Phase
+	var err error
+	var args []string
+	if phase == "overwrite" {
+		args, err = mgrTellOverwriteArgs(owner.Baseline)
+	} else {
+		args, err = mgrTellRestoreArgs(owner.Baseline)
+	}
+	if err != nil {
 		return err
 	}
-	return mgrTellJournal(out, receipt)
+	receipt.Mutation = &mgrTellMutation{Action: phase, Args: args}
+	// The values come from one process's baseline. A stale or
+	// unverifiable owner is refused before anything is claimed or sent.
+	if !owner.incarnation(backend.manager(ctx)) {
+		receipt.Mutation.Refused, receipt.Mutation.Error = true, mgrTellRefusal
+	} else {
+		// Claim the one allowed mutation before crossing the native
+		// call. A call that does not return leaves this marker
+		// uncertain; no retry may repeat it.
+		started := *receipt
+		started.State = phase + "-started-outcome-unknown"
+		if err := mgrTellWriteExclusive(filepath.Join(out, mgrTellPrefix+token+"."+phase+"-started.json"), started); err != nil {
+			return fmt.Errorf("MGR Tell %s was already claimed: %w", phase, err)
+		}
+		if err := mgrTellJournal(out, started); err != nil {
+			return err
+		}
+		output, callErr := backend.call(ctx, target, args...)
+		receipt.Mutation.OK, receipt.Mutation.Error, receipt.Mutation.OutputBytes = callErr == nil, mgrTellDiagnostic(callErr), len(output)
+	}
+	return nil
 }
 
 // saveMetadata collects these public receipts of this

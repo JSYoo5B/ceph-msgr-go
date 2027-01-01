@@ -20,11 +20,10 @@ import (
 // The authentication first-failure bundle is a diagnostic control: right after
 // a Go client's first cold MGR authentication was refused, the Go test freezes
 // what it expects and asks the fixture to observe what the stock images can
-// show around that rejection. It follows the ceph-testcontainers-go v0.3.0
-// recipe (MIT,
-// collectAuthFirstFailureBundle/classifyAuthBundle/checkAuthBundleSecrecy and
+// show around that rejection. It follows the ceph-testcontainers-go
+// recipe (MIT) in collectAuthFirstFailureBundle/classifyAuthBundle/checkAuthBundleSecrecy and
 // docs/guides/messenger-client-fixtures.md "Authentication first-failure
-// bundle"); the code here is written for this fixture.
+// bundle"; the code here is written for this fixture.
 //
 // Every step composes public ceph-testcontainers-go primitives:
 // mon_status and sessions run through MonitorContainer.AdminSocket (looked up
@@ -214,7 +213,7 @@ type authBundleSources interface {
 	AdminSocket(ctx context.Context, daemon string, args ...string) ([]byte, error)
 	ManagerMap(ctx context.Context) (ceph.ManagerStatus, error)
 	QuorumStatus(ctx context.Context) (ceph.QuorumStatus, error)
-	OwnedManagers() []string
+	OwnedManagers(ctx context.Context) ([]string, error)
 	// ContainerInstance returns the container ID and start time of an owned
 	// "mon" or "mgr" daemon.
 	ContainerInstance(ctx context.Context, kind, name string) (string, string, error)
@@ -334,7 +333,13 @@ func (c *authBundleCollector) observeManagers(phase string, sessions []monitorMa
 		}
 	}
 	observed := []authBundleManager{}
-	for _, name := range c.sources.OwnedManagers() {
+	var names []string
+	c.query("manager roster "+phase, "observation", func(ctx context.Context) ([]byte, error) {
+		var err error
+		names, err = c.sources.OwnedManagers(ctx)
+		return nil, err
+	})
+	for _, name := range names {
 		entry := authBundleManager{Name: name, GID: gids[name], Active: mapped && name == state.ActiveName, BeaconGlobalIDs: []uint64{}, ModuleGlobalIDs: []uint64{}}
 		c.query("container of mgr."+name+" "+phase, "observation", func(ctx context.Context) ([]byte, error) {
 			var err error
@@ -646,16 +651,17 @@ func (s fixtureAuthBundleSources) ManagerMap(ctx context.Context) (ceph.ManagerS
 func (s fixtureAuthBundleSources) QuorumStatus(ctx context.Context) (ceph.QuorumStatus, error) {
 	return observe(s.c.cluster).QuorumStatus(ctx)
 }
-func (s fixtureAuthBundleSources) OwnedManagers() []string {
+func (s fixtureAuthBundleSources) OwnedManagers(ctx context.Context) ([]string, error) {
 	var names []string
-	// The owned roster is a local snapshot; the provider only waits for a
-	// concurrent topology change, as the uncancellable listing did before.
-	managers, _ := s.c.cluster.Managers(context.Background())
+	managers, err := s.c.cluster.Managers(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, manager := range managers {
 		names = append(names, manager.DaemonName)
 	}
 	slices.Sort(names)
-	return names
+	return names, nil
 }
 func (s fixtureAuthBundleSources) ContainerInstance(ctx context.Context, kind, name string) (string, string, error) {
 	daemon, err := s.c.daemon(ctx, kind, name)
@@ -708,7 +714,11 @@ func (c *fixtureCluster) collectAuthBundleControl(ctx context.Context, out, id, 
 		monitors = append(monitors, mon.DaemonName)
 	}
 	sources := fixtureAuthBundleSources{c: c, secrets: fixtureSecrets(out)}
-	if err := validateAuthBundleRequest(request, c.profile, monitors, sources.OwnedManagers()); err != nil {
+	managers, err := sources.OwnedManagers(ctx)
+	if err != nil {
+		return fmt.Errorf("manager roster: %w", err)
+	}
+	if err := validateAuthBundleRequest(request, c.profile, monitors, managers); err != nil {
 		return err
 	}
 	bundle := collectAuthFirstFailureBundle(ctx, sources, id, request, authBundleBudget, authBundleQueryBound)

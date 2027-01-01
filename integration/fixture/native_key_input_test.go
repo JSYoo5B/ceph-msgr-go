@@ -99,10 +99,7 @@ func TestSplitNativeKeyReceipt(t *testing.T) {
 // inside a private directory that is gone after exit, and fail without
 // echoing malformed input.
 func TestNativeKeyPreludeLocally(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	tmp := t.TempDir()
 	worker := nativeKeyPrelude + `
 import json, os, stat, sys
@@ -115,7 +112,7 @@ with open(path) as f:
 print(json.dumps({'len': len(NATIVE_KEY), 'mode': mode, 'dmode': dmode, 'body_ok': body == '[client.x]\n\tkey = %s\n' % NATIVE_KEY, 'dir': os.path.dirname(path)}))
 `
 	run := func(stdin []byte) ([]byte, []byte, error) {
-		cmd := exec.Command(python, "-I", "-c", worker)
+		cmd := exec.CommandContext(t.Context(), python, "-I", "-c", worker)
 		cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 		cmd.Stdin = bytes.NewReader(stdin)
 		var stdout, stderr bytes.Buffer
@@ -175,21 +172,19 @@ print(json.dumps({'len': len(NATIVE_KEY), 'mode': mode, 'dmode': dmode, 'body_ok
 // Every keyed worker must compile with the prelude and must not refer to a
 // host keyring path.
 func TestKeyedNativeWorkersCompileWithoutHostKeyrings(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	for name, script := range map[string]string{
 		"charmap": mdsCephFSCharmapNativePython, "consumer": mdsCephFSConsumerNativePython,
 		"inode": mdsCephFSInodeNativePython, "ranks charmap": mdsCephFSRanksCharmapNativePython,
 		"cephfs": mdsCephFSNativePython, "completion": mdsCephFSCompletionNativePython, "data": mdsCephFSDataNativePython,
 		"push": mdsCephFSPushNativePython, "ranks": mdsCephFSRanksNativePython, "rbd base": rbdBaseNativePython,
+		"rbd group": rbdGroupNativePython, "rbd migration": rbdMigrationNativePython, "rbd migration sources": rbdMigrationSourcesNativePython,
 		"rbd clone": rbdCloneNativePython, "rbd journal": rbdJournalNativePython, "rbd lock": rbdLockNativePython, "rbd write": rbdWriteNativePython,
 	} {
 		if strings.Contains(script, ".keyring") || strings.Contains(script, "'keyring'") || strings.Contains(script, "keyring,") || !strings.Contains(script, "NATIVE_KEY") {
 			t.Fatal(name, "worker still names a keyring path")
 		}
-		cmd := exec.Command(python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
+		cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
 		cmd.Stdin = strings.NewReader(nativeKeyPrelude + script)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatal(name, err, string(output))

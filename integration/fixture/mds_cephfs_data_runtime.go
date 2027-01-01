@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
@@ -83,11 +81,7 @@ func (c *fixtureCluster) mdsCephFSDataAsokTimeout(ctx context.Context, timeout t
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.cluster.RunNativeCommand(ctx, d.Container, ceph.NativeCommand{Argv: append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + d.DaemonName + ".asok"}, args...), Timeout: timeout, MaxStdout: mdsCephFSDataJSONLimit, MaxStderr: 16 << 10, Label: "owned DATA MDS admin socket " + args[0]})
-	if err != nil || !p.Complete() || p.ExitCode != 0 {
-		return nil, errors.Join(err, errors.New("owned DATA MDS admin socket command did not complete"))
-	}
-	return bytes.TrimSpace(p.Stdout), nil
+	return c.ownedMDSCommand(ctx, d, timeout, mdsCephFSDataJSONLimit, args...)
 }
 func (c *fixtureCluster) mdsCephFSDataCheckDaemon(ctx context.Context, d mdsFreshDaemon) error {
 	data, err := c.mdsCephFSDataAsok(ctx, "status")
@@ -130,7 +124,12 @@ func (c *fixtureCluster) mdsCephFSDataApplyRuntime(ctx context.Context, d mdsFre
 		r.config = c.mdsCephFSDataRuntimeConfig(d, r.Kind)
 	}
 	if restore {
-		return r.config.restore(ctx, slices.Sorted(maps.Keys(r.Baseline)), r.Baseline, &r.RestoreReadback)
+		order := slices.Sorted(maps.Keys(r.Baseline))
+		// Lift the blackhole even if closing a debug window fails.
+		if i := slices.Index(order, "ms_blackhole_client"); i > 0 {
+			order[0], order[i] = order[i], order[0]
+		}
+		return r.config.restore(ctx, order, r.Baseline, &r.RestoreReadback)
 	}
 	if err := c.mdsCephFSDataReleaseDiscarded(ctx); err != nil {
 		return err
@@ -231,80 +230,100 @@ func (x *mdsCephFSDataScope) newRuntime(id int64, kind string) (*mdsCephFSDataRu
 	return r, nil
 }
 func (c *fixtureCluster) mdsCephFSDataRuntimeAct(ctx context.Context, id int64, a mdsCephFSDataAction, result *mdsCephFSDataResult) error {
-	x := c.mdsCephFSData
 	switch a.name {
 	case "debug-on", "log-pause", "blackhole-on", "client-drop-on":
-		r, err := x.newRuntime(id, a.name)
-		if err != nil {
-			return err
-		}
-		result.Runtime = r
-		if err := c.mdsCephFSDataJournal(); err != nil {
-			return err
-		}
-		err = c.mdsCephFSDataApplyRuntime(ctx, x.current, r, false)
-		r.State = "applied"
-		if err != nil {
-			r.State, r.Error = "uncertain", err.Error()
-		}
-		return errors.Join(err, c.mdsCephFSDataJournal())
+		return c.enableDataRuntime(ctx, id, a, result)
 	case "flush-journal":
 		return c.mdsCephFSDataFlushJournal(ctx, id, result)
 	case "debug-off", "log-resume":
-		kind := "debug-on"
-		if a.name == "log-resume" {
-			kind = "log-pause"
-			if err := x.canResumeLog(); err != nil {
-				return err
-			}
-		}
-		r := x.activeRuntime(kind, x.current.GID)
-		if r == nil {
-			return errors.New("DATA has no owned runtime change on this incarnation")
-		}
-		if kind == "debug-on" && x.activeRuntime("client-drop-on", x.current.GID) != nil {
-			// The drop's direct debug_ms change sits inside debug-on's window.
-			return errors.New("DATA debug restore refused while the cap-send client drop holds debug_ms")
-		}
-		r.State, r.RestoreRequestID = "restore-intended", id
-		result.Runtime = r
-		if err := c.mdsCephFSDataJournal(); err != nil {
-			return err
-		}
-		err := c.mdsCephFSDataApplyRuntime(ctx, x.current, r, true)
-		r.State = "restored"
-		if err != nil {
-			r.State, r.Error = "restore-uncertain", err.Error()
-		}
-		return errors.Join(err, c.mdsCephFSDataJournal())
+		return c.disableDataRuntime(ctx, id, a, result)
 	case "cap-log-mark":
-		if x.activeRuntime("debug-on", x.current.GID) == nil {
-			return errors.New("DATA cap log mark requires its owned debug change")
-		}
-		lines, err := c.mdsCephFSDataLogLines(ctx)
-		if err != nil {
-			return err
-		}
-		x.logMark, x.logMarkGID, x.haveLogMark = len(lines), x.current.GID, true
-		result.CapLog = &mdsCephFSCompletionLog{Mark: x.logMark, Total: len(lines), Lines: []string{}}
-		return nil
+		return c.markDataCapLog(ctx, result)
 	case "cap-log":
-		if !x.haveLogMark || x.logMarkGID != x.current.GID || !x.capLogIdentity(a.gid, a.nonce) {
-			return errors.New("DATA cap log requires a mark and exact registered owned Go identity")
-		}
-		lines, err := c.mdsCephFSDataLogLines(ctx)
-		if err != nil {
-			return err
-		}
-		if len(lines) < x.logMark {
-			return errors.New("DATA daemon log shortened after mark")
-		}
-		kept, dropped := filterMDSCephFSDataCapLog(lines[x.logMark:], a.gid, a.nonce)
-		result.CapLog = &mdsCephFSCompletionLog{Mark: x.logMark, Total: len(lines), Lines: kept, Dropped: dropped, GlobalID: a.gid, Nonce: a.nonce}
-		return nil
+		return c.readDataCapLog(ctx, a, result)
 	}
 	return errors.New("DATA runtime action is not admitted")
 }
+
+func (c *fixtureCluster) enableDataRuntime(ctx context.Context, id int64, a mdsCephFSDataAction, result *mdsCephFSDataResult) error {
+	x := c.mdsCephFSData
+	r, err := x.newRuntime(id, a.name)
+	if err != nil {
+		return err
+	}
+	result.Runtime = r
+	if err := c.mdsCephFSDataJournal(); err != nil {
+		return err
+	}
+	err = c.mdsCephFSDataApplyRuntime(ctx, x.current, r, false)
+	r.State = "applied"
+	if err != nil {
+		r.State, r.Error = "uncertain", err.Error()
+	}
+	return errors.Join(err, c.mdsCephFSDataJournal())
+}
+
+func (c *fixtureCluster) disableDataRuntime(ctx context.Context, id int64, a mdsCephFSDataAction, result *mdsCephFSDataResult) error {
+	x := c.mdsCephFSData
+	kind := "debug-on"
+	if a.name == "log-resume" {
+		kind = "log-pause"
+		if err := x.canResumeLog(); err != nil {
+			return err
+		}
+	}
+	r := x.activeRuntime(kind, x.current.GID)
+	if r == nil {
+		return errors.New("DATA has no owned runtime change on this incarnation")
+	}
+	if kind == "debug-on" && x.activeRuntime("client-drop-on", x.current.GID) != nil {
+		// The drop's direct debug_ms change sits inside debug-on's window.
+		return errors.New("DATA debug restore refused while the cap-send client drop holds debug_ms")
+	}
+	r.State, r.RestoreRequestID = "restore-intended", id
+	result.Runtime = r
+	if err := c.mdsCephFSDataJournal(); err != nil {
+		return err
+	}
+	err := c.mdsCephFSDataApplyRuntime(ctx, x.current, r, true)
+	r.State = "restored"
+	if err != nil {
+		r.State, r.Error = "restore-uncertain", err.Error()
+	}
+	return errors.Join(err, c.mdsCephFSDataJournal())
+}
+
+func (c *fixtureCluster) markDataCapLog(ctx context.Context, result *mdsCephFSDataResult) error {
+	x := c.mdsCephFSData
+	if x.activeRuntime("debug-on", x.current.GID) == nil {
+		return errors.New("DATA cap log mark requires its owned debug change")
+	}
+	lines, err := c.mdsCephFSDataLogLines(ctx)
+	if err != nil {
+		return err
+	}
+	x.logMark, x.logMarkGID, x.haveLogMark = len(lines), x.current.GID, true
+	result.CapLog = &mdsCephFSCompletionLog{Mark: x.logMark, Total: len(lines), Lines: []string{}}
+	return nil
+}
+
+func (c *fixtureCluster) readDataCapLog(ctx context.Context, a mdsCephFSDataAction, result *mdsCephFSDataResult) error {
+	x := c.mdsCephFSData
+	if !x.haveLogMark || x.logMarkGID != x.current.GID || !x.capLogIdentity(a.gid, a.nonce) {
+		return errors.New("DATA cap log requires a mark and exact registered owned Go identity")
+	}
+	lines, err := c.mdsCephFSDataLogLines(ctx)
+	if err != nil {
+		return err
+	}
+	if len(lines) < x.logMark {
+		return errors.New("DATA daemon log shortened after mark")
+	}
+	kept, dropped := filterMDSCephFSDataCapLog(lines[x.logMark:], a.gid, a.nonce)
+	result.CapLog = &mdsCephFSCompletionLog{Mark: x.logMark, Total: len(lines), Lines: kept, Dropped: dropped, GlobalID: a.gid, Nonce: a.nonce}
+	return nil
+}
+
 func (x *mdsCephFSDataScope) capLogIdentity(gid uint64, nonce uint32) bool {
 	if gid == 0 || nonce == 0 {
 		return false
@@ -466,27 +485,10 @@ func dataCapLogTupleFrom(op, ino, tid, follows string) (dataCapLogTuple, bool) {
 // tuple attribute it. An UPDATE handler may be followed by its completed-flush
 // branch or by the dirty-flush branch naming the client GID and inode.
 func filterMDSCephFSDataCapLog(lines []string, gid uint64, nonce uint32) ([]string, int) {
-	type pending struct {
-		tuple           dataCapLogTuple
-		source          string
-		handled, branch bool
-	}
-	type outgoing struct {
-		tuple         dataCapLogTuple
-		counted, peer string
-	}
-	contexts := map[string]*pending{}
-	outgoingContexts := map[string]*outgoing{}
-	kept, dropped, groups := []string{}, 0, 0
 	client := regexp.MustCompile(`\bclient\.` + strconv.FormatUint(gid, 10) + `(?:\s|\[|,|\)|:|$)`)
 	address := regexp.MustCompile(`/` + strconv.FormatUint(uint64(nonce), 10) + `(?:\s|\]|,|\)|$)`)
-	messageTuple := func(line string) (dataCapLogTuple, bool) {
-		m := dataCapLogMessage.FindStringSubmatch(line)
-		if m == nil {
-			return dataCapLogTuple{}, false
-		}
-		return dataCapLogTupleFrom(m[1], m[2], m[3], m[4])
-	}
+
+	m := dataCapMatcher{gid: gid, client: client, address: address, contexts: map[string]*incomingCap{}, outgoingContexts: map[string]*outgoingCap{}, kept: []string{}}
 	for _, raw := range lines {
 		line := strings.TrimRight(raw, "\r\n")
 		thread := dataCapLogThread.FindStringSubmatch(line)
@@ -494,170 +496,211 @@ func filterMDSCephFSDataCapLog(lines []string, gid uint64, nonce uint32) ([]stri
 			continue
 		}
 		key := thread[1]
-		if strings.Contains(line, "<==") {
-			delete(contexts, key)
-			// A different dispatch on this thread also ends any uncompleted send
-			// attribution. Unrelated threads may legitimately interleave log lines.
-			delete(outgoingContexts, key)
-			if !client.MatchString(line) || !address.MatchString(line) {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes {
-				dropped++
-				continue
-			}
-			tuple, ok := messageTuple(line)
-			if !ok {
-				continue
-			}
-			if len(contexts) >= 64 {
-				dropped++
-				continue
-			}
-			contexts[key] = &pending{tuple: tuple, source: line}
-			continue
-		}
-		if strings.Contains(line, "send_message_client_counted ") {
-			delete(outgoingContexts, key)
-			tuple, ok := messageTuple(line)
-			if !ok || tuple.op != "flushsnap_ack" || !client.MatchString(line) {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes || len(outgoingContexts) >= 64 {
-				dropped++
-				continue
-			}
-			outgoingContexts[key] = &outgoing{tuple: tuple, counted: line}
-			continue
-		}
-		if strings.Contains(line, " --> ") {
-			out := outgoingContexts[key]
-			if out == nil {
-				continue
-			}
-			out.peer = ""
-			tuple, ok := messageTuple(line)
-			parts := strings.SplitN(line, " --> ", 2)
-			peer := strings.SplitN(parts[1], " -- ", 2)
-			if !ok || tuple != out.tuple || len(peer) != 2 || !address.MatchString(peer[0]+" ") {
-				delete(outgoingContexts, key)
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes {
-				dropped++
-				delete(outgoingContexts, key)
-				continue
-			}
-			out.peer = line
-			continue
-		}
-		if strings.Contains(line, ".handle_message blackhole ") {
-			delete(outgoingContexts, key)
-			parts := strings.SplitN(line, " >> ", 2)
-			if len(parts) != 2 {
-				continue
-			}
-			peer := strings.SplitN(parts[1], " conn(", 2)
-			tuple, ok := messageTuple(line)
-			if !ok || tuple.op != "update" && tuple.op != "flushsnap" || len(peer) != 2 || strings.Contains(peer[0], " ") || !address.MatchString(peer[0]+" ") {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes || groups == mdsCephFSDataCapLogGroups {
-				dropped++
-				continue
-			}
-			kept = append(kept, line)
-			groups++
-			continue
-		}
-		if strings.Contains(line, " blackhole ") {
-			out := outgoingContexts[key]
-			delete(outgoingContexts, key)
-			if out == nil || out.peer == "" {
-				continue
-			}
-			tuple, ok := messageTuple(line)
-			if !ok || tuple != out.tuple {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes || groups == mdsCephFSDataCapLogGroups {
-				dropped++
-				continue
-			}
-			kept = append(kept, out.counted, out.peer, line)
-			groups++
-			continue
-		}
-		p := contexts[key]
-		if p == nil {
-			continue
-		}
-		if m := dataCapLogHandler.FindStringSubmatch(line); m != nil {
-			tuple, ok := dataCapLogTupleFrom(m[4], m[1], m[2], m[3])
-			if !ok || tuple != p.tuple || p.handled {
-				delete(contexts, key)
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes || groups == mdsCephFSDataCapLogGroups {
-				dropped++
-				delete(contexts, key)
-				continue
-			}
-			kept = append(kept, p.source, line)
-			groups++
-			p.handled = true
-			continue
-		}
-		if !p.handled || p.branch || p.tuple.op != "flushsnap" && p.tuple.op != "update" {
-			continue
-		}
-		if m := dataCapLogDedupe.FindStringSubmatch(line); m != nil {
-			tid, e1 := strconv.ParseUint(m[1], 10, 64)
-			observedGID, e2 := strconv.ParseUint(m[2], 10, 64)
-			if e1 != nil || e2 != nil || tid != p.tuple.tid || observedGID != gid {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes {
-				dropped++
-				continue
-			}
-			kept = append(kept, line)
-			p.branch = true
-			continue
-		}
-		if p.tuple.op == "update" {
-			m := dataCapLogFlush.FindStringSubmatch(line)
-			if m == nil {
-				continue
-			}
-			observedGID, e1 := strconv.ParseUint(m[1], 10, 64)
-			ino, e2 := dataCapLogNumber(m[3])
-			if e1 != nil || e2 != nil || observedGID != gid || ino != p.tuple.ino {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes {
-				dropped++
-				continue
-			}
-			kept = append(kept, line)
-			p.branch = true
-			continue
-		}
-		if m := dataCapLogSnap.FindStringSubmatch(line); m != nil {
-			observedGID, e1 := strconv.ParseUint(m[2], 10, 64)
-			ino, e2 := dataCapLogNumber(m[3])
-			if e1 != nil || e2 != nil || observedGID != gid || ino != p.tuple.ino {
-				continue
-			}
-			if len(line) > mdsCephFSDataCapLogLineBytes {
-				dropped++
-				continue
-			}
-			kept = append(kept, line)
-			p.branch = true
+		switch {
+		case strings.Contains(line, "<=="):
+			m.incoming(key, line)
+		case strings.Contains(line, "send_message_client_counted "), strings.Contains(line, " --> "):
+			m.outgoing(key, line)
+		case strings.Contains(line, " blackhole "):
+			m.blackhole(key, line)
+		default:
+			m.handler(key, line)
 		}
 	}
-	return kept, dropped
+	return m.kept, m.dropped
+}
+
+type dataCapMatcher struct {
+	gid              uint64
+	client, address  *regexp.Regexp
+	contexts         map[string]*incomingCap
+	outgoingContexts map[string]*outgoingCap
+	kept             []string
+	dropped, groups  int
+}
+type incomingCap struct {
+	tuple           dataCapLogTuple
+	source          string
+	handled, branch bool
+}
+type outgoingCap struct {
+	tuple         dataCapLogTuple
+	counted, peer string
+}
+
+func capMessageTuple(line string) (dataCapLogTuple, bool) {
+	m := dataCapLogMessage.FindStringSubmatch(line)
+	if m == nil {
+		return dataCapLogTuple{}, false
+	}
+	return dataCapLogTupleFrom(m[1], m[2], m[3], m[4])
+}
+
+func (filter *dataCapMatcher) incoming(key, line string) {
+	delete(filter.contexts, key)
+	// A different dispatch on this thread also ends any uncompleted send
+	// attribution. Unrelated threads may legitimately interleave log lines.
+	delete(filter.outgoingContexts, key)
+	if !filter.client.MatchString(line) || !filter.address.MatchString(line) {
+		return
+	}
+	if len(line) > mdsCephFSDataCapLogLineBytes {
+		filter.dropped++
+		return
+	}
+	tuple, ok := capMessageTuple(line)
+	if !ok {
+		return
+	}
+	if len(filter.contexts) >= 64 {
+		filter.dropped++
+		return
+	}
+	filter.contexts[key] = &incomingCap{tuple: tuple, source: line}
+}
+
+func (filter *dataCapMatcher) outgoing(key, line string) {
+	if strings.Contains(line, "send_message_client_counted ") {
+		delete(filter.outgoingContexts, key)
+		tuple, ok := capMessageTuple(line)
+		if !ok || tuple.op != "flushsnap_ack" || !filter.client.MatchString(line) {
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes || len(filter.outgoingContexts) >= 64 {
+			filter.dropped++
+			return
+		}
+		filter.outgoingContexts[key] = &outgoingCap{tuple: tuple, counted: line}
+		return
+	}
+	if strings.Contains(line, " --> ") {
+		out := filter.outgoingContexts[key]
+		if out == nil {
+			return
+		}
+		out.peer = ""
+		tuple, ok := capMessageTuple(line)
+		parts := strings.SplitN(line, " --> ", 2)
+		peer := strings.SplitN(parts[1], " -- ", 2)
+		if !ok || tuple != out.tuple || len(peer) != 2 || !filter.address.MatchString(peer[0]+" ") {
+			delete(filter.outgoingContexts, key)
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes {
+			filter.dropped++
+			delete(filter.outgoingContexts, key)
+			return
+		}
+		out.peer = line
+	}
+}
+
+func (filter *dataCapMatcher) blackhole(key, line string) {
+	if strings.Contains(line, ".handle_message blackhole ") {
+		delete(filter.outgoingContexts, key)
+		parts := strings.SplitN(line, " >> ", 2)
+		if len(parts) != 2 {
+			return
+		}
+		peer := strings.SplitN(parts[1], " conn(", 2)
+		tuple, ok := capMessageTuple(line)
+		if !ok || tuple.op != "update" && tuple.op != "flushsnap" || len(peer) != 2 || strings.Contains(peer[0], " ") || !filter.address.MatchString(peer[0]+" ") {
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes || filter.groups == mdsCephFSDataCapLogGroups {
+			filter.dropped++
+			return
+		}
+		filter.kept = append(filter.kept, line)
+		filter.groups++
+		return
+	}
+	out := filter.outgoingContexts[key]
+	delete(filter.outgoingContexts, key)
+	if out == nil || out.peer == "" {
+		return
+	}
+	tuple, ok := capMessageTuple(line)
+	if !ok || tuple != out.tuple {
+		return
+	}
+	if len(line) > mdsCephFSDataCapLogLineBytes || filter.groups == mdsCephFSDataCapLogGroups {
+		filter.dropped++
+		return
+	}
+	filter.kept = append(filter.kept, out.counted, out.peer, line)
+	filter.groups++
+}
+
+func (filter *dataCapMatcher) handler(key, line string) {
+	p := filter.contexts[key]
+	if p == nil {
+		return
+	}
+	if m := dataCapLogHandler.FindStringSubmatch(line); m != nil {
+		tuple, ok := dataCapLogTupleFrom(m[4], m[1], m[2], m[3])
+		if !ok || tuple != p.tuple || p.handled {
+			delete(filter.contexts, key)
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes || filter.groups == mdsCephFSDataCapLogGroups {
+			filter.dropped++
+			delete(filter.contexts, key)
+			return
+		}
+		filter.kept = append(filter.kept, p.source, line)
+		filter.groups++
+		p.handled = true
+		return
+	}
+	if !p.handled || p.branch || p.tuple.op != "flushsnap" && p.tuple.op != "update" {
+		return
+	}
+	if m := dataCapLogDedupe.FindStringSubmatch(line); m != nil {
+		tid, e1 := strconv.ParseUint(m[1], 10, 64)
+		observedGID, e2 := strconv.ParseUint(m[2], 10, 64)
+		if e1 != nil || e2 != nil || tid != p.tuple.tid || observedGID != filter.gid {
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes {
+			filter.dropped++
+			return
+		}
+		filter.kept = append(filter.kept, line)
+		p.branch = true
+		return
+	}
+	if p.tuple.op == "update" {
+		m := dataCapLogFlush.FindStringSubmatch(line)
+		if m == nil {
+			return
+		}
+		observedGID, e1 := strconv.ParseUint(m[1], 10, 64)
+		ino, e2 := dataCapLogNumber(m[3])
+		if e1 != nil || e2 != nil || observedGID != filter.gid || ino != p.tuple.ino {
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes {
+			filter.dropped++
+			return
+		}
+		filter.kept = append(filter.kept, line)
+		p.branch = true
+		return
+	}
+	if m := dataCapLogSnap.FindStringSubmatch(line); m != nil {
+		observedGID, e1 := strconv.ParseUint(m[2], 10, 64)
+		ino, e2 := dataCapLogNumber(m[3])
+		if e1 != nil || e2 != nil || observedGID != filter.gid || ino != p.tuple.ino {
+			return
+		}
+		if len(line) > mdsCephFSDataCapLogLineBytes {
+			filter.dropped++
+			return
+		}
+		filter.kept = append(filter.kept, line)
+		p.branch = true
+	}
 }
 
 // A runtime change is discarded only after the new incarnation reports every

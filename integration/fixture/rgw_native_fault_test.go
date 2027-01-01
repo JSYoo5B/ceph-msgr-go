@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -375,82 +378,40 @@ func rgwNativeTryExec(parent context.Context, container testcontainers.Container
 	}
 	output, err := io.ReadAll(io.LimitReader(reader, (32<<20)+1))
 	if err != nil || len(output) > 32<<20 || code != 0 {
-		return nil, fmt.Errorf("bounded native command exit=%d read_error=%v bytes=%d", code, err, len(output))
+		// Output can include S3 credentials, object bytes or a keyring.
+		// Report only known diagnostic phrases, never echo arbitrary data.
+		reason := "unrecognized output withheld"
+		for _, phrase := range []string{"Permission denied", "Connection refused", "Connection timed out", "No such file or directory", "Operation not permitted", "Traceback", "Invalid argument", "command not found", "ObjectNotFound", "Input/output error"} {
+			if bytes.Contains(output, []byte(phrase)) {
+				reason = phrase
+				break
+			}
+		}
+		return nil, errors.Join(fmt.Errorf("native %s exit=%d bytes=%d: %s", filepath.Base(argv[0]), code, len(output), reason), err, ctx.Err())
 	}
 	return output, nil
 }
 
 // rgwNativeWaitFor polls ready every interval until it reports true, returns
 // an error, or bound elapses. It only observes; it never repeats an input.
-func rgwNativeWaitFor(parent context.Context, bound, interval time.Duration, what string, ready func(context.Context) (bool, error)) error {
+func rgwNativeWaitFor(parent context.Context, bound, interval time.Duration, what string, ready func(context.Context, *pollEvidence) (bool, error)) error {
 	ctx, cancel := context.WithTimeout(parent, bound)
 	defer cancel()
-	for {
-		done, err := ready(ctx)
-		if err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
-		if done {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("%s not observed within %s: %w", what, bound, ctx.Err())
-		case <-time.After(interval):
-		}
-	}
+	return pollUntil(ctx, interval, what, func(last *pollEvidence) (bool, error) { return ready(ctx, last) })
 }
 
 // The gateway inspectors select the UNIX admin sockets that the gateway's PID
 // 1 holds, as rgwNativeGatewayInspector does, and read only those. They print
 // no address, socket path or CLI error text.
-const rgwNativeGatewaySockets = `
-import glob,json,os,subprocess
-held=set()
-for fd in glob.glob('/proc/1/fd/*'):
-    try:
-        held.add(os.readlink(fd))
-    except FileNotFoundError:
-        pass
-paths=[]
-for line in open('/proc/net/unix'):
-    fields=line.split()
-    if len(fields)==8 and 'socket:['+fields[6]+']' in held and fields[7].startswith('/var/run/ceph/') and fields[7].endswith('.asok'):
-        paths.append(fields[7])
-paths=sorted(set(paths))
-def query(path,*args):
-    result=subprocess.run(['ceph','--admin-daemon',path,*args],capture_output=True,timeout=3)
-    if result.returncode or len(result.stdout)>4*1024*1024:
-        raise ValueError('invalid local admin socket response')
-    value=json.loads(result.stdout)
-    return value.get('status',value) if isinstance(value,dict) else value
-`
+//
+//go:embed drivers/rgw_native_fault_test_sockets.py
+var rgwNativeGatewaySockets string
 
 // rgwNativeGatewayPeerInspector lists every connection of each authenticated
 // radosclient Messenger (pinned AsyncMessenger::dump and AsyncConnection::dump):
 // peer type and ID, the nonces of the peer's addresses and the connection
 // state, keyed by the local client identity.
-const rgwNativeGatewayPeerInspector = rgwNativeGatewaySockets + `
-peers=[]
-for path in paths[:8]:
-    try:
-        names=query(path,'messenger','dump')['messengers']
-        if not isinstance(names,list) or len(names)>32:
-            continue
-        for name in names:
-            if not isinstance(name,str) or not (name=='radosclient' or name.startswith('radosclient-')):
-                continue
-            value=query(path,'messenger','dump',name)['messenger']
-            identity=value['my_name']
-            if identity['type']!='client' or not isinstance(identity['num'],int) or not 0<identity['num']<2**63:
-                continue
-            for entry in value.get('connections',[])[:256]:
-                conn=entry['async_connection']
-                peer=conn['peer']
-                addrs=list(peer.get('addr',{}).get('addrvec',[]))+list(entry.get('addrvec',[]))
-                nonces=sorted({a['nonce'] for a in addrs if isinstance(a,dict) and isinstance(a.get('nonce'),int) and a['nonce']>0})
-                peers.append(dict(client='client.'+str(identity['num']),type=str(peer['type']),id=int(peer['id']),nonces=nonces,state=str(conn['state']),connected=bool(conn['status']['connected'])))
-    except (ValueError,KeyError,TypeError,subprocess.TimeoutExpired):
-        pass
-print(json.dumps(dict(socket_candidates=len(paths),peers=peers)))
-`
+//
+//go:embed drivers/rgw_native_fault_test_peers.py
+var rgwNativeGatewayPeerInspectorBody string
+var rgwNativeGatewayPeerInspector = rgwNativeGatewaySockets + "\n" + rgwNativeGatewayPeerInspectorBody

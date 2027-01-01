@@ -188,3 +188,30 @@ func TestMgrHandshakeShortPrefixUsesReadyCookies(t *testing.T) {
 		t.Fatalf("short prefix ready cookies: %+v, %v", events, err)
 	}
 }
+
+// The message fragments and function names were checked against
+// src/msg/async/ProtocolV2.cc at v17.2.8, v18.2.7, v19.2.8, v20.2.6
+// and v21.2.2. Synthetic fields exercise recognition, not live emission.
+func TestMgrSessionResumeVocabulary(t *testing.T) {
+	const cookies = " client_cookie=0 server_cookie=abcd gs=13 cs=1 ms=0"
+	for _, tc := range []struct{ function, message, kind string }{
+		{"send_reconnect", " reconnect to session:" + cookies, "reconnect_sent"},
+		{"handle_reconnect", " received reconnect:" + cookies, "reconnect_received"},
+		{"handle_session_reset", " received session reset full=1", "reset_received"},
+		{"handle_reconnect", " no existing connection exists, reseting client", "reset_sent"},
+		{"handle_reconnect", " stale connect_seq scs=1", "retry_sent"},
+		{"handle_session_retry", " received session retry connect_seq=1", "retry_received"},
+		{"handle_reconnect", " stale global_seq: sgs=1", "retry_global_sent"},
+		{"handle_session_retry_global", " received session retry global global_seq=1", "retry_global_received"},
+		{"send_reconnect_ok", " sending reconnect_ok: msg_seq=1", "reconnect_ok_sent"},
+		{"handle_reconnect", " reconnect to existing=0x1", "reconnect_existing"},
+	} {
+		var event mgrHandshakeEvent
+		if !classifyHandshake(&event, tc.function, tc.message) || event.Kind != tc.kind {
+			t.Errorf("%s: got %q", tc.kind, event.Kind)
+		}
+		if classifyHandshake(&event, tc.function, " unknown message") {
+			t.Errorf("unknown %s accepted", tc.kind)
+		}
+	}
+}

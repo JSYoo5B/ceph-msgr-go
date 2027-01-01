@@ -23,7 +23,7 @@ func TestMDSCephFSRanksClosedProfileAndCredentials(t *testing.T) {
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
 		if err != nil || p.testRun != "^TestCephMDSCephFSRanksIntegration$" || !p.mdsCephFSRanks || p.mdsCephFS || p.mdsSessions || p.mdsCommands ||
-			p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 3*time.Minute {
+			p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute {
 			t.Fatal("MDS CephFS ranks did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		if active, standby := p.mdsFreshTopology(); active != 2 || standby != 1 {

@@ -67,7 +67,7 @@ func (c *fixtureCluster) controlFullFSMap(ctx context.Context, out string, field
 			return errors.New("expected an owned active and standby")
 		}
 		s.failed = true
-		_, err = c.cluster.Ceph(call, "mds", "fail", strconv.FormatUint(status.Active[0].GID, 10))
+		_, err = c.cephCommand(call, "mds", "fail", strconv.FormatUint(status.Active[0].GID, 10))
 		return err
 	case "dump":
 		epoch, err := strconv.ParseUint(fields[2], 10, 32)

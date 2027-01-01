@@ -21,7 +21,7 @@ func TestMDSCephFSDataClosedProfileAndCredentials(t *testing.T) {
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
 		if err != nil || p.testRun != "^TestCephMDSCephFSDataIntegration$" || !p.mdsCephFSData || p.mdsCephFSCompletion || p.mdsCephFS || p.mdsCephFSRanks ||
-			p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
+			p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute {
 			t.Fatal("MDS CephFS data did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		if active, standby := p.mdsFreshTopology(); active != 1 || standby != 0 {

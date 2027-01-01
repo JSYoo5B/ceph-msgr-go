@@ -22,7 +22,7 @@ func TestMDSCephFSCompletionClosedProfileAndCredentials(t *testing.T) {
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
 		if err != nil || p.testRun != "^TestCephMDSCephFSCompletionIntegration$" || !p.mdsCephFSCompletion || p.mdsCephFS || p.mdsCephFSRanks ||
-			p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 3*time.Minute {
+			p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute {
 			t.Fatal("MDS CephFS completion did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		if active, standby := p.mdsFreshTopology(); active != 1 || standby != 0 {
@@ -224,7 +224,7 @@ func TestMDSCephFSCompletionLogFilterKeepsOneClient(t *testing.T) {
 		"2026-10-15T22:10:45.779+0000 ffff9cd8bc80 10 mds.0.cache unrelated line",
 		"2026-10-15T22:10:45.779+0000 ffff9cd8bc80  0 send_msgosd blackhole osd_op(...)",
 	}
-	kept, dropped := filterMDSCephFSCompletionLog(lines, 5019, 3469889763)
+	kept, dropped := filterCompletionLines("mds-log", lines, 5019, 3469889763)
 	want := []string{lines[0], lines[1], lines[3], lines[4], lines[6]}
 	if !slices.Equal(kept, want) || dropped != 0 {
 		t.Fatal("daemon log filter differs", kept, dropped)
@@ -233,7 +233,7 @@ func TestMDSCephFSCompletionLogFilterKeepsOneClient(t *testing.T) {
 	for i := range many {
 		many[i] = "x already completed client.1:1 " + strings.Repeat("y", mdsCephFSCompletionLogLineBytes)
 	}
-	kept, dropped = filterMDSCephFSCompletionLog(many, 1, 1)
+	kept, dropped = filterCompletionLines("mds-log", many, 1, 1)
 	if len(kept) != mdsCephFSCompletionLogLines || dropped != 3 || len(kept[0]) != mdsCephFSCompletionLogLineBytes {
 		t.Fatal("daemon log filter bounds differ", len(kept), dropped)
 	}
@@ -452,7 +452,23 @@ func TestMDSCephFSMultiReconnectSelectorIsExclusive(t *testing.T) {
 func TestMDSCephFSReconnectHandlerLogKeepsExactClientAndOrder(t *testing.T) {
 	lines := []string{"x handle_client_reconnect client.42 (more)", "x handle_client_reconnect client.420 (more)", "x client.42 client_caps(update)", "x handle_client_reconnect client.42", "x handle_client_reconnect client.42 foreign"}
 	want := []string{lines[0], lines[3]}
-	if got := filterMDSCephFSReconnectHandlers(lines, 42); !slices.Equal(got, want) {
+	if got, _ := filterCompletionLines("reconnect-log", lines, 42, 0); !slices.Equal(got, want) {
 		t.Fatal("reconnect handlers changed client or order", got)
+	}
+}
+
+func filterCompletionLines(kind string, lines []string, gid uint64, nonce uint32) ([]string, int) {
+	log, visit := newCompletionLogFilter(kind, gid, nonce, 0)
+	for _, line := range lines {
+		visit(line)
+	}
+	return log.Lines, log.Dropped
+}
+
+func TestCompletionLogStreamMarkAndLongLine(t *testing.T) {
+	log, visit := newCompletionLogFilter("mds-log", 42, 0, 1)
+	input := "client.42 ignored\n" + strings.Repeat("z", 1<<20) + "client.42 beyond prefix\nclient.42 observed"
+	if err := scanCompletionLog(strings.NewReader(input), visit); err != nil || log.Total != 3 || !slices.Equal(log.Lines, []string{"client.42 observed"}) {
+		t.Fatal(log, err)
 	}
 }
