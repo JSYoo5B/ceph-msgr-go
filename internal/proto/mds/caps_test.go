@@ -58,8 +58,8 @@ func TestCapsRoundTripAllBodies(t *testing.T) {
 	export.Op = cephmds.CapOpExport
 	m = EncodeCaps(export, 0)
 	m.Front[capsHeadBytes+capPeerBytes] = 1
-	if _, err := DecodeCaps(m, 0); err == nil {
-		t.Fatal("nonzero export padding accepted")
+	if _, err := DecodeCaps(m, 0); !errors.Is(err, cephmds.ErrRequest) {
+		t.Fatal("nonzero export padding accepted", err)
 	}
 }
 
@@ -94,8 +94,8 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if err != nil || snap.Op != cephmds.SnapOpSplit || !reflect.DeepEqual(snap.SplitInos, []uint64{0x10000000003}) || !reflect.DeepEqual(snap.Trace, []byte{7, 8}) {
 		t.Fatal(snap, err)
 	}
-	if _, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); err == nil {
-		t.Fatal("truncated snap accepted")
+	if _, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("truncated snap accepted", err)
 	}
 	q := wire.Encoder{}
 	q.U64(1)

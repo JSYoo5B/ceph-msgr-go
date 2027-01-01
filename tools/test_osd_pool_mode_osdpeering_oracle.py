@@ -13,9 +13,13 @@ class OSDPeeringInputs(unittest.TestCase):
         osdpeering.check_request({"action": "templates"})
         good = {"action": "io", "pool": "p", "object": "o", "data": ["a", "b"]}
         osdpeering.check_request(good)
+        payload = "x" * (16 << 10)
+        osdpeering.check_request(dict(good, data=[payload]))
+        with self.assertRaisesRegex(ValueError, "invalid osdpeering data"):
+            osdpeering.check_request(dict(good, data=[payload + "x"]))
         for bad in ({}, {"action": "templates", "pool": "p"}, dict(good, extra=1), dict(good, action="other"),
                     dict(good, pool=""), dict(good, object="o" * 65), dict(good, data=[]), dict(good, data="a"),
-                    dict(good, data=["a"] * 9), dict(good, data=["x" * (16 << 10 + 1)]), dict(good, data=[""])):
+                    dict(good, data=["a"] * 9), dict(good, data=[""])):
             with self.assertRaises(ValueError):
                 osdpeering.mode_osdpeering(None, None, bad, None)
 

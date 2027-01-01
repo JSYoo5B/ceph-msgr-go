@@ -35,8 +35,12 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 	} {
 		bad := op
 		edit(&bad)
-		if _, _, err := ValidateOperations([]Operation{bad}, 1024); err == nil {
-			t.Fatal("invalid checksum request admitted", bad)
+		want := ErrRequest
+		if bad.Flags != 0 || bad.Checksum.Type == 3 {
+			want = cephosd.ErrOperation
+		}
+		if _, _, err := ValidateOperations([]Operation{bad}, 1024); !errors.Is(err, want) {
+			t.Fatal("invalid checksum request admitted", bad, err)
 		}
 	}
 	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); err != nil {
