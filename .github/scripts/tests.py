@@ -63,6 +63,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -75,15 +76,16 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ("client/control", "daemon/mgr", "integration", "integration/fixture")
 AREAS = ("mon", "mgr", "osd", "mds", "rbd", "rgw")  # mon is also for what has no other
 
-# The Ceph patches that the tests run on, each with the areas that run there. Pull
-# requests to develop use the default, the reference that tools/ceph_releases.json
-# pins. A release that SPEC.md supports is added one area at a time (issue 950).
-# Once all of them have every area, this needs no areas any more. A later patch of
-# these releases can be named as soon as it is published (areas_on and published).
+# Keep the encoder pins intact when a comparison moves the full CI run.
 PINNED = json.loads((ROOT / "tools/ceph_releases.json").read_text(encoding="utf-8"))
-IMAGES = {release["version"]: release["image"] for release in PINNED["releases"].values()}
+PINNED.update(json.loads((ROOT / "integration/fixture/ci_patches.json").read_text(encoding="utf-8")))
+IMAGES = {pin["version"]: pin["image"] for key in ("releases", "ci", "probes") for pin in PINNED[key].values()}
 DEFAULT = PINNED["releases"][PINNED["reference"]]["version"]
-RELEASES = {DEFAULT: AREAS, "20.2.4": AREAS, "21.2.2": AREAS, "19.2.8": AREAS, "18.2.7": AREAS, "17.2.8": AREAS}
+FULL = {**PINNED["releases"], **PINNED["ci"]}
+RELEASES = {DEFAULT: AREAS, **{pin["version"]: AREAS for pin in reversed(FULL.values())}}
+PROBES = [pin["version"] for pin in PINNED["probes"].values()]
+# Older supported patches remain selectable by name. They never expand "all".
+FIRST = ("17.2.8", "18.2.7", "19.2.8", "20.2.4", "21.2.2")
 NUMBERS = {release["number"] for release in PINNED["releases"].values()}
 
 SAME_AREA = {"cephfs": "mds"}
@@ -151,20 +153,22 @@ def version(release):
 
 
 def pinned_before(release):
-    """The last patch of RELEASES that is not later than this patch of the same
+    """The last full or first supported patch that is not later than this patch of the same
     release, or None if the tests do not run on it."""
     if not re.fullmatch(r"[0-9]+\.2\.[0-9]+", release):
         return None
-    return max((pinned for pinned in RELEASES if number(pinned) == number(release) and version(pinned) <= version(release)),
+    return max((pinned for pinned in (*RELEASES, *FIRST) if number(pinned) == number(release) and version(pinned) <= version(release)),
                key=version, default=None)
 
 
 def areas_on(release):
     """The areas that run on a patch: those of the pinned one before it."""
+    if release in RELEASES or release in FIRST:
+        return RELEASES.get(release, AREAS)
     pinned = pinned_before(release)
     if not pinned:
-        raise ValueError("the tests run on Ceph %s and later patches of these releases, not on %r" % (", ".join(RELEASES), release))
-    return RELEASES[pinned]
+        raise ValueError("the tests run on Ceph %s and later patches of these releases, not on %r" % (", ".join(FIRST), release))
+    return RELEASES.get(pinned, AREAS)
 
 
 @functools.cache
@@ -251,7 +255,7 @@ def select(words, cases, others, release=DEFAULT):
     Every way to name a release comes through here, so this is where a patch that
     is too early or not published is refused."""
     chosen, areas = {}, areas_on(release)
-    if release not in RELEASES and release not in published(number(release)):
+    if release not in RELEASES and release not in FIRST and release not in published(number(release)):
         raise ValueError("the Ceph registry has no " + release)
     for word in words:
         named, late = [], set()
@@ -284,6 +288,19 @@ def select(words, cases, others, release=DEFAULT):
         for name in found:
             chosen.setdefault(name, word)
     return chosen
+
+
+def probe_cases(cases):
+    """One declared client cluster per operation, without suites or shared runs."""
+    wanted = {"TestCephIntegration", "TestCephMapWaitIntegration", "TestCephOSDReplicatedPGIntegration",
+              "TestCephMDSSessionsIntegration"}
+    oldest = min(map(number, PROBES))
+    chosen = [case for case in cases.values() if case.test in wanted and not case.suite and not case.manual
+              and "run" not in case.words and case.words.get("ip_family", "4") == "4"
+              and max(case.since, case.needs) <= oldest]
+    if len(chosen) != len(wanted) or {case.test for case in chosen} != wanted:
+        raise ValueError("expected exactly one dial, map, replicated I/O and CephFS session probe")
+    return [case.name for case in chosen]
 
 
 def is_document(path):
@@ -530,6 +547,9 @@ def plan(chosen, cases, runner=RUNNER):
 def case_environment(case, release):
     """What the fixture reads for this case (integration/fixture/profile.go)."""
     words = {name: value for name, value in case.words.items() if name not in FOR_THIS_SCRIPT}
+    if release in PROBES:
+        # The older images lack the AES256K bootstrap options.
+        words.setdefault("key_type", "aes")
     if not case.suite:
         words.setdefault("run", "^%s$" % case.test)
     return {"CEPH_MSGR_TEST_" + name.upper(): value for name, value in {"ceph": release, **words}.items()}
@@ -675,8 +695,11 @@ def report(entry, records, problems):
                      + "".join(", without %s, which needs Ceph %d" % test for test in sorted(record["late"].items())))
     for name, record in records.items():
         if record["problems"]:
+            rerun = "run %s --release %s" % (shlex.quote(name), entry["release"])
+            if entry["release"] in PROBES:
+                rerun = "job " + shlex.quote(json.dumps({**entry, "cases": [name]}))
             lines += ["", "<details><summary>%s</summary>" % name, "", *("- " + problem for problem in record["problems"]), "",
-                      "Run it again: `python3 .github/scripts/tests.py run '%s' --release %s`" % (name, entry["release"]), "",
+                      "Run it again: `python3 .github/scripts/tests.py %s`" % rerun, "",
                       "```", "".join(record["output"][-60:]).rstrip(), "```", "</details>"]
     write_summary("\n".join(lines) + "\n")
     for problem in problems:
@@ -718,9 +741,15 @@ def main(argv=None):
     child = commands.add_parser("env", help="print what the fixture reads for one case, to start its cluster by hand")
     child.add_argument("case", help="a name that list prints")
     child.add_argument("--release", default=DEFAULT)
+    commands.add_parser("probes", help="print the advisory jobs before wire changes")
     commands.add_parser("cases", help="print every case, and the cases of the other tests, as JSON for the tests of the fixture")
     args = parser.parse_args(argv)
     cases, others = find_cases()
+    if args.command == "probes":
+        names = probe_cases(cases)
+        entries = matrix((release, [job(names, "client upgrade", release)]) for release in PROBES)
+        write_output("probes", json.dumps(entries))
+        return 0
     if args.command == "job":
         return 1 if run(json.loads(args.json), cases, others, args.output) else 0
     if args.command == "cases":

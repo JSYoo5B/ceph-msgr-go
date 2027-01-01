@@ -1,14 +1,11 @@
-import contextlib
-import io
 import json
 from pathlib import Path
-import re
 import tempfile
 import unittest
 from unittest import mock
 
 import periodic
-from test_tests import MALFORMED, registry, registry_page
+from test_tests import registry
 
 
 NAMES = ["Test%02d" % number for number in range(40)]
@@ -48,6 +45,18 @@ class Plan(unittest.TestCase):
             self.assertEqual(len(chosen), 4)
             self.assertEqual(len(set(chosen)), 4)
 
+    def test_failed_patch_and_case_win_until_they_pass(self):
+        ledger = {"old": {"failed": {"runs": 10, "result": "fail", "seconds": 1200}}}
+        names = {"new": ["other"], "old": ["new", "failed"]}
+        self.assertEqual(periodic.plan(ledger, names, "seed", jobs=1), [("old", ["failed"])])
+        periodic.record(ledger, [{"release": "old", "results": {"failed": {"result": "pass", "seconds": 1200}}}], "today")
+        self.assertEqual(periodic.plan(ledger, names, "seed", jobs=1), [("new", ["other"])])
+
+    def test_fill_around_a_case_that_would_not_fit(self):
+        ledger = {"v": {"first": {"runs": 1, "seconds": 800}, "large": {"runs": 2, "seconds": 500},
+                        "small": {"runs": 3, "seconds": 400}}}
+        self.assertEqual(periodic.plan(ledger, {"v": list(ledger["v"])}, "seed"), [("v", ["first", "small"])])
+
     def test_a_suite_that_has_not_run_fills_a_share(self):
         names = {"20.2.6": ["Test%d suite" % number for number in range(9)]}
         self.assertEqual([len(chosen) for _, chosen in periodic.plan({}, names, "seed")], [1])
@@ -73,9 +82,12 @@ class Record(unittest.TestCase):
         self.assertEqual(ledger, {"20.2.6": {"TestA": {"runs": 2, "last": "b", "result": "fail", "seconds": 7}}})
 
     def test_the_table_names_what_fails(self):
-        names = {"20.2.6": ["Test01"]}
-        rows = [line for line in periodic.table(simulate(3, names, result="fail"), names).splitlines() if line.startswith("| 20")]
-        self.assertEqual(rows, ["| 20.2.6 | 1 of 1 | 3 | 3 | day 002 | Test01 |"])
+        names = {"20.2.6": ["Test01", "Test02", "Test03"]}
+        ledger = {"20.2.6": {"Test01": {"runs": 1, "result": "fail", "last": "2026-12-29"},
+                            "Test02": {"runs": 1, "result": "pass", "last": "2027-01-01"},
+                            "removed": {"runs": 2, "result": "fail", "last": "2026-01-01"}}}
+        self.assertIn("| 20.2.6 | 2 of 3 | 0 | 1 | 2027-01-01 | 4 days (some never run) | Test01 |",
+                      periodic.table(ledger, names, "2027-01-02"))
 
     def test_the_commands_read_and_write_the_ledger(self):
         with tempfile.TemporaryDirectory() as directory, registry(), \
@@ -84,10 +96,10 @@ class Record(unittest.TestCase):
             cases, others = periodic.tests.find_cases()
             periodic.main(["plan", "--ledger", str(ledger)])
             jobs = json.loads(write.call_args[0][1])
-            self.assertEqual({job["release"] for job in jobs}, set(periodic.tests.RELEASES))
-            areas = {job["release"]: {cases[name].area for name in job["cases"]} for job in jobs}
-            self.assertLessEqual(areas["18.2.7"], set(periodic.tests.RELEASES["18.2.7"]))
-            self.assertLessEqual(areas["17.2.8"], set(periodic.tests.RELEASES["17.2.8"]))
+            self.assertEqual(len(jobs), periodic.JOBS)
+            active = periodic.automatic()
+            for job in jobs:
+                self.assertLessEqual(set(job["cases"]), set(active[job["release"]]))
             job, name = jobs[0], jobs[0]["cases"][0]
             result = Path(directory, "results.json")
             result.write_text(json.dumps({**job, "results": {name: {"result": "pass", "seconds": 9}}}))
@@ -96,50 +108,17 @@ class Record(unittest.TestCase):
             self.assertIn("| %s | 1 of " % job["release"], table.read_text())
             self.assertRegex(table.read_text(), r"\| 21\.2\.2 \| \d of %d \|" % len(periodic.tests.select(["all"], cases, others, "21.2.2")))
 
-    def releases(self, ledger):
-        """What a day visits."""
-        with mock.patch.object(periodic.tests, "write_output") as write:
-            periodic.main(["plan", "--ledger", str(ledger)])
-        jobs = json.loads(write.call_args[0][1])
-        return {job["release"]: job for job in jobs}
-
-    def test_a_later_patch_is_visited_as_soon_as_it_is_published(self):
-        pinned = set(periodic.tests.RELEASES)
-        cases, _ = periodic.tests.find_cases()
-        with tempfile.TemporaryDirectory() as directory:
-            ledger, table, result = (Path(directory, name) for name in ("periodic.json", "README.md", "results.json"))
-            # Every pinned patch has run before, so the new one comes first although
-            # the patches together are more than the jobs of a run.
-            ran = {"runs": 1, "last": "2026-12-01", "result": "pass", "seconds": 9}
-            ledger.write_text(json.dumps({release: {names[0]: ran} for release, names in periodic.automatic(pinned).items()}))
-            with registry("18.2.6", "19.2.7", "19.2.10", "19.2.10-20261201"):
-                planned = self.releases(ledger)
-            self.assertIn("19.2.10", planned)
-            self.assertLessEqual(set(planned), pinned | {"19.2.10"})
-            self.assertEqual(len(planned), periodic.JOBS)
-            self.assertEqual([name for name in planned["19.2.10"]["cases"] if not cases[name].runs_on("19.2.10")], [])
-            name = planned["19.2.10"]["cases"][0]
-            result.write_text(json.dumps({**planned["19.2.10"], "results": {name: {"result": "fail", "seconds": 9}}}))
-            # The results of the day are written down whatever the registry says by then.
-            with registry(error="timed out"):
-                periodic.main(["record", "--ledger", str(ledger), "--table", str(table), str(result)])
-            self.assertRegex(table.read_text(), r"\| 19\.2\.10 \| 1 of \d+ \| .* \| %s \|" % re.escape(name))
-
-    def test_without_the_registry_the_pinned_patches_are_visited(self):
-        printed = io.StringIO()
-        with registry(error="timed out"), contextlib.redirect_stderr(printed):
-            self.assertEqual(set(self.releases(Path("missing"))), set(periodic.tests.RELEASES))
-        self.assertIn("::warning title=No newer patches of Ceph 19::the Ceph registry could not be read (timed out)", printed.getvalue())
-
-    def test_a_malformed_registry_page_keeps_the_pinned_patches(self):
-        for page in MALFORMED:
-            printed = io.StringIO()
-            with self.subTest(page), registry_page(page), contextlib.redirect_stderr(printed):
-                self.assertEqual(set(self.releases(Path("missing"))), set(periodic.tests.RELEASES))
-                self.assertIn("::warning title=No newer patches of Ceph 19::the Ceph registry could not be read", printed.getvalue())
-
-    def test_a_ledger_of_patches_that_no_longer_run_does_not_stop_it(self):
-        self.assertEqual(periodic.visited({"19.2.7": {}, "17.2.7": {}, "19.2.9": {}}), [*periodic.tests.RELEASES, "19.2.9"])
+    def test_only_reviewed_patches_rotate_even_if_the_registry_is_down(self):
+        tests = periodic.tests
+        cases, others = tests.find_cases()
+        for registry_state in (registry("19.2.10"), registry(error="offline")):
+            with registry_state:
+                names = periodic.automatic()
+            self.assertEqual(set(names), set(tests.RELEASES) | set(tests.PROBES))
+            for release in tests.RELEASES:
+                self.assertEqual(set(names[release]), set(tests.select(["all"], cases, others, release)))
+            for release in tests.PROBES:
+                self.assertEqual(names[release], tests.probe_cases(cases))
 
 
 if __name__ == "__main__":
