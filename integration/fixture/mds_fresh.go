@@ -540,10 +540,13 @@ const (
 	mdsCheckBound      = 45 * time.Second
 	mdsIdentityBound   = 4 * identityRemoveBound
 	mdsMetadataBound   = mdsRestoreBound + 3*30*time.Second + 2*mdsCheckBound
-	mdsDataBound       = 2*mdsRestoreBound + mdsCephFSDataOSDRestartWait + mdsReaderBound + mdsCheckBound
-	mdsReaderBound     = mdsCephFSDataReaderTimeout + 15*time.Second
-	mdsPinBound        = 3 * 30 * time.Second // read, restore, verify
-	mdsRankBound       = time.Minute + mdsRestoreBound + 2*mdsCheckBound
+	// Runtime, OSD drop and blocklist repair each have their own window.
+	// Resolve the owned OSD before its restart wait.
+	mdsDataRestartBound = mdsCheckBound + mdsCephFSDataOSDRestartWait
+	mdsDataBound        = 3*mdsRestoreBound + mdsDataRestartBound + mdsReaderBound + mdsCheckBound
+	mdsReaderBound      = mdsCephFSDataReaderTimeout + 15*time.Second
+	mdsPinBound         = 3 * 30 * time.Second // read, restore, verify
+	mdsRankBound        = time.Minute + mdsRestoreBound + 2*mdsCheckBound
 )
 
 func (p profile) mdsFinishBudget() time.Duration {

@@ -1062,6 +1062,14 @@ type mdsCephFSDataCleanup struct {
 	Errors                []string `json:"errors,omitempty"`
 }
 
+// A stalled MDS must leave time to lift the OSD drop, restart a stopped
+// OSD and collect the reader. Each step still observes the job deadline.
+func (receipt *mdsCephFSDataCleanup) restoreStep(ctx context.Context, bound time.Duration, restore func(context.Context, *mdsCephFSDataCleanup) error) error {
+	call, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	return restore(call, receipt)
+}
+
 // finishMDSCephFSData runs once, inside the cached MDS fresh cleanup and
 // before the owned filesystem is removed. It reports residual owned
 // sessions, reads the namespace back natively (the test removes the
@@ -1081,9 +1089,6 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 	defer stop()
 	receipt := mdsCephFSDataCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
@@ -1091,19 +1096,15 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 		}
 	}
 
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt))
 	if x.baselineReady {
-		restore, cancel := context.WithTimeout(ctx, mdsRestoreBound)
-		fail(c.mdsCephFSDataRestoreRuntime(restore, &receipt))
-		// The OSD override is restored before any native namespace readback.
-		fail(c.mdsCephFSDataRestoreOSDDrop(restore, &receipt))
-		cancel()
+		fail(receipt.restoreStep(ctx, mdsRestoreBound, c.mdsCephFSDataRestoreRuntime))
+		fail(receipt.restoreStep(ctx, mdsRestoreBound, c.mdsCephFSDataRestoreOSDDrop))
 		receipt.OSDDropHistory = x.osdDropHistory
 		// A stopped OSD is started again before any native readback.
-		fail(c.mdsCephFSDataRestoreOSDRestart(ctx, &receipt))
+		fail(receipt.restoreStep(ctx, mdsDataRestartBound, c.mdsCephFSDataRestoreOSDRestart))
 		// A background reader ends before any other native work.
-		reader, stopReader := context.WithTimeout(ctx, mdsReaderBound)
-		fail(x.reader.awaitCleanup(reader, &receipt))
-		stopReader()
+		fail(receipt.restoreStep(ctx, mdsReaderBound, x.reader.awaitCleanup))
 		check, stopCheck := context.WithTimeout(ctx, mdsCheckBound)
 		c.checkDataNamespace(check, &receipt, fail)
 		stopCheck()
