@@ -102,8 +102,13 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := tierOpUnitRequest(ceph.OSDOpTierFlush)
 			edit(&r)
+			want := ErrRequest
+			switch name {
+			case "compound", "second tier op", "with cache op", "per-op flags", "with reference flag", "promote with per-op failok", "promote with exclusive flag":
+				want = cephosd.ErrOperation
+			}
 			for version, encode := range requestEncoders() {
-				if _, err := encode(r); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+				if _, err := encode(r); !errors.Is(err, want) {
 					t.Fatal("invalid tier request encoded", version, err)
 				}
 			}

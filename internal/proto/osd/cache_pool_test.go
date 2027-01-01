@@ -77,7 +77,7 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 		},
 		"snapshot": func(r *RoutedRequest) { r.ReadSnap = 1 }, "snap-seq": func(r *RoutedRequest) { r.SnapSeq = 1 },
 		"enforce-snap-context": func(r *RoutedRequest) { r.EnforceSnapContext = true },
-		"snap-context":         func(r *RoutedRequest) { r.Snaps = []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
+		"snap-context":         func(r *RoutedRequest) { r.SnapSeq, r.Snaps = 1, []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
 		"balance": func(r *RoutedRequest) { r.BalanceReads = true }, "localize": func(r *RoutedRequest) { r.LocalizeReads = true },
 		"skip-locks": func(r *RoutedRequest) { r.SkipRWLocks = true }, "redirect": func(r *RoutedRequest) { r.IgnoreRedirect = true },
 		"rw-order": func(r *RoutedRequest) { r.OrderReadsWrites = true }, "retry": func(r *RoutedRequest) { r.RetryAttempt = 1 },
@@ -89,6 +89,12 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 		for name, edit := range edits {
 			t.Run(fmt.Sprintf("v%d/%s", version, name), func(t *testing.T) {
 				r := cachePoolInput(Operation{Code: ceph.OSDOpRead, Length: 2})
+				if name == "snap-seq" || name == "snap-context" {
+					r = cachePoolInput(Operation{Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte("ok")})
+				}
+				if _, err := cachePoolEncode(version, r, true); err != nil {
+					t.Fatal("valid cache request", err)
+				}
 				edit(&r)
 				want := ErrRequest
 				if name == "opcode" {
