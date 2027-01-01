@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -49,7 +50,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range cases {
-			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {
 				o := backoffUnitConnection()
 				o.client.options.OSDProfile = profile
 				o.client.options.EnableOSDCachePools = true
@@ -100,7 +101,7 @@ func enforceSnapProfileOpen(t *testing.T, profile control.OSDProfile) (*control.
 
 func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
+		t.Run(profileName(profile), func(t *testing.T) {
 			c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 			request := osdValidationRequest()
 			request.ClientIncarnation = 31

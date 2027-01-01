@@ -78,7 +78,7 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
-			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {
 				o := cachePreflightConnection(profile)
 				r := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 				if profile.ReplicatedPG() {
@@ -109,7 +109,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
+		t.Run(profileName(profile), func(t *testing.T) {
 			var o *Connection
 			var peer *osdTestPeer
 			var dials *atomic.Uint32
@@ -193,7 +193,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 			flags uint64
 			ok    bool
 		}{{"ack-only", cephosd.FlagAck, false}, {"onnvram-only", cephosd.FlagOnNVRAM, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, false}, {"ondisk", cephosd.FlagOnDisk, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, true}} {
-			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+tc.name, func(t *testing.T) {
 				var o *Connection
 				var peer *osdTestPeer
 				ctx := osdTestContext(t)

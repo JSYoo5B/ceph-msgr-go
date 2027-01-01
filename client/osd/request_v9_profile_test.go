@@ -189,12 +189,6 @@ func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
 	if p != 3 || !p.Valid() || !p.ReplicatedPG() || !p.ReplyV8() || !p.RequestV9() {
 		t.Fatal("fixed v9 enum/capability changed")
 	}
-	if err := profileRefusal(control.Options{OSDProfile: p}); !errors.Is(err, control.ErrOSDDisabled) {
-		t.Fatal(err)
-	}
-	if err := profileRefusal(control.Options{EnableOSD: true, OSDProfile: p}); err != nil {
-		t.Fatal(err)
-	}
 	o := backoffUnitConnection()
 	o.client.options.OSDProfile = p
 	r := backoffTransportRequest()

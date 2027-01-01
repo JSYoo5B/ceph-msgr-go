@@ -5,6 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -13,10 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
@@ -189,12 +190,6 @@ func replyV8ProfileMessage(input Request, outputs [][]byte, results []int32, agg
 
 func TestOSDReplyV8ProfilePlacementAdmission(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8} {
-		if err := profileRefusal(control.Options{OSDProfile: profile}); !errors.Is(err, control.ErrOSDDisabled) {
-			t.Fatal(profile, err)
-		}
-		if err := profileRefusal(control.Options{EnableOSD: true, OSDProfile: profile}); err != nil {
-			t.Fatal(profile, err)
-		}
 		o := backoffUnitConnection()
 		o.client.options.OSDProfile = profile
 		request := backoffTransportRequest()

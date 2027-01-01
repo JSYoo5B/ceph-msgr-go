@@ -103,7 +103,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				}
 			}
 			for name, edit := range cases {
-				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), name), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%#x/%s", profileName(profile), uint16(code), name), func(t *testing.T) {
 					o := cachePreflightConnection(profile)
 					r := tierTestRequest(code)
 					if profile.ReplicatedPG() {
@@ -182,7 +182,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 			{TierFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
 			{TierEvict, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
 		} {
-			t.Run(fmt.Sprintf("%s/%#x", profileNameForCacheTest(profile), uint16(tc.code)), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%#x", profileName(profile), uint16(tc.code)), func(t *testing.T) {
 				o, peer, ctx, dials, input, offset := tierTestOpen(t, profile, tc.code)
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
@@ -259,7 +259,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 				ok    bool
 			}{{"ack-only", cephosd.FlagAck, 0, false}, {"onnvram-only", cephosd.FlagOnNVRAM, 0, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, 0, false},
 				{"ondisk", cephosd.FlagOnDisk, 0, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, 0, true}, {"ack-only-refusal", cephosd.FlagAck, -2, true}} {
-				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), tc.name), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%#x/%s", profileName(profile), uint16(code), tc.name), func(t *testing.T) {
 					o, peer, ctx, _, input, _ := tierTestOpen(t, profile, code)
 					done := make(chan result, 1)
 					go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
@@ -322,7 +322,7 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 			{"evict-eagain", TierEvict, -11, cephosd.FlagOnDisk, false},
 			{"promote-eagain", TierPromote, -11, cephosd.FlagOnDisk, false},
 		} {
-			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+tc.name, func(t *testing.T) {
 				o, peer, ctx, _, input, _ := tierTestOpen(t, profile, tc.code)
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()

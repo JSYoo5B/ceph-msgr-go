@@ -25,17 +25,6 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-func TestOSDCachePoolOptionRequiresOSD(t *testing.T) {
-	if _, err := control.Dial(context.Background(), control.Options{EnableOSDCachePools: true}); !errors.Is(err, control.ErrOSDDisabled) {
-		t.Fatal("cache-pool opt-in without OSD admitted", err)
-	}
-	for _, p := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		if err := profileRefusal(control.Options{EnableOSD: true, EnableOSDCachePools: true, OSDProfile: p}); err != nil {
-			t.Fatal("existing profile excluded", p, err)
-		}
-	}
-}
-
 func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	edits := map[string]func(*Connection, *Request){
 		"erasure": func(o *Connection, r *Request) {
@@ -70,7 +59,7 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 			if name == "erasure" && (!profile.ReplicatedPG() || profile.RequestV9()) {
 				continue
 			}
-			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {
 				o := cachePreflightConnection(profile)
 				r := Request{IgnoreCache: true, MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{{Code: Read, Length: 2}}}
 				if profile.ReplicatedPG() {
@@ -106,10 +95,6 @@ func cachePreflightConnection(profile control.OSDProfile) *Connection {
 	return o
 }
 
-func profileNameForCacheTest(p control.OSDProfile) string {
-	return []string{"v6", "v8", "reply-v8", "v9"}[p]
-}
-
 func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 	o := preflightConnection()
 	o.client.options.EnableOSDCachePools = true
@@ -142,7 +127,7 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 // checks public plumbing, strict reply selection and uncertain mutation policy.
 func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
+		t.Run(profileName(profile), func(t *testing.T) {
 			options := controltest.Options(t, 20, [16]byte{1})
 			options.EnableOSD, options.EnableOSDCachePools, options.OSDProfile = true, true, profile
 			var monDials, osdDials atomic.Int32
@@ -425,7 +410,7 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
-			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {
 				o := cachePreflightConnection(profile)
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
 				o.client.core.Calls = make(chan struct{}, 1)

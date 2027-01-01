@@ -118,7 +118,7 @@ func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, kind := range []string{"terminal-guard", "EOF-prefix", "early-error"} {
-			t.Run(profileNameForCacheTest(profile)+"/"+kind, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+kind, func(t *testing.T) {
 				c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 				r := checksumCompoundInput()
 				if profile.ReplicatedPG() {
