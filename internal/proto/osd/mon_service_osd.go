@@ -234,11 +234,7 @@ func EncodeOSDPGCreate2(c cephosd.OSDPGCreate2, limit uint32) (message.Message, 
 	e.U32(c.Epoch)
 	spg := func(pg cephosd.SPGID) {
 		e.Struct(1, 1, func(b *codec.MonEncoder) {
-			b.U8(1)
-			b.U64(pg.PG.Pool)
-			b.U32(pg.PG.Seed)
-			b.U32(0xffffffff)
-			b.U8(uint8(pg.Shard))
+			writeSPGFields(b, pg.PG, pg.Shard)
 		})
 	}
 	e.U32(uint32(len(c.PGs)))

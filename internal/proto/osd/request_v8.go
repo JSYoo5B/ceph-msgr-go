@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -37,7 +38,6 @@ func EncodeRequestV8(r RoutedRequest, features uint64, limit uint32) (message.Me
 
 func encodeSPG(e *wire.Encoder, pg PG, shard int8) {
 	body := openStruct(e, 1, 1)
-	encodePG(e, pg)
-	e.U8(uint8(shard))
+	writeSPGFields(e, ceph.PGID(pg), shard)
 	closeStruct(e, body)
 }

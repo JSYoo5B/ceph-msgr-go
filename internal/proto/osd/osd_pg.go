@@ -32,12 +32,25 @@ func DecodeEVersion(d *wire.Decoder) ceph.EVersion {
 	return ceph.EVersion{Version: d.U64(), Epoch: d.U32()}
 }
 
+// Both the bounded MON encoder and the contiguous OSD encoder write
+// identical PG fields. Each still owns its structure length and limit.
+type pgWriter interface {
+	U8(uint8)
+	U32(uint32)
+	U64(uint64)
+}
+
 // EncodePGID writes pg_t with no preferred OSD.
-func EncodePGID(e *wire.Encoder, pg ceph.PGID) {
+func EncodePGID(e pgWriter, pg ceph.PGID) {
 	e.U8(1)
 	e.U64(pg.Pool)
 	e.U32(pg.Seed)
 	e.U32(0xffffffff)
+}
+
+func writeSPGFields(e pgWriter, pg ceph.PGID, shard int8) {
+	EncodePGID(e, pg)
+	e.U8(uint8(shard))
 }
 
 // ComparePGID orders placement groups by pool and seed.
