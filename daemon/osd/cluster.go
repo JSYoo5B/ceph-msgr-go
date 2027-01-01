@@ -278,7 +278,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		Compression: o.osdPeerCompression(),
 		Mode:        mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Lossless: lossless,
+		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Lossless: []*messenger.Lossless{lossless},
 	}
 	c.acceptor = daemoncore.Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
 	if !d.Publish(&c.acceptor) {

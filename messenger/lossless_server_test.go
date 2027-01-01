@@ -125,16 +125,12 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	config := LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{low}, Supported: testFeatures,
 		Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: StatefulServer}
 	// Validation: a server-only registry neither dials nor drops the reset
-	// check, and has one decoder.
+	// check, and has only one decoder slot.
 	for name, edit := range map[string]func(*LosslessConfig){
 		"dial": func(c *LosslessConfig) {
 			c.Dial = func(context.Context, ceph.Address) (net.Conn, error) { return nil, nil }
 		},
 		"unknown policy": func(c *LosslessConfig) { c.Policy = 255 },
-		"decoders": func(c *LosslessConfig) {
-			c.Decode = func(message.Message) (any, error) { return nil, nil }
-			c.DecodeSession = func(*Link, LinkIdentity, message.Message) (any, error) { return nil, nil }
-		},
 	} {
 		c := config
 		edit(&c)
@@ -177,7 +173,7 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 			t.Errorf("server %v: equal connect sequence answered %+v %+v %v", server, claim, answer, err)
 		}
 		if claim != nil {
-			claim.abort(nil)
+			claim.abort()
 		}
 		l.Close()
 		// A connection race while this side is connecting: a peer-to-peer
@@ -192,7 +188,7 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 			t.Errorf("server %v: connection race answered %+v %+v %v", server, claim, answer, err)
 		}
 		if claim != nil {
-			claim.abort(nil)
+			claim.abort()
 		}
 		l.Close()
 	}
@@ -241,7 +237,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	if err != nil || claim == nil {
 		t.Fatalf("same entity's reconnect %+v %v", claim, err)
 	}
-	claim.abort(nil)
+	claim.abort()
 	// MarkDown discards the session's queue with the cause given.
 	cause := errors.New("marked down")
 	if !r.MarkDown([]ceph.Address{high}, cause) || r.Live([]ceph.Address{high}) || r.MarkDown([]ceph.Address{high}, cause) {

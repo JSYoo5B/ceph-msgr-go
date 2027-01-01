@@ -120,7 +120,7 @@ func (e *monEndpoint) serve() {
 				Mode:  CRCMode, Verifier: monPeerVerifier(func() (cephx.Key, bool) { return e.key, true }),
 				HandshakeLimit: 64 << 10, MessageLimit: 1 << 20, GlobalSeq: reg.NextGlobalSeq,
 				Authorize:     func(context.Context, AcceptedPeer) error { return nil },
-				CheckIdentity: monPeerIdentity, Lossless: reg,
+				CheckIdentity: monPeerIdentity, Lossless: []*Lossless{reg},
 			}
 			policy.Timeout = 5 * time.Second
 			e.mu.Lock()

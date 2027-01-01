@@ -138,7 +138,7 @@
 // larger than MessageLimit, which the reader refuses before reading it
 // (native has no such bound; faulting instead would resume the session and
 // the peer would write the same unacknowledged frame again). A message that
-// LosslessConfig.Decode refuses is neither acknowledged nor delivered and
+// LosslessConfig.DecodeSession refuses is neither acknowledged nor delivered and
 // closes the link with ErrLinkMessageRefused (native faults the
 // connection instead, and its peer would write the same message again).
 // Messages received before a reset stay deliverable with their generation

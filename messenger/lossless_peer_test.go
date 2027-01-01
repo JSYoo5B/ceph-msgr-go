@@ -232,7 +232,7 @@ func TestLosslessPeerStaleRestartPreservesTheQueue(t *testing.T) {
 func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 	refused := errors.New("refused by the decoder")
 	decode := func(c *LosslessConfig) {
-		c.Decode = func(m message.Message) (any, error) {
+		c.DecodeSession = func(_ *Link, _ LinkIdentity, m message.Message) (any, error) {
 			if m.Front[0] == 0xff {
 				return nil, refused
 			}

@@ -156,18 +156,18 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 			}
 			request := check(t, want, encode(t, first))
 			var reply bytes.Buffer
-			a := acceptor{policy: AcceptPolicy{Addresses: s.config.Addresses, Lossless: s,
+			a := acceptor{policy: AcceptPolicy{Addresses: s.config.Addresses, Lossless: []*Lossless{s},
 				CheckIdentity: func(AcceptedPeer) error { return nil }},
 				masks: masks, peer: AcceptedPeer{PeerType: 4},
 				r: transport.NewReader(&bytes.Buffer{}, limit), w: transport.NewWriter(&reply, limit)}
-			var refused bool
+
 			if want == "reconnect" {
-				resumed, err := a.reconnectLossless(wire.NewDecoder(request.Segments[0]), &refused)
+				resumed, err := a.reconnectLossless(wire.NewDecoder(request.Segments[0]))
 				if name == "wait" {
-					if !errors.Is(err, ErrLosslessRace) || !refused {
+					if !errors.Is(err, ErrLosslessRace) || !a.refused {
 						t.Fatal("race not refused", err)
 					}
-				} else if err != nil || refused {
+				} else if err != nil || a.refused {
 					t.Fatal("reconnect", err)
 				}
 				if resumed {
@@ -201,7 +201,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				}
 			}
 			a.r = transport.NewReader(bytes.NewReader(encode(t, request)), limit)
-			if err := a.identify(&refused); err != nil || refused {
+			if err := a.identify(); err != nil || a.refused {
 				t.Fatal("continuation", err)
 			}
 			if name == "retry" || name == "retry_global" {

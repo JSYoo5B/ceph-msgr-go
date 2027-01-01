@@ -187,7 +187,7 @@ func TestInstallationEndsAdmission(t *testing.T) {
 	if c.admits {
 		t.Error("the claim took over the admission of an installed session")
 	}
-	c.abort(errors.New("synthetic failure"))
+	c.abort()
 	if s := l.State(); s.Closed {
 		t.Fatalf("the failed claim closed the installed link: %v", s.Err)
 	}
@@ -207,7 +207,7 @@ func TestAcceptForgetsARefusalThePeerCorrected(t *testing.T) {
 	if err != nil || reply.Tag != transport.IdentMissingFeatures {
 		t.Fatal(reply.Tag, err)
 	}
-	ident := clientIdentification{[]ceph.Address{highAddress}, f.address, 3, 12, ^uint64(0), RequiredFeatures, sessionFlagLossy, 0}
+	ident := clientIdentification{addresses: []ceph.Address{highAddress}, target: f.address, name: 3, globalSeq: 12, supported: ^uint64(0), required: RequiredFeatures, flags: sessionFlagLossy}
 	if err := channel.write(transport.ClientIdent, ident.payload()); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestPeerRestartSurvivesAnUnfinishedIdentification(t *testing.T) {
 			if err != nil || first == nil {
 				t.Fatal(err)
 			}
-			first.abort(errors.New("synthetic SERVER_IDENT write failure"))
+			first.abort()
 			if !c.next(t, r, l).complete(idleTransport(t)) {
 				t.Fatal("claim not completed")
 			}
@@ -353,12 +353,12 @@ func TestNewLosslessRequiresTheDialingFunctions(t *testing.T) {
 func TestAcceptErrorClassifiesRegistryAnswers(t *testing.T) {
 	r := decisionRegistry(t, BoundServer)
 	decisionLink(r, linkStandby).identity.Auth = PeerAuth{GlobalID: 1}
-	a := &acceptor{policy: AcceptPolicy{Lossless: r, CheckIdentity: func(AcceptedPeer) error { return nil }}}
+	a := &acceptor{policy: AcceptPolicy{Lossless: []*Lossless{r}, CheckIdentity: func(AcceptedPeer) error { return nil }}}
 	a.peer.PeerType, a.peer.Auth = 1, PeerAuth{GlobalID: 2}
 	rc := reconnectRequest{addresses: []ceph.Address{highAddress}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 2}
-	refused := false
-	if _, err := a.reconnectLossless(wire.NewDecoder(rc.payload()), &refused); !errors.Is(err, ErrPeerIdentity) || !refused {
-		t.Errorf("another entity's reconnect: refused %v, %v", refused, err)
+
+	if _, err := a.reconnectLossless(wire.NewDecoder(rc.payload())); !errors.Is(err, ErrPeerIdentity) || !a.refused {
+		t.Errorf("another entity's reconnect: refused %v, %v", a.refused, err)
 	}
 	key := messengertest.Key(t, cephx.AES256K, 0x75)
 	e, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
@@ -432,7 +432,7 @@ func TestTerminalReaderRemovesOnlyItsLink(t *testing.T) {
 				r.config.MaxInboundMessages = 1
 			default:
 				want = ErrLinkMessageRefused
-				r.config.Decode = func(m message.Message) (any, error) {
+				r.config.DecodeSession = func(_ *Link, _ LinkIdentity, m message.Message) (any, error) {
 					if m.Sequence == 2 {
 						return nil, errors.New("refused")
 					}

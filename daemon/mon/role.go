@@ -792,7 +792,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 		},
 		Mode: e.mode, Verifier: policy.MonVerifier(e.monSecret, keyServer{o.KeyServer}, o.InsecureGlobalIDReclaim),
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
-		GlobalSeq: e.lossless.NextGlobalSeq, CheckIdentity: checkIdentity, Lossless: e.lossless,
+		GlobalSeq: e.lossless.NextGlobalSeq, CheckIdentity: checkIdentity, Lossless: []*messenger.Lossless{e.lossless},
 	}
 	e.mu.Lock()
 	if e.closed {
