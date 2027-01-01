@@ -16,7 +16,7 @@ const daemonInboundRawType = 0x7f1
 
 // The manager, public and MON receive paths each queue a message of exactly
 // MaxFrameSize when nothing is undelivered, with MaxInboundBytes equal to
-// the frame limit (the smallest bound validation accepts), and refuses a
+// the frame limit (the smallest bound validation accepts), and refuse a
 // second one behind it.
 func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 4096

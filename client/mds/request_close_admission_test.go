@@ -93,7 +93,7 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 		if got.call != nil || got.err == nil {
 			t.Error("slot waiter admitted a new request after REQUEST_CLOSE", got.err)
 		}
-		// Leave the pre-fix reproducer bounded and release any wrongly admitted call.
+		// Release any wrongly admitted call.
 		s.mu.Lock()
 		if got.call != nil {
 			s.resolveLocked(got.call, ErrSessionClosed)

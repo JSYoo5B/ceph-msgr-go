@@ -9,6 +9,7 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -413,6 +414,10 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 }
 
 func TestOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
+	synctest.Test(t, testOSDWatchReconnectCanceledGateAndUncertainUnwatch)
+}
+
+func testOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 	c, peers, _ := reconnectTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

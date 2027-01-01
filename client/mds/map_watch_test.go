@@ -131,13 +131,13 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 				return
 			}
 			p.requests <- m
-			if m.Type == 5 { // Private operations explicitly admit this MON.
+			if m.Type == ceph.MonGetMapMessage { // Private operations explicitly admit this MON.
 				if admit() != nil {
 					return
 				}
 				continue
 			}
-			if m.Type == 6 { // MMonGetOSDMap: the test supplies a raw reply.
+			if m.Type == ceph.MonGetOSDMapMessage { // MMonGetOSDMap: the test supplies a raw reply.
 				continue
 			}
 			if m.Type == ceph.SubscribeMessage {

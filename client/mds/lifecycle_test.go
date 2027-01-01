@@ -308,7 +308,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			if needed, _, _ := client.Of(c).RenewalState(time.Now()); !needed {
 				t.Fatal("MDS ticket omitted from renewal scheduling")
 			}
-			// Only the supervisor reconnects after bootstrap (see be968a3): a
+			// Only the supervisor reconnects after bootstrap: a
 			// direct connectMonitor call races its renewal of the due ticket and
 			// can retire this candidate. Fail the MON session to drive renewal.
 			client.Of(c).Mu.Lock()

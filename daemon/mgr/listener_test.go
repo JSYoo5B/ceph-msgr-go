@@ -314,7 +314,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 		t.Fatal(err)
 	}
 	stalled, _ := f.osd(t, daemontest.OSDPeerConfig{StopAfter: "connect"})
-	ctx := context.Background()
+	ctx := daemontest.Bounded(t)
 	peer, err := f.listener.Accept(ctx)
 	if err != nil {
 		t.Fatal(err)

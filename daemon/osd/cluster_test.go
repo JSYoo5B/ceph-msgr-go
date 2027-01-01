@@ -900,13 +900,41 @@ func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	front := bytes.Repeat([]byte{7}, limit-41)
+	front := bytes.Repeat([]byte{7}, limit-message.HeaderSize)
 	if _, err := out.Send(daemontest.Bounded(t), 1, ClusterOutbound{Raw: &presence.OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
 		t.Fatal(err)
 	}
 	m := nextCluster(t, in)
 	if m.Type != 0x99 || !bytes.Equal(m.Front, front) {
 		t.Fatalf("delivered type %#x, %d front bytes", m.Type, len(m.Front))
+	}
+}
+
+func TestOSDClusterInboundOverflowEndsPeer(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	server, addr := listeningCluster(t, "3", 33, ClusterOptions{MaxBufferedMessages: 1})
+	client := dialingCluster(t, "7", []ceph.Address{daemontest.UnusedAddress(t, 77)}, ClusterOptions{})
+	out, err := client.Dial(ctx, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.Accept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := byte(1); i <= 2; i++ {
+		raw := presence.OutboundMessage{Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: []byte{i}}
+		if _, err := out.Send(ctx, 1, ClusterOutbound{Raw: &raw}); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	select {
+	case <-in.Done():
+		if !errors.Is(in.Err(), messenger.ErrLimitExceeded) {
+			t.Fatal("overflow", in.Err())
+		}
+	case <-ctx.Done():
+		t.Fatal("queue overflow left cluster peer alive", ctx.Err())
 	}
 }
 
