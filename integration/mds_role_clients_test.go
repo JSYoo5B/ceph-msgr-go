@@ -917,199 +917,212 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Logf("FSMap epoch %d: mds.%s up:active as rank 0 of %s", dump.Epoch, g.name, started.Filesystem)
 	}
 
-	// The stock active has the same join filesystem, so the MON keeps it
-	// until `ceph mds fail`, and the Go standby is then the only standby.
-	a := start("a")
-	if r := mdsRole(t, ctx, controlDir, "stock-client-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
-		t.Fatal("fail the stock MDS", r.Error)
-	}
-	takeRank(a)
-	finishRank(a)
-
-	// Instance 1: the mount's GETATTR meets a transport break.
-	a.clients.mu.Lock()
-	a.clients.breakAt = stockOpGetattr
-	a.clients.mu.Unlock()
-	continuedBefore := a.messenger.State().Continued
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-mount-1", "mount", "1"); r.Error != "" || r.Exit != 0 {
-		t.Fatalf("ceph-fuse 1 mount: %+v", r)
-	} else {
-		t.Logf("ceph-fuse 1 mounted: %s", strings.TrimSpace(r.Output))
-	}
-	out1 := stockOps(t, ctx, controlDir, "stock-client-ops-1", 1)
-	gid1 := out1.Status.ID
-	events := a.clients.await(t, ctx, "the first instance's session", func(events []stockClientEvent) bool { return len(sessionOf(events, gid1)) != 0 })
-	first := sessionOf(events, gid1)
-	a.clients.mu.Lock()
-	broken := slices.Clone(a.clients.broken)
-	a.clients.mu.Unlock()
-	if len(broken) != 1 || broken[0].GlobalID != gid1 || first[0].Entity != "client.admin" || first[0].What != "session" || first[0].Op != cephmds.SessionRequestOpen {
-		t.Fatalf("first instance: broken %+v, first message %+v", broken, first[0])
-	}
-	deliveries := 0
-	for _, e := range first {
-		if e.What == "request" && e.Transaction == broken[0].Transaction {
-			deliveries++
+	var a *goMDS
+	mdsPhase(t, "take_rank", func() {
+		// The stock active has the same join filesystem, so the MON keeps it
+		// until `ceph mds fail`, and the Go standby is then the only standby.
+		a = start("a")
+		if r := mdsRole(t, ctx, controlDir, "stock-client-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
+			t.Fatal("fail the stock MDS", r.Error)
 		}
-		if e.Generation != broken[0].Generation {
-			t.Fatalf("the resumed session changed generation: %+v", e)
-		}
-	}
-	state := broken[0].Session.State()
-	if deliveries != 1 || a.messenger.State().Continued <= continuedBefore || state.Resumes == 0 {
-		t.Fatalf("break during the mount: request tid %d delivered %d times, continued %d -> %d, session %+v", broken[0].Transaction, deliveries, continuedBefore, a.messenger.State().Continued, state)
-	}
-	t.Logf("break during the mount: GETATTR tid %d delivered once, session %s gen %d resumed %d time(s), messenger continued %d -> %d",
-		broken[0].Transaction, broken[0].Entity, broken[0].Generation, state.Resumes, continuedBefore, a.messenger.State().Continued)
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-unmount-1", "unmount", "1"); r.Error != "" || r.Exit != 0 {
-		t.Fatalf("ceph-fuse 1 unmount: %+v", r)
-	}
-	events = a.clients.await(t, ctx, "the first instance's session close", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid1), "session", cephmds.SessionRequestClose) != 0
+		takeRank(a)
+		finishRank(a)
 	})
-	select {
-	case <-broken[0].Session.Done():
-	case <-time.After(time.Minute):
-		t.Fatal("the closed session did not end")
-	}
-	first = sessionOf(events, gid1)
-	t.Logf("ceph-fuse 1 (global ID %d): %d messages, %d GETATTR, %d READDIR, %d LOOKUP, %d MKDIR, %d cap releases, session ended: %v", gid1, len(first),
-		countEvents(first, "request", stockOpGetattr), countEvents(first, "request", stockOpReaddir), countEvents(first, "request", stockOpLookup),
-		countEvents(first, "request", stockOpMkdir), countEvents(first, "cap release", 0), broken[0].Session.Err())
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-log-1", "log", "1"); r.Error == "" {
-		t.Logf("ceph-fuse 1 client log:\n%s", r.Log)
-	}
+	var gid1 uint64
+	mdsPhase(t, "resume_mount", func() {
+		// Instance 1: the mount's GETATTR meets a transport break.
+		a.clients.mu.Lock()
+		a.clients.breakAt = stockOpGetattr
+		a.clients.mu.Unlock()
+		continuedBefore := a.messenger.State().Continued
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-mount-1", "mount", "1"); r.Error != "" || r.Exit != 0 {
+			t.Fatalf("ceph-fuse 1 mount: %+v", r)
+		} else {
+			t.Logf("ceph-fuse 1 mounted: %s", strings.TrimSpace(r.Output))
+		}
+		out1 := stockOps(t, ctx, controlDir, "stock-client-ops-1", 1)
+		gid1 = out1.Status.ID
+		events := a.clients.await(t, ctx, "the first instance's session", func(events []stockClientEvent) bool { return len(sessionOf(events, gid1)) != 0 })
+		first := sessionOf(events, gid1)
+		a.clients.mu.Lock()
+		broken := slices.Clone(a.clients.broken)
+		a.clients.mu.Unlock()
+		if len(broken) != 1 || broken[0].GlobalID != gid1 || first[0].Entity != "client.admin" || first[0].What != "session" || first[0].Op != cephmds.SessionRequestOpen {
+			t.Fatalf("first instance: broken %+v, first message %+v", broken, first[0])
+		}
+		deliveries := 0
+		for _, e := range first {
+			if e.What == "request" && e.Transaction == broken[0].Transaction {
+				deliveries++
+			}
+			if e.Generation != broken[0].Generation {
+				t.Fatalf("the resumed session changed generation: %+v", e)
+			}
+		}
+		state := broken[0].Session.State()
+		if deliveries != 1 || a.messenger.State().Continued <= continuedBefore || state.Resumes == 0 {
+			t.Fatalf("break during the mount: request tid %d delivered %d times, continued %d -> %d, session %+v", broken[0].Transaction, deliveries, continuedBefore, a.messenger.State().Continued, state)
+		}
+		t.Logf("break during the mount: GETATTR tid %d delivered once, session %s gen %d resumed %d time(s), messenger continued %d -> %d",
+			broken[0].Transaction, broken[0].Entity, broken[0].Generation, state.Resumes, continuedBefore, a.messenger.State().Continued)
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-unmount-1", "unmount", "1"); r.Error != "" || r.Exit != 0 {
+			t.Fatalf("ceph-fuse 1 unmount: %+v", r)
+		}
+		events = a.clients.await(t, ctx, "the first instance's session close", func(events []stockClientEvent) bool {
+			return countEvents(sessionOf(events, gid1), "session", cephmds.SessionRequestClose) != 0
+		})
+		select {
+		case <-broken[0].Session.Done():
+		case <-time.After(time.Minute):
+			t.Fatal("the closed session did not end")
+		}
+		first = sessionOf(events, gid1)
+		t.Logf("ceph-fuse 1 (global ID %d): %d messages, %d GETATTR, %d READDIR, %d LOOKUP, %d MKDIR, %d cap releases, session ended: %v", gid1, len(first),
+			countEvents(first, "request", stockOpGetattr), countEvents(first, "request", stockOpReaddir), countEvents(first, "request", stockOpLookup),
+			countEvents(first, "request", stockOpMkdir), countEvents(first, "cap release", 0), broken[0].Session.Err())
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-log-1", "log", "1"); r.Error == "" {
+			t.Logf("ceph-fuse 1 client log:\n%s", r.Log)
+		}
+	})
+	var gid3 uint64
+	mdsPhase(t, "replace_killed_client", func() {
+		// Instances 2 and 3: a killed client and a new instance.
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-mount-2", "mount", "2"); r.Error != "" || r.Exit != 0 {
+			t.Fatalf("ceph-fuse 2 mount: %+v", r)
+		}
+		gid2 := stockOps(t, ctx, controlDir, "stock-client-ops-2", 2).Status.ID
+		second := sessionOf(a.clients.await(t, ctx, "the second instance's session", func(events []stockClientEvent) bool { return len(sessionOf(events, gid2)) != 0 }), gid2)
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-kill-2", "kill", "2"); r.Error != "" || r.Exit != 0 {
+			t.Fatalf("ceph-fuse 2 kill: %+v", r)
+		}
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-mount-3", "mount", "3"); r.Error != "" || r.Exit != 0 {
+			t.Fatalf("ceph-fuse 3 mount: %+v", r)
+		}
+		out3 := stockOps(t, ctx, controlDir, "stock-client-ops-3", 3)
+		gid3 = out3.Status.ID
+		third := sessionOf(a.clients.await(t, ctx, "the third instance's session", func(events []stockClientEvent) bool { return len(sessionOf(events, gid3)) != 0 }), gid3)
+		killed := second[0].Session
+		if gid1 == gid2 || gid2 == gid3 || third[0].Session == killed || third[0].Generation != 1 || slices.Equal(third[0].Addresses, second[0].Addresses) {
+			t.Fatalf("restarted client: global IDs %d %d %d, killed session %+v, new session %+v", gid1, gid2, gid3, second[0], third[0])
+		}
+		killedState := killed.State()
+		if killedState.Closed || killedState.Ready {
+			t.Fatalf("the killed instance's session is not in standby: %+v", killedState)
+		}
+		if !a.messenger.MarkDown(second[0].Addresses) {
+			t.Fatal("MarkDown found no session for the killed instance")
+		}
+		select {
+		case <-killed.Done():
+		case <-time.After(30 * time.Second):
+			t.Fatal("MarkDown did not end the killed instance's session")
+		}
+		if !errors.Is(killed.Err(), mds.ErrMarkedDown) {
+			t.Fatal("killed instance's session ended with", killed.Err())
+		}
+		t.Logf("client restart: killed global ID %d at %s stayed in standby (%+v) until marked down (%v); the new instance global ID %d at %s began a new session of generation %d",
+			gid2, addressText(second[0].Addresses), killedState, killed.Err(), gid3, addressText(third[0].Addresses), third[0].Generation)
+	})
+	var (
+		b            *goMDS
+		stockStandby uint64
+	)
+	mdsPhase(t, "fail_over_with_mount", func() {
+		// Rank failover to a second Go daemon while instance 3 stays mounted.
+		// The restarted stock MDS is a standby for the filesystem too, and
+		// get_available_standby takes the lowest GID of a matching join
+		// filesystem, so the test freezes it until the stock MDS takes rank 0
+		// back.
+		b = start("b")
+		restarted := awaitFSDump(t, ctx, controlDir, "stock-client-stock-standby", func(d nativeFSDump) bool {
+			for _, s := range d.Standbys {
+				if s.Name == stock.Name {
+					return true
+				}
+			}
+			return false
+		})
 
-	// Instances 2 and 3: a killed client and a new instance.
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-mount-2", "mount", "2"); r.Error != "" || r.Exit != 0 {
-		t.Fatalf("ceph-fuse 2 mount: %+v", r)
-	}
-	gid2 := stockOps(t, ctx, controlDir, "stock-client-ops-2", 2).Status.ID
-	second := sessionOf(a.clients.await(t, ctx, "the second instance's session", func(events []stockClientEvent) bool { return len(sessionOf(events, gid2)) != 0 }), gid2)
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-kill-2", "kill", "2"); r.Error != "" || r.Exit != 0 {
-		t.Fatalf("ceph-fuse 2 kill: %+v", r)
-	}
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-mount-3", "mount", "3"); r.Error != "" || r.Exit != 0 {
-		t.Fatalf("ceph-fuse 3 mount: %+v", r)
-	}
-	out3 := stockOps(t, ctx, controlDir, "stock-client-ops-3", 3)
-	gid3 := out3.Status.ID
-	third := sessionOf(a.clients.await(t, ctx, "the third instance's session", func(events []stockClientEvent) bool { return len(sessionOf(events, gid3)) != 0 }), gid3)
-	killed := second[0].Session
-	if gid1 == gid2 || gid2 == gid3 || third[0].Session == killed || third[0].Generation != 1 || slices.Equal(third[0].Addresses, second[0].Addresses) {
-		t.Fatalf("restarted client: global IDs %d %d %d, killed session %+v, new session %+v", gid1, gid2, gid3, second[0], third[0])
-	}
-	killedState := killed.State()
-	if killedState.Closed || killedState.Ready {
-		t.Fatalf("the killed instance's session is not in standby: %+v", killedState)
-	}
-	if !a.messenger.MarkDown(second[0].Addresses) {
-		t.Fatal("MarkDown found no session for the killed instance")
-	}
-	select {
-	case <-killed.Done():
-	case <-time.After(30 * time.Second):
-		t.Fatal("MarkDown did not end the killed instance's session")
-	}
-	if !errors.Is(killed.Err(), mds.ErrMarkedDown) {
-		t.Fatal("killed instance's session ended with", killed.Err())
-	}
-	t.Logf("client restart: killed global ID %d at %s stayed in standby (%+v) until marked down (%v); the new instance global ID %d at %s began a new session of generation %d",
-		gid2, addressText(second[0].Addresses), killedState, killed.Err(), gid3, addressText(third[0].Addresses), third[0].Generation)
-
-	// Rank failover to a second Go daemon while instance 3 stays mounted.
-	// The restarted stock MDS is a standby for the filesystem too, and
-	// get_available_standby takes the lowest GID of a matching join
-	// filesystem, so the test freezes it until the stock MDS takes rank 0
-	// back.
-	b := start("b")
-	restarted := awaitFSDump(t, ctx, controlDir, "stock-client-stock-standby", func(d nativeFSDump) bool {
-		for _, s := range d.Standbys {
+		for _, s := range restarted.Standbys {
 			if s.Name == stock.Name {
-				return true
+				stockStandby = s.GID
 			}
 		}
-		return false
-	})
-	var stockStandby uint64
-	for _, s := range restarted.Standbys {
-		if s.Name == stock.Name {
-			stockStandby = s.GID
+		if r := mdsRole(t, ctx, controlDir, "stock-client-freeze-stock", "freeze", strconv.FormatUint(stockStandby, 10)); r.Error != "" {
+			t.Fatal("freeze the stock standby", r.Error)
 		}
-	}
-	if r := mdsRole(t, ctx, controlDir, "stock-client-freeze-stock", "freeze", strconv.FormatUint(stockStandby, 10)); r.Error != "" {
-		t.Fatal("freeze the stock standby", r.Error)
-	}
-	t.Logf("restarted stock mds.%s standby GID %d frozen", stock.Name, stockStandby)
-	if r := mdsRole(t, ctx, controlDir, "stock-client-fail-a", "fail", strconv.FormatUint(a.daemon.Identity().GlobalID, 10)); r.Error != "" {
-		t.Fatal("fail the first Go MDS", r.Error)
-	}
-	takeRank(b)
-	reconnected := b.clients.await(t, ctx, "the client's reconnect", func(events []stockClientEvent) bool {
-		for _, e := range sessionOf(events, gid3) {
-			if e.What == "reconnect" && !e.Reconnect.More {
-				return true
+		t.Logf("restarted stock mds.%s standby GID %d frozen", stock.Name, stockStandby)
+		if r := mdsRole(t, ctx, controlDir, "stock-client-fail-a", "fail", strconv.FormatUint(a.daemon.Identity().GlobalID, 10)); r.Error != "" {
+			t.Fatal("fail the first Go MDS", r.Error)
+		}
+		takeRank(b)
+		reconnected := b.clients.await(t, ctx, "the client's reconnect", func(events []stockClientEvent) bool {
+			for _, e := range sessionOf(events, gid3) {
+				if e.What == "reconnect" && !e.Reconnect.More {
+					return true
+				}
+			}
+			return false
+		})
+		var reconnect stockClientEvent
+		for _, e := range sessionOf(reconnected, gid3) {
+			if e.What == "reconnect" {
+				reconnect = e
+				break
 			}
 		}
-		return false
-	})
-	var reconnect stockClientEvent
-	for _, e := range sessionOf(reconnected, gid3) {
-		if e.What == "reconnect" {
-			reconnect = e
-			break
+		t.Logf("mds.%s: %s (global ID %d) reconnected with MClientReconnect %d: %d caps, %d realms, generation %d", b.name, reconnect.Entity, reconnect.GlobalID,
+			reconnect.Reconnect.Version, len(reconnect.Reconnect.Caps), len(reconnect.Reconnect.Realms), reconnect.Generation)
+		if reconnect.Reconnect.Version != 5 || reconnect.Entity != "client.admin" {
+			t.Fatalf("reconnect %+v", reconnect)
 		}
-	}
-	t.Logf("mds.%s: %s (global ID %d) reconnected with MClientReconnect %d: %d caps, %d realms, generation %d", b.name, reconnect.Entity, reconnect.GlobalID,
-		reconnect.Reconnect.Version, len(reconnect.Reconnect.Caps), len(reconnect.Reconnect.Realms), reconnect.Generation)
-	if reconnect.Reconnect.Version != 5 || reconnect.Entity != "client.admin" {
-		t.Fatalf("reconnect %+v", reconnect)
-	}
-	a.stop()
-	finishRank(b)
-	stockOps(t, ctx, controlDir, "stock-client-ops-3-failover", 3)
-	afterFailover := sessionOf(b.clients.await(t, ctx, "requests on the second daemon", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid3), "request", stockOpMkdir) != 0
-	}), gid3)
-	t.Logf("ceph-fuse 3 after failover: %d messages to mds.%s", len(afterFailover), b.name)
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-unmount-3", "unmount", "3"); r.Error != "" || r.Exit != 0 {
-		t.Fatalf("ceph-fuse 3 unmount: %+v", r)
-	}
-	b.clients.await(t, ctx, "the third instance's session close", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid3), "session", cephmds.SessionRequestClose) != 0
-	})
-	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-log-3", "log", "3"); r.Error == "" {
-		t.Logf("ceph-fuse 3 client log:\n%s", r.Log)
-	}
-	fuse := mdsRoleFuse(t, ctx, controlDir, "stock-client-fuse-finish", "finish")
-	fuseFinished = true
-	if fuse.Error != "" || fuse.Helpers != 0 {
-		t.Fatalf("ceph-fuse helper cleanup: %+v", fuse)
-	}
-
-	// The stock MDS takes rank 0 back.
-	if r := mdsRole(t, ctx, controlDir, "stock-client-thaw-stock", "thaw", strconv.FormatUint(stockStandby, 10)); r.Error != "" {
-		t.Fatal("thaw the stock standby", r.Error)
-	}
-	if r := mdsRole(t, ctx, controlDir, "stock-client-fail-b", "fail", strconv.FormatUint(b.daemon.Identity().GlobalID, 10)); r.Error != "" {
-		t.Fatal("fail the second Go MDS", r.Error)
-	}
-	b.stop()
-	if restored := mdsRole(t, ctx, controlDir, "stock-client-restore", "restore"); restored.Error != "" {
-		t.Fatal("the stock MDS did not take rank 0 back", restored.Error)
-	} else {
-		t.Logf("stock MDS active again: %v", restored.Active)
-	}
-	for _, g := range []*goMDS{a, b} {
-		if _, failures := g.clients.snapshot(); len(failures) != 0 {
-			t.Fatal("stock client consumer", g.name, failures)
+		a.stop()
+		finishRank(b)
+		stockOps(t, ctx, controlDir, "stock-client-ops-3-failover", 3)
+		afterFailover := sessionOf(b.clients.await(t, ctx, "requests on the second daemon", func(events []stockClientEvent) bool {
+			return countEvents(sessionOf(events, gid3), "request", stockOpMkdir) != 0
+		}), gid3)
+		t.Logf("ceph-fuse 3 after failover: %d messages to mds.%s", len(afterFailover), b.name)
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-unmount-3", "unmount", "3"); r.Error != "" || r.Exit != 0 {
+			t.Fatalf("ceph-fuse 3 unmount: %+v", r)
 		}
-	}
-	finish, err := mgrPeerMDS(ctx, controlDir, "stock-client-finish", "finish")
-	finished = true
-	if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
-		t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)
-	}
+		b.clients.await(t, ctx, "the third instance's session close", func(events []stockClientEvent) bool {
+			return countEvents(sessionOf(events, gid3), "session", cephmds.SessionRequestClose) != 0
+		})
+		if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-log-3", "log", "3"); r.Error == "" {
+			t.Logf("ceph-fuse 3 client log:\n%s", r.Log)
+		}
+		fuse := mdsRoleFuse(t, ctx, controlDir, "stock-client-fuse-finish", "finish")
+		fuseFinished = true
+		if fuse.Error != "" || fuse.Helpers != 0 {
+			t.Fatalf("ceph-fuse helper cleanup: %+v", fuse)
+		}
+	})
+	mdsPhase(t, "restore_stock_rank", func() {
+		// The stock MDS takes rank 0 back.
+		if r := mdsRole(t, ctx, controlDir, "stock-client-thaw-stock", "thaw", strconv.FormatUint(stockStandby, 10)); r.Error != "" {
+			t.Fatal("thaw the stock standby", r.Error)
+		}
+		if r := mdsRole(t, ctx, controlDir, "stock-client-fail-b", "fail", strconv.FormatUint(b.daemon.Identity().GlobalID, 10)); r.Error != "" {
+			t.Fatal("fail the second Go MDS", r.Error)
+		}
+		b.stop()
+		if restored := mdsRole(t, ctx, controlDir, "stock-client-restore", "restore"); restored.Error != "" {
+			t.Fatal("the stock MDS did not take rank 0 back", restored.Error)
+		} else {
+			t.Logf("stock MDS active again: %v", restored.Active)
+		}
+		for _, g := range []*goMDS{a, b} {
+			if _, failures := g.clients.snapshot(); len(failures) != 0 {
+				t.Fatal("stock client consumer", g.name, failures)
+			}
+		}
+		finish, err := mgrPeerMDS(ctx, controlDir, "stock-client-finish", "finish")
+		finished = true
+		if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
+			t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)
+		}
+	})
 }
 
 // stockOpen is the consumer's MClientSession OPEN: stockClientFeatures, no

@@ -788,6 +788,18 @@ type cephfsDataIO struct {
 	log        []cephfsDataObjectIO
 }
 
+func (d *cephfsDataIO) leafWrites() []cephfsDataObjectIO {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var writes []cephfsDataObjectIO
+	for _, op := range d.log {
+		if op.Leaf == d.leaf && op.Op == "write" {
+			writes = append(writes, op)
+		}
+	}
+	return writes
+}
+
 func (d *cephfsDataIO) request(name string, objectno uint64, op string, request osd.Request) (osd.Reply, cephfsDataObjectIO, error) {
 	e := cephfsDataObjectIO{Leaf: d.leaf, Op: op, Object: name, ObjectNo: objectno, ReadSnapshot: request.ReadSnapshot}
 	if len(request.Operations) == 1 {
@@ -1099,8 +1111,10 @@ func TestCephMDSCephFSCapSendRecoveryIntegration(t *testing.T) {
 }
 
 func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe) {
+	sc := &dataScenario{}
+
 	// top owns clients that must outlive a leaf.
-	top := t
+	sc.top = t
 	if nativeProfile().MDSCephFSData != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_DATA=1 for owned native CephFS data acceptance")
 	}
@@ -1109,16 +1123,17 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		nativeProfile().MDSCephFSCompletion == "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" {
 		t.Fatal("CephFS data acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
+	var cancel context.CancelFunc
+	sc.ctx, cancel = context.WithTimeout(context.Background(), 9*time.Minute)
 	t.Cleanup(cancel)
-	var oracle nativeMDSCephFSDataOracle
+
 	var fresh nativeMDSFresh
 	var incarnation struct {
 		MDS struct {
 			Incarnation *int32 `json:"incarnation"`
 		} `json:"mds"`
 	}
-	if err := readMDSFreshJSON(filepath.Join(dir, "mds-cephfs-data-oracle.json"), &oracle); err != nil {
+	if err := readMDSFreshJSON(filepath.Join(dir, "mds-cephfs-data-oracle.json"), &sc.oracle); err != nil {
 		t.Fatal(err)
 	}
 	if err := readMDSFreshJSON(filepath.Join(dir, "mds-fresh-oracle.json"), &fresh); err != nil {
@@ -1127,80 +1142,72 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	if err := readMDSFreshJSON(filepath.Join(dir, "mds-fresh-oracle.json"), &incarnation); err != nil || incarnation.MDS.Incarnation == nil {
 		t.Fatal("owned MDS incarnation missing", err)
 	}
-	identity, keyFile := os.Getenv("CEPH_MSGR_MDS_CEPHFS_DATA_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_DATA_KEY_FILE")
-	plan, fsName := oracle.Plan, fresh.FSName
-	layout := cephfsStriping{plan.StripeUnit, plan.StripeCount, plan.ObjectSize}
-	wantLayout := fmt.Sprintf("stripe_unit=%d stripe_count=%d object_size=%d pool=%s", plan.StripeUnit, plan.StripeCount, plan.ObjectSize, oracle.DataPoolName)
-	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
-		oracle.FSCID != fresh.FSCID || oracle.FSName != fsName || oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || fresh.MDS.Nonce == 0 ||
-		identity != "client.mds-cephfs-data-"+oracle.Token || oracle.ClientIdentity != identity || oracle.NativeIdentity != "client.mds-cephfs-data-native-"+oracle.Token ||
-		oracle.ClientCaps["mon"] != "allow r" || oracle.ClientCaps["mds"] != "allow rw fsname="+fsName || oracle.ClientCaps["osd"] != "allow rw tag cephfs data="+fsName ||
-		oracle.NativeCaps["mds"] != "allow rwps fsname="+fsName || oracle.NativeCaps["osd"] != "allow rw tag cephfs data="+fsName ||
-		plan.Directory != "ceph-msgr-data-"+oracle.Token || plan.Snapshot != "data-"+oracle.Token[:8] ||
-		!slices.Equal(plan.Files, []string{"go-file", "native-file", "trunc-file", "shared-file", "snap-file", "capsnap-file"}) || layout != (cephfsStriping{65536, 2, 131072}) ||
-		oracle.DataPoolName != fsName+"-data" || oracle.DataPool <= 0 || oracle.DirLayout != wantLayout || len(plan.Seeds) != 9 ||
-		len(oracle.BaselineConfig) != 4 || oracle.BaselineConfig["mds_log_pause"] != "false" || oracle.BaselineConfig["ms_blackhole_client"] != "false" || oracle.BaselineConfig["debug_mds"] == "" || oracle.BaselineConfig["debug_ms"] == "" ||
-		plan.GoFileSize != 614523 || plan.NativeSize != 1620000 || plan.TruncWriteSize != 1228800 || plan.TruncSize != 280000 || plan.SharedSize != 200000 ||
-		plan.CapSnapSizes != ([3]uint64{200000, 220000, 240000}) || plan.SnapV1Size != 600000 || plan.SnapV2Offset != 400000 || plan.SnapV2Size != 320000 {
+	sc.identity, sc.keyFile = os.Getenv("CEPH_MSGR_MDS_CEPHFS_DATA_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_DATA_KEY_FILE")
+	sc.plan, sc.fsName = sc.oracle.Plan, fresh.FSName
+	sc.layout = cephfsStriping{sc.plan.StripeUnit, sc.plan.StripeCount, sc.plan.ObjectSize}
+	sc.wantLayout = fmt.Sprintf("stripe_unit=%d stripe_count=%d object_size=%d pool=%s", sc.plan.StripeUnit, sc.plan.StripeCount, sc.plan.ObjectSize, sc.oracle.DataPoolName)
+	if !testcluster.FixtureSource(sc.oracle.Source) || len(sc.oracle.Token) != 32 || sc.oracle.Token != fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != fresh.FSID ||
+		sc.oracle.FSCID != fresh.FSCID || sc.oracle.FSName != sc.fsName || sc.oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || fresh.MDS.Nonce == 0 ||
+		sc.identity != "client.mds-cephfs-data-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity || sc.oracle.NativeIdentity != "client.mds-cephfs-data-native-"+sc.oracle.Token ||
+		sc.oracle.ClientCaps["mon"] != "allow r" || sc.oracle.ClientCaps["mds"] != "allow rw fsname="+sc.fsName || sc.oracle.ClientCaps["osd"] != "allow rw tag cephfs data="+sc.fsName ||
+		sc.oracle.NativeCaps["mds"] != "allow rwps fsname="+sc.fsName || sc.oracle.NativeCaps["osd"] != "allow rw tag cephfs data="+sc.fsName ||
+		sc.plan.Directory != "ceph-msgr-data-"+sc.oracle.Token || sc.plan.Snapshot != "data-"+sc.oracle.Token[:8] ||
+		!slices.Equal(sc.plan.Files, []string{"go-file", "native-file", "trunc-file", "shared-file", "snap-file", "capsnap-file"}) || sc.layout != (cephfsStriping{65536, 2, 131072}) ||
+		sc.oracle.DataPoolName != sc.fsName+"-data" || sc.oracle.DataPool <= 0 || sc.oracle.DirLayout != sc.wantLayout || len(sc.plan.Seeds) != 9 ||
+		len(sc.oracle.BaselineConfig) != 4 || sc.oracle.BaselineConfig["mds_log_pause"] != "false" || sc.oracle.BaselineConfig["ms_blackhole_client"] != "false" || sc.oracle.BaselineConfig["debug_mds"] == "" || sc.oracle.BaselineConfig["debug_ms"] == "" ||
+		sc.plan.GoFileSize != 614523 || sc.plan.NativeSize != 1620000 || sc.plan.TruncWriteSize != 1228800 || sc.plan.TruncSize != 280000 || sc.plan.SharedSize != 200000 ||
+		sc.plan.CapSnapSizes != ([3]uint64{200000, 220000, 240000}) || sc.plan.SnapV1Size != 600000 || sc.plan.SnapV2Offset != 400000 || sc.plan.SnapV2Size != 320000 {
 		t.Fatal("owned CephFS data oracle, plan or identities differ")
 	}
-	for purpose, seed := range plan.Seeds {
-		if seed != "ceph-msgr-cephfs-data-"+purpose+":"+oracle.Token {
+	for purpose, seed := range sc.plan.Seeds {
+		if seed != "ceph-msgr-cephfs-data-"+purpose+":"+sc.oracle.Token {
 			t.Fatal("payload seed is not bound to the run", purpose, seed)
 		}
 	}
 	// Expected file images, computed independently of both clients.
-	goPayload := cephfsDataStream(plan.Seeds["go-file"], plan.GoFileSize)
-	nativeStream := cephfsDataStream(plan.Seeds["native-file"], plan.NativeSize)
-	nativeImage := make([]byte, plan.NativeSize)
-	for _, e := range plan.NativeExtents {
-		copy(nativeImage[e[0]:e[0]+e[1]], nativeStream[e[0]:e[0]+e[1]])
+	sc.goPayload = cephfsDataStream(sc.plan.Seeds["go-file"], sc.plan.GoFileSize)
+	nativeStream := cephfsDataStream(sc.plan.Seeds["native-file"], sc.plan.NativeSize)
+	sc.nativeImage = make([]byte, sc.plan.NativeSize)
+	for _, e := range sc.plan.NativeExtents {
+		copy(sc.nativeImage[e[0]:e[0]+e[1]], nativeStream[e[0]:e[0]+e[1]])
 	}
-	truncPayload := cephfsDataStream(plan.Seeds["trunc-file"], plan.TruncWriteSize)
-	sharedPayload := cephfsDataStream(plan.Seeds["shared-file"], plan.SharedSize)
-	snapV1 := cephfsDataStream(plan.Seeds["snap-file-v1"], plan.SnapV1Size)
-	snapV2 := cephfsDataStream(plan.Seeds["snap-file-v2"], plan.SnapV2Size)
-	snapHead := append(slices.Clone(snapV1[:plan.SnapV2Offset]), snapV2...)
+	sc.truncPayload = cephfsDataStream(sc.plan.Seeds["trunc-file"], sc.plan.TruncWriteSize)
+	sc.sharedPayload = cephfsDataStream(sc.plan.Seeds["shared-file"], sc.plan.SharedSize)
+	sc.snapV1 = cephfsDataStream(sc.plan.Seeds["snap-file-v1"], sc.plan.SnapV1Size)
+	sc.snapV2 = cephfsDataStream(sc.plan.Seeds["snap-file-v2"], sc.plan.SnapV2Size)
+	sc.snapHead = append(slices.Clone(sc.snapV1[:sc.plan.SnapV2Offset]), sc.snapV2...)
 
-	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-data", "root": "/"}
-	target := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
-	dials := newRecoveryDials(true, fresh.MDS.Endpoint)
+	sc.metadata = map[string]string{"entity_id": strings.TrimPrefix(sc.identity, "client."), "hostname": "ceph-msgr-go-" + sc.oracle.Token[:8] + "-data", "root": "/"}
+	sc.target = mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
+	sc.dials = newRecoveryDials(true, fresh.MDS.Endpoint)
 	// fault wraps the client's connections for the two-writer recipe only.
-	fault := newCephFSWritebackFault()
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
+	sc.fault = newCephFSWritebackFault()
+	sc.client = recoveryClient(t, sc.ctx, sc.identity, sc.keyFile, sc.dials, func(o *control.Options) {
 		o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
 		if recipe == cephfsDataWritebackOutcomes {
-			fault.wrap(o)
+			sc.fault.wrap(o)
 		}
 	})
-	gid := client.Snapshot().GlobalID
-	nativeControl := &mdsCephFSDataControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: gid}
-	osdIO := &cephfsDataIO{ctx: ctx, client: client, pool: oracle.DataPool, poolName: oracle.DataPoolName}
+	sc.gid = sc.client.Snapshot().GlobalID
+	sc.nativeControl = &mdsCephFSDataControl{dir: dir, oracle: sc.oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: sc.gid}
+	sc.osdIO = &cephfsDataIO{ctx: sc.ctx, client: sc.client, pool: sc.oracle.DataPool, poolName: sc.oracle.DataPoolName}
 
-	var (
-		connection    *mds.Connection
-		session       *mds.Session
-		agent         *cephfsCapAgent
-		epoch         uint32
-		dirIno        uint64
-		requests      []cephfsDataReply
-		files         = map[string]*cephfsDataFileEvidence{}
-		facts         = map[string]any{}
-		findings      []string
-		caseTimes     = map[string]int64{}
-		realms        = map[uint64]cephmds.SnapRealm{}
-		started       = time.Now()
-		truncExpected map[uint64]uint64
-	)
+	sc.files = map[string]*cephfsDataFileEvidence{}
+	sc.facts = map[string]any{}
+
+	sc.caseTimes = map[string]int64{}
+	sc.realms = map[uint64]cephmds.SnapRealm{}
+	sc.started = time.Now()
+
 	t.Cleanup(func() {
 		var snapshot *cephfsAgentSnapshot
-		if agent != nil {
-			s := agent.snapshot()
+		if sc.agent != nil {
+			s := sc.agent.snapshot()
 			snapshot = &s
 		}
-		osdIO.mu.Lock()
-		objects := slices.Clone(osdIO.log)
-		osdIO.mu.Unlock()
+		sc.osdIO.mu.Lock()
+		objects := slices.Clone(sc.osdIO.log)
+		sc.osdIO.mu.Unlock()
 		data, err := json.Marshal(struct {
 			Source       string                             `json:"source_commit"`
 			Oracle       nativeMDSCephFSDataOracle          `json:"oracle"`
@@ -1217,8 +1224,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, nativeControl.receipts,
-			[2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
+		}{testcluster.FixtureRelease(t).Commit, sc.oracle, sc.target, sc.gid, sc.client.Snapshot().AddressNonce, sc.requests, sc.files, objects, snapshot, sc.facts, sc.findings, sc.nativeControl.receipts,
+			[2]uint32{sc.dials.MDS.Load(), sc.dials.OSD.Load()}, sc.caseTimes, time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")
 		}
@@ -1231,533 +1238,49 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	})
 	leaf := func(name string, run func(t *testing.T)) bool {
 		begin := time.Now()
-		osdIO.leaf = name
+		sc.osdIO.leaf = name
 		ok := t.Run(name, run)
-		caseTimes[name] = time.Since(begin).Milliseconds()
-		if agent != nil {
-			if s := agent.snapshot(); len(s.Errors) != 0 {
+		sc.caseTimes[name] = time.Since(begin).Milliseconds()
+		if sc.agent != nil {
+			if s := sc.agent.snapshot(); len(s.Errors) != 0 {
 				t.Errorf("capability agent errors after %s: %v", name, s.Errors)
 				return false
 			}
 			// A latched writeback must be resolved by an explicit decision
 			// inside the leaf that caused it.
-			if latched := agent.latchedFiles(); len(latched) != 0 {
+			if latched := sc.agent.latchedFiles(); len(latched) != 0 {
 				t.Errorf("buffered writeback still latched after %s: %v", name, latched)
 				return false
 			}
 		}
 		return ok
 	}
-	req := func(t *testing.T, action, arg string) nativeMDSCephFSDataReceipt {
-		t.Helper()
-		r, err := nativeControl.request(ctx, action, arg)
-		if err != nil {
-			t.Fatal("native control", action, arg, err)
-		}
-		return r
-	}
-	observe := func(t *testing.T) (nativeMDSCephFSDataReceipt, *nativeMDSSession) {
-		t.Helper()
-		r := req(t, "observe", strconv.FormatUint(gid, 10))
-		epoch = r.Map.Epoch
-		return r, r.session(gid)
-	}
-	restartData := func(facts map[string]any) dataRestart {
-		return dataRestart{native: nativeControl, client: client, dials: dials, connection: connection, session: session, agent: agent, realms: realms, metadata: metadata, io: osdIO, facts: facts}
-	}
-	// submit sends one request, applies its first reply to the agent and
-	// waits for the safe reply (asking the MDS to flush its journal).
-	submit := func(t *testing.T, name string, request mds.Request) (mds.Reply, cephmds.Trace) {
-		t.Helper()
-		request.MDSMapEpoch = epoch
-		e := cephfsDataReply{Name: name, PushesBefore: session.Status().PushSequence}
-		begin := time.Now()
-		call, err := session.Submit(ctx, request)
-		if err != nil {
-			t.Fatal("submit", name, err)
-		}
-		wait, stop := context.WithTimeout(ctx, 60*time.Second)
-		defer stop()
-		first, err := call.Wait(wait)
-		if err != nil {
-			t.Fatal("first reply", name, err)
-		}
-		e.Transaction, e.Op, e.Result, e.Safe, e.Arrival, e.MDSMapEpoch, e.FirstMicros = call.Transaction(), first.Op, first.Result, first.Safe, first.Arrival, first.MDSMapEpoch, time.Since(begin).Microseconds()
-		if len(first.Extra) <= 64 {
-			e.ExtraHex = hex.EncodeToString(first.Extra)
-		}
-		out := cephfsResponse{call: call, first: first}
-		if err := out.apply(cephfsConsumer{agent: agent, realms: realms}, name, request.Op); err != nil {
-			t.Fatal(name, err)
-		}
-		trace := out.trace
-		e.Target = summarizeInode(trace.Target)
-		e.Realms = out.snaps
-		if !first.Safe {
-			err := out.complete(wait, session, request.Op)
-			if err != nil {
-				t.Fatal(name, err)
-			}
-			e.SafeAfter, e.SafeMicros = true, time.Since(begin).Microseconds()
-		}
-		e.PushesAfter = session.Status().PushSequence
-		requests = append(requests, e)
-		return first, trace
-	}
-	lookup := func(t *testing.T, parent uint64, name string) *cephmds.InodeStat {
-		t.Helper()
-		first, trace := submit(t, "lookup "+name, mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmds.FilePath{Ino: parent, Path: name}})
-		if first.Result != 0 || trace.Target == nil {
-			t.Fatalf("lookup %s: %d", name, first.Result)
-		}
-		return trace.Target
-	}
-	// open restates the native open: the agent records the open file mode
-	// before the request (get_open_ref), as the revoke acceptance does.
-	open := func(t *testing.T, ino uint64, mode int, name string) *cephmds.InodeStat {
-		t.Helper()
-		agent.open(ino, mode)
-		flags := uint32(cephOpenReadOnly)
-		if mode == cephFileModeRDWR {
-			flags = cephOpenReadWrite
-		}
-		first, trace := submit(t, "open "+name, mds.Request{Op: cephmds.OpOpen, Args: cephfsOpenArgs(flags, 0, 0), Path: cephmds.FilePath{Ino: ino}})
-		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != ino {
-			t.Fatalf("open %s differs: %d", name, first.Result)
-		}
-		return trace.Target
-	}
-	create := func(t *testing.T, name string) *cephmds.InodeStat {
-		t.Helper()
-		first, trace := submit(t, "create "+name, mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: dirIno, Path: name}})
-		st := trace.Target
-		if first.Result != 0 || st == nil || trace.DentryName != name || !cephfsCreated(first.Extra, st.Ino) {
-			t.Fatalf("create %s differs: %d", name, first.Result)
-		}
-		agent.open(st.Ino, cephFileModeRDWR)
-		return st
-	}
-	waitCap := func(t *testing.T, ino uint64, what string, limit time.Duration, done func(cephfsCap) bool) cephfsCap {
-		t.Helper()
-		deadline := time.Now().Add(limit)
-		for {
-			c, _ := agent.cap(ino)
-			if done(c) {
-				return c
-			}
-			if !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatalf("%s did not happen on %#x: issued %s max_size %d size %d", what, ino, cephCapString(c.Issued), c.MaxSize, c.Size)
-			}
-		}
-	}
-	// snapc is the snap context of the file's cap realm, from the newest
-	// realm records of replies and snap pushes.
-	snapc := func(t *testing.T, ino uint64) osd.SnapContext {
-		t.Helper()
-		c, _ := agent.cap(ino)
-		known := maps.Clone(realms)
-		for _, s := range agent.snapshot().Snaps {
-			for _, r := range s.Realms {
-				if old, ok := known[r.Ino]; !ok || r.Seq >= old.Seq {
-					known[r.Ino] = r
-				}
-			}
-		}
-		context, err := cephfsSnapContext(known, c.Realm)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return context
-	}
-	// truncOf is the inode's truncate state as the agent holds it (from
-	// InodeStats and TRUNC pushes), sent with every extent operation.
-	truncOf := func(ino uint64) cephfsTrunc {
-		c, _ := agent.cap(ino)
-		return cephfsTrunc{c.TruncateSize, c.TruncateSeq}
-	}
+
 	// neverTruncated is the truncate state of an inode the MDS created
 	// (Server.cc 3639-3640).
-	neverTruncated := cephfsTrunc{math.MaxUint64, 1}
-	// ensureMaxSize requests a larger max_size as get_caps does and waits
-	// for the MDS to grant it.
-	ensureMaxSize := func(t *testing.T, f *cephfsDataFileEvidence, endoff uint64) {
-		t.Helper()
-		before := len(agent.snapshot().MaxSizes)
-		msg, sent, err := agent.requestMaxSize(f.Ino, endoff)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sent {
-			f.MaxSizeRequest = &msg
-		}
-		waitCap(t, f.Ino, fmt.Sprintf("max_size %d", endoff), 15*time.Second, func(c cephfsCap) bool { return c.MaxSize >= endoff })
-		f.MaxSizeGrants = append(f.MaxSizeGrants, agent.snapshot().MaxSizes[before:]...)
-	}
-	// newMTime is the writer's clock for a write, kept after the inode's
-	// current mtime so the MDS takes it (_update_cap_fields).
-	newMTime := func(ino uint64) cephmds.Time {
-		c, _ := agent.cap(ino)
-		m := cephfsMDSTime(time.Now())
-		if !cephfsTimeAfter(m, c.MTime) {
-			m = cephmds.Time{Seconds: c.MTime.Seconds + 1}
-		}
-		return m
-	}
-	// flush sends the dirty metadata with FLAG_SYNC and waits for its
-	// FLUSH_ACK.
-	flush := func(t *testing.T, f *cephfsDataFileEvidence) {
-		t.Helper()
-		sent := time.Now()
-		msg, tid, err := agent.flushDirty(f.Ino)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.FlushMessage, f.FlushTID = &msg, tid
-		deadline := time.Now().Add(15 * time.Second)
-		for f.FlushAck == nil {
-			for _, ack := range agent.snapshot().FlushAcks {
-				if ack.Transaction == tid {
-					a := ack
-					f.FlushAck, f.FlushAckMicros = &a, ack.Received.Sub(sent).Microseconds()
-				}
-			}
-			if f.FlushAck == nil && !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatal("no FLUSH_ACK for flush tid", tid)
-			}
-		}
-		a := f.FlushAck.Caps
-		if a.Op != cephmds.CapOpFlushAck || a.Ino != f.Ino || a.Dirty != cephCapFileWR || a.CapID != msg.CapID {
-			t.Fatalf("FLUSH_ACK differs: %+v", f.FlushAck)
-		}
-	}
-	nativeObjects := func(t *testing.T, name string, ino uint64) []nativeMDSCephFSDataObject {
-		t.Helper()
-		r := req(t, "objects", name)
-		if r.Native.Stat == nil || !r.Native.Stat.Exists || r.Native.Stat.Ino != ino || len(r.Native.Objects) != plan.ObjectCounts[name] {
-			t.Fatal("native object view differs", name, r.Native.Stat)
-		}
-		return r.Native.Objects
-	}
-	// checkObjects compares Go OSD stats and the native object view with the
-	// expected object sizes (absent means the object must not exist).
-	checkObjects := func(t *testing.T, f *cephfsDataFileEvidence, expected map[uint64]uint64) {
-		t.Helper()
-		native := nativeObjects(t, f.Name, f.Ino)
-		f.NativeObjects, f.ObjectSizes = native, map[string]uint64{}
-		for i := range plan.ObjectCounts[f.Name] {
-			objno := uint64(i)
-			exists, size, err := osdIO.stat(f.Ino, objno)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, wantExists := expected[objno]
-			if exists {
-				f.ObjectSizes[cephfsObjectName(f.Ino, objno)] = size
-			}
-			n := native[i]
-			if exists != wantExists || size != want || n.Exists != exists || n.Size != size || n.Name != cephfsObjectName(f.Ino, objno) {
-				t.Fatalf("object %s differs: go exists %v size %d, native %+v, expected exists %v size %d", cephfsObjectName(f.Ino, objno), exists, size, n, wantExists, want)
-			}
-		}
-	}
-	nativeRead := func(t *testing.T, f *cephfsDataFileEvidence, target string, want []byte) nativeMDSCephFSDataReceipt {
-		t.Helper()
-		r := req(t, "read", target)
-		got, expected := *r.Native.Read, cephfsDataDigest(want)
-		if got.Length != expected.Length || got.SHA256 != expected.SHA256 || !slices.Equal(got.Chunks, expected.Chunks) || r.Native.Stat.Size != uint64(len(want)) {
-			for i := range min(len(got.Chunks), len(expected.Chunks)) {
-				if got.Chunks[i] != expected.Chunks[i] {
-					t.Fatalf("native read of %s differs from 16 KiB chunk %d on (length %d, want %d)", target, i, got.Length, expected.Length)
-				}
-			}
-			t.Fatalf("native read of %s differs: length %d size %d, want %d", target, got.Length, r.Native.Stat.Size, len(want))
-		}
-		if f != nil {
-			f.NativeRead = &got
-		}
-		return r
-	}
-	closeFile := func(t *testing.T, f *cephfsDataFileEvidence, mode int) {
-		t.Helper()
-		msg, sent, err := agent.close(f.Ino, mode)
-		if err != nil {
-			t.Fatal("close", f.Name, err)
-		}
-		if sent {
-			f.CloseUpdate = &msg
-		}
-	}
-	checkLayout := func(t *testing.T, f *cephfsDataFileEvidence, st *cephmds.InodeStat) {
-		t.Helper()
-		l := st.Layout
-		f.Layout = l
-		if uint64(l.StripeUnit) != plan.StripeUnit || uint64(l.StripeCount) != plan.StripeCount || uint64(l.ObjectSize) != plan.ObjectSize || int64(l.Pool) != oracle.DataPool || l.PoolNamespace != "" {
-			t.Fatalf("%s layout from the reply differs from the directory layout: %+v", f.Name, l)
-		}
-	}
+	sc.neverTruncated = cephfsTrunc{math.MaxUint64, 1}
+
 	t.Cleanup(func() {
-		if session != nil {
+		if sc.session != nil {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			_ = session.Close(closing)
+			_ = sc.session.Close(closing)
 		}
 	})
 
-	if !leaf("open_data_session_and_layout", func(t *testing.T) {
-		var err error
-		connection, err = mds.Open(ctx, client, target)
-		if err != nil {
-			t.Fatal("open explicit MDS target", err)
-		}
-		session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
-		if err != nil {
-			t.Fatal("open CephFS session", err)
-		}
-		agent = startCephFSCapAgent(ctx, session)
-		_, n := observe(t)
-		if err := checkNativeCephFSSession(n, identity, metadata); err != nil {
-			t.Fatal(err)
-		}
-		nonce := client.Snapshot().AddressNonce
-		if nonce == 0 || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(nonce), 10)) || n.Caps != 0 {
-			t.Fatalf("native session %s does not carry the shared nonce %d or already holds caps", n.Address, nonce)
-		}
-		facts["native_session_address"] = n.Address
-		set := req(t, "layout-set", "")
-		if set.Mutation == nil || set.Mutation.State != "applied" || set.Native.Layout != wantLayout {
-			t.Fatal("native directory layout was not applied", set.Mutation, set.Native.Layout)
-		}
-		st := lookup(t, 1, plan.Directory)
-		dirIno = st.Ino
-		facts["directory"] = map[string]any{"ino": dirIno, "native_ino": set.Native.Stat.Ino, "native_layout": set.Native.Layout, "go_dir_layout": st.Layout}
-		if set.Native.Stat.Ino != dirIno || uint64(st.Layout.StripeUnit) != plan.StripeUnit || uint64(st.Layout.StripeCount) != plan.StripeCount ||
-			uint64(st.Layout.ObjectSize) != plan.ObjectSize || int64(st.Layout.Pool) != oracle.DataPool {
-			t.Fatalf("Go directory inode or layout differs from the native layout: %+v", st.Layout)
-		}
-		osdIO.addresses = osdDumpAddresses(t, ctx, client)
-	}) {
+	if !leaf("open_data_session_and_layout", sc.openDataSessionAndLayout) {
 		return
 	}
 
-	if !leaf("go_striped_write_flush", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "go-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		if c, _ := agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
-			t.Fatal("the created file was not issued Fw", cephCapString(c.Issued))
-		}
-		ensureMaxSize(t, f, plan.GoFileSize)
-		f.SnapContext = snapc(t, f.Ino)
-		f.MTime = newMTime(f.Ino)
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		if trunc != neverTruncated {
-			t.Fatalf("the created inode's truncate state differs: %+v", trunc)
-		}
-		if err := osdIO.write(f.Ino, layout, 0, goPayload, f.SnapContext, f.MTime, trunc); err != nil {
-			t.Fatal(err)
-		}
-		if err := agent.markDirty(f.Ino, plan.GoFileSize, f.MTime, f.SnapContext.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		flush(t, f)
-		if m := f.FlushMessage; m.Op != cephmds.CapOpUpdate || m.Dirty != cephCapFileWR || m.Size != plan.GoFileSize || m.MTime != f.MTime || m.SnapFollows != f.SnapContext.Sequence ||
-			m.Flags != 1 || m.OldestFlushTID != f.FlushTID {
-			t.Fatalf("flush message differs: %+v", m)
-		}
-		first, trace := submit(t, "getattr go-file", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: f.Ino}})
-		if first.Result != 0 || trace.Target == nil {
-			t.Fatal("getattr after the flush", first.Result)
-		}
-		f.GetattrSize, f.GetattrMTime, f.GetattrChange = trace.Target.Size, trace.Target.MTime, trace.Target.ChangeAttr
-		if trace.Target.Size != plan.GoFileSize || trace.Target.MTime != f.MTime {
-			t.Fatalf("MDS size or mtime after the flush differ: %d %+v", trace.Target.Size, trace.Target.MTime)
-		}
-		back, holes, err := osdIO.read(f.Ino, layout, 0, plan.GoFileSize, 0, truncOf(f.Ino))
-		if err != nil || len(holes) != 0 || !bytes.Equal(back, goPayload) {
-			t.Fatal("Go read-back of its own write differs", err, holes)
-		}
-		closeFile(t, f, cephFileModeRDWR)
-		ns := req(t, "stat", f.Name)
-		f.NativeStat, f.NativeLayout = ns.Native.Stat, ns.Native.Layout
-		if !ns.Native.Stat.Exists || ns.Native.Stat.Ino != f.Ino || ns.Native.Stat.Size != plan.GoFileSize || ns.Native.Stat.MTime != int64(f.MTime.Seconds) || ns.Native.Layout != wantLayout {
-			t.Fatalf("native stat of the Go-written file differs: %+v %s", ns.Native.Stat, ns.Native.Layout)
-		}
-		nativeRead(t, f, f.Name, goPayload)
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{{0, plan.GoFileSize}}))
-	}) {
+	if !leaf("go_striped_write_flush", sc.goStripedWriteFlush) {
 		return
 	}
 
-	if !leaf("native_sparse_file_read", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "native-file"}
-		files[f.Name] = f
-		w := req(t, "write-native", "")
-		if w.Mutation == nil || w.Mutation.State != "applied" || w.Native.Stat.Size != plan.NativeSize {
-			t.Fatal("native sparse write was not applied", w.Mutation)
-		}
-		f.Ino = lookup(t, dirIno, f.Name).Ino
-		st := open(t, f.Ino, cephFileModeRD, f.Name)
-		f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		if f.Ino != w.Native.Stat.Ino || st.Size != plan.NativeSize {
-			t.Fatalf("Go view of the native file differs: ino %#x size %d", st.Ino, st.Size)
-		}
-		waitCap(t, f.Ino, "Fr", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileRD != 0 })
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		if trunc != neverTruncated {
-			t.Fatalf("the native file's truncate state differs: %+v", trunc)
-		}
-		data, holes, err := osdIO.read(f.Ino, layout, 0, st.Size, 0, trunc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.Holes = holes
-		if !bytes.Equal(data, nativeImage) {
-			t.Fatal("Go read of the sparse native file differs from the planned image")
-		}
-		nativeRead(t, f, f.Name, nativeImage)
-		written := cephfsObjectSizes(layout, plan.NativeExtents)
-		checkObjects(t, f, written)
-		// Objects the native writer never wrote read as zeros (missing); a
-		// written object shorter than its extent is zero-filled (short).
-		missing := 0
-		for _, e := range layout.fileToExtents(0, plan.NativeSize) {
-			if _, ok := written[e.ObjectNo]; !ok {
-				missing++
-				if holes[e.ObjectNo] != "missing" {
-					t.Fatalf("hole object %d was not read as missing: %v", e.ObjectNo, holes)
-				}
-			} else if holes[e.ObjectNo] == "missing" {
-				t.Fatalf("written object %d was read as missing: %v", e.ObjectNo, holes)
-			}
-		}
-		if missing == 0 {
-			t.Fatal("the planned sparse file has no missing object")
-		}
-		closeFile(t, f, cephFileModeRD)
-	}) {
+	if !leaf("native_sparse_file_read", sc.nativeSparseFileRead) {
 		return
 	}
 
-	if !leaf("native_truncate_trunc_push", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "trunc-file"}
-		files[f.Name] = f
-		w := req(t, "write-trunc", "")
-		if w.Mutation == nil || w.Mutation.State != "applied" {
-			t.Fatal("native write of the truncated file was not applied", w.Mutation)
-		}
-		f.Ino = lookup(t, dirIno, f.Name).Ino
-		st := open(t, f.Ino, cephFileModeRD, f.Name)
-		f.ReplyCap, f.ReplyCaps = st.Cap, cephCapString(st.Cap.Caps)
-		checkLayout(t, f, st)
-		before := waitCap(t, f.Ino, "Fr", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileRD != 0 })
-		if (cephfsTrunc{before.TruncateSize, before.TruncateSeq}) != neverTruncated {
-			t.Fatalf("the native file's truncate state before the truncate differs: %d seq %d", before.TruncateSize, before.TruncateSeq)
-		}
-		data, _, err := osdIO.read(f.Ino, layout, 0, before.Size, 0, truncOf(f.Ino))
-		if err != nil || before.Size != plan.TruncWriteSize || !bytes.Equal(data, truncPayload) {
-			t.Fatal("Go read before the truncate differs", err, before.Size)
-		}
-		preSizes := cephfsObjectSizes(layout, [][2]uint64{{0, plan.TruncWriteSize}})
-		facts["trunc_before"] = map[string]any{"size": before.Size, "truncate_seq": before.TruncateSeq, "truncate_size": before.TruncateSize, "issued": cephCapString(before.Issued)}
-		snap := agent.snapshot()
-		tr := req(t, "truncate", "")
-		if tr.Mutation == nil || tr.Mutation.State != "applied" || tr.Native.Stat.Size != plan.TruncSize {
-			t.Fatal("native truncate was not applied", tr.Mutation)
-		}
-		deadline := time.Now().Add(15 * time.Second)
-		var trunc cephfsTruncEvent
-		for {
-			s := agent.snapshot()
-			if len(s.Truncs) > len(snap.Truncs) {
-				trunc = s.Truncs[len(s.Truncs)-1]
-				break
-			}
-			if !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatal("no TRUNC push arrived for the native truncate")
-			}
-		}
-		m := trunc.Caps
-		facts["trunc_push"] = trunc
-		if m.Ino != f.Ino || m.Size != plan.TruncSize || m.TruncateSize != plan.TruncSize || m.TruncateSeq != before.TruncateSeq+1 || trunc.SizeAfter != plan.TruncSize ||
-			trunc.TruncateSeqAfter != m.TruncateSeq {
-			t.Fatalf("TRUNC push differs: %+v", trunc)
-		}
-		var around []cephfsCapRecord
-		for _, r := range agent.snapshot().Records[len(snap.Records):] {
-			if r.Ino == f.Ino {
-				around = append(around, r)
-			}
-		}
-		facts["trunc_cap_records"] = around
-		after := waitCap(t, f.Ino, "Fr after the truncate", 15*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileRD != 0 && c.Size == plan.TruncSize })
-		// The Go read honours the TRUNC: it reads up to the new size and sends
-		// the new truncate_size/truncate_seq per object as the native client
-		// does (object 2: 17856, sequence 2).
-		state := truncOf(f.Ino)
-		f.Truncate = &state
-		if state != (cephfsTrunc{plan.TruncSize, m.TruncateSeq}) {
-			t.Fatalf("the truncate state after the TRUNC push differs: %+v", state)
-		}
-		data, _, err = osdIO.read(f.Ino, layout, 0, after.Size, 0, state)
-		if err != nil || !bytes.Equal(data, truncPayload[:plan.TruncSize]) {
-			t.Fatal("Go read after the TRUNC differs", err)
-		}
-		nativeRead(t, f, f.Name, truncPayload[:plan.TruncSize])
-		// Object trimming: Filer::truncate sends TRIMTRUNC to every object of
-		// [size, old size) rounded up to the period, truncating each to the
-		// in-object offset where that range starts; objects wholly beyond
-		// stay as empty objects.
-		expected := maps.Clone(preSizes)
-		period := plan.StripeCount * plan.ObjectSize
-		end := (plan.TruncWriteSize + period - 1) / period * period
-		for _, e := range layout.fileToExtents(plan.TruncSize, end-plan.TruncSize) {
-			if _, ok := expected[e.ObjectNo]; ok {
-				// TRUNCATE sets the object size to the extent's start even
-				// when that grows the object; a missing object stays absent.
-				expected[e.ObjectNo] = e.Offset
-			}
-		}
-		truncExpected = expected
-		var timeline []map[uint64]uint64
-		deadline = time.Now().Add(30 * time.Second)
-		flushed := false
-		for {
-			current := map[uint64]uint64{}
-			for objno := range preSizes {
-				exists, size, err := osdIO.stat(f.Ino, objno)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if exists {
-					current[objno] = size
-				}
-			}
-			timeline = append(timeline, current)
-			if maps.Equal(current, expected) {
-				break
-			}
-			if !flushed {
-				// Journal flush: the MDS trims objects after the setattr commits.
-				if err := session.FlushJournal(ctx); err != nil {
-					t.Fatal(err)
-				}
-				flushed = true
-			}
-			if !pollAgain(deadline, 200*time.Millisecond) {
-				t.Fatalf("object trimming did not reach the expected sizes: %v, want %v", current, expected)
-			}
-		}
-		facts["trunc_object_timeline"], facts["trunc_object_expected"] = timeline, expected
-		checkObjects(t, f, expected)
-		closeFile(t, f, cephFileModeRD)
-	}) {
+	if !leaf("native_truncate_trunc_push", sc.nativeTruncateTruncPush) {
 		return
 	}
 
@@ -1770,82 +1293,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	// sequence (PrimaryLogPG trims it at the object size), read with a newer
 	// sequence than an object's (the OSD clips at truncate_size) and send
 	// sequenced TRUNCATEs that are not newer (no-ops) and one that is.
-	var (
-		truncObject, truncObjectStart, truncObjectSize uint64
-		truncImage                                     []byte
-		truncObjects                                   map[uint64]uint64
-	)
-	// objectBytes is the expected content of an object of trunc-file at
-	// in-object [0, n), from the expected file image.
-	objectBytes := func(objectno, n uint64) []byte {
-		var out []byte
-		for _, r := range layout.extentToFile(objectno, 0, n) {
-			out = append(out, truncImage[r[0]:r[0]+r[1]]...)
-		}
-		return out
-	}
-	// checkTruncFile compares both object views, the Go read and the native
-	// read with the expected state of trunc-file.
-	checkTruncFile := func(t *testing.T, f *cephfsDataFileEvidence) {
-		t.Helper()
-		checkObjects(t, f, truncObjects)
-		got, holes, err := osdIO.read(f.Ino, layout, 0, uint64(len(truncImage)), 0, truncOf(f.Ino))
-		if err != nil || !bytes.Equal(got, truncImage) {
-			t.Fatal("Go read of trunc-file differs from the expected image", err, holes)
-		}
-		nativeRead(t, f, "trunc-file", truncImage)
-	}
-	if !leaf("write_after_truncate_with_truncate_seq", func(t *testing.T) {
-		const probeBytes = 1000
-		base := files["trunc-file"]
-		f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: base.Ino}
-		files["trunc-file-extend"] = f
-		st := open(t, f.Ino, cephFileModeRDWR, f.Name+" for write")
-		f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		c := waitCap(t, f.Ino, "Fw", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileWR != 0 })
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		if c.Size != plan.TruncSize || trunc != (cephfsTrunc{plan.TruncSize, 2}) || st.TruncateSeq != trunc.Seq || st.TruncateSize != trunc.Size {
-			t.Fatalf("the reopened file's size or truncate state differs: %d %+v (InodeStat %d seq %d)", c.Size, trunc, st.TruncateSize, st.TruncateSeq)
-		}
-		ensureMaxSize(t, f, plan.TruncSize+probeBytes)
-		probe := cephfsDataStream("ceph-msgr-cephfs-data-probe:"+oracle.Token, probeBytes)
-		f.SnapContext, f.MTime = snapc(t, f.Ino), newMTime(f.Ino)
-		ext := layout.fileToExtents(plan.TruncSize, probeBytes)
-		if len(ext) != 1 || truncExpected == nil || ext[0].Offset != truncExpected[ext[0].ObjectNo] || layout.objectTruncateSize(ext[0].ObjectNo, trunc.Size) != ext[0].Offset {
-			t.Fatalf("the probe does not start at the trimmed end of one object: %+v %v", ext, truncExpected)
-		}
-		truncObject, truncObjectStart = ext[0].ObjectNo, ext[0].Offset
-		if err := osdIO.write(f.Ino, layout, plan.TruncSize, probe, f.SnapContext, f.MTime, trunc); err != nil {
-			t.Fatal(err)
-		}
-		w := osdIO.last()
-		if w.TruncateSize != truncObjectStart || w.TruncateSeq != trunc.Seq || w.Code != 0 || w.ReplyLength == nil || *w.ReplyLength != probeBytes {
-			t.Fatalf("the sequenced write was not executed in full: %+v", w)
-		}
-		newSize := plan.TruncSize + probeBytes
-		if err := agent.markDirty(f.Ino, newSize, f.MTime, f.SnapContext.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		flush(t, f)
-		if m := f.FlushMessage; m.Size != newSize || m.Dirty != cephCapFileWR || m.TruncateSeq != trunc.Seq {
-			t.Fatalf("flush message differs: %+v", m)
-		}
-		first, tr := submit(t, "getattr trunc-file after the sequenced write", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: f.Ino}})
-		if first.Result != 0 || tr.Target == nil || tr.Target.Size != newSize || tr.Target.TruncateSeq != trunc.Seq || tr.Target.TruncateSize != trunc.Size {
-			t.Fatal("MDS size or truncate state after the sequenced write differ", first.Result)
-		}
-		f.GetattrSize, f.GetattrMTime, f.GetattrChange = tr.Target.Size, tr.Target.MTime, tr.Target.ChangeAttr
-		truncImage = append(slices.Clone(truncPayload[:plan.TruncSize]), probe...)
-		truncObjectSize = truncObjectStart + probeBytes
-		truncObjects = maps.Clone(truncExpected)
-		truncObjects[truncObject] = truncObjectSize
-		checkTruncFile(t, f)
-		facts["truncate_seq_write"] = map[string]any{"object": cephfsObjectName(f.Ino, truncObject), "object_offset": truncObjectStart, "truncate": trunc, "request": w,
-			"getattr_size": tr.Target.Size, "getattr_truncate_seq": tr.Target.TruncateSeq, "getattr_truncate_size": tr.Target.TruncateSize}
-		closeFile(t, f, cephFileModeRDWR)
-	}) {
+
+	if !leaf("write_after_truncate_with_truncate_seq", sc.writeAfterTruncateWithTruncateSeq) {
 		return
 	}
 
@@ -1854,43 +1303,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	// PrimaryLogPG at the object size (PrimaryLogPG.cc 6768-6777). The OSD
 	// answers result 0 with the shortened extent; the product reports it as
 	// a success whose Length is the number of bytes written.
-	if !leaf("stale_truncate_seq_write_trimmed", func(t *testing.T) {
-		const staleBytes = 1000
-		f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: files["trunc-file"].Ino}
-		files["trunc-file-stale"] = f
-		st := open(t, f.Ino, cephFileModeRDWR, f.Name+" for a stale write")
-		f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		waitCap(t, f.Ino, "Fw", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileWR != 0 })
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		stale := cephfsTrunc{trunc.Size, trunc.Seq - 1}
-		offset := uint64(len(truncImage)) - staleBytes/2
-		ext := layout.fileToExtents(offset, staleBytes)
-		if len(ext) != 1 || ext[0].ObjectNo != truncObject || ext[0].Offset != truncObjectSize-staleBytes/2 || st.Size != uint64(len(truncImage)) {
-			t.Fatalf("the stale write does not straddle the end of object %d: %+v (size %d)", truncObject, ext, st.Size)
-		}
-		size, seq := stale.wire(layout, truncObject)
-		payload := cephfsDataStream("ceph-msgr-cephfs-data-stale:"+oracle.Token, staleBytes)
-		f.SnapContext, f.MTime = snapc(t, f.Ino), newMTime(f.Ino)
-		name := cephfsObjectName(f.Ino, truncObject)
-		reply, e, err := osdIO.request(name, truncObject, "write", osd.Request{ModificationTime: osd.Time{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds},
-			Operations: []osd.Operation{{Code: osd.Write, Offset: ext[0].Offset, Length: staleBytes, Data: payload, TruncateSize: size, TruncateSequence: seq}}, SnapContext: f.SnapContext})
-		kept := truncObjectSize - ext[0].Offset
-		facts["stale_truncate_seq_write"] = map[string]any{"object": name, "object_offset": ext[0].Offset, "requested": staleBytes, "kept": kept, "truncate_size": size, "truncate_seq": seq,
-			"object_truncate_seq": trunc.Seq, "request": e}
-		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 {
-			t.Fatalf("the stale write did not complete: %v (%+v)", err, e)
-		}
-		op := reply.Operations[0]
-		if op.Result != 0 || op.Offset != ext[0].Offset || op.Length != kept || op.TruncateSize != size || op.TruncateSequence != seq || seq != 1 || size != truncObjectStart {
-			t.Fatalf("the stale write reply differs: %+v", op)
-		}
-		copy(truncImage[offset:], payload[:kept])
-		checkTruncFile(t, f)
-		findings = append(findings, fmt.Sprintf("A Go WRITE of %d bytes to %s with the previous truncate_seq %d (object truncate_seq %d) was trimmed by the OSD to %d bytes at the object size %d; client/osd returned success (result 0, user version %d) with the shortened Length %d. A caller must compare the reply Length with the request to see the trim.",
-			staleBytes, name, seq, trunc.Seq, kept, truncObjectSize, reply.UserVersion, op.Length))
-		closeFile(t, f, cephFileModeRDWR)
-	}) {
+	if !leaf("stale_truncate_seq_write_trimmed", sc.staleTruncateSeqWriteTrimmed) {
 		return
 	}
 
@@ -1899,41 +1312,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	// reader that already holds a newer truncation than the object. Object 0
 	// was written natively with the never-truncated pair (OSD sequence 0);
 	// the trimmed object carries sequence 2.
-	if !leaf("read_with_newer_truncate_seq_clips", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: files["trunc-file"].Ino}
-		files["trunc-file-newer-read"] = f
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		newer := trunc.Seq + 1
-		var records []any
-		for _, tc := range []struct {
-			objectno, size, clip uint64
-		}{{0, truncObjects[0], 65536}, {truncObject, truncObjectSize, 10000}} {
-			name := cephfsObjectName(f.Ino, tc.objectno)
-			want := objectBytes(tc.objectno, tc.size)
-			for _, seq := range []uint32{newer, trunc.Seq} {
-				size := tc.clip
-				if seq == trunc.Seq {
-					size, seq = trunc.wire(layout, tc.objectno)
-				}
-				reply, e, err := osdIO.request(name, tc.objectno, "read", osd.Request{Operations: []osd.Operation{{Code: osd.Read, Length: tc.size, TruncateSize: size, TruncateSequence: seq}}})
-				records = append(records, e)
-				if err != nil || len(reply.Operations) != 1 {
-					t.Fatalf("read of %s with truncate_seq %d failed: %v", name, seq, err)
-				}
-				op := reply.Operations[0]
-				wantLength := tc.size
-				if seq == newer {
-					wantLength = tc.clip
-				}
-				if op.Length != wantLength || !bytes.Equal(op.Data, want[:wantLength]) || op.TruncateSize != size || op.TruncateSequence != seq {
-					t.Fatalf("read of %s with truncate_seq %d (size %d) returned %d bytes, want %d", name, seq, size, len(op.Data), wantLength)
-				}
-			}
-		}
-		facts["newer_truncate_seq_reads"] = records
-		checkTruncFile(t, f)
-	}) {
+	if !leaf("read_with_newer_truncate_seq_clips", sc.readWithNewerTruncateSeqClips) {
 		return
 	}
 
@@ -1942,2152 +1321,2819 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	// (PrimaryLogPG.cc 6986-6992). One that is newer applies: on the empty
 	// object beyond the end of file it raises the object's sequence, and a
 	// write with the inode's sequence is then cut to nothing.
-	if !leaf("sequenced_truncate_noop_when_not_newer", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: files["trunc-file"].Ino}
-		files["trunc-file-sequenced-truncate"] = f
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		f.SnapContext, f.MTime = snapc(t, f.Ino), newMTime(f.Ino)
-		mtime := osd.Time{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds}
-		var records []any
-		truncate := func(objectno, offset uint64, seq uint32) osd.Reply {
-			t.Helper()
-			name := cephfsObjectName(f.Ino, objectno)
-			reply, e, err := osdIO.request(name, objectno, "truncate", osd.Request{ModificationTime: mtime, SnapContext: f.SnapContext,
-				Operations: []osd.Operation{{Code: osd.Truncate, Offset: offset, TruncateSize: offset, TruncateSequence: seq}}})
-			records = append(records, e)
-			if err != nil || reply.Code != 0 || len(reply.Operations) != 1 {
-				t.Fatalf("sequenced TRUNCATE of %s failed: %v", name, err)
-			}
-			if op := reply.Operations[0]; op.Result != 0 || op.Offset != offset || op.Length != 0 || op.TruncateSize != offset || op.TruncateSequence != seq {
-				t.Fatalf("sequenced TRUNCATE reply differs: %+v", op)
-			}
-			return reply
-		}
-		for _, seq := range []uint32{trunc.Seq, trunc.Seq - 1} {
-			truncate(truncObject, truncObjectStart, seq)
-			exists, size, err := osdIO.stat(f.Ino, truncObject)
-			if err != nil || !exists || size != truncObjectSize {
-				t.Fatalf("TRUNCATE to %d with truncate_seq %d changed object %d: exists %v size %d %v", truncObjectStart, seq, truncObject, exists, size, err)
-			}
-		}
-		// The last object of the old size is empty and beyond the end of file.
-		last := uint64(len(truncObjects) - 1)
-		if size, ok := truncObjects[last]; !ok || size != 0 || last <= truncObject {
-			t.Fatalf("no empty object beyond the end of file: %v", truncObjects)
-		}
-		truncate(last, 0, trunc.Seq+1)
-		name := cephfsObjectName(f.Ino, last)
-		reply, e, err := osdIO.request(name, last, "write", osd.Request{ModificationTime: mtime, SnapContext: f.SnapContext,
-			Operations: []osd.Operation{{Code: osd.Write, Length: 100, Data: make([]byte, 100), TruncateSize: 0, TruncateSequence: trunc.Seq}}})
-		records = append(records, e)
-		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Length != 0 {
-			t.Fatalf("the write after the newer TRUNCATE was not cut to nothing: %v %+v", err, reply.Operations)
-		}
-		facts["sequenced_truncates"] = records
-		checkTruncFile(t, f)
-	}) {
+	if !leaf("sequenced_truncate_noop_when_not_newer", sc.sequencedTruncateNoopWhenNotNewer) {
 		return
 	}
 
-	if !leaf("concurrent_reader_flushes_buffered_write", func(t *testing.T) {
-		const hold = 2 * time.Second
-		f := &cephfsDataFileEvidence{Name: "shared-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		if c, _ := agent.cap(f.Ino); c.Issued&(cephCapFileWR|cephCapFileBuffer) != cephCapFileWR|cephCapFileBuffer {
-			t.Fatal("the created file was not issued Fwb", cephCapString(c.Issued))
-		}
-		ensureMaxSize(t, f, plan.SharedSize)
-		f.SnapContext = snapc(t, f.Ino)
-		f.MTime = newMTime(f.Ino)
-		var writeback struct {
-			sync.Mutex
-			began, done time.Time
-		}
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		err := agent.markDirty(f.Ino, plan.SharedSize, f.MTime, f.SnapContext.Sequence, true, hold, func() error {
-			writeback.Lock()
-			writeback.began = time.Now()
-			writeback.Unlock()
-			err := osdIO.write(f.Ino, layout, 0, sharedPayload, f.SnapContext, f.MTime, trunc)
-			writeback.Lock()
-			writeback.done = time.Now()
-			writeback.Unlock()
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		before := agent.snapshot()
-		requested := time.Now()
-		r := req(t, "read-shared", "")
-		answered := time.Now()
-		d, _ := agent.dirtyState(f.Ino)
-		facts["shared_dirty_events"] = d.Events
-		writeback.Lock()
-		began, done := writeback.began, writeback.done
-		writeback.Unlock()
-		facts["shared_timing"] = map[string]any{"requested": requested, "writeback_began": began, "writeback_done": done, "native_answered": answered, "native_timings_ns": r.Native.TimingsNS}
-		if began.IsZero() || done.IsZero() || done.After(answered) {
-			t.Fatal("the buffered data was not written back while the native reader waited", began, done)
-		}
-		nativeRead2 := *r.Native.Read
-		f.NativeRead, f.NativeStat = &nativeRead2, r.Native.Stat
-		expected := cephfsDataDigest(sharedPayload)
-		if nativeRead2.SHA256 != expected.SHA256 || nativeRead2.Length != plan.SharedSize || r.Native.Stat.Size != plan.SharedSize {
-			t.Fatalf("the concurrent native reader did not see the flushed bytes: %d bytes, size %d", nativeRead2.Length, r.Native.Stat.Size)
-		}
-		// The bytes reached the OSDs only in the held writeback, so the native
-		// process cannot have finished its read before the hold elapsed.
-		if read := time.Duration(r.Native.TimingsNS["read"]); read < hold {
-			t.Fatalf("the native read completed %v after its start, before the %v held writeback", read, hold)
-		}
-		// Order, as check_caps and handle_cap_grant run natively: the first
-		// revoke is answered with the dirty metadata flush (FILE_WR dirty
-		// travels with any cap message); the revoke of Fb, which is in use,
-		// starts the held writeback, and only the cap message after the
-		// writeback drops Fb. The FLUSH_ACK answers the metadata flush.
-		var revoke, metadata, revokeBuffer, written, completed, acked = -1, -1, -1, -1, -1, -1
-		for i, ev := range d.Events {
-			switch {
-			case ev.Kind == "revoke" && revoke < 0:
-				revoke = i
-			}
-			switch {
-			case ev.Kind == "revoke" && revokeBuffer < 0 && strings.Contains(ev.Revoked, "b"):
-				revokeBuffer = i
-			case ev.Kind == "cap-update" && ev.TID != 0 && metadata < 0:
-				metadata = i
-				f.FlushTID = ev.TID
-			case ev.Kind == "data-writeback" && written < 0:
-				written = i
-				if ev.Error != "" {
-					t.Fatal("writeback failed", ev.Error)
-				}
-			case ev.Kind == "cap-update" && written >= 0 && completed < 0:
-				completed = i
-			case ev.Kind == "flush-ack" && ev.TID == f.FlushTID && acked < 0:
-				acked = i
-			}
-		}
-		if revoke < 0 || metadata < revoke || revokeBuffer < 0 || written < revokeBuffer || written < metadata || completed < written || acked < metadata {
-			t.Fatalf("revoke, flush and writeback order differs: %+v", d.Events)
-		}
-		for _, ev := range d.Events[revokeBuffer+1 : written] {
-			if ev.Kind == "cap-update" && !strings.Contains(ev.Caps, "b") {
-				t.Fatalf("Fb was released before the buffered data was written back: %+v", ev)
-			}
-		}
-		if strings.Contains(d.Events[completed].Caps, "b") {
-			t.Fatalf("the revocation ack still holds Fb: %+v", d.Events[completed])
-		}
-		facts["shared_order"] = map[string]int{"first_revoke": revoke, "metadata_flush": metadata, "buffer_revoke": revokeBuffer, "writeback": written, "completed": completed, "flush_ack": acked}
-		for _, a := range agent.snapshot().FlushAcks[len(before.FlushAcks):] {
-			if a.Transaction == f.FlushTID {
-				ack := a
-				f.FlushAck = &ack
-			}
-		}
-		if f.FlushAck == nil || f.FlushAck.Caps.Dirty != cephCapFileWR {
-			t.Fatal("no FLUSH_ACK for the metadata flush", f.FlushTID)
-		}
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{{0, plan.SharedSize}}))
-		closeFile(t, f, cephFileModeRDWR)
-	}) {
+	if !leaf("concurrent_reader_flushes_buffered_write", sc.concurrentReaderFlushesBufferedWrite) {
 		return
 	}
 
-	snapCreated := false
-	if !leaf("snapshot_write_clones_objects", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "snap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		ensureMaxSize(t, f, plan.SnapV1Size)
-		before := snapc(t, f.Ino)
-		mtime1 := newMTime(f.Ino)
-		trunc := truncOf(f.Ino)
-		f.Truncate = &trunc
-		if err := osdIO.write(f.Ino, layout, 0, snapV1, before, mtime1, trunc); err != nil {
-			t.Fatal(err)
-		}
-		if err := agent.markDirty(f.Ino, plan.SnapV1Size, mtime1, before.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		flush(t, f)
-		v1Flush := map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck, "snap_context": before, "mtime": mtime1}
-		closeFile(t, f, cephFileModeRDWR)
-		touched := cephfsObjectSizes(layout, [][2]uint64{{plan.SnapV2Offset, plan.SnapV2Size}})
-		oldSizes := cephfsObjectSizes(layout, [][2]uint64{{0, plan.SnapV1Size}})
-		preLists := map[uint64]osd.SnapshotList{}
-		for objno := range oldSizes {
-			list, err := osdIO.listSnaps(f.Ino, objno)
-			if err != nil {
-				t.Fatal(err)
-			}
-			preLists[objno] = list
-			if len(list.Clones) != 1 || list.Clones[0].ID != cephosd.NoSnap || list.Sequence != before.Sequence {
-				t.Fatalf("object %d already has clones before the snapshot: %+v", objno, list)
-			}
-		}
-		snapsBefore := agent.snapshot()
-		created := req(t, "snapshot-create", "")
-		if created.Mutation == nil || created.Mutation.State != "applied" || !created.Native.Stat.Exists {
-			t.Fatal("native snapshot creation differs", created.Mutation)
-		}
-		snapCreated = true
-		var split cephfsSnapEvent
-		deadline := time.Now().Add(15 * time.Second)
-		for split.Received.IsZero() {
-			for _, ev := range agent.snapshot().Snaps[len(snapsBefore.Snaps):] {
-				if ev.Op == cephmds.SnapOpSplit && ev.Split == dirIno {
-					split = ev
-				}
-			}
-			if split.Received.IsZero() && !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatal("no snap SPLIT made the directory a realm")
-			}
-		}
-		if len(split.Realms) == 0 || split.Realms[0].Ino != dirIno || len(split.Realms[0].Snaps) != 1 || split.Realms[0].Seq != split.Realms[0].Snaps[0] || split.Realms[0].Parent != 1 {
-			t.Fatalf("the split realm differs: %+v", split)
-		}
-		snapID := split.Realms[0].Snaps[0]
-		st = open(t, f.Ino, cephFileModeRDWR, f.Name+" after snapshot")
-		if st.Cap.Realm != dirIno {
-			t.Fatalf("the reopened file's cap realm %#x is not the snapshotted directory %#x", st.Cap.Realm, dirIno)
-		}
-		ensureMaxSize(t, f, plan.SnapV2Offset+plan.SnapV2Size)
-		f.SnapContext = snapc(t, f.Ino)
-		if f.SnapContext.Sequence != snapID || !slices.Equal(f.SnapContext.Snapshots, []uint64{snapID}) || f.SnapContext.Sequence <= before.Sequence {
-			t.Fatalf("the snap context after the snapshot differs: %+v (snapshot %d, before %+v)", f.SnapContext, snapID, before)
-		}
-		f.MTime = newMTime(f.Ino)
-		if err := osdIO.write(f.Ino, layout, plan.SnapV2Offset, snapV2, f.SnapContext, f.MTime, truncOf(f.Ino)); err != nil {
-			t.Fatal(err)
-		}
-		if err := agent.markDirty(f.Ino, plan.SnapV2Offset+plan.SnapV2Size, f.MTime, f.SnapContext.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		f.FlushAck = nil
-		flush(t, f)
-		if f.FlushMessage.SnapFollows != snapID {
-			t.Fatalf("the flush after the snapshot follows %d, not the snapshot %d", f.FlushMessage.SnapFollows, snapID)
-		}
-		closeFile(t, f, cephFileModeRDWR)
-		// Every object the second write touched was cloned at the snapshot:
-		// the clone keeps the old size, and its overlap with the head is the
-		// old extent minus the rewritten range (make_writeable).
-		lists := map[string]any{}
-		for objno, oldSize := range oldSizes {
-			list, err := osdIO.listSnaps(f.Ino, objno)
-			if err != nil {
-				t.Fatal(err)
-			}
-			lists[cephfsObjectName(f.Ino, objno)] = list
-			newSize := max(oldSize, touched[objno])
-			if _, rewritten := touched[objno]; !rewritten {
-				if len(list.Clones) != 1 || list.Clones[0].ID != cephosd.NoSnap {
-					t.Fatalf("untouched object %d was cloned: %+v", objno, list)
-				}
-				continue
-			}
-			var modified [2]uint64
-			for _, e := range layout.fileToExtents(plan.SnapV2Offset, plan.SnapV2Size) {
-				if e.ObjectNo == objno {
-					modified = [2]uint64{e.Offset, e.Length}
-				}
-			}
-			var overlap []cephosd.Extent
-			if modified[0] > 0 {
-				overlap = append(overlap, cephosd.Extent{Offset: 0, Length: min(modified[0], oldSize)})
-			}
-			if end := modified[0] + modified[1]; end < oldSize {
-				overlap = append(overlap, cephosd.Extent{Offset: end, Length: oldSize - end})
-			}
-			if len(list.Clones) != 2 || list.Sequence != snapID {
-				t.Fatalf("object %d clones differ: %+v", objno, list)
-			}
-			clone, head := list.Clones[0], list.Clones[1]
-			if clone.ID != snapID || !slices.Equal(clone.Snapshots, []uint64{snapID}) || clone.Size != oldSize || !slices.Equal(clone.Overlap, overlap) ||
-				head.ID != cephosd.NoSnap || head.Size != newSize {
-				t.Fatalf("object %d clone differs: %+v (want clone %d size %d overlap %+v, head size %d)", objno, list, snapID, oldSize, overlap, newSize)
-			}
-		}
-		facts["snapshot"] = map[string]any{"snap_id": snapID, "split": split, "v1_flush": v1Flush, "pre_snapshot_lists": preLists, "lists": lists, "native_snapshot": created.Native.Stat}
-		// The snapshot through the OSD (snap id reads) and natively.
-		old, holes, err := osdIO.read(f.Ino, layout, 0, plan.SnapV1Size, snapID, truncOf(f.Ino))
-		if err != nil || len(holes) != 0 || !bytes.Equal(old, snapV1) {
-			t.Fatal("Go snapshot read differs from the pre-snapshot bytes", err, holes)
-		}
-		nativeRead(t, nil, "snapshot-file", snapV1)
-		nativeRead(t, f, f.Name, snapHead)
-		ss := req(t, "stat", "snapshot-file")
-		facts["native_snapshot_file"] = ss.Native.Stat
-		if !ss.Native.Stat.Exists || ss.Native.Stat.Size != plan.SnapV1Size || ss.Native.Stat.MTime != int64(mtime1.Seconds) {
-			t.Fatalf("native stat of the snapshot file differs: %+v", ss.Native.Stat)
-		}
-		native := nativeObjects(t, f.Name, f.Ino)
-		f.NativeObjects = native
-		for i, n := range native {
-			goList := lists[cephfsObjectName(f.Ino, uint64(i))].(osd.SnapshotList)
-			if n.Snaps == nil || !matchesNativeSnapSequence(t, n.Snaps.Seq, goList.Sequence) || len(n.Snaps.Clones) != len(goList.Clones) {
-				t.Fatalf("native listsnaps of object %d differs: %+v vs %+v", i, n.Snaps, goList)
-			}
-			for j, c := range n.Snaps.Clones {
-				g := goList.Clones[j]
-				var overlap [][2]uint64
-				for _, o := range g.Overlap {
-					overlap = append(overlap, [2]uint64{o.Offset, o.Length})
-				}
-				if c.Head != (g.ID == cephosd.NoSnap) || !c.Head && c.ID != g.ID || c.Size != g.Size || !slices.Equal(c.Snapshots, g.Snapshots) ||
-					len(c.Overlaps) != len(overlap) || len(overlap) != 0 && !slices.Equal(c.Overlaps, overlap) {
-					t.Fatalf("native clone %d of object %d differs: %+v vs %+v", j, i, c, g)
-				}
-			}
-		}
-	}) {
+	sc.snapCreated = false
+	if !leaf("snapshot_write_clones_objects", sc.snapshotWriteClonesObjects) {
 		return
 	}
 
-	capSnapsCreated := [2]bool{}
-	facts["restart_recipe"] = map[cephfsDataRestartRecipe]string{cephfsDataCapSnapRestart: "cap-snap", cephfsDataCapSendRestart: "cap-send", cephfsDataWritebackFenceRestart: "writeback-fence",
+	sc.capSnapsCreated = [2]bool{}
+	sc.facts["restart_recipe"] = map[cephfsDataRestartRecipe]string{cephfsDataCapSnapRestart: "cap-snap", cephfsDataCapSendRestart: "cap-send", cephfsDataWritebackFenceRestart: "writeback-fence",
 		cephfsDataMixedWritebackRestart: "mixed-writeback", cephfsDataWritebackOutcomes: "writeback-outcomes", cephfsDataUncertainPrefixRestart: "uncertain-prefix"}[recipe]
-	if recipe == cephfsDataCapSendRestart && !leaf("uncertain_and_refused_cap_sends_recovered_across_mds_restart", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "capsnap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		sizes := [2]uint64{plan.CapSnapSizes[0], plan.CapSnapSizes[1]}
-		ensureMaxSize(t, f, sizes[1])
-		if c, _ := agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
-			t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
+	switch recipe {
+	case cephfsDataCapSendRestart:
+		if !leaf("uncertain_and_refused_cap_sends_recovered_across_mds_restart", sc.uncertainAndRefusedCapSendsRecoveredAcrossMDSRestart) {
+			return
 		}
-		trunc := truncOf(f.Ino)
-		context := snapc(t, f.Ino)
-		gen1 := cephfsDataStream(plan.Seeds["capsnap-file-a"], sizes[0])
-		gen2 := cephfsDataStream(plan.Seeds["capsnap-file-b"], sizes[1])
-		image := append(slices.Clone(gen1), gen2[sizes[0]:]...)
-		var times [2]cephmds.Time
-		// Each data write completes (ONDISK) before its metadata flush is
-		// prepared; recovery never repeats it.
-		times[0] = newMTime(f.Ino)
-		if err := osdIO.write(f.Ino, layout, 0, gen1, context, times[0], trunc); err != nil {
+	case cephfsDataWritebackFenceRestart:
+		if !leaf("revoke_time_writeback_interrupted_latched_and_evicted", sc.revokeTimeWritebackInterruptedLatchedAndEvicted) ||
+			!leaf("interrupted_writeback_fenced_across_mds_restart_and_eviction", sc.interruptedWritebackFencedAcrossMDSRestartAndEviction) {
+			return
+		}
+	case cephfsDataMixedWritebackRestart:
+		if !leaf("mixed_writeback_prefix_flushed_across_mds_restart", sc.mixedWritebackPrefixFlushedAcrossMDSRestart) {
+			return
+		}
+	case cephfsDataWritebackOutcomes:
+		if !leaf("withheld_reply_and_partial_writeback_of_two_writers", sc.withheldReplyAndPartialWritebackOfTwoWriters) ||
+			!leaf("eviction_fences_writer_with_confirmed_c_in_place", sc.evictionFencesWriterWithConfirmedCInPlace) {
+			return
+		}
+	case cephfsDataUncertainPrefixRestart:
+		if !leaf("uncertain_prefix_flush_over_mixed_ledger_across_mds_restart", sc.uncertainPrefixFlushOverMixedLedgerAcrossMDSRestart) ||
+			!leaf("confirmed_writes_across_osd_restart", sc.confirmedWritesAcrossOSDRestart) {
+			return
+		}
+	case cephfsDataCapSnapRestart:
+		if !leaf("dirty_data_capsnaps_across_two_snapshots_and_mds_restart", sc.dirtyDataCapsnapsAcrossTwoSnapshotsAndMDSRestart) {
+			return
+		}
+	default:
+		t.Fatal("unknown data restart recipe", recipe)
+	}
+	t.Run("cleanup_unlink_release_close", sc.cleanupUnlinkReleaseClose)
+}
+
+type dataScenario struct {
+	top           *testing.T
+	ctx           context.Context
+	oracle        nativeMDSCephFSDataOracle
+	identity      string
+	keyFile       string
+	plan          nativeMDSCephFSDataPlan
+	fsName        string
+	layout        cephfsStriping
+	wantLayout    string
+	goPayload     []byte
+	nativeImage   []byte
+	truncPayload  []byte
+	sharedPayload []byte
+	snapV1        []byte
+	snapV2        []byte
+	snapHead      []byte
+	metadata      map[string]string
+	target        mds.Target
+	dials         *recoveryDials
+	fault         *cephfsWritebackFault
+	client        *control.Client
+	gid           uint64
+	nativeControl *mdsCephFSDataControl
+	osdIO         *cephfsDataIO
+	connection    *mds.Connection
+	session       *mds.Session
+	agent         *cephfsCapAgent
+	epoch         uint32
+	dirIno        uint64
+	requests      []cephfsDataReply
+	files         map[string]*cephfsDataFileEvidence
+	facts         map[string]any
+	findings      []string
+	caseTimes     map[string]int64
+	realms        map[uint64]cephmds.SnapRealm
+	started       time.Time
+	// Expected object sizes after the native truncate.
+	truncExpected    map[uint64]uint64
+	neverTruncated   cephfsTrunc
+	truncObject      uint64
+	truncObjectStart uint64
+	truncObjectSize  uint64
+	truncImage       []byte
+	truncObjects     map[uint64]uint64
+	snapCreated      bool
+	capSnapsCreated  [2]bool
+	revoke           *cephfsRevokeWriteback
+	outcomes         *cephfsOutcomesState
+	prefix           *cephfsOutcomesState
+}
+
+func (sc *dataScenario) req(t *testing.T, action, arg string) nativeMDSCephFSDataReceipt {
+	t.Helper()
+	r, err := sc.nativeControl.request(sc.ctx, action, arg)
+	if err != nil {
+		t.Fatal("native control", action, arg, err)
+	}
+	return r
+}
+
+func (sc *dataScenario) observe(t *testing.T) (nativeMDSCephFSDataReceipt, *nativeMDSSession) {
+	t.Helper()
+	r := sc.req(t, "observe", strconv.FormatUint(sc.gid, 10))
+	sc.epoch = r.Map.Epoch
+	return r, r.session(sc.gid)
+}
+
+func (sc *dataScenario) restartData(facts map[string]any) dataRestart {
+	return dataRestart{native: sc.nativeControl, client: sc.client, dials: sc.dials, connection: sc.connection, session: sc.session, agent: sc.agent, realms: sc.realms, metadata: sc.metadata, io: sc.osdIO, facts: facts}
+}
+
+// submit sends one request, applies its first reply to the agent and
+// waits for the safe reply (asking the MDS to flush its journal).
+func (sc *dataScenario) submit(t *testing.T, name string, request mds.Request) (mds.Reply, cephmds.Trace) {
+	t.Helper()
+	request.MDSMapEpoch = sc.epoch
+	e := cephfsDataReply{Name: name, PushesBefore: sc.session.Status().PushSequence}
+	begin := time.Now()
+	call, err := sc.session.Submit(sc.ctx, request)
+	if err != nil {
+		t.Fatal("submit", name, err)
+	}
+	wait, stop := context.WithTimeout(sc.ctx, 60*time.Second)
+	defer stop()
+	first, err := call.Wait(wait)
+	if err != nil {
+		t.Fatal("first reply", name, err)
+	}
+	e.Transaction, e.Op, e.Result, e.Safe, e.Arrival, e.MDSMapEpoch, e.FirstMicros = call.Transaction(), first.Op, first.Result, first.Safe, first.Arrival, first.MDSMapEpoch, time.Since(begin).Microseconds()
+	if len(first.Extra) <= 64 {
+		e.ExtraHex = hex.EncodeToString(first.Extra)
+	}
+	out := cephfsResponse{call: call, first: first}
+	if err := out.apply(cephfsConsumer{agent: sc.agent, realms: sc.realms}, name, request.Op); err != nil {
+		t.Fatal(name, err)
+	}
+	trace := out.trace
+	e.Target = summarizeInode(trace.Target)
+	e.Realms = out.snaps
+	if !first.Safe {
+		err := out.complete(wait, sc.session, request.Op)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		e.SafeAfter, e.SafeMicros = true, time.Since(begin).Microseconds()
+	}
+	e.PushesAfter = sc.session.Status().PushSequence
+	sc.requests = append(sc.requests, e)
+	return first, trace
+}
+
+func (sc *dataScenario) lookup(t *testing.T, parent uint64, name string) *cephmds.InodeStat {
+	t.Helper()
+	first, trace := sc.submit(t, "lookup "+name, mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+		Path: cephmds.FilePath{Ino: parent, Path: name}})
+	if first.Result != 0 || trace.Target == nil {
+		t.Fatalf("lookup %s: %d", name, first.Result)
+	}
+	return trace.Target
+}
+
+// open restates the native open: the agent records the open file mode
+// before the request (get_open_ref), as the revoke acceptance does.
+func (sc *dataScenario) open(t *testing.T, ino uint64, mode int, name string) *cephmds.InodeStat {
+	t.Helper()
+	sc.agent.open(ino, mode)
+	flags := uint32(cephOpenReadOnly)
+	if mode == cephFileModeRDWR {
+		flags = cephOpenReadWrite
+	}
+	first, trace := sc.submit(t, "open "+name, mds.Request{Op: cephmds.OpOpen, Args: cephfsOpenArgs(flags, 0, 0), Path: cephmds.FilePath{Ino: ino}})
+	if first.Result != 0 || trace.Target == nil || trace.Target.Ino != ino {
+		t.Fatalf("open %s differs: %d", name, first.Result)
+	}
+	return trace.Target
+}
+
+func (sc *dataScenario) create(t *testing.T, name string) *cephmds.InodeStat {
+	t.Helper()
+	first, trace := sc.submit(t, "create "+name, mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
+		Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: sc.dirIno, Path: name}})
+	st := trace.Target
+	if first.Result != 0 || st == nil || trace.DentryName != name || !cephfsCreated(first.Extra, st.Ino) {
+		t.Fatalf("create %s differs: %d", name, first.Result)
+	}
+	sc.agent.open(st.Ino, cephFileModeRDWR)
+	return st
+}
+
+func (sc *dataScenario) waitCap(t *testing.T, ino uint64, what string, limit time.Duration, done func(cephfsCap) bool) cephfsCap {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for {
+		c, _ := sc.agent.cap(ino)
+		if done(c) {
+			return c
+		}
+		if !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatalf("%s did not happen on %#x: issued %s max_size %d size %d", what, ino, cephCapString(c.Issued), c.MaxSize, c.Size)
+		}
+	}
+}
+
+// snapc is the snap context of the file's cap realm, from the newest
+// realm records of replies and snap pushes.
+func (sc *dataScenario) snapc(t *testing.T, ino uint64) osd.SnapContext {
+	t.Helper()
+	c, _ := sc.agent.cap(ino)
+	known := maps.Clone(sc.realms)
+	for _, s := range sc.agent.snapshot().Snaps {
+		for _, r := range s.Realms {
+			if old, ok := known[r.Ino]; !ok || r.Seq >= old.Seq {
+				known[r.Ino] = r
+			}
+		}
+	}
+	context, err := cephfsSnapContext(known, c.Realm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return context
+}
+
+// truncOf is the inode's truncate state as the agent holds it (from
+// InodeStats and TRUNC pushes), sent with every extent operation.
+func (sc *dataScenario) truncOf(ino uint64) cephfsTrunc {
+	c, _ := sc.agent.cap(ino)
+	return cephfsTrunc{c.TruncateSize, c.TruncateSeq}
+}
+
+// ensureMaxSize requests a larger max_size as get_caps does and waits
+// for the MDS to grant it.
+func (sc *dataScenario) ensureMaxSize(t *testing.T, f *cephfsDataFileEvidence, endoff uint64) {
+	t.Helper()
+	before := len(sc.agent.snapshot().MaxSizes)
+	msg, sent, err := sc.agent.requestMaxSize(f.Ino, endoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent {
+		f.MaxSizeRequest = &msg
+	}
+	sc.waitCap(t, f.Ino, fmt.Sprintf("max_size %d", endoff), 15*time.Second, func(c cephfsCap) bool { return c.MaxSize >= endoff })
+	f.MaxSizeGrants = append(f.MaxSizeGrants, sc.agent.snapshot().MaxSizes[before:]...)
+}
+
+// newMTime is the writer's clock for a write, kept after the inode's
+// current mtime so the MDS takes it (_update_cap_fields).
+func (sc *dataScenario) newMTime(ino uint64) cephmds.Time {
+	c, _ := sc.agent.cap(ino)
+	m := cephfsMDSTime(time.Now())
+	if !cephfsTimeAfter(m, c.MTime) {
+		m = cephmds.Time{Seconds: c.MTime.Seconds + 1}
+	}
+	return m
+}
+
+// flush sends the dirty metadata with FLAG_SYNC and waits for its
+// FLUSH_ACK.
+func (sc *dataScenario) flush(t *testing.T, f *cephfsDataFileEvidence) {
+	t.Helper()
+	sent := time.Now()
+	msg, tid, err := sc.agent.flushDirty(f.Ino)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.FlushMessage, f.FlushTID = &msg, tid
+	deadline := time.Now().Add(15 * time.Second)
+	for f.FlushAck == nil {
+		for _, ack := range sc.agent.snapshot().FlushAcks {
+			if ack.Transaction == tid {
+				a := ack
+				f.FlushAck, f.FlushAckMicros = &a, ack.Received.Sub(sent).Microseconds()
+			}
+		}
+		if f.FlushAck == nil && !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatal("no FLUSH_ACK for flush tid", tid)
+		}
+	}
+	a := f.FlushAck.Caps
+	if a.Op != cephmds.CapOpFlushAck || a.Ino != f.Ino || a.Dirty != cephCapFileWR || a.CapID != msg.CapID {
+		t.Fatalf("FLUSH_ACK differs: %+v", f.FlushAck)
+	}
+}
+
+func (sc *dataScenario) nativeObjects(t *testing.T, name string, ino uint64) []nativeMDSCephFSDataObject {
+	t.Helper()
+	r := sc.req(t, "objects", name)
+	if r.Native.Stat == nil || !r.Native.Stat.Exists || r.Native.Stat.Ino != ino || len(r.Native.Objects) != sc.plan.ObjectCounts[name] {
+		t.Fatal("native object view differs", name, r.Native.Stat)
+	}
+	return r.Native.Objects
+}
+
+// checkObjects compares Go OSD stats and the native object view with the
+// expected object sizes (absent means the object must not exist).
+func (sc *dataScenario) checkObjects(t *testing.T, f *cephfsDataFileEvidence, expected map[uint64]uint64) {
+	t.Helper()
+	native := sc.nativeObjects(t, f.Name, f.Ino)
+	f.NativeObjects, f.ObjectSizes = native, map[string]uint64{}
+	for i := range sc.plan.ObjectCounts[f.Name] {
+		objno := uint64(i)
+		exists, size, err := sc.osdIO.stat(f.Ino, objno)
+		if err != nil {
 			t.Fatal(err)
 		}
-		uncertain, err := agent.prepareHeadFlush(f.Ino, sizes[0], times[0], context.Sequence)
-		if err != nil {
-			t.Fatal("prepare the first UPDATE", err)
+		want, wantExists := expected[objno]
+		if exists {
+			f.ObjectSizes[cephfsObjectName(f.Ino, objno)] = size
 		}
-		prepareRefused := func() *cephfsHeadFlush {
-			times[1] = newMTime(f.Ino)
-			if err := osdIO.write(f.Ino, layout, sizes[0], gen2[sizes[0]:], context, times[1], trunc); err != nil {
+		n := native[i]
+		if exists != wantExists || size != want || n.Exists != exists || n.Size != size || n.Name != cephfsObjectName(f.Ino, objno) {
+			t.Fatalf("object %s differs: go exists %v size %d, native %+v, expected exists %v size %d", cephfsObjectName(f.Ino, objno), exists, size, n, wantExists, want)
+		}
+	}
+}
+
+func (sc *dataScenario) nativeRead(t *testing.T, f *cephfsDataFileEvidence, target string, want []byte) nativeMDSCephFSDataReceipt {
+	t.Helper()
+	r := sc.req(t, "read", target)
+	got, expected := *r.Native.Read, cephfsDataDigest(want)
+	if got.Length != expected.Length || got.SHA256 != expected.SHA256 || !slices.Equal(got.Chunks, expected.Chunks) || r.Native.Stat.Size != uint64(len(want)) {
+		for i := range min(len(got.Chunks), len(expected.Chunks)) {
+			if got.Chunks[i] != expected.Chunks[i] {
+				t.Fatalf("native read of %s differs from 16 KiB chunk %d on (length %d, want %d)", target, i, got.Length, expected.Length)
+			}
+		}
+		t.Fatalf("native read of %s differs: length %d size %d, want %d", target, got.Length, r.Native.Stat.Size, len(want))
+	}
+	if f != nil {
+		f.NativeRead = &got
+	}
+	return r
+}
+
+func (sc *dataScenario) closeFile(t *testing.T, f *cephfsDataFileEvidence, mode int) {
+	t.Helper()
+	msg, sent, err := sc.agent.close(f.Ino, mode)
+	if err != nil {
+		t.Fatal("close", f.Name, err)
+	}
+	if sent {
+		f.CloseUpdate = &msg
+	}
+}
+
+func (sc *dataScenario) checkLayout(t *testing.T, f *cephfsDataFileEvidence, st *cephmds.InodeStat) {
+	t.Helper()
+	l := st.Layout
+	f.Layout = l
+	if uint64(l.StripeUnit) != sc.plan.StripeUnit || uint64(l.StripeCount) != sc.plan.StripeCount || uint64(l.ObjectSize) != sc.plan.ObjectSize || int64(l.Pool) != sc.oracle.DataPool || l.PoolNamespace != "" {
+		t.Fatalf("%s layout from the reply differs from the directory layout: %+v", f.Name, l)
+	}
+}
+
+// objectBytes is the expected content of an object of trunc-file at
+// in-object [0, n), from the expected file image.
+func (sc *dataScenario) objectBytes(objectno, n uint64) []byte {
+	var out []byte
+	for _, r := range sc.layout.extentToFile(objectno, 0, n) {
+		out = append(out, sc.truncImage[r[0]:r[0]+r[1]]...)
+	}
+	return out
+}
+
+// checkTruncFile compares both object views, the Go read and the native
+// read with the expected state of trunc-file.
+func (sc *dataScenario) checkTruncFile(t *testing.T, f *cephfsDataFileEvidence) {
+	t.Helper()
+	sc.checkObjects(t, f, sc.truncObjects)
+	got, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, uint64(len(sc.truncImage)), 0, sc.truncOf(f.Ino))
+	if err != nil || !bytes.Equal(got, sc.truncImage) {
+		t.Fatal("Go read of trunc-file differs from the expected image", err, holes)
+	}
+	sc.nativeRead(t, f, "trunc-file", sc.truncImage)
+}
+
+func (sc *dataScenario) openDataSessionAndLayout(t *testing.T) {
+	var err error
+	sc.connection, err = mds.Open(sc.ctx, sc.client, sc.target)
+	if err != nil {
+		t.Fatal("open explicit MDS target", err)
+	}
+	sc.session, err = sc.connection.OpenSession(sc.ctx, mds.SessionOptions{Metadata: sc.metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	if err != nil {
+		t.Fatal("open CephFS session", err)
+	}
+	sc.agent = startCephFSCapAgent(sc.ctx, sc.session)
+	_, n := sc.observe(t)
+	if err := checkNativeCephFSSession(n, sc.identity, sc.metadata); err != nil {
+		t.Fatal(err)
+	}
+	nonce := sc.client.Snapshot().AddressNonce
+	if nonce == 0 || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(nonce), 10)) || n.Caps != 0 {
+		t.Fatalf("native session %s does not carry the shared nonce %d or already holds caps", n.Address, nonce)
+	}
+	sc.facts["native_session_address"] = n.Address
+	set := sc.req(t, "layout-set", "")
+	if set.Mutation == nil || set.Mutation.State != "applied" || set.Native.Layout != sc.wantLayout {
+		t.Fatal("native directory layout was not applied", set.Mutation, set.Native.Layout)
+	}
+	st := sc.lookup(t, 1, sc.plan.Directory)
+	sc.dirIno = st.Ino
+	sc.facts["directory"] = map[string]any{"ino": sc.dirIno, "native_ino": set.Native.Stat.Ino, "native_layout": set.Native.Layout, "go_dir_layout": st.Layout}
+	if set.Native.Stat.Ino != sc.dirIno || uint64(st.Layout.StripeUnit) != sc.plan.StripeUnit || uint64(st.Layout.StripeCount) != sc.plan.StripeCount ||
+		uint64(st.Layout.ObjectSize) != sc.plan.ObjectSize || int64(st.Layout.Pool) != sc.oracle.DataPool {
+		t.Fatalf("Go directory inode or layout differs from the native layout: %+v", st.Layout)
+	}
+	sc.osdIO.addresses = osdDumpAddresses(t, sc.ctx, sc.client)
+}
+
+func (sc *dataScenario) goStripedWriteFlush(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "go-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	if c, _ := sc.agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
+		t.Fatal("the created file was not issued Fw", cephCapString(c.Issued))
+	}
+	sc.ensureMaxSize(t, f, sc.plan.GoFileSize)
+	f.SnapContext = sc.snapc(t, f.Ino)
+	f.MTime = sc.newMTime(f.Ino)
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	if trunc != sc.neverTruncated {
+		t.Fatalf("the created inode's truncate state differs: %+v", trunc)
+	}
+	if err := sc.osdIO.write(f.Ino, sc.layout, 0, sc.goPayload, f.SnapContext, f.MTime, trunc); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.agent.markDirty(f.Ino, sc.plan.GoFileSize, f.MTime, f.SnapContext.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	sc.flush(t, f)
+	if m := f.FlushMessage; m.Op != cephmds.CapOpUpdate || m.Dirty != cephCapFileWR || m.Size != sc.plan.GoFileSize || m.MTime != f.MTime || m.SnapFollows != f.SnapContext.Sequence ||
+		m.Flags != 1 || m.OldestFlushTID != f.FlushTID {
+		t.Fatalf("flush message differs: %+v", m)
+	}
+	first, trace := sc.submit(t, "getattr go-file", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: f.Ino}})
+	if first.Result != 0 || trace.Target == nil {
+		t.Fatal("getattr after the flush", first.Result)
+	}
+	f.GetattrSize, f.GetattrMTime, f.GetattrChange = trace.Target.Size, trace.Target.MTime, trace.Target.ChangeAttr
+	if trace.Target.Size != sc.plan.GoFileSize || trace.Target.MTime != f.MTime {
+		t.Fatalf("MDS size or mtime after the flush differ: %d %+v", trace.Target.Size, trace.Target.MTime)
+	}
+	back, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sc.plan.GoFileSize, 0, sc.truncOf(f.Ino))
+	if err != nil || len(holes) != 0 || !bytes.Equal(back, sc.goPayload) {
+		t.Fatal("Go read-back of its own write differs", err, holes)
+	}
+	sc.closeFile(t, f, cephFileModeRDWR)
+	ns := sc.req(t, "stat", f.Name)
+	f.NativeStat, f.NativeLayout = ns.Native.Stat, ns.Native.Layout
+	if !ns.Native.Stat.Exists || ns.Native.Stat.Ino != f.Ino || ns.Native.Stat.Size != sc.plan.GoFileSize || ns.Native.Stat.MTime != int64(f.MTime.Seconds) || ns.Native.Layout != sc.wantLayout {
+		t.Fatalf("native stat of the Go-written file differs: %+v %s", ns.Native.Stat, ns.Native.Layout)
+	}
+	sc.nativeRead(t, f, f.Name, sc.goPayload)
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{{0, sc.plan.GoFileSize}}))
+}
+
+func (sc *dataScenario) nativeSparseFileRead(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "native-file"}
+	sc.files[f.Name] = f
+	w := sc.req(t, "write-native", "")
+	if w.Mutation == nil || w.Mutation.State != "applied" || w.Native.Stat.Size != sc.plan.NativeSize {
+		t.Fatal("native sparse write was not applied", w.Mutation)
+	}
+	f.Ino = sc.lookup(t, sc.dirIno, f.Name).Ino
+	st := sc.open(t, f.Ino, cephFileModeRD, f.Name)
+	f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	if f.Ino != w.Native.Stat.Ino || st.Size != sc.plan.NativeSize {
+		t.Fatalf("Go view of the native file differs: ino %#x size %d", st.Ino, st.Size)
+	}
+	sc.waitCap(t, f.Ino, "Fr", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileRD != 0 })
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	if trunc != sc.neverTruncated {
+		t.Fatalf("the native file's truncate state differs: %+v", trunc)
+	}
+	data, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, st.Size, 0, trunc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Holes = holes
+	if !bytes.Equal(data, sc.nativeImage) {
+		t.Fatal("Go read of the sparse native file differs from the planned image")
+	}
+	sc.nativeRead(t, f, f.Name, sc.nativeImage)
+	written := cephfsObjectSizes(sc.layout, sc.plan.NativeExtents)
+	sc.checkObjects(t, f, written)
+	// Objects the native writer never wrote read as zeros (missing); a
+	// written object shorter than its extent is zero-filled (short).
+	missing := 0
+	for _, e := range sc.layout.fileToExtents(0, sc.plan.NativeSize) {
+		if _, ok := written[e.ObjectNo]; !ok {
+			missing++
+			if holes[e.ObjectNo] != "missing" {
+				t.Fatalf("hole object %d was not read as missing: %v", e.ObjectNo, holes)
+			}
+		} else if holes[e.ObjectNo] == "missing" {
+			t.Fatalf("written object %d was read as missing: %v", e.ObjectNo, holes)
+		}
+	}
+	if missing == 0 {
+		t.Fatal("the planned sparse file has no missing object")
+	}
+	sc.closeFile(t, f, cephFileModeRD)
+}
+
+func (sc *dataScenario) nativeTruncateTruncPush(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "trunc-file"}
+	sc.files[f.Name] = f
+	w := sc.req(t, "write-trunc", "")
+	if w.Mutation == nil || w.Mutation.State != "applied" {
+		t.Fatal("native write of the truncated file was not applied", w.Mutation)
+	}
+	f.Ino = sc.lookup(t, sc.dirIno, f.Name).Ino
+	st := sc.open(t, f.Ino, cephFileModeRD, f.Name)
+	f.ReplyCap, f.ReplyCaps = st.Cap, cephCapString(st.Cap.Caps)
+	sc.checkLayout(t, f, st)
+	before := sc.waitCap(t, f.Ino, "Fr", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileRD != 0 })
+	if (cephfsTrunc{before.TruncateSize, before.TruncateSeq}) != sc.neverTruncated {
+		t.Fatalf("the native file's truncate state before the truncate differs: %d seq %d", before.TruncateSize, before.TruncateSeq)
+	}
+	data, _, err := sc.osdIO.read(f.Ino, sc.layout, 0, before.Size, 0, sc.truncOf(f.Ino))
+	if err != nil || before.Size != sc.plan.TruncWriteSize || !bytes.Equal(data, sc.truncPayload) {
+		t.Fatal("Go read before the truncate differs", err, before.Size)
+	}
+	preSizes := cephfsObjectSizes(sc.layout, [][2]uint64{{0, sc.plan.TruncWriteSize}})
+	sc.facts["trunc_before"] = map[string]any{"size": before.Size, "truncate_seq": before.TruncateSeq, "truncate_size": before.TruncateSize, "issued": cephCapString(before.Issued)}
+	snap := sc.agent.snapshot()
+	tr := sc.req(t, "truncate", "")
+	if tr.Mutation == nil || tr.Mutation.State != "applied" || tr.Native.Stat.Size != sc.plan.TruncSize {
+		t.Fatal("native truncate was not applied", tr.Mutation)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	var trunc cephfsTruncEvent
+	for {
+		s := sc.agent.snapshot()
+		if len(s.Truncs) > len(snap.Truncs) {
+			trunc = s.Truncs[len(s.Truncs)-1]
+			break
+		}
+		if !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatal("no TRUNC push arrived for the native truncate")
+		}
+	}
+	m := trunc.Caps
+	sc.facts["trunc_push"] = trunc
+	if m.Ino != f.Ino || m.Size != sc.plan.TruncSize || m.TruncateSize != sc.plan.TruncSize || m.TruncateSeq != before.TruncateSeq+1 || trunc.SizeAfter != sc.plan.TruncSize ||
+		trunc.TruncateSeqAfter != m.TruncateSeq {
+		t.Fatalf("TRUNC push differs: %+v", trunc)
+	}
+	var around []cephfsCapRecord
+	for _, r := range sc.agent.snapshot().Records[len(snap.Records):] {
+		if r.Ino == f.Ino {
+			around = append(around, r)
+		}
+	}
+	sc.facts["trunc_cap_records"] = around
+	after := sc.waitCap(t, f.Ino, "Fr after the truncate", 15*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileRD != 0 && c.Size == sc.plan.TruncSize })
+	// The Go read honours the TRUNC: it reads up to the new size and sends
+	// the new truncate_size/truncate_seq per object as the native client
+	// does (object 2: 17856, sequence 2).
+	state := sc.truncOf(f.Ino)
+	f.Truncate = &state
+	if state != (cephfsTrunc{sc.plan.TruncSize, m.TruncateSeq}) {
+		t.Fatalf("the truncate state after the TRUNC push differs: %+v", state)
+	}
+	data, _, err = sc.osdIO.read(f.Ino, sc.layout, 0, after.Size, 0, state)
+	if err != nil || !bytes.Equal(data, sc.truncPayload[:sc.plan.TruncSize]) {
+		t.Fatal("Go read after the TRUNC differs", err)
+	}
+	sc.nativeRead(t, f, f.Name, sc.truncPayload[:sc.plan.TruncSize])
+	// Object trimming: Filer::truncate sends TRIMTRUNC to every object of
+	// [size, old size) rounded up to the period, truncating each to the
+	// in-object offset where that range starts; objects wholly beyond
+	// stay as empty objects.
+	expected := maps.Clone(preSizes)
+	period := sc.plan.StripeCount * sc.plan.ObjectSize
+	end := (sc.plan.TruncWriteSize + period - 1) / period * period
+	for _, e := range sc.layout.fileToExtents(sc.plan.TruncSize, end-sc.plan.TruncSize) {
+		if _, ok := expected[e.ObjectNo]; ok {
+			// TRUNCATE sets the object size to the extent's start even
+			// when that grows the object; a missing object stays absent.
+			expected[e.ObjectNo] = e.Offset
+		}
+	}
+	sc.truncExpected = expected
+	var timeline []map[uint64]uint64
+	deadline = time.Now().Add(30 * time.Second)
+	flushed := false
+	for {
+		current := map[uint64]uint64{}
+		for objno := range preSizes {
+			exists, size, err := sc.osdIO.stat(f.Ino, objno)
+			if err != nil {
 				t.Fatal(err)
 			}
-			refused, err := agent.prepareHeadFlush(f.Ino, sizes[1], times[1], context.Sequence)
-			if err != nil {
-				t.Fatal("prepare the second UPDATE", err)
-			}
-			return refused
-		}
-		osdIO.mu.Lock()
-		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf && (op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0) {
-				osdIO.mu.Unlock()
-				t.Fatal("first data generation lacks ONDISK completion", op)
+			if exists {
+				current[objno] = size
 			}
 		}
-		osdIO.mu.Unlock()
-		recoveryFacts := map[string]any{"context": context, "sizes": sizes}
-		facts["cap_send_recovery"] = recoveryFacts
-		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = restartData(recoveryFacts).recoverUncertainCapSends(t, ctx, uncertain, prepareRefused)
-		osdIO.mu.Lock()
-		var written []cephfsDataObjectIO
-		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf && op.Op == "write" {
-				written = append(written, op)
-			}
-		}
-		osdIO.mu.Unlock()
-		recoveryFacts["writeback"] = written
-		for _, op := range written {
-			if op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
-				t.Fatal("data generation lacks independent ONDISK completion metadata", op)
-			}
-		}
-		var acks [2]*cephfsFlushAck
-		deadline := time.Now().Add(15 * time.Second)
-		for acks[0] == nil || acks[1] == nil {
-			for _, ack := range agent.snapshot().FlushAcks {
-				for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
-					if ack.Transaction == flush.Transaction && acks[i] == nil {
-						a := ack
-						acks[i] = &a
-					}
-				}
-			}
-			if (acks[0] == nil || acks[1] == nil) && !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatalf("recovered UPDATE FLUSH_ACKs missing: %+v", agent.snapshot().FlushAcks)
-			}
-		}
-		current, _ := agent.cap(f.Ino)
-		for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
-			last := flush.Attempts[len(flush.Attempts)-1]
-			a := acks[i]
-			if a.Caps.Op != cephmds.CapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
-				!last.Admitted || last.Generation != session.Status().Generation || a.Received.Before(last.Started) {
-				t.Fatalf("FLUSH_ACK %d does not correlate with its explicit recovery send: %+v %+v", i, a, last)
-			}
-		}
-		if acks[1].Arrival <= acks[0].Arrival {
-			t.Fatal("recovered FLUSH_ACKs arrived out of flush order", acks)
-		}
-		if k0, k1 := uncertain.Attempts[len(uncertain.Attempts)-1].Kind, refused.Attempts[len(refused.Attempts)-1].Kind; k0 != "resubmit" || k1 != "first-send" ||
-			len(uncertain.Attempts) != 2 || len(refused.Attempts) != 2 || refused.Attempts[0].Admitted || !uncertain.Attempts[0].Admitted {
-			t.Fatal("recovery attempt classes differ", uncertain.Attempts, refused.Attempts)
-		}
-		recoveryFacts["flushes"] = []cephfsHeadFlush{cloneCephFSHeadFlush(uncertain), cloneCephFSHeadFlush(refused)}
-		recoveryFacts["acks"] = acks
-		f.MTime = times[1]
-		closeFile(t, f, cephFileModeRDWR)
-		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[1], cephosd.NoSnap, trunc)
-		if err != nil || len(holes) != 0 || !bytes.Equal(head, image) {
-			t.Fatal("Go head bytes differ after cap-send recovery", err, holes)
-		}
-		nativeRead(t, f, f.Name, image)
-		stat := req(t, "stat", f.Name).Native.Stat
-		if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != sizes[1] || stat.MTime != int64(times[1].Seconds) {
-			t.Fatal("native metadata after cap-send recovery differs", stat)
-		}
-		f.NativeStat = stat
-		recoveryFacts["native_stat"] = stat
-	}) {
-		return
-	}
-	// revoke carries the revoke-time writeback into the fence leaf, which
-	// evicts the same client instance.
-	var revoke *cephfsRevokeWriteback
-	if recipe == cephfsDataWritebackFenceRestart && !leaf("revoke_time_writeback_interrupted_latched_and_evicted", func(t *testing.T) {
-		shared := files["shared-file"]
-		if shared == nil || shared.Ino == 0 {
-			t.Fatal("the shared file of the revoke-time writeback is missing")
-		}
-		f := &cephfsDataFileEvidence{Name: shared.Name, Ino: shared.Ino}
-		rw := map[string]any{"file": f}
-		facts["revoke_writeback"] = rw
-		st := open(t, f.Ino, cephFileModeRDWR, f.Name)
-		f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		waitCap(t, f.Ino, "Fwb for the buffered write", 15*time.Second, func(c cephfsCap) bool {
-			return c.Issued&(cephCapFileWR|cephCapFileBuffer) == cephCapFileWR|cephCapFileBuffer
-		})
-		ensureMaxSize(t, f, plan.SharedSize)
-		trunc := truncOf(f.Ino)
-		context := snapc(t, f.Ino)
-		f.Truncate, f.SnapContext = &trunc, context
-		// A overwrites file range [0, 64 KiB), the first extent of object 0;
-		// B overwrites [64 KiB, 128 KiB), the first extent of object 1. Both
-		// stay inside the file, so the size does not tell the branches apart;
-		// their bytes do.
-		su := plan.StripeUnit
-		extA, extB := layout.fileToExtents(0, su), layout.fileToExtents(su, su)
-		if len(extA) != 1 || len(extB) != 1 || extA[0].ObjectNo == extB[0].ObjectNo || su*2 > plan.SharedSize {
-			t.Fatal("A and B must each be one extent of a distinct object", extA, extB)
-		}
-		dataA := cephfsDataStream("ceph-msgr-cephfs-data-revoke-a:"+oracle.Token, su)
-		dataB := cephfsDataStream("ceph-msgr-cephfs-data-revoke-b:"+oracle.Token, su)
-		imageA := slices.Clone(sharedPayload)
-		copy(imageA[:su], dataA)
-		imageAB := slices.Clone(imageA)
-		copy(imageAB[su:2*su], dataB)
-		ledger := &cephfsWritebackLedger{}
-		rw["ledger"], rw["context"], rw["extents"] = ledger, context, map[string]any{"a": extA[0], "b": extB[0]}
-		identity := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10)
-		leafWrites := func() []cephfsDataObjectIO {
-			osdIO.mu.Lock()
-			defer osdIO.mu.Unlock()
-			var writes []cephfsDataObjectIO
-			for _, op := range osdIO.log {
-				if op.Leaf == osdIO.leaf && op.Op == "write" {
-					writes = append(writes, op)
-				}
-			}
-			return writes
-		}
-
-		// 1. A completes (ONDISK) and its metadata flush is acknowledged.
-		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "revoke-a", writebackRange{ino: f.Ino, layout: layout, offset: 0, data: dataA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-			t.Fatal("A did not complete", out, ledger.Writes)
-		}
-		if err := agent.markDirty(f.Ino, plan.SharedSize, timeA, context.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		f.MTime = timeA
-		flush(t, f)
-		rw["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
-
-		// 2. B is buffered; only the revoke callback writes it back, holding
-		// it as the native client may before _flush.
-		_, n := observe(t)
-		if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
-			t.Fatal("native session address does not carry the shared nonce", n)
-		}
-		const callbackHold = 15 * time.Second
-		timeB := newMTime(f.Ino)
-		buffered := time.Now()
-		if err := agent.markDirty(f.Ino, plan.SharedSize, timeB, context.Sequence, true, callbackHold,
-			ledger.bufferedWriteback(osdIO, "revoke-b", writebackRange{ino: f.Ino, layout: layout, offset: su, data: dataB, snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second)); err != nil {
-			t.Fatal(err)
-		}
-
-		// 3. A native reader starts while no drop is active: LibCephFS checks
-		// pool permission with its own OSD operations before it waits for
-		// capabilities. Its open makes the MDS revoke FILE_BUFFER; inside the
-		// callback's hold the owned OSD starts dropping client messages after
-		// Messenger receipt, so the callback's writeback of B is dropped.
-		rw["reader_started"] = req(t, "reader-start", "").Reader
-		var revokedAt time.Time
-		deadline := time.Now().Add(callbackHold / 2)
-		for revokedAt.IsZero() {
-			d, _ := agent.dirtyState(f.Ino)
-			for _, ev := range d.Events {
-				if ev.Kind == "revoke" && !ev.At.Before(buffered) && strings.Contains(ev.Revoked, "b") {
-					revokedAt = ev.At
-					break
-				}
-			}
-			if revokedAt.IsZero() && !pollAgain(deadline, 20*time.Millisecond) {
-				t.Fatalf("the native reader did not make the MDS revoke FILE_BUFFER: %+v", d.Events)
-			}
-		}
-		rw["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
-		dropApplied := time.Now()
-		rw["revoke_to_drop_ms"] = dropApplied.Sub(revokedAt).Milliseconds()
-		var latched cephfsDirtyFile
-		deadline = revokedAt.Add(callbackHold + 30*time.Second)
-		for latched.Latch == nil {
-			latched, _ = agent.dirtyState(f.Ino)
-			if latched.Latch == nil && !pollAgain(deadline, 20*time.Millisecond) {
-				t.Fatalf("the revoke-time writeback did not latch: %+v", latched)
-			}
-		}
-		rw["latch"] = latched.Latch
-		if l := latched.Latch; l.Source != "revoke-callback" || l.Outcome != cephfsWriteUncertain || !slices.Equal(l.Extents, []string{cephfsWriteUncertain}) ||
-			!latched.Buffered || !l.Began.After(dropApplied) {
-			t.Fatalf("the interrupted revoke-time writeback is not an uncertain latch that began after the drop: %+v", l)
-		}
-		if len(ledger.Writes) != 2 || ledger.Writes[1].Phase != "revoke-b" || ledger.Writes[1].Outcome != cephfsWriteUncertain {
-			t.Fatal("B's writeback ledger differs", ledger.Writes)
-		}
-		uncertain := ledger.Writes[1].IO
-		if uncertain.Submission == nil || uncertain.Submission.GlobalID != identity.GlobalID || uncertain.Submission.MapEpoch == 0 || uncertain.ObjectNo != extB[0].ObjectNo ||
-			uncertain.Offset != extB[0].Offset || uncertain.Length != extB[0].Length || uncertain.RequestSHA256 == "" {
-			t.Fatalf("uncertain write identity differs: %+v", uncertain)
-		}
-		rw["uncertain_write"] = uncertain
-		var dropLog *nativeMDSCephFSDataOSDDropLog
-		deadline = time.Now().Add(15 * time.Second)
-		for {
-			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
-			if err != nil {
-				t.Fatal("OSD drop log", err)
-			}
-			dropLog = r.OSDLog
-			if len(dropLog.Lines) != 0 {
-				break
-			}
-			if !pollAgain(deadline, 200*time.Millisecond) {
-				t.Fatal("owned OSD did not record the attributed drop of the revoke-time write")
-			}
-		}
-		rw["osd_drop_log"] = dropLog
-		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
-			t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
-		}
-		pending := req(t, "reader-status", "").Reader
-		rw["reader_pending_during_drop"] = pending
-		if pending.State != "running" {
-			t.Fatal("the native reader ended while FILE_BUFFER was held", pending)
-		}
-		rw["osd_drop_restored"] = req(t, "osd-drop-off", "").OSDDrop
-		restored := time.Now()
-
-		// 4. The obligation outlives the drop: the reader still waits, B is not
-		// resubmitted and FILE_BUFFER is still implemented.
-		const held = 3 * time.Second
-		time.Sleep(held)
-		still := req(t, "reader-status", "").Reader
-		rw["reader_pending_after_restore"] = still
-		if still.State != "running" {
-			t.Fatal("the native reader ended before the explicit decision", still)
-		}
-		if d, _ := agent.dirtyState(f.Ino); d.Latch == nil || !d.Buffered || len(ledger.Writes) != 2 || len(leafWrites()) != 2 {
-			t.Fatal("the latched writeback was resubmitted or resolved without a decision", d.Latch, len(ledger.Writes))
-		}
-		if c, _ := agent.cap(f.Ino); c.Implemented&cephCapFileBuffer == 0 {
-			t.Fatal("FILE_BUFFER was released before the decision", cephCapString(c.Implemented))
-		}
-
-		// 5. The consumer's explicit decision evicts the uncertain buffered
-		// data; the revoke completes and the reader reaches a terminal result.
-		evictedAt := time.Now()
-		msg, sent, err := agent.evictBuffered(f.Ino)
-		if err != nil || !sent || msg.Caps&cephCapFileBuffer != 0 {
-			t.Fatal("eviction did not release FILE_BUFFER", msg, sent, err)
-		}
-		rw["eviction_update"] = msg
-		result := req(t, "reader-wait", "")
-		rw["reader_result"], rw["reader_timings_ns"] = result.Reader, result.Native.TimingsNS
-		got, want := *result.Native.Read, cephfsDataDigest(imageA)
-		if got.Length != want.Length || got.SHA256 != want.SHA256 || !slices.Equal(got.Chunks, want.Chunks) || result.Native.Stat == nil || result.Native.Stat.Size != plan.SharedSize {
-			branch := "neither"
-			if got.SHA256 == cephfsDataDigest(imageAB).SHA256 {
-				branch = "the A+B"
-			}
-			t.Fatalf("the native reader did not see the A branch (it saw %s branch): length %d", branch, got.Length)
-		}
-		f.NativeRead, f.NativeStat = &got, result.Native.Stat
-		if read := time.Duration(result.Native.TimingsNS["read"]); read < evictedAt.Sub(restored) {
-			t.Fatalf("the native read completed %v after its start, before the %v the obligation was held after the drop", read, evictedAt.Sub(restored))
-		}
-
-		// 6. Independent observation: native object sizes and Go head bytes
-		// show A landed and B did not.
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{{0, plan.SharedSize}}))
-		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.SharedSize, cephosd.NoSnap, trunc)
-		if err != nil || len(holes) != 0 || !bytes.Equal(head, imageA) {
-			t.Fatal("Go head bytes differ from the A branch", err, holes)
-		}
-		d, _ := agent.dirtyState(f.Ino)
-		rw["dirty_events"] = d.Events
-		if d.Latch != nil || d.Buffered || len(d.Resolved) != 1 || d.Resolved[0].Decision != "evicted" || d.Resolved[0].Outcome != cephfsWriteUncertain {
-			t.Fatalf("the eviction lost the uncertain outcome: %+v", d)
-		}
-		writebacks, release := 0, -1
-		for i, ev := range d.Events {
-			if ev.At.Before(buffered) {
-				continue
-			}
-			switch {
-			case ev.Kind == "data-writeback":
-				writebacks++
-				if ev.Error == "" {
-					t.Fatal("a revoke-time writeback was reported complete", ev)
-				}
-			case ev.Kind == "cap-update" && ev.At.Before(evictedAt) && !strings.Contains(ev.Caps, "b"):
-				t.Fatalf("FILE_BUFFER was released before the decision: %+v", ev)
-			case ev.Kind == "cap-update" && !ev.At.Before(evictedAt) && release < 0:
-				release = i
-			}
-		}
-		if writebacks != 1 || release < 0 || strings.Contains(d.Events[release].Caps, "b") {
-			t.Fatalf("writeback attempts or the release after the decision differ: %d %+v", writebacks, d.Events)
-		}
-		if ledger.mayResend(1) == nil || len(leafWrites()) != 2 {
-			t.Fatal("the uncertain B became resendable or was resubmitted")
-		}
-		rw["object_writes"] = leafWrites()
-		closeFile(t, f, cephFileModeRDWR)
-		revoke = &cephfsRevokeWriteback{Ino: f.Ino, Offset: su, Length: su, Context: context, Trunc: trunc, ImageA: imageA, Ledger: ledger}
-	}) {
-		return
-	}
-	if recipe == cephfsDataWritebackFenceRestart && !leaf("interrupted_writeback_fenced_across_mds_restart_and_eviction", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "capsnap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		sizes := plan.CapSnapSizes
-		ensureMaxSize(t, f, sizes[2])
-		if c, _ := agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
-			t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
-		}
-		trunc := truncOf(f.Ino)
-		context := snapc(t, f.Ino)
-		genA := cephfsDataStream(plan.Seeds["capsnap-file-a"], sizes[0])
-		genB := cephfsDataStream(plan.Seeds["capsnap-file-b"], sizes[1])
-		genC := cephfsDataStream(plan.Seeds["capsnap-file-c"], sizes[2])
-		ledger := &cephfsWritebackLedger{}
-		wb := map[string]any{"context": context, "sizes": sizes, "ledger": ledger}
-		facts["writeback_fence"] = wb
-		identityBefore := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
-		expectedA := cephfsObjectSizes(layout, [][2]uint64{{0, sizes[0]}})
-
-		// 1. Generation A: every object write completes (ONDISK) before its
-		// metadata flush, which reports only the committed end.
-		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: 0, data: genA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted, cephfsWriteCompleted}) {
-			t.Fatal("generation A writeback did not complete", out, ledger.Writes)
-		}
-		if end := ledger.committedEnd(0); end != sizes[0] {
-			t.Fatal("generation A does not cover its size", end)
-		}
-		if err := agent.markDirty(f.Ino, ledger.committedEnd(0), timeA, context.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		f.MTime = timeA
-		flush(t, f)
-		if m := f.FlushMessage; m.Size != sizes[0] || m.MTime != timeA || m.SnapFollows != context.Sequence {
-			t.Fatalf("accepted flush differs: %+v", m)
-		}
-		acceptedAt := f.FlushAck.Received
-		wb["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
-
-		// 2. The writeback of B's tail is interrupted: the owned OSD drops
-		// client messages after Messenger receipt, so the bounded local wait
-		// ends without a reply. The consumer records an unknown outcome and
-		// never reports B's size in a metadata flush.
-		_, n := observe(t)
-		if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
-			t.Fatal("native session address does not carry the shared nonce", n)
-		}
-		goAddress := n.Address
-		wb["go_session_address"] = goAddress
-		wb["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
-		timeB := newMTime(f.Ino)
-		uncertainAt := time.Now()
-		out := ledger.writeback(osdIO, "b", writebackRange{ino: f.Ino, layout: layout, offset: sizes[0], data: genB[sizes[0]:], snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second)
-		if !slices.Equal(out, []string{cephfsWriteUncertain}) {
-			t.Fatal("interrupted writeback was not an unknown outcome", out, ledger.Writes[len(ledger.Writes)-1])
-		}
-		uncertain := ledger.Writes[len(ledger.Writes)-1].IO
-		tail := layout.fileToExtents(sizes[0], sizes[1]-sizes[0])
-		if len(tail) != 1 || uncertain.Submission == nil || uncertain.Submission.GlobalID != identityBefore.GlobalID || uncertain.Submission.MapEpoch == 0 ||
-			uncertain.ObjectNo != tail[0].ObjectNo || uncertain.Offset != tail[0].Offset || uncertain.Length != tail[0].Length || uncertain.RequestSHA256 == "" {
-			t.Fatalf("uncertain write identity differs: %+v", uncertain)
-		}
-		var dropLog *nativeMDSCephFSDataOSDDropLog
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
-			if err != nil {
-				t.Fatal("OSD drop log", err)
-			}
-			dropLog = r.OSDLog
-			if len(dropLog.Lines) != 0 {
-				break
-			}
-			if !pollAgain(deadline, 200*time.Millisecond) {
-				t.Fatal("owned OSD did not record the attributed drop of the interrupted write")
-			}
-		}
-		wb["osd_drop_log"] = dropLog
-		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
-			t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
-		}
-		wb["osd_drop_restored"] = req(t, "osd-drop-off", "").OSDDrop
-		if end := ledger.committedEnd(0); end != sizes[0] {
-			t.Fatal("the committed end moved past completed data", end)
-		}
-		if d, _ := agent.dirtyState(f.Ino); d.Dirty != 0 || d.Flushing != 0 || d.Buffered {
-			t.Fatal("the uncertain write left dirty metadata", d)
-		}
-		// Independent observation: B never reached its object, which keeps
-		// generation A's size.
-		checkObjects(t, f, expectedA)
-		wb["objects_after_interrupt"] = f.ObjectSizes
-
-		// 3. Owned MDS restart with the uncertain write outstanding.
-		restartFacts := map[string]any{}
-		wb["restart"] = restartFacts
-		preRestart := agent
-		connection, session, agent, target = restartData(restartFacts).restartAcrossInterruptedWriteback(t, ctx, f.Ino)
-		after := req(t, "stat", f.Name).Native.Stat
-		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != sizes[0] || after.MTime != int64(timeA.Seconds) {
-			t.Fatal("the accepted flush did not survive the restart", after)
-		}
-		wb["native_stat_after_restart"] = after
-
-		// 4. Capability revoke by a native reader: it sees only completed data.
-		nativeRead(t, f, f.Name, genA)
-		var revokes []cephfsDirtyEvent
-		for _, a := range []*cephfsCapAgent{preRestart, agent} {
-			d, _ := a.dirtyState(f.Ino)
-			for _, ev := range d.Events {
-				if ev.Kind == "revoke" && !ev.At.Before(uncertainAt) && !slices.ContainsFunc(revokes, func(r cephfsDirtyEvent) bool { return r.At.Equal(ev.At) && r.Seq == ev.Seq }) {
-					revokes = append(revokes, ev)
-				}
-			}
-			if tids := a.dirtyFlushesSince(f.Ino, acceptedAt); len(tids) != 0 {
-				t.Fatal("a metadata flush followed the accepted one without completed writeback", tids)
-			}
-		}
-		wb["revokes"] = revokes
-		if len(revokes) == 0 {
-			t.Fatal("no capability revoke reached the writer while its write was uncertain")
-		}
-
-		// 5. Eviction fences this address instance: the client's later object
-		// write is refused by the OSD and is known not applied.
-		lostSeen := make(chan time.Time, 1)
-		go func(s *mds.Session) {
-			<-s.Done()
-			lostSeen <- time.Now()
-		}(session)
-		evictedAt := time.Now()
-		evicted, err := nativeControl.request(ctx, "evict", gidArg)
-		if err != nil {
-			t.Fatal("evict the Go session", err)
-		}
-		wb["eviction"] = evicted.Mutation
-		if evicted.Mutation.Address != goAddress {
-			t.Fatal("eviction names another address", evicted.Mutation)
-		}
-		var entry *nativeMDSSessionsBlock
-		for i := range evicted.Blocklist {
-			if evicted.Blocklist[i].Address == goAddress && !evicted.Blocklist[i].Range {
-				entry = &evicted.Blocklist[i]
-			}
-		}
-		if entry == nil || entry.Until != evicted.Mutation.Until {
-			t.Fatal("the evicted address instance is not blocklisted", evicted.Blocklist)
-		}
-		select {
-		case lost := <-lostSeen:
-			wb["lost_after_evict_ms"] = lost.Sub(evictedAt).Milliseconds()
-		case <-time.After(40 * time.Second):
-			t.Fatal("evicted CephFS session did not end")
-		}
-		wb["evicted_session"], wb["evicted_session_error"] = session.Status(), describeRecoveryError(session.Err())
-		if session.Status().State != mds.SessionLost {
-			t.Fatal("evicted session did not end Lost", session.Status(), session.Err())
-		}
-		select {
-		case <-agent.done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("evicted session's agent did not stop")
-		}
-		timeC := cephfsMDSTime(time.Now())
-		if !cephfsTimeAfter(timeC, timeB) {
-			timeC = cephmds.Time{Seconds: timeB.Seconds + 1}
-		}
-		out = ledger.writeback(osdIO, "c", writebackRange{ino: f.Ino, layout: layout, offset: sizes[1], data: genC[sizes[1]:], snapc: context, mtime: timeC, trunc: trunc}, 30*time.Second)
-		if !slices.Equal(out, []string{cephfsWriteFenced}) {
-			t.Fatal("the evicted client's object write was not fenced", out, ledger.Writes[len(ledger.Writes)-1])
-		}
-		for i, w := range ledger.Writes {
-			if err := ledger.mayResend(i); (err == nil) != (w.Outcome == cephfsWriteFenced) {
-				t.Fatal("recovery rule differs", i, w.Outcome, err)
-			}
-		}
-		wantWrites := 4
-		if revoke != nil {
-			// The same fenced instance probes the revoke-time writeback's B
-			// extent with new bytes (never B's uncertain write again): the
-			// OSD refuses it with -EBLOCKLISTED, so it is known not applied.
-			probe := cephfsDataStream("ceph-msgr-cephfs-data-revoke-fence:"+oracle.Token, revoke.Length)
-			out := revoke.Ledger.writeback(osdIO, "revoke-fence", writebackRange{ino: revoke.Ino, layout: layout, offset: revoke.Offset, data: probe, snapc: revoke.Context, mtime: timeC, trunc: revoke.Trunc}, 30*time.Second)
-			fenced := revoke.Ledger.Writes[len(revoke.Ledger.Writes)-1]
-			if !slices.Equal(out, []string{cephfsWriteFenced}) || fenced.IO.OSDError != cephEBLOCKLISTED {
-				t.Fatal("the evicted client's probe of the revoke-time extent was not fenced", out, fenced)
-			}
-			wb["revoke_fence_probe"] = fenced
-			wantWrites++
-		}
-
-		// 6. Recovery through a new client instance: it repeats no write,
-		// resends nothing uncertain and finds only generation A's data.
-		wb["evicted_agent"] = agent.snapshot()
-		osdIO.reset()
-		if err := connection.Close(); err != nil {
-			t.Fatal(err)
-		}
-		dials = newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
-		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
-		replacement := client.Snapshot()
-		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
-			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
-		}
-		gid, nativeControl.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
-		wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.AddressNonce}
-		wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
-		connection, err = mds.Open(ctx, client, target)
-		if err != nil {
-			t.Fatal("open the replacement client's MDS", err)
-		}
-		session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
-		if err != nil {
-			t.Fatal("open the replacement CephFS session", err)
-		}
-		agent = startCephFSCapAgent(ctx, session)
-		_, n = observe(t)
-		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
-			t.Fatal("replacement native session differs", n, err)
-		}
-		checkObjects(t, f, expectedA)
-		wb["objects_after_recovery"] = f.ObjectSizes
-		found := lookup(t, dirIno, f.Name)
-		if found.Ino != f.Ino || found.Size != sizes[0] || found.MTime != timeA {
-			t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
-		}
-		// The inode was never truncated: the replacement sends the same state.
-		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[0], cephosd.NoSnap, trunc)
-		if err != nil || len(holes) != 0 || !bytes.Equal(head, genA) {
-			t.Fatal("Go head bytes after recovery differ", err, holes)
-		}
-		nativeRead(t, f, f.Name, genA)
-		stat := req(t, "stat", f.Name).Native.Stat
-		if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != sizes[0] || stat.MTime != int64(timeA.Seconds) {
-			t.Fatal("native metadata after recovery differs", stat)
-		}
-		f.NativeStat = stat
-		if revoke != nil {
-			// Neither the evicted B nor the fenced probe reached shared-file.
-			wb["revoke_native_after_recovery"] = nativeRead(t, nil, "shared-file", revoke.ImageA).Native.Read
-			head, holes, err := osdIO.read(revoke.Ino, layout, 0, uint64(len(revoke.ImageA)), cephosd.NoSnap, revoke.Trunc)
-			if err != nil || len(holes) != 0 || !bytes.Equal(head, revoke.ImageA) {
-				t.Fatal("Go head bytes of the revoke-time file differ after recovery", err, holes)
-			}
-		}
-		osdIO.mu.Lock()
-		var writes []cephfsDataObjectIO
-		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf && op.Op == "write" {
-				writes = append(writes, op)
-			}
-		}
-		osdIO.mu.Unlock()
-		wb["object_writes"] = writes
-		if len(writes) != wantWrites || len(ledger.Writes) != 4 || ledger.count(cephfsWriteCompleted, "a") != 2 || ledger.count(cephfsWriteUncertain, "b") != 1 ||
-			ledger.count(cephfsWriteFenced, "c") != 1 {
-			t.Fatal("object writes were repeated or misclassified", len(writes), ledger.Writes)
-		}
-	}) {
-		return
-	}
-	if recipe == cephfsDataMixedWritebackRestart && !leaf("mixed_writeback_prefix_flushed_across_mds_restart", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "capsnap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		m, err := cephfsMixedWritebackPlan(layout)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ensureMaxSize(t, f, m.end())
-		if c, _ := agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
-			t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
-		}
-		trunc := truncOf(f.Ino)
-		context := snapc(t, f.Ino)
-		f.Truncate, f.SnapContext = &trunc, context
-		dataA := cephfsDataStream("ceph-msgr-cephfs-data-mixed-a:"+oracle.Token, m.A[1])
-		dataB := cephfsDataStream("ceph-msgr-cephfs-data-mixed-b:"+oracle.Token, m.B[1])
-		dataC := cephfsDataStream("ceph-msgr-cephfs-data-mixed-c:"+oracle.Token, m.C[1])
-		ledger := &cephfsWritebackLedger{}
-		mx := map[string]any{"file": f, "plan": m, "context": context, "ledger": ledger,
-			"extents": map[string]any{"a": layout.fileToExtents(m.A[0], m.A[1]), "b": layout.fileToExtents(m.B[0], m.B[1]), "c": layout.fileToExtents(m.C[0], m.C[1])}}
-		facts["mixed_writeback"] = mx
-		identityBefore := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
-		leafWrites := func() []cephfsDataObjectIO {
-			osdIO.mu.Lock()
-			defer osdIO.mu.Unlock()
-			var writes []cephfsDataObjectIO
-			for _, op := range osdIO.log {
-				if op.Leaf == osdIO.leaf && op.Op == "write" {
-					writes = append(writes, op)
-				}
-			}
-			return writes
-		}
-
-		// 1. A, the prefix, completes (ONDISK). No metadata is flushed yet.
-		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: m.A[0], data: dataA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-			t.Fatal("A did not complete", out, ledger.Writes)
-		}
-
-		// 2. B is interrupted: the owned OSD drops client messages after
-		// Messenger receipt, the bounded local wait ends without a reply and
-		// the consumer records an unknown outcome.
-		_, n := observe(t)
-		if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
-			t.Fatal("native session address does not carry the shared nonce", n)
-		}
-		mx["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
-		timeB := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "b", writebackRange{ino: f.Ino, layout: layout, offset: m.B[0], data: dataB, snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
-			t.Fatal("B was not an unknown outcome", out, ledger.Writes[len(ledger.Writes)-1])
-		}
-		uncertain := ledger.Writes[1].IO
-		extB := layout.fileToExtents(m.B[0], m.B[1])[0]
-		if uncertain.Submission == nil || uncertain.Submission.GlobalID != identityBefore.GlobalID || uncertain.Submission.MapEpoch == 0 ||
-			uncertain.ObjectNo != extB.ObjectNo || uncertain.Offset != extB.Offset || uncertain.Length != extB.Length || uncertain.RequestSHA256 == "" {
-			t.Fatalf("uncertain write identity differs: %+v", uncertain)
-		}
-		mx["uncertain_write"] = uncertain
-		var dropLog *nativeMDSCephFSDataOSDDropLog
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
-			if err != nil {
-				t.Fatal("OSD drop log", err)
-			}
-			dropLog = r.OSDLog
-			if len(dropLog.Lines) != 0 {
-				break
-			}
-			if !pollAgain(deadline, 200*time.Millisecond) {
-				t.Fatal("owned OSD did not record the attributed drop of B")
-			}
-		}
-		mx["osd_drop_log"] = dropLog
-		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
-			t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
-		}
-		mx["osd_drop_restored"] = req(t, "osd-drop-off", "").OSDDrop
-
-		// 3. C, beyond B, is a new deliberate write on A's object; B is not
-		// resent. It completes, so the ledger holds a completed end past the gap.
-		timeC := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "c", writebackRange{ino: f.Ino, layout: layout, offset: m.C[0], data: dataC, snapc: context, mtime: timeC, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-			t.Fatal("C did not complete", out, ledger.Writes)
-		}
-		if writes := leafWrites(); len(writes) != 3 || len(ledger.Writes) != 3 || writes[2].ObjectNo == uncertain.ObjectNo {
-			t.Fatal("B was resubmitted or C reached B's object", len(writes), ledger.Writes)
-		}
-
-		// 4. The metadata flush reports the contiguous completed prefix only,
-		// not C's end, with C's time as the last modification.
-		committed := ledger.committedEnd(0)
-		mx["committed_end"], mx["completed_end"] = committed, ledger.completedEnd()
-		if committed != m.A[1] || ledger.completedEnd() != m.end() {
-			t.Fatal("the committed end is not A's end below a completed C", committed, ledger.completedEnd())
-		}
-		if err := agent.markDirty(f.Ino, committed, timeC, context.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		f.MTime = timeC
-		flush(t, f)
-		if msg := f.FlushMessage; msg.Size != committed || msg.MTime != timeC || msg.SnapFollows != context.Sequence {
-			t.Fatalf("accepted flush differs: %+v", msg)
-		}
-		acceptedAt := f.FlushAck.Received
-		mx["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
-		// Independent observation before the restart: A and C landed in
-		// object 0, B's object does not exist.
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{m.A, m.C}))
-		mx["objects_before_restart"] = f.ObjectSizes
-
-		// 5. Owned MDS restart with B still uncertain and no dirty metadata.
-		restartFacts := map[string]any{}
-		mx["restart"] = restartFacts
-		preRestart := agent
-		connection, session, agent, target = restartData(restartFacts).restartAcrossInterruptedWriteback(t, ctx, f.Ino)
-		after := req(t, "stat", f.Name).Native.Stat
-		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != committed || after.MTime != int64(timeC.Seconds) {
-			t.Fatal("the accepted prefix flush did not survive the restart", after)
-		}
-		mx["native_stat_after_restart"] = after
-
-		// 6. Independent observation on the new incarnation: the file is A
-		// only; object 0 holds exactly A then C and B's object is absent.
-		nativeRead(t, f, f.Name, dataA)
-		content := req(t, "object-bytes", f.Name).Native
-		if content.Stat == nil || !content.Stat.Exists || content.Stat.Ino != f.Ino || content.Stat.Size != committed {
-			t.Fatal("native object-bytes view differs", content.Stat)
-		}
-		mx["native_object_bytes"] = content.Objects
-		if err := cephfsCheckObjectContent(content.Objects, f.Ino, plan.ObjectCounts[f.Name], cephfsObjectImages(layout, []cephfsFileWrite{{m.A[0], dataA}, {m.C[0], dataC}})); err != nil {
-			t.Fatal(err)
-		}
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{m.A, m.C}))
-		found := lookup(t, dirIno, f.Name)
-		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeC {
-			t.Fatalf("MDS metadata after the restart differs: size %d mtime %+v", found.Size, found.MTime)
-		}
-		head, holes, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, trunc)
-		if err != nil || len(holes) != 1 || holes[extB.ObjectNo] != "missing" || !bytes.Equal(head[:m.A[1]], dataA) ||
-			!bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) || !bytes.Equal(head[m.C[0]:], dataC) {
-			t.Fatal("Go head bytes differ from A, a hole at B and C", err, holes)
-		}
-
-		// 7. The consumer's rules: B stays uncertain although the native
-		// view shows it did not land, nothing is resendable, and neither the
-		// max_size request nor any cap update recorded for the dirty file by
-		// either incarnation's agent reported more than the prefix.
-		closeFile(t, f, cephFileModeRDWR)
-		for i := range ledger.Writes {
-			if ledger.mayResend(i) == nil {
-				t.Fatal("recovery may resend write", i, ledger.Writes[i].Outcome)
-			}
-		}
-		if ledger.count(cephfsWriteCompleted, "a") != 1 || ledger.count(cephfsWriteUncertain, "b") != 1 || ledger.count(cephfsWriteCompleted, "c") != 1 || len(leafWrites()) != 3 {
-			t.Fatal("object writes were repeated or misclassified", len(leafWrites()), ledger.Writes)
-		}
-		var capUpdates []cephfsDirtyEvent
-		for _, a := range []*cephfsCapAgent{preRestart, agent} {
-			d, _ := a.dirtyState(f.Ino)
-			for _, ev := range d.Events {
-				// The reconnected agent starts from a copy of the old one's
-				// events; each cap update is kept once.
-				if ev.Kind == "cap-update" && !slices.ContainsFunc(capUpdates, func(r cephfsDirtyEvent) bool { return r.At.Equal(ev.At) && r.Seq == ev.Seq && r.TID == ev.TID }) {
-					capUpdates = append(capUpdates, ev)
-				}
-			}
-			if tids := a.dirtyFlushesSince(f.Ino, acceptedAt); len(tids) != 0 {
-				t.Fatal("a metadata flush followed the accepted prefix flush", tids)
-			}
-		}
-		mx["cap_updates"] = capUpdates
-		if len(capUpdates) == 0 {
-			t.Fatal("no cap message of the writer was recorded")
-		}
-		if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(beyond) != 0 {
-			t.Fatalf("a cap update reported a size beyond the completed prefix: %+v", beyond)
-		}
-		if r := f.MaxSizeRequest; r != nil && r.Size > committed {
-			t.Fatalf("the max_size request reported a size beyond the completed prefix: %+v", r)
-		}
-		mx["object_writes"] = leafWrites()
-	}) {
-		return
-	}
-	// outcomes carries the two-writer cell's file and expected native state
-	// into its eviction leaf.
-	var outcomes *cephfsOutcomesState
-	if recipe == cephfsDataWritebackOutcomes && !leaf("withheld_reply_and_partial_writeback_of_two_writers", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "capsnap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		m, err := cephfsWritebackOutcomesPlan(layout)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ensureMaxSize(t, f, m.end())
-		hasFw := func(c cephfsCap) bool { return c.Issued&cephCapFileWR != 0 }
-		waitCap(t, f.Ino, "Fw", 15*time.Second, hasFw)
-		trunc := truncOf(f.Ino)
-		snapContext := snapc(t, f.Ino)
-		f.Truncate, f.SnapContext = &trunc, snapContext
-		seed := func(name string, n uint64) []byte {
-			return cephfsDataStream("ceph-msgr-cephfs-data-outcomes-"+name+":"+oracle.Token, n)
-		}
-		dataA, dataB, dataC, dataD, dataX := seed("a", m.A[1]), seed("b", m.B[1]), seed("c", m.C[1]), seed("d", m.D[1]), seed("x", m.D[1])
-		w1, w2 := &cephfsWritebackLedger{}, &cephfsWritebackLedger{}
-		ox := map[string]any{"file": f, "plan": m, "context": snapContext, "writer1_ledger": w1, "writer2_ledger": w2,
-			"extents": map[string]any{"a": layout.fileToExtents(m.A[0], m.A[1]), "b": layout.fileToExtents(m.B[0], m.B[1]), "p": layout.fileToExtents(m.P()[0], m.P()[1])}}
-		facts["writeback_outcomes"] = ox
-		identity1 := client.Snapshot()
-		writesOf := func(d *cephfsDataIO) []cephfsDataObjectIO {
-			d.mu.Lock()
-			defer d.mu.Unlock()
-			var writes []cephfsDataObjectIO
-			for _, op := range d.log {
-				if op.Leaf == osdIO.leaf && op.Op == "write" {
-					writes = append(writes, op)
-				}
-			}
-			return writes
-		}
-		objectBytes := func(t *testing.T, size uint64, images map[uint64][]byte, versions [2]uint64) []nativeMDSCephFSDataObject {
-			t.Helper()
-			content := req(t, "object-bytes", f.Name).Native
-			if content.Stat == nil || !content.Stat.Exists || content.Stat.Ino != f.Ino || content.Stat.Size != size {
-				t.Fatal("native object-bytes view differs", content.Stat)
-			}
-			if err := cephfsCheckObjectContent(content.Objects, f.Ino, plan.ObjectCounts[f.Name], images); err != nil {
+		timeline = append(timeline, current)
+		if maps.Equal(current, expected) {
+			break
+		}
+		if !flushed {
+			// Journal flush: the MDS trims objects after the setattr commits.
+			if err := sc.session.FlushJournal(sc.ctx); err != nil {
 				t.Fatal(err)
 			}
-			for i, v := range versions {
-				if v != 0 && content.Objects[i].Version != v {
-					t.Fatalf("native object %d version %d, want %d", i, content.Objects[i].Version, v)
-				}
-			}
-			return content.Objects
+			flushed = true
 		}
+		if !pollAgain(deadline, 200*time.Millisecond) {
+			t.Fatalf("object trimming did not reach the expected sizes: %v, want %v", current, expected)
+		}
+	}
+	sc.facts["trunc_object_timeline"], sc.facts["trunc_object_expected"] = timeline, expected
+	sc.checkObjects(t, f, expected)
+	sc.closeFile(t, f, cephFileModeRD)
+}
 
-		// 1. Writer 1 completes A (ONDISK).
-		timeA := newMTime(f.Ino)
-		if out := w1.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: m.A[0], data: dataA, snapc: snapContext, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-			t.Fatal("A did not complete", out, w1.Writes)
-		}
-		endpoint := osdEndpoint(t, osdIO.addresses[osdIO.osdID])
-		if fault.dialsTo(endpoint) == 0 {
-			t.Fatal("writer 1's OSD connection was not wrapped", endpoint)
-		}
-		ox["osd_endpoint"] = endpoint
+func (sc *dataScenario) writeAfterTruncateWithTruncateSeq(t *testing.T) {
+	const probeBytes = 1000
+	base := sc.files["trunc-file"]
+	f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: base.Ino}
+	sc.files["trunc-file-extend"] = f
+	st := sc.open(t, f.Ino, cephFileModeRDWR, f.Name+" for write")
+	f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	c := sc.waitCap(t, f.Ino, "Fw", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileWR != 0 })
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	if c.Size != sc.plan.TruncSize || trunc != (cephfsTrunc{sc.plan.TruncSize, 2}) || st.TruncateSeq != trunc.Seq || st.TruncateSize != trunc.Size {
+		t.Fatalf("the reopened file's size or truncate state differs: %d %+v (InodeStat %d seq %d)", c.Size, trunc, st.TruncateSize, st.TruncateSeq)
+	}
+	sc.ensureMaxSize(t, f, sc.plan.TruncSize+probeBytes)
+	probe := cephfsDataStream("ceph-msgr-cephfs-data-probe:"+sc.oracle.Token, probeBytes)
+	f.SnapContext, f.MTime = sc.snapc(t, f.Ino), sc.newMTime(f.Ino)
+	ext := sc.layout.fileToExtents(sc.plan.TruncSize, probeBytes)
+	if len(ext) != 1 || sc.truncExpected == nil || ext[0].Offset != sc.truncExpected[ext[0].ObjectNo] || sc.layout.objectTruncateSize(ext[0].ObjectNo, trunc.Size) != ext[0].Offset {
+		t.Fatalf("the probe does not start at the trimmed end of one object: %+v %v", ext, sc.truncExpected)
+	}
+	sc.truncObject, sc.truncObjectStart = ext[0].ObjectNo, ext[0].Offset
+	if err := sc.osdIO.write(f.Ino, sc.layout, sc.plan.TruncSize, probe, f.SnapContext, f.MTime, trunc); err != nil {
+		t.Fatal(err)
+	}
+	w := sc.osdIO.last()
+	if w.TruncateSize != sc.truncObjectStart || w.TruncateSeq != trunc.Seq || w.Code != 0 || w.ReplyLength == nil || *w.ReplyLength != probeBytes {
+		t.Fatalf("the sequenced write was not executed in full: %+v", w)
+	}
+	newSize := sc.plan.TruncSize + probeBytes
+	if err := sc.agent.markDirty(f.Ino, newSize, f.MTime, f.SnapContext.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	sc.flush(t, f)
+	if m := f.FlushMessage; m.Size != newSize || m.Dirty != cephCapFileWR || m.TruncateSeq != trunc.Seq {
+		t.Fatalf("flush message differs: %+v", m)
+	}
+	first, tr := sc.submit(t, "getattr trunc-file after the sequenced write", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: f.Ino}})
+	if first.Result != 0 || tr.Target == nil || tr.Target.Size != newSize || tr.Target.TruncateSeq != trunc.Seq || tr.Target.TruncateSize != trunc.Size {
+		t.Fatal("MDS size or truncate state after the sequenced write differ", first.Result)
+	}
+	f.GetattrSize, f.GetattrMTime, f.GetattrChange = tr.Target.Size, tr.Target.MTime, tr.Target.ChangeAttr
+	sc.truncImage = append(slices.Clone(sc.truncPayload[:sc.plan.TruncSize]), probe...)
+	sc.truncObjectSize = sc.truncObjectStart + probeBytes
+	sc.truncObjects = maps.Clone(sc.truncExpected)
+	sc.truncObjects[sc.truncObject] = sc.truncObjectSize
+	sc.checkTruncFile(t, f)
+	sc.facts["truncate_seq_write"] = map[string]any{"object": cephfsObjectName(f.Ino, sc.truncObject), "object_offset": sc.truncObjectStart, "truncate": trunc, "request": w,
+		"getattr_size": tr.Target.Size, "getattr_truncate_seq": tr.Target.TruncateSeq, "getattr_truncate_size": tr.Target.TruncateSize}
+	sc.closeFile(t, f, cephFileModeRDWR)
+}
 
-		// 2. Writer 2, a second client instance of the owned identity, opens
-		// the same file for writing; the MDS issues Fw to both writers.
-		fault2 := newCephFSWritebackFault()
-		dials2 := newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
-		client2 := recoveryClient(top, ctx, identity, keyFile, dials2, func(o *control.Options) {
-			o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
-			fault2.wrap(o)
-		})
-		identity2 := client2.Snapshot()
-		if identity2.GlobalID == identity1.GlobalID || identity2.AddressNonce == 0 || identity2.AddressNonce == identity1.AddressNonce {
-			t.Fatal("writer 2 shares writer 1's client identity", identity2.GlobalID, identity2.AddressNonce)
+func (sc *dataScenario) staleTruncateSeqWriteTrimmed(t *testing.T) {
+	const staleBytes = 1000
+	f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: sc.files["trunc-file"].Ino}
+	sc.files["trunc-file-stale"] = f
+	st := sc.open(t, f.Ino, cephFileModeRDWR, f.Name+" for a stale write")
+	f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.waitCap(t, f.Ino, "Fw", 10*time.Second, func(c cephfsCap) bool { return c.Issued&cephCapFileWR != 0 })
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	stale := cephfsTrunc{trunc.Size, trunc.Seq - 1}
+	offset := uint64(len(sc.truncImage)) - staleBytes/2
+	ext := sc.layout.fileToExtents(offset, staleBytes)
+	if len(ext) != 1 || ext[0].ObjectNo != sc.truncObject || ext[0].Offset != sc.truncObjectSize-staleBytes/2 || st.Size != uint64(len(sc.truncImage)) {
+		t.Fatalf("the stale write does not straddle the end of object %d: %+v (size %d)", sc.truncObject, ext, st.Size)
+	}
+	size, seq := stale.wire(sc.layout, sc.truncObject)
+	payload := cephfsDataStream("ceph-msgr-cephfs-data-stale:"+sc.oracle.Token, staleBytes)
+	f.SnapContext, f.MTime = sc.snapc(t, f.Ino), sc.newMTime(f.Ino)
+	name := cephfsObjectName(f.Ino, sc.truncObject)
+	reply, e, err := sc.osdIO.request(name, sc.truncObject, "write", osd.Request{ModificationTime: osd.Time{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds},
+		Operations: []osd.Operation{{Code: osd.Write, Offset: ext[0].Offset, Length: staleBytes, Data: payload, TruncateSize: size, TruncateSequence: seq}}, SnapContext: f.SnapContext})
+	kept := sc.truncObjectSize - ext[0].Offset
+	sc.facts["stale_truncate_seq_write"] = map[string]any{"object": name, "object_offset": ext[0].Offset, "requested": staleBytes, "kept": kept, "truncate_size": size, "truncate_seq": seq,
+		"object_truncate_seq": trunc.Seq, "request": e}
+	if err != nil || reply.Code != 0 || len(reply.Operations) != 1 {
+		t.Fatalf("the stale write did not complete: %v (%+v)", err, e)
+	}
+	op := reply.Operations[0]
+	if op.Result != 0 || op.Offset != ext[0].Offset || op.Length != kept || op.TruncateSize != size || op.TruncateSequence != seq || seq != 1 || size != sc.truncObjectStart {
+		t.Fatalf("the stale write reply differs: %+v", op)
+	}
+	copy(sc.truncImage[offset:], payload[:kept])
+	sc.checkTruncFile(t, f)
+	sc.findings = append(sc.findings, fmt.Sprintf("A Go WRITE of %d bytes to %s with the previous truncate_seq %d (object truncate_seq %d) was trimmed by the OSD to %d bytes at the object size %d; client/osd returned success (result 0, user version %d) with the shortened Length %d. A caller must compare the reply Length with the request to see the trim.",
+		staleBytes, name, seq, trunc.Seq, kept, sc.truncObjectSize, reply.UserVersion, op.Length))
+	sc.closeFile(t, f, cephFileModeRDWR)
+}
+
+func (sc *dataScenario) readWithNewerTruncateSeqClips(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: sc.files["trunc-file"].Ino}
+	sc.files["trunc-file-newer-read"] = f
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	newer := trunc.Seq + 1
+	var records []any
+	for _, tc := range []struct {
+		objectno, size, clip uint64
+	}{{0, sc.truncObjects[0], 65536}, {sc.truncObject, sc.truncObjectSize, 10000}} {
+		name := cephfsObjectName(f.Ino, tc.objectno)
+		want := sc.objectBytes(tc.objectno, tc.size)
+		for _, seq := range []uint32{newer, trunc.Seq} {
+			size := tc.clip
+			if seq == trunc.Seq {
+				size, seq = trunc.wire(sc.layout, tc.objectno)
+			}
+			reply, e, err := sc.osdIO.request(name, tc.objectno, "read", osd.Request{Operations: []osd.Operation{{Code: osd.Read, Length: tc.size, TruncateSize: size, TruncateSequence: seq}}})
+			records = append(records, e)
+			if err != nil || len(reply.Operations) != 1 {
+				t.Fatalf("read of %s with truncate_seq %d failed: %v", name, seq, err)
+			}
+			op := reply.Operations[0]
+			wantLength := tc.size
+			if seq == newer {
+				wantLength = tc.clip
+			}
+			if op.Length != wantLength || !bytes.Equal(op.Data, want[:wantLength]) || op.TruncateSize != size || op.TruncateSequence != seq {
+				t.Fatalf("read of %s with truncate_seq %d (size %d) returned %d bytes, want %d", name, seq, size, len(op.Data), wantLength)
+			}
 		}
-		nativeControl.writers = map[uint64]bool{identity2.GlobalID: true}
-		ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.AddressNonce},
-			"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.AddressNonce}}
-		connection2, err := mds.Open(ctx, client2, target)
+	}
+	sc.facts["newer_truncate_seq_reads"] = records
+	sc.checkTruncFile(t, f)
+}
+
+func (sc *dataScenario) sequencedTruncateNoopWhenNotNewer(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "trunc-file", Ino: sc.files["trunc-file"].Ino}
+	sc.files["trunc-file-sequenced-truncate"] = f
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	f.SnapContext, f.MTime = sc.snapc(t, f.Ino), sc.newMTime(f.Ino)
+	mtime := osd.Time{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds}
+	var records []any
+	truncate := func(objectno, offset uint64, seq uint32) osd.Reply {
+		t.Helper()
+		name := cephfsObjectName(f.Ino, objectno)
+		reply, e, err := sc.osdIO.request(name, objectno, "truncate", osd.Request{ModificationTime: mtime, SnapContext: f.SnapContext,
+			Operations: []osd.Operation{{Code: osd.Truncate, Offset: offset, TruncateSize: offset, TruncateSequence: seq}}})
+		records = append(records, e)
+		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 {
+			t.Fatalf("sequenced TRUNCATE of %s failed: %v", name, err)
+		}
+		if op := reply.Operations[0]; op.Result != 0 || op.Offset != offset || op.Length != 0 || op.TruncateSize != offset || op.TruncateSequence != seq {
+			t.Fatalf("sequenced TRUNCATE reply differs: %+v", op)
+		}
+		return reply
+	}
+	for _, seq := range []uint32{trunc.Seq, trunc.Seq - 1} {
+		truncate(sc.truncObject, sc.truncObjectStart, seq)
+		exists, size, err := sc.osdIO.stat(f.Ino, sc.truncObject)
+		if err != nil || !exists || size != sc.truncObjectSize {
+			t.Fatalf("TRUNCATE to %d with truncate_seq %d changed object %d: exists %v size %d %v", sc.truncObjectStart, seq, sc.truncObject, exists, size, err)
+		}
+	}
+	// The last object of the old size is empty and beyond the end of file.
+	last := uint64(len(sc.truncObjects) - 1)
+	if size, ok := sc.truncObjects[last]; !ok || size != 0 || last <= sc.truncObject {
+		t.Fatalf("no empty object beyond the end of file: %v", sc.truncObjects)
+	}
+	truncate(last, 0, trunc.Seq+1)
+	name := cephfsObjectName(f.Ino, last)
+	reply, e, err := sc.osdIO.request(name, last, "write", osd.Request{ModificationTime: mtime, SnapContext: f.SnapContext,
+		Operations: []osd.Operation{{Code: osd.Write, Length: 100, Data: make([]byte, 100), TruncateSize: 0, TruncateSequence: trunc.Seq}}})
+	records = append(records, e)
+	if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Length != 0 {
+		t.Fatalf("the write after the newer TRUNCATE was not cut to nothing: %v %+v", err, reply.Operations)
+	}
+	sc.facts["sequenced_truncates"] = records
+	sc.checkTruncFile(t, f)
+}
+
+func (sc *dataScenario) concurrentReaderFlushesBufferedWrite(t *testing.T) {
+	const hold = 2 * time.Second
+	f := &cephfsDataFileEvidence{Name: "shared-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	if c, _ := sc.agent.cap(f.Ino); c.Issued&(cephCapFileWR|cephCapFileBuffer) != cephCapFileWR|cephCapFileBuffer {
+		t.Fatal("the created file was not issued Fwb", cephCapString(c.Issued))
+	}
+	sc.ensureMaxSize(t, f, sc.plan.SharedSize)
+	f.SnapContext = sc.snapc(t, f.Ino)
+	f.MTime = sc.newMTime(f.Ino)
+	var writeback struct {
+		sync.Mutex
+		began, done time.Time
+	}
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	err := sc.agent.markDirty(f.Ino, sc.plan.SharedSize, f.MTime, f.SnapContext.Sequence, true, hold, func() error {
+		writeback.Lock()
+		writeback.began = time.Now()
+		writeback.Unlock()
+		err := sc.osdIO.write(f.Ino, sc.layout, 0, sc.sharedPayload, f.SnapContext, f.MTime, trunc)
+		writeback.Lock()
+		writeback.done = time.Now()
+		writeback.Unlock()
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := sc.agent.snapshot()
+	requested := time.Now()
+	r := sc.req(t, "read-shared", "")
+	answered := time.Now()
+	d, _ := sc.agent.dirtyState(f.Ino)
+	sc.facts["shared_dirty_events"] = d.Events
+	writeback.Lock()
+	began, done := writeback.began, writeback.done
+	writeback.Unlock()
+	sc.facts["shared_timing"] = map[string]any{"requested": requested, "writeback_began": began, "writeback_done": done, "native_answered": answered, "native_timings_ns": r.Native.TimingsNS}
+	if began.IsZero() || done.IsZero() || done.After(answered) {
+		t.Fatal("the buffered data was not written back while the native reader waited", began, done)
+	}
+	nativeRead2 := *r.Native.Read
+	f.NativeRead, f.NativeStat = &nativeRead2, r.Native.Stat
+	expected := cephfsDataDigest(sc.sharedPayload)
+	if nativeRead2.SHA256 != expected.SHA256 || nativeRead2.Length != sc.plan.SharedSize || r.Native.Stat.Size != sc.plan.SharedSize {
+		t.Fatalf("the concurrent native reader did not see the flushed bytes: %d bytes, size %d", nativeRead2.Length, r.Native.Stat.Size)
+	}
+	// The bytes reached the OSDs only in the held writeback, so the native
+	// process cannot have finished its read before the hold elapsed.
+	if read := time.Duration(r.Native.TimingsNS["read"]); read < hold {
+		t.Fatalf("the native read completed %v after its start, before the %v held writeback", read, hold)
+	}
+	// Order, as check_caps and handle_cap_grant run natively: the first
+	// revoke is answered with the dirty metadata flush (FILE_WR dirty
+	// travels with any cap message); the revoke of Fb, which is in use,
+	// starts the held writeback, and only the cap message after the
+	// writeback drops Fb. The FLUSH_ACK answers the metadata flush.
+	var revoke, metadata, revokeBuffer, written, completed, acked = -1, -1, -1, -1, -1, -1
+	for i, ev := range d.Events {
+		switch {
+		case ev.Kind == "revoke" && revoke < 0:
+			revoke = i
+		}
+		switch {
+		case ev.Kind == "revoke" && revokeBuffer < 0 && strings.Contains(ev.Revoked, "b"):
+			revokeBuffer = i
+		case ev.Kind == "cap-update" && ev.TID != 0 && metadata < 0:
+			metadata = i
+			f.FlushTID = ev.TID
+		case ev.Kind == "data-writeback" && written < 0:
+			written = i
+			if ev.Error != "" {
+				t.Fatal("writeback failed", ev.Error)
+			}
+		case ev.Kind == "cap-update" && written >= 0 && completed < 0:
+			completed = i
+		case ev.Kind == "flush-ack" && ev.TID == f.FlushTID && acked < 0:
+			acked = i
+		}
+	}
+	if revoke < 0 || metadata < revoke || revokeBuffer < 0 || written < revokeBuffer || written < metadata || completed < written || acked < metadata {
+		t.Fatalf("revoke, flush and writeback order differs: %+v", d.Events)
+	}
+	for _, ev := range d.Events[revokeBuffer+1 : written] {
+		if ev.Kind == "cap-update" && !strings.Contains(ev.Caps, "b") {
+			t.Fatalf("Fb was released before the buffered data was written back: %+v", ev)
+		}
+	}
+	if strings.Contains(d.Events[completed].Caps, "b") {
+		t.Fatalf("the revocation ack still holds Fb: %+v", d.Events[completed])
+	}
+	sc.facts["shared_order"] = map[string]int{"first_revoke": revoke, "metadata_flush": metadata, "buffer_revoke": revokeBuffer, "writeback": written, "completed": completed, "flush_ack": acked}
+	for _, a := range sc.agent.snapshot().FlushAcks[len(before.FlushAcks):] {
+		if a.Transaction == f.FlushTID {
+			ack := a
+			f.FlushAck = &ack
+		}
+	}
+	if f.FlushAck == nil || f.FlushAck.Caps.Dirty != cephCapFileWR {
+		t.Fatal("no FLUSH_ACK for the metadata flush", f.FlushTID)
+	}
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{{0, sc.plan.SharedSize}}))
+	sc.closeFile(t, f, cephFileModeRDWR)
+}
+
+func (sc *dataScenario) snapshotWriteClonesObjects(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "snap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	sc.ensureMaxSize(t, f, sc.plan.SnapV1Size)
+	before := sc.snapc(t, f.Ino)
+	mtime1 := sc.newMTime(f.Ino)
+	trunc := sc.truncOf(f.Ino)
+	f.Truncate = &trunc
+	if err := sc.osdIO.write(f.Ino, sc.layout, 0, sc.snapV1, before, mtime1, trunc); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.agent.markDirty(f.Ino, sc.plan.SnapV1Size, mtime1, before.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	sc.flush(t, f)
+	v1Flush := map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck, "snap_context": before, "mtime": mtime1}
+	sc.closeFile(t, f, cephFileModeRDWR)
+	touched := cephfsObjectSizes(sc.layout, [][2]uint64{{sc.plan.SnapV2Offset, sc.plan.SnapV2Size}})
+	oldSizes := cephfsObjectSizes(sc.layout, [][2]uint64{{0, sc.plan.SnapV1Size}})
+	preLists := map[uint64]osd.SnapshotList{}
+	for objno := range oldSizes {
+		list, err := sc.osdIO.listSnaps(f.Ino, objno)
 		if err != nil {
-			t.Fatal("open writer 2's MDS", err)
-		}
-		session2, err := connection2.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
-		if err != nil {
-			t.Fatal("open writer 2's CephFS session", err)
-		}
-		closed2 := false
-		defer func() {
-			if !closed2 {
-				closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
-				defer stop()
-				_ = session2.Close(closing)
-				_ = connection2.Close()
-			}
-		}()
-		agent2 := startCephFSCapAgent(ctx, session2)
-		n2 := req(t, "observe", strconv.FormatUint(identity2.GlobalID, 10)).session(identity2.GlobalID)
-		if err := checkNativeCephFSSession(n2, identity, metadata); err != nil || !strings.HasSuffix(n2.Address, ":0/"+strconv.FormatUint(uint64(identity2.AddressNonce), 10)) {
-			t.Fatal("writer 2's native session differs", n2, err)
-		}
-		ox["writer2_session_address"] = n2.Address
-		agent2.open(f.Ino, cephFileModeRDWR)
-		opened, err := session2.Submit(ctx, mds.Request{Op: cephmds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0), Path: cephmds.FilePath{Ino: f.Ino}, MDSMapEpoch: epoch})
-		if err != nil {
-			t.Fatal("submit writer 2's open", err)
-		}
-		wait, stop := context.WithTimeout(ctx, 60*time.Second)
-		defer stop()
-		first, err := opened.Wait(wait)
-		if err != nil || first.Result != 0 {
-			t.Fatal("writer 2's open", err, first.Result)
-		}
-		if trace, _, err := agent2.applyReply("open capsnap-file by writer 2", first); err != nil || trace.Target == nil || trace.Target.Ino != f.Ino {
-			t.Fatal("writer 2's open reply differs", err)
-		}
-		if !first.Safe {
-			if err := session2.FlushJournal(ctx); err != nil {
-				t.Fatal("flush journal for writer 2's open", err)
-			}
-			if safe, err := opened.WaitSafe(wait); err != nil || safe.Result != 0 {
-				t.Fatal("writer 2's open safe reply", err)
-			}
-		}
-		// The MDS may issue Fw to writer 2 only after it revoked writer 1's
-		// buffer caps; max_size is requested once Fw is held (get_caps).
-		writer2Cap := func(what string, done func(cephfsCap) bool) cephfsCap {
-			t.Helper()
-			for deadline := time.Now().Add(15 * time.Second); ; {
-				if c, _ := agent2.cap(f.Ino); done(c) {
-					return c
-				} else if !pollAgain(deadline, 10*time.Millisecond) {
-					t.Fatalf("writer 2: %s did not happen: issued %s max_size %d", what, cephCapString(c.Issued), c.MaxSize)
-				}
-			}
-		}
-		writer2Cap("Fw", hasFw)
-		var maxSizeRequest2 *cephmds.Caps
-		if msg, sent, err := agent2.requestMaxSize(f.Ino, m.end()); err != nil {
 			t.Fatal(err)
-		} else if sent {
-			maxSizeRequest2 = &msg
-			ox["writer2_max_size_request"] = msg
 		}
-		cap2 := writer2Cap(fmt.Sprintf("Fw with max_size %d", m.end()), func(c cephfsCap) bool { return hasFw(c) && c.MaxSize >= m.end() })
-		cap1 := waitCap(t, f.Ino, "Fw of writer 1 beside writer 2", 15*time.Second, hasFw)
-		if cap1.CapID == 0 || cap2.CapID == 0 {
-			t.Fatal("a writer has no capability ID", cap1.CapID, cap2.CapID)
+		preLists[objno] = list
+		if len(list.Clones) != 1 || list.Clones[0].ID != cephosd.NoSnap || list.Sequence != before.Sequence {
+			t.Fatalf("object %d already has clones before the snapshot: %+v", objno, list)
 		}
-		ox["writer_caps"] = map[string]any{"writer1": cephCapString(cap1.Issued), "writer1_cap_id": cap1.CapID, "writer2": cephCapString(cap2.Issued), "writer2_cap_id": cap2.CapID}
-
-		// 3. Writer 2's B: the OSD applies the write and the reply is
-		// withheld on the client side, so the bounded local wait ends with an
-		// unknown outcome. The connection is opened (and wrapped) before the
-		// fault is armed, and writer 2 sees A on its own. B's object does not
-		// exist before the call.
-		osdIO2 := &cephfsDataIO{ctx: ctx, client: client2, pool: oracle.DataPool, poolName: oracle.DataPoolName, addresses: osdIO.addresses, leaf: osdIO.leaf}
-		defer osdIO2.reset()
-		if exists, size, err := osdIO2.stat(f.Ino, 0); err != nil || !exists || size != m.A[1] {
-			t.Fatal("writer 2 does not see A", exists, size, err)
-		}
-		if fault2.dialsTo(endpoint) != 1 {
-			t.Fatal("writer 2's OSD connection was not wrapped once", fault2.dialsTo(endpoint))
-		}
-		imagesA := cephfsObjectImages(layout, []cephfsFileWrite{{m.A[0], dataA}})
-		ox["native_before_withheld_reply"] = objectBytes(t, 0, imagesA, [2]uint64{w1.Writes[0].IO.UserVersion, 0})
-		fault2.arm(endpoint, true, false)
-		timeB := newMTime(f.Ino)
-		out := w2.writeback(osdIO2, "b", writebackRange{ino: f.Ino, layout: layout, offset: m.B[0], data: dataB, snapc: snapContext, mtime: timeB, trunc: trunc}, 5*time.Second)
-		withheld := cephfsAwaitFault(fault2.blocked, 10*time.Second)
-		fault2.disarm(endpoint)
-		osdIO2.reset()
-		if !slices.Equal(out, []string{cephfsWriteUncertain}) || withheld != endpoint {
-			t.Fatal("B was not an unknown outcome behind a withheld reply", out, withheld, w2.Writes)
-		}
-		uncertain := w2.Writes[0].IO
-		extB := layout.fileToExtents(m.B[0], m.B[1])[0]
-		if uncertain.Submission == nil || uncertain.Submission.GlobalID != identity2.GlobalID || uncertain.Submission.MapEpoch == 0 || uncertain.Submission.Transaction == 0 ||
-			uncertain.ObjectNo != extB.ObjectNo || uncertain.Offset != extB.Offset || uncertain.Length != extB.Length || uncertain.RequestSHA256 == "" {
-			t.Fatalf("withheld write identity differs: %+v", uncertain)
-		}
-		ox["withheld_write"] = uncertain
-		// Independent observation: B is on object 1, created by this one
-		// invocation, although writer 2 never learned its outcome; the file
-		// size is untouched. Writer 2's ledger refuses a retry. Whether the
-		// client transmitted B's request more than once below the invocation
-		// is not observed.
-		imagesAB := cephfsObjectImages(layout, []cephfsFileWrite{{m.A[0], dataA}, {m.B[0], dataB}})
-		afterB := objectBytes(t, 0, imagesAB, [2]uint64{w1.Writes[0].IO.UserVersion, 0})
-		versionB := afterB[extB.ObjectNo].Version
-		ox["native_after_withheld_reply"] = afterB
-		if w2.mayResend(0) == nil || w2.committedEnd(0) != 0 {
-			t.Fatal("writer 2 may resend B or report its range", w2.committedEnd(0))
-		}
-		// Writer 2 has no completed data: it flushes nothing and closes.
-		if msg, sent, err := agent2.close(f.Ino, cephFileModeRDWR); err != nil {
-			t.Fatal("writer 2's close", err)
-		} else if sent {
-			ox["writer2_close_update"] = msg
-		}
-		closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
-		closeErr := session2.Close(closing)
-		stopClose()
-		_ = connection2.Close()
-		closed2 = true
-		snapshot2 := agent2.snapshot()
-		ox["writer2_agent"], ox["writer2_close_error"] = snapshot2, describeRecoveryError(closeErr)
-		if len(snapshot2.Errors) != 0 {
-			t.Fatal("writer 2's capability agent errors", snapshot2.Errors)
-		}
-
-		// 4. Writer 1's P is one consumer write of C and D: C's extent
-		// completes, and D's request frame is dropped on the client side
-		// before the OSD receives it, so D is unknown to the consumer.
-		extD := layout.fileToExtents(m.D[0], m.D[1])[0]
-		osdIO.beforeSend = func(objectno uint64) {
-			if objectno == extD.ObjectNo {
-				fault.arm(endpoint, false, true)
+	}
+	snapsBefore := sc.agent.snapshot()
+	created := sc.req(t, "snapshot-create", "")
+	if created.Mutation == nil || created.Mutation.State != "applied" || !created.Native.Stat.Exists {
+		t.Fatal("native snapshot creation differs", created.Mutation)
+	}
+	sc.snapCreated = true
+	var split cephfsSnapEvent
+	deadline := time.Now().Add(15 * time.Second)
+	for split.Received.IsZero() {
+		for _, ev := range sc.agent.snapshot().Snaps[len(snapsBefore.Snaps):] {
+			if ev.Op == cephmds.SnapOpSplit && ev.Split == sc.dirIno {
+				split = ev
 			}
 		}
-		waitCap(t, f.Ino, "Fw for P", 15*time.Second, hasFw)
-		timeP := newMTime(f.Ino)
-		out = w1.writeback(osdIO, "p", writebackRange{ino: f.Ino, layout: layout, offset: m.P()[0], data: append(slices.Clone(dataC), dataD...), snapc: snapContext, mtime: timeP, trunc: trunc}, 5*time.Second)
-		osdIO.beforeSend = nil
-		dropped := cephfsAwaitFault(fault.dropped, 10*time.Second)
-		fault.disarm(endpoint)
-		osdIO.reset()
-		if !slices.Equal(out, []string{cephfsWriteCompleted, cephfsWriteUncertain}) || dropped != endpoint {
-			t.Fatal("P was not applied in part with an unknown second extent", out, dropped, w1.Writes)
+		if split.Received.IsZero() && !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatal("no snap SPLIT made the directory a realm")
 		}
-		partC, partD := w1.Writes[1], w1.Writes[2]
-		if !slices.Equal(partC.Spans, [][2]uint64{m.C}) || !slices.Equal(partD.Spans, [][2]uint64{m.D}) || partD.IO.Submission == nil ||
-			partD.IO.Submission.GlobalID != identity1.GlobalID || partD.IO.ObjectNo != extD.ObjectNo || partD.IO.Offset != extD.Offset || partD.IO.Length != extD.Length {
-			t.Fatalf("P's extents differ: %+v %+v", partC, partD)
-		}
-		ox["partial_write"] = map[string]any{"completed": partC.IO, "unknown": partD.IO}
-		imagesABC := cephfsObjectImages(layout, []cephfsFileWrite{{m.A[0], dataA}, {m.B[0], dataB}, {m.C[0], dataC}})
-		ox["native_after_partial_write"] = objectBytes(t, 0, imagesABC, [2]uint64{partC.IO.UserVersion, versionB})
-
-		// 5. One OSD request is applied entirely or not at all: a WRITE of
-		// new bytes to D's extent followed by a failing ASSERT_VERSION is
-		// refused with -EOVERFLOW and leaves object 1 as it was
-		// (PrimaryLogPG::prepare_transaction keeps only the error log entry).
-		size, seq := trunc.wire(layout, extD.ObjectNo)
-		timeX := newMTime(f.Ino)
-		_, ex, err := osdIO.request(cephfsObjectName(f.Ino, extD.ObjectNo), extD.ObjectNo, "write", osd.Request{
-			ModificationTime: osd.Time{Seconds: timeX.Seconds, Nanoseconds: timeX.Nanoseconds}, SnapContext: snapContext,
-			Operations: []osd.Operation{{Code: osd.Write, Offset: extD.Offset, Length: extD.Length, Data: dataX, TruncateSize: size, TruncateSequence: seq},
-				{Code: osd.AssertVersion, Version: versionB + 1<<40}}})
-		outcomeX := cephfsWriteOutcome(ex, err)
-		w1.Writes = append(w1.Writes, cephfsWritebackWrite{Phase: "x", Spans: [][2]uint64{m.D}, Outcome: outcomeX, IO: ex})
-		var osdErr *osd.Error
-		if !errors.As(err, &osdErr) || osdErr.Code != -75 || ex.Code != -75 || ex.ReplyFlags&cephosd.FlagOnDisk == 0 || outcomeX != cephfsWriteRefused {
-			t.Fatal("the guarded two-operation write was not refused whole", err, ex.Code, outcomeX)
-		}
-		ox["guarded_write"] = ex
-		ox["native_after_guarded_write"] = objectBytes(t, 0, imagesABC, [2]uint64{partC.IO.UserVersion, versionB})
-
-		// 6. The metadata flush reports what both writers may report: each
-		// one's own gap-free completed prefix, here A's end.
-		committed := cephfsWritersCommittedEnd(w1, w2)
-		if committed != m.A[1] || w1.completedEnd() != m.C[0]+m.C[1] {
-			t.Fatal("the writers' bound is not A's end below a completed C", committed, w1.completedEnd())
-		}
-		ox["committed_end"], ox["completed_end"] = committed, w1.completedEnd()
-		waitCap(t, f.Ino, "Fw for the flush", 15*time.Second, hasFw)
-		if err := agent.markDirty(f.Ino, committed, timeP, snapContext.Sequence, false, 0, nil); err != nil {
+	}
+	if len(split.Realms) == 0 || split.Realms[0].Ino != sc.dirIno || len(split.Realms[0].Snaps) != 1 || split.Realms[0].Seq != split.Realms[0].Snaps[0] || split.Realms[0].Parent != 1 {
+		t.Fatalf("the split realm differs: %+v", split)
+	}
+	snapID := split.Realms[0].Snaps[0]
+	st = sc.open(t, f.Ino, cephFileModeRDWR, f.Name+" after snapshot")
+	if st.Cap.Realm != sc.dirIno {
+		t.Fatalf("the reopened file's cap realm %#x is not the snapshotted directory %#x", st.Cap.Realm, sc.dirIno)
+	}
+	sc.ensureMaxSize(t, f, sc.plan.SnapV2Offset+sc.plan.SnapV2Size)
+	f.SnapContext = sc.snapc(t, f.Ino)
+	if f.SnapContext.Sequence != snapID || !slices.Equal(f.SnapContext.Snapshots, []uint64{snapID}) || f.SnapContext.Sequence <= before.Sequence {
+		t.Fatalf("the snap context after the snapshot differs: %+v (snapshot %d, before %+v)", f.SnapContext, snapID, before)
+	}
+	f.MTime = sc.newMTime(f.Ino)
+	if err := sc.osdIO.write(f.Ino, sc.layout, sc.plan.SnapV2Offset, sc.snapV2, f.SnapContext, f.MTime, sc.truncOf(f.Ino)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.agent.markDirty(f.Ino, sc.plan.SnapV2Offset+sc.plan.SnapV2Size, f.MTime, f.SnapContext.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.FlushAck = nil
+	sc.flush(t, f)
+	if f.FlushMessage.SnapFollows != snapID {
+		t.Fatalf("the flush after the snapshot follows %d, not the snapshot %d", f.FlushMessage.SnapFollows, snapID)
+	}
+	sc.closeFile(t, f, cephFileModeRDWR)
+	// Every object the second write touched was cloned at the snapshot:
+	// the clone keeps the old size, and its overlap with the head is the
+	// old extent minus the rewritten range (make_writeable).
+	lists := map[string]any{}
+	for objno, oldSize := range oldSizes {
+		list, err := sc.osdIO.listSnaps(f.Ino, objno)
+		if err != nil {
 			t.Fatal(err)
 		}
-		f.MTime = timeP
-		flush(t, f)
-		if msg := f.FlushMessage; msg.Size != committed || msg.MTime != timeP || msg.SnapFollows != snapContext.Sequence {
-			t.Fatalf("accepted flush differs: %+v", msg)
+		lists[cephfsObjectName(f.Ino, objno)] = list
+		newSize := max(oldSize, touched[objno])
+		if _, rewritten := touched[objno]; !rewritten {
+			if len(list.Clones) != 1 || list.Clones[0].ID != cephosd.NoSnap {
+				t.Fatalf("untouched object %d was cloned: %+v", objno, list)
+			}
+			continue
 		}
-		acceptedAt := f.FlushAck.Received
-		ox["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
-
-		// 7. Independent observation: the file is A alone with P's time; the
-		// objects hold A and C, and B, which no writer reported.
-		stat := req(t, "stat", f.Name).Native.Stat
-		if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != committed || stat.MTime != int64(timeP.Seconds) {
-			t.Fatal("native metadata after the prefix flush differs", stat)
-		}
-		f.NativeStat = stat
-		versions := [2]uint64{partC.IO.UserVersion, versionB}
-		ox["native_object_bytes"] = objectBytes(t, committed, imagesABC, versions)
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{m.A, m.B, m.C}))
-		found := lookup(t, dirIno, f.Name)
-		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeP {
-			t.Fatalf("MDS metadata differs: size %d mtime %+v", found.Size, found.MTime)
-		}
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, trunc)
-		if err != nil || !bytes.Equal(head[:m.A[1]], dataA) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], dataB) || !bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], dataC) ||
-			!bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
-			t.Fatal("Go head bytes differ from A, B, C and no D", err)
-		}
-
-		// 8. The consumer's rules: each object write was invoked once, the
-		// ledgers refuse a retry of every completed or unknown write, and no
-		// cap message or max_size request of either writer reported more than
-		// the bound. The versions read after each unknown call did not change,
-		// so no later application of those writes happened. A native read waits until the
-		// writer closed the file: while a client holds Fw the native reader
-		// has no Fc, and Client::_read_sync then returns object bytes past
-		// the file size until a short object read.
-		closeFile(t, f, cephFileModeRDWR)
-		nativeRead(t, f, f.Name, dataA)
-		for i, want := range []bool{false, false, false, true} {
-			if (w1.mayResend(i) == nil) != want {
-				t.Fatal("writer 1's recovery rule differs", i, w1.Writes[i].Outcome)
+		var modified [2]uint64
+		for _, e := range sc.layout.fileToExtents(sc.plan.SnapV2Offset, sc.plan.SnapV2Size) {
+			if e.ObjectNo == objno {
+				modified = [2]uint64{e.Offset, e.Length}
 			}
 		}
-		if writes1, writes2 := writesOf(osdIO), writesOf(osdIO2); len(writes1) != 4 || len(writes2) != 1 {
-			t.Fatal("the consumer invoked an object write more than once", len(writes1), len(writes2))
-		} else {
-			ox["object_writes"] = map[string]any{"writer1": writes1, "writer2": writes2}
+		var overlap []cephosd.Extent
+		if modified[0] > 0 {
+			overlap = append(overlap, cephosd.Extent{Offset: 0, Length: min(modified[0], oldSize)})
 		}
-		var capUpdates []cephfsDirtyEvent
-		for _, a := range []*cephfsCapAgent{agent, agent2} {
-			d, _ := a.dirtyState(f.Ino)
-			for _, ev := range d.Events {
-				if ev.Kind == "cap-update" {
-					capUpdates = append(capUpdates, ev)
+		if end := modified[0] + modified[1]; end < oldSize {
+			overlap = append(overlap, cephosd.Extent{Offset: end, Length: oldSize - end})
+		}
+		if len(list.Clones) != 2 || list.Sequence != snapID {
+			t.Fatalf("object %d clones differ: %+v", objno, list)
+		}
+		clone, head := list.Clones[0], list.Clones[1]
+		if clone.ID != snapID || !slices.Equal(clone.Snapshots, []uint64{snapID}) || clone.Size != oldSize || !slices.Equal(clone.Overlap, overlap) ||
+			head.ID != cephosd.NoSnap || head.Size != newSize {
+			t.Fatalf("object %d clone differs: %+v (want clone %d size %d overlap %+v, head size %d)", objno, list, snapID, oldSize, overlap, newSize)
+		}
+	}
+	sc.facts["snapshot"] = map[string]any{"snap_id": snapID, "split": split, "v1_flush": v1Flush, "pre_snapshot_lists": preLists, "lists": lists, "native_snapshot": created.Native.Stat}
+	// The snapshot through the OSD (snap id reads) and natively.
+	old, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sc.plan.SnapV1Size, snapID, sc.truncOf(f.Ino))
+	if err != nil || len(holes) != 0 || !bytes.Equal(old, sc.snapV1) {
+		t.Fatal("Go snapshot read differs from the pre-snapshot bytes", err, holes)
+	}
+	sc.nativeRead(t, nil, "snapshot-file", sc.snapV1)
+	sc.nativeRead(t, f, f.Name, sc.snapHead)
+	ss := sc.req(t, "stat", "snapshot-file")
+	sc.facts["native_snapshot_file"] = ss.Native.Stat
+	if !ss.Native.Stat.Exists || ss.Native.Stat.Size != sc.plan.SnapV1Size || ss.Native.Stat.MTime != int64(mtime1.Seconds) {
+		t.Fatalf("native stat of the snapshot file differs: %+v", ss.Native.Stat)
+	}
+	native := sc.nativeObjects(t, f.Name, f.Ino)
+	f.NativeObjects = native
+	for i, n := range native {
+		goList := lists[cephfsObjectName(f.Ino, uint64(i))].(osd.SnapshotList)
+		if n.Snaps == nil || !matchesNativeSnapSequence(t, n.Snaps.Seq, goList.Sequence) || len(n.Snaps.Clones) != len(goList.Clones) {
+			t.Fatalf("native listsnaps of object %d differs: %+v vs %+v", i, n.Snaps, goList)
+		}
+		for j, c := range n.Snaps.Clones {
+			g := goList.Clones[j]
+			var overlap [][2]uint64
+			for _, o := range g.Overlap {
+				overlap = append(overlap, [2]uint64{o.Offset, o.Length})
+			}
+			if c.Head != (g.ID == cephosd.NoSnap) || !c.Head && c.ID != g.ID || c.Size != g.Size || !slices.Equal(c.Snapshots, g.Snapshots) ||
+				len(c.Overlaps) != len(overlap) || len(overlap) != 0 && !slices.Equal(c.Overlaps, overlap) {
+				t.Fatalf("native clone %d of object %d differs: %+v vs %+v", j, i, c, g)
+			}
+		}
+	}
+}
+
+func (sc *dataScenario) uncertainAndRefusedCapSendsRecoveredAcrossMDSRestart(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "capsnap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	sizes := [2]uint64{sc.plan.CapSnapSizes[0], sc.plan.CapSnapSizes[1]}
+	sc.ensureMaxSize(t, f, sizes[1])
+	if c, _ := sc.agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
+		t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
+	}
+	trunc := sc.truncOf(f.Ino)
+	context := sc.snapc(t, f.Ino)
+	gen1 := cephfsDataStream(sc.plan.Seeds["capsnap-file-a"], sizes[0])
+	gen2 := cephfsDataStream(sc.plan.Seeds["capsnap-file-b"], sizes[1])
+	image := append(slices.Clone(gen1), gen2[sizes[0]:]...)
+	var times [2]cephmds.Time
+	// Each data write completes (ONDISK) before its metadata flush is
+	// prepared; recovery never repeats it.
+	times[0] = sc.newMTime(f.Ino)
+	if err := sc.osdIO.write(f.Ino, sc.layout, 0, gen1, context, times[0], trunc); err != nil {
+		t.Fatal(err)
+	}
+	uncertain, err := sc.agent.prepareHeadFlush(f.Ino, sizes[0], times[0], context.Sequence)
+	if err != nil {
+		t.Fatal("prepare the first UPDATE", err)
+	}
+	prepareRefused := func() *cephfsHeadFlush {
+		times[1] = sc.newMTime(f.Ino)
+		if err := sc.osdIO.write(f.Ino, sc.layout, sizes[0], gen2[sizes[0]:], context, times[1], trunc); err != nil {
+			t.Fatal(err)
+		}
+		refused, err := sc.agent.prepareHeadFlush(f.Ino, sizes[1], times[1], context.Sequence)
+		if err != nil {
+			t.Fatal("prepare the second UPDATE", err)
+		}
+		return refused
+	}
+	sc.osdIO.mu.Lock()
+	for _, op := range sc.osdIO.log {
+		if op.Leaf == sc.osdIO.leaf && (op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0) {
+			sc.osdIO.mu.Unlock()
+			t.Fatal("first data generation lacks ONDISK completion", op)
+		}
+	}
+	sc.osdIO.mu.Unlock()
+	recoveryFacts := map[string]any{"context": context, "sizes": sizes}
+	sc.facts["cap_send_recovery"] = recoveryFacts
+	var refused *cephfsHeadFlush
+	sc.connection, sc.session, sc.agent, sc.target, refused = sc.restartData(recoveryFacts).recoverUncertainCapSends(t, sc.ctx, uncertain, prepareRefused)
+	written := sc.osdIO.leafWrites()
+	recoveryFacts["writeback"] = written
+	for _, op := range written {
+		if op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
+			t.Fatal("data generation lacks independent ONDISK completion metadata", op)
+		}
+	}
+	var acks [2]*cephfsFlushAck
+	deadline := time.Now().Add(15 * time.Second)
+	for acks[0] == nil || acks[1] == nil {
+		for _, ack := range sc.agent.snapshot().FlushAcks {
+			for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
+				if ack.Transaction == flush.Transaction && acks[i] == nil {
+					a := ack
+					acks[i] = &a
 				}
 			}
 		}
-		if tids := agent.dirtyFlushesSince(f.Ino, acceptedAt); len(tids) != 0 {
+		if (acks[0] == nil || acks[1] == nil) && !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatalf("recovered UPDATE FLUSH_ACKs missing: %+v", sc.agent.snapshot().FlushAcks)
+		}
+	}
+	current, _ := sc.agent.cap(f.Ino)
+	for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
+		last := flush.Attempts[len(flush.Attempts)-1]
+		a := acks[i]
+		if a.Caps.Op != cephmds.CapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
+			!last.Admitted || last.Generation != sc.session.Status().Generation || a.Received.Before(last.Started) {
+			t.Fatalf("FLUSH_ACK %d does not correlate with its explicit recovery send: %+v %+v", i, a, last)
+		}
+	}
+	if acks[1].Arrival <= acks[0].Arrival {
+		t.Fatal("recovered FLUSH_ACKs arrived out of flush order", acks)
+	}
+	if k0, k1 := uncertain.Attempts[len(uncertain.Attempts)-1].Kind, refused.Attempts[len(refused.Attempts)-1].Kind; k0 != "resubmit" || k1 != "first-send" ||
+		len(uncertain.Attempts) != 2 || len(refused.Attempts) != 2 || refused.Attempts[0].Admitted || !uncertain.Attempts[0].Admitted {
+		t.Fatal("recovery attempt classes differ", uncertain.Attempts, refused.Attempts)
+	}
+	recoveryFacts["flushes"] = []cephfsHeadFlush{cloneCephFSHeadFlush(uncertain), cloneCephFSHeadFlush(refused)}
+	recoveryFacts["acks"] = acks
+	f.MTime = times[1]
+	sc.closeFile(t, f, cephFileModeRDWR)
+	head, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sizes[1], cephosd.NoSnap, trunc)
+	if err != nil || len(holes) != 0 || !bytes.Equal(head, image) {
+		t.Fatal("Go head bytes differ after cap-send recovery", err, holes)
+	}
+	sc.nativeRead(t, f, f.Name, image)
+	stat := sc.req(t, "stat", f.Name).Native.Stat
+	if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != sizes[1] || stat.MTime != int64(times[1].Seconds) {
+		t.Fatal("native metadata after cap-send recovery differs", stat)
+	}
+	f.NativeStat = stat
+	recoveryFacts["native_stat"] = stat
+}
+
+func (sc *dataScenario) revokeTimeWritebackInterruptedLatchedAndEvicted(t *testing.T) {
+	shared := sc.files["shared-file"]
+	if shared == nil || shared.Ino == 0 {
+		t.Fatal("the shared file of the revoke-time writeback is missing")
+	}
+	f := &cephfsDataFileEvidence{Name: shared.Name, Ino: shared.Ino}
+	rw := map[string]any{"file": f}
+	sc.facts["revoke_writeback"] = rw
+	st := sc.open(t, f.Ino, cephFileModeRDWR, f.Name)
+	f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	sc.waitCap(t, f.Ino, "Fwb for the buffered write", 15*time.Second, func(c cephfsCap) bool {
+		return c.Issued&(cephCapFileWR|cephCapFileBuffer) == cephCapFileWR|cephCapFileBuffer
+	})
+	sc.ensureMaxSize(t, f, sc.plan.SharedSize)
+	trunc := sc.truncOf(f.Ino)
+	context := sc.snapc(t, f.Ino)
+	f.Truncate, f.SnapContext = &trunc, context
+	// A overwrites file range [0, 64 KiB), the first extent of object 0;
+	// B overwrites [64 KiB, 128 KiB), the first extent of object 1. Both
+	// stay inside the file, so the size does not tell the branches apart;
+	// their bytes do.
+	su := sc.plan.StripeUnit
+	extA, extB := sc.layout.fileToExtents(0, su), sc.layout.fileToExtents(su, su)
+	if len(extA) != 1 || len(extB) != 1 || extA[0].ObjectNo == extB[0].ObjectNo || su*2 > sc.plan.SharedSize {
+		t.Fatal("A and B must each be one extent of a distinct object", extA, extB)
+	}
+	dataA := cephfsDataStream("ceph-msgr-cephfs-data-revoke-a:"+sc.oracle.Token, su)
+	dataB := cephfsDataStream("ceph-msgr-cephfs-data-revoke-b:"+sc.oracle.Token, su)
+	imageA := slices.Clone(sc.sharedPayload)
+	copy(imageA[:su], dataA)
+	imageAB := slices.Clone(imageA)
+	copy(imageAB[su:2*su], dataB)
+	ledger := &cephfsWritebackLedger{}
+	rw["ledger"], rw["context"], rw["extents"] = ledger, context, map[string]any{"a": extA[0], "b": extB[0]}
+	identity := sc.client.Snapshot()
+	gidArg, nonceArg := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10)
+
+	// 1. A completes (ONDISK) and its metadata flush is acknowledged.
+	timeA := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "revoke-a", writebackRange{ino: f.Ino, layout: sc.layout, offset: 0, data: dataA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		t.Fatal("A did not complete", out, ledger.Writes)
+	}
+	if err := sc.agent.markDirty(f.Ino, sc.plan.SharedSize, timeA, context.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.MTime = timeA
+	sc.flush(t, f)
+	rw["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
+
+	// 2. B is buffered; only the revoke callback writes it back, holding
+	// it as the native client may before _flush.
+	_, n := sc.observe(t)
+	if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
+		t.Fatal("native session address does not carry the shared nonce", n)
+	}
+	const callbackHold = 15 * time.Second
+	timeB := sc.newMTime(f.Ino)
+	buffered := time.Now()
+	if err := sc.agent.markDirty(f.Ino, sc.plan.SharedSize, timeB, context.Sequence, true, callbackHold,
+		ledger.bufferedWriteback(sc.osdIO, "revoke-b", writebackRange{ino: f.Ino, layout: sc.layout, offset: su, data: dataB, snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. A native reader starts while no drop is active: LibCephFS checks
+	// pool permission with its own OSD operations before it waits for
+	// capabilities. Its open makes the MDS revoke FILE_BUFFER; inside the
+	// callback's hold the owned OSD starts dropping client messages after
+	// Messenger receipt, so the callback's writeback of B is dropped.
+	rw["reader_started"] = sc.req(t, "reader-start", "").Reader
+	var revokedAt time.Time
+	deadline := time.Now().Add(callbackHold / 2)
+	for revokedAt.IsZero() {
+		d, _ := sc.agent.dirtyState(f.Ino)
+		for _, ev := range d.Events {
+			if ev.Kind == "revoke" && !ev.At.Before(buffered) && strings.Contains(ev.Revoked, "b") {
+				revokedAt = ev.At
+				break
+			}
+		}
+		if revokedAt.IsZero() && !pollAgain(deadline, 20*time.Millisecond) {
+			t.Fatalf("the native reader did not make the MDS revoke FILE_BUFFER: %+v", d.Events)
+		}
+	}
+	rw["osd_drop"] = sc.req(t, "osd-drop-on", "").OSDDrop
+	dropApplied := time.Now()
+	rw["revoke_to_drop_ms"] = dropApplied.Sub(revokedAt).Milliseconds()
+	var latched cephfsDirtyFile
+	deadline = revokedAt.Add(callbackHold + 30*time.Second)
+	for latched.Latch == nil {
+		latched, _ = sc.agent.dirtyState(f.Ino)
+		if latched.Latch == nil && !pollAgain(deadline, 20*time.Millisecond) {
+			t.Fatalf("the revoke-time writeback did not latch: %+v", latched)
+		}
+	}
+	rw["latch"] = latched.Latch
+	if l := latched.Latch; l.Source != "revoke-callback" || l.Outcome != cephfsWriteUncertain || !slices.Equal(l.Extents, []string{cephfsWriteUncertain}) ||
+		!latched.Buffered || !l.Began.After(dropApplied) {
+		t.Fatalf("the interrupted revoke-time writeback is not an uncertain latch that began after the drop: %+v", l)
+	}
+	if len(ledger.Writes) != 2 || ledger.Writes[1].Phase != "revoke-b" || ledger.Writes[1].Outcome != cephfsWriteUncertain {
+		t.Fatal("B's writeback ledger differs", ledger.Writes)
+	}
+	uncertain := ledger.Writes[1].IO
+	if uncertain.Submission == nil || uncertain.Submission.GlobalID != identity.GlobalID || uncertain.Submission.MapEpoch == 0 || uncertain.ObjectNo != extB[0].ObjectNo ||
+		uncertain.Offset != extB[0].Offset || uncertain.Length != extB[0].Length || uncertain.RequestSHA256 == "" {
+		t.Fatalf("uncertain write identity differs: %+v", uncertain)
+	}
+	rw["uncertain_write"] = uncertain
+	var dropLog *nativeMDSCephFSDataOSDDropLog
+	deadline = time.Now().Add(15 * time.Second)
+	for {
+		r, err := sc.nativeControl.request(sc.ctx, "osd-log", gidArg, nonceArg)
+		if err != nil {
+			t.Fatal("OSD drop log", err)
+		}
+		dropLog = r.OSDLog
+		if len(dropLog.Lines) != 0 {
+			break
+		}
+		if !pollAgain(deadline, 200*time.Millisecond) {
+			t.Fatal("owned OSD did not record the attributed drop of the revoke-time write")
+		}
+	}
+	rw["osd_drop_log"] = dropLog
+	if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
+		t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
+	}
+	pending := sc.req(t, "reader-status", "").Reader
+	rw["reader_pending_during_drop"] = pending
+	if pending.State != "running" {
+		t.Fatal("the native reader ended while FILE_BUFFER was held", pending)
+	}
+	rw["osd_drop_restored"] = sc.req(t, "osd-drop-off", "").OSDDrop
+	restored := time.Now()
+
+	// 4. The obligation outlives the drop: the reader still waits, B is not
+	// resubmitted and FILE_BUFFER is still implemented.
+	const held = 3 * time.Second
+	time.Sleep(held)
+	still := sc.req(t, "reader-status", "").Reader
+	rw["reader_pending_after_restore"] = still
+	if still.State != "running" {
+		t.Fatal("the native reader ended before the explicit decision", still)
+	}
+	if d, _ := sc.agent.dirtyState(f.Ino); d.Latch == nil || !d.Buffered || len(ledger.Writes) != 2 || len(sc.osdIO.leafWrites()) != 2 {
+		t.Fatal("the latched writeback was resubmitted or resolved without a decision", d.Latch, len(ledger.Writes))
+	}
+	if c, _ := sc.agent.cap(f.Ino); c.Implemented&cephCapFileBuffer == 0 {
+		t.Fatal("FILE_BUFFER was released before the decision", cephCapString(c.Implemented))
+	}
+
+	// 5. The consumer's explicit decision evicts the uncertain buffered
+	// data; the revoke completes and the reader reaches a terminal result.
+	evictedAt := time.Now()
+	msg, sent, err := sc.agent.evictBuffered(f.Ino)
+	if err != nil || !sent || msg.Caps&cephCapFileBuffer != 0 {
+		t.Fatal("eviction did not release FILE_BUFFER", msg, sent, err)
+	}
+	rw["eviction_update"] = msg
+	result := sc.req(t, "reader-wait", "")
+	rw["reader_result"], rw["reader_timings_ns"] = result.Reader, result.Native.TimingsNS
+	got, want := *result.Native.Read, cephfsDataDigest(imageA)
+	if got.Length != want.Length || got.SHA256 != want.SHA256 || !slices.Equal(got.Chunks, want.Chunks) || result.Native.Stat == nil || result.Native.Stat.Size != sc.plan.SharedSize {
+		branch := "neither"
+		if got.SHA256 == cephfsDataDigest(imageAB).SHA256 {
+			branch = "the A+B"
+		}
+		t.Fatalf("the native reader did not see the A branch (it saw %s branch): length %d", branch, got.Length)
+	}
+	f.NativeRead, f.NativeStat = &got, result.Native.Stat
+	if read := time.Duration(result.Native.TimingsNS["read"]); read < evictedAt.Sub(restored) {
+		t.Fatalf("the native read completed %v after its start, before the %v the obligation was held after the drop", read, evictedAt.Sub(restored))
+	}
+
+	// 6. Independent observation: native object sizes and Go head bytes
+	// show A landed and B did not.
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{{0, sc.plan.SharedSize}}))
+	head, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sc.plan.SharedSize, cephosd.NoSnap, trunc)
+	if err != nil || len(holes) != 0 || !bytes.Equal(head, imageA) {
+		t.Fatal("Go head bytes differ from the A branch", err, holes)
+	}
+	d, _ := sc.agent.dirtyState(f.Ino)
+	rw["dirty_events"] = d.Events
+	if d.Latch != nil || d.Buffered || len(d.Resolved) != 1 || d.Resolved[0].Decision != "evicted" || d.Resolved[0].Outcome != cephfsWriteUncertain {
+		t.Fatalf("the eviction lost the uncertain outcome: %+v", d)
+	}
+	writebacks, release := 0, -1
+	for i, ev := range d.Events {
+		if ev.At.Before(buffered) {
+			continue
+		}
+		switch {
+		case ev.Kind == "data-writeback":
+			writebacks++
+			if ev.Error == "" {
+				t.Fatal("a revoke-time writeback was reported complete", ev)
+			}
+		case ev.Kind == "cap-update" && ev.At.Before(evictedAt) && !strings.Contains(ev.Caps, "b"):
+			t.Fatalf("FILE_BUFFER was released before the decision: %+v", ev)
+		case ev.Kind == "cap-update" && !ev.At.Before(evictedAt) && release < 0:
+			release = i
+		}
+	}
+	if writebacks != 1 || release < 0 || strings.Contains(d.Events[release].Caps, "b") {
+		t.Fatalf("writeback attempts or the release after the decision differ: %d %+v", writebacks, d.Events)
+	}
+	if ledger.mayResend(1) == nil || len(sc.osdIO.leafWrites()) != 2 {
+		t.Fatal("the uncertain B became resendable or was resubmitted")
+	}
+	rw["object_writes"] = sc.osdIO.leafWrites()
+	sc.closeFile(t, f, cephFileModeRDWR)
+	sc.revoke = &cephfsRevokeWriteback{Ino: f.Ino, Offset: su, Length: su, Context: context, Trunc: trunc, ImageA: imageA, Ledger: ledger}
+}
+
+func (sc *dataScenario) interruptedWritebackFencedAcrossMDSRestartAndEviction(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "capsnap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	sizes := sc.plan.CapSnapSizes
+	sc.ensureMaxSize(t, f, sizes[2])
+	if c, _ := sc.agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
+		t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
+	}
+	trunc := sc.truncOf(f.Ino)
+	context := sc.snapc(t, f.Ino)
+	genA := cephfsDataStream(sc.plan.Seeds["capsnap-file-a"], sizes[0])
+	genB := cephfsDataStream(sc.plan.Seeds["capsnap-file-b"], sizes[1])
+	genC := cephfsDataStream(sc.plan.Seeds["capsnap-file-c"], sizes[2])
+	ledger := &cephfsWritebackLedger{}
+	wb := map[string]any{"context": context, "sizes": sizes, "ledger": ledger}
+	sc.facts["writeback_fence"] = wb
+	identityBefore := sc.client.Snapshot()
+	gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
+	expectedA := cephfsObjectSizes(sc.layout, [][2]uint64{{0, sizes[0]}})
+
+	// 1. Generation A: every object write completes (ONDISK) before its
+	// metadata flush, which reports only the committed end.
+	timeA := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "a", writebackRange{ino: f.Ino, layout: sc.layout, offset: 0, data: genA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted, cephfsWriteCompleted}) {
+		t.Fatal("generation A writeback did not complete", out, ledger.Writes)
+	}
+	if end := ledger.committedEnd(0); end != sizes[0] {
+		t.Fatal("generation A does not cover its size", end)
+	}
+	if err := sc.agent.markDirty(f.Ino, ledger.committedEnd(0), timeA, context.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.MTime = timeA
+	sc.flush(t, f)
+	if m := f.FlushMessage; m.Size != sizes[0] || m.MTime != timeA || m.SnapFollows != context.Sequence {
+		t.Fatalf("accepted flush differs: %+v", m)
+	}
+	acceptedAt := f.FlushAck.Received
+	wb["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
+
+	// 2. The writeback of B's tail is interrupted: the owned OSD drops
+	// client messages after Messenger receipt, so the bounded local wait
+	// ends without a reply. The consumer records an unknown outcome and
+	// never reports B's size in a metadata flush.
+	_, n := sc.observe(t)
+	if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
+		t.Fatal("native session address does not carry the shared nonce", n)
+	}
+	goAddress := n.Address
+	wb["go_session_address"] = goAddress
+	wb["osd_drop"] = sc.req(t, "osd-drop-on", "").OSDDrop
+	timeB := sc.newMTime(f.Ino)
+	uncertainAt := time.Now()
+	out := ledger.writeback(sc.osdIO, "b", writebackRange{ino: f.Ino, layout: sc.layout, offset: sizes[0], data: genB[sizes[0]:], snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second)
+	if !slices.Equal(out, []string{cephfsWriteUncertain}) {
+		t.Fatal("interrupted writeback was not an unknown outcome", out, ledger.Writes[len(ledger.Writes)-1])
+	}
+	uncertain := ledger.Writes[len(ledger.Writes)-1].IO
+	tail := sc.layout.fileToExtents(sizes[0], sizes[1]-sizes[0])
+	if len(tail) != 1 || uncertain.Submission == nil || uncertain.Submission.GlobalID != identityBefore.GlobalID || uncertain.Submission.MapEpoch == 0 ||
+		uncertain.ObjectNo != tail[0].ObjectNo || uncertain.Offset != tail[0].Offset || uncertain.Length != tail[0].Length || uncertain.RequestSHA256 == "" {
+		t.Fatalf("uncertain write identity differs: %+v", uncertain)
+	}
+	var dropLog *nativeMDSCephFSDataOSDDropLog
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		r, err := sc.nativeControl.request(sc.ctx, "osd-log", gidArg, nonceArg)
+		if err != nil {
+			t.Fatal("OSD drop log", err)
+		}
+		dropLog = r.OSDLog
+		if len(dropLog.Lines) != 0 {
+			break
+		}
+		if !pollAgain(deadline, 200*time.Millisecond) {
+			t.Fatal("owned OSD did not record the attributed drop of the interrupted write")
+		}
+	}
+	wb["osd_drop_log"] = dropLog
+	if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
+		t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
+	}
+	wb["osd_drop_restored"] = sc.req(t, "osd-drop-off", "").OSDDrop
+	if end := ledger.committedEnd(0); end != sizes[0] {
+		t.Fatal("the committed end moved past completed data", end)
+	}
+	if d, _ := sc.agent.dirtyState(f.Ino); d.Dirty != 0 || d.Flushing != 0 || d.Buffered {
+		t.Fatal("the uncertain write left dirty metadata", d)
+	}
+	// Independent observation: B never reached its object, which keeps
+	// generation A's size.
+	sc.checkObjects(t, f, expectedA)
+	wb["objects_after_interrupt"] = f.ObjectSizes
+
+	// 3. Owned MDS restart with the uncertain write outstanding.
+	restartFacts := map[string]any{}
+	wb["restart"] = restartFacts
+	preRestart := sc.agent
+	sc.connection, sc.session, sc.agent, sc.target = sc.restartData(restartFacts).restartAcrossInterruptedWriteback(t, sc.ctx, f.Ino)
+	after := sc.req(t, "stat", f.Name).Native.Stat
+	if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != sizes[0] || after.MTime != int64(timeA.Seconds) {
+		t.Fatal("the accepted flush did not survive the restart", after)
+	}
+	wb["native_stat_after_restart"] = after
+
+	// 4. Capability revoke by a native reader: it sees only completed data.
+	sc.nativeRead(t, f, f.Name, genA)
+	var revokes []cephfsDirtyEvent
+	for _, a := range []*cephfsCapAgent{preRestart, sc.agent} {
+		d, _ := a.dirtyState(f.Ino)
+		for _, ev := range d.Events {
+			if ev.Kind == "revoke" && !ev.At.Before(uncertainAt) && !slices.ContainsFunc(revokes, func(r cephfsDirtyEvent) bool { return r.At.Equal(ev.At) && r.Seq == ev.Seq }) {
+				revokes = append(revokes, ev)
+			}
+		}
+		if tids := a.dirtyFlushesSince(f.Ino, acceptedAt); len(tids) != 0 {
+			t.Fatal("a metadata flush followed the accepted one without completed writeback", tids)
+		}
+	}
+	wb["revokes"] = revokes
+	if len(revokes) == 0 {
+		t.Fatal("no capability revoke reached the writer while its write was uncertain")
+	}
+
+	// 5. Eviction fences this address instance: the client's later object
+	// write is refused by the OSD and is known not applied.
+	lostSeen := make(chan time.Time, 1)
+	go func(s *mds.Session) {
+		<-s.Done()
+		lostSeen <- time.Now()
+	}(sc.session)
+	evictedAt := time.Now()
+	evicted, err := sc.nativeControl.request(sc.ctx, "evict", gidArg)
+	if err != nil {
+		t.Fatal("evict the Go session", err)
+	}
+	wb["eviction"] = evicted.Mutation
+	if evicted.Mutation.Address != goAddress {
+		t.Fatal("eviction names another address", evicted.Mutation)
+	}
+	var entry *nativeMDSSessionsBlock
+	for i := range evicted.Blocklist {
+		if evicted.Blocklist[i].Address == goAddress && !evicted.Blocklist[i].Range {
+			entry = &evicted.Blocklist[i]
+		}
+	}
+	if entry == nil || entry.Until != evicted.Mutation.Until {
+		t.Fatal("the evicted address instance is not blocklisted", evicted.Blocklist)
+	}
+	select {
+	case lost := <-lostSeen:
+		wb["lost_after_evict_ms"] = lost.Sub(evictedAt).Milliseconds()
+	case <-time.After(40 * time.Second):
+		t.Fatal("evicted CephFS session did not end")
+	}
+	wb["evicted_session"], wb["evicted_session_error"] = sc.session.Status(), describeRecoveryError(sc.session.Err())
+	if sc.session.Status().State != mds.SessionLost {
+		t.Fatal("evicted session did not end Lost", sc.session.Status(), sc.session.Err())
+	}
+	select {
+	case <-sc.agent.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("evicted session's agent did not stop")
+	}
+	timeC := cephfsMDSTime(time.Now())
+	if !cephfsTimeAfter(timeC, timeB) {
+		timeC = cephmds.Time{Seconds: timeB.Seconds + 1}
+	}
+	out = ledger.writeback(sc.osdIO, "c", writebackRange{ino: f.Ino, layout: sc.layout, offset: sizes[1], data: genC[sizes[1]:], snapc: context, mtime: timeC, trunc: trunc}, 30*time.Second)
+	if !slices.Equal(out, []string{cephfsWriteFenced}) {
+		t.Fatal("the evicted client's object write was not fenced", out, ledger.Writes[len(ledger.Writes)-1])
+	}
+	for i, w := range ledger.Writes {
+		if err := ledger.mayResend(i); (err == nil) != (w.Outcome == cephfsWriteFenced) {
+			t.Fatal("recovery rule differs", i, w.Outcome, err)
+		}
+	}
+	wantWrites := 4
+	if sc.revoke != nil {
+		// The same fenced instance probes the revoke-time writeback's B
+		// extent with new bytes (never B's uncertain write again): the
+		// OSD refuses it with -EBLOCKLISTED, so it is known not applied.
+		probe := cephfsDataStream("ceph-msgr-cephfs-data-revoke-fence:"+sc.oracle.Token, sc.revoke.Length)
+		out := sc.revoke.Ledger.writeback(sc.osdIO, "revoke-fence", writebackRange{ino: sc.revoke.Ino, layout: sc.layout, offset: sc.revoke.Offset, data: probe, snapc: sc.revoke.Context, mtime: timeC, trunc: sc.revoke.Trunc}, 30*time.Second)
+		fenced := sc.revoke.Ledger.Writes[len(sc.revoke.Ledger.Writes)-1]
+		if !slices.Equal(out, []string{cephfsWriteFenced}) || fenced.IO.OSDError != cephEBLOCKLISTED {
+			t.Fatal("the evicted client's probe of the revoke-time extent was not fenced", out, fenced)
+		}
+		wb["revoke_fence_probe"] = fenced
+		wantWrites++
+	}
+
+	// 6. Recovery through a new client instance: it repeats no write,
+	// resends nothing uncertain and finds only generation A's data.
+	wb["evicted_agent"] = sc.agent.snapshot()
+	sc.osdIO.reset()
+	if err := sc.connection.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sc.dials = newRecoveryDials(true, sc.nativeControl.fresh.MDS.Endpoint)
+	sc.client = recoveryClient(sc.top, sc.ctx, sc.identity, sc.keyFile, sc.dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+	replacement := sc.client.Snapshot()
+	if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
+		t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
+	}
+	sc.gid, sc.nativeControl.goGID, sc.osdIO.client = replacement.GlobalID, replacement.GlobalID, sc.client
+	wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.AddressNonce}
+	wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
+	sc.connection, err = mds.Open(sc.ctx, sc.client, sc.target)
+	if err != nil {
+		t.Fatal("open the replacement client's MDS", err)
+	}
+	sc.session, err = sc.connection.OpenSession(sc.ctx, mds.SessionOptions{Metadata: sc.metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	if err != nil {
+		t.Fatal("open the replacement CephFS session", err)
+	}
+	sc.agent = startCephFSCapAgent(sc.ctx, sc.session)
+	_, n = sc.observe(t)
+	if err := checkNativeCephFSSession(n, sc.identity, sc.metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
+		t.Fatal("replacement native session differs", n, err)
+	}
+	sc.checkObjects(t, f, expectedA)
+	wb["objects_after_recovery"] = f.ObjectSizes
+	found := sc.lookup(t, sc.dirIno, f.Name)
+	if found.Ino != f.Ino || found.Size != sizes[0] || found.MTime != timeA {
+		t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
+	}
+	// The inode was never truncated: the replacement sends the same state.
+	head, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sizes[0], cephosd.NoSnap, trunc)
+	if err != nil || len(holes) != 0 || !bytes.Equal(head, genA) {
+		t.Fatal("Go head bytes after recovery differ", err, holes)
+	}
+	sc.nativeRead(t, f, f.Name, genA)
+	stat := sc.req(t, "stat", f.Name).Native.Stat
+	if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != sizes[0] || stat.MTime != int64(timeA.Seconds) {
+		t.Fatal("native metadata after recovery differs", stat)
+	}
+	f.NativeStat = stat
+	if sc.revoke != nil {
+		// Neither the evicted B nor the fenced probe reached shared-file.
+		wb["revoke_native_after_recovery"] = sc.nativeRead(t, nil, "shared-file", sc.revoke.ImageA).Native.Read
+		head, holes, err := sc.osdIO.read(sc.revoke.Ino, sc.layout, 0, uint64(len(sc.revoke.ImageA)), cephosd.NoSnap, sc.revoke.Trunc)
+		if err != nil || len(holes) != 0 || !bytes.Equal(head, sc.revoke.ImageA) {
+			t.Fatal("Go head bytes of the revoke-time file differ after recovery", err, holes)
+		}
+	}
+	writes := sc.osdIO.leafWrites()
+	wb["object_writes"] = writes
+	if len(writes) != wantWrites || len(ledger.Writes) != 4 || ledger.count(cephfsWriteCompleted, "a") != 2 || ledger.count(cephfsWriteUncertain, "b") != 1 ||
+		ledger.count(cephfsWriteFenced, "c") != 1 {
+		t.Fatal("object writes were repeated or misclassified", len(writes), ledger.Writes)
+	}
+}
+
+func (sc *dataScenario) mixedWritebackPrefixFlushedAcrossMDSRestart(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "capsnap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	m, err := cephfsMixedWritebackPlan(sc.layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.ensureMaxSize(t, f, m.end())
+	if c, _ := sc.agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
+		t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
+	}
+	trunc := sc.truncOf(f.Ino)
+	context := sc.snapc(t, f.Ino)
+	f.Truncate, f.SnapContext = &trunc, context
+	dataA := cephfsDataStream("ceph-msgr-cephfs-data-mixed-a:"+sc.oracle.Token, m.A[1])
+	dataB := cephfsDataStream("ceph-msgr-cephfs-data-mixed-b:"+sc.oracle.Token, m.B[1])
+	dataC := cephfsDataStream("ceph-msgr-cephfs-data-mixed-c:"+sc.oracle.Token, m.C[1])
+	ledger := &cephfsWritebackLedger{}
+	mx := map[string]any{"file": f, "plan": m, "context": context, "ledger": ledger,
+		"extents": map[string]any{"a": sc.layout.fileToExtents(m.A[0], m.A[1]), "b": sc.layout.fileToExtents(m.B[0], m.B[1]), "c": sc.layout.fileToExtents(m.C[0], m.C[1])}}
+	sc.facts["mixed_writeback"] = mx
+	identityBefore := sc.client.Snapshot()
+	gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
+
+	// 1. A, the prefix, completes (ONDISK). No metadata is flushed yet.
+	timeA := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "a", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.A[0], data: dataA, snapc: context, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		t.Fatal("A did not complete", out, ledger.Writes)
+	}
+
+	// 2. B is interrupted: the owned OSD drops client messages after
+	// Messenger receipt, the bounded local wait ends without a reply and
+	// the consumer records an unknown outcome.
+	_, n := sc.observe(t)
+	if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
+		t.Fatal("native session address does not carry the shared nonce", n)
+	}
+	mx["osd_drop"] = sc.req(t, "osd-drop-on", "").OSDDrop
+	timeB := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "b", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.B[0], data: dataB, snapc: context, mtime: timeB, trunc: trunc}, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
+		t.Fatal("B was not an unknown outcome", out, ledger.Writes[len(ledger.Writes)-1])
+	}
+	uncertain := ledger.Writes[1].IO
+	extB := sc.layout.fileToExtents(m.B[0], m.B[1])[0]
+	if uncertain.Submission == nil || uncertain.Submission.GlobalID != identityBefore.GlobalID || uncertain.Submission.MapEpoch == 0 ||
+		uncertain.ObjectNo != extB.ObjectNo || uncertain.Offset != extB.Offset || uncertain.Length != extB.Length || uncertain.RequestSHA256 == "" {
+		t.Fatalf("uncertain write identity differs: %+v", uncertain)
+	}
+	mx["uncertain_write"] = uncertain
+	var dropLog *nativeMDSCephFSDataOSDDropLog
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		r, err := sc.nativeControl.request(sc.ctx, "osd-log", gidArg, nonceArg)
+		if err != nil {
+			t.Fatal("OSD drop log", err)
+		}
+		dropLog = r.OSDLog
+		if len(dropLog.Lines) != 0 {
+			break
+		}
+		if !pollAgain(deadline, 200*time.Millisecond) {
+			t.Fatal("owned OSD did not record the attributed drop of B")
+		}
+	}
+	mx["osd_drop_log"] = dropLog
+	if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
+		t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
+	}
+	mx["osd_drop_restored"] = sc.req(t, "osd-drop-off", "").OSDDrop
+
+	// 3. C, beyond B, is a new deliberate write on A's object; B is not
+	// resent. It completes, so the ledger holds a completed end past the gap.
+	timeC := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "c", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.C[0], data: dataC, snapc: context, mtime: timeC, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		t.Fatal("C did not complete", out, ledger.Writes)
+	}
+	if writes := sc.osdIO.leafWrites(); len(writes) != 3 || len(ledger.Writes) != 3 || writes[2].ObjectNo == uncertain.ObjectNo {
+		t.Fatal("B was resubmitted or C reached B's object", len(writes), ledger.Writes)
+	}
+
+	// 4. The metadata flush reports the contiguous completed prefix only,
+	// not C's end, with C's time as the last modification.
+	committed := ledger.committedEnd(0)
+	mx["committed_end"], mx["completed_end"] = committed, ledger.completedEnd()
+	if committed != m.A[1] || ledger.completedEnd() != m.end() {
+		t.Fatal("the committed end is not A's end below a completed C", committed, ledger.completedEnd())
+	}
+	if err := sc.agent.markDirty(f.Ino, committed, timeC, context.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.MTime = timeC
+	sc.flush(t, f)
+	if msg := f.FlushMessage; msg.Size != committed || msg.MTime != timeC || msg.SnapFollows != context.Sequence {
+		t.Fatalf("accepted flush differs: %+v", msg)
+	}
+	acceptedAt := f.FlushAck.Received
+	mx["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
+	// Independent observation before the restart: A and C landed in
+	// object 0, B's object does not exist.
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{m.A, m.C}))
+	mx["objects_before_restart"] = f.ObjectSizes
+
+	// 5. Owned MDS restart with B still uncertain and no dirty metadata.
+	restartFacts := map[string]any{}
+	mx["restart"] = restartFacts
+	preRestart := sc.agent
+	sc.connection, sc.session, sc.agent, sc.target = sc.restartData(restartFacts).restartAcrossInterruptedWriteback(t, sc.ctx, f.Ino)
+	after := sc.req(t, "stat", f.Name).Native.Stat
+	if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != committed || after.MTime != int64(timeC.Seconds) {
+		t.Fatal("the accepted prefix flush did not survive the restart", after)
+	}
+	mx["native_stat_after_restart"] = after
+
+	// 6. Independent observation on the new incarnation: the file is A
+	// only; object 0 holds exactly A then C and B's object is absent.
+	sc.nativeRead(t, f, f.Name, dataA)
+	content := sc.req(t, "object-bytes", f.Name).Native
+	if content.Stat == nil || !content.Stat.Exists || content.Stat.Ino != f.Ino || content.Stat.Size != committed {
+		t.Fatal("native object-bytes view differs", content.Stat)
+	}
+	mx["native_object_bytes"] = content.Objects
+	if err := cephfsCheckObjectContent(content.Objects, f.Ino, sc.plan.ObjectCounts[f.Name], cephfsObjectImages(sc.layout, []cephfsFileWrite{{m.A[0], dataA}, {m.C[0], dataC}})); err != nil {
+		t.Fatal(err)
+	}
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{m.A, m.C}))
+	found := sc.lookup(t, sc.dirIno, f.Name)
+	if found.Ino != f.Ino || found.Size != committed || found.MTime != timeC {
+		t.Fatalf("MDS metadata after the restart differs: size %d mtime %+v", found.Size, found.MTime)
+	}
+	head, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, m.end(), cephosd.NoSnap, trunc)
+	if err != nil || len(holes) != 1 || holes[extB.ObjectNo] != "missing" || !bytes.Equal(head[:m.A[1]], dataA) ||
+		!bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) || !bytes.Equal(head[m.C[0]:], dataC) {
+		t.Fatal("Go head bytes differ from A, a hole at B and C", err, holes)
+	}
+
+	// 7. The consumer's rules: B stays uncertain although the native
+	// view shows it did not land, nothing is resendable, and neither the
+	// max_size request nor any cap update recorded for the dirty file by
+	// either incarnation's agent reported more than the prefix.
+	sc.closeFile(t, f, cephFileModeRDWR)
+	for i := range ledger.Writes {
+		if ledger.mayResend(i) == nil {
+			t.Fatal("recovery may resend write", i, ledger.Writes[i].Outcome)
+		}
+	}
+	if ledger.count(cephfsWriteCompleted, "a") != 1 || ledger.count(cephfsWriteUncertain, "b") != 1 || ledger.count(cephfsWriteCompleted, "c") != 1 || len(sc.osdIO.leafWrites()) != 3 {
+		t.Fatal("object writes were repeated or misclassified", len(sc.osdIO.leafWrites()), ledger.Writes)
+	}
+	var capUpdates []cephfsDirtyEvent
+	for _, a := range []*cephfsCapAgent{preRestart, sc.agent} {
+		d, _ := a.dirtyState(f.Ino)
+		for _, ev := range d.Events {
+			// The reconnected agent starts from a copy of the old one's
+			// events; each cap update is kept once.
+			if ev.Kind == "cap-update" && !slices.ContainsFunc(capUpdates, func(r cephfsDirtyEvent) bool { return r.At.Equal(ev.At) && r.Seq == ev.Seq && r.TID == ev.TID }) {
+				capUpdates = append(capUpdates, ev)
+			}
+		}
+		if tids := a.dirtyFlushesSince(f.Ino, acceptedAt); len(tids) != 0 {
 			t.Fatal("a metadata flush followed the accepted prefix flush", tids)
 		}
-		ox["cap_updates"] = capUpdates
-		if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(capUpdates) == 0 || len(beyond) != 0 {
-			t.Fatalf("a cap update reported a size beyond the bound: %d updates, %+v", len(capUpdates), beyond)
-		}
-		for _, r := range []*cephmds.Caps{f.MaxSizeRequest, maxSizeRequest2} {
-			if r != nil && r.Size > committed {
-				t.Fatalf("a max_size request reported a size beyond the bound: %+v", r)
-			}
-		}
-		outcomes = &cephfsOutcomesState{File: f, Plan: m, Trunc: trunc, Context: snapContext, Writer1: w1, Images: imagesABC, Versions: versions, Committed: committed, MTime: timeP}
-	}) {
-		return
 	}
-	if recipe == cephfsDataWritebackOutcomes && !leaf("eviction_fences_writer_with_confirmed_c_in_place", func(t *testing.T) {
-		o := outcomes
-		f, m := o.File, o.Plan
-		ev := map[string]any{}
-		facts["writeback_outcomes_eviction"] = ev
-		identityBefore := client.Snapshot()
-		gidArg := strconv.FormatUint(identityBefore.GlobalID, 10)
-		_, n := observe(t)
-		if n == nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)) {
-			t.Fatal("native session address does not carry the shared nonce", n)
-		}
-		goAddress := n.Address
-		lostSeen := make(chan time.Time, 1)
-		go func(s *mds.Session) {
-			<-s.Done()
-			lostSeen <- time.Now()
-		}(session)
-		evictedAt := time.Now()
-		evicted, err := nativeControl.request(ctx, "evict", gidArg)
-		if err != nil {
-			t.Fatal("evict writer 1", err)
-		}
-		ev["eviction"] = evicted.Mutation
-		var entry *nativeMDSSessionsBlock
-		for i := range evicted.Blocklist {
-			if evicted.Blocklist[i].Address == goAddress && !evicted.Blocklist[i].Range {
-				entry = &evicted.Blocklist[i]
-			}
-		}
-		if evicted.Mutation.Address != goAddress || entry == nil || entry.Until != evicted.Mutation.Until {
-			t.Fatal("the evicted address instance is not blocklisted", evicted.Mutation, evicted.Blocklist)
-		}
-		select {
-		case lost := <-lostSeen:
-			ev["lost_after_evict_ms"] = lost.Sub(evictedAt).Milliseconds()
-		case <-time.After(40 * time.Second):
-			t.Fatal("evicted CephFS session did not end")
-		}
-		if session.Status().State != mds.SessionLost {
-			t.Fatal("evicted session did not end Lost", session.Status(), session.Err())
-		}
-		select {
-		case <-agent.done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("evicted session's agent did not stop")
-		}
-		ev["evicted_agent"] = agent.snapshot()
-
-		// The fenced instance's next object write, new bytes on D's extent
-		// (never D's unknown write again), is refused with -EBLOCKLISTED.
-		timeF := cephfsMDSTime(time.Now())
-		if !cephfsTimeAfter(timeF, o.MTime) {
-			timeF = cephmds.Time{Seconds: o.MTime.Seconds + 1}
-		}
-		dataF := cephfsDataStream("ceph-msgr-cephfs-data-outcomes-f:"+oracle.Token, m.D[1])
-		out := o.Writer1.writeback(osdIO, "f", writebackRange{ino: f.Ino, layout: layout, offset: m.D[0], data: dataF, snapc: o.Context, mtime: timeF, trunc: o.Trunc}, 30*time.Second)
-		fenced := o.Writer1.Writes[len(o.Writer1.Writes)-1]
-		if !slices.Equal(out, []string{cephfsWriteFenced}) || fenced.IO.OSDError != cephEBLOCKLISTED {
-			t.Fatal("the evicted writer's object write was not fenced", out, fenced)
-		}
-		ev["fenced_write"] = fenced
-		for i, w := range o.Writer1.Writes {
-			if err := o.Writer1.mayResend(i); (err == nil) != (w.Outcome == cephfsWriteFenced || w.Outcome == cephfsWriteRefused) {
-				t.Fatal("recovery rule differs", i, w.Outcome, err)
-			}
-		}
-
-		// Recovery through a new client instance: it writes nothing, and the
-		// confirmed C is still in place beside A and B.
-		osdIO.reset()
-		if err := connection.Close(); err != nil {
-			t.Fatal(err)
-		}
-		dials = newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
-		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
-		replacement := client.Snapshot()
-		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
-			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
-		}
-		gid, nativeControl.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
-		ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
-		connection, err = mds.Open(ctx, client, target)
-		if err != nil {
-			t.Fatal("open the replacement client's MDS", err)
-		}
-		session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
-		if err != nil {
-			t.Fatal("open the replacement CephFS session", err)
-		}
-		agent = startCephFSCapAgent(ctx, session)
-		_, n = observe(t)
-		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
-			t.Fatal("replacement native session differs", n, err)
-		}
-		content := req(t, "object-bytes", f.Name).Native
-		if content.Stat == nil || content.Stat.Ino != f.Ino || content.Stat.Size != o.Committed || content.Stat.MTime != int64(o.MTime.Seconds) {
-			t.Fatal("native metadata after the eviction differs", content.Stat)
-		}
-		if err := cephfsCheckObjectContent(content.Objects, f.Ino, plan.ObjectCounts[f.Name], o.Images); err != nil {
-			t.Fatal("the confirmed objects changed across the eviction", err)
-		}
-		for i, v := range o.Versions {
-			if content.Objects[i].Version != v {
-				t.Fatalf("native object %d version %d changed from %d across the eviction", i, content.Objects[i].Version, v)
-			}
-		}
-		ev["native_object_bytes"] = content.Objects
-		found := lookup(t, dirIno, f.Name)
-		if found.Ino != f.Ino || found.Size != o.Committed || found.MTime != o.MTime {
-			t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
-		}
-		nativeRead(t, f, f.Name, o.Images[0][:o.Committed])
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, o.Trunc)
-		if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], o.Images[1]) ||
-			!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
-			t.Fatal("Go head bytes after recovery differ", err)
-		}
-		osdIO.mu.Lock()
-		var writes []cephfsDataObjectIO
-		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf && op.Op == "write" {
-				writes = append(writes, op)
-			}
-		}
-		osdIO.mu.Unlock()
-		if ev["object_writes"] = writes; len(writes) != 1 {
-			t.Fatal("the eviction leaf wrote more than the fenced probe", len(writes))
-		}
-	}) {
-		return
+	mx["cap_updates"] = capUpdates
+	if len(capUpdates) == 0 {
+		t.Fatal("no cap message of the writer was recorded")
 	}
-	// prefix carries the uncertain-prefix cell's file and expected native
-	// state into its OSD restart leaf.
-	var prefix *cephfsOutcomesState
-	if recipe == cephfsDataUncertainPrefixRestart && !leaf("uncertain_prefix_flush_over_mixed_ledger_across_mds_restart", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "capsnap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		m, err := cephfsWritebackOutcomesPlan(layout)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ensureMaxSize(t, f, m.end())
-		if c, _ := agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
-			t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
-		}
-		trunc := truncOf(f.Ino)
-		snapContext := snapc(t, f.Ino)
-		f.Truncate, f.SnapContext = &trunc, snapContext
-		seed := func(name string, n uint64) []byte {
-			return cephfsDataStream("ceph-msgr-cephfs-data-prefix-"+name+":"+oracle.Token, n)
-		}
-		dataA, dataB, dataC, dataD := seed("a", m.A[1]), seed("b", m.B[1]), seed("c", m.C[1]), seed("d", m.D[1])
-		ledger := &cephfsWritebackLedger{}
-		px := map[string]any{"file": f, "plan": m, "context": snapContext, "ledger": ledger}
-		facts["uncertain_prefix"] = px
-		identityBefore := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
-		leafWrites := func() []cephfsDataObjectIO {
-			osdIO.mu.Lock()
-			defer osdIO.mu.Unlock()
-			var writes []cephfsDataObjectIO
-			for _, op := range osdIO.log {
-				if op.Leaf == osdIO.leaf && op.Op == "write" {
-					writes = append(writes, op)
-				}
-			}
-			return writes
-		}
+	if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(beyond) != 0 {
+		t.Fatalf("a cap update reported a size beyond the completed prefix: %+v", beyond)
+	}
+	if r := f.MaxSizeRequest; r != nil && r.Size > committed {
+		t.Fatalf("the max_size request reported a size beyond the completed prefix: %+v", r)
+	}
+	mx["object_writes"] = sc.osdIO.leafWrites()
+}
 
-		// 1. The mixed ledger: A completes, B is dropped by the owned OSD after
-		// Messenger receipt and stays unknown, C beyond B completes after the
-		// drop is restored. The owned OSD's drop log shows exactly one
-		// received request of this client, and the consumer invokes B once.
-		timeA := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "a", writebackRange{ino: f.Ino, layout: layout, offset: m.A[0], data: dataA, snapc: snapContext, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-			t.Fatal("A did not complete", out, ledger.Writes)
-		}
-		_, n := observe(t)
-		if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
-			t.Fatal("native session address does not carry the shared nonce", n)
-		}
-		px["osd_drop"] = req(t, "osd-drop-on", "").OSDDrop
-		timeB := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "b", writebackRange{ino: f.Ino, layout: layout, offset: m.B[0], data: dataB, snapc: snapContext, mtime: timeB, trunc: trunc}, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
-			t.Fatal("B was not an unknown outcome", out, ledger.Writes)
-		}
-		var dropLog *nativeMDSCephFSDataOSDDropLog
-		for deadline := time.Now().Add(15 * time.Second); ; {
-			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
-			if err != nil {
-				t.Fatal("OSD drop log", err)
-			}
-			if dropLog = r.OSDLog; len(dropLog.Lines) != 0 {
-				break
-			}
-			if !pollAgain(deadline, 200*time.Millisecond) {
-				t.Fatal("owned OSD did not record the attributed drop of B")
-			}
-		}
-		px["osd_drop_log"] = dropLog
-		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
-			t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
-		}
-		px["osd_drop_restored"] = req(t, "osd-drop-off", "").OSDDrop
-		timeC := newMTime(f.Ino)
-		if out := ledger.writeback(osdIO, "c", writebackRange{ino: f.Ino, layout: layout, offset: m.C[0], data: dataC, snapc: snapContext, mtime: timeC, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-			t.Fatal("C did not complete", out, ledger.Writes)
-		}
-		committed := ledger.committedEnd(0)
-		if committed != m.A[1] || ledger.completedEnd() != m.C[0]+m.C[1] {
-			t.Fatal("the committed end is not A's end below a completed C", committed, ledger.completedEnd())
-		}
-
-		// 2. The prefix UPDATE is admitted while the owned MDS drops client
-		// messages, so its outcome is unknown; a further completed write D on
-		// B's object, beyond the gap, moves the time but not the bound, and
-		// its UPDATE is refused by the Lost session. Both are recovered
-		// explicitly on the new MDS incarnation (recoverUncertainCapSends).
-		uncertain, err := agent.prepareHeadFlush(f.Ino, committed, timeC, snapContext.Sequence)
-		if err != nil {
-			t.Fatal("prepare the prefix UPDATE", err)
-		}
-		var timeD cephmds.Time
-		prepareRefused := func() *cephfsHeadFlush {
-			timeD = newMTime(f.Ino)
-			if out := ledger.writeback(osdIO, "d", writebackRange{ino: f.Ino, layout: layout, offset: m.D[0], data: dataD, snapc: snapContext, mtime: timeD, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
-				t.Fatal("D did not complete", out, ledger.Writes)
-			}
-			if end := ledger.committedEnd(0); end != committed {
-				t.Fatal("a completed D beyond the gap moved the committed end", end)
-			}
-			refused, err := agent.prepareHeadFlush(f.Ino, committed, timeD, snapContext.Sequence)
-			if err != nil {
-				t.Fatal("prepare the second UPDATE", err)
-			}
-			return refused
-		}
-		recoveryFacts := map[string]any{}
-		px["cap_send_recovery"] = recoveryFacts
-		preRestart := agent
-		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = restartData(recoveryFacts).recoverUncertainCapSends(t, ctx, uncertain, prepareRefused)
-		var acks [2]*cephfsFlushAck
-		for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; {
-			for _, ack := range agent.snapshot().FlushAcks {
-				for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
-					if ack.Transaction == flush.Transaction && acks[i] == nil {
-						a := ack
-						acks[i] = &a
-					}
-				}
-			}
-			if (acks[0] == nil || acks[1] == nil) && !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatalf("recovered UPDATE FLUSH_ACKs missing: %+v", agent.snapshot().FlushAcks)
-			}
-		}
-		current, _ := agent.cap(f.Ino)
-		for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
-			last := flush.Attempts[len(flush.Attempts)-1]
-			a := acks[i]
-			if a.Caps.Op != cephmds.CapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
-				!last.Admitted || last.Generation != session.Status().Generation || a.Received.Before(last.Started) || flush.Caps.Size != committed {
-				t.Fatalf("FLUSH_ACK %d does not correlate with its explicit recovery send of the prefix: %+v %+v", i, a, last)
-			}
-		}
-		if acks[1].Arrival <= acks[0].Arrival {
-			t.Fatal("recovered FLUSH_ACKs arrived out of flush order", acks)
-		}
-		if k0, k1 := uncertain.Attempts[len(uncertain.Attempts)-1].Kind, refused.Attempts[len(refused.Attempts)-1].Kind; k0 != "resubmit" || k1 != "first-send" ||
-			len(uncertain.Attempts) != 2 || len(refused.Attempts) != 2 || refused.Attempts[0].Admitted || !uncertain.Attempts[0].Admitted {
-			t.Fatal("recovery attempt classes differ", uncertain.Attempts, refused.Attempts)
-		}
-		px["flushes"] = []cephfsHeadFlush{cloneCephFSHeadFlush(uncertain), cloneCephFSHeadFlush(refused)}
-		px["acks"] = acks
-
-		// 3. Independent observation on the new incarnation: the file is A
-		// alone with D's time; object 0 holds A then C, object 1 holds D after
-		// a hole where B never landed.
-		stat := req(t, "stat", f.Name).Native.Stat
-		if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != committed || stat.MTime != int64(timeD.Seconds) {
-			t.Fatal("native metadata after the recovered prefix flush differs", stat)
-		}
-		f.NativeStat, f.MTime = stat, timeD
-		writes := leafWrites()
-		if len(writes) != 4 || len(ledger.Writes) != 4 || ledger.count(cephfsWriteCompleted, "a") != 1 || ledger.count(cephfsWriteUncertain, "b") != 1 ||
-			ledger.count(cephfsWriteCompleted, "c") != 1 || ledger.count(cephfsWriteCompleted, "d") != 1 {
-			t.Fatal("the consumer invoked an object write more than once or misclassified one", len(writes), ledger.Writes)
-		}
-		images := cephfsObjectImages(layout, []cephfsFileWrite{{m.A[0], dataA}, {m.C[0], dataC}, {m.D[0], dataD}})
-		versions := [2]uint64{ledger.Writes[2].IO.UserVersion, ledger.Writes[3].IO.UserVersion}
-		content := req(t, "object-bytes", f.Name).Native
-		if content.Stat == nil || content.Stat.Ino != f.Ino || content.Stat.Size != committed {
+func (sc *dataScenario) withheldReplyAndPartialWritebackOfTwoWriters(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "capsnap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	m, err := cephfsWritebackOutcomesPlan(sc.layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.ensureMaxSize(t, f, m.end())
+	hasFw := func(c cephfsCap) bool { return c.Issued&cephCapFileWR != 0 }
+	sc.waitCap(t, f.Ino, "Fw", 15*time.Second, hasFw)
+	trunc := sc.truncOf(f.Ino)
+	snapContext := sc.snapc(t, f.Ino)
+	f.Truncate, f.SnapContext = &trunc, snapContext
+	seed := func(name string, n uint64) []byte {
+		return cephfsDataStream("ceph-msgr-cephfs-data-outcomes-"+name+":"+sc.oracle.Token, n)
+	}
+	dataA, dataB, dataC, dataD, dataX := seed("a", m.A[1]), seed("b", m.B[1]), seed("c", m.C[1]), seed("d", m.D[1]), seed("x", m.D[1])
+	w1, w2 := &cephfsWritebackLedger{}, &cephfsWritebackLedger{}
+	ox := map[string]any{"file": f, "plan": m, "context": snapContext, "writer1_ledger": w1, "writer2_ledger": w2,
+		"extents": map[string]any{"a": sc.layout.fileToExtents(m.A[0], m.A[1]), "b": sc.layout.fileToExtents(m.B[0], m.B[1]), "p": sc.layout.fileToExtents(m.P()[0], m.P()[1])}}
+	sc.facts["writeback_outcomes"] = ox
+	identity1 := sc.client.Snapshot()
+	objectBytes := func(t *testing.T, size uint64, images map[uint64][]byte, versions [2]uint64) []nativeMDSCephFSDataObject {
+		t.Helper()
+		content := sc.req(t, "object-bytes", f.Name).Native
+		if content.Stat == nil || !content.Stat.Exists || content.Stat.Ino != f.Ino || content.Stat.Size != size {
 			t.Fatal("native object-bytes view differs", content.Stat)
 		}
-		if err := cephfsCheckObjectContent(content.Objects, f.Ino, plan.ObjectCounts[f.Name], images); err != nil {
+		if err := cephfsCheckObjectContent(content.Objects, f.Ino, sc.plan.ObjectCounts[f.Name], images); err != nil {
 			t.Fatal(err)
 		}
 		for i, v := range versions {
-			if v == 0 || content.Objects[i].Version != v {
-				t.Fatalf("native object %d version %d, want the last completed write's %d", i, content.Objects[i].Version, v)
+			if v != 0 && content.Objects[i].Version != v {
+				t.Fatalf("native object %d version %d, want %d", i, content.Objects[i].Version, v)
 			}
 		}
-		px["native_object_bytes"] = content.Objects
-		found := lookup(t, dirIno, f.Name)
-		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeD {
-			t.Fatalf("MDS metadata after the restart differs: size %d mtime %+v", found.Size, found.MTime)
-		}
-
-		// 4. The consumer's rules across both incarnations' agents. The
-		// native read follows the close: while the writer holds Fw a native
-		// reader without Fc reads object bytes past the file size
-		// (Client::_read_sync), here C and D.
-		closeFile(t, f, cephFileModeRDWR)
-		nativeRead(t, f, f.Name, dataA)
-		for i := range ledger.Writes {
-			if ledger.mayResend(i) == nil {
-				t.Fatal("recovery may resend write", i, ledger.Writes[i].Outcome)
-			}
-		}
-		var capUpdates []cephfsDirtyEvent
-		for _, a := range []*cephfsCapAgent{preRestart, agent} {
-			d, _ := a.dirtyState(f.Ino)
-			for _, ev := range d.Events {
-				if ev.Kind == "cap-update" && !slices.ContainsFunc(capUpdates, func(r cephfsDirtyEvent) bool { return r.At.Equal(ev.At) && r.Seq == ev.Seq && r.TID == ev.TID }) {
-					capUpdates = append(capUpdates, ev)
-				}
-			}
-		}
-		px["cap_updates"] = capUpdates
-		if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(capUpdates) == 0 || len(beyond) != 0 {
-			t.Fatalf("a cap update reported a size beyond the prefix: %d updates, %+v", len(capUpdates), beyond)
-		}
-		if r := f.MaxSizeRequest; r != nil && r.Size > committed {
-			t.Fatalf("the max_size request reported a size beyond the prefix: %+v", r)
-		}
-		px["object_writes"] = writes
-		prefix = &cephfsOutcomesState{File: f, Plan: m, Trunc: trunc, Context: snapContext, Writer1: ledger, Images: images, Versions: versions, Committed: committed, MTime: timeD}
-	}) {
-		return
+		return content.Objects
 	}
-	if recipe == cephfsDataUncertainPrefixRestart && !leaf("confirmed_writes_across_osd_restart", func(t *testing.T) {
-		o := prefix
-		f, m := o.File, o.Plan
-		pr := map[string]any{}
-		facts["osd_restart"] = pr
-		store := req(t, "osd-store", "").OSDStore
-		pr["store"] = store
-		// The row's store and the shutdown mode the provider sets for it:
-		// BlueStore keeps Ceph's fast shutdown, MemStore saves its objects
-		// only through the orderly unmount.
-		fast := map[string]string{"bluestore": "true", "memstore": "false"}[store.ObjectStore]
-		if want := nativeProfile().OSDStore; store.ObjectStore != want || fast == "" || store.FastShutdown != fast {
-			t.Fatalf("native OSD store %+v differs from the row's %s", store, want)
+
+	// 1. Writer 1 completes A (ONDISK).
+	timeA := sc.newMTime(f.Ino)
+	if out := w1.writeback(sc.osdIO, "a", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.A[0], data: dataA, snapc: snapContext, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		t.Fatal("A did not complete", out, w1.Writes)
+	}
+	endpoint := osdEndpoint(t, sc.osdIO.addresses[sc.osdIO.osdID])
+	if sc.fault.dialsTo(endpoint) == 0 {
+		t.Fatal("writer 1's OSD connection was not wrapped", endpoint)
+	}
+	ox["osd_endpoint"] = endpoint
+
+	// 2. Writer 2, a second client instance of the owned identity, opens
+	// the same file for writing; the MDS issues Fw to both writers.
+	fault2 := newCephFSWritebackFault()
+	dials2 := newRecoveryDials(true, sc.nativeControl.fresh.MDS.Endpoint)
+	client2 := recoveryClient(sc.top, sc.ctx, sc.identity, sc.keyFile, dials2, func(o *control.Options) {
+		o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
+		fault2.wrap(o)
+	})
+	identity2 := client2.Snapshot()
+	if identity2.GlobalID == identity1.GlobalID || identity2.AddressNonce == 0 || identity2.AddressNonce == identity1.AddressNonce {
+		t.Fatal("writer 2 shares writer 1's client identity", identity2.GlobalID, identity2.AddressNonce)
+	}
+	sc.nativeControl.writers = map[uint64]bool{identity2.GlobalID: true}
+	ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.AddressNonce},
+		"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.AddressNonce}}
+	connection2, err := mds.Open(sc.ctx, client2, sc.target)
+	if err != nil {
+		t.Fatal("open writer 2's MDS", err)
+	}
+	session2, err := connection2.OpenSession(sc.ctx, mds.SessionOptions{Metadata: sc.metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	if err != nil {
+		t.Fatal("open writer 2's CephFS session", err)
+	}
+	closed2 := false
+	defer func() {
+		if !closed2 {
+			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stop()
+			_ = session2.Close(closing)
+			_ = connection2.Close()
 		}
-		check := func(t *testing.T, label string) {
-			t.Helper()
-			content := req(t, "object-bytes", f.Name).Native
-			if content.Stat == nil || content.Stat.Ino != f.Ino || content.Stat.Size != o.Committed || content.Stat.MTime != int64(o.MTime.Seconds) {
-				t.Fatal("native metadata differs", label, content.Stat)
+	}()
+	agent2 := startCephFSCapAgent(sc.ctx, session2)
+	n2 := sc.req(t, "observe", strconv.FormatUint(identity2.GlobalID, 10)).session(identity2.GlobalID)
+	if err := checkNativeCephFSSession(n2, sc.identity, sc.metadata); err != nil || !strings.HasSuffix(n2.Address, ":0/"+strconv.FormatUint(uint64(identity2.AddressNonce), 10)) {
+		t.Fatal("writer 2's native session differs", n2, err)
+	}
+	ox["writer2_session_address"] = n2.Address
+	agent2.open(f.Ino, cephFileModeRDWR)
+	opened, err := session2.Submit(sc.ctx, mds.Request{Op: cephmds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0), Path: cephmds.FilePath{Ino: f.Ino}, MDSMapEpoch: sc.epoch})
+	if err != nil {
+		t.Fatal("submit writer 2's open", err)
+	}
+	wait, stop := context.WithTimeout(sc.ctx, 60*time.Second)
+	defer stop()
+	first, err := opened.Wait(wait)
+	if err != nil || first.Result != 0 {
+		t.Fatal("writer 2's open", err, first.Result)
+	}
+	if trace, _, err := agent2.applyReply("open capsnap-file by writer 2", first); err != nil || trace.Target == nil || trace.Target.Ino != f.Ino {
+		t.Fatal("writer 2's open reply differs", err)
+	}
+	if !first.Safe {
+		if err := session2.FlushJournal(sc.ctx); err != nil {
+			t.Fatal("flush journal for writer 2's open", err)
+		}
+		if safe, err := opened.WaitSafe(wait); err != nil || safe.Result != 0 {
+			t.Fatal("writer 2's open safe reply", err)
+		}
+	}
+	// The MDS may issue Fw to writer 2 only after it revoked writer 1's
+	// buffer caps; max_size is requested once Fw is held (get_caps).
+	writer2Cap := func(what string, done func(cephfsCap) bool) cephfsCap {
+		t.Helper()
+		for deadline := time.Now().Add(15 * time.Second); ; {
+			if c, _ := agent2.cap(f.Ino); done(c) {
+				return c
+			} else if !pollAgain(deadline, 10*time.Millisecond) {
+				t.Fatalf("writer 2: %s did not happen: issued %s max_size %d", what, cephCapString(c.Issued), c.MaxSize)
 			}
-			if err := cephfsCheckObjectContent(content.Objects, f.Ino, plan.ObjectCounts[f.Name], o.Images); err != nil {
-				t.Fatal(label, err)
+		}
+	}
+	writer2Cap("Fw", hasFw)
+	var maxSizeRequest2 *cephmds.Caps
+	if msg, sent, err := agent2.requestMaxSize(f.Ino, m.end()); err != nil {
+		t.Fatal(err)
+	} else if sent {
+		maxSizeRequest2 = &msg
+		ox["writer2_max_size_request"] = msg
+	}
+	cap2 := writer2Cap(fmt.Sprintf("Fw with max_size %d", m.end()), func(c cephfsCap) bool { return hasFw(c) && c.MaxSize >= m.end() })
+	cap1 := sc.waitCap(t, f.Ino, "Fw of writer 1 beside writer 2", 15*time.Second, hasFw)
+	if cap1.CapID == 0 || cap2.CapID == 0 {
+		t.Fatal("a writer has no capability ID", cap1.CapID, cap2.CapID)
+	}
+	ox["writer_caps"] = map[string]any{"writer1": cephCapString(cap1.Issued), "writer1_cap_id": cap1.CapID, "writer2": cephCapString(cap2.Issued), "writer2_cap_id": cap2.CapID}
+
+	// 3. Writer 2's B: the OSD applies the write and the reply is
+	// withheld on the client side, so the bounded local wait ends with an
+	// unknown outcome. The connection is opened (and wrapped) before the
+	// fault is armed, and writer 2 sees A on its own. B's object does not
+	// exist before the call.
+	osdIO2 := &cephfsDataIO{ctx: sc.ctx, client: client2, pool: sc.oracle.DataPool, poolName: sc.oracle.DataPoolName, addresses: sc.osdIO.addresses, leaf: sc.osdIO.leaf}
+	defer osdIO2.reset()
+	if exists, size, err := osdIO2.stat(f.Ino, 0); err != nil || !exists || size != m.A[1] {
+		t.Fatal("writer 2 does not see A", exists, size, err)
+	}
+	if fault2.dialsTo(endpoint) != 1 {
+		t.Fatal("writer 2's OSD connection was not wrapped once", fault2.dialsTo(endpoint))
+	}
+	imagesA := cephfsObjectImages(sc.layout, []cephfsFileWrite{{m.A[0], dataA}})
+	ox["native_before_withheld_reply"] = objectBytes(t, 0, imagesA, [2]uint64{w1.Writes[0].IO.UserVersion, 0})
+	fault2.arm(endpoint, true, false)
+	timeB := sc.newMTime(f.Ino)
+	out := w2.writeback(osdIO2, "b", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.B[0], data: dataB, snapc: snapContext, mtime: timeB, trunc: trunc}, 5*time.Second)
+	withheld := cephfsAwaitFault(fault2.blocked, 10*time.Second)
+	fault2.disarm(endpoint)
+	osdIO2.reset()
+	if !slices.Equal(out, []string{cephfsWriteUncertain}) || withheld != endpoint {
+		t.Fatal("B was not an unknown outcome behind a withheld reply", out, withheld, w2.Writes)
+	}
+	uncertain := w2.Writes[0].IO
+	extB := sc.layout.fileToExtents(m.B[0], m.B[1])[0]
+	if uncertain.Submission == nil || uncertain.Submission.GlobalID != identity2.GlobalID || uncertain.Submission.MapEpoch == 0 || uncertain.Submission.Transaction == 0 ||
+		uncertain.ObjectNo != extB.ObjectNo || uncertain.Offset != extB.Offset || uncertain.Length != extB.Length || uncertain.RequestSHA256 == "" {
+		t.Fatalf("withheld write identity differs: %+v", uncertain)
+	}
+	ox["withheld_write"] = uncertain
+	// Independent observation: B is on object 1, created by this one
+	// invocation, although writer 2 never learned its outcome; the file
+	// size is untouched. Writer 2's ledger refuses a retry. Whether the
+	// client transmitted B's request more than once below the invocation
+	// is not observed.
+	imagesAB := cephfsObjectImages(sc.layout, []cephfsFileWrite{{m.A[0], dataA}, {m.B[0], dataB}})
+	afterB := objectBytes(t, 0, imagesAB, [2]uint64{w1.Writes[0].IO.UserVersion, 0})
+	versionB := afterB[extB.ObjectNo].Version
+	ox["native_after_withheld_reply"] = afterB
+	if w2.mayResend(0) == nil || w2.committedEnd(0) != 0 {
+		t.Fatal("writer 2 may resend B or report its range", w2.committedEnd(0))
+	}
+	// Writer 2 has no completed data: it flushes nothing and closes.
+	if msg, sent, err := agent2.close(f.Ino, cephFileModeRDWR); err != nil {
+		t.Fatal("writer 2's close", err)
+	} else if sent {
+		ox["writer2_close_update"] = msg
+	}
+	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
+	closeErr := session2.Close(closing)
+	stopClose()
+	_ = connection2.Close()
+	closed2 = true
+	snapshot2 := agent2.snapshot()
+	ox["writer2_agent"], ox["writer2_close_error"] = snapshot2, describeRecoveryError(closeErr)
+	if len(snapshot2.Errors) != 0 {
+		t.Fatal("writer 2's capability agent errors", snapshot2.Errors)
+	}
+
+	// 4. Writer 1's P is one consumer write of C and D: C's extent
+	// completes, and D's request frame is dropped on the client side
+	// before the OSD receives it, so D is unknown to the consumer.
+	extD := sc.layout.fileToExtents(m.D[0], m.D[1])[0]
+	sc.osdIO.beforeSend = func(objectno uint64) {
+		if objectno == extD.ObjectNo {
+			sc.fault.arm(endpoint, false, true)
+		}
+	}
+	sc.waitCap(t, f.Ino, "Fw for P", 15*time.Second, hasFw)
+	timeP := sc.newMTime(f.Ino)
+	out = w1.writeback(sc.osdIO, "p", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.P()[0], data: append(slices.Clone(dataC), dataD...), snapc: snapContext, mtime: timeP, trunc: trunc}, 5*time.Second)
+	sc.osdIO.beforeSend = nil
+	dropped := cephfsAwaitFault(sc.fault.dropped, 10*time.Second)
+	sc.fault.disarm(endpoint)
+	sc.osdIO.reset()
+	if !slices.Equal(out, []string{cephfsWriteCompleted, cephfsWriteUncertain}) || dropped != endpoint {
+		t.Fatal("P was not applied in part with an unknown second extent", out, dropped, w1.Writes)
+	}
+	partC, partD := w1.Writes[1], w1.Writes[2]
+	if !slices.Equal(partC.Spans, [][2]uint64{m.C}) || !slices.Equal(partD.Spans, [][2]uint64{m.D}) || partD.IO.Submission == nil ||
+		partD.IO.Submission.GlobalID != identity1.GlobalID || partD.IO.ObjectNo != extD.ObjectNo || partD.IO.Offset != extD.Offset || partD.IO.Length != extD.Length {
+		t.Fatalf("P's extents differ: %+v %+v", partC, partD)
+	}
+	ox["partial_write"] = map[string]any{"completed": partC.IO, "unknown": partD.IO}
+	imagesABC := cephfsObjectImages(sc.layout, []cephfsFileWrite{{m.A[0], dataA}, {m.B[0], dataB}, {m.C[0], dataC}})
+	ox["native_after_partial_write"] = objectBytes(t, 0, imagesABC, [2]uint64{partC.IO.UserVersion, versionB})
+
+	// 5. One OSD request is applied entirely or not at all: a WRITE of
+	// new bytes to D's extent followed by a failing ASSERT_VERSION is
+	// refused with -EOVERFLOW and leaves object 1 as it was
+	// (PrimaryLogPG::prepare_transaction keeps only the error log entry).
+	size, seq := trunc.wire(sc.layout, extD.ObjectNo)
+	timeX := sc.newMTime(f.Ino)
+	_, ex, err := sc.osdIO.request(cephfsObjectName(f.Ino, extD.ObjectNo), extD.ObjectNo, "write", osd.Request{
+		ModificationTime: osd.Time{Seconds: timeX.Seconds, Nanoseconds: timeX.Nanoseconds}, SnapContext: snapContext,
+		Operations: []osd.Operation{{Code: osd.Write, Offset: extD.Offset, Length: extD.Length, Data: dataX, TruncateSize: size, TruncateSequence: seq},
+			{Code: osd.AssertVersion, Version: versionB + 1<<40}}})
+	outcomeX := cephfsWriteOutcome(ex, err)
+	w1.Writes = append(w1.Writes, cephfsWritebackWrite{Phase: "x", Spans: [][2]uint64{m.D}, Outcome: outcomeX, IO: ex})
+	var osdErr *osd.Error
+	if !errors.As(err, &osdErr) || osdErr.Code != -75 || ex.Code != -75 || ex.ReplyFlags&cephosd.FlagOnDisk == 0 || outcomeX != cephfsWriteRefused {
+		t.Fatal("the guarded two-operation write was not refused whole", err, ex.Code, outcomeX)
+	}
+	ox["guarded_write"] = ex
+	ox["native_after_guarded_write"] = objectBytes(t, 0, imagesABC, [2]uint64{partC.IO.UserVersion, versionB})
+
+	// 6. The metadata flush reports what both writers may report: each
+	// one's own gap-free completed prefix, here A's end.
+	committed := cephfsWritersCommittedEnd(w1, w2)
+	if committed != m.A[1] || w1.completedEnd() != m.C[0]+m.C[1] {
+		t.Fatal("the writers' bound is not A's end below a completed C", committed, w1.completedEnd())
+	}
+	ox["committed_end"], ox["completed_end"] = committed, w1.completedEnd()
+	sc.waitCap(t, f.Ino, "Fw for the flush", 15*time.Second, hasFw)
+	if err := sc.agent.markDirty(f.Ino, committed, timeP, snapContext.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.MTime = timeP
+	sc.flush(t, f)
+	if msg := f.FlushMessage; msg.Size != committed || msg.MTime != timeP || msg.SnapFollows != snapContext.Sequence {
+		t.Fatalf("accepted flush differs: %+v", msg)
+	}
+	acceptedAt := f.FlushAck.Received
+	ox["accepted_flush"] = map[string]any{"tid": f.FlushTID, "message": f.FlushMessage, "ack": f.FlushAck}
+
+	// 7. Independent observation: the file is A alone with P's time; the
+	// objects hold A and C, and B, which no writer reported.
+	stat := sc.req(t, "stat", f.Name).Native.Stat
+	if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != committed || stat.MTime != int64(timeP.Seconds) {
+		t.Fatal("native metadata after the prefix flush differs", stat)
+	}
+	f.NativeStat = stat
+	versions := [2]uint64{partC.IO.UserVersion, versionB}
+	ox["native_object_bytes"] = objectBytes(t, committed, imagesABC, versions)
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{m.A, m.B, m.C}))
+	found := sc.lookup(t, sc.dirIno, f.Name)
+	if found.Ino != f.Ino || found.Size != committed || found.MTime != timeP {
+		t.Fatalf("MDS metadata differs: size %d mtime %+v", found.Size, found.MTime)
+	}
+	head, _, err := sc.osdIO.read(f.Ino, sc.layout, 0, m.end(), cephosd.NoSnap, trunc)
+	if err != nil || !bytes.Equal(head[:m.A[1]], dataA) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], dataB) || !bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], dataC) ||
+		!bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
+		t.Fatal("Go head bytes differ from A, B, C and no D", err)
+	}
+
+	// 8. The consumer's rules: each object write was invoked once, the
+	// ledgers refuse a retry of every completed or unknown write, and no
+	// cap message or max_size request of either writer reported more than
+	// the bound. The versions read after each unknown call did not change,
+	// so no later application of those writes happened. A native read waits until the
+	// writer closed the file: while a client holds Fw the native reader
+	// has no Fc, and Client::_read_sync then returns object bytes past
+	// the file size until a short object read.
+	sc.closeFile(t, f, cephFileModeRDWR)
+	sc.nativeRead(t, f, f.Name, dataA)
+	for i, want := range []bool{false, false, false, true} {
+		if (w1.mayResend(i) == nil) != want {
+			t.Fatal("writer 1's recovery rule differs", i, w1.Writes[i].Outcome)
+		}
+	}
+	if writes1, writes2 := sc.osdIO.leafWrites(), osdIO2.leafWrites(); len(writes1) != 4 || len(writes2) != 1 {
+		t.Fatal("the consumer invoked an object write more than once", len(writes1), len(writes2))
+	} else {
+		ox["object_writes"] = map[string]any{"writer1": writes1, "writer2": writes2}
+	}
+	var capUpdates []cephfsDirtyEvent
+	for _, a := range []*cephfsCapAgent{sc.agent, agent2} {
+		d, _ := a.dirtyState(f.Ino)
+		for _, ev := range d.Events {
+			if ev.Kind == "cap-update" {
+				capUpdates = append(capUpdates, ev)
 			}
-			for i, v := range o.Versions {
-				if content.Objects[i].Version != v {
-					t.Fatalf("native object %d version %d changed from %d %s", i, content.Objects[i].Version, v, label)
+		}
+	}
+	if tids := sc.agent.dirtyFlushesSince(f.Ino, acceptedAt); len(tids) != 0 {
+		t.Fatal("a metadata flush followed the accepted prefix flush", tids)
+	}
+	ox["cap_updates"] = capUpdates
+	if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(capUpdates) == 0 || len(beyond) != 0 {
+		t.Fatalf("a cap update reported a size beyond the bound: %d updates, %+v", len(capUpdates), beyond)
+	}
+	for _, r := range []*cephmds.Caps{f.MaxSizeRequest, maxSizeRequest2} {
+		if r != nil && r.Size > committed {
+			t.Fatalf("a max_size request reported a size beyond the bound: %+v", r)
+		}
+	}
+	sc.outcomes = &cephfsOutcomesState{File: f, Plan: m, Trunc: trunc, Context: snapContext, Writer1: w1, Images: imagesABC, Versions: versions, Committed: committed, MTime: timeP}
+}
+
+func (sc *dataScenario) evictionFencesWriterWithConfirmedCInPlace(t *testing.T) {
+	o := sc.outcomes
+	f, m := o.File, o.Plan
+	ev := map[string]any{}
+	sc.facts["writeback_outcomes_eviction"] = ev
+	identityBefore := sc.client.Snapshot()
+	gidArg := strconv.FormatUint(identityBefore.GlobalID, 10)
+	_, n := sc.observe(t)
+	if n == nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)) {
+		t.Fatal("native session address does not carry the shared nonce", n)
+	}
+	goAddress := n.Address
+	lostSeen := make(chan time.Time, 1)
+	go func(s *mds.Session) {
+		<-s.Done()
+		lostSeen <- time.Now()
+	}(sc.session)
+	evictedAt := time.Now()
+	evicted, err := sc.nativeControl.request(sc.ctx, "evict", gidArg)
+	if err != nil {
+		t.Fatal("evict writer 1", err)
+	}
+	ev["eviction"] = evicted.Mutation
+	var entry *nativeMDSSessionsBlock
+	for i := range evicted.Blocklist {
+		if evicted.Blocklist[i].Address == goAddress && !evicted.Blocklist[i].Range {
+			entry = &evicted.Blocklist[i]
+		}
+	}
+	if evicted.Mutation.Address != goAddress || entry == nil || entry.Until != evicted.Mutation.Until {
+		t.Fatal("the evicted address instance is not blocklisted", evicted.Mutation, evicted.Blocklist)
+	}
+	select {
+	case lost := <-lostSeen:
+		ev["lost_after_evict_ms"] = lost.Sub(evictedAt).Milliseconds()
+	case <-time.After(40 * time.Second):
+		t.Fatal("evicted CephFS session did not end")
+	}
+	if sc.session.Status().State != mds.SessionLost {
+		t.Fatal("evicted session did not end Lost", sc.session.Status(), sc.session.Err())
+	}
+	select {
+	case <-sc.agent.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("evicted session's agent did not stop")
+	}
+	ev["evicted_agent"] = sc.agent.snapshot()
+
+	// The fenced instance's next object write, new bytes on D's extent
+	// (never D's unknown write again), is refused with -EBLOCKLISTED.
+	timeF := cephfsMDSTime(time.Now())
+	if !cephfsTimeAfter(timeF, o.MTime) {
+		timeF = cephmds.Time{Seconds: o.MTime.Seconds + 1}
+	}
+	dataF := cephfsDataStream("ceph-msgr-cephfs-data-outcomes-f:"+sc.oracle.Token, m.D[1])
+	out := o.Writer1.writeback(sc.osdIO, "f", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.D[0], data: dataF, snapc: o.Context, mtime: timeF, trunc: o.Trunc}, 30*time.Second)
+	fenced := o.Writer1.Writes[len(o.Writer1.Writes)-1]
+	if !slices.Equal(out, []string{cephfsWriteFenced}) || fenced.IO.OSDError != cephEBLOCKLISTED {
+		t.Fatal("the evicted writer's object write was not fenced", out, fenced)
+	}
+	ev["fenced_write"] = fenced
+	for i, w := range o.Writer1.Writes {
+		if err := o.Writer1.mayResend(i); (err == nil) != (w.Outcome == cephfsWriteFenced || w.Outcome == cephfsWriteRefused) {
+			t.Fatal("recovery rule differs", i, w.Outcome, err)
+		}
+	}
+
+	// Recovery through a new client instance: it writes nothing, and the
+	// confirmed C is still in place beside A and B.
+	sc.osdIO.reset()
+	if err := sc.connection.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sc.dials = newRecoveryDials(true, sc.nativeControl.fresh.MDS.Endpoint)
+	sc.client = recoveryClient(sc.top, sc.ctx, sc.identity, sc.keyFile, sc.dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+	replacement := sc.client.Snapshot()
+	if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
+		t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
+	}
+	sc.gid, sc.nativeControl.goGID, sc.osdIO.client = replacement.GlobalID, replacement.GlobalID, sc.client
+	ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
+	sc.connection, err = mds.Open(sc.ctx, sc.client, sc.target)
+	if err != nil {
+		t.Fatal("open the replacement client's MDS", err)
+	}
+	sc.session, err = sc.connection.OpenSession(sc.ctx, mds.SessionOptions{Metadata: sc.metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	if err != nil {
+		t.Fatal("open the replacement CephFS session", err)
+	}
+	sc.agent = startCephFSCapAgent(sc.ctx, sc.session)
+	_, n = sc.observe(t)
+	if err := checkNativeCephFSSession(n, sc.identity, sc.metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
+		t.Fatal("replacement native session differs", n, err)
+	}
+	content := sc.req(t, "object-bytes", f.Name).Native
+	if content.Stat == nil || content.Stat.Ino != f.Ino || content.Stat.Size != o.Committed || content.Stat.MTime != int64(o.MTime.Seconds) {
+		t.Fatal("native metadata after the eviction differs", content.Stat)
+	}
+	if err := cephfsCheckObjectContent(content.Objects, f.Ino, sc.plan.ObjectCounts[f.Name], o.Images); err != nil {
+		t.Fatal("the confirmed objects changed across the eviction", err)
+	}
+	for i, v := range o.Versions {
+		if content.Objects[i].Version != v {
+			t.Fatalf("native object %d version %d changed from %d across the eviction", i, content.Objects[i].Version, v)
+		}
+	}
+	ev["native_object_bytes"] = content.Objects
+	found := sc.lookup(t, sc.dirIno, f.Name)
+	if found.Ino != f.Ino || found.Size != o.Committed || found.MTime != o.MTime {
+		t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
+	}
+	sc.nativeRead(t, f, f.Name, o.Images[0][:o.Committed])
+	head, _, err := sc.osdIO.read(f.Ino, sc.layout, 0, m.end(), cephosd.NoSnap, o.Trunc)
+	if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], o.Images[1]) ||
+		!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
+		t.Fatal("Go head bytes after recovery differ", err)
+	}
+	writes := sc.osdIO.leafWrites()
+	if ev["object_writes"] = writes; len(writes) != 1 {
+		t.Fatal("the eviction leaf wrote more than the fenced probe", len(writes))
+	}
+}
+
+func (sc *dataScenario) uncertainPrefixFlushOverMixedLedgerAcrossMDSRestart(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "capsnap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	m, err := cephfsWritebackOutcomesPlan(sc.layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.ensureMaxSize(t, f, m.end())
+	if c, _ := sc.agent.cap(f.Ino); c.Issued&cephCapFileWR == 0 {
+		t.Fatalf("file lacks Fw: %s", cephCapString(c.Issued))
+	}
+	trunc := sc.truncOf(f.Ino)
+	snapContext := sc.snapc(t, f.Ino)
+	f.Truncate, f.SnapContext = &trunc, snapContext
+	seed := func(name string, n uint64) []byte {
+		return cephfsDataStream("ceph-msgr-cephfs-data-prefix-"+name+":"+sc.oracle.Token, n)
+	}
+	dataA, dataB, dataC, dataD := seed("a", m.A[1]), seed("b", m.B[1]), seed("c", m.C[1]), seed("d", m.D[1])
+	ledger := &cephfsWritebackLedger{}
+	px := map[string]any{"file": f, "plan": m, "context": snapContext, "ledger": ledger}
+	sc.facts["uncertain_prefix"] = px
+	identityBefore := sc.client.Snapshot()
+	gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
+
+	// 1. The mixed ledger: A completes, B is dropped by the owned OSD after
+	// Messenger receipt and stays unknown, C beyond B completes after the
+	// drop is restored. The owned OSD's drop log shows exactly one
+	// received request of this client, and the consumer invokes B once.
+	timeA := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "a", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.A[0], data: dataA, snapc: snapContext, mtime: timeA, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		t.Fatal("A did not complete", out, ledger.Writes)
+	}
+	_, n := sc.observe(t)
+	if n == nil || !strings.HasSuffix(n.Address, ":0/"+nonceArg) {
+		t.Fatal("native session address does not carry the shared nonce", n)
+	}
+	px["osd_drop"] = sc.req(t, "osd-drop-on", "").OSDDrop
+	timeB := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "b", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.B[0], data: dataB, snapc: snapContext, mtime: timeB, trunc: trunc}, 5*time.Second); !slices.Equal(out, []string{cephfsWriteUncertain}) {
+		t.Fatal("B was not an unknown outcome", out, ledger.Writes)
+	}
+	var dropLog *nativeMDSCephFSDataOSDDropLog
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		r, err := sc.nativeControl.request(sc.ctx, "osd-log", gidArg, nonceArg)
+		if err != nil {
+			t.Fatal("OSD drop log", err)
+		}
+		if dropLog = r.OSDLog; len(dropLog.Lines) != 0 {
+			break
+		}
+		if !pollAgain(deadline, 200*time.Millisecond) {
+			t.Fatal("owned OSD did not record the attributed drop of B")
+		}
+	}
+	px["osd_drop_log"] = dropLog
+	if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
+		t.Fatal("the OSD did not drop exactly one object request of this client", dropLog.Lines)
+	}
+	px["osd_drop_restored"] = sc.req(t, "osd-drop-off", "").OSDDrop
+	timeC := sc.newMTime(f.Ino)
+	if out := ledger.writeback(sc.osdIO, "c", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.C[0], data: dataC, snapc: snapContext, mtime: timeC, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+		t.Fatal("C did not complete", out, ledger.Writes)
+	}
+	committed := ledger.committedEnd(0)
+	if committed != m.A[1] || ledger.completedEnd() != m.C[0]+m.C[1] {
+		t.Fatal("the committed end is not A's end below a completed C", committed, ledger.completedEnd())
+	}
+
+	// 2. The prefix UPDATE is admitted while the owned MDS drops client
+	// messages, so its outcome is unknown; a further completed write D on
+	// B's object, beyond the gap, moves the time but not the bound, and
+	// its UPDATE is refused by the Lost session. Both are recovered
+	// explicitly on the new MDS incarnation (recoverUncertainCapSends).
+	uncertain, err := sc.agent.prepareHeadFlush(f.Ino, committed, timeC, snapContext.Sequence)
+	if err != nil {
+		t.Fatal("prepare the prefix UPDATE", err)
+	}
+	var timeD cephmds.Time
+	prepareRefused := func() *cephfsHeadFlush {
+		timeD = sc.newMTime(f.Ino)
+		if out := ledger.writeback(sc.osdIO, "d", writebackRange{ino: f.Ino, layout: sc.layout, offset: m.D[0], data: dataD, snapc: snapContext, mtime: timeD, trunc: trunc}, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
+			t.Fatal("D did not complete", out, ledger.Writes)
+		}
+		if end := ledger.committedEnd(0); end != committed {
+			t.Fatal("a completed D beyond the gap moved the committed end", end)
+		}
+		refused, err := sc.agent.prepareHeadFlush(f.Ino, committed, timeD, snapContext.Sequence)
+		if err != nil {
+			t.Fatal("prepare the second UPDATE", err)
+		}
+		return refused
+	}
+	recoveryFacts := map[string]any{}
+	px["cap_send_recovery"] = recoveryFacts
+	preRestart := sc.agent
+	var refused *cephfsHeadFlush
+	sc.connection, sc.session, sc.agent, sc.target, refused = sc.restartData(recoveryFacts).recoverUncertainCapSends(t, sc.ctx, uncertain, prepareRefused)
+	var acks [2]*cephfsFlushAck
+	for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; {
+		for _, ack := range sc.agent.snapshot().FlushAcks {
+			for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
+				if ack.Transaction == flush.Transaction && acks[i] == nil {
+					a := ack
+					acks[i] = &a
 				}
 			}
-			pr["native_object_bytes_"+label] = content.Objects
-			nativeRead(t, f, f.Name, o.Images[0][:o.Committed])
 		}
-		before, err := recoveryObjectPlacement(ctx, client, oracle.DataPoolName, cephfsObjectName(f.Ino, 0))
+		if (acks[0] == nil || acks[1] == nil) && !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatalf("recovered UPDATE FLUSH_ACKs missing: %+v", sc.agent.snapshot().FlushAcks)
+		}
+	}
+	current, _ := sc.agent.cap(f.Ino)
+	for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
+		last := flush.Attempts[len(flush.Attempts)-1]
+		a := acks[i]
+		if a.Caps.Op != cephmds.CapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
+			!last.Admitted || last.Generation != sc.session.Status().Generation || a.Received.Before(last.Started) || flush.Caps.Size != committed {
+			t.Fatalf("FLUSH_ACK %d does not correlate with its explicit recovery send of the prefix: %+v %+v", i, a, last)
+		}
+	}
+	if acks[1].Arrival <= acks[0].Arrival {
+		t.Fatal("recovered FLUSH_ACKs arrived out of flush order", acks)
+	}
+	if k0, k1 := uncertain.Attempts[len(uncertain.Attempts)-1].Kind, refused.Attempts[len(refused.Attempts)-1].Kind; k0 != "resubmit" || k1 != "first-send" ||
+		len(uncertain.Attempts) != 2 || len(refused.Attempts) != 2 || refused.Attempts[0].Admitted || !uncertain.Attempts[0].Admitted {
+		t.Fatal("recovery attempt classes differ", uncertain.Attempts, refused.Attempts)
+	}
+	px["flushes"] = []cephfsHeadFlush{cloneCephFSHeadFlush(uncertain), cloneCephFSHeadFlush(refused)}
+	px["acks"] = acks
+
+	// 3. Independent observation on the new incarnation: the file is A
+	// alone with D's time; object 0 holds A then C, object 1 holds D after
+	// a hole where B never landed.
+	stat := sc.req(t, "stat", f.Name).Native.Stat
+	if stat == nil || !stat.Exists || stat.Ino != f.Ino || stat.Size != committed || stat.MTime != int64(timeD.Seconds) {
+		t.Fatal("native metadata after the recovered prefix flush differs", stat)
+	}
+	f.NativeStat, f.MTime = stat, timeD
+	writes := sc.osdIO.leafWrites()
+	if len(writes) != 4 || len(ledger.Writes) != 4 || ledger.count(cephfsWriteCompleted, "a") != 1 || ledger.count(cephfsWriteUncertain, "b") != 1 ||
+		ledger.count(cephfsWriteCompleted, "c") != 1 || ledger.count(cephfsWriteCompleted, "d") != 1 {
+		t.Fatal("the consumer invoked an object write more than once or misclassified one", len(writes), ledger.Writes)
+	}
+	images := cephfsObjectImages(sc.layout, []cephfsFileWrite{{m.A[0], dataA}, {m.C[0], dataC}, {m.D[0], dataD}})
+	versions := [2]uint64{ledger.Writes[2].IO.UserVersion, ledger.Writes[3].IO.UserVersion}
+	content := sc.req(t, "object-bytes", f.Name).Native
+	if content.Stat == nil || content.Stat.Ino != f.Ino || content.Stat.Size != committed {
+		t.Fatal("native object-bytes view differs", content.Stat)
+	}
+	if err := cephfsCheckObjectContent(content.Objects, f.Ino, sc.plan.ObjectCounts[f.Name], images); err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range versions {
+		if v == 0 || content.Objects[i].Version != v {
+			t.Fatalf("native object %d version %d, want the last completed write's %d", i, content.Objects[i].Version, v)
+		}
+	}
+	px["native_object_bytes"] = content.Objects
+	found := sc.lookup(t, sc.dirIno, f.Name)
+	if found.Ino != f.Ino || found.Size != committed || found.MTime != timeD {
+		t.Fatalf("MDS metadata after the restart differs: size %d mtime %+v", found.Size, found.MTime)
+	}
+
+	// 4. The consumer's rules across both incarnations' agents. The
+	// native read follows the close: while the writer holds Fw a native
+	// reader without Fc reads object bytes past the file size
+	// (Client::_read_sync), here C and D.
+	sc.closeFile(t, f, cephFileModeRDWR)
+	sc.nativeRead(t, f, f.Name, dataA)
+	for i := range ledger.Writes {
+		if ledger.mayResend(i) == nil {
+			t.Fatal("recovery may resend write", i, ledger.Writes[i].Outcome)
+		}
+	}
+	var capUpdates []cephfsDirtyEvent
+	for _, a := range []*cephfsCapAgent{preRestart, sc.agent} {
+		d, _ := a.dirtyState(f.Ino)
+		for _, ev := range d.Events {
+			if ev.Kind == "cap-update" && !slices.ContainsFunc(capUpdates, func(r cephfsDirtyEvent) bool { return r.At.Equal(ev.At) && r.Seq == ev.Seq && r.TID == ev.TID }) {
+				capUpdates = append(capUpdates, ev)
+			}
+		}
+	}
+	px["cap_updates"] = capUpdates
+	if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(capUpdates) == 0 || len(beyond) != 0 {
+		t.Fatalf("a cap update reported a size beyond the prefix: %d updates, %+v", len(capUpdates), beyond)
+	}
+	if r := f.MaxSizeRequest; r != nil && r.Size > committed {
+		t.Fatalf("the max_size request reported a size beyond the prefix: %+v", r)
+	}
+	px["object_writes"] = writes
+	sc.prefix = &cephfsOutcomesState{File: f, Plan: m, Trunc: trunc, Context: snapContext, Writer1: ledger, Images: images, Versions: versions, Committed: committed, MTime: timeD}
+}
+
+func (sc *dataScenario) confirmedWritesAcrossOSDRestart(t *testing.T) {
+	o := sc.prefix
+	f, m := o.File, o.Plan
+	pr := map[string]any{}
+	sc.facts["osd_restart"] = pr
+	store := sc.req(t, "osd-store", "").OSDStore
+	pr["store"] = store
+	// The row's store and the shutdown mode the provider sets for it:
+	// BlueStore keeps Ceph's fast shutdown, MemStore saves its objects
+	// only through the orderly unmount.
+	fast := map[string]string{"bluestore": "true", "memstore": "false"}[store.ObjectStore]
+	if want := nativeProfile().OSDStore; store.ObjectStore != want || fast == "" || store.FastShutdown != fast {
+		t.Fatalf("native OSD store %+v differs from the row's %s", store, want)
+	}
+	check := func(t *testing.T, label string) {
+		t.Helper()
+		content := sc.req(t, "object-bytes", f.Name).Native
+		if content.Stat == nil || content.Stat.Ino != f.Ino || content.Stat.Size != o.Committed || content.Stat.MTime != int64(o.MTime.Seconds) {
+			t.Fatal("native metadata differs", label, content.Stat)
+		}
+		if err := cephfsCheckObjectContent(content.Objects, f.Ino, sc.plan.ObjectCounts[f.Name], o.Images); err != nil {
+			t.Fatal(label, err)
+		}
+		for i, v := range o.Versions {
+			if content.Objects[i].Version != v {
+				t.Fatalf("native object %d version %d changed from %d %s", i, content.Objects[i].Version, v, label)
+			}
+		}
+		pr["native_object_bytes_"+label] = content.Objects
+		sc.nativeRead(t, f, f.Name, o.Images[0][:o.Committed])
+	}
+	before, err := recoveryObjectPlacement(sc.ctx, sc.client, sc.oracle.DataPoolName, cephfsObjectName(f.Ino, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr["placement_before"] = before
+	restarted := sc.req(t, "osd-restart", "").OSDRestart
+	pr["restart"] = restarted
+	if restarted.After.UpFrom <= before.Epoch {
+		t.Fatal("the restarted OSD is up from an epoch before the routing epoch the writes used", restarted.After.UpFrom, before.Epoch)
+	}
+	// Independent observation: the confirmed objects, their versions and
+	// the file metadata are unchanged by the OSD restart.
+	check(t, "after_restart")
+	// The Go client routes by the new map: a new OSD connection reads the
+	// same bytes with a request epoch at or after the OSD's new up_from.
+	sc.osdIO.reset()
+	sc.osdIO.addresses = osdDumpAddresses(t, sc.ctx, sc.client)
+	head, _, err := sc.osdIO.read(f.Ino, sc.layout, 0, m.end(), cephosd.NoSnap, o.Trunc)
+	if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) ||
+		!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], o.Images[1][m.B[1]:]) {
+		t.Fatal("Go head bytes after the OSD restart differ", err)
+	}
+	sc.checkObjects(t, f, cephfsObjectSizes(sc.layout, [][2]uint64{m.A, m.C, m.D}))
+	sc.osdIO.mu.Lock()
+	var reads []cephfsDataObjectIO
+	for _, op := range sc.osdIO.log {
+		if op.Leaf == sc.osdIO.leaf {
+			if op.Op == "write" || op.MapEpoch < restarted.After.UpFrom {
+				sc.osdIO.mu.Unlock()
+				t.Fatal("an object request after the OSD restart wrote or used an older map epoch", op.Op, op.MapEpoch)
+			}
+			reads = append(reads, op)
+		}
+	}
+	sc.osdIO.mu.Unlock()
+	pr["object_requests"] = reads
+	found := sc.lookup(t, sc.dirIno, f.Name)
+	if found.Ino != f.Ino || found.Size != o.Committed || found.MTime != o.MTime {
+		t.Fatalf("MDS metadata after the OSD restart differs: size %d mtime %+v", found.Size, found.MTime)
+	}
+}
+
+func (sc *dataScenario) dirtyDataCapsnapsAcrossTwoSnapshotsAndMDSRestart(t *testing.T) {
+	f := &cephfsDataFileEvidence{Name: "capsnap-file"}
+	sc.files[f.Name] = f
+	st := sc.create(t, f.Name)
+	f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
+	sc.checkLayout(t, f, st)
+	sc.ensureMaxSize(t, f, sc.plan.CapSnapSizes[2])
+	c, _ := sc.agent.cap(f.Ino)
+	if c.Issued&(cephCapFileWR|cephCapFileBuffer) != (cephCapFileWR | cephCapFileBuffer) {
+		t.Fatalf("file lacks Fwb: %s", cephCapString(c.Issued))
+	}
+	sc.agent.enableCapSnaps(sc.realms)
+	var images [3][]byte
+	var times [3]cephmds.Time
+	var contexts [3]osd.SnapContext
+	var ids [2]uint64
+	trunc := sc.truncOf(f.Ino)
+	for generation, letter := range []string{"a", "b"} {
+		images[generation] = cephfsDataStream(sc.plan.Seeds["capsnap-file-"+letter], sc.plan.CapSnapSizes[generation])
+		times[generation] = sc.newMTime(f.Ino)
+		// Capture values, not the loop variables, in this retained writeback.
+		payload, mtime := images[generation], times[generation]
+		context, err := sc.agent.capSnapContext(f.Ino)
 		if err != nil {
 			t.Fatal(err)
 		}
-		pr["placement_before"] = before
-		restarted := req(t, "osd-restart", "").OSDRestart
-		pr["restart"] = restarted
-		if restarted.After.UpFrom <= before.Epoch {
-			t.Fatal("the restarted OSD is up from an epoch before the routing epoch the writes used", restarted.After.UpFrom, before.Epoch)
+		contexts[generation] = context
+		if err := sc.agent.markDirty(f.Ino, uint64(len(payload)), mtime, context.Sequence, true, 0, func() error {
+			return sc.osdIO.write(f.Ino, sc.layout, 0, payload, context, mtime, trunc)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		// Independent observation: the confirmed objects, their versions and
-		// the file metadata are unchanged by the OSD restart.
-		check(t, "after_restart")
-		// The Go client routes by the new map: a new OSD connection reads the
-		// same bytes with a request epoch at or after the OSD's new up_from.
-		osdIO.reset()
-		osdIO.addresses = osdDumpAddresses(t, ctx, client)
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, o.Trunc)
-		if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) ||
-			!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], o.Images[1][m.B[1]:]) {
-			t.Fatal("Go head bytes after the OSD restart differ", err)
+		created := sc.req(t, "capsnap-create-"+letter, "")
+		if created.Mutation == nil || created.Mutation.State != "applied" || !created.Native.Stat.Exists {
+			t.Fatal("cap snapshot creation differs", created)
 		}
-		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{m.A, m.C, m.D}))
-		osdIO.mu.Lock()
-		var reads []cephfsDataObjectIO
-		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf {
-				if op.Op == "write" || op.MapEpoch < restarted.After.UpFrom {
-					osdIO.mu.Unlock()
-					t.Fatal("an object request after the OSD restart wrote or used an older map epoch", op.Op, op.MapEpoch)
-				}
-				reads = append(reads, op)
-			}
-		}
-		osdIO.mu.Unlock()
-		pr["object_requests"] = reads
-		found := lookup(t, dirIno, f.Name)
-		if found.Ino != f.Ino || found.Size != o.Committed || found.MTime != o.MTime {
-			t.Fatalf("MDS metadata after the OSD restart differs: size %d mtime %+v", found.Size, found.MTime)
-		}
-	}) {
-		return
-	}
-	if recipe == cephfsDataCapSnapRestart && !leaf("dirty_data_capsnaps_across_two_snapshots_and_mds_restart", func(t *testing.T) {
-		f := &cephfsDataFileEvidence{Name: "capsnap-file"}
-		files[f.Name] = f
-		st := create(t, f.Name)
-		f.Ino, f.ReplyCap, f.ReplyCaps, f.ReplyMaxSize = st.Ino, st.Cap, cephCapString(st.Cap.Caps), st.MaxSize
-		checkLayout(t, f, st)
-		ensureMaxSize(t, f, plan.CapSnapSizes[2])
-		c, _ := agent.cap(f.Ino)
-		if c.Issued&(cephCapFileWR|cephCapFileBuffer) != (cephCapFileWR | cephCapFileBuffer) {
-			t.Fatalf("file lacks Fwb: %s", cephCapString(c.Issued))
-		}
-		agent.enableCapSnaps(realms)
-		var images [3][]byte
-		var times [3]cephmds.Time
-		var contexts [3]osd.SnapContext
-		var ids [2]uint64
-		trunc := truncOf(f.Ino)
-		for generation, letter := range []string{"a", "b"} {
-			images[generation] = cephfsDataStream(plan.Seeds["capsnap-file-"+letter], plan.CapSnapSizes[generation])
-			times[generation] = newMTime(f.Ino)
-			// Capture values, not the loop variables, in this retained writeback.
-			payload, mtime := images[generation], times[generation]
-			context, err := agent.capSnapContext(f.Ino)
-			if err != nil {
-				t.Fatal(err)
-			}
-			contexts[generation] = context
-			if err := agent.markDirty(f.Ino, uint64(len(payload)), mtime, context.Sequence, true, 0, func() error {
-				return osdIO.write(f.Ino, layout, 0, payload, context, mtime, trunc)
-			}); err != nil {
-				t.Fatal(err)
-			}
-			created := req(t, "capsnap-create-"+letter, "")
-			if created.Mutation == nil || created.Mutation.State != "applied" || !created.Native.Stat.Exists {
-				t.Fatal("cap snapshot creation differs", created)
-			}
-			capSnapsCreated[generation] = true
-			deadline := time.Now().Add(15 * time.Second)
-			for {
-				state := agent.snapshot()
-				found := slices.ContainsFunc(state.CapSnaps, func(s cephfsCapSnap) bool {
-					return s.Ino == f.Ino && s.Context.Sequence == context.Sequence && s.Buffered
-				})
-				if found {
-					break
-				}
-				if !pollAgain(deadline, 10*time.Millisecond) {
-					t.Fatalf("dirty cap snap %s was not queued: %+v", letter, state)
-				}
-			}
-			after, err := agent.capSnapContext(f.Ino)
-			if err != nil || after.Sequence <= context.Sequence || len(after.Snapshots) != len(context.Snapshots)+1 {
-				t.Fatal("snapshot context did not advance", after, context, err)
-			}
-			ids[generation] = after.Sequence
-		}
-		// Both data generations are retained before either FLUSHSNAP is sent.
-		// This establishes dirty generation overlap, not simultaneous pending ACKs.
-		queued := agent.snapshot().CapSnaps
-		if len(queued) != 2 || !queued[0].Buffered || !queued[1].Buffered || queued[0].Transaction != 0 || queued[1].Transaction != 0 {
-			t.Fatalf("two immutable dirty generations were not retained: %+v", queued)
-		}
-		facts["capsnap_queued"] = queued
-		osdIO.mu.Lock()
-		beforeWriteback := len(osdIO.log)
-		osdIO.mu.Unlock()
-		if err := agent.prepareCapSnaps(f.Ino); err != nil {
-			t.Fatal("prepare cap-snap writeback and original flush identities", err)
-		}
-		prepared := agent.snapshot().CapSnaps
-		for _, s := range prepared {
-			if s.Transaction == 0 || s.Buffered || !s.Sent.IsZero() || !s.Acked.IsZero() || s.WritebackCompleted.IsZero() || s.Error != "" {
-				t.Fatal("cap snap was sent or did not finish writeback before restart", s)
-			}
-		}
-		osdIO.mu.Lock()
-		written := slices.Clone(osdIO.log[beforeWriteback:])
-		osdIO.mu.Unlock()
-		if len(written) != 4 {
-			t.Fatal("expected two object writes per prepared snapshot generation", written)
-		}
-		for _, op := range written {
-			if op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
-				t.Fatal("prepared generation lacks independent ONDISK completion metadata", op)
-			}
-		}
-		recoveryFacts := map[string]any{"writeback": written}
-		facts["capsnap_recovery"] = recoveryFacts
-		connection, session, agent, target = restartData(recoveryFacts).reconnectPreparedCapSnaps(t, ctx, f.Ino, ids[0])
-		_, nativeSession := observe(t)
-		if err := checkNativeCephFSSession(nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
-			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().AddressNonce), 10)) {
-			t.Fatal("native session after cap-snap reconnect differs", nativeSession, err)
-		}
-		recoveryFacts["native_session_after"] = nativeSession
+		sc.capSnapsCreated[generation] = true
 		deadline := time.Now().Add(15 * time.Second)
 		for {
-			snaps := agent.snapshot().CapSnaps
-			if len(snaps) == 2 && !snaps[0].Acked.IsZero() && !snaps[1].Acked.IsZero() {
+			state := sc.agent.snapshot()
+			found := slices.ContainsFunc(state.CapSnaps, func(s cephfsCapSnap) bool {
+				return s.Ino == f.Ino && s.Context.Sequence == context.Sequence && s.Buffered
+			})
+			if found {
 				break
 			}
 			if !pollAgain(deadline, 10*time.Millisecond) {
-				t.Fatalf("cap-snap ACKs missing: %+v", agent.snapshot())
+				t.Fatalf("dirty cap snap %s was not queued: %+v", letter, state)
 			}
 		}
-		flushed := agent.snapshot().CapSnaps
-		for i, s := range flushed {
-			if s.Caps.Size != plan.CapSnapSizes[i] || s.Caps.MTime != times[i] || s.Caps.Dirty != cephCapFileWR || s.Context.Sequence != contexts[i].Sequence ||
-				s.WritebackCompleted.Before(s.WritebackStarted) || s.Sent.Before(s.WritebackCompleted) || s.Acked.Before(s.WritebackCompleted) || s.Transaction != prepared[i].Transaction || s.Buffered || s.Error != "" {
-				t.Fatalf("cap snap %d differs: %+v", i, s)
-			}
+		after, err := sc.agent.capSnapContext(f.Ino)
+		if err != nil || after.Sequence <= context.Sequence || len(after.Snapshots) != len(context.Snapshots)+1 {
+			t.Fatal("snapshot context did not advance", after, context, err)
 		}
-		if flushed[1].Transaction <= flushed[0].Transaction {
-			t.Fatal("cap-snap flush TIDs did not increase", flushed)
-		}
-		if err := validateMixedCapSnapRecovery(flushed, session.Status()); err != nil {
-			t.Fatal("mixed original-TID resubmission and first-send evidence differs", err, flushed)
-		}
-		images[2] = cephfsDataStream(plan.Seeds["capsnap-file-c"], plan.CapSnapSizes[2])
-		times[2] = newMTime(f.Ino)
-		context, err := agent.capSnapContext(f.Ino)
-		if err != nil || !slices.Contains(context.Snapshots, ids[0]) || !slices.Contains(context.Snapshots, ids[1]) {
-			t.Fatal("head context omits snapshots", context, err)
-		}
-		contexts[2] = context
-		if err := osdIO.write(f.Ino, layout, 0, images[2], context, times[2], trunc); err != nil {
-			t.Fatal(err)
-		}
-		if err := agent.markDirty(f.Ino, plan.CapSnapSizes[2], times[2], context.Sequence, false, 0, nil); err != nil {
-			t.Fatal(err)
-		}
-		f.MTime = times[2]
-		flush(t, f)
-		closeFile(t, f, cephFileModeRDWR)
-		lists := map[uint64]osd.SnapshotList{}
-		for objno := uint64(0); objno < 2; objno++ {
-			list, err := osdIO.listSnaps(f.Ino, objno)
-			if err != nil || len(list.Clones) != 3 || list.Sequence != context.Sequence {
-				t.Fatal("two-snapshot clone list differs", objno, list, err)
-			}
-			for i, clone := range list.Clones {
-				expectedID := cephosd.NoSnap
-				if i < 2 {
-					expectedID = ids[i]
-				}
-				expectedSize := cephfsObjectSizes(layout, [][2]uint64{{0, plan.CapSnapSizes[i]}})[objno]
-				if clone.ID != expectedID || clone.Size != expectedSize || len(clone.Overlap) != 0 || i < 2 && !slices.Equal(clone.Snapshots, []uint64{ids[i]}) {
-					t.Fatalf("clone %d object %d differs: %+v", i, objno, clone)
-				}
-			}
-			lists[objno] = list
-		}
-		native := nativeObjects(t, f.Name, f.Ino)
-		f.NativeObjects = native
-		for _, obj := range native {
-			list := lists[uint64(obj.ObjNo)]
-			if obj.Snaps == nil || !matchesNativeSnapSequence(t, obj.Snaps.Seq, list.Sequence) || len(obj.Snaps.Clones) != 3 {
-				t.Fatal("native two-snapshot clones differ", obj)
-			}
-			for i, clone := range obj.Snaps.Clones {
-				g := list.Clones[i]
-				if clone.Head != (g.ID == cephosd.NoSnap) || !clone.Head && clone.ID != g.ID || clone.Size != g.Size || !slices.Equal(clone.Snapshots, g.Snapshots) || len(clone.Overlaps) != 0 {
-					t.Fatal("native cap-snap clone differs", obj.ObjNo, i, clone, g)
-				}
-			}
-		}
-		for i, letter := range []string{"a", "b"} {
-			got, holes, err := osdIO.read(f.Ino, layout, 0, plan.CapSnapSizes[i], ids[i], trunc)
-			if err != nil || len(holes) != 0 || !bytes.Equal(got, images[i]) {
-				t.Fatal("Go cap-snap bytes differ", letter, err, holes)
-			}
-			target := "capsnap-" + letter + "-file"
-			nativeRead(t, nil, target, images[i])
-			stat := req(t, "stat", target).Native.Stat
-			if stat == nil || !stat.Exists || stat.Size != plan.CapSnapSizes[i] || stat.MTime != int64(times[i].Seconds) {
-				t.Fatal("native cap-snap metadata differs", letter, stat)
-			}
-		}
-		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.CapSnapSizes[2], cephosd.NoSnap, trunc)
-		if err != nil || len(holes) != 0 || !bytes.Equal(head, images[2]) {
-			t.Fatal("Go cap-snap head differs", err, holes)
-		}
-		nativeRead(t, f, f.Name, images[2])
-		facts["dirty_cap_snaps"] = map[string]any{"snapshot_ids": ids, "contexts": contexts, "completed": flushed, "lists": lists, "native_objects": native}
-	}) {
-		return
+		ids[generation] = after.Sequence
 	}
+	// Both data generations are retained before either FLUSHSNAP is sent.
+	// This establishes dirty generation overlap, not simultaneous pending ACKs.
+	queued := sc.agent.snapshot().CapSnaps
+	if len(queued) != 2 || !queued[0].Buffered || !queued[1].Buffered || queued[0].Transaction != 0 || queued[1].Transaction != 0 {
+		t.Fatalf("two immutable dirty generations were not retained: %+v", queued)
+	}
+	sc.facts["capsnap_queued"] = queued
+	sc.osdIO.mu.Lock()
+	beforeWriteback := len(sc.osdIO.log)
+	sc.osdIO.mu.Unlock()
+	if err := sc.agent.prepareCapSnaps(f.Ino); err != nil {
+		t.Fatal("prepare cap-snap writeback and original flush identities", err)
+	}
+	prepared := sc.agent.snapshot().CapSnaps
+	for _, s := range prepared {
+		if s.Transaction == 0 || s.Buffered || !s.Sent.IsZero() || !s.Acked.IsZero() || s.WritebackCompleted.IsZero() || s.Error != "" {
+			t.Fatal("cap snap was sent or did not finish writeback before restart", s)
+		}
+	}
+	sc.osdIO.mu.Lock()
+	written := slices.Clone(sc.osdIO.log[beforeWriteback:])
+	sc.osdIO.mu.Unlock()
+	if len(written) != 4 {
+		t.Fatal("expected two object writes per prepared snapshot generation", written)
+	}
+	for _, op := range written {
+		if op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
+			t.Fatal("prepared generation lacks independent ONDISK completion metadata", op)
+		}
+	}
+	recoveryFacts := map[string]any{"writeback": written}
+	sc.facts["capsnap_recovery"] = recoveryFacts
+	sc.connection, sc.session, sc.agent, sc.target = sc.restartData(recoveryFacts).reconnectPreparedCapSnaps(t, sc.ctx, f.Ino, ids[0])
+	_, nativeSession := sc.observe(t)
+	if err := checkNativeCephFSSession(nativeSession, sc.identity, sc.metadata); err != nil || nativeSession.Caps == 0 ||
+		!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(sc.client.Snapshot().AddressNonce), 10)) {
+		t.Fatal("native session after cap-snap reconnect differs", nativeSession, err)
+	}
+	recoveryFacts["native_session_after"] = nativeSession
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		snaps := sc.agent.snapshot().CapSnaps
+		if len(snaps) == 2 && !snaps[0].Acked.IsZero() && !snaps[1].Acked.IsZero() {
+			break
+		}
+		if !pollAgain(deadline, 10*time.Millisecond) {
+			t.Fatalf("cap-snap ACKs missing: %+v", sc.agent.snapshot())
+		}
+	}
+	flushed := sc.agent.snapshot().CapSnaps
+	for i, s := range flushed {
+		if s.Caps.Size != sc.plan.CapSnapSizes[i] || s.Caps.MTime != times[i] || s.Caps.Dirty != cephCapFileWR || s.Context.Sequence != contexts[i].Sequence ||
+			s.WritebackCompleted.Before(s.WritebackStarted) || s.Sent.Before(s.WritebackCompleted) || s.Acked.Before(s.WritebackCompleted) || s.Transaction != prepared[i].Transaction || s.Buffered || s.Error != "" {
+			t.Fatalf("cap snap %d differs: %+v", i, s)
+		}
+	}
+	if flushed[1].Transaction <= flushed[0].Transaction {
+		t.Fatal("cap-snap flush TIDs did not increase", flushed)
+	}
+	if err := validateMixedCapSnapRecovery(flushed, sc.session.Status()); err != nil {
+		t.Fatal("mixed original-TID resubmission and first-send evidence differs", err, flushed)
+	}
+	images[2] = cephfsDataStream(sc.plan.Seeds["capsnap-file-c"], sc.plan.CapSnapSizes[2])
+	times[2] = sc.newMTime(f.Ino)
+	context, err := sc.agent.capSnapContext(f.Ino)
+	if err != nil || !slices.Contains(context.Snapshots, ids[0]) || !slices.Contains(context.Snapshots, ids[1]) {
+		t.Fatal("head context omits snapshots", context, err)
+	}
+	contexts[2] = context
+	if err := sc.osdIO.write(f.Ino, sc.layout, 0, images[2], context, times[2], trunc); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.agent.markDirty(f.Ino, sc.plan.CapSnapSizes[2], times[2], context.Sequence, false, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.MTime = times[2]
+	sc.flush(t, f)
+	sc.closeFile(t, f, cephFileModeRDWR)
+	lists := map[uint64]osd.SnapshotList{}
+	for objno := uint64(0); objno < 2; objno++ {
+		list, err := sc.osdIO.listSnaps(f.Ino, objno)
+		if err != nil || len(list.Clones) != 3 || list.Sequence != context.Sequence {
+			t.Fatal("two-snapshot clone list differs", objno, list, err)
+		}
+		for i, clone := range list.Clones {
+			expectedID := cephosd.NoSnap
+			if i < 2 {
+				expectedID = ids[i]
+			}
+			expectedSize := cephfsObjectSizes(sc.layout, [][2]uint64{{0, sc.plan.CapSnapSizes[i]}})[objno]
+			if clone.ID != expectedID || clone.Size != expectedSize || len(clone.Overlap) != 0 || i < 2 && !slices.Equal(clone.Snapshots, []uint64{ids[i]}) {
+				t.Fatalf("clone %d object %d differs: %+v", i, objno, clone)
+			}
+		}
+		lists[objno] = list
+	}
+	native := sc.nativeObjects(t, f.Name, f.Ino)
+	f.NativeObjects = native
+	for _, obj := range native {
+		list := lists[uint64(obj.ObjNo)]
+		if obj.Snaps == nil || !matchesNativeSnapSequence(t, obj.Snaps.Seq, list.Sequence) || len(obj.Snaps.Clones) != 3 {
+			t.Fatal("native two-snapshot clones differ", obj)
+		}
+		for i, clone := range obj.Snaps.Clones {
+			g := list.Clones[i]
+			if clone.Head != (g.ID == cephosd.NoSnap) || !clone.Head && clone.ID != g.ID || clone.Size != g.Size || !slices.Equal(clone.Snapshots, g.Snapshots) || len(clone.Overlaps) != 0 {
+				t.Fatal("native cap-snap clone differs", obj.ObjNo, i, clone, g)
+			}
+		}
+	}
+	for i, letter := range []string{"a", "b"} {
+		got, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sc.plan.CapSnapSizes[i], ids[i], trunc)
+		if err != nil || len(holes) != 0 || !bytes.Equal(got, images[i]) {
+			t.Fatal("Go cap-snap bytes differ", letter, err, holes)
+		}
+		target := "capsnap-" + letter + "-file"
+		sc.nativeRead(t, nil, target, images[i])
+		stat := sc.req(t, "stat", target).Native.Stat
+		if stat == nil || !stat.Exists || stat.Size != sc.plan.CapSnapSizes[i] || stat.MTime != int64(times[i].Seconds) {
+			t.Fatal("native cap-snap metadata differs", letter, stat)
+		}
+	}
+	head, holes, err := sc.osdIO.read(f.Ino, sc.layout, 0, sc.plan.CapSnapSizes[2], cephosd.NoSnap, trunc)
+	if err != nil || len(holes) != 0 || !bytes.Equal(head, images[2]) {
+		t.Fatal("Go cap-snap head differs", err, holes)
+	}
+	sc.nativeRead(t, f, f.Name, images[2])
+	sc.facts["dirty_cap_snaps"] = map[string]any{"snapshot_ids": ids, "contexts": contexts, "completed": flushed, "lists": lists, "native_objects": native}
+}
 
-	t.Run("cleanup_unlink_release_close", func(t *testing.T) {
-		begin := time.Now()
-		defer func() { caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
-		if session == nil || session.Status().State != mds.SessionOpen {
-			t.Fatal("the Go session is not open for cleanup")
-		}
-		for i, letter := range []string{"a", "b"} {
-			if capSnapsCreated[i] {
-				removed := req(t, "capsnap-remove-"+letter, "")
-				if removed.Mutation == nil || removed.Mutation.State != "applied" || removed.Native.Stat.Exists {
-					t.Fatal("native cap snapshot removal differs", removed)
-				}
-			}
-		}
-		if snapCreated {
-			removed := req(t, "snapshot-remove", "")
+func (sc *dataScenario) cleanupUnlinkReleaseClose(t *testing.T) {
+	begin := time.Now()
+	defer func() { sc.caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
+	if sc.session == nil || sc.session.Status().State != mds.SessionOpen {
+		t.Fatal("the Go session is not open for cleanup")
+	}
+	for i, letter := range []string{"a", "b"} {
+		if sc.capSnapsCreated[i] {
+			removed := sc.req(t, "capsnap-remove-"+letter, "")
 			if removed.Mutation == nil || removed.Mutation.State != "applied" || removed.Native.Stat.Exists {
-				t.Fatal("native snapshot removal differs", removed.Mutation)
+				t.Fatal("native cap snapshot removal differs", removed)
 			}
 		}
-		for _, name := range plan.Files {
-			if files[name] == nil {
-				continue
-			}
-			first, _ := submit(t, "unlink "+name, mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: dirIno, Path: name}})
-			if first.Result != 0 {
-				t.Fatalf("unlink %s: %d", name, first.Result)
-			}
+	}
+	if sc.snapCreated {
+		removed := sc.req(t, "snapshot-remove", "")
+		if removed.Mutation == nil || removed.Mutation.State != "applied" || removed.Native.Stat.Exists {
+			t.Fatal("native snapshot removal differs", removed.Mutation)
 		}
-		cleared := req(t, "layout-clear", "")
-		facts["layout_cleared"] = cleared.Native
-		if cleared.Mutation == nil || cleared.Mutation.State != "applied" || !cleared.Native.LayoutAbsent {
-			t.Fatal("the directory layout was not removed natively", cleared.Mutation)
+	}
+	for _, name := range sc.plan.Files {
+		if sc.files[name] == nil {
+			continue
 		}
-		first, _ := submit(t, "rmdir", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}})
+		first, _ := sc.submit(t, "unlink "+name, mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: sc.dirIno, Path: name}})
 		if first.Result != 0 {
-			t.Fatal("rmdir", first.Result)
+			t.Fatalf("unlink %s: %d", name, first.Result)
 		}
-		if st := req(t, "stat", "dir").Native.Stat; st.Exists || st.Errno != 2 {
-			t.Fatal("native stat still finds the data directory", st)
+	}
+	cleared := sc.req(t, "layout-clear", "")
+	sc.facts["layout_cleared"] = cleared.Native
+	if cleared.Mutation == nil || cleared.Mutation.State != "applied" || !cleared.Native.LayoutAbsent {
+		t.Fatal("the directory layout was not removed natively", cleared.Mutation)
+	}
+	first, _ := sc.submit(t, "rmdir", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: 1, Path: sc.plan.Directory}})
+	if first.Result != 0 {
+		t.Fatal("rmdir", first.Result)
+	}
+	if st := sc.req(t, "stat", "dir").Native.Stat; st.Exists || st.Errno != 2 {
+		t.Fatal("native stat still finds the data directory", st)
+	}
+	_, n := sc.observe(t)
+	if n == nil {
+		t.Fatal("Go session vanished before close")
+	}
+	before := n.Caps
+	items, barrier := sc.agent.releaseAll()
+	release, stop := context.WithTimeout(sc.ctx, 10*time.Second)
+	err := sc.session.ReleaseCaps(release, items, barrier)
+	stop()
+	if err != nil {
+		t.Fatal("release caps", err)
+	}
+	samples := []int64{before}
+	for range 10 {
+		_, n = sc.observe(t)
+		samples = append(samples, n.Caps)
+		if n.Caps == 0 {
+			break
 		}
-		_, n := observe(t)
-		if n == nil {
-			t.Fatal("Go session vanished before close")
-		}
-		before := n.Caps
-		items, barrier := agent.releaseAll()
-		release, stop := context.WithTimeout(ctx, 10*time.Second)
-		err := session.ReleaseCaps(release, items, barrier)
-		stop()
-		if err != nil {
-			t.Fatal("release caps", err)
-		}
-		samples := []int64{before}
-		for range 10 {
-			_, n = observe(t)
-			samples = append(samples, n.Caps)
-			if n.Caps == 0 {
-				break
-			}
-		}
-		facts["release"] = map[string]any{"items": items, "barrier": barrier, "num_caps": samples}
-		if n.Caps != 0 {
-			t.Fatal("native num_caps did not reach zero after the release", samples)
-		}
-		closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
-		closeErr := session.Close(closing)
-		stopClose()
-		if closeErr != nil || session.Status().State != mds.SessionClosed {
-			t.Fatal("Close was not confirmed by the MDS", closeErr, session.Err())
-		}
-		select {
-		case <-agent.done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("capability agent did not observe the session end")
-		}
-		if r, _ := observe(t); r.session(gid) != nil {
-			t.Fatal("closed session remains in the native session map")
-		}
-		s := agent.snapshot()
-		if len(s.Errors) != 0 || s.Pending != 0 {
-			t.Fatal("capability agent ended with errors or unapplied pushes", s.Errors, s.Pending)
-		}
-		facts["dials"] = map[string]any{"mds": dials.MDS.Load(), "osd": dials.OSD.Load(), "mds_dials": dials.attempts()}
-	})
+	}
+	sc.facts["release"] = map[string]any{"items": items, "barrier": barrier, "num_caps": samples}
+	if n.Caps != 0 {
+		t.Fatal("native num_caps did not reach zero after the release", samples)
+	}
+	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
+	closeErr := sc.session.Close(closing)
+	stopClose()
+	if closeErr != nil || sc.session.Status().State != mds.SessionClosed {
+		t.Fatal("Close was not confirmed by the MDS", closeErr, sc.session.Err())
+	}
+	select {
+	case <-sc.agent.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("capability agent did not observe the session end")
+	}
+	if r, _ := sc.observe(t); r.session(sc.gid) != nil {
+		t.Fatal("closed session remains in the native session map")
+	}
+	s := sc.agent.snapshot()
+	if len(s.Errors) != 0 || s.Pending != 0 {
+		t.Fatal("capability agent ended with errors or unapplied pushes", s.Errors, s.Pending)
+	}
+	sc.facts["dials"] = map[string]any{"mds": sc.dials.MDS.Load(), "osd": sc.dials.OSD.Load(), "mds_dials": sc.dials.attempts()}
 }
