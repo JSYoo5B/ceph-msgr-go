@@ -711,11 +711,11 @@ func (sc *mdsSessionsScenario) openSession(t *testing.T, ctx context.Context) {
 	e.Metadata = sc.metaA
 	sc.sessions = append(sc.sessions, e)
 	// The identity's MDS cap "allow r fsname=<fs>" is one grant: any UID,
-	// no GIDs, no path, this filesystem name, read without write. Quincy
-	// sends no list of grants.
+	// no GIDs, no path, this filesystem name, read without write.
+	// MClientSession v5 carries no grant list.
 	if status.State != mds.SessionOpen || status.Generation != 1 || status.ConnectionGeneration != 1 || status.GlobalID != sc.gidA || status.Target != sc.target || status.Err != nil || status.ReadOnly || status.PushSequence != 0 ||
 		status.Open.Sequence != 0 || status.Open.Flags != 0 || len(status.Open.Metadata) != 0 ||
-		!isFilesystemGrant(testcluster.FixtureRelease(t).Number, status.Open.CapAuths, sc.fresh.FSName, false) {
+		!isFilesystemGrant(testcluster.FixtureRelease(t).Version, status.Open.CapAuths, sc.fresh.FSName, false) {
 		t.Fatalf("Go session OPEN state differs from the read-only fsname grant: %+v", e)
 	}
 	if !bytes.Equal(status.Open.SupportedFeatures, sc.supported) || !bytes.Equal(status.Open.MetricFlags, sc.metric) {
