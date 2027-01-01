@@ -110,7 +110,7 @@ func TestNativeMonTellReceiptSeparatesEffectiveValueFromOverride(t *testing.T) {
 		t.Fatal("a different override value matched")
 	}
 	failed := receipt.Views
-	failed.ConfigDiff.Code = -13
+	failed.ConfigDiff.Code = -cephEACCES
 	if nativeMonTellMatches(failed, "b", nativeMonTellState{value: 500}) {
 		t.Fatal("a refused diff established override absence")
 	}

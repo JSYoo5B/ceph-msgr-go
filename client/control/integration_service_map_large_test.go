@@ -20,6 +20,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+const serviceMapOverhead = 512
+
 // serviceMapLargeSelector exclusively selects the large-map cell.
 const serviceMapLargeSelector = "^TestCephMonServiceMapLargeMapIntegration$"
 
@@ -119,7 +121,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	if len(baseline.Raw)+512 > serviceMapLargeBudget {
+	if len(baseline.Raw)+serviceMapOverhead > serviceMapLargeBudget {
 		t.Fatal("the fixture's ordinary ServiceMap already exceeds the cell's budget", len(baseline.Raw))
 	}
 	client.Of(budgeted).Mu.Lock()
@@ -169,7 +171,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	holds := func(m control.ServiceMap) bool { return serviceLifecyclePresent(m, native, ready) }
 	large := waitServiceLifecycleMap(t, ctx, admittedWatch, holds)
 	requireServiceMapLargeDaemon(t, large, daemon, ready, padding)
-	if len(large.Raw) <= serviceMapLargeFrameLimit || len(large.Raw)+512 <= serviceMapLargeBudget || len(large.Raw) <= registered.Bytes {
+	if len(large.Raw) <= serviceMapLargeFrameLimit || len(large.Raw)+serviceMapOverhead <= serviceMapLargeBudget || len(large.Raw) <= registered.Bytes {
 		t.Fatal("native map is not above the cell's limits", len(large.Raw), registered.Bytes)
 	}
 	t.Logf("admitted large map: Go epoch=%d native epoch=%d GID=%d raw=%d bytes padding keys=%d bytes=%d sha256=%s (Go decode, native dump and holder registration agree)",
@@ -184,7 +186,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			overflow = err
 			break
 		}
-		if !absent(m) || len(m.Raw)+512 > serviceMapLargeBudget {
+		if !absent(m) || len(m.Raw)+serviceMapOverhead > serviceMapLargeBudget {
 			t.Fatal("budgeted watch delivered a map it could not retain", m.Epoch, len(m.Raw))
 		}
 		drained++

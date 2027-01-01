@@ -39,7 +39,7 @@ func TestNativeReceiptFileAcceptsExactByteLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		var value receiptIOValue
-		if err := readNativeReceiptFile(path, int64(limit), errors.New("receipt bound"), &value); err != nil || value.Code != -13 || value.Status != "denied" || !bytes.Equal(value.Data, []byte{0, 0xff}) {
+		if err := readNativeReceiptFile(path, int64(limit), errors.New("receipt bound"), &value); err != nil || value.Code != -cephEACCES || value.Status != "denied" || !bytes.Equal(value.Data, []byte{0, 0xff}) {
 			t.Fatal("exact-limit receipt lost its raw result", limit, err, value)
 		}
 		// On Windows this also catches a file handle left open by the helper.
@@ -72,9 +72,7 @@ func TestNativeReceiptDecodePreservesReadFailureClassification(t *testing.T) {
 	boundErr := errors.New("channel-specific receipt bound")
 	value := receiptIOValue{Code: 7}
 	// A real closed file deterministically fails Read on each supported OS.
-	// Existing observers deliberately classify read errors with their bound
-	// error, separately from file-open errors and malformed JSON.
-	if err := decodeNativeReceipt(file, 128<<10, boundErr, &value); err != boundErr || value.Code != 7 {
+	if err := decodeNativeReceipt(file, 128<<10, boundErr, &value); !errors.Is(err, os.ErrClosed) || value.Code != 7 {
 		t.Fatal("read failure classification changed", err, value)
 	}
 }

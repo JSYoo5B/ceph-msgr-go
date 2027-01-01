@@ -4,12 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"net"
 	"os"
@@ -18,6 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -62,7 +63,7 @@ func fixtureRejectsOldProof(ctx context.Context, options control.Options, initia
 			}
 			return false, err
 		}
-		if rejection.Method != 2 || rejection.Code != -13 {
+		if rejection.Method != 2 || rejection.Code != -cephEACCES {
 			return false, err
 		}
 	}
@@ -112,7 +113,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	if err != nil {
 		var rejection *ceph.AuthenticationError
-		if !errors.As(err, &rejection) || rejection.Code != -13 {
+		if !errors.As(err, &rejection) || rejection.Code != -cephEACCES {
 			t.Fatal("expired ticket did not recover or preserve an explicit rejection", err)
 		}
 		// Acceptance depends on whether the MON still has this ticket's
@@ -225,7 +226,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 		_, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		var rejection *ceph.AuthenticationError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {
+		if !errors.As(err, &rejection) || rejection.Code != -cephEACCES || errors.As(err, &unknown) {
 			t.Fatal("discarded proof did not block command admission with the server rejection", err)
 		}
 	}
