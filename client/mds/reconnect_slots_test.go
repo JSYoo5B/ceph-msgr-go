@@ -1,16 +1,21 @@
 package mds
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"math"
 	"net"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -258,4 +263,83 @@ func TestConcurrentReconnectReservations(t *testing.T) {
 			t.Fatal("leaked slots", n)
 		}
 	})
+}
+
+func TestReconnectAdmission(t *testing.T) {
+	for _, name := range []string{"disabled", "options", "nil", "foreign client", "same connection", "open", "identity", "rank", "filesystem", "address", "multi reconnect", "foreign call", "retry exhausted"} {
+		t.Run(name, func(t *testing.T) {
+			c, m, lost, state := reconnectSlotFixture(t, 1, 0)
+			options := SessionOptions{RenewInterval: time.Hour}
+			var want error
+			var reason string
+			switch name {
+			case "disabled":
+				c.options.EnableCephFS = false
+				want = ErrCephFSDisabled
+			case "options":
+				options.RenewInterval = 0
+				reason = "positive RenewInterval"
+			case "nil", "foreign client", "same connection":
+				reason = "previous session of this client on another connection"
+				switch name {
+				case "nil":
+					lost = nil
+				case "foreign client":
+					lost.conn.client = &clientRef{}
+				case "same connection":
+					lost.conn = m
+				}
+			case "open":
+				lost.state = SessionOpen
+				reason = "Lost previous session"
+			case "identity":
+				m.globalID++
+				want = ErrIdentityChanged
+			case "rank":
+				m.target.Rank++
+				want = ErrTargetChanged
+			case "filesystem":
+				m.target.FilesystemID++
+				want = ErrTargetChanged
+			case "address":
+				m.address = lost.conn.address
+				want = ErrSessionActive
+			case "multi reconnect":
+				lost.open.SupportedFeatures = bytes.Clone(lost.open.SupportedFeatures)
+				const bit = ceph.CephFSFeatureMultiReconnect
+				lost.open.SupportedFeatures[bit/8] &^= 1 << (bit % 8)
+				want = ErrRequestFeatures
+			case "foreign call":
+				state.Resubmit[0].session = &Session{}
+				reason = "does not belong"
+			case "retry exhausted":
+				state.Resubmit[0].request.Retry = math.MaxUint32
+				reason = "retry count exhausted"
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			s, calls, err := m.ReconnectSession(ctx, lost, state, options)
+			if err == nil || s != nil || calls != nil || want != nil && !errors.Is(err, want) || reason != "" && !strings.Contains(err.Error(), reason) || len(c.core.Calls) != 0 || m.cephfs != nil || errors.As(err, new(*messenger.OutcomeUnknownError)) {
+				t.Fatal(name, err)
+			}
+		})
+	}
+}
+
+func TestResumeAdmission(t *testing.T) {
+	c, m, _, _ := reconnectSlotFixture(t, 0, 0)
+	state := messenger.ResumeState{GlobalID: m.globalID + 1}
+	if tr, err := m.resumeTransport(t.Context(), state); tr != nil || !errors.Is(err, ErrIdentityChanged) || !errors.Is(err, transport.ErrAuthentication) {
+		t.Fatal("identity", err)
+	}
+	state.GlobalID = m.globalID
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if tr, err := m.resumeTransport(ctx, state); tr != nil || !errors.Is(err, context.Canceled) {
+		t.Fatal("missing ticket", err)
+	}
+	c.core.Closed = true
+	if tr, err := m.resumeTransport(t.Context(), state); tr != nil || !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal("closed", err)
+	}
 }

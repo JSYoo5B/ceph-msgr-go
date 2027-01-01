@@ -2,14 +2,20 @@ package mds
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"net"
 	"reflect"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
@@ -41,6 +47,9 @@ func mdsSessionReply(op uint32, seq uint64) message.Message {
 }
 
 func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint32, capAuths bool) message.Message {
+	return sessionMessage(op, seq, metadata, flags, capAuths, clienttest.Profile(20))
+}
+func sessionMessage(op uint32, seq uint64, metadata map[string]string, flags uint32, capAuths bool, p clienttest.Release) message.Message {
 	e := mdsSessionHead(op, seq)
 	e.U32(uint32(len(metadata)))
 	for k, v := range metadata {
@@ -49,32 +58,36 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 	}
 	features := []byte{}
 	if op == cephmds.SessionOpen {
-		features = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
+		features = binary.LittleEndian.AppendUint64(nil, p.CephFS)
 	}
 	e.Bytes(features)
 	metric := wire.Encoder{}
 	metric.Bytes(nil)
 	e.Struct(1, 1, metric.Data)
 	e.U32(flags)
-	if capAuths {
-		e.U32(1)
-		match := wire.Encoder{}
-		match.U64(^uint64(0))
-		match.U32(1)
-		match.U32(1000)
-		match.String("")
-		match.String("cephfs")
-		match.U8(0)
-		auth := wire.Encoder{}
-		auth.Struct(1, 1, match.Data)
-		auth.U8(1)
-		auth.U8(1)
-		e.Struct(1, 1, auth.Data)
-	} else {
-		e.U32(0)
+	if p.Session >= 6 {
+		if capAuths {
+			e.U32(1)
+			match := wire.Encoder{}
+			match.U64(^uint64(0))
+			match.U32(1)
+			match.U32(1000)
+			match.String("")
+			match.String("cephfs")
+			match.U8(0)
+			auth := wire.Encoder{}
+			auth.Struct(1, 1, match.Data)
+			auth.U8(1)
+			auth.U8(1)
+			e.Struct(1, 1, auth.Data)
+		} else {
+			e.U32(0)
+		}
 	}
-	e.U64(^uint64(0))
-	return message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
+	if p.Session >= 7 {
+		e.U64(^uint64(0))
+	}
+	return message.Message{Type: ceph.ClientSessionMessage, Version: p.Session, CompatVersion: 1, Front: e.Data}
 }
 
 func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) cephmds.ClientSession {
@@ -141,10 +154,10 @@ func mdsWaitState(t *testing.T, s *Session, state SessionState) {
 func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	c, m, peer, ctx, _ := mdsTestOpen(t)
 	peer.sessions.Store(true)
-	if _, err := m.OpenSession(ctx, SessionOptions{}); err == nil {
+	if _, err := m.OpenSession(ctx, SessionOptions{}); err == nil || err.Error() != "ceph: MDS session requires a positive RenewInterval" {
 		t.Fatal("zero RenewInterval admitted")
 	}
-	if _, err := m.OpenSession(ctx, SessionOptions{RenewInterval: time.Hour, MaxEvents: 4097}); err == nil {
+	if _, err := m.OpenSession(ctx, SessionOptions{RenewInterval: time.Hour, MaxEvents: 4097}); err == nil || err.Error() != "ceph: MDS session MaxEvents must be between 1 and 4096" {
 		t.Fatal("oversized event bound admitted")
 	}
 	metadata := map[string]string{"root": "/", "entity_id": "test"}
@@ -348,32 +361,33 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 }
 
 func TestMDSSessionPeriodicRenewal(t *testing.T) {
-	_, m, peer, ctx, _ := mdsTestOpen(t)
-	s := mdsOpenTestSession(t, ctx, m, peer, 20*time.Millisecond)
-	for want := uint64(2); want <= 4; want++ {
-		renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
-		if renew.Sequence != want {
-			t.Fatal("periodic renewal sequence", renew.Sequence, want)
+	synctest.Test(t, func(t *testing.T) {
+		_, m, peer, ctx, _ := mdsTestOpen(t)
+		s := mdsOpenTestSession(t, ctx, m, peer, 20*time.Millisecond)
+		for want := uint64(2); want <= 4; want++ {
+			renew := mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
+			if renew.Sequence != want {
+				t.Fatal("periodic renewal sequence", renew.Sequence, want)
+			}
+			peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, want))
+			synctest.Wait()
+			if got := s.Status().LastRenewal.Sequence; got != want {
+				t.Fatal("renewal acknowledgement", got, want)
+			}
 		}
-		peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, want))
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for s.Status().LastRenewal.Sequence < 4 {
-		if time.Now().After(deadline) {
-			t.Fatal("periodic renewal not acknowledged", s.Status().LastRenewal)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	})
 }
 
 func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	for name, send := range map[string][]message.Message{
-		"renew before open": {mdsSessionReply(cephmds.SessionRenewCaps, 1)},
-		"stale before open": {mdsSessionReply(cephmds.SessionStale, 0)},
-		"client operation":  {mdsSessionReply(cephmds.SessionRequestOpen, 0)},
-		"unknown operation": {mdsSessionReply(99, 0)},
-		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(cephmds.SessionOpen, 0).Data}},
-		"capability":        {{Type: 0x310, Version: 1, CompatVersion: 1}},
+		"recall before open": {mdsSessionReply(cephmds.SessionRecallState, 0)},
+		"flush before open":  {mdsSessionReply(cephmds.SessionFlushMessage, 0)},
+		"renew before open":  {mdsSessionReply(cephmds.SessionRenewCaps, 1)},
+		"stale before open":  {mdsSessionReply(cephmds.SessionStale, 0)},
+		"client operation":   {mdsSessionReply(cephmds.SessionRequestOpen, 0)},
+		"unknown operation":  {mdsSessionReply(99, 0)},
+		"malformed":          {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(cephmds.SessionOpen, 0).Data}},
+		"capability":         {{Type: ceph.ClientCapsMessage, Version: 1, CompatVersion: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, m, peer, ctx, _ := mdsTestOpen(t)
@@ -384,8 +398,12 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 				peer.send(t, message)
 			}
 			got := <-pending
-			if got.session != nil || got.err == nil {
-				t.Fatal("protocol violation accepted", got)
+			want := message.ErrFrame
+			if name == "capability" {
+				want = ceph.ErrFeatures
+			}
+			if got.session != nil || !errors.Is(got.err, want) {
+				t.Fatal("protocol violation", got.err)
 			}
 			select {
 			case <-m.Done():
@@ -548,7 +566,7 @@ func waitOpenDuringClose(t *testing.T, admit bool) {
 		event.Metadata["key"] = "changed"
 		event.SupportedFeatures[0] = 0
 		info, err := s.WaitOpen(short)
-		if err != nil || info.Sequence != 7 || info.Metadata["key"] != "original" || len(info.CapAuths) != 1 || len(info.SupportedFeatures) == 0 || info.SupportedFeatures[0] != 0xff {
+		if err != nil || info.Sequence != 7 || info.Metadata["key"] != "original" || len(info.CapAuths) != 1 || len(info.SupportedFeatures) == 0 || info.SupportedFeatures[0] != 0xe0 {
 			t.Fatal(info, err)
 		}
 		if status := s.Status(); status.State != SessionClosing || status.RenewSequence != 0 {
@@ -564,6 +582,77 @@ func waitOpenDuringClose(t *testing.T, admit bool) {
 		}
 	}
 	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionControlLimits(t *testing.T) {
+	_, m, p, ctx, _ := mdsTestOpen(t)
+	if _, err := m.OpenSession(ctx, SessionOptions{RenewInterval: time.Hour, EnableMetrics: true}); !errors.Is(err, ErrCephFSDisabled) {
+		t.Fatal("metrics", err)
+	}
+	many := map[string]string{}
+	for i := 0; i <= int(mdsproto.MaxSessionMetadata); i++ {
+		many[strconv.Itoa(i)] = ""
+	}
+	for _, metadata := range []map[string]string{many, {"key": strings.Repeat("x", int(m.client.options.MaxFrameSize))}} {
+		if _, err := m.OpenSession(ctx, SessionOptions{RenewInterval: time.Hour, Metadata: metadata}); !errors.Is(err, messenger.ErrLimitExceeded) {
+			t.Fatal("metadata", err)
+		}
+	}
+	p.sessions.Store(true)
+	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
+	mdsSessionNext(t, p, cephmds.SessionRequestOpen)
+	profile := clienttest.Profile(20)
+	profile.CephFS &^= 1 << ceph.CephFSFeatureLuminous
+	p.send(t, sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, profile))
+	got := <-pending
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	s := got.session
+	mdsSessionNext(t, p, cephmds.SessionRequestRenewCaps)
+	if err := s.FlushJournal(ctx); !errors.Is(err, ErrRequestFeatures) {
+		t.Fatal("journal without luminous", err)
+	}
+	for seq := uint64(2); seq <= 65; seq++ {
+		if _, err := s.sendRenewal(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if mdsSessionNext(t, p, cephmds.SessionRequestRenewCaps).Sequence != seq {
+			t.Fatal(seq)
+		}
+	}
+	s.mu.Lock()
+	_, first := s.renewSent[1]
+	_, second := s.renewSent[2]
+	n := len(s.renewSent)
+	s.mu.Unlock()
+	if first || !second || n != 64 {
+		t.Fatal("outstanding renewals", first, second, n)
+	}
+	p.send(t, mdsSessionReply(cephmds.SessionRenewCaps, 66))
+	select {
+	case <-s.Done():
+		if !errors.Is(s.Err(), message.ErrFrame) || !strings.Contains(s.Err().Error(), "unsent sequence") {
+			t.Fatal(s.Err())
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestCephFSDispatchBeforeOpen(t *testing.T) {
+	_, m, _, _ := reconnectSlotFixture(t, 0, 0)
+	m.target.Rank = 1
+	if _, err := m.OpenSession(t.Context(), SessionOptions{EnableMetrics: true, RenewInterval: time.Hour}); err == nil || !strings.Contains(err.Error(), "rank zero") {
+		t.Fatal(err)
+	}
+	if err := m.dispatchMDSMessage(snapSplit()); !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "without a local session") {
+		t.Fatal(err)
+	}
+	m.cephfs = &Session{conn: m, state: SessionOpening}
+	if err := m.dispatchMDSMessage(snapSplit()); !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "outside an open session") {
 		t.Fatal(err)
 	}
 }

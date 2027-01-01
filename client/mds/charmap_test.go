@@ -3,12 +3,13 @@ package mds
 import (
 	"bytes"
 	"context"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -57,7 +58,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	open, err := mdsproto.DecodeClientSession(peer.next(t), 0)
 	if err != nil || open.Op != cephmds.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {

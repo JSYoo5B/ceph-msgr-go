@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -147,8 +149,9 @@ func TestMDSReclaimRequiresAnOpenSessionWithTheFeature(t *testing.T) {
 	pending := mdsStartSession(m, ctx, SessionOptions{Metadata: map[string]string{"entity_id": "test"}, RenewInterval: time.Hour})
 	peer.next(t)
 	// An OPEN advertising only the low features lacks RECLAIM_CLIENT.
-	open := mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true)
-	open.Front = bytes.Replace(open.Front, []byte{8, 0, 0, 0, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0}, []byte{8, 0, 0, 0, 0xff, 0x01, 0, 0, 0, 0, 0, 0}, 1)
+	profile := clienttest.Profile(20)
+	profile.CephFS &^= 1 << ceph.CephFSFeatureReclaimClient
+	open := sessionMessage(cephmds.SessionOpen, 0, nil, 0, true, profile)
 	peer.send(t, open)
 	got := <-pending
 	if got.err != nil {

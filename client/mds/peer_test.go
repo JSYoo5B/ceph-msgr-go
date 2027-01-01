@@ -5,17 +5,18 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -44,6 +45,7 @@ type mdsTestPeer struct {
 	cephfs bool
 	// serverFeatures overrides the features advertised in ServerIdent.
 	serverFeatures uint64
+	credential     []byte
 	// rank is the active rank reported in ServerIdent.
 	rank uint64
 	// reconnect answers SESSION_RECONNECT (see peerConfig.reconnect).
@@ -124,7 +126,7 @@ func (p *mdsTestPeer) serve() {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
 	_ = p.conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq, Payload: p.payload})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Credential: p.credential, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq, Payload: p.payload})
 	if err != nil {
 		p.errors <- err
 		return
@@ -161,10 +163,10 @@ func (p *mdsTestPeer) serve() {
 			return
 		}
 		p.observeACK(m.AckSequence)
-		// D2 opens no filesystem client session. Session OPEN, map selection
+		// A command-only client opens no filesystem client session. Session OPEN, map selection
 		// or any other MDS message would violate the command-only contract.
-		cephfsType := m.Type == ceph.ClientMetricsMessage || m.Type == 23 || m.Type == 24 || m.Type == 0x310 || m.Type == 0x311 || m.Type == 0x313
-		if m.Type != ceph.TellCommandMessage && (m.Type != 22 && m.Type != 27 || !p.sessions.Load()) && (!cephfsType || !p.cephfs) {
+		cephfsType := m.Type == ceph.ClientMetricsMessage || m.Type == ceph.ClientReconnectMessage || m.Type == ceph.ClientRequestMessage || m.Type == ceph.ClientCapsMessage || m.Type == ceph.ClientLeaseMessage || m.Type == ceph.ClientCapReleaseMessage
+		if m.Type != ceph.TellCommandMessage && (m.Type != ceph.ClientSessionMessage && m.Type != ceph.ClientReclaimMessage || !p.sessions.Load()) && (!cephfsType || !p.cephfs) {
 			p.errors <- fmt.Errorf("MDS command transport unexpectedly sent message %d", m.Type)
 			return
 		}

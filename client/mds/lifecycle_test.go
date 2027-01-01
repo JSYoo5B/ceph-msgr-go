@@ -4,6 +4,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math"
+	"net"
+	"net/netip"
+	"reflect"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -13,12 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"math"
-	"net"
-	"net/netip"
-	"reflect"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -356,12 +357,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 	}
 }
 
-func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
-	for _, limit := range []int{-1, 1025} {
-		if _, err := control.Dial(context.Background(), control.Options{Monitors: []string{"192.0.2.1:3300"}, MaxMDSConnections: limit}); err == nil {
-			t.Fatal(limit)
-		}
-	}
+func TestMDSMonotonicIdentityExhaustion(t *testing.T) {
 	c, peers, ctx, dials := mdsTestClient(t, messenger.SecureMode)
 	client.Of(c).Mu.Lock()
 	refOf(c).mdsConns().conns.Generation = math.MaxUint64

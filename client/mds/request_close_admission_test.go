@@ -3,16 +3,18 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -71,11 +73,19 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 		resultCh <- result{call, err}
 	}()
 	mdsAdmissionAwait(t, ctx.entered)
-	closeCtx, stop := context.WithTimeout(base, 20*time.Millisecond)
-	err := s.Close(closeCtx) // No writer: CLOSE is queued, but never answered.
+	closeCtx, stop := context.WithCancel(base)
+	defer stop()
+	closing := make(chan error, 1)
+	go func() { closing <- s.Close(closeCtx) }()
+	clienttest.WaitFor(t, base, "REQUEST_CLOSE admission", func() bool { return s.Status().State == SessionClosing })
 	stop()
-	if !errors.Is(err, context.DeadlineExceeded) || s.Status().State != SessionClosing {
-		t.Fatal("Close did not establish the closing boundary", err, s.Status())
+	select {
+	case err := <-closing:
+		if !errors.Is(err, context.Canceled) || s.Status().State != SessionClosing {
+			t.Fatal("Close did not establish the closing boundary", err, s.Status())
+		}
+	case <-base.Done():
+		t.Fatal(base.Err())
 	}
 	<-c.core.Calls // A completes after CLOSE admission.
 	select {
