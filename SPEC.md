@@ -604,8 +604,10 @@ LGPL-3, subject to file-specific notices).
   `src/mds/{MDSMap.cc,cephfs_features.h}`. Squid lacks SERVER_TENTACLE
   and the NVMe-oF bits 44 and 45. The daemon read/scrub header changes
   and uninline-data do not extend the client's operation set. Reef lacks SERVER_SQUID
-  and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
-  FILE_BLOCKDIFF on Quincy and Reef before transmission.
+  and CRUSH_MSR. Dial requires a minimum MON release of Squid for
+  the CHARMAP opt-in. Check each OPEN for CHARMAP and BLOCKDIFF separately.
+  Raw FILE_BLOCKDIFF and READDIR_SNAPDIFF reach the selected MDS, which
+  can return EOPNOTSUPP before Squid and Reef respectively.
 - SnapRealmInfoNew v2 carries flags absent in v1
   (`src/messages/{MClientCaps.h,MClientReply.h}`, `src/common/snap_types.cc`).
   Native vectors for caps, inode replies, rank messages, maps and OSD
@@ -695,12 +697,13 @@ each of them:
 The client sends Quincy the same request and capability layouts as Reef. That MDS
 reads their beginning and would skip fscrypt fields without an error, so Submit,
 SendCaps and ReconnectSession refuse those with `ceph.ErrRelease` before
-transmission. They do so below a minimum MON release of 18, and for an MDS whose
-OPEN had version 5, which covers an upgrade that has not reached the MDS yet.
+transmission. They check SERVER_REEF on the receiving MDS connection. A reconnect
+checks all selected resends and pending flushes against the replacement's
+SERVER_IDENT before sending any of them.
 A SETATTR whose mask selects an fscrypt attribute is refused in the same way even if
 the field is empty, because Reef would clear the attribute and Quincy ignores the bit.
 SendCaps refuses the fields with `ErrSessionNotOpen` until the first OPEN has arrived,
-because the MDS is unknown before.
+including while the session is closing.
 
 Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
 striped data, capability flushes, reconnect after an MDS restart and multi-frame
@@ -772,8 +775,20 @@ number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
 force-disabled modules, MDSMap extension 18 without quiesce membership and
 inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
 for those fields and supports both key types. No older Squid key policy is
-inferred. Refuse the v9 request profile at Dial on Quincy and Reef. The v8 profiles do
-not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
+inferred.
+
+### OSD request profiles
+
+Use request v8 (OSDProfileReplicatedPG or OSDProfileReplicatedPGReplyV8)
+while Quincy or Reef OSDs can still be targets. Both work from Quincy through
+Umbrella. Request v9 adds the empty trace context and requires Squid or
+later at every target OSD. Dial checks the MON minimum only and returns
+ceph.ErrRelease below 19 for v9. Each osd.Open independently requires
+SERVER_SQUID for v9 and returns ceph.ErrFeatures if the peer lacks it.
+The profile stays fixed across map changes. To switch, dial a new client.
+There is no automatic downgrade or replay.
+
+No profile gains CRUSH_MSR or SERVER_TENTACLE
 as a condition for client object I/O. SetAllocHint sends AllocHintLog
 (1024) unchanged. Tentacle defines CEPH_OSD_ALLOC_HINT_FLAG_LOG in
 src/include/rados.h. Squid, Reef and Quincy do not define that advisory bit,

@@ -122,6 +122,9 @@ Publish the GitHub Release against the verified tag. Keep notes only in
 that release, with the net changes since the baseline.
 
 - **Changes** covers new capabilities, fixes and migration from earlier APIs.
+  List incompatible API changes since the baseline with their replacements.
+  For upgrades from v0.2.0 include the move of `ObjectStatSum` and
+  `StoreStatfs` from `ceph/mgr` to `ceph`.
 - **Compatibility and limits** identifies breaking changes, Go and Ceph
   versions, supported profiles and unverified paths.
 - **Validation** records the candidate SHA, run and attempt links, job and

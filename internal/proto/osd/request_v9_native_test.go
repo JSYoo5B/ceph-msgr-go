@@ -153,3 +153,49 @@ func TestRequestV9RetainedNativeProofIsCurrentAndClosed(t *testing.T) {
 		}
 	}
 }
+
+// TestRequestV9NativeECRead compares all segments to the Tentacle C++
+// encoder. The native decoder independently read the shard from spg_t.
+func TestRequestV9NativeECRead(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "request-v9-native", "tentacle", "provenance.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proof struct {
+		Canonical bool `json:"native_canonical_message_encode_verified"`
+		Decoded   bool `json:"native_payload_decoder_verified"`
+		Fixtures  map[string]struct {
+			Header  string `json:"header_hex"`
+			Front   string `json:"front_hex"`
+			Data    string `json:"data_hex"`
+			Routing struct {
+				Shard    int8   `json:"shard"`
+				Features uint64 `json:"features"`
+				Final    bool   `json:"finish_decode_performed"`
+			} `json:"decoded_routing"`
+		} `json:"fixtures"`
+	}
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		t.Fatal(err)
+	}
+	f := proof.Fixtures["request-v9-native-ec"]
+	if !proof.Canonical || !proof.Decoded || len(proof.Fixtures) != 1 || !f.Routing.Final || f.Routing.Shard != 2 || f.Routing.Features != requestV9NativeFeatures {
+		t.Fatal("native EC routing proof", f.Routing)
+	}
+
+	r := nativeV8Request("read")
+	r.Object, r.Shard = "v9-codec", 2
+	r.Operations = []Operation{{Code: ceph.OSDOpRead, Offset: 2, Length: 4}}
+	got, err := EncodeRequestV9(r, requestV9NativeFeatures, wire.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
+	if hex.EncodeToString(got.Segments()[0]) != f.Header || hex.EncodeToString(got.Front) != f.Front || len(got.Middle) != 0 || hex.EncodeToString(got.Data) != f.Data {
+		t.Fatal("v9 EC read differs from the native MOSDOp")
+	}
+	target, err := DecodeRequestV9AdmissionTarget(got, wire.DefaultLimit)
+	if err != nil || target.Shard != f.Routing.Shard || target.PG != r.PG || target.Object.Hash != r.Hash {
+		t.Fatal("v9 EC admission", target, err)
+	}
+}

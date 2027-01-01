@@ -50,7 +50,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 	}
 	defer cleanuptest.Close(c)
 	state := clienttest.AwaitState(t, ctx, c.Snapshot, func(s State) bool { return s.Manager.Available })
-	if state.Closed || state.FSID.String() != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.AuthRejection != nil {
+	if state.Closed || state.FSID.String() != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.Manager.PeerSupported != 0 || state.AuthRejection != nil {
 		t.Fatal("unexpected bootstrap state", state)
 	}
 	if state.Monitor.MapEpoch != 1 || state.Monitor.MinimumRelease != 20 || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.GlobalID != 99 || state.Manager.Name != "a" {
@@ -70,7 +70,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	state = c.Snapshot()
-	if !state.Manager.Ready || state.Manager.Endpoint == "" || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.Endpoints[0] != "192.0.2.1:6800" {
+	if !state.Manager.Ready || state.Manager.PeerSupported != clienttest.Profile(20).Supported || state.Manager.Endpoint == "" || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.Endpoints[0] != "192.0.2.1:6800" {
 		t.Fatal("snapshot mutation affected the client or MGR readiness", state)
 	}
 	blocked.Store(true)
