@@ -11,17 +11,19 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	daemonosd "github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// TestCephMDSPrimaryOverrideIntegration admits a fresh MDS principal
-// to both the MON and the remapped OSD without booting a filesystem.
+// TestCephDaemonPrimaryOverrideIntegration admits fresh MDS and OSD principals
+// to the MON and the remapped OSD without booting either daemon.
 //
 //spec:live MDS daemon object traffic
+//spec:live OSD daemon outgoing object operations
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers Daemon-to-daemon
-func TestCephMDSPrimaryOverrideIntegration(t *testing.T) {
+func TestCephDaemonPrimaryOverrideIntegration(t *testing.T) {
 	withPrimaryOverride(t, func(ctx context.Context, admin *control.Client, target osd.Target, _ uint32) {
 		options := admissionMDSOptions(t, ctx, admin)
 		d, err := mds.Dial(ctx, options)
@@ -36,7 +38,22 @@ func TestCephMDSPrimaryOverrideIntegration(t *testing.T) {
 		defer cleanuptest.Close(peer)
 		const reef = 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerJewel
 		if d.State().Monitor.Features&reef != reef || peer.Features()&reef != reef {
-			t.Fatal("missing SERVER_REEF")
+			t.Fatal("MDS missing SERVER_REEF")
+		}
+
+		stock := osdRoleDump(t, ctx, admin)
+		role, err := daemonosd.Dial(ctx, admissionOSDOptions(t, ctx, admin, stock.MaxOSD+50))
+		if err != nil {
+			t.Fatal("OSD to MON", err)
+		}
+		defer cleanuptest.Close(role)
+		objecter, err := role.OpenOSD(ctx, target)
+		if err != nil {
+			t.Fatal("OSD to OSD", err)
+		}
+		defer cleanuptest.Close(objecter)
+		if role.State().Monitor.Features&reef != reef || objecter.Features()&reef != reef {
+			t.Fatal("OSD missing SERVER_REEF")
 		}
 	})
 }

@@ -275,11 +275,13 @@
 //     the aliases are read only by OSD and client code (messages/MOSDOp.h line
 //     343, osd/OSD.cc lines 7618 and 7731, osd/PrimaryLogPG.cc lines 1871 and
 //     2029). Admission-only on the MGR session.
-//   - Nothing else is required at the handshake: a stock MON uses
-//     stateless_server(0) for MDS peers (ceph_mon.cc lines 810-811), a stock
-//     OSD its default stateless_registered_server(0) (ceph_osd.cc line 598)
-//     and ceph-fuse lossless_client(0) for MDS peers (ceph_fuse.cc lines
-//     274-276).
+//   - A stock MON starts with stateless_server(0) for MDS peers and
+//     a stock OSD with stateless_registered_server(0). Both can raise
+//     their requirements with the OSDMap. SERVER_REEF admits primary
+//     overrides. On MON sessions PGPOOL3 and OSDENC select MOSDMap 4/3
+//     and OSDMAP_ENC preserves choose arguments. The consumer uses those
+//     raw maps to select OSD targets. See EnableOSDDefaultCrush for the
+//     optional placement capabilities on object sessions.
 //
 // Bits that select an encoding the role decodes are deferred to the part that
 // decodes it: PGID64 (9) and MDSENC (29) select the nested MDSMap form of
@@ -643,7 +645,7 @@
 // Daemon.OpenOSD and ObjectSession provide this part. Native
 // evidence: the vectors of tools/mds_role_osd_native_encoder.cc (MOSDOp for a
 // journal append, a dirfrag commit, a backtrace store and a dirfrag fetch at
-// the MDS role's OSD mask, each decoded natively with source mds.1 into the
+// the retained MDS role mask, each decoded natively with source mds.1 into the
 // request identity mds.1.<incarnation>:<TID>), checked against the requests
 // the session writes by TestMDSObjectRequestsMatchNativeEncoder; the reply
 // decoders' existing native vectors (internal/proto/osd testdata); and the stock

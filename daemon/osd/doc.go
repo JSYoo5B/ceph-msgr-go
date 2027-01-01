@@ -277,7 +277,9 @@
 //
 //   - On the MON session, OSDMAP_ENC (39) pairs with CRUSH_CHOOSE_ARGS
 //     (21) so the MON can preserve per-pool weight-sets in full OSDMaps.
-//     The role decodes the MOSDMap envelope and leaves maps opaque.
+//     MON and cluster sessions offer SERVER_REEF (31) with OSDMAP_ENC
+//     for primary overrides. The role decodes the MOSDMap envelope and
+//     leaves maps opaque. The caller applies overrides to select targets.
 //   - Encoders that assert a feature of the session they encode for (plain
 //     assert; whether it is active in the release image depends on its NDEBUG
 //     setting, not verified): MOSDBoot, MOSDFailure, MOSDMarkMeDown, MOSDPGLog
