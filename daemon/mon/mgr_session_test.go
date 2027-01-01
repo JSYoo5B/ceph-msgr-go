@@ -254,14 +254,17 @@ func TestScopedDialsAndManagerFailures(t *testing.T) {
 func TestMonManagerContentRefusals(t *testing.T) {
 	ctx, s, _ := monManagerPair(t)
 	s.maxFrame = 64
-	for name, err := range map[string]error{
-		"open":        s.SendOpen(ctx, MgrOpen{Config: make([]byte, 65)}),
-		"update":      s.SendUpdate(ctx, "a", nil),
-		"schema":      s.SendReport(ctx, cephmgr.MgrDaemonReport{Packed: []byte{1}}),
-		"report size": s.SendReport(ctx, cephmgr.MgrDaemonReport{Packed: []byte{1, 1, 0, 0, 0, 0}}),
+	for _, tc := range []struct {
+		name       string
+		cause, err error
+	}{
+		{"open", messenger.ErrLimitExceeded, s.SendOpen(ctx, MgrOpen{DaemonName: "a", Config: make([]byte, 65)})},
+		{"update", cephmgr.ErrServiceRegistration, s.SendUpdate(ctx, "a", nil)},
+		{"schema", ceph.ErrDaemonClientContent, s.SendReport(ctx, cephmgr.MgrDaemonReport{Packed: []byte{1}})},
+		{"report size", messenger.ErrLimitExceeded, s.SendReport(ctx, cephmgr.MgrDaemonReport{Packed: []byte{1, 1, 0, 0, 0, 0}})},
 	} {
-		if !errors.Is(err, messenger.ErrNotSent) || strings.Count(err.Error(), messenger.ErrNotSent.Error()) != 1 {
-			t.Errorf("%s: %v", name, err)
+		if !errors.Is(tc.err, tc.cause) || !errors.Is(tc.err, messenger.ErrNotSent) || strings.Count(tc.err.Error(), messenger.ErrNotSent.Error()) != 1 {
+			t.Errorf("%s: want one not-sent marker and %v, got %v", tc.name, tc.cause, tc.err)
 		}
 	}
 }

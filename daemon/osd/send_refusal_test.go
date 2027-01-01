@@ -2,12 +2,11 @@ package osd
 
 import (
 	"errors"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -19,6 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 

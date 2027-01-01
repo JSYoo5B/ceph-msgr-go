@@ -2,10 +2,11 @@ package connect
 
 import (
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestMappedIPv6MonitorSeedsPreserveWireFamily(t *testing.T) {
@@ -29,8 +30,13 @@ func (customConn) RemoteAddr() net.Addr { return &net.UnixAddr{Name: "[2001:db8:
 
 func TestHostnameSeedWithCustomDialer(t *testing.T) {
 	c, p := net.Pipe()
-	defer c.Close()
-	defer p.Close()
+	for _, conn := range []net.Conn{c, p} {
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 	_, a, err := DialPeer(t.Context(), func(context.Context, string, string) (net.Conn, error) { return customConn{c}, nil }, "mon.example:3300", ceph.Address{Type: 2, Nonce: 9})
 	if err != nil || a.Endpoint != netip.MustParseAddrPort("[2001:db8::7]:3300") || a.Nonce != 9 {
 		t.Fatal(a, err)

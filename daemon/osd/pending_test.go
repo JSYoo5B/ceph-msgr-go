@@ -1,9 +1,10 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"sync"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 )
 
 func TestAcceptReleasesPendingSlotsInOrder(t *testing.T) {
