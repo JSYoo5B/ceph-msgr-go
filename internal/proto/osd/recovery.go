@@ -314,6 +314,8 @@ func writePush(p *wire.Encoder, v c.RecoveryPush) {
 	writeProgress(p, v.After)
 	writeProgress(p, v.Before)
 }
+
+// EncodeOSDPGPush writes MOSDPGPush 4/2 within the frame limit.
 func EncodeOSDPGPush(v c.OSDPGPush, l uint32) (message.Message, error) {
 	if len(v.Pushes) > maxPushCount {
 		return message.Message{}, fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryPushCount)
@@ -321,6 +323,8 @@ func EncodeOSDPGPush(v c.OSDPGPush, l uint32) (message.Message, error) {
 	var limits pushLimits
 	return writeBatch(pushHeader, l, v.RecoveryBatch, v.Pushes, limits.checkPush, writePush, &v.Repair)
 }
+
+// EncodeOSDPGPull writes MOSDPGPull 3/2 within the frame limit.
 func EncodeOSDPGPull(v c.OSDPGPull, l uint32) (message.Message, error) {
 	return writeBatch(pullHeader, l, v.RecoveryBatch, v.Pulls, func(b *recoveryBudget, x c.RecoveryPull) {
 		b.take(hobjectWireSize(x.Object) + 21)
@@ -333,6 +337,8 @@ func writePull(p *wire.Encoder, x c.RecoveryPull) {
 	p.Raw(x.Info)
 	writeProgress(p, x.Progress)
 }
+
+// EncodeOSDPGPushReply writes MOSDPGPushReply 3/2 within the frame limit.
 func EncodeOSDPGPushReply(v c.OSDPGPushReply, l uint32) (message.Message, error) {
 	return writeBatch(pushReplyHeader, l, v.RecoveryBatch, v.Objects, func(b *recoveryBudget, x c.HObject) { b.take(hobjectWireSize(x)) }, encodeHObject, nil)
 }
@@ -345,6 +351,8 @@ func rangePrefix(op, epoch, query uint32, pg c.SPGID) *wire.Encoder {
 	EncodePGID(e, pg.PG)
 	return e
 }
+
+// EncodeOSDPGScan writes MOSDPGScan 2/2 within the frame limit.
 func EncodeOSDPGScan(v c.OSDPGScan, l uint32) (message.Message, error) {
 	if v.Op != 2 && (v.Op != 1 || len(v.Digest) != 0) {
 		return message.Message{}, c.ErrOSDPeerContent
@@ -381,6 +389,8 @@ func DecodeOSDPGScan(m message.Message, l uint32) (v c.OSDPGScan, err error) {
 	}
 	return v, d.Done()
 }
+
+// EncodeOSDPGBackfill writes MOSDPGBackfill 3/3 within the frame limit.
 func EncodeOSDPGBackfill(v c.OSDPGBackfill, l uint32) (message.Message, error) {
 	if err := osdPeerBound(l, hobjectWireSize(v.Last), len(v.LegacyStats), len(v.Stats)); err != nil {
 		return message.Message{}, err

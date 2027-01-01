@@ -29,7 +29,8 @@ func (b Banner) Encode() []byte {
 
 // ReadBanner reads the entire 16 to 4096 byte payload through the transcript
 // reader and returns ceph.ErrFeatures for incompatible masks. Only the two
-// masks are interpreted, as in src/msg/async/ProtocolV2.cc _handle_peer_banner_payload.
+// masks are interpreted, as in Ceph v20.2.6 src/msg/async/ProtocolV2.cc
+// _handle_peer_banner_payload.
 func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 	var b Banner
 	p := make([]byte, 10)

@@ -62,9 +62,8 @@ const (
 	// by the MGR daemon role with header version at least 1 and compat at most
 	// 1.
 	MgrCommandMessage uint16 = 0x709
-	// MgrCommandReplyMessage is sent and received: received with header
-	// compat at most 1 and matched by type and transaction; sent by the MGR
-	// daemon role with header 1/1 and the request's TID.
+	// MgrCommandReplyMessage uses header 1/1 in both directions. The MGR
+	// echoes the request TID and clients match both type and transaction.
 	MgrCommandReplyMessage uint16 = 0x70a
 )
 
@@ -159,8 +158,8 @@ const (
 	// ClientReclaimMessage is sent by clients and received by the MDS role
 	// with header 1/1.
 	ClientReclaimMessage uint16 = 27
-	// ClientReclaimReplyMessage is sent by the MDS role and received by
-	// clients with header 1/1.
+	// ClientReclaimReplyMessage is sent as 1/1. Clients also read
+	// compatible extensions.
 	ClientReclaimReplyMessage uint16 = 28
 	// ClientReconnectMessage is sent by clients with header 5/4. The MDS role
 	// accepts 5/4 and 3/3.
@@ -184,9 +183,8 @@ const (
 	// (messages/MFSMapUser.h). The MON role sends it with header 1/1; a client
 	// session receives it in the exact current header form 1/1.
 	FSMapUserMessage uint16 = 103
-	// MDSMapMessage is sent and received: MMDSMap (messages/MMDSMap.h). The
-	// MON role sends it with header 2/1 to MDS daemons and clients; an MDS or
-	// client session receives it in the exact current header form 2/1.
+	// MDSMapMessage carries MMDSMap. MON and MDS ranks send 2/1.
+	// Ranks require 2/1. Clients also read compatible extensions.
 	MDSMapMessage uint16 = 21
 )
 

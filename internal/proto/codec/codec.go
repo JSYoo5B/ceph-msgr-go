@@ -1,16 +1,12 @@
-// Package codec encodes and decodes entity addresses and address vectors
-// and provides shared rules for daemon-role messages, versioned structures
-// and containers. These rules apply to every daemon-role codec built on
-// MonEncoder and MonDecoder.
+// Package codec provides shared framing and wire helpers for client and
+// daemon messages. ClientDecoder admits compatible extensions to a declared
+// layout. ExactDecoder and MonDecoder require a specific version pair.
+// FrontDecoder bounds both ends of a daemon's supported version range.
+// MonDecoder preserves ceph.ErrMonMessageVersion on a version mismatch.
 //
-// Versions. Each decoder admits exactly the header version and compat a
-// pinned Tentacle encoder writes on the session (stated on each type) and
-// refuses any other, even inside the compat range, with an error wrapping
-// ceph.ErrMonMessageVersion. A message class that leaves its compat at 0 goes
-// out with compat equal to its version, because Message::encode replaces a
-// zero compat (ceph/ceph/blob/v20.2.4/src/msg/Message.cc); a message whose
-// payload a pinned sender fills before Message::encode keeps compat 0 (the
-// MON's MPing reply).
+// In Ceph v20.2.6 src/msg/Message.cc, Message::encode replaces a zero
+// compatibility version with the header version. A prefilled payload such
+// as the MON's MPing reply can keep a zero compatibility version.
 //
 // Bounds. Every decoder checks the whole received message (the 41-byte
 // message header, front, middle and data) against the caller's limit before
@@ -67,6 +63,7 @@ func DecodeSortedStringMap(d *wire.Decoder, max uint32, orderErr error) map[stri
 	return out
 }
 
+// DecodeStrings reads up to max length-prefixed strings.
 func DecodeStrings(d *wire.Decoder, max uint32) []string {
 	n := d.Count(4, max)
 	out := make([]string, 0, n)
@@ -184,6 +181,7 @@ func (e *MonEncoder) Room() uint64 { return e.room }
 // Err is the encoder's first refusal, or nil.
 func (e *MonEncoder) Err() error { return e.err }
 
+// NewMonEncoder reserves room for the header and supplied segment sizes. A zero limit selects wire.DefaultLimit.
 func NewMonEncoder(limit uint32, segments ...int) *MonEncoder {
 	limit = Limit(limit)
 	room := int64(limit) - 41
@@ -361,11 +359,13 @@ func (e *MonEncoder) Message(h Header, middle, data []byte) (message.Message, er
 	return m, nil
 }
 
+// DecodeFSID reads a 16-byte cluster identifier.
 func DecodeFSID(d *wire.Decoder) (f ceph.FSID) {
 	copy(f[:], d.Raw(16))
 	return f
 }
 
+// DecodeInt32Set reads a strictly increasing set of signed integers.
 func DecodeInt32Set(d *wire.Decoder) []int32 {
 	n := d.Count(4, MaxMonEntries)
 	out := make([]int32, 0, n)
@@ -378,11 +378,13 @@ func DecodeInt32Set(d *wire.Decoder) []int32 {
 	return out
 }
 
+// EncodeFloat64 writes the IEEE 754 binary64 representation.
 func EncodeFloat64(e *MonEncoder, v float64) { e.U64(math.Float64bits(v)) }
 
+// DecodeFloat64 reads an IEEE 754 binary64 value.
 func DecodeFloat64(d *wire.Decoder) float64 { return math.Float64frombits(d.U64()) }
 
-// Ascending reports whether keys are strictly Ascending, as a std::map
+// Ascending reports whether keys are strictly ascending, as a std::map
 // encodes them.
 func Ascending[T any](items []T, compare func(a, b T) int) bool {
 	for i := 1; i < len(items); i++ {
@@ -393,6 +395,7 @@ func Ascending[T any](items []T, compare func(a, b T) int) bool {
 	return true
 }
 
+// DecodePaxos reads the version and consumes both deprecated session fields.
 func DecodePaxos(d *wire.Decoder) uint64 {
 	version := d.U64()
 	d.U16() // deprecated_session_mon
@@ -400,6 +403,7 @@ func DecodePaxos(d *wire.Decoder) uint64 {
 	return version
 }
 
+// DecodeUTime reads seconds followed by nanoseconds.
 func DecodeUTime(d *wire.Decoder) ceph.UTime {
 	return ceph.UTime{Seconds: d.U32(), Nanoseconds: d.U32()}
 }
@@ -419,6 +423,7 @@ func PaxosPrefix(e interface {
 	e.U64(0)
 }
 
+// EncodeUTime writes seconds followed by nanoseconds.
 func EncodeUTime(e interface{ U32(uint32) }, t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
 
 // FrontDecoder admits a bounded daemon message in the inclusive version

@@ -176,8 +176,8 @@ type WatchEvent struct {
 	Missed                                      []cephosd.NotifyIdentity
 }
 
-// DecodeWatchEvent accepts only the current Tentacle v3 event envelope and
-// keeps front notification bytes separate from completion message data.
+// DecodeWatchEvent reads MWatchNotify v3 and compatible extensions. It owns
+// the front and data and keeps notification bytes separate from completion data.
 func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, decodeErr error) {
 	defer codec.AbortDecode("MWatchNotify", &decoded, &decodeErr)
 	var event WatchEvent

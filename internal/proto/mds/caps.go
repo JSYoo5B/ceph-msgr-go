@@ -128,10 +128,10 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 	return e.Data
 }
 
-// DecodeCaps decodes MClientCaps v11 through v13 and compatible extensions. the xattr blob must exactly fill
-// the middle segment. Version 11 (messages/MClientCaps.h of v17.2.8) ends before
-// the fscrypt fields and leaves them nil. Older versions (connections without FLOCK/EXPORT_PEER) are
-// refused rather than silently missing fields such as the OSD epoch barrier.
+// DecodeCaps reads MClientCaps v11 through v13 and compatible extensions.
+// The xattr blob must exactly fill the middle segment. Version 11 ends
+// before the fscrypt fields and leaves them nil. Older versions lack
+// required fields such as the OSD epoch barrier.
 func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeErr error) {
 	defer codec.WrapDecode("Caps", &decodeErr)
 	var c cephmds.Caps

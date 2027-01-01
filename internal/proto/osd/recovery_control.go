@@ -22,6 +22,7 @@ var (
 	backfillRemove  = codec.Header{Type: ceph.OSDPGBackfillRemoveMessage, Version: 1, Compat: 1}
 )
 
+// EncodeOSDRecoveryReserve writes MOSDRecoveryReserve 3/2 within the frame limit.
 func EncodeOSDRecoveryReserve(v c.OSDRecoveryReserve, l uint32) (message.Message, error) {
 	if v.Op > 3 {
 		return message.Message{}, c.ErrOSDPeerContent
@@ -52,6 +53,8 @@ func DecodeOSDRecoveryReserve(m message.Message, l uint32) (v c.OSDRecoveryReser
 	}
 	return v, d.Done()
 }
+
+// EncodeOSDBackfillReserve writes MOSDBackfillReserve 3/3 or 5/4 within the frame limit.
 func EncodeOSDBackfillReserve(v c.OSDBackfillReserve, l uint32) (message.Message, error) {
 	if v.Op > 5 {
 		return message.Message{}, c.ErrOSDPeerContent
@@ -136,6 +139,8 @@ func recoveryObjects(d *wire.Decoder) []c.RecoveryObject {
 	}
 	return objects
 }
+
+// EncodeOSDPGRecoveryDelete writes MOSDPGRecoveryDelete 2/1 within the frame limit.
 func EncodeOSDPGRecoveryDelete(v c.OSDPGRecoveryDelete, l uint32) (message.Message, error) {
 	e := new(wire.Encoder)
 	encodePGShard(e, v.From)
@@ -161,6 +166,8 @@ func DecodeOSDPGRecoveryDelete(m message.Message, l uint32) (v c.OSDPGRecoveryDe
 	v.Objects = recoveryObjects(d)
 	return v, d.Done()
 }
+
+// EncodeOSDPGRecoveryDeleteReply writes MOSDPGRecoveryDeleteReply 2/1 within the frame limit.
 func EncodeOSDPGRecoveryDeleteReply(v c.OSDPGRecoveryDeleteReply, l uint32) (message.Message, error) {
 	e := new(wire.Encoder)
 	EncodePGID(e, v.PG.PG)
@@ -184,6 +191,8 @@ func DecodeOSDPGRecoveryDeleteReply(m message.Message, l uint32) (v c.OSDPGRecov
 	v.From = decodeExactPGShard(d)
 	return v, d.Done()
 }
+
+// EncodeOSDPGBackfillRemove writes MOSDPGBackfillRemove 1/1 within the frame limit.
 func EncodeOSDPGBackfillRemove(v c.OSDPGBackfillRemove, l uint32) (message.Message, error) {
 	e := new(wire.Encoder)
 	encodeSPGID(e, v.PG)
