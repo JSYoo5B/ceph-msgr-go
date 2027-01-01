@@ -73,7 +73,7 @@ func RequestEnvelope(request string, id int64) string {
 // while 0644 lets a non-root Linux host read files produced by the root
 // container test process. Keys remain separate.
 func RequestControl(ctx context.Context, control, request, response string, args ...string) error {
-	return requestControl(ctx, control, request, response, nil, args)
+	return RequestControlInput(ctx, control, request, response, nil, args...)
 }
 
 // RequestControlInput is RequestControl for a request that carries input
@@ -83,7 +83,8 @@ func RequestControl(ctx context.Context, control, request, response string, args
 // fixture may already have claimed the request and is the only one that
 // renames them afterwards.
 func RequestControlInput(ctx context.Context, control, request, response string, inputs []ControlInput, args ...string) error {
-	return requestControl(ctx, control, request, response, inputs, args)
+	_, err := requestControl(ctx, control, request, response, inputs, args)
+	return err
 }
 
 // DaemonAction names a fixture operation. Pauses and resumes use DaemonLease.
@@ -98,15 +99,15 @@ func ControlDaemonInput(ctx context.Context, control string, action DaemonAction
 	return RequestControlInput(ctx, control, string(action)+"-"+daemon, daemon+"-"+string(action), inputs, name)
 }
 
-func requestControl(ctx context.Context, control, request, response string, inputs []ControlInput, args []string) error {
+func requestControl(ctx context.Context, control, request, response string, inputs []ControlInput, args []string) (int64, error) {
 	id, err := publishRequest(control, request, inputs, args)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ack := filepath.Join(control, fmt.Sprintf("%s.%d", response, id))
 	defer func(name string) { _ = os.Remove(name) }(ack)
 	_, err = waitControl(ctx, control, ack)
-	return err
+	return id, err
 }
 
 // publishRequest writes the request's inputs and then publishes its
