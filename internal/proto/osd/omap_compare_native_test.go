@@ -40,7 +40,7 @@ func TestOmapCompareRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
-	native := xattrNativeMessage(t, "omap-cmp-native-request-v6-all")
+	native := nativeV6Message(t, "omap-cmp-native-request-v6-all")
 	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 253 || len(native.Data) != 76 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatalf("Go OMAP comparison request differs from fresh native encoding\nGo     front %x\nnative front %x\nGo     data %x\nnative data %x", m.Front, native.Front, m.Data, native.Data)
 	}
@@ -71,7 +71,7 @@ func TestDecodeFreshNativeOmapCompareReplies(t *testing.T) {
 			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagRead | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}, front: 205},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 || len(m.Front) != tc.front || len(m.Data) != 0 {
 				t.Fatal("native OMAP comparison reply envelope changed", len(m.Front), len(m.Data))
 			}

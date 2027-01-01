@@ -42,7 +42,7 @@ func TestOmapWriteRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
-	native := xattrNativeMessage(t, "omap-write-native-request-v6-all")
+	native := nativeV6Message(t, "omap-write-native-request-v6-all")
 	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 369 || len(native.Data) != 70 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatalf("Go OMAP header/write request differs from fresh native encoding\nGo     front %x\nnative front %x\nGo     data %x\nnative data %x", m.Front, native.Front, m.Data, native.Data)
 	}
@@ -79,7 +79,7 @@ func TestDecodeFreshNativeOmapWriteReplies(t *testing.T) {
 		}, flags: cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: [][]byte{nil, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 || len(m.Data) != tc.dataSize {
 				t.Fatal("native OMAP header/write reply envelope changed")
 			}

@@ -20,12 +20,12 @@ func TestWriteSameMatchesFreshNativeVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "writesame-native-request-v6-all")
+	native := nativeV6Message(t, "writesame-native-request-v6-all")
 	if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatal("WRITESAME header/front/pattern bytes differ from fresh native objects")
 	}
 	for _, kind := range []string{"success", "refused", "failok", "zero"} {
-		native := xattrNativeMessage(t, "writesame-native-reply-v6-"+kind)
+		native := nativeV6Message(t, "writesame-native-reply-v6-"+kind)
 		reply, err := DecodeReply(native, wire.DefaultLimit)
 		if err != nil {
 			t.Fatal(kind, err)

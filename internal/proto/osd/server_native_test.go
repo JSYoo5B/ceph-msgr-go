@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -230,6 +231,17 @@ func TestServerEncodersMatchNative(t *testing.T) {
 			!bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) {
 			t.Fatalf("%s differs from native\n go     %x | %x\n native %x | %x", name, got.Front, got.Data, native.Front, native.Data)
 		}
+		if got.Type == ceph.OSDOpReplyMessage {
+			a, aErr := DecodeReplyV8(got, 0)
+			b, bErr := DecodeReplyV8(native, 0)
+			var want error
+			if name == "reply-v8-redirect" {
+				want = cephosd.ErrRedirect
+			}
+			if !errors.Is(aErr, want) || !errors.Is(bErr, want) || !reflect.DeepEqual(a, b) {
+				t.Fatalf("%s decoded Go %+v (%v), native %+v (%v)", name, a, aErr, b, bErr)
+			}
+		}
 		if name == "reply-v8" || name == "command-reply" {
 			if got.Transaction != native.Transaction {
 				t.Fatal(name, "TID", got.Transaction, native.Transaction)
@@ -245,10 +257,5 @@ func TestServerEncodersMatchNative(t *testing.T) {
 	c, err := command.DecodeMgrCommandRequest(received, 1<<20)
 	if err != nil || received.Transaction != 0x55 || len(c.Command) != 1 || c.Command[0] != `{"prefix": "version"}` || string(received.Data) != "in" || c.FSID[1] != 0x11 {
 		t.Fatal("native MCommand", c, err)
-	}
-	// The client decoders read the Go-encoded replies as they read the
-	// native ones.
-	if _, err := DecodeReplyV8(peerMessage(t, vectors, "reply-v8"), 0); err != nil {
-		t.Fatal("client decoder on the native reply", err)
 	}
 }

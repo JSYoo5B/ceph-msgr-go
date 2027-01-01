@@ -62,7 +62,7 @@ func TestWholeObjectChecksumWire(t *testing.T) {
 		{"xxhash64", cephosd.ChecksumXXHash64, 0x0123456789abcdef},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			native := xattrNativeMessage(t, "checksum-native-request-v6-"+tc.name)
+			native := nativeV6Message(t, "checksum-native-request-v6-"+tc.name)
 			code := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpChecksum)
 			at := bytes.Index(native.Front, append(code, 0, 0, 0, 0, 2))
 			if at < 0 {

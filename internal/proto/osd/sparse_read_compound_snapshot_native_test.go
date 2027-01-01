@@ -4,37 +4,20 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
+
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These layouts at a read snap
 // do not prove clone resolution, server execution, allocation maps or EOF.
 var sparseReadCompoundSnapshotNativeSnaps = map[string]uint64{"librbd-mixed": 5, "fadvise-each": cephosd.MaxSnap}
-
-func loadSparseReadCompoundSnapshotNativeProof(t *testing.T) checksumCompoundNativeProof {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "sparse-read-compound-snapshot-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native 6-request evidence; no skip or Go-generated substitute", err)
-	}
-	var proof checksumCompoundNativeProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
-	return proof
-}
 
 func sparseReadCompoundSnapshotNativeRequest(shape string) Request {
 	ops, ok := sparseReadCompoundAdmitted()[shape]
@@ -55,7 +38,7 @@ func sparseReadCompoundSnapshotNativeRequest(shape string) Request {
 // travels as the hobject snap with no SnapContext. They are request layouts
 // only: no clone resolution, allocation map, EOF behaviour or execution outcome.
 func TestSparseReadCompoundSnapshotMatches6FreshNativeRequests(t *testing.T) {
-	proof := loadSparseReadCompoundSnapshotNativeProof(t)
+	proof := loadCompoundProof(t, "sparse-read-compound-snapshot")
 	if len(proof.Fixtures) != 6 {
 		t.Fatal("requires exactly 3 versions x 2 snapshot compound request layouts")
 	}
@@ -68,16 +51,7 @@ func TestSparseReadCompoundSnapshotMatches6FreshNativeRequests(t *testing.T) {
 					t.Fatal("native compound request inventory/identity differs")
 				}
 				r := sparseReadCompoundSnapshotNativeRequest(shape)
-				var got message.Message
-				var err error
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				}
+				got, err := encodeCompoundRequest(version, r, features)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -150,38 +124,6 @@ func TestSparseReadCompoundSnapshotMatches6FreshNativeRequests(t *testing.T) {
 }
 
 func TestSparseReadCompoundSnapshotNativeProofSourceAndSDKClosure(t *testing.T) {
-	p := loadSparseReadCompoundSnapshotNativeProof(t)
-	if p.Archive != "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d" || p.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || p.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" || p.Architecture != "x86_64" || !p.Canonical || !p.Decoder || !p.Header || p.SDK.Option != "WITH_JAEGER=OFF" || p.SDK.HaveJaeger || len(p.Fixtures) != 6 {
-		t.Fatal("native source/SDK/canonical proof is incomplete")
-	}
-	if !strings.Contains(p.Loader, "libceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2") {
-		t.Fatal("native loader does not bind the owned amd64 ceph-common")
-	}
-	start, startErr := time.Parse(time.RFC3339Nano, p.Execution.Start)
-	end, endErr := time.Parse(time.RFC3339Nano, p.Execution.End)
-	if startErr != nil || endErr != nil || !end.After(start) || strings.TrimSpace(p.Execution.Name) == "" || p.Execution.Profile != "fresh-amd64-native-offline-pinned-20.2.4" || p.Execution.ExitCode == nil || *p.Execution.ExitCode != 0 || p.Execution.ContainerExists == nil || *p.Execution.ContainerExists {
-		t.Fatal("native execution/owned-container cleanup proof is incomplete")
-	}
-	for _, hash := range []string{p.Archive, p.Config, p.Cache, p.Binary, p.Library, p.Compiler, p.BuildLog} {
-		raw, err := hex.DecodeString(hash)
-		if err != nil || len(raw) != 32 {
-			t.Fatal("missing actual native build digest")
-		}
-	}
-	checkOSDBootstrap(t, p.Bootstrap)
-	for file, want := range map[string]string{"osd_sparse_read_compound_snapshot_native_encoder.cc": p.Wrapper, "osd_sparse_read_compound_snapshot_native_encoder.py": p.Driver} {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
-			t.Fatal("native producer/shared build source differs from proof", file)
-		}
-	}
-	paths := []string{"src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h", "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc", "src/msg/async/frames_v2.h", "src/common/tracer.h"}
-	if len(p.Sources) != len(paths) || len(p.Submodules) < 8 {
-		t.Fatal("native source/submodule provenance closure is incomplete")
-	}
-	for _, path := range paths {
-		raw, err := hex.DecodeString(p.Sources[path])
-		if err != nil || len(raw) != 32 {
-			t.Fatal("missing native codec digest", path)
-		}
-	}
+	p := loadCompoundProof(t, "sparse-read-compound-snapshot")
+	checkCompoundSource(t, p, 6, "osd_sparse_read_compound_snapshot_native_encoder")
 }

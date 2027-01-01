@@ -63,7 +63,7 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 	if m, err = EncodeRequest(rb, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
 	}
-	want := xattrLiteral(t, "0e22 00000000 0400000000000000 0000000000000000 0000000000000000 00000000 00000000")
+	want := wireLiteral(t, "0e22 00000000 0400000000000000 0000000000000000 0000000000000000 00000000 00000000")
 	if !bytes.Equal(m.Front[113:151], want) || len(m.Data) != 0 || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatalf("rollback union differs: %x", m.Front[113:151])
 	}
@@ -230,7 +230,7 @@ func TestDecodeSnapListBoundaries(t *testing.T) {
 		"head not last":        encodeSnapList(2, 1, []Clone{clones[1], clones[0]}, 7, nil),
 		"head with snaps":      encodeSnapList(2, 1, []Clone{{ID: cephosd.NoSnap, Snaps: []uint64{1}}}, 7, nil),
 		"SNAPDIR clone":        encodeSnapList(2, 1, []Clone{{ID: SnapDir}}, 7, nil),
-		"oversized count":      append(xattrLiteral(t, "0201 04000000 ffffffff"), make([]byte, 0)...),
+		"oversized count":      append(wireLiteral(t, "0201 04000000 ffffffff"), make([]byte, 0)...),
 	} {
 		if _, err := DecodeSnapList(data); err == nil {
 			t.Errorf("%s: malformed listing accepted", name)

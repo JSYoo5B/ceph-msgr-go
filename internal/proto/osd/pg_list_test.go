@@ -112,7 +112,7 @@ func TestPGListRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "pg-list-native-request-v6-list")
+	native := nativeV6Message(t, "pg-list-native-request-v6-list")
 	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 		t.Fatal("native PGOP request differs")
 	}
@@ -130,7 +130,7 @@ func TestDecodeFreshNativePGListReplies(t *testing.T) {
 		n    int
 	}{{"populated", 0, 2}, {"empty-end", 1, 0}, {"einval", -22, 0}, {"eacces", -13, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "pg-list-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "pg-list-native-reply-v6-"+tc.name)
 			reply, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
