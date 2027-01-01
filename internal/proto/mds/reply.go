@@ -61,13 +61,26 @@ func DecodeReaddir(raw []byte) (cephmds.Readdir, error) {
 	// Each entry has at least a name length, a lease and an inode envelope.
 	n := d.Count(4+6+6, MaxReaddirEntries)
 	r.Flags = d.U16()
-	if n != 0 {
-		r.Entries = make([]cephmds.ReaddirEntry, n)
-	}
-	for i := range r.Entries {
-		r.Entries[i].Name = d.String()
-		r.Entries[i].Lease = decodeLeaseStat(d)
-		r.Entries[i].Inode = decodeInodeStat(d)
+	// A count alone cannot justify allocating all the decoded inodes.
+	for i := 0; i < n && d.Err() == nil; i++ {
+		entry := cephmds.ReaddirEntry{Name: d.String()}
+		if d.Err() != nil {
+			break
+		}
+		entry.Lease = decodeLeaseStat(d)
+		if d.Err() != nil {
+			break
+		}
+		entry.Inode = decodeInodeStat(d)
+		if d.Err() != nil {
+			break
+		}
+		if i == 0 {
+			// A minimal v6 entry occupies over 300 bytes. Use this only as a
+			// capacity hint so the wire layout remains defined by the decoders.
+			r.Entries = make([]cephmds.ReaddirEntry, 0, min(n, len(raw)/300))
+		}
+		r.Entries = append(r.Entries, entry)
 	}
 	if err := d.Done(); err != nil {
 		return cephmds.Readdir{}, err
@@ -97,7 +110,7 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	if n != 0 {
 		s.FragTree = make([]cephmds.FragSplit, n)
 	}
-	for i := range s.FragTree {
+	for i := 0; i < len(s.FragTree) && b.Err() == nil; i++ {
 		s.FragTree[i] = cephmds.FragSplit{Frag: b.U32(), Bits: int32(b.U32())}
 	}
 	s.Symlink = b.String()
@@ -145,7 +158,7 @@ func decodeDirStat(d *wire.Decoder) cephmds.DirStat {
 	if n != 0 {
 		s.Distribution = make([]int32, n)
 	}
-	for i := range s.Distribution {
+	for i := 0; i < len(s.Distribution) && b.Err() == nil; i++ {
 		s.Distribution[i] = int32(b.U32())
 		if i > 0 && s.Distribution[i] <= s.Distribution[i-1] {
 			b.Fail(ErrRequest) // std::set is strictly ordered
@@ -222,7 +235,7 @@ func DecodeXattrs(raw []byte) (map[string][]byte, error) {
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	n := d.Count(8, 1<<20)
 	out := make(map[string][]byte, n)
-	for range n {
+	for i := 0; i < n && d.Err() == nil; i++ {
 		k, v := d.String(), d.Bytes()
 		if _, exists := out[k]; exists {
 			d.Fail(ErrRequest)
