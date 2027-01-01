@@ -11,6 +11,13 @@ import (
 )
 
 func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
+	// WRITEFULL makes the v6 request larger than its v8 reply budget.
+	prototest.CheckFrameLimit(t, "daemon MOSDOp v6 with v8 reply", func(limit uint32) (message.Message, error) {
+		r := oracleRequest()
+		const size = 4096
+		r.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: size, Data: make([]byte, size)}}
+		return EncodeObjecterRequest(r, oracleFeatures|featureNewOSDReply, limit)
+	})
 	// A long cursor makes the request larger than the minimum reply
 	// budget, so only the request frame can cause the refusal.
 	prototest.CheckFrameLimit(t, "SCRUBLS v6", func(limit uint32) (message.Message, error) {
