@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import struct
 import tarfile
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from urllib.error import HTTPError
 import native_builder
 import native_env
 import native_features
+import mds_rank_native_encoder
 import mon_service_native_encoder
 import mon_session_native_encoder
 import osd_role_native_encoder
@@ -45,6 +47,9 @@ class NativeBuilderTests(unittest.TestCase):
             if name in shared:
                 shared[name] = pin["original"]
         self.assertEqual(set(native_builder.GITLINKS_BY_COMMIT), {p["commit"] for p in native_env.RELEASES.values()})
+        # The original, unqualified testdata paths retain Tentacle receipts
+        # even when the default for new builds changes.
+        original_family = "tentacle"
         wrappers = set(tools.glob("*_native_encoder.cc"))
         seen = set()
         for path in (tools.parent / "internal").glob("**/testdata/**/*.json"):
@@ -53,9 +58,9 @@ class NativeBuilderTests(unittest.TestCase):
                 continue
             with self.subTest(receipt=path):
                 reference = path.parent.name == "testdata" or path.parent.name == "request-v9-native"
-                family = native_env.REFERENCE if reference else path.parent.name
+                family = original_family if reference else path.parent.name
                 pin = native_env.RELEASES[family]
-                self.assertEqual(proof.get("ceph_release", native_env.REFERENCE), family)
+                self.assertEqual(proof.get("ceph_release", original_family), family)
                 # Stored reference receipts predate the current Tentacle pin.
                 # Both tags use identical SDK gitlinks.
                 # The OSD structure versions were encoded again from the current pins.
@@ -116,7 +121,7 @@ class NativeBuilderTests(unittest.TestCase):
                         self.assertIn("launcher_sha256", proof)
                         driver = base
                 self.assertEqual(proof["build_driver_sha256"], producer(driver))
-        self.assertEqual({w for f, w in seen if f == native_env.REFERENCE}, wrappers)
+        self.assertEqual({w for f, w in seen if f == original_family}, wrappers)
 
     def test_umbrella_allocation_hint_provenance_and_segments(self):
         # This checks only the native producer and its retained bytes.
@@ -170,6 +175,32 @@ class NativeBuilderTests(unittest.TestCase):
         self.assertEqual(fetch.call_args_list, [
             mock.call(f"https://codeload.github.com/{repo}/tar.gz/{sha}", timeout=60) for repo, sha in pins
         ])
+
+    def test_rank_receipt_reads_header_and_front_pairs(self):
+        tools = Path(__file__).parent
+        proof = tools.parent / "internal/proto/mds/testdata/mds-rank-native-provenance.json"
+        fixtures = json.loads(proof.read_text())["fixtures"]
+        driver = mds_rank_native_encoder
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            for name, fixture in fixtures.items():
+                for part in ("header", "front"):
+                    (output / (name + "." + part)).write_bytes(bytes.fromhex(fixture[part + "_hex"]))
+
+            def collect():
+                with mock.patch.object(driver, "build_role", return_value=({}, output)), \
+                     mock.patch.object(driver, "digest", return_value=""), \
+                     mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    driver.build(output, tools / "mds_rank_native_encoder.cc")
+                    return json.loads(out.getvalue())["fixtures"]
+
+            self.assertEqual(collect(), fixtures)
+            (output / "ack.header").write_bytes(b"short")
+            with self.assertRaises(struct.error):
+                collect()
+            (output / "ack.front").unlink()
+            with self.assertRaises(FileNotFoundError):
+                collect()
 
     def test_role_receipt_masks_match_retained_proofs(self):
         proto = Path(__file__).parent.parent / "internal/proto"
@@ -252,3 +283,7 @@ class NativeBuilderTests(unittest.TestCase):
         for version, features in native_features.FEATURES.items():
             self.assertEqual(native_features.CACHE_FEATURES[version] ^ features, 1 << 35)
             self.assertFalse(features & (1 << 35))
+
+
+if __name__ == "__main__":
+    unittest.main()

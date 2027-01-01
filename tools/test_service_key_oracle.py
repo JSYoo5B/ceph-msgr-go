@@ -3,6 +3,8 @@ import pathlib
 import tempfile
 import unittest
 
+import native_env
+
 from service_key_oracle import collect, validate
 
 
@@ -26,9 +28,11 @@ class ServiceKeyOracleTests(unittest.TestCase):
         for field, bad in (("available", 1), ("active_name", "b"), ("active_gid", 4401)):
             self.assertFalse(self.check(dict(value, **{field: bad}), "mgr-map")[1])
 
-    def test_requires_tentacle_version(self):
-        self.assertTrue(self.check({"version": "20.2.4", "release": "tentacle"}, "mgr-version")[1])
-        for value in ({"version": "19.2.4", "release": "squid"}, {"version": 20, "release": "tentacle"}):
+    def test_requires_reference_release(self):
+        self.assertTrue(self.check({"version": native_env.REFERENCE_VERSION, "release": native_env.REFERENCE}, "mgr-version")[1])
+        for value in ({"version": "0.2.4", "release": native_env.REFERENCE},
+                      {"version": native_env.REFERENCE_VERSION, "release": "other"},
+                      {"version": 20, "release": native_env.REFERENCE}):
             self.assertFalse(self.check(value, "mgr-version")[1])
 
     def test_history_preserves_failed_and_successful_public_observations(self):
@@ -60,7 +64,7 @@ class ServiceKeyOracleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             source, history = root / "input.json", root / "history.jsonl"
-            source.write_text(json.dumps({"version": "20.2.4", "release": "tentacle"}))
+            source.write_text(json.dumps({"version": native_env.REFERENCE_VERSION, "release": native_env.REFERENCE}))
             self.assertFalse(collect(source, history, "42", "mgr-version", "a", 0, 5, 11, "a", 4400, 124))
             self.assertEqual(json.loads(history.read_text())["command_code"], 124)
 

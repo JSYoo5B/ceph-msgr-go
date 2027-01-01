@@ -1,3 +1,4 @@
+import ast
 import copy
 import json
 from pathlib import Path
@@ -10,6 +11,14 @@ PINS = json.loads(Path(native_env.__file__).with_name(native_env.RELEASES_FILE).
 
 
 class DeclaredReleasesTest(unittest.TestCase):
+    def test_fixture_scripts_parse_on_python_39(self):
+        tools = Path(__file__).parent
+        for pattern in ("*_oracle.py", "*_native.py", "native_env.py", "native_features.py", "librados_stat2.py"):
+            for path in tools.glob(pattern):
+                if not path.name.startswith("test_"):
+                    with self.subTest(path=path.name):
+                        ast.parse(path.read_bytes(), filename=path.name, feature_version=(3, 9))
+
     def test_the_declared_releases_are_consistent(self):
         self.assertEqual(native_env.release_problems(PINS), [])
         self.assertEqual(native_env.IMAGE, native_env.RELEASES[native_env.REFERENCE]["image"])

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import native_env
 import windows_interop as verifier
 from test_product_dependencies import graph_output, product_graph
 
@@ -363,7 +364,7 @@ class OwnedTestProcessTest(unittest.TestCase):
 
 
 class ForegroundProviderReadinessTest(unittest.TestCase):
-    VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
+    VERSION = native_env.REFERENCE_DAEMON
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -429,11 +430,11 @@ class ForegroundProviderReadinessTest(unittest.TestCase):
         self.provider.terminate.assert_not_called()
 
     def test_ready_rejects_another_release_or_another_commit_of_the_same_release(self):
-        versions = (self.VERSION.replace("20.2.6", "20.2.3"),
-                    self.VERSION.replace("93037348b1a1afd7601232d52dd4748e7f9c75f5", "0" * 40), "")
+        versions = (self.VERSION.replace(native_env.REFERENCE_VERSION, "0.0.0"),
+                    self.VERSION.replace(native_env.COMMIT, "0" * 40), "")
         for version in versions:
             self.ready(version=version)
-            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "fixed Tentacle reference"):
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "reference release"):
                 verifier.wait_for_provider(self.provider, self.output)
 
     def test_ready_rejects_a_nonloopback_or_out_of_range_proxy(self):
@@ -724,7 +725,7 @@ class OwnedResourcesTest(unittest.TestCase):
 class VerifyFixtureTest(unittest.TestCase):
     """One fixture's steps against mocked WSL processes: what the record
     claims follows what the controller and the engine reported."""
-    VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
+    VERSION = native_env.REFERENCE_DAEMON
     PROXY = "127.0.0.1:40001"
     OWNED = "c" * 64
     SUITES = (("api", ("TestCephOSDIOIntegration", "TestCephOSDXattrsIntegration"), 6),)
