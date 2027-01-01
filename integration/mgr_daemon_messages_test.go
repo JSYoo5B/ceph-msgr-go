@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -352,15 +353,39 @@ func listenerWorkers() int {
 		}
 		buf = make([]byte, 2*len(buf))
 	}
+	return countListenerWorkers(string(buf))
+}
+
+// Match active frames only. Go may elide the type argument, and a
+// "created by" line describes the parent rather than this worker.
+var listenerWorkerFrame = regexp.MustCompile(`(?m)^github\.com/JSYoo5B/ceph-msgr-go/internal/daemoncore\.\(\*Stateless\[[^\n]+\]\)\.(serve|handshake|finishLocked)(\.func[0-9]+)?\(`)
+
+func countListenerWorkers(stacks string) int {
 	count := 0
-	for _, g := range strings.Split(string(buf), "\n\n") {
-		if strings.Contains(g, "daemoncore.(*Listener).serve") ||
-			strings.Contains(g, "daemoncore.(*Listener).handshake") ||
-			strings.Contains(g, "daemoncore.(*Listener).finishLocked") {
+	for _, g := range strings.Split(stacks, "\n\n") {
+		if listenerWorkerFrame.MatchString(g) {
 			count++
 		}
 	}
 	return count
+}
+
+func TestListenerWorkerStacks(t *testing.T) {
+	const receiver = "github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore.(*Stateless[...])."
+	for _, tc := range []struct {
+		stack string
+		want  int
+	}{
+		{receiver + "serve(0x1)", 1},
+		{"net.(*TCPConn).Read(...)\n" + receiver + "handshake(0x1)\n" + receiver + "serve(0x1)", 1},
+		{receiver + "finishLocked.func1()", 1},
+		{receiver + "Accept(...)\ncreated by " + receiver + "finishLocked in goroutine 2", 0},
+		{receiver + "serve(...)\n\n" + receiver + "handshake(...)", 2},
+	} {
+		if got := countListenerWorkers(tc.stack); got != tc.want {
+			t.Errorf("countListenerWorkers(%q) = %d, want %d", tc.stack, got, tc.want)
+		}
+	}
 }
 
 // listenerSockets counts this process's TCP sockets whose local port is
