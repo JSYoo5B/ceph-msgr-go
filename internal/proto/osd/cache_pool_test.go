@@ -69,6 +69,18 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 	}
 }
 
+func TestIgnoreCacheRejectsSnapshotVectorIndependentlyOfSequence(t *testing.T) {
+	r := cachePoolInput(Operation{Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte("ok")})
+	if err := ValidateIgnoreCache(r.Request, oracleFeatures|FeatureCachePool); err != nil {
+		t.Fatal(err)
+	}
+	// Check the cache rule directly, before generic snap-context validation.
+	r.Snaps = []uint64{1}
+	if err := ValidateIgnoreCache(r.Request, oracleFeatures|FeatureCachePool); !errors.Is(err, ErrRequest) {
+		t.Fatal("snapshot vector without sequence", err)
+	}
+}
+
 func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 	edits := map[string]func(*RoutedRequest){
 		"compound": func(r *RoutedRequest) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
