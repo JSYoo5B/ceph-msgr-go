@@ -2,7 +2,7 @@ name: Tests
 
 # Native tests with real Ceph.
 #
-#   pull request to develop          smoke and the changed tests, on the default release
+#   pull request to develop          smoke and changed tests (a sample over the cap) on the default release
 #   pull request to main, support/*  every test on every tested release, in the areas it runs
 #   weekly                           the smoke tests on ARM64
 #   manual                           any selection
@@ -107,9 +107,10 @@ jobs:
 
   # The name that branch rules require, whatever Plan chose. A pull request to
   # main or support/* has another one, because the same commit can also be the
-  # head of a pull request to develop, which runs less.
+  # head of a pull request to develop, which runs less. A manual or scheduled
+  # selection on that commit must satisfy neither rule.
   result:
-    name: ${{ (github.base_ref == 'main' || startsWith(github.base_ref, 'support/')) && 'Release tests' || 'Integration tests' }}
+    name: ${{ github.event_name != 'pull_request' && 'Selected tests' || (github.base_ref == 'main' || startsWith(github.base_ref, 'support/')) && 'Release tests' || 'Integration tests' }}
     needs: [plan, run]
     if: always()
     runs-on: ubuntu-24.04

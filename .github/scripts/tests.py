@@ -96,6 +96,7 @@ ERASURE_OPTIMIZED_SINCE = 20
 # SPEC.md supports the daemon roles from Tentacle on, and earlier releases only for
 # clients. A test of a role uses the packages of daemon/.
 DAEMON_ROLES_SINCE = 20
+LOCAL_IMPORT = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/([\w/]+)"', re.MULTILINE)
 USES_DAEMON_ROLE = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/daemon/', re.MULTILINE)
 FOR_THIS_SCRIPT = ("since", "manual", "partial", "osd_native_clients")
 # These compare the Go client with a C++ client and skip without it. The clients
@@ -195,7 +196,7 @@ def first_release(text):
     return int(text or 0)
 
 
-def area_of(path):
+def area_of(path, default="mon"):
     """The first word of the path that names an area, the file name first."""
     path = Path(path)
     for part in (path.name, *reversed(path.parts[:-1])):
@@ -203,7 +204,7 @@ def area_of(path):
             word = SAME_AREA.get(word, word)
             if word in AREAS:
                 return word
-    return "mon"
+    return default
 
 
 def is_native(name):
@@ -311,7 +312,7 @@ def is_smoke(case):
 
 def select_changed(paths, cases, others, release=DEFAULT):
     """{case name: why} for a pull request that changes these paths: smoke, and
-    the cases of the changed test files that the release runs.
+    the eligible cases of the changed test files (one sample over the cap).
 
     A push never runs a whole area, which takes hours. /ci require does that for
     the change that needs it. Nobody named smoke here, so a release without a
@@ -328,10 +329,95 @@ def select_changed(paths, cases, others, release=DEFAULT):
             if not case.manual and case.runs_on(release) and case.name not in chosen:
                 own.setdefault(case.name, path)
     if len(own) > CHANGED_CASES:
-        print("::notice::Only smoke runs: the changed test files have %d more cases, and a push runs up to %d. "
-              "Ask for those that matter with /ci require." % (len(own), CHANGED_CASES), file=sys.stderr)
-        return chosen
+        # Keep one changed case. Prefer a single test to a suite, a job
+        # that can run alongside smoke, then a smaller OSD topology. Break
+        # ties by name so reruns and local plans agree.
+        busy = {entry["name"] for entry in split(chosen, cases, release)}
+        shared = {name for entry in split(own, cases, release) if entry["name"] in busy for name in entry["cases"]}
+        sample = min(own, key=lambda name: (cases[name].suite, name in shared, "osd_replicas" in cases[name].words, name))
+        print("::notice::Sampled 1 of %d changed cases beyond smoke (limit %d). "
+              "Ask for more with /ci require." % (len(own), CHANGED_CASES), file=sys.stderr)
+        own = {sample: own[sample]}
     return {**chosen, **own}
+
+
+def native_areas(cases, others, release):
+    """Areas that run each file. A run= can put a test in a different area
+    from its file name."""
+    native = collections.defaultdict(set)
+    for case in cases.values():
+        if not case.manual and case.runs_on(release):
+            native[case.path].add(case.area)
+    for test, other in others.items():
+        native[other.path].update(case.area for case in cases_running(test, other.path, cases, release))
+    return native
+
+
+def affected_areas(paths, cases, others, release):
+    """Areas to suggest, never a selection. Helpers can affect every
+    native area in their package regardless of the file name. The fixture
+    starts every cluster, while only the fixture tests RGW directly."""
+    native = native_areas(cases, others, release)
+    by_package = collections.defaultdict(set)
+    for peer, areas in native.items():
+        by_package[Path(peer).parent.as_posix()].update(areas)
+    product = set(AREAS) - {"rgw"}
+    packages, affected = set(), set()
+    for path in paths:
+        if is_document(path):
+            continue
+        package = Path(path).parent.as_posix()
+        area = area_of(path, None)
+        # Helpers can share a file with native cases and serve any area
+        # in the package. The fixture also launches tests in other packages.
+        if path.startswith("integration/fixture/") or path == "integration/run.sh":
+            affected.update(AREAS)
+        elif path.endswith("_test.go"):
+            affected.update(by_package[package])
+        elif path.startswith("integration/") or path.endswith(("_oracle.py", "_native.py")) or path == "tools/native_env.py":
+            affected.update({area} if area else product)
+        elif path in ("go.mod", "go.sum"):
+            affected.update(product)
+        elif path.endswith(".go") and not path.startswith(("tools/", ".github/")):
+            packages.add(package)
+
+    # For example, RBD and CephFS data tests import client/osd. Also
+    # include direct users of helper packages such as internal/testcluster.
+    if not packages:
+        return affected
+    users = collections.defaultdict(set)
+    for path, areas in native.items():
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for package in LOCAL_IMPORT.findall(source):
+            users[package].update(areas)
+    for package in packages:
+        role = area_of(package, None)
+        if role:
+            affected.update(users[package] | {role})
+        elif package.startswith(("client/", "daemon/")) or "test" in package:
+            affected.update(users[package] or product)
+        else:
+            # Imports alone miss indirect users of shared lower layers.
+            affected.update(product)
+    return affected
+
+
+def plan_summary(paths, cases, others, chosen, release):
+    """Only suggest areas with automatic cases outside this plan."""
+    affected = affected_areas(paths, cases, others, release)
+    lines = []
+    for area in areas_on(release):
+        if area not in affected:
+            continue
+        eligible = {name for name, case in cases.items() if case.area == area and not case.manual and case.runs_on(release)}
+        missing = eligible.difference(chosen)
+        if missing:
+            command = "/ci require " + area + (" on " + release if release != DEFAULT else "")
+            lines.append("- %s: %d of %d cases outside the plan. `%s`" % (area, len(missing), len(eligible), command))
+    if not lines:
+        return ""
+    return "\n".join(["### Affected native areas on Ceph " + release, "",
+                      "To require a full area, comment on the pull request.", "", *lines, ""])
 
 
 def changed_paths(base):
@@ -591,14 +677,18 @@ def report(entry, records, problems):
             lines += ["", "<details><summary>%s</summary>" % name, "", *("- " + problem for problem in record["problems"]), "",
                       "Run it again: `python3 .github/scripts/tests.py run '%s' --release %s`" % (name, entry["release"]), "",
                       "```", "".join(record["output"][-60:]).rstrip(), "```", "</details>"]
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-            summary.write("\n".join(lines) + "\n")
+    write_summary("\n".join(lines) + "\n")
     for problem in problems:
         print(("::error title=%s::%s" if os.environ.get("CI") else "%s: %s") % (heading, problem), flush=True)
 
 
 # --- Commands --------------------------------------------------------------
+
+def write_summary(text):
+    if text and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write(text)
+
 
 def write_output(name, value):
     if os.environ.get("GITHUB_OUTPUT"):
@@ -654,6 +744,12 @@ def main(argv=None):
         if args.command != "run" and args.changed:
             paths = changed_paths(args.changed)
             chosen = {release: select_changed(paths, cases, others, release) for release in releases}
+            for release, names in chosen.items():
+                summary = plan_summary(paths, cases, others, names, release)
+                if summary and args.command == "list":
+                    print(summary)
+                else:
+                    write_summary(summary)
         elif not args.words:
             parser.error("name the tests")
         else:
