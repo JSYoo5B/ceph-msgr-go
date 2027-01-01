@@ -160,6 +160,12 @@ func testServiceRegistration(t *testing.T, mon, manager byte) {
 	if err := svc.UpdateMetadata(ctx, map[string]string{"key": strings.Repeat("x", mgr.MaxServiceStringBytes+1)}); !errors.Is(err, mgr.ErrServiceRegistration) {
 		t.Fatal("invalid metadata", err)
 	}
+	oversized := map[string]string{"key": strings.Repeat("x", mgr.MaxServiceStringBytes+1)}
+	for _, report := range []Report{{Status: oversized}, {TaskStatus: oversized}} {
+		if err := svc.Report(ctx, report); !errors.Is(err, mgr.ErrServiceRegistration) {
+			t.Fatal("invalid service report", err)
+		}
+	}
 	if err := svc.UpdateMetadata(ctx, map[string]string{"zone": "b"}); err != nil {
 		t.Fatal(err)
 	}

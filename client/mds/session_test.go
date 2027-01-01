@@ -545,11 +545,26 @@ func TestSessionControlRefusalsBeforeSend(t *testing.T) {
 		t.Fatal("canceled open", err)
 	}
 	s := &Session{conn: m, state: SessionOpening}
+	if renewal, err := s.Renew(ctx); !errors.Is(err, context.Canceled) || renewal.Sequence != 0 {
+		t.Fatal("canceled renewal", renewal, err)
+	}
+	if err := s.AcknowledgeFlush(ctx, 1); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled flush acknowledgement", err)
+	}
 	if err := s.FlushJournal(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled flush", err)
 	}
 	if err := s.FlushJournal(t.Context()); !errors.Is(err, ErrSessionNotOpen) {
 		t.Fatal("flush before open", err)
+	}
+	if err := s.AcknowledgeFlush(t.Context(), 1); !errors.Is(err, ErrSessionNotOpen) {
+		t.Fatal("acknowledgement before open", err)
+	}
+	s.state = SessionOpen
+	s.renewSeq = ^uint64(0)
+	s.renewSent = make(map[uint64]time.Time)
+	if renewal, err := s.Renew(t.Context()); err == nil || err.Error() != "ceph: MDS session renewal sequences exhausted" || renewal.Sequence != 0 || s.renewSeq != ^uint64(0) || len(s.renewSent) != 0 {
+		t.Fatal("renewal sequence wrapped", renewal, err, s.renewSeq, s.renewSent)
 	}
 	s.state = SessionLost
 	s.err = errors.New("session lost")

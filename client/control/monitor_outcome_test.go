@@ -227,3 +227,21 @@ func TestMapWaitTerminationPrecedence(t *testing.T) {
 		t.Fatal("local cancellation", err)
 	}
 }
+
+func TestPingMonitorRefusedBeforeSetup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	core := &client.Core{Ctx: ctx, Calls: make(chan struct{}, 1)}
+	c := &Client{core: core}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	if reply, err := c.PingMonitor(canceled, "a"); !errors.Is(err, context.Canceled) || reply != nil || len(core.Calls) != 0 {
+		t.Fatal("canceled ping", reply, err, len(core.Calls))
+	}
+	// Close has marked the client closed, but the core context is still live.
+	// The slot acquired by PingMonitor must be released when BeginSetup fails.
+	core.Closed = true
+	if reply, err := c.PingMonitor(ctx, "a"); !errors.Is(err, messenger.ErrClosed) || reply != nil || len(core.Calls) != 0 {
+		t.Fatal("closed during admission", reply, err, len(core.Calls))
+	}
+}
