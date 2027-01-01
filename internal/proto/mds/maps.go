@@ -105,19 +105,42 @@ func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decode
 // DecodeMDSMapMessage owns the full incoming front and nested raw map view.
 // Epoch consistency is checked; session FSID matching and epoch policy belong
 // to the receiving connection, not this standalone wire decoder.
-func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
-	defer codec.WrapDecode("MDSMapMessage", &decodeErr)
+func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
+	return clientMap.decodeMessage(m, limit)
+}
+
+// DecodePeerMDSMapMessage requires the layouts a rank can act on and
+// retransmit. The MMDSMap header, MDSMap extension and daemon records
+// must all be known before the rank acknowledges the message.
+func DecodePeerMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
+	return rankMap.decodeMessage(m, limit)
+}
+
+type mapReader uint8
+
+const (
+	clientMap mapReader = iota
+	rankMap
+)
+
+func (reader mapReader) decodeMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
+	defer codec.AbortDecode("MMDSMap", &decoded, &decodeErr)
 	var result MDSMapMessage
-	if err := codec.Compatible(m, 2, 2); err != nil {
-		return result, err
+	limit = codec.Limit(limit)
+	h := codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}
+	if reader == rankMap {
+		if _, err := codec.ExactDecoder(m, h, limit); err != nil {
+			return result, err
+		}
+	} else {
+		if err := codec.CheckFrame(m, h, limit); err != nil {
+			return result, err
+		}
+		if err := codec.Compatible(m, 2, 2); err != nil {
+			return result, err
+		}
 	}
-	raw, err := frameFront(m, codec.Header{Type: ceph.MDSMapMessage, Version: m.Version, Compat: m.CompatVersion}, limit)
-	if err != nil {
-		return result, err
-	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	raw := bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(raw, limit)
 	copy(result.FSID[:], d.Raw(16))
 	result.Epoch = d.U32()
@@ -126,9 +149,9 @@ func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage
 	if err := codec.FinishFront(d, m.Version, 2); err != nil {
 		return MDSMapMessage{}, err
 	}
-	result.Map, err = decodeMDSMap(mapBytes, limit)
-	if err != nil {
-		return MDSMapMessage{}, err
+	result.Map, decodeErr = reader.decodeMDSMap(mapBytes, limit)
+	if decodeErr != nil {
+		return MDSMapMessage{}, decodeErr
 	}
 	if result.Map.Epoch != result.Epoch {
 		return MDSMapMessage{}, ErrMap
@@ -148,13 +171,13 @@ func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	if uint64(len(data)) > uint64(limit) {
 		return cephmds.MDSMap{}, wire.ErrLimit
 	}
-	return decodeMDSMap(bytes.Clone(data), limit)
+	return clientMap.decodeMDSMap(bytes.Clone(data), limit)
 }
 
-func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
+func (reader mapReader) decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	var result cephmds.MDSMap
 	d := wire.NewDecoderLimit(data, limit)
-	bodyVersion, body := clientStruct(d, 5, 5, 4)
+	bodyVersion, body := reader.structure(d, 5, 4)
 	result.Epoch = body.U32()
 	result.Flags = body.U32()
 	result.LastFailure = body.U32()
@@ -170,7 +193,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	var previousGID uint64
 	for i := range result.Daemons {
 		gid := body.U64()
-		daemon := decodeDaemon(body)
+		daemon := reader.decodeDaemon(body)
 		if daemon.GID != gid || i > 0 && gid <= previousGID {
 			body.Fail(ErrMap)
 		}
@@ -184,7 +207,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	}
 	result.CASPool = int64(body.U64())
 	extension := body.U16()
-	if extension < 16 {
+	if extension < 16 || reader == rankMap && (extension == 17 || extension > 19) {
 		body.Fail(wire.ErrVersion)
 	}
 	result.Compat = decodeCompat(body)
@@ -261,8 +284,15 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	return result, nil
 }
 
-func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
-	bodyVersion, body := clientStruct(d, 10, 10, 4)
+func (reader mapReader) structure(d *wire.Decoder, version, compat uint8) (uint8, *wire.Decoder) {
+	if reader == rankMap {
+		return version, currentStruct(d, version, compat)
+	}
+	return clientStruct(d, version, version, compat)
+}
+
+func (reader mapReader) decodeDaemon(d *wire.Decoder) cephmds.Daemon {
+	bodyVersion, body := reader.structure(d, 10, 4)
 	result := cephmds.Daemon{GID: body.U64(), Name: body.String(), Rank: int32(body.U32()), Incarnation: int32(body.U32()), State: int32(body.U32()), StateSequence: body.U64()}
 	result.Addresses = codec.DecodeAddresses(body)
 	result.LaggySince = decodeTime(body)

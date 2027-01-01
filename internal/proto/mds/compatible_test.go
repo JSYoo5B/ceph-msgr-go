@@ -156,3 +156,37 @@ func TestCephFSStructureExtensions(t *testing.T) {
 		})
 	}
 }
+
+func TestPeerMapAdmissionStaysExact(t *testing.T) {
+	blob, offsets := testMDSMap()
+	original := testMDSMessage(blob)
+	if _, err := DecodePeerMDSMapMessage(original, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"header", "map", "extension"} {
+		t.Run(field, func(t *testing.T) {
+			raw := bytes.Clone(blob)
+			if field == "map" {
+				raw[0]++
+			}
+			if field == "extension" {
+				raw[offsets["extension"]] = 20
+			}
+			m := testMDSMessage(raw)
+			if field == "header" {
+				m.Version++
+			}
+			if _, err := DecodeMDSMapMessage(m, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := DecodePeerMDSMapMessage(m, 0); !errors.Is(err, wire.ErrVersion) {
+				t.Fatal("peer accepted extension", err)
+			}
+			if field != "header" {
+				if _, err := EncodeMDSMapMessage(ceph.FSID{}, raw, "", 0); !errors.Is(err, cephmds.ErrPeerMessageContent) {
+					t.Fatal("sent peer extension", err)
+				}
+			}
+		})
+	}
+}

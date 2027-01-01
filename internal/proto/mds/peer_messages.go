@@ -637,16 +637,16 @@ func EncodePeerMessage(p cephmds.PeerMessage, limit uint32) (message.Message, er
 // (MDSRank::send_message_mds): fsid, the epoch of rawMap, rawMap as the
 // encoded MDSMap, and mapFSName, which a stock rank leaves empty. The header
 // is 2/1 at priority 127 with TID 0. rawMap must be an MDSMap that
-// DecodeMDSMap admits (the current 5/4 form MDSMap::encode writes for an
+// a rank admits (the current 5/4 form MDSMap::encode writes for an
 // MDS-peer session, which negotiates PGID64, MDSENC, MSG_ADDR2 and the
 // SERVER_NAUTILUS mask, so MMDSMap::encode_payload does not re-encode it);
-// anything else is refused with ErrPeerMessageContent. DecodeMDSMapMessage
+// anything else is refused with ErrPeerMessageContent. DecodePeerMDSMapMessage
 // reads the result.
 func EncodeMDSMapMessage(fsid ceph.FSID, rawMap []byte, mapFSName string, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, rawMap, []byte(mapFSName)); err != nil {
 		return message.Message{}, err
 	}
-	m, err := DecodeMDSMap(rawMap, limit)
+	m, err := rankMap.decodeMDSMap(rawMap, codec.Limit(limit))
 	if err != nil {
 		return message.Message{}, contentError("MDSMap: %w", err)
 	}

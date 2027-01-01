@@ -59,7 +59,7 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 			return FSMap{}, ErrMap
 		}
 		seen[id] = true
-		fs, err := decodeMDSMap(blob, limit)
+		fs, err := clientMap.decodeMDSMap(blob, limit)
 		if err != nil {
 			return FSMap{}, err
 		}
@@ -70,7 +70,7 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 	standbys := make([]cephmds.Daemon, n)
 	for i := range standbys {
 		gid := body.U64()
-		standbys[i] = decodeDaemon(body)
+		standbys[i] = clientMap.decodeDaemon(body)
 		if standbys[i].GID != gid || i > 0 && gid <= standbys[i-1].GID {
 			body.Fail(ErrMap)
 		}
