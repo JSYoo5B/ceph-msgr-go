@@ -826,6 +826,15 @@ Check uncertain writes against independent state before resubmitting.
 | 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
 | 19.2.8 | 17.2.8 | The same paths with AES keys and service tickets |
 
+The manual rolling test retained one client from 17.2.8 to 19.2.8
+and from 19.2.8 to 21.2.2. After each MON, MGR and OSD replacement and
+after reconnecting the sole MDS rank, the client kept its global ID,
+waited for the MonMap, sent a MON tell, received log and config changes,
+reported service status and renewed the rank session. Native reads
+checked every acknowledged object write before and after each transition.
+This used one retained BlueStore OSD. The client still refused fscrypt
+updates to the Quincy rank after the MON minimum rose to 19.
+
 The journal primary change is between OSDs of the same older build. It does
 not verify an on-disk handoff between two different OSD releases.
 
