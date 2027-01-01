@@ -71,7 +71,7 @@ func init() {
 }
 
 // Dial establishes and authenticates a MON connection and verifies a MonMap
-// whose configured minimum monitor release is Tentacle or later. ctx governs
+// whose minimum monitor release is Quincy (17) or later. ctx governs
 // setup only: canceling it after Dial returns does not affect the client.
 // Close owns the returned client's lifetime. Until then the client recovers
 // MON sessions and renews tickets in the background. On error no connection

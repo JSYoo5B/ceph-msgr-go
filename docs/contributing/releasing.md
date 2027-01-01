@@ -116,7 +116,11 @@ that release, with the net changes since the baseline.
 
 - **Changes** covers new capabilities, fixes and migration from earlier APIs.
 - **Compatibility and limits** identifies breaking changes, Go and Ceph
-  versions, supported profiles and unverified paths.
+  versions, supported profiles and unverified paths. Check the first
+  supported patches against the tables in README.md and SPEC.md. List
+  the patches actually tested on this candidate, the mixed pairs and
+  incompatible operations separately. Identify the source and target of
+  any manual upgrade run.
 - **Validation** records the candidate SHA, run and attempt links, job and
   case counts, failures on first attempt and evidence boundaries.
   This is the durable summary. Expired artifacts cannot establish evidence.

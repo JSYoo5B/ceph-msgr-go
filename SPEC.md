@@ -712,9 +712,9 @@ the created inode, which only the trace names then. It has no
 `refuse_client_session`. It also has no counters per client, so the values that
 SendMetrics reports are not verified there.
 
-IPv6 apart from the MDS tests of CI, mixed-version clusters, other patches, Squid
-AES256K live sessions and the cross product of profiles, modes and key types remain unverified
-by these cases. These pins do not broaden Tentacle-only evidence elsewhere.
+The declared IPv6 and AES256K cases cover their selected paths. Other
+patches and the full cross product of releases, profiles, modes and key
+types remain unverified. See [Upgrades](#upgrades) for mixed clusters.
 
 The authenticated MonMap must report `min_mon_release >= 17` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
@@ -804,6 +804,38 @@ and election features) are supplied by the consumer and never defaulted, as a
 stock daemon claims its own. Reject other unsupported requirements.
 Selected optimized EC profiles may require explicit primary-first shard numbering;
 MSR and unverified EC profiles do not follow from those results.
+
+### Upgrades
+
+`min_mon_release` is the floor for MONs. It can rise before the last older
+OSD, MGR or MDS has restarted. Check the actual peers and
+`require_osd_release` separately. For replicated I/O across the supported
+client releases, select `control.OSDProfileReplicatedPGReplyV8`. Request v9
+requires Squid or later at the MONs and at every target OSD (#1060).
+A new profile needs a new `control.Dial`. The client keeps its chosen profile
+through map updates. A blocklisted client needs a fresh identity and address.
+
+After MGR failover, wait for the new manager and explicitly reopen the
+service registration. After MDS failover, open the replacement rank and
+call `ReconnectSession` with the old session and retained state. An older
+rank can still reject features such as fscrypt after the MONs advance.
+Check uncertain writes against independent state before resubmitting.
+
+| MONs | Other daemons | Live client checks |
+| --- | --- | --- |
+| 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
+| 19.2.8 | 17.2.8 | The same paths with AES keys and service tickets |
+
+The journal primary change is between OSDs of the same older build. It does
+not verify an on-disk handoff between two different OSD releases.
+
+The Go daemon roles target Tentacle and Umbrella peers. With MONs on
+21.2.2 and the remaining stock daemons on 20.2.6, the Go OSD primary
+completed replicated and EC writes. Separate cases exercised recovery
+and scrub reservation. The Go MGR received stock daemon reports and the
+Go MDS issued object requests. Squid OSD peers remain outside the
+verified role combinations (#1066). Serving Quincy CephFS clients at
+the Go MDS is a current limitation (#1132).
 
 ## Messenger and CephX
 

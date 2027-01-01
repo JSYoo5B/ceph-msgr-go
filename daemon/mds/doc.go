@@ -1,6 +1,11 @@
 // Package mds provides the sessions, authentication and messages a metadata
 // server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
 //
+// The role targets Tentacle (20) and Umbrella (21). The client packages
+// start at Quincy (17). A MON minimum of 20 alone cannot establish the
+// release of each peer during an upgrade. The MDS role does not yet
+// serve Quincy CephFS clients (issue #1132).
+//
 // # Umbrella v21.2.2
 //
 // The MDS continues to require Tentacle or newer on its MON channel. The

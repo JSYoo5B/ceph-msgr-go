@@ -1,6 +1,10 @@
 // Package mon provides the sessions, authentication and messages a MON
 // endpoint uses with other daemons and clients.
 //
+// The role targets Tentacle (20) and Umbrella (21). The client packages
+// start at Quincy (17). A MON minimum of 20 alone cannot establish the
+// release of each peer during an upgrade.
+//
 // For Tentacle v20.2.6 and Umbrella v21.2.2, outbound CephX service
 // tickets must carry the entity's configured caps text with AllowAll false
 // (src/auth/cephx/CephxProtocol.cc).

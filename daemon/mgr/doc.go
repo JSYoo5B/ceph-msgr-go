@@ -1,6 +1,10 @@
 // Package mgr provides the MON control channel, active MGR connector and acceptor for stock
 // MON, MDS, standby MGR, OSD and CLIENT sessions of a manager daemon.
 //
+// The role targets Tentacle (20) and Umbrella (21). The client packages
+// start at Quincy (17). A MON minimum of 20 alone cannot establish the
+// release of each peer during an upgrade.
+//
 // # Umbrella v21.2.2
 //
 // The MON channel adds SERVER_UMBRELLA (52 with 57) for opaque OSDMaps
