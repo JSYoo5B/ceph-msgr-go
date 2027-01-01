@@ -232,3 +232,40 @@ func TestServiceFailureReleasesKeyBeforeDone(t *testing.T) {
 	}
 	retry.finish(messenger.ErrClosed)
 }
+
+// Cancellation can wake waitOpen after fail publishes its error under mu
+// but before finish has removed the registration.
+func TestCanceledOpenJoinsRecordedFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		core := &client.Core{}
+		opts := Options{Service: "svc", Daemon: "cancel"}
+		svc := newService(core, opts)
+		if err := reserveService(core, svc); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		waiter := clienttest.Go(func() (*Service, error) { return svc.waitOpen(ctx) })
+		synctest.Wait()
+		svc.mu.Lock()
+		svc.err = messenger.ErrLimitExceeded
+		svc.mu.Unlock()
+		cancel()
+		synctest.Wait()
+		select {
+		case got := <-waiter:
+			t.Fatal("returned before registry release", got)
+		default:
+		}
+		svc.finish(messenger.ErrLimitExceeded)
+		got := clienttest.Receive(t, waiter)
+		var unknown *messenger.OutcomeUnknownError
+		if got.Value != nil || !errors.As(got.Err, &unknown) || !errors.Is(got.Err, messenger.ErrLimitExceeded) {
+			t.Fatal("cancellation lost the recorded failure", got)
+		}
+		retry := newService(core, opts)
+		if err := reserveService(core, retry); err != nil {
+			t.Fatal("retry after cancellation", err)
+		}
+		retry.finish(messenger.ErrClosed)
+	})
+}
