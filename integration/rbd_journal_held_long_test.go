@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -302,48 +301,6 @@ func rbdJournalECSlots(before, after []int32, lost int32) bool {
 	return true
 }
 
-func rbdJournalErasure(variant string) bool {
-	return strings.HasPrefix(variant, "erasure-")
-}
-
-func rbdJournalHeldMode(variant string) string {
-	if variant == rbdJournalVariantErasureHold {
-		return rbdJournalVariantReplicaHold
-	}
-	return strings.TrimPrefix(variant, "erasure-")
-}
-
-// rbdJournalHeldPlan returns the stages and the order of a held mode.
-func rbdJournalHeldPlan(mode string) (stages, order []string) {
-	switch rbdJournalHeldMode(mode) {
-	case rbdJournalVariantReplicaHold:
-		return rbdJournalReplicaHoldStages, rbdJournalReplicaHoldOrder
-	case rbdJournalVariantHeldPrimaryChange:
-		return rbdJournalHeldChangeStages, rbdJournalHeldChangeOrder
-	case rbdJournalVariantDeadPrimary:
-		return rbdJournalDeadPrimaryStages, rbdJournalDeadPrimaryOrder
-	case rbdJournalVariantPendingHold:
-		return rbdJournalPendingHoldStages, rbdJournalPendingHoldOrder
-	case rbdJournalVariantPrimaryRestart:
-		return rbdJournalPrimaryRestartStages, rbdJournalPrimaryRestartOrder
-	case rbdJournalVariantPrimaryRestartBeforeDown:
-		return rbdJournalPrimaryRestartBeforeDownStages, rbdJournalPrimaryRestartBeforeDownOrder
-	case rbdJournalVariantFencedHold:
-		return rbdJournalFencedPlan(mode)
-	case rbdJournalVariantFencedPendingHold:
-		return rbdJournalFencedPendingPlan(mode)
-	case rbdJournalVariantFencedBetween:
-		return rbdJournalFencedBetweenPlan(mode)
-	case rbdJournalVariantRollback:
-		return rbdJournalPrimaryRestartBeforeDownStages, rbdJournalRollbackOrder
-	case rbdJournalVariantFencedSpread:
-		return rbdJournalFencedPendingHoldStages, rbdJournalFencedSpreadOrder
-	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree, rbdJournalVariantMultiPGThreeFenced, rbdJournalVariantMultiPGLockPaused:
-		return rbdJournalMultiPGPlan(mode)
-	}
-	return nil, nil
-}
-
 // nativeRBDJournalPGQuery, nativeRBDJournalHeldOp and nativeRBDJournalHeldRead
 // mirror the fixture's held-request reads.
 type nativeRBDJournalPGQuery struct {
@@ -601,18 +558,6 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		h.Lease = &rbdJournalHeldLease{Daemon: pause.daemon(), Deadline: pause.lease.Deadline.UnixNano()}
 		s.done("replica_paused")
 	}
-	resume := func(t *testing.T) {
-		t.Helper()
-		left, err := pause.resume()
-		h.Lease.LeftMS = left.Milliseconds()
-		if ended, ok, readErr := pause.lease.Ended(); readErr == nil && ok {
-			h.Lease.PausedAt, h.Lease.EndedAt, h.Lease.Reason = ended.PausedAt, ended.EndedAt, ended.Reason
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.done("replica_resumed")
-	}
 
 	// The one append, submitted once and never again: on the connection
 	// to the journal object's primary, which in an erasure-coded mode may
@@ -682,7 +627,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 
 	switch mode {
 	case rbdJournalVariantReplicaHold:
-		resume(t)
+		s.resume(t, pause)
 		select {
 		case got := <-finished:
 			outcome(t, got)
@@ -705,7 +650,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		// The fence while the append is held, then the stat that probes it.
 		_, _ = rbdJournalHeldFence(t, s, appendConn, rbdJournalFenceStat(s, targetRoute), pending)
 		s.judge(t, "refusal_recorded")
-		resume(t)
+		s.resume(t, pause)
 		select {
 		case got := <-finished:
 			outcome(t, got)
@@ -716,26 +661,8 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		s.native(t, "observe-fenced")
 		s.judge(t, "observe-fenced")
 	case rbdJournalVariantDeadPrimary:
-		h.Kill = &rbdJournalHeldKill{Daemon: fmt.Sprintf("osd.%d", h.Primary), RequestedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
-		crash := filepath.Join(s.dir, "osd-crash-state.json")
-		if err := os.Remove(crash); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if err := testcluster.ControlDaemon(ctx, s.dir, "kill", "osd", strconv.Itoa(int(h.Primary))); err != nil {
-			t.Fatal("kill the primary", err)
-		}
-		var state struct {
-			Daemon    string `json:"daemon"`
-			ExitCode  int    `json:"exit_code"`
-			OOMKilled bool   `json:"oom_killed"`
-		}
-		if err := readMDSFreshJSON(crash, &state); err != nil {
-			t.Fatal("the primary's kill receipt", err)
-		}
-		h.Kill.ExitCode, h.Kill.OOMKilled = state.ExitCode, state.OOMKilled
-		if state.Daemon != h.Kill.Daemon {
-			t.Fatal("the fixture killed another daemon", state.Daemon)
-		}
+		h.Kill = &rbdJournalHeldKill{}
+		killRBDJournalOSD(t, s, h.Primary, h.Kill)
 		s.done("primary_killed")
 		select {
 		case got := <-finished:
@@ -746,7 +673,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		if err := pause.check("the kill of the primary"); err != nil {
 			t.Fatal(err)
 		}
-		resume(t)
+		s.resume(t, pause)
 		h.Lost = rbdJournalHeldReadOf(t, ctx, s, "observe-primary-lost")
 		s.native(t, "observe-recorded")
 		s.judge(t, "observe-recorded")
@@ -882,3 +809,17 @@ func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest osd
 
 // rbdJournalHeldText prints a record value as its JSON.
 func rbdJournalHeldText(v any) string { data, _ := json.Marshal(v); return string(data) }
+
+func (s rbdJournalHeldSteps) resume(t *testing.T, pause *heldPause) {
+	h := s.record.Held
+	t.Helper()
+	left, err := pause.resume()
+	h.Lease.LeftMS = left.Milliseconds()
+	if ended, ok, readErr := pause.lease.Ended(); readErr == nil && ok {
+		h.Lease.PausedAt, h.Lease.EndedAt, h.Lease.Reason = ended.PausedAt, ended.EndedAt, ended.Reason
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.done("replica_resumed")
+}

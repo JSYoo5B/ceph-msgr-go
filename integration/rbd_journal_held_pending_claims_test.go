@@ -23,7 +23,8 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	text := rbdJournalHeldText
 	h, e := r.Held, r.Entry
-	stages, order := rbdJournalHeldPlan(h.Mode)
+	spec := rbdJournalHeldScenario(h.Mode)
+	stages, order := spec.stages, spec.order
 	reached := slices.Index(stages, stage)
 	if reached < 0 {
 		return []string{"unknown stage " + stage}
@@ -31,17 +32,16 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	if r.PrimaryChange != nil || r.OwnerLoss != nil || r.Trim != nil || r.Inflight != nil || r.ForcedPending != nil || r.Consumer != nil {
 		return []string{"record: a held-request record carries another variant's part"}
 	}
-	mode := rbdJournalHeldMode(h.Mode)
-	rollback := mode == rbdJournalVariantRollback
-	beforeDown := mode == rbdJournalVariantPrimaryRestartBeforeDown || rollback
-	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
-	between := mode == rbdJournalVariantFencedBetween
-	spread := mode == rbdJournalVariantFencedSpread
-	multi, multiFenced := rbdJournalMultiPGMode(mode), rbdJournalMultiPGFencedMode(mode)
-	three := rbdJournalMultiPGThreeMode(mode)
-	// lockPaused pauses PG A's primary, which reads nothing while held.
-	lockPaused := mode == rbdJournalVariantMultiPGLockPaused
-	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
+	rollback := spec.rollback
+	beforeDown := spec.beforeDown
+	restart := spec.restart
+	between := spec.between
+	spread := spec.spread
+	multi := spec.pgs > 1
+	multiFenced := spec.pgs > 1 && spec.fenced
+	fenced := spec.fenced
+	three := spec.pgs == 3
+	lockPaused := spec.lockPaused
 	erasure := rbdJournalErasure(h.Mode)
 	f := h.Fenced
 	if multi != (h.Multi != nil) {
@@ -60,7 +60,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		}
 	}
 	p := h.Pending
-	holds := rbdJournalHeldPendingHolds[mode]
+	holds := spec.holds
 	if p == nil || len(p.Calls) != len(holds) {
 		return []string{fmt.Sprintf("record: the pending appends are missing or not %d", len(holds))}
 	}

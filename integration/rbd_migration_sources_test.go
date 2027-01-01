@@ -512,8 +512,20 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				t.Fatal("native RBD migration-sources image view differs", label)
 			}
 			st := rbdMigrationSourcesState{IDSource: v.IDSource}
-			directoryCall, calls := v.Calls[0], v.Calls[1:]
-			out := call(t, label+"_dir_get_id", pool, directoryCall, "rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, nameOf[key]))
+			calls := v.Calls
+			next := func(object, class, method string, input []byte) []byte {
+				t.Helper()
+				if len(calls) == 0 {
+					t.Fatalf("%s: native observation lacks %s.%s", label, class, method)
+				}
+				n := calls[0]
+				if method == "mirror_image_get" {
+					st.MirrorCode = n.Code
+				}
+				calls = calls[1:]
+				return call(t, label+"_"+method, pool, n, object, class, method, input)
+			}
+			out := next("rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, nameOf[key]))
 			if out != nil {
 				d := &rbdDecoder{data: out}
 				st.ImageID = d.str()
@@ -533,18 +545,6 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			}
 			ids[key] = v.ImageID
 			header := "rbd_header." + v.ImageID
-			next := func(object, class, method string, input []byte) []byte {
-				t.Helper()
-				if len(calls) == 0 {
-					t.Fatalf("%s: native observation lacks %s.%s", label, class, method)
-				}
-				n := calls[0]
-				if method == "mirror_image_get" {
-					st.MirrorCode = n.Code
-				}
-				calls = calls[1:]
-				return call(t, label+"_"+method, pool, n, object, class, method, input)
-			}
 			st.HeaderExists = v.HeaderErrno == 0
 			if st.HeaderExists {
 				if out := next(header, "rbd", "migration_get", nil); out != nil {

@@ -3,11 +3,12 @@ package integration_test
 import (
 	"context"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // The multi-PG cells hold appends of the one Go lock owner in two PGs at
@@ -270,27 +271,6 @@ const (
 	rbdJournalVariantMultiPGLockPaused  = "multi-pg-lock-paused"
 )
 
-// rbdJournalMultiPGMode says whether a held mode is one of this file's.
-func rbdJournalMultiPGMode(mode string) bool {
-	switch rbdJournalHeldMode(mode) {
-	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree, rbdJournalVariantMultiPGThreeFenced, rbdJournalVariantMultiPGLockPaused:
-		return true
-	}
-	return false
-}
-
-// rbdJournalMultiPGThreeMode says whether a held mode has PG C, and
-// rbdJournalMultiPGFencedMode whether it fences the owner.
-func rbdJournalMultiPGThreeMode(mode string) bool {
-	mode = rbdJournalHeldMode(mode)
-	return mode == rbdJournalVariantMultiPGThree || mode == rbdJournalVariantMultiPGThreeFenced
-}
-
-func rbdJournalMultiPGFencedMode(mode string) bool {
-	mode = rbdJournalHeldMode(mode)
-	return mode == rbdJournalVariantMultiPGFenced || mode == rbdJournalVariantMultiPGThreeFenced
-}
-
 // The multi-pg-lock-paused and multi-pg-hold modes share the same order and stages.
 var (
 	rbdJournalMultiPGHoldOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "observe-placed", "replica_paused",
@@ -305,19 +285,6 @@ var (
 		"observe-placed", "replica_paused", "appends_submitted", "observe-held", "fence", "refusal_recorded", "second_probe_recorded", "control_recorded", "replica_resumed", "outcomes_recorded",
 		"observe-settled", "observe-fenced", "replay"}
 )
-
-// rbdJournalMultiPGPlan returns the stages and the order of a multi-PG mode.
-func rbdJournalMultiPGPlan(mode string) (stages, order []string) {
-	switch rbdJournalHeldMode(mode) {
-	case rbdJournalVariantMultiPGFenced:
-		return rbdJournalFencedPendingHoldStages, rbdJournalMultiPGFencedOrder
-	case rbdJournalVariantMultiPGThree:
-		return rbdJournalMultiPGHoldStages, rbdJournalMultiPGThreeOrder
-	case rbdJournalVariantMultiPGThreeFenced:
-		return rbdJournalFencedPendingHoldStages, rbdJournalMultiPGThreeFencedOrder
-	}
-	return rbdJournalMultiPGHoldStages, rbdJournalMultiPGHoldOrder
-}
 
 // nativeRBDJournalSplit mirrors the native setup's split record.
 type nativeRBDJournalSplit struct {

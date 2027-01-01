@@ -390,50 +390,11 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 	// on o, with what the native observation of stage returned.
 	reads := func(t *testing.T, stage string, o *osd.Connection, n *nativeRBDJournal) {
 		t.Helper()
-		route := s.route(t, s.journalHeader)
-		for _, c := range []struct {
-			index  int
-			method string
-			input  []byte
-		}{{rbdJournalExecMinimum, "get_minimum_set", nil}, {rbdJournalExecActive, "get_active_set", nil}, {rbdJournalExecClients, "client_list", rbdJournalClientListInput()}, {rbdJournalExecImage, "get_client", rbdString("")}, {rbdJournalExecOracle, "get_client", rbdString(s.plan.OracleClient)}} {
-			req := s.request(route, rbdJournalClassOp("journal", c.method, osd.CallRead, c.input))
-			reply, err := o.Request(ctx, req)
-			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
-			s.keep(label, route, req, reply, err)
-			native := n.ClassCalls[c.index]
-			read := rbdJournalTrimRead{Label: label, Object: s.journalHeader, Method: c.method, InputHex: hex.EncodeToString(c.input), Number: -1, NativeExists: true, Code: reply.Code}
-			var server *osd.Error
-			if errors.As(err, &server) {
-				read.Code = server.Code
-			}
-			if err != nil || len(reply.Operations) != 1 || native.Method != c.method || native.InputHex != hex.EncodeToString(c.input) || native.Code != 0 {
-				read.Detail = fmt.Sprintf("go %v, native %s %d", err, native.Method, native.Code)
-			} else {
-				read.Equal = hex.EncodeToString(reply.Operations[0].Data) == native.OutputHex
-			}
-			x.Reads[stage] = append(x.Reads[stage], read)
-		}
+		reader := rbdJournalReaderAtStage{ctx: ctx, plan: s.plan, journalHeader: s.journalHeader, route: s.route, keep: s.keep, reads: x.Reads}
+		reader.header(t, stage, o, n.ClassCalls, false)
 		nativeBlob := readRBDBlob(t, s.dir, n.Blobs["journal_objects"])
 		for _, no := range n.JournalObjects {
-			route := s.route(t, no.Object)
-			req := s.request(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 256 << 10})
-			reply, err := o.Request(ctx, req)
-			label := fmt.Sprintf("%s_read_journal_object_%d", stage, no.Number)
-			s.keep(label, route, req, reply, err)
-			read := rbdJournalTrimRead{Label: label, Object: no.Object, Number: int(no.Number), NativeExists: no.Exists, Code: reply.Code}
-			var server *osd.Error
-			if errors.As(err, &server) {
-				read.Code = server.Code
-			}
-			switch {
-			case !no.Exists:
-				read.Equal = read.Code == -2
-			case err == nil && len(reply.Operations) == 2:
-				read.Equal = reply.Code == 0 && bytes.Equal(reply.Operations[1].Data, nativeBlob[no.Offset:no.Offset+no.Size])
-			default:
-				read.Detail = fmt.Sprint(err)
-			}
-			x.Reads[stage] = append(x.Reads[stage], read)
+			_, _ = reader.object(t, stage, o, no, nativeBlob)
 		}
 	}
 
@@ -818,4 +779,87 @@ func rbdJournalTrimClaims(r *rbdJournalLostAppendRecord, stage string) []string 
 		}
 	}
 	return problems
+}
+
+// Both the consumer and trim cases compare the same header and object
+// reads. Only the registered consumer reads its own client and decodes
+// the image client's position for its commits.
+type rbdJournalReaderAtStage struct {
+	ctx           context.Context
+	plan          nativeRBDJournalPlan
+	journalHeader string
+	route         func(*testing.T, string) rbdRoute
+	keep          func(string, rbdRoute, osd.Request, osd.Reply, error)
+	reads         map[string][]rbdJournalTrimRead
+}
+
+func (s rbdJournalReaderAtStage) header(t *testing.T, stage string, conn *osd.Connection, calls []nativeRBDWriteClassCall, registered bool) rbdJournalClient {
+	t.Helper()
+	var image rbdJournalClient
+	if len(calls) != rbdJournalExecCount {
+		t.Fatal(stage, "native journal exec list differs")
+	}
+	route := s.route(t, s.journalHeader)
+	for _, c := range []struct {
+		index  int
+		method string
+		input  []byte
+	}{
+		{rbdJournalExecMinimum, "get_minimum_set", nil},
+		{rbdJournalExecActive, "get_active_set", nil},
+		{rbdJournalExecClients, "client_list", rbdJournalClientListInput()},
+		{rbdJournalExecImage, "get_client", rbdString("")},
+		{rbdJournalExecGo, "get_client", rbdString(s.plan.GoClient)},
+		{rbdJournalExecOracle, "get_client", rbdString(s.plan.OracleClient)},
+	} {
+		if c.index == rbdJournalExecGo && !registered {
+			continue
+		}
+		req := rbdRequest(route, rbdJournalClassOp("journal", c.method, osd.CallRead, c.input))
+		reply, err := conn.Request(s.ctx, req)
+		label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
+		s.keep(label, route, req, reply, err)
+		nc := calls[c.index]
+		read := rbdJournalTrimRead{Label: label, Object: s.journalHeader, Method: c.method, InputHex: hex.EncodeToString(c.input), Number: -1, NativeExists: true, Code: reply.Code}
+		var server *osd.Error
+		if errors.As(err, &server) {
+			read.Code = server.Code
+		}
+		if err != nil || len(reply.Operations) != 1 || nc.Method != c.method || nc.InputHex != hex.EncodeToString(c.input) || nc.Code != 0 {
+			read.Detail = fmt.Sprintf("go %v, native %s %d", err, nc.Method, nc.Code)
+		} else {
+			read.Equal = hex.EncodeToString(reply.Operations[0].Data) == nc.OutputHex
+			if registered && c.index == rbdJournalExecImage {
+				if image, err = decodeRBDJournalClient(reply.Operations[0].Data); err != nil {
+					t.Fatal("Go read of the image journal client", stage, err)
+				}
+			}
+		}
+		s.reads[stage] = append(s.reads[stage], read)
+	}
+	return image
+}
+
+func (s rbdJournalReaderAtStage) object(t *testing.T, stage string, conn *osd.Connection, no nativeRBDJournalObject, blob []byte) (osd.Reply, error) {
+	t.Helper()
+	route := s.route(t, no.Object)
+	req := rbdRequest(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 256 << 10})
+	reply, err := conn.Request(s.ctx, req)
+	label := fmt.Sprintf("%s_read_journal_object_%d", stage, no.Number)
+	s.keep(label, route, req, reply, err)
+	read := rbdJournalTrimRead{Label: label, Object: no.Object, Number: int(no.Number), NativeExists: no.Exists, Code: reply.Code}
+	var server *osd.Error
+	if errors.As(err, &server) {
+		read.Code = server.Code
+	}
+	switch {
+	case !no.Exists:
+		read.Equal = read.Code == -2
+	case err == nil && len(reply.Operations) == 2:
+		read.Equal = reply.Code == 0 && bytes.Equal(reply.Operations[1].Data, blob[no.Offset:no.Offset+no.Size])
+	default:
+		read.Detail = fmt.Sprint(err)
+	}
+	s.reads[stage] = append(s.reads[stage], read)
+	return reply, err
 }
