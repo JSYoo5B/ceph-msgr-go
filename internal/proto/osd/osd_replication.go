@@ -21,11 +21,11 @@ import (
 // ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc.
 
 var (
-	repOpHeader             = osdPeerHeader{typ: ceph.OSDRepOpMessage, version: 3, compat: 1, middle: true, data: true}
-	repOpReplyHeader        = osdPeerHeader{typ: ceph.OSDRepOpReplyMessage, version: 2, compat: 1}
-	pgPCTHeader             = osdPeerHeader{typ: ceph.OSDPGPCTMessage, version: 1, compat: 1}
-	updateLogMissingHeader  = osdPeerHeader{typ: ceph.OSDPGUpdateLogMissingMessage, version: 3, compat: 1}
-	updateLogMissingReplyHd = osdPeerHeader{typ: ceph.OSDPGUpdateLogMissingReplyMessage, version: 3, compat: 1}
+	repOpHeader             = codec.Header{Type: ceph.OSDRepOpMessage, Version: 3, Compat: 1, Middle: true, Data: true}
+	repOpReplyHeader        = codec.Header{Type: ceph.OSDRepOpReplyMessage, Version: 2, Compat: 1}
+	pgPCTHeader             = codec.Header{Type: ceph.OSDPGPCTMessage, Version: 1, Compat: 1}
+	updateLogMissingHeader  = codec.Header{Type: ceph.OSDPGUpdateLogMissingMessage, Version: 3, Compat: 1}
+	updateLogMissingReplyHd = codec.Header{Type: ceph.OSDPGUpdateLogMissingReplyMessage, Version: 3, Compat: 1}
 )
 
 // EncodeOSDRepOp builds MOSDRepOp 3/1 with the header TID op.TID.

@@ -49,10 +49,10 @@ import (
 // deliver the shard as written.
 
 var (
-	ecWriteHeader      = osdPeerHeader{typ: ceph.OSDECSubOpWriteMessage, version: 2, compat: 1, data: true}
-	ecWriteReplyHeader = osdPeerHeader{typ: ceph.OSDECSubOpWriteReplyMessage, version: 2, compat: 1}
-	ecReadHeader       = osdPeerHeader{typ: ceph.OSDECSubOpReadMessage, version: 4, compat: 1}
-	ecReadReplyHeader  = osdPeerHeader{typ: ceph.OSDECSubOpReadReplyMessage, version: 2, compat: 1, data: true}
+	ecWriteHeader      = codec.Header{Type: ceph.OSDECSubOpWriteMessage, Version: 2, Compat: 1, Data: true}
+	ecWriteReplyHeader = codec.Header{Type: ceph.OSDECSubOpWriteReplyMessage, Version: 2, Compat: 1}
+	ecReadHeader       = codec.Header{Type: ceph.OSDECSubOpReadMessage, Version: 4, Compat: 1}
+	ecReadReplyHeader  = codec.Header{Type: ceph.OSDECSubOpReadReplyMessage, Version: 2, Compat: 1, Data: true}
 )
 
 // ecCompat is the compat each pinned nested version is written with.

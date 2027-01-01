@@ -114,20 +114,11 @@ func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (d
 }
 
 func decodePG(d *wire.Decoder) PG {
-	version := d.U8()
-	pg := PG{Pool: d.U64(), Seed: d.U32()}
-	preferred := d.U32()
-	if version != 1 {
-		d.Fail(wire.ErrVersion)
-	}
-	if preferred != math.MaxUint32 {
-		d.Fail(message.ErrFrame)
-	}
-	return pg
+	return PG(readPGID(d, true))
 }
 
 func decodeVersion(d *wire.Decoder) Version {
-	return Version{Version: d.U64(), Epoch: d.U32()}
+	return Version(DecodeEVersion(d))
 }
 
 func decodeLocator(d *wire.Decoder) cephosd.Locator {

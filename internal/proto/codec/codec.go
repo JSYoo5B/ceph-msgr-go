@@ -162,18 +162,11 @@ type Header struct {
 // data only where the type carries them; and the whole message within
 // limit.
 func MonDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, error) {
-	typ, version, compat := h.Type, h.Version, h.Compat
-	limit = Limit(limit)
-	if m.Type != typ || (!h.Middle && len(m.Middle) != 0) || (!h.Data && len(m.Data) != 0) {
-		return nil, message.ErrFrame
+	d, err := ExactDecoder(m, h, limit)
+	if errors.Is(err, wire.ErrVersion) {
+		return nil, fmt.Errorf("%w: %w", ceph.ErrMonMessageVersion, err)
 	}
-	if m.FrameSize() > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	if m.Version != version || m.CompatVersion != compat {
-		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted %d/%d", ceph.ErrMonMessageVersion, typ, m.Version, m.CompatVersion, version, compat)
-	}
-	return wire.NewDecoderLimit(m.Front, limit), nil
+	return d, err
 }
 
 // MonEncoder appends only while the message stays within its limit; the
@@ -431,18 +424,13 @@ func EncodeUTime(e interface{ U32(uint32) }, t ceph.UTime) { e.U32(t.Seconds); e
 // FrontDecoder admits a bounded daemon message in the inclusive version
 // range h.Compat through h.Version. Compat must not exceed h.Compat.
 func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, error) {
-	limit = Limit(limit)
-	typ, minVersion, maxVersion := h.Type, h.Compat, h.Version
-	if m.Type != typ || len(m.Middle) != 0 || (!h.Data && len(m.Data) != 0) {
-		return nil, message.ErrFrame
+	if err := CheckFrame(m, h, limit); err != nil {
+		return nil, err
 	}
-	if m.Version < minVersion || m.Version > maxVersion || m.CompatVersion > h.Compat || m.CompatVersion > m.Version {
-		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted versions %d..%d with compat <= %d", wire.ErrVersion, typ, m.Version, m.CompatVersion, minVersion, maxVersion, h.Compat)
+	if m.Version < h.Compat || m.Version > h.Version || m.CompatVersion > h.Compat {
+		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted versions %d..%d with compat <= %d", wire.ErrVersion, h.Type, m.Version, m.CompatVersion, h.Version, h.Compat, h.Compat)
 	}
-	if m.FrameSize() > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	return wire.NewDecoderLimit(m.Front, limit), nil
+	return wire.NewDecoderLimit(m.Front, Limit(limit)), nil
 }
 
 // FitsFrame refuses a front that, with the 41-byte message header, exceeds

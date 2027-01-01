@@ -8,6 +8,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -123,20 +124,14 @@ var peerHeaders = map[uint16][2]uint16{
 // peerFront checks a received peer message's envelope and returns a decoder
 // over an owned copy of its front.
 func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []byte, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if m.FrameSize() > uint64(limit) {
-		return nil, nil, wire.ErrLimit
-	}
-	if m.Type != typ || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return nil, nil, message.ErrFrame
+	if err := codec.CheckFrame(m, codec.Header{Type: typ}, limit); err != nil {
+		return nil, nil, err
 	}
 	if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
-		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion)
+		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d, admitted %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion, h[0], h[1])
 	}
 	front := bytes.Clone(m.Front)
-	return wire.NewDecoderLimit(front, limit), front, nil
+	return wire.NewDecoderLimit(front, codec.Limit(limit)), front, nil
 }
 
 // peerWithin refuses, before anything is built, consumer bytes that alone
@@ -287,18 +282,11 @@ func checkRankSet(what string, ranks []int32) error {
 // decodePeerRankSet reads a std::set<int32_t> in its strictly ascending
 // order.
 func decodePeerRankSet(d *wire.Decoder) []int32 {
-	n := d.Count(4, MaxPeerEntries)
-	if n == 0 {
+	ranks := readRankSet(d, MaxPeerEntries, cephmds.ErrPeerMessageContent)
+	if len(ranks) == 0 {
 		return nil
 	}
-	out := make([]int32, n)
-	for i := range out {
-		out[i] = int32(d.U32())
-		if i > 0 && out[i] <= out[i-1] {
-			d.Fail(cephmds.ErrPeerMessageContent)
-		}
-	}
-	return out
+	return ranks
 }
 
 // orderKey orders std::map and std::set keys as their pinned operator<
@@ -397,22 +385,12 @@ var errNestedVersion = fmt.Errorf("%w: nested structure version: %w", cephmds.Er
 // peerNested reads a nested ENCODE_START envelope that must carry exactly
 // version and compat and returns a decoder over its body.
 func peerNested(d *wire.Decoder, version, compat uint8) *wire.Decoder {
-	v, c := d.U8(), d.U8()
-	data := d.Bytes()
-	body := wire.NewDecoderLimit(data, uint32(len(data)))
-	body.Fail(d.Err())
-	if v != version || c != compat {
-		body.Fail(errNestedVersion)
-	}
-	return body
+	return exactNested(d, version, compat, errNestedVersion)
 }
 
 // decodePeerFilePath reads a filepath, whose encoder writes struct_v 1.
 func decodePeerFilePath(d *wire.Decoder) cephmds.FilePath {
-	if d.U8() != 1 {
-		d.Fail(errNestedVersion)
-	}
-	return cephmds.FilePath{Ino: d.U64(), Path: d.String()}
+	return readFilePath(d, errNestedVersion)
 }
 
 // structOf checks a nested ENCODE_START envelope with the pinned version and

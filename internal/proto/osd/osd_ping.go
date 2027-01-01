@@ -80,7 +80,7 @@ func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
 // are padding whose position the heartbeat measurement depends on.
 func DecodeOSDPing(m message.Message, limit uint32) (p cephosd.OSDPing, err error) {
 	defer codec.AbortDecode("MOSDPing", &p, &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDPingMessage, Version: 5, Compat: 4}, limit)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.OSDPingMessage, Version: 5, Compat: 4}, limit)
 	if err != nil {
 		return p, err
 	}

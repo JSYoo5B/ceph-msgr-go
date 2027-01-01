@@ -11,8 +11,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-const osdMapMessage uint16 = 41
-
 // MaxOSDMapBlobs bounds the aggregate number of full and incremental map
 // entries in one message, independently of the total byte limit.
 const MaxOSDMapBlobs = 4096
@@ -25,14 +23,9 @@ const MaxOSDMapBlobs = 4096
 func DecodeOSDMessage(m message.Message, limit uint32) (decoded cephmaps.OSDMessage, decodeErr error) {
 	defer codec.WrapDecode("OSDMessage", &decodeErr)
 	var result cephmaps.OSDMessage
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(41)+uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {
-		return result, wire.ErrLimit
-	}
-	if m.Type != osdMapMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return result, message.ErrFrame
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.OSDMapMessage}, limit); err != nil {
+		return result, err
 	}
 	result.RawFront = bytes.Clone(m.Front)
 	if m.Version == 1 && m.CompatVersion != 1 || m.Version == 4 && m.CompatVersion != 3 || m.Version != 1 && codec.Compatible(m, 4, 4) != nil {

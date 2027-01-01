@@ -91,7 +91,8 @@ func (r ServerRequest) EffectiveReqID(sourceType uint8, sourceNum, headerTID uin
 
 func decodeReqID(d *wire.Decoder) ReqID {
 	v, body := d.Struct(2)
-	id := ReqID{NameType: body.U8(), NameNum: body.U64(), TID: body.U64(), Inc: int32(body.U32())}
+	r := readReqID(body)
+	id := ReqID{NameType: r.NameType, NameNum: uint64(r.NameNum), TID: r.TID, Inc: r.Inc}
 	if v != 2 {
 		body.Fail(wire.ErrVersion)
 	}
@@ -101,8 +102,8 @@ func decodeReqID(d *wire.Decoder) ReqID {
 
 func decodeSPG(d *wire.Decoder) (PG, int8) {
 	v, body := d.Struct(1)
-	pg := decodePG(body)
-	shard := int8(body.U8())
+	spg := readSPG(body, true)
+	pg, shard := PG(spg.PG), spg.Shard
 	if v != 1 {
 		body.Fail(wire.ErrVersion)
 	}
@@ -236,8 +237,7 @@ type ServerReply struct {
 }
 
 func encodeVersion(e *wire.Encoder, v Version) {
-	e.U64(v.Version)
-	e.U32(v.Epoch)
+	encodeEVersion(e, ceph.EVersion(v))
 }
 
 // Minimum encoded sizes of the repeated elements a server-side encoder

@@ -17,11 +17,11 @@ import (
 // Wire layout determined from Ceph v20.2.4 src/messages/MOSDPG{Pull,
 // Push,PushReply,Scan,Backfill}.h and src/osd/osd_types.cc.
 var (
-	pullHeader      = osdPeerHeader{typ: ceph.OSDPGPullMessage, version: 3, compat: 2}
-	pushHeader      = osdPeerHeader{typ: ceph.OSDPGPushMessage, version: 4, compat: 2}
-	pushReplyHeader = osdPeerHeader{typ: ceph.OSDPGPushReplyMessage, version: 3, compat: 2}
-	scanHeader      = osdPeerHeader{typ: ceph.OSDPGScanMessage, version: 2, compat: 2, data: true}
-	backfillHeader  = osdPeerHeader{typ: ceph.OSDPGBackfillMessage, version: 3, compat: 3}
+	pullHeader      = codec.Header{Type: ceph.OSDPGPullMessage, Version: 3, Compat: 2}
+	pushHeader      = codec.Header{Type: ceph.OSDPGPushMessage, Version: 4, Compat: 2}
+	pushReplyHeader = codec.Header{Type: ceph.OSDPGPushReplyMessage, Version: 3, Compat: 2}
+	scanHeader      = codec.Header{Type: ceph.OSDPGScanMessage, Version: 2, Compat: 2, Data: true}
+	backfillHeader  = codec.Header{Type: ceph.OSDPGBackfillMessage, Version: 3, Compat: 3}
 )
 
 func readProgress(d *wire.Decoder) c.RecoveryProgress {
@@ -51,7 +51,7 @@ func recoveryInfo(d *wire.Decoder) []byte {
 	return b
 }
 
-func readBatch[T any](m message.Message, h osdPeerHeader, limit uint32, b *c.RecoveryBatch, read func(*wire.Decoder) T, repair *bool) ([]T, error) {
+func readBatch[T any](m message.Message, h codec.Header, limit uint32, b *c.RecoveryBatch, read func(*wire.Decoder) T, repair *bool) ([]T, error) {
 	d, err := osdPeerDecoder(m, h, limit)
 	if err != nil {
 		return nil, err
@@ -212,7 +212,7 @@ func (b *recoveryBudget) info(raw []byte) {
 	}
 }
 
-func writeBatch[T any](h osdPeerHeader, l uint32, b c.RecoveryBatch, ops []T, check func(*recoveryBudget, T), write func(*wire.Encoder, T), repair *bool) (message.Message, error) {
+func writeBatch[T any](h codec.Header, l uint32, b c.RecoveryBatch, ops []T, check func(*recoveryBudget, T), write func(*wire.Encoder, T), repair *bool) (message.Message, error) {
 	budget := recoveryBudget{remaining: uint64(codec.Limit(l))}
 	budget.take(41 + 17 + 4 + 4 + 8 + 1 + 11 + 4)
 	if repair != nil {

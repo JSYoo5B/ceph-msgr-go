@@ -14,9 +14,9 @@ import (
 // Wire order determined from Ceph v20.2.4 src/messages/MOSDScrubReserve.h,
 // src/messages/MOSDRepScrub.h and src/messages/MOSDRepScrubMap.h.
 var (
-	reserveHeader  = osdPeerHeader{typ: ceph.OSDScrubReserveMessage, version: 3, compat: 1}
-	scrubHeader    = osdPeerHeader{typ: ceph.OSDRepScrubMessage, version: 9, compat: 6}
-	scrubMapHeader = osdPeerHeader{typ: ceph.OSDRepScrubMapMessage, version: 2, compat: 1, data: true}
+	reserveHeader  = codec.Header{Type: ceph.OSDScrubReserveMessage, Version: 3, Compat: 1}
+	scrubHeader    = codec.Header{Type: ceph.OSDRepScrubMessage, Version: 9, Compat: 6}
+	scrubMapHeader = codec.Header{Type: ceph.OSDRepScrubMapMessage, Version: 2, Compat: 1, Data: true}
 )
 
 // EncodeOSDScrubReserve checks the operation and whole message size.

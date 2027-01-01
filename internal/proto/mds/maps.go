@@ -23,17 +23,8 @@ func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error)
 
 // frameFrontView validates the envelope without taking ownership of the front.
 func frameFrontView(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	if m.Type != h.Type || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return nil, message.ErrFrame
-	}
-	if m.Version != h.Version || m.CompatVersion != h.Compat {
-		return nil, wire.ErrVersion
+	if _, err := codec.ExactDecoder(m, h, limit); err != nil {
+		return nil, err
 	}
 	return m.Front, nil
 }
@@ -53,12 +44,16 @@ func clientStruct(d *wire.Decoder, first, known, compat uint8) (uint8, *wire.Dec
 
 // currentStruct keeps daemon input exact where missing state cannot be ignored.
 func currentStruct(d *wire.Decoder, version, compat uint8) *wire.Decoder {
+	return exactNested(d, version, compat, wire.ErrVersion)
+}
+
+func exactNested(d *wire.Decoder, version, compat uint8, versionErr error) *wire.Decoder {
 	v, c := d.U8(), d.U8()
 	data := d.Bytes()
 	body := wire.NewDecoderLimit(data, uint32(len(data)))
 	body.Fail(d.Err())
 	if v != version || c != compat {
-		body.Fail(wire.ErrVersion)
+		body.Fail(versionErr)
 	}
 	return body
 }
@@ -284,16 +279,19 @@ func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
 }
 
 func decodeRankSet(d *wire.Decoder) []int32 {
-	n := d.Count(4, MaxMapEntries)
-	ranks := make([]int32, n)
-	for i := range ranks {
-		rank := int32(d.U32())
-		if i > 0 && rank <= ranks[i-1] {
-			d.Fail(ErrMap)
+	return readRankSet(d, MaxMapEntries, ErrMap)
+}
+
+func readRankSet(d *wire.Decoder, limit uint32, orderErr error) []int32 {
+	n := d.Count(4, limit)
+	out := make([]int32, n)
+	for i := range out {
+		out[i] = int32(d.U32())
+		if i > 0 && out[i] <= out[i-1] {
+			d.Fail(orderErr)
 		}
-		ranks[i] = rank
 	}
-	return ranks
+	return out
 }
 func decodeCompat(d *wire.Decoder) cephmds.CompatSet {
 	return cephmds.CompatSet{Compatible: decodeFeatureSet(d), ReadOnlyCompatible: decodeFeatureSet(d), Incompatible: decodeFeatureSet(d)}

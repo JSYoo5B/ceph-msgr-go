@@ -96,16 +96,8 @@ func pgListPayload(r PGListRequest, cursor []byte) (uint16, []byte, error) {
 }
 
 func initialPGCursor() []byte {
-	b := wire.Encoder{}
-	b.String("")
-	b.String("")
-	b.U64(0)
-	b.U32(0)
-	b.U8(0)
-	b.String("")
-	b.U64(1 << 63)
-	e := wire.Encoder{}
-	e.Struct(4, 3, b.Data)
+	var e wire.Encoder
+	encodeHObject(&e, cephosd.HObject{Pool: math.MinInt64})
 	return e.Data
 }
 

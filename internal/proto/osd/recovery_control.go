@@ -14,12 +14,12 @@ import (
 // legacy reservation layout without size estimates.
 
 var (
-	recoverySlot    = osdPeerHeader{typ: ceph.OSDRecoveryReserveMessage, version: 3, compat: 2}
-	backfillSlot    = osdPeerHeader{typ: ceph.OSDBackfillReserveMessage, version: 5, compat: 4}
-	oldBackfillSlot = osdPeerHeader{typ: ceph.OSDBackfillReserveMessage, version: 3, compat: 3}
-	recoveryDelete  = osdPeerHeader{typ: ceph.OSDPGRecoveryDeleteMessage, version: 2, compat: 1}
-	recoveryDeleted = osdPeerHeader{typ: ceph.OSDPGRecoveryDeleteReplyMessage, version: 2, compat: 1}
-	backfillRemove  = osdPeerHeader{typ: ceph.OSDPGBackfillRemoveMessage, version: 1, compat: 1}
+	recoverySlot    = codec.Header{Type: ceph.OSDRecoveryReserveMessage, Version: 3, Compat: 2}
+	backfillSlot    = codec.Header{Type: ceph.OSDBackfillReserveMessage, Version: 5, Compat: 4}
+	oldBackfillSlot = codec.Header{Type: ceph.OSDBackfillReserveMessage, Version: 3, Compat: 3}
+	recoveryDelete  = codec.Header{Type: ceph.OSDPGRecoveryDeleteMessage, Version: 2, Compat: 1}
+	recoveryDeleted = codec.Header{Type: ceph.OSDPGRecoveryDeleteReplyMessage, Version: 2, Compat: 1}
+	backfillRemove  = codec.Header{Type: ceph.OSDPGBackfillRemoveMessage, Version: 1, Compat: 1}
 )
 
 func EncodeOSDRecoveryReserve(v c.OSDRecoveryReserve, l uint32) (message.Message, error) {
@@ -77,7 +77,7 @@ func EncodeOSDBackfillReserve(v c.OSDBackfillReserve, l uint32) (message.Message
 // DecodeOSDBackfillReserve reads MOSDBackfillReserve 3/3 or 5/4 and returns a zero value on failure.
 func DecodeOSDBackfillReserve(m message.Message, l uint32) (v c.OSDBackfillReserve, err error) {
 	defer codec.AbortDecode("MOSDBackfillReserve", &v, &err)
-	if m.Type == backfillSlot.typ && (m.Version != 3 || m.CompatVersion != 3) && (m.Version != 5 || m.CompatVersion != 4) {
+	if m.Type == backfillSlot.Type && (m.Version != 3 || m.CompatVersion != 3) && (m.Version != 5 || m.CompatVersion != 4) {
 		return v, fmt.Errorf("%w: %w: header %d/%d, admitted 3/3 or 5/4", c.ErrOSDPeerVersion, wire.ErrVersion, m.Version, m.CompatVersion)
 	}
 	h := backfillSlot
@@ -104,7 +104,7 @@ func DecodeOSDBackfillReserve(m message.Message, l uint32) (v c.OSDBackfillReser
 	return v, d.Done()
 }
 
-func appendObjects(e *wire.Encoder, h osdPeerHeader, l uint32, objects []c.RecoveryObject, tail func(*wire.Encoder)) (message.Message, error) {
+func appendObjects(e *wire.Encoder, h codec.Header, l uint32, objects []c.RecoveryObject, tail func(*wire.Encoder)) (message.Message, error) {
 	if len(objects) > maxOSDPeerEntries {
 		return message.Message{}, wire.ErrLimit
 	}

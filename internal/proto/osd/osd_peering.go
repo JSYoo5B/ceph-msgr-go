@@ -64,8 +64,8 @@ import (
 
 // Message priorities (msg/Messenger.h).
 const (
-	osdPeerPriorityDefault uint16 = 127
-	osdPeerPriorityHigh    uint16 = 196
+	osdPeerPriorityDefault = codec.MonPriorityDefault
+	osdPeerPriorityHigh    = codec.MonPriorityHigh
 )
 
 // Pinned versions of the raw nested structures this file carries
@@ -82,28 +82,15 @@ const (
 
 const maxOSDPeerEntries = 1 << 20
 
-// osdPeerHeader is one message's admitted header and the segments its
-// pinned encoder may write besides the front.
-type osdPeerHeader struct {
-	typ, version, compat uint16
-	middle, data         bool
-}
-
 // osdPeerDecoder admits exactly one header version and compat, refuses a
 // middle or data segment the pinned encoder never writes, and bounds the
 // whole message (its segments and the 41-byte message header) by limit.
-func osdPeerDecoder(m message.Message, h osdPeerHeader, limit uint32) (*wire.Decoder, error) {
-	limit = codec.Limit(limit)
-	if m.Type != h.typ || (!h.middle && len(m.Middle) != 0) || (!h.data && len(m.Data) != 0) {
-		return nil, message.ErrFrame
+func osdPeerDecoder(m message.Message, h codec.Header, limit uint32) (*wire.Decoder, error) {
+	d, err := codec.ExactDecoder(m, h, limit)
+	if errors.Is(err, wire.ErrVersion) {
+		return nil, fmt.Errorf("%w: %w", cephosd.ErrOSDPeerVersion, err)
 	}
-	if m.Version != h.version || m.CompatVersion != h.compat {
-		return nil, fmt.Errorf("%w: %w: header %d/%d, admitted %d/%d", cephosd.ErrOSDPeerVersion, wire.ErrVersion, m.Version, m.CompatVersion, h.version, h.compat)
-	}
-	if osdPeerMessageHeader+uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	return wire.NewDecoderLimit(m.Front, limit), nil
+	return d, err
 }
 
 // osdPeerMessageHeader is the Messenger message header that the frame
@@ -130,11 +117,11 @@ func osdPeerBound(limit uint32, sizes ...int) error {
 
 // osdPeerMessage refuses the built message unless its segments and the
 // message header fit limit exactly.
-func osdPeerMessage(h osdPeerHeader, priority uint16, tid uint64, e *wire.Encoder, middle, data []byte, limit uint32) (message.Message, error) {
+func osdPeerMessage(h codec.Header, priority uint16, tid uint64, e *wire.Encoder, middle, data []byte, limit uint32) (message.Message, error) {
 	if err := osdPeerBound(limit, len(e.Data), len(middle), len(data)); err != nil {
 		return message.Message{}, err
 	}
-	return message.Message{Type: h.typ, Version: h.version, CompatVersion: h.compat, Priority: priority, Transaction: tid, Front: e.Data, Middle: middle, Data: data}, nil
+	return message.Message{Type: h.Type, Version: h.Version, CompatVersion: h.Compat, Priority: priority, Transaction: tid, Front: e.Data, Middle: middle, Data: data}, nil
 }
 
 func osdPeerRaw(what string, b []byte, known uint8) error {
@@ -163,14 +150,14 @@ func exactEnd(d, payload *wire.Decoder) {
 }
 
 func encodeStructure(e *wire.Encoder, version, compat uint8, body func(*wire.Encoder)) {
-	inner := wire.Encoder{}
-	body(&inner)
-	e.Struct(version, compat, inner.Data)
+	start := openStruct(e, version, compat)
+	body(e)
+	closeStruct(e, start)
 }
 
 func decodeExactSPGID(d *wire.Decoder) cephosd.SPGID {
 	p := exactStructure(d, 1, 1)
-	pg := cephosd.SPGID{PG: DecodePGID(p), Shard: int8(p.U8())}
+	pg := readSPG(p, false)
 	exactEnd(d, p)
 	return pg
 }
@@ -195,9 +182,13 @@ func encodeOSDReqID(e *wire.Encoder, r cephosd.OSDReqID) {
 	})
 }
 
+func readReqID(p *wire.Decoder) cephosd.OSDReqID {
+	return cephosd.OSDReqID{NameType: p.U8(), NameNum: int64(p.U64()), TID: p.U64(), Inc: int32(p.U32())}
+}
+
 func decodeOSDReqID(d *wire.Decoder) cephosd.OSDReqID {
 	p := exactStructure(d, 2, 2)
-	r := cephosd.OSDReqID{NameType: p.U8(), NameNum: int64(p.U64()), TID: p.U64(), Inc: int32(p.U32())}
+	r := readReqID(p)
 	exactEnd(d, p)
 	return r
 }
@@ -348,14 +339,14 @@ func decodePGQuery(d *wire.Decoder) cephosd.PGQuery {
 }
 
 var (
-	pgNotify2Header = osdPeerHeader{typ: ceph.OSDPGNotify2Message, version: 1, compat: 1}
-	pgQuery2Header  = osdPeerHeader{typ: ceph.OSDPGQuery2Message, version: 1, compat: 1}
-	pgInfo2Header   = osdPeerHeader{typ: ceph.OSDPGInfo2Message, version: 1, compat: 1}
-	pgLogHeader     = osdPeerHeader{typ: ceph.OSDPGLogMessage, version: 6, compat: 6}
-	pgTrimHeader    = osdPeerHeader{typ: ceph.OSDPGTrimMessage, version: 2, compat: 2}
-	pgLeaseHeader   = osdPeerHeader{typ: ceph.OSDPGLeaseMessage, version: 1, compat: 1}
-	pgLeaseAckHdr   = osdPeerHeader{typ: ceph.OSDPGLeaseAckMessage, version: 1, compat: 1}
-	pgRemoveHeader  = osdPeerHeader{typ: ceph.OSDPGRemoveMessage, version: 3, compat: 3}
+	pgNotify2Header = codec.Header{Type: ceph.OSDPGNotify2Message, Version: 1, Compat: 1}
+	pgQuery2Header  = codec.Header{Type: ceph.OSDPGQuery2Message, Version: 1, Compat: 1}
+	pgInfo2Header   = codec.Header{Type: ceph.OSDPGInfo2Message, Version: 1, Compat: 1}
+	pgLogHeader     = codec.Header{Type: ceph.OSDPGLogMessage, Version: 6, Compat: 6}
+	pgTrimHeader    = codec.Header{Type: ceph.OSDPGTrimMessage, Version: 2, Compat: 2}
+	pgLeaseHeader   = codec.Header{Type: ceph.OSDPGLeaseMessage, Version: 1, Compat: 1}
+	pgLeaseAckHdr   = codec.Header{Type: ceph.OSDPGLeaseAckMessage, Version: 1, Compat: 1}
+	pgRemoveHeader  = codec.Header{Type: ceph.OSDPGRemoveMessage, Version: 3, Compat: 3}
 )
 
 // EncodeOSDPGNotify2 builds MOSDPGNotify2 1/1.

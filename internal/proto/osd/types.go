@@ -42,10 +42,7 @@ var (
 	ErrRequest = cephosd.ErrRequest
 )
 
-type PG struct {
-	Pool uint64
-	Seed uint32
-}
+type PG ceph.PGID
 
 type Operation struct {
 	Omap           cephosd.OmapInput
@@ -116,10 +113,7 @@ type Request struct {
 	RetryAttempt int32
 }
 
-type Version struct {
-	Version uint64
-	Epoch   uint32
-}
+type Version ceph.EVersion
 
 type OperationResult struct {
 	// WriteSamePatternLength is the WRITESAME union's data_length echo.

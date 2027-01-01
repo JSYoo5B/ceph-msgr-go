@@ -273,10 +273,7 @@ func closeStruct(e *wire.Encoder, start int) {
 }
 
 func encodePG(e *wire.Encoder, pg PG) {
-	e.U8(1)
-	e.U64(pg.Pool)
-	e.U32(pg.Seed)
-	e.U32(math.MaxUint32) // legacy preferred OSD, none.
+	EncodePGID(e, ceph.PGID(pg))
 }
 
 func encodeLocator(e *wire.Encoder, loc cephosd.Locator) {
