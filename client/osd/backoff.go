@@ -64,30 +64,23 @@ type osdBackoffEntry struct {
 	unblocked bool
 }
 
-type queuedOSDBackoff struct {
-	event BackoffEvent
-	bytes uint64
-}
-
 type osdBackoffState struct {
 	mu sync.Mutex
 	// active also retains released-but-unacknowledged tombstones. Together
 	// they share the same 64-entry/limit byte budget.
-	active             map[uint64]*osdBackoffEntry
-	queue              []queuedOSDBackoff
-	bytes, activeBytes uint64
-	limit              uint64
-	terminal           error
-	changed            chan struct{}
+	active      map[uint64]*osdBackoffEntry
+	queue       client.Queue[BackoffEvent]
+	activeBytes uint64
+	limit       uint64
+	terminal    error
 	// Set only after a verified single-writer admission hook is installed.
 	// Default false deliberately prevents an ACK promise we cannot enforce.
 	gateInstalled bool
 }
 
 func newOSDBackoffState(limit uint32) *osdBackoffState {
-	return &osdBackoffState{active: make(map[uint64]*osdBackoffEntry), limit: uint64(limit), changed: make(chan struct{})}
+	return &osdBackoffState{active: make(map[uint64]*osdBackoffEntry), limit: uint64(limit)}
 }
-func (b *osdBackoffState) signalLocked() { close(b.changed); b.changed = make(chan struct{}) }
 func (b *osdBackoffState) stop(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -97,7 +90,7 @@ func (b *osdBackoffState) stop(err error) {
 		// events still drain and outstanding ACKs keep their own entry.
 		b.active = nil
 		b.activeBytes = 0
-		b.signalLocked()
+		b.queue.Wake()
 	}
 }
 
@@ -120,7 +113,7 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 	if b.terminal != nil {
 		return nil
 	}
-	if len(b.queue) >= 64 || size > b.limit-b.bytes {
+	if !b.queue.Fits(size, b.limit) {
 		return ErrBackoffOverflow
 	}
 	previous := b.active[decoded.ID]
@@ -158,9 +151,7 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 		}
 	}
 	event := BackoffEvent{Op: decoded.Op, Pool: decoded.PG.Pool, Seed: decoded.PG.Seed, Shard: decoded.Shard, MapEpoch: decoded.MapEpoch, ID: decoded.ID, Begin: backoffCursor(decoded.Begin), End: backoffCursor(decoded.End), Source: o.target, GlobalID: globalID, SessionGeneration: generation, Matched: matched, RawFront: bytes.Clone(decoded.RawFront), receipt: receipt}
-	b.queue = append(b.queue, queuedOSDBackoff{event: event, bytes: size})
-	b.bytes += size
-	b.signalLocked()
+	b.queue.Push(event, size)
 	return nil
 }
 
@@ -209,7 +200,8 @@ func (o *Connection) publishBackoff(source *messenger.Session, decoded osdproto.
 // NextBackoff returns one queued control. Accepted events drain before the
 // connection's stable terminal error. Cancellation consumes no event when
 // already canceled. Queue and active set each retain at most 64 controls and
-// a conservative MaxFrameSize byte budget; overflow fails the connection.
+// a conservative MaxFrameSize byte budget. Overflow fails the connection
+// with ErrBackoffOverflow even for the first control.
 // Active restrictions and released pending-ACK receipts share one retained-set
 // budget. A received UNBLOCK keeps its range gated until the single writer
 // reaches its ACK, after refusing earlier queued matching object requests.
@@ -227,14 +219,7 @@ func (o *Connection) NextBackoff(ctx context.Context) (BackoffEvent, error) {
 	return client.NextStreamItem(ctx, o.client.core, o.ctx, func() (BackoffEvent, bool, <-chan struct{}, error) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if len(b.queue) > 0 {
-			next := b.queue[0]
-			b.queue[0] = queuedOSDBackoff{}
-			b.queue = b.queue[1:]
-			b.bytes -= next.bytes
-			return next.event, true, nil, nil
-		}
-		return BackoffEvent{}, false, b.changed, b.terminal
+		return b.queue.Poll(b.terminal)
 	}, b.stop, o.session)
 }
 

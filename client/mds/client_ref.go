@@ -42,6 +42,10 @@ type mdsMapWatchState struct {
 	generation             uint64
 }
 
+func (w *mdsMapWatchState) watches() [3]*monMDSMapWatch {
+	return [3]*monMDSMapWatch{w.fsMap, w.fullMap, w.mdsMap}
+}
+
 var mdsMapWatchKind = client.NewKind[mdsMapWatchState]("MON FSMap and MDSMap watches")
 
 func (c *clientRef) mdsMaps() *mdsMapWatchState {
@@ -67,7 +71,7 @@ func (c *clientRef) mdsMaps() *mdsMapWatchState {
 			SettleSources: func() {
 				c.core.Mu.Lock()
 				var sources []*messenger.Session
-				for _, watch := range []*monMDSMapWatch{w.fsMap, w.fullMap, w.mdsMap} {
+				for _, watch := range w.watches() {
 					if watch != nil {
 						sources = append(sources, watch.observed)
 					}
@@ -101,22 +105,7 @@ var mdsConnectionKind = client.NewKind[mdsConnectionState]("MDS connections")
 func (c *clientRef) mdsConns() *mdsConnectionState {
 	return mdsConnectionKind.Of(c.core, func() (*mdsConnectionState, client.Hooks) {
 		k := &mdsConnectionState{}
-		return k, client.Hooks{
-			IdentityChangedLocked: func() func() {
-				var retired []*messenger.Session
-				for _, mds := range k.conns.All() {
-					if mds.session != nil {
-						mds.session.Retire()
-						retired = append(retired, mds.session)
-					}
-				}
-				return func() {
-					for _, s := range retired {
-						s.Fail(ErrIdentityChanged)
-					}
-				}
-			},
-		}
+		return k, k.conns.TargetHooks(func(conn *Connection) *messenger.Session { return conn.session }, ErrIdentityChanged)
 	})
 }
 

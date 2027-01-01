@@ -139,6 +139,25 @@ func (r *Registry[K, V]) All() iter.Seq2[K, V] {
 	}
 }
 
+// TargetHooks retires every established session under Mu when the client
+// identity changes, then fails them outside Mu so callbacks can take it.
+func (r *Registry[K, V]) TargetHooks(session func(V) *messenger.Session, cause error) Hooks {
+	return Hooks{IdentityChangedLocked: func() func() {
+		var retired []*messenger.Session
+		for _, conn := range r.items {
+			if s := session(conn); s != nil {
+				s.Retire()
+				retired = append(retired, s)
+			}
+		}
+		return func() {
+			for _, s := range retired {
+				s.Fail(cause)
+			}
+		}
+	}}
+}
+
 // NextGeneration issues the next generation. It returns false, issuing
 // nothing, once generations are exhausted.
 func (r *Registry[K, V]) NextGeneration() (uint64, bool) {

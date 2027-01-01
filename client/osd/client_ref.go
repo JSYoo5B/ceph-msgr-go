@@ -86,21 +86,6 @@ var osdConnectionKind = client.NewKind[osdConnectionState]("OSD connections")
 func (c *clientRef) osdConns() *osdConnectionState {
 	return osdConnectionKind.Of(c.core, func() (*osdConnectionState, client.Hooks) {
 		k := &osdConnectionState{}
-		return k, client.Hooks{
-			IdentityChangedLocked: func() func() {
-				var retired []*messenger.Session
-				for _, conn := range k.conns.All() {
-					if conn.session != nil {
-						conn.session.Retire()
-						retired = append(retired, conn.session)
-					}
-				}
-				return func() {
-					for _, s := range retired {
-						s.Fail(ErrIdentityChanged)
-					}
-				}
-			},
-		}
+		return k, k.conns.TargetHooks(func(conn *Connection) *messenger.Session { return conn.session }, ErrIdentityChanged)
 	})
 }

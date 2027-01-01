@@ -44,6 +44,8 @@ type FSMapUserOptions struct {
 	StartEpoch uint32
 	// MaxBufferedBytes defaults to MaxFrameSize; valid values are 1 KiB to 1 GiB.
 	// Accounting includes decoded metadata; the FIFO also permits at most 64 maps.
+	// An empty queue accepts any admitted map. Exceeding the budget behind
+	// an unread map ends only this watch with ErrMapWatchOverflow.
 	MaxBufferedBytes uint32
 }
 
@@ -53,6 +55,8 @@ type MapOptions struct {
 	StartEpoch uint32
 	// MaxBufferedBytes defaults to MaxFrameSize; valid values are 1 KiB to 1 GiB.
 	// The FIFO also permits at most 64 maps.
+	// An empty queue accepts any admitted map. Exceeding the budget behind
+	// an unread map ends only this watch with ErrMapWatchOverflow.
 	MaxBufferedBytes uint32
 }
 
@@ -91,11 +95,9 @@ type mdsMapBinding struct {
 	filesystemID int32
 }
 type queuedMONMDSMap struct {
-	next  *queuedMONMDSMap
-	full  *FSMapUpdate
-	fs    FSMapUserUpdate
-	mds   MapUpdate
-	bytes uint64
+	full *FSMapUpdate
+	fs   FSMapUserUpdate
+	mds  MapUpdate
 }
 type monMDSMapWatch struct {
 	client       *clientRef
@@ -109,16 +111,13 @@ type monMDSMapWatch struct {
 	startEpoch   uint64
 	limit        uint64
 	// All remaining fields are protected by client.mu.
-	source, observed     *messenger.Session
-	generation           uint64
-	requested            uint64
-	queueHead, queueTail *queuedMONMDSMap
-	queueCount           int
-	bufferedBytes        uint64
-	lastEpoch            uint32
-	hasEpoch             bool
-	terminal             error
-	changed              chan struct{}
+	source, observed *messenger.Session
+	generation       uint64
+	requested        uint64
+	queue            client.Queue[queuedMONMDSMap]
+	lastEpoch        uint32
+	hasEpoch         bool
+	terminal         error
 }
 
 // WatchFSMapUser requires EnableMDSMaps set before control.Dial. Success means local
@@ -134,6 +133,7 @@ func WatchFSMapUser(ctx context.Context, owner *control.Client, options FSMapUse
 	return &FSMapUserStream{watch: s}, nil
 }
 
+// WatchMaps returns a prior authentication rejection at registration.
 // WatchMaps requires EnableMDSMaps and an explicit nonnegative filesystem
 // ID. Unlike OSD maps, this requires a routing key separate from optional
 // buffer settings because zero is itself a valid filesystem ID. It never resolves a name or chooses a default filesystem. Closing is a
@@ -174,36 +174,28 @@ func (c *clientRef) watchMONMDSMap(ctx context.Context, topic mapTopic, id int32
 		return nil, errors.New("ceph: invalid MON map watch buffer limit")
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
-	s := &monMDSMapWatch{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), topic: topic, once: once, filesystemID: id, startEpoch: uint64(epoch), limit: uint64(limit), changed: make(chan struct{})}
-	c.core.Mu.Lock()
-	var err error
-	switch {
-	case c.core.Closed || c.core.Ctx.Err() != nil:
-		err = messenger.ErrClosed
-	case c.core.AuthErr != nil:
-		err = c.core.AuthErr
-	case topic == rankMap && c.mdsMaps().mdsMap != nil:
-		err = ErrMapWatchActive
-	case topic == fullMap && c.mdsMaps().fullMap != nil:
-		err = ErrFSMapWatchActive
-	case topic == directoryMap && c.mdsMaps().fsMap != nil:
-		err = ErrFSMapUserWatchActive
-	case topic == rankMap && c.mdsMaps().bindings[c.core.Mon].watchID != 0:
-		err = ErrMapSourceBound
-	case c.mdsMaps().nextWatchID == math.MaxUint64:
-		err = ErrMapCounterExhausted
-	}
+	s := &monMDSMapWatch{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), topic: topic, once: once, filesystemID: id, startEpoch: uint64(epoch), limit: uint64(limit)}
+	err := c.core.StartWatch(cancel, func() error {
+		switch {
+		case topic == rankMap && c.mdsMaps().mdsMap != nil:
+			return ErrMapWatchActive
+		case topic == fullMap && c.mdsMaps().fullMap != nil:
+			return ErrFSMapWatchActive
+		case topic == directoryMap && c.mdsMaps().fsMap != nil:
+			return ErrFSMapUserWatchActive
+		case topic == rankMap && c.mdsMaps().bindings[c.core.Mon].watchID != 0:
+			return ErrMapSourceBound
+		case c.mdsMaps().nextWatchID == math.MaxUint64:
+			return ErrMapCounterExhausted
+		}
+		c.mdsMaps().nextWatchID++
+		s.id = c.mdsMaps().nextWatchID
+		*s.slotLocked() = s
+		return nil
+	}, s.run)
 	if err != nil {
-		c.core.Mu.Unlock()
-		cancel()
 		return nil, err
 	}
-	c.mdsMaps().nextWatchID++
-	s.id = c.mdsMaps().nextWatchID
-	*s.slotLocked() = s
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	go s.run()
 	return s, nil
 }
 
@@ -234,7 +226,6 @@ func (s *FSMapUserStream) Close() error { return s.watch.close(ErrFSMapUserStrea
 // or a source failure, was recorded. It always returns nil.
 func (s *MapStream) Close() error { return s.watch.close(ErrMapStreamClosed) }
 
-func (s *monMDSMapWatch) signalLocked() { close(s.changed); s.changed = make(chan struct{}) }
 func (s *monMDSMapWatch) slotLocked() **monMDSMapWatch {
 	w := s.client.mdsMaps()
 	switch s.topic {
@@ -248,41 +239,15 @@ func (s *monMDSMapWatch) slotLocked() **monMDSMapWatch {
 }
 func (s *monMDSMapWatch) activeLocked() bool { return *s.slotLocked() == s }
 func (s *monMDSMapWatch) stopLocked(err error) bool {
-	if s.terminal != nil {
-		return false
-	}
-	s.terminal = err
-	s.source = nil
-	s.observed = nil
-	if s.activeLocked() {
-		*s.slotLocked() = nil
-	}
-	s.signalLocked()
-	return true
+	return client.StopWatchLocked(s.slotLocked(), s, &s.queue, &s.terminal, &s.source, &s.observed, err)
 }
 func (s *monMDSMapWatch) stop(err error) {
-	c := s.client
-	s.registration().PreserveFailure()
-	c.core.Mu.Lock()
-	s.stopLocked(err)
-	c.core.Mu.Unlock()
-	s.cancel()
+	s.registration().End(err)
 }
 func (s *monMDSMapWatch) close(err error) error { s.stop(err); <-s.done; return nil }
 func (s *monMDSMapWatch) next(ctx context.Context) (queuedMONMDSMap, error) {
 	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (queuedMONMDSMap, bool, <-chan struct{}, error) {
-		if s.queueHead != nil {
-			q := *s.queueHead
-			s.queueHead = q.next
-			q.next = nil
-			s.queueCount--
-			if s.queueHead == nil {
-				s.queueTail = nil
-			}
-			s.bufferedBytes -= q.bytes
-			return q, true, nil, nil
-		}
-		return queuedMONMDSMap{}, false, s.changed, s.terminal
+		return s.queue.Poll(s.terminal)
 	}, s.stop)
 }
 func (c *clientRef) stopMDSMapsForFailedSession(source *messenger.Session, err error) {
@@ -290,7 +255,7 @@ func (c *clientRef) stopMDSMapsForFailedSession(source *messenger.Session, err e
 		return
 	}
 	c.core.Mu.Lock()
-	watches := []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().fullMap, c.mdsMaps().mdsMap}
+	watches := c.mdsMaps().watches()
 	var stopped []*monMDSMapWatch
 	for _, s := range watches {
 		if s != nil && s.registration().FailSourceLocked(source, err) {
@@ -303,7 +268,7 @@ func (c *clientRef) stopMDSMapsForFailedSession(source *messenger.Session, err e
 	}
 }
 func (c *clientRef) resetMDSMapSourcesLocked() {
-	for _, s := range []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().fullMap, c.mdsMaps().mdsMap} {
+	for _, s := range c.mdsMaps().watches() {
 		if s != nil {
 			s.source = nil
 		}
@@ -311,7 +276,7 @@ func (c *clientRef) resetMDSMapSourcesLocked() {
 }
 func (c *clientRef) stopMDSMapWatchesLocked(err error) []*monMDSMapWatch {
 	var stopped []*monMDSMapWatch
-	for _, s := range []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().fullMap, c.mdsMaps().mdsMap} {
+	for _, s := range c.mdsMaps().watches() {
 		if s != nil && s.stopLocked(err) {
 			stopped = append(stopped, s)
 		}
@@ -451,29 +416,20 @@ func (c *clientRef) handleMonMDSMap(source *messenger.Session, m message.Message
 	// value) plus conservative owned-front/decoded collection storage. One
 	// node per queued map avoids unused backing-array capacity retaining
 	// uncharged nodes after FIFO consumption.
-	q.bytes = 768 + 8*uint64(len(m.Front))
+	size := 768 + 8*uint64(len(m.Front))
 	if q.full != nil {
 		q.full.SourceGeneration = s.generation
-		q.bytes += 128
+		size += 128
 	}
-	if s.queueCount >= 64 || q.bytes > s.limit-s.bufferedBytes {
+	q.fs.SourceGeneration = s.generation
+	q.mds.SourceGeneration = s.generation
+	if !s.queue.Offer(q, size, s.limit) {
 		s.stopLocked(ErrMapWatchOverflow)
 		c.core.Mu.Unlock()
 		s.cancel()
 		return nil
 	}
-	q.fs.SourceGeneration = s.generation
-	q.mds.SourceGeneration = s.generation
-	if s.queueTail == nil {
-		s.queueHead = &q
-	} else {
-		s.queueTail.next = &q
-	}
-	s.queueTail = &q
-	s.queueCount++
-	s.bufferedBytes += q.bytes
 	s.lastEpoch, s.hasEpoch = epoch, true
-	s.signalLocked()
 	exhausted := epoch == math.MaxUint32
 	if exhausted {
 		s.stopLocked(ErrMapEpochExhausted)

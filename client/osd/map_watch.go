@@ -34,6 +34,8 @@ type MapOptions struct {
 	StartEpoch uint32
 	// MaxBufferedBytes defaults to MaxFrameSize; valid values are 1 KiB to 1 GiB.
 	// Conservative envelope/slice accounting and a 64-batch cap bound the FIFO.
+	// An empty queue accepts any admitted map. Exceeding the budget behind
+	// an unread map ends only this watch with ErrMapWatchOverflow.
 	MaxBufferedBytes uint32
 }
 
@@ -52,14 +54,13 @@ type MapStream struct {
 
 	// Protected by core.Mu.
 	source, observed *messenger.Session
-	queue            []queuedOSDMap
-	bufferedBytes    uint64
+	queue            client.Queue[MapBatch]
 	lastEpoch        uint64
 	hasEpoch         bool
 	terminal         error
-	changed          chan struct{}
 }
 
+// WatchMaps returns a prior authentication rejection at registration.
 // WatchMaps creates the client's single explicitly requested MON OSDMap
 // subscription. It requires no OSD connection or EnableOSD ticket opt-in.
 // ctx owns the watch lifetime and recovery; Next's context owns only that wait.
@@ -85,48 +86,26 @@ func WatchMaps(ctx context.Context, owner *control.Client, options MapOptions) (
 		return nil, errors.New("ceph: invalid OSD map watch buffer limit")
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
-	s := &MapStream{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), startEpoch: uint64(options.StartEpoch), limit: uint64(limit), changed: make(chan struct{})}
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, messenger.ErrClosed
+	s := &MapStream{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), startEpoch: uint64(options.StartEpoch), limit: uint64(limit)}
+	err := c.core.StartWatch(cancel, func() error {
+		if c.osdMaps().watch != nil {
+			return ErrMapWatchActive
+		}
+		c.osdMaps().watch = s
+		return nil
+	}, s.run)
+	if err != nil {
+		return nil, err
 	}
-	if c.osdMaps().watch != nil {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, ErrMapWatchActive
-	}
-	c.osdMaps().watch = s
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	go s.run()
 	return s, nil
 }
 
-func (s *MapStream) signalLocked() {
-	close(s.changed)
-	s.changed = make(chan struct{})
-}
-
 func (s *MapStream) stopLocked(err error) bool {
-	if s.terminal != nil {
-		return false
-	}
-	s.terminal, s.source, s.observed = err, nil, nil
-	if s.client.osdMaps().watch == s {
-		s.client.osdMaps().watch = nil
-	}
-	s.signalLocked()
-	return true
+	return client.StopWatchLocked(&s.client.osdMaps().watch, s, &s.queue, &s.terminal, &s.source, &s.observed, err)
 }
 
 func (s *MapStream) stop(err error) {
-	s.registration().PreserveFailure()
-	s.client.core.Mu.Lock()
-	s.stopLocked(err)
-	s.client.core.Mu.Unlock()
-	s.cancel()
+	s.registration().End(err)
 }
 
 // Close releases the watch slot and waits for its registration worker to exit.
@@ -143,14 +122,7 @@ func (s *MapStream) Close() error {
 // With a live ctx, accepted batches drain before the stable terminal error.
 func (s *MapStream) Next(ctx context.Context) (MapBatch, error) {
 	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (MapBatch, bool, <-chan struct{}, error) {
-		if len(s.queue) != 0 {
-			next := s.queue[0]
-			s.queue[0] = queuedOSDMap{}
-			s.queue = s.queue[1:]
-			s.bufferedBytes -= next.bytes
-			return next.batch, true, nil, nil
-		}
-		return MapBatch{}, false, s.changed, s.terminal
+		return s.queue.Poll(s.terminal)
 	}, s.stop)
 }
 
@@ -233,14 +205,12 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 		c.core.Mu.Unlock()
 		return err
 	}
-	if len(s.queue) >= 64 || size > s.limit-s.bufferedBytes {
+	if !s.queue.Offer(batch, size, s.limit) {
 		s.stopLocked(ErrMapWatchOverflow)
 		c.core.Mu.Unlock()
 		s.cancel()
 		return nil
 	}
-	s.queue = append(s.queue, queuedOSDMap{batch: batch, bytes: size})
-	s.bufferedBytes += size
 	for _, blobs := range [][]cephmaps.OSDBlob{batch.FullMaps, batch.IncrementalMaps} {
 		for _, blob := range blobs {
 			if !s.hasEpoch || uint64(blob.Epoch) > s.lastEpoch {
@@ -248,7 +218,6 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 			}
 		}
 	}
-	s.signalLocked()
 	c.core.Mu.Unlock()
 	return nil
 }

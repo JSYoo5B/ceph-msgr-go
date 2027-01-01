@@ -63,10 +63,6 @@ type WatchEvent struct {
 }
 
 type osdWatchState struct{ streams map[uint64]*WatchStream }
-type queuedOSDWatchEvent struct {
-	event WatchEvent
-	bytes uint64
-}
 
 // WatchStream is bound to one connection generation and one non-reused
 // locally allocated cookie. Close releases local delivery only; it sends no
@@ -77,10 +73,8 @@ type WatchStream struct {
 	notifier       bool
 	request        Request
 	options        WatchOptions
-	queue          []queuedOSDWatchEvent // all mutable state guarded by core.Mu
-	bytes          uint64
+	queue          client.Queue[WatchEvent] // guarded by core.Mu
 	terminal       error
-	changed        chan struct{}
 	notifyID       uint64
 	notifyIDKnown  bool
 	completionSeen bool
@@ -107,24 +101,36 @@ func (o *Connection) newWatchStream(request Request, options WatchOptions, notif
 	if err != nil {
 		return nil, err
 	}
-	w := &WatchStream{connection: o, cookie: cookie, request: request, options: options, notifier: notifier, changed: make(chan struct{})}
+	w := &WatchStream{connection: o, cookie: cookie, request: request, options: options, notifier: notifier}
 	c := o.client
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
-	if c.core.Closed || o.closed || o.session == nil {
-		return nil, messenger.ErrClosed
+	if err := o.reserveWatchLocked(w); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// reserveWatchLocked installs delivery before the first request for a
+// cookie on this connection. The caller holds core.Mu.
+func (o *Connection) reserveWatchLocked(w *WatchStream) error {
+	if o.client.core.Closed || o.closed || o.session == nil {
+		return messenger.ErrClosed
 	}
 	if err := o.session.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	if o.watchState == nil {
 		o.watchState = &osdWatchState{streams: make(map[uint64]*WatchStream)}
 	}
 	if len(o.watchState.streams) >= 64 {
-		return nil, ErrWatchLimit
+		return ErrWatchLimit
 	}
-	o.watchState.streams[cookie] = w
-	return w, nil
+	if o.watchState.streams[w.cookie] != nil {
+		return ErrWatchReconnect
+	}
+	o.watchState.streams[w.cookie] = w
+	return nil
 }
 
 func (o *Connection) prepareWatchStream(request Request, options WatchOptions) (Request, WatchOptions, error) {
@@ -162,7 +168,7 @@ func (o *Connection) WatchObject(ctx context.Context, request Request, options W
 	if err != nil {
 		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
+	reply, err := w.performWatchOperation(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
 	if err != nil {
 		w.finish(err)
 	} else {
@@ -196,7 +202,7 @@ func (o *Connection) NotifyObject(ctx context.Context, request Request, payload 
 	if err != nil {
 		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: NotifyOperation, Data: payload, Watch: cephosd.WatchInput{Cookie: w.cookie, TimeoutSeconds: options.TimeoutSeconds, ProtocolVersion: 1}})
+	reply, err := w.performWatchOperation(ctx, request.MapEpoch, Operation{Code: NotifyOperation, Data: payload, Watch: cephosd.WatchInput{Cookie: w.cookie, TimeoutSeconds: options.TimeoutSeconds, ProtocolVersion: 1}})
 	if err != nil {
 		w.finish(err)
 		return &Notify{w}, reply, err
@@ -211,8 +217,7 @@ func (o *Connection) NotifyObject(ctx context.Context, request Request, payload 
 		err = fmt.Errorf("%w: notify completion ID differs from operation reply", message.ErrFrame)
 		// The early completion was provisional until the operation reply
 		// supplied its identity. A mismatched event is never user delivery.
-		w.queue = nil
-		w.bytes = 0
+		w.queue = client.Queue[WatchEvent]{}
 		w.finishLocked(err)
 	} else if w.completionSeen {
 		w.finishLocked(ErrNotifyComplete)
@@ -225,10 +230,6 @@ func (o *Connection) NotifyObject(ctx context.Context, request Request, payload 
 	return &Notify{w}, reply, err
 }
 
-func (w *WatchStream) perform(ctx context.Context, epoch uint32, op Operation) (Reply, error) {
-	return w.performWatchOperation(ctx, epoch, op)
-}
-
 func (w *WatchStream) performRequest(ctx context.Context, epoch uint32, op Operation) (Reply, error) {
 	r := w.request
 	r.MapEpoch = epoch
@@ -239,7 +240,7 @@ func (w *WatchStream) performRequest(ctx context.Context, epoch uint32, op Opera
 // Ping explicitly renews the existing registration on this session. The caller
 // supplies its chosen current map epoch; a failed ping does not reconnect.
 func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
-	return w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchPing, Generation: w.options.RegistrationGeneration}})
+	return w.performWatchOperation(ctx, epoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchPing, Generation: w.options.RegistrationGeneration}})
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
@@ -247,7 +248,7 @@ func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
 func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {
-	r, err := w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchUnwatch}})
+	r, err := w.performWatchOperation(ctx, epoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchUnwatch}})
 	if err == nil {
 		w.finish(messenger.ErrClosed)
 	}
@@ -261,7 +262,7 @@ func (w *Watch) Acknowledge(ctx context.Context, epoch uint32, event WatchEvent,
 	if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.cookie || event.NotifyID == 0 || event.Source != o.target || event.GlobalID != o.globalID || event.SessionGeneration != o.generation {
 		return Reply{}, osdproto.ErrRequest
 	}
-	return w.perform(ctx, epoch, Operation{Code: NotifyAckOperation, Data: payload, Watch: cephosd.WatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
+	return w.performWatchOperation(ctx, epoch, Operation{Code: NotifyAckOperation, Data: payload, Watch: cephosd.WatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
 }
 
 func (w *WatchStream) finishLocked(err error) {
@@ -272,8 +273,7 @@ func (w *WatchStream) finishLocked(err error) {
 	if state := w.connection.watchState; state != nil && state.streams[w.cookie] == w {
 		delete(state.streams, w.cookie)
 	}
-	close(w.changed)
-	w.changed = make(chan struct{})
+	w.queue.Wake()
 }
 func (w *WatchStream) finish(err error) {
 	w.connection.client.core.Mu.Lock()
@@ -292,14 +292,7 @@ func (w *WatchStream) Close() error { w.finish(messenger.ErrClosed); return nil 
 // Canceling the local wait consumes nothing and sends no remote operation.
 func (w *WatchStream) Next(ctx context.Context) (WatchEvent, error) {
 	return client.NextStreamItem(ctx, w.connection.client.core, w.connection.ctx, func() (WatchEvent, bool, <-chan struct{}, error) {
-		if len(w.queue) > 0 {
-			q := w.queue[0]
-			w.queue[0] = queuedOSDWatchEvent{}
-			w.queue = w.queue[1:]
-			w.bytes -= q.bytes
-			return q.event, true, nil, nil
-		}
-		return WatchEvent{}, false, w.changed, w.terminal
+		return w.queue.Poll(w.terminal)
 	}, w.finish, w.connection.session)
 }
 
@@ -363,14 +356,10 @@ func (o *Connection) publishWatchEvent(source *messenger.Session, e osdproto.Wat
 	}
 	// An event the frame reader admitted always fits an empty queue; the
 	// budget refuses only what would accumulate behind undelivered events.
-	if len(w.queue) >= 64 || len(w.queue) != 0 && w.bytes+size > uint64(w.options.MaxBufferedBytes) {
+	if !w.queue.Offer(event, size, uint64(w.options.MaxBufferedBytes)) {
 		w.finishLocked(ErrWatchOverflow)
 		return nil
 	}
-	w.queue = append(w.queue, queuedOSDWatchEvent{event: event, bytes: size})
-	w.bytes += size
-	close(w.changed)
-	w.changed = make(chan struct{})
 	if e.Opcode == cephosd.WatchEventDisconnect {
 		w.finishLocked(ErrWatchDisconnected)
 	}

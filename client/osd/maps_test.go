@@ -207,12 +207,13 @@ func TestOSDMapOverflowFailsStartedRequestButDrainsAcceptedFIFO(t *testing.T) {
 		name     string
 		limit    uint32
 		accepted uint32
-	}{{"bytes", 1024, 1}, {"batch-count", 1 << 20, 64}} {
+		blobSize int
+	}{{"bytes", 1024, 1, 32}, {"batch-count", 1 << 20, 64, 32}, {"oversized", 1024, 1, 2048}} {
 		t.Run(profile.name, func(t *testing.T) {
 			_, o, peer, ctx := osdMapsOpen(t, profile.limit)
 			result, _ := osdMapsPending(t, o, peer, ctx)
 			for i := uint32(1); i <= profile.accepted; i++ {
-				payload := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, 32)}})
+				payload := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}})
 				if err := osdMapsWrite(peer, payload); err != nil {
 					t.Fatal("accepted map write failed", err)
 				}
@@ -227,7 +228,7 @@ func TestOSDMapOverflowFailsStartedRequestButDrainsAcceptedFIFO(t *testing.T) {
 			}
 			for i := uint32(1); i <= profile.accepted; i++ {
 				batch, err := o.NextMap(ctx)
-				if err != nil || len(batch.FullMaps) != 1 || batch.FullMaps[0].Epoch != i || !bytes.Equal(batch.FullMaps[0].Data, bytes.Repeat([]byte{byte(i)}, 32)) {
+				if err != nil || len(batch.FullMaps) != 1 || batch.FullMaps[0].Epoch != i || !bytes.Equal(batch.FullMaps[0].Data, bytes.Repeat([]byte{byte(i)}, profile.blobSize)) {
 					t.Fatal("overflow discarded/coalesced accepted FIFO publication", i, batch, err)
 				}
 			}
@@ -329,7 +330,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
 			c := &clientRef{options: &control.Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 			osdBase, osdCancel := context.WithCancel(base)
-			o := &Connection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
+			o := &Connection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{})}
 			close(o.setupDone)
 			source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: o.stopMaps})
 			o.session = source
@@ -421,7 +422,7 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
 	c := &clientRef{options: &control.Options{}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*messenger.Session]struct{})}}
 	osdBase, osdCancel := context.WithCancel(base)
-	o := &Connection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
+	o := &Connection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{})}
 	close(o.setupDone)
 	source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: o.stopMaps})
 	o.session = source

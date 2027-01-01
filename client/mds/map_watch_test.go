@@ -468,7 +468,7 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 	}
 	// No regressing/duplicate or stale-source frames remain queued.
 	client.Of(c).Mu.Lock()
-	fsCount, mdsCount := fs.watch.queueCount, stream.watch.queueCount
+	fsCount, mdsCount := fs.watch.queue.Len(), stream.watch.queue.Len()
 	client.Of(c).Mu.Unlock()
 	if fsCount != 0 || mdsCount != 0 {
 		t.Fatal(fsCount, mdsCount)
@@ -512,7 +512,9 @@ func TestMonMDSMapsOverflowAndEpochExhaustionDrain(t *testing.T) {
 					}
 					count = 64
 				case "bytes":
+					p.send(t, ctx, mdsMapsTestMessage(t, isMDS, 0))
 					p.send(t, ctx, mdsMapsTestMessage(t, isMDS, 1))
+					count = 1
 				case "epoch":
 					p.send(t, ctx, mdsMapsTestMessage(t, isMDS, math.MaxUint32))
 					count = 1
@@ -649,7 +651,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				watchBase, watchCancel := context.WithCancel(base)
 				gate := &clienttest.LoopGate{Context: watchBase, Entered: make(chan struct{}), Release: make(chan struct{})}
 				gate.Armed.Store(true)
-				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, filesystemID: 7, id: 1, changed: make(chan struct{})}
+				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, filesystemID: 7, id: 1}
 				var source *messenger.Session
 				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) { c.stopMDSMapsForFailedSession(source, err) }})
 				c.core.Mon, c.core.MonReady = source, true
@@ -688,7 +690,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 						payload.Front = payload.Front[:len(payload.Front)-1]
 					} else {
 						c.core.Mu.Lock()
-						s.limit = s.bufferedBytes
+						s.limit = s.queue.Bytes()
 						c.core.Mu.Unlock()
 					}
 					err := c.handleMonMDSMap(source, payload)
@@ -734,7 +736,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 }
 
 func TestMonMDSMapsQueueFixedNodeReservation(t *testing.T) {
-	if size := unsafe.Sizeof(queuedMONMDSMap{}); size > 768 {
+	if size := unsafe.Sizeof(client.QueueNode[queuedMONMDSMap]{}); size > 768 {
 		t.Fatalf("fixed queue node %d exceeds reserved 768 bytes", size)
 	}
 }
@@ -773,5 +775,19 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestMapWatchRejectsFailedAuthentication(t *testing.T) {
+	c, ctx, _ := monMDSMapsTestFixture(t)
+	refusal := &ceph.AuthenticationError{Code: -13}
+	client.Of(c).RejectAuthentication(refusal)
+	stream, err := WatchMaps(ctx, c, 4, MapOptions{})
+	if stream != nil {
+		_ = stream.Close()
+		t.Fatal("registered a watch after authentication failure")
+	}
+	if err != refusal {
+		t.Fatal("lost authentication failure", err)
 	}
 }
