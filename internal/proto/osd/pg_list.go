@@ -155,7 +155,7 @@ func DecodePGList(data []byte, count uint64) (PGListPage, error) {
 		b.Fail(wire.ErrLimit)
 	}
 	if b.Err() != nil {
-		return page, b.Err()
+		return PGListPage{}, b.Err()
 	}
 	page.Entries = make([]cephosd.PGListEntry, n)
 	for i := range page.Entries {

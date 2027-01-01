@@ -257,8 +257,9 @@ func parseMDSSessionsList(data []byte) ([]mdsSessionsNative, error) {
 		Caps     *int64  `json:"num_caps"`
 		Leases   *int64  `json:"num_leases"`
 		AuthName struct {
-			Type string `json:"type_str"`
-			ID   string `json:"id"`
+			Type   string  `json:"type_str"`
+			Number *uint32 `json:"type"`
+			ID     string  `json:"id"`
 		} `json:"auth_name"`
 		Entity struct {
 			Name struct {
@@ -290,6 +291,14 @@ func parseMDSSessionsList(data []byte) ([]mdsSessionsNative, error) {
 		address, err := mdsSessionsAddress(n.Entity.Addr.Addr, *n.Entity.Addr.Nonce)
 		if err != nil {
 			return nil, err
+		}
+		// Tentacle 20.2.3 reports CEPH_ENTITY_TYPE_CLIENT (8) without
+		// type_str. Check both representations when the MDS sends both.
+		if n.AuthName.Number != nil {
+			if *n.AuthName.Number != 8 || n.AuthName.Type != "" && n.AuthName.Type != "client" {
+				return nil, errors.New("MDS session auth type differs from client")
+			}
+			n.AuthName.Type = "client"
 		}
 		entry := mdsSessionsNative{ID: *n.ID, State: n.State, AuthType: n.AuthName.Type, AuthID: n.AuthName.ID, EntityType: n.Entity.Name.Type, AddressType: n.Entity.Addr.Type, Address: address, Caps: *n.Caps, Leases: *n.Leases, Metadata: map[string]string{}}
 		for key, raw := range n.Metadata {
@@ -501,12 +510,20 @@ func mdsSessionsFindBlock(entries []mdsSessionsBlock, address string) *mdsSessio
 	return nil
 }
 
-func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
+func (c *fixtureCluster) readMDSSessions(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
 	data, err := c.mdsSessionsDaemon(ctx, "session", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}
 	sessions, err := parseMDSSessionsList(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sessions, json.RawMessage(data), nil
+}
+
+func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
+	sessions, data, err := c.readMDSSessions(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -678,6 +695,12 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	if err != nil {
 		return err
 	}
+	// Quincy 17.2.6 has neither auth_name in the listing nor its filter.
+	// A GlobalID can prove presence but never ownership for a mutation.
+	observeOnly := c.profile.release().Version == "17.2.6"
+	if observeOnly && action.name != "observe" {
+		return errors.New("the Quincy upgrade probe only observes MDS sessions")
+	}
 	x.lastRequestID = id
 	started := time.Now()
 	result := mdsSessionsResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, GlobalIDs: action.gids, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
@@ -728,11 +751,15 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	if result.DaemonDeferStale, err = c.mdsSessionsDaemonConfig(ctx, mdsSessionsDeferOption); err != nil {
 		return err
 	}
-	if result.Sessions, result.RawSessions, err = c.mdsSessionsList(ctx); err != nil {
+	list := c.mdsSessionsList
+	if observeOnly {
+		list = c.readMDSSessions
+	}
+	if result.Sessions, result.RawSessions, err = list(ctx); err != nil {
 		return err
 	}
 	for _, session := range result.Sessions {
-		if slices.Contains(action.gids, session.ID) {
+		if !observeOnly && slices.Contains(action.gids, session.ID) {
 			// The test supplied this GlobalID; its address is owned evidence
 			// for cleanup of any blocklist entry it may later receive.
 			x.owned[session.Address] = session.ID

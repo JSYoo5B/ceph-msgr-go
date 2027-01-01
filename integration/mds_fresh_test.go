@@ -101,12 +101,21 @@ func (f nativeMDSFresh) supportedFeatures() []byte {
 }
 
 // isFilesystemGrant reports whether the OPEN of an MDS lists one grant: any UID and
-// path of the named filesystem, for reading and, if writeable, for writing. The OPEN
-// of Quincy has version 5, which carries no grants (src/messages/MClientSession.h of
-// v17.2.8), so there the list must be nil.
-func isFilesystemGrant(release uint8, grants []cephmds.CapAuth, filesystem string, writeable bool) bool {
-	if release < 18 {
+// path of the named filesystem, for reading and, if writeable, for writing.
+// Quincy and Reef before 18.2.4 send MClientSession v5 without a grant list.
+// An empty list is a different wire observation.
+func isFilesystemGrant(version string, grants []cephmds.CapAuth, filesystem string, writeable bool) bool {
+	if strings.HasPrefix(version, "17.2.") {
 		return grants == nil
+	}
+	if patch, reef := strings.CutPrefix(version, "18.2."); reef {
+		n, err := strconv.ParseUint(patch, 10, 32)
+		if err != nil {
+			return false
+		}
+		if n < 4 {
+			return grants == nil
+		}
 	}
 	if len(grants) != 1 {
 		return false
@@ -120,23 +129,30 @@ func TestFilesystemGrantOfEachRelease(t *testing.T) {
 	write, squash, path, uid := grant, grant, grant, grant
 	write.Writeable, squash.RootSquash, path.Path, uid.UID = true, true, "dir", 0
 	for name, c := range map[string]struct {
-		release   uint8
+		release   string
 		grants    []cephmds.CapAuth
 		writeable bool
 		want      bool
 	}{
-		"Reef":                   {18, []cephmds.CapAuth{grant}, false, true},
-		"Reef, writing":          {18, []cephmds.CapAuth{write}, true, true},
-		"Reef without a list":    {18, nil, false, false},
-		"Reef, two grants":       {18, []cephmds.CapAuth{grant, grant}, false, false},
-		"Reef, unwanted writing": {18, []cephmds.CapAuth{write}, false, false},
-		"Reef, no writing":       {18, []cephmds.CapAuth{grant}, true, false},
-		"Reef, root squash":      {18, []cephmds.CapAuth{squash}, false, false},
-		"Reef, a path":           {18, []cephmds.CapAuth{path}, false, false},
-		"Reef, one UID":          {18, []cephmds.CapAuth{uid}, false, false},
-		"Quincy":                 {17, nil, false, true},
-		"Quincy, an empty list":  {17, []cephmds.CapAuth{}, false, false},
-		"Quincy with a list":     {17, []cephmds.CapAuth{grant}, false, false},
+		"Reef before the grant list": {"18.2.2", nil, false, true},
+		"Early Reef, writing":        {"18.2.2", nil, true, true},
+		"Early Reef, an empty list":  {"18.2.2", []cephmds.CapAuth{}, false, false},
+		"Early Reef with a list":     {"18.2.2", []cephmds.CapAuth{grant}, false, false},
+		"Later Reef without a list":  {"18.2.10", nil, false, false},
+		"Squid without a list":       {"19.2.2", nil, false, false},
+		"Reef":                       {"18.2.4", []cephmds.CapAuth{grant}, false, true},
+		"Reef, writing":              {"18.2.4", []cephmds.CapAuth{write}, true, true},
+		"Reef without a list":        {"18.2.4", nil, false, false},
+		"Reef, an empty list":        {"18.2.4", []cephmds.CapAuth{}, false, false},
+		"Reef, two grants":           {"18.2.4", []cephmds.CapAuth{grant, grant}, false, false},
+		"Reef, unwanted writing":     {"18.2.4", []cephmds.CapAuth{write}, false, false},
+		"Reef, no writing":           {"18.2.4", []cephmds.CapAuth{grant}, true, false},
+		"Reef, root squash":          {"18.2.4", []cephmds.CapAuth{squash}, false, false},
+		"Reef, a path":               {"18.2.4", []cephmds.CapAuth{path}, false, false},
+		"Reef, one UID":              {"18.2.4", []cephmds.CapAuth{uid}, false, false},
+		"Quincy":                     {"17.2.8", nil, false, true},
+		"Quincy, an empty list":      {"17.2.8", []cephmds.CapAuth{}, false, false},
+		"Quincy with a list":         {"17.2.8", []cephmds.CapAuth{grant}, false, false},
 	} {
 		if got := isFilesystemGrant(c.release, c.grants, "fs", c.writeable); got != c.want {
 			t.Errorf("%s: %v", name, got)

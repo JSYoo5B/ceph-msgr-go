@@ -42,7 +42,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      plan-id: ${{ steps.upload.outputs.artifact-id }}
       groups: ${{ steps.plan.outputs.groups }}
+      probes: ${{ steps.probes.outputs.probes }}
     steps:
       - name: Accept only develop into main
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -81,29 +83,65 @@ jobs:
             schedule:*)           plan smoke --runner ubuntu-24.04-arm ;;
             *)                    plan $TESTS --release "$RELEASE" --runner "$RUNNER_LABEL" ;;
           esac
+      - name: Plan the earlier client probes
+        id: probes
+        if: >-
+          (github.event_name == 'pull_request' && github.base_ref != 'develop') ||
+          (github.event_name == 'workflow_dispatch' && inputs.tests == 'all' && inputs.release == 'all')
+        run: python3 .github/scripts/tests.py probes
       # The cases of the jobs do not fit in the outputs. A rerun reads this too.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         if: steps.plan.outputs.groups != '' && steps.plan.outputs.groups != '[]'
         with:
-          name: Plan
+          name: Plan-attempt-${{ github.run_attempt }}
           path: plan.json
           retention-days: 30
-          overwrite: true
 
   run:
     name: ${{ matrix.group.name }}
     needs: plan
     if: needs.plan.outputs.groups != '[]'
+    # Queue manual groups across runs. PR groups never enter that queue.
+    concurrency:
+      group: ${{ github.event_name == 'workflow_dispatch' && 'manual-native' || format('native-{0}-{1}', github.run_id, matrix.group.name) }}
+      queue: max
     cache-mode: read
     strategy:
       fail-fast: false
-      max-parallel: 32
+      max-parallel: ${{ github.event_name == 'workflow_dispatch' && 1 || 32 }}
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     uses: ./.github/workflows/native-jobs.yml
     with:
+      plan-id: ${{ needs.plan.outputs.plan-id }}
       jobs: ${{ toJSON(matrix.group.jobs) }}
-      parallel: ${{ matrix.group.parallel }}
+      parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || matrix.group.parallel }}
+
+  # Failures on unsupported patches are visible but never gate a release.
+  probes:
+    name: ${{ matrix.job.title }}
+    needs: plan
+    if: needs.plan.outputs.probes != ''
+    continue-on-error: true
+    concurrency:
+      group: client-probes
+      queue: max
+    cache-mode: read
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.probes) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/run-tests
+        with:
+          job: ${{ toJSON(matrix.job) }}
 
   # The name that branch rules require, whatever Plan chose. A pull request to
   # main or support/* has another one, because the same commit can also be the

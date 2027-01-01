@@ -74,10 +74,15 @@ func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := cacheOpUnitRequest(ceph.OSDOpCacheTryFlush)
 			edit(&r)
-			if _, err := EncodeRequest(r, features, wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			want := ErrRequest
+			switch name {
+			case "per-op flags":
+				want = cephosd.ErrOperation
+			}
+			if _, err := EncodeRequest(r, features, wire.DefaultLimit); !errors.Is(err, want) {
 				t.Fatal("invalid cache request encoded", err)
 			}
-			if _, err := EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, ignoreCacheNativeFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			if _, err := EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, ignoreCacheNativeFeatures[8], wire.DefaultLimit); !errors.Is(err, want) {
 				t.Fatal("invalid cache request encoded by v8", err)
 			}
 		})

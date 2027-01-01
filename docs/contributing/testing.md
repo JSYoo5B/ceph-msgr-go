@@ -213,8 +213,9 @@ representative vector for each new layout and rerun the checks.
 2. Copy the file to `integration/fixture/ceph_releases.json`.
 3. Add the submodule commits of that source to `tools/native_builder.py` before
    using a native encoder. Keep earlier vectors and their provenance.
-4. Add the version with the areas that pass to `RELEASES` in
-   `.github/scripts/tests.py`.
+4. Follow the [patch selection rule](ci.md#tested-releases). Update
+   `FIRST` in `.github/scripts/tests.py` for a new support floor. The full
+   list comes from the release pins with any CI overrides.
 5. Run `make test python`, then start the Tests workflow on the branch with `all` and
    the new version. `/ci` knows a new release or area only after the merge, because it
    reads `RELEASES` from the default branch. A

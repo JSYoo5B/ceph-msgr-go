@@ -635,6 +635,14 @@ class SnapshotOracleTests(unittest.TestCase):
                 with self.subTest(receipt=receipt), self.assertRaises(ValueError):
                     writes.owned_snaps(out, METADATA)
 
+    def test_cleanup_without_snapshots_ignores_only_an_absent_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            writes.publish_snaps(out, METADATA, [])
+            (out / (writes.SNAPS + ".json")).mkdir()
+            with self.assertRaises(OSError):
+                writes.publish_snaps(out, METADATA, [])
+
     def test_cleanup_removes_owned_heads_before_snaps_and_clears_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)

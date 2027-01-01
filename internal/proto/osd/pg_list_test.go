@@ -6,6 +6,8 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"io"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -40,8 +42,12 @@ func TestPGListBoundsAndMalformedCursor(t *testing.T) {
 	} {
 		bad := r
 		edit(&bad)
-		if _, err := EncodePGListRequest(bad, oracleFeatures, 1024); err == nil {
-			t.Fatal("accepted invalid PG list", bad)
+		want := ErrRequest
+		if len(bad.Cursor) != 0 {
+			want = io.ErrUnexpectedEOF
+		}
+		if _, err := EncodePGListRequest(bad, oracleFeatures, 1024); !errors.Is(err, want) {
+			t.Fatalf("bad request %+v: got %v, want %v", bad, err, want)
 		}
 	}
 	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLS}}, 1024); err == nil {
@@ -90,7 +96,7 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 			t.Fatal("malformed page admitted")
 		}
 	}
-	if _, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) {
+	if got, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) || !reflect.DeepEqual(got, PGListPage{}) {
 		t.Fatal("server exceeded requested count")
 	}
 	r := pgListNativeRequest()

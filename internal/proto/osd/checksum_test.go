@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -35,8 +36,12 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 	} {
 		bad := op
 		edit(&bad)
-		if _, _, err := ValidateOperations([]Operation{bad}, 1024); err == nil {
-			t.Fatal("invalid checksum request admitted", bad)
+		want := ErrRequest
+		if bad.Flags != 0 || bad.Checksum.Type == 3 {
+			want = cephosd.ErrOperation
+		}
+		if _, _, err := ValidateOperations([]Operation{bad}, 1024); !errors.Is(err, want) {
+			t.Fatal("invalid checksum request admitted", bad, err)
 		}
 	}
 	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); err != nil {
@@ -295,5 +300,51 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestChecksumReturnedLengthAndCharge(t *testing.T) {
+	op := checksumOperation()
+	base := OperationResult{Code: op.Code, Offset: op.Offset, Length: op.Length, Checksum: ChecksumResult{ChunkSize: op.Checksum.ChunkSize, Type: op.Checksum.Type}}
+	check := func(r OperationResult) error { return validateChecksumReply(op, r, outputPolicy{success: true}) }
+	if err := check(base); err != nil {
+		t.Fatal(err)
+	}
+	short := base
+	short.Length--
+	if err := check(short); err == nil || !strings.Contains(err.Error(), "empty checksum changed") {
+		t.Fatal(err)
+	}
+	trimmed := base
+	trimmed.Length = 4
+	trimmed.Data = checksumValues(1)
+	trimmed.PayloadLength = uint32(len(trimmed.Data))
+	if err := check(trimmed); err != nil {
+		t.Fatal(err)
+	}
+	trimmed.Length++
+	if err := check(trimmed); err == nil || !strings.Contains(err.Error(), "not chunk aligned") {
+		t.Fatal(err)
+	}
+	bad := base
+	bad.PayloadLength = 1
+	if err := check(bad); err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatal(err)
+	}
+	bad.Data = checksumValues(1, 2, 3)
+	bad.PayloadLength = uint32(len(bad.Data))
+	if err := check(bad); err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatal(err)
+	}
+	op.Offset, op.Length, op.Checksum.ChunkSize = 0, 0, 0
+	op.Checksum.WholeObject = true
+	whole := OperationResult{Code: op.Code, Checksum: ChecksumResult{Type: op.Checksum.Type}, Data: checksumValues(1), PayloadLength: 8}
+	if err := validateWholeObjectChecksum(op, whole); err != nil {
+		t.Fatal(err)
+	}
+	whole.Data = checksumValues(1, 2)
+	whole.PayloadLength = uint32(len(whole.Data))
+	if err := validateWholeObjectChecksum(op, whole); err == nil || !strings.Contains(err.Error(), "value count differs") {
+		t.Fatal(err)
 	}
 }

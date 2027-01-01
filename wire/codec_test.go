@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -73,10 +74,20 @@ func FuzzDecoder(f *testing.F) {
 	f.Fuzz(func(t *testing.T, p []byte) {
 		d := NewDecoder(p)
 		_, sub := d.Struct(3)
-		_ = sub.String()
-		sub.Count(4, 1024)
-		d.Bytes()
-		_ = d.Done()
+		s := sub.String()
+		n := sub.Count(4, 1024)
+		payload := d.Bytes()
+		if len(s)+len(payload) > len(p) || n > 1024 || n*4 > sub.Remaining() {
+			t.Fatal("decoded lengths exceed input")
+		}
+		for _, reader := range []*Decoder{d, sub} {
+			if first := reader.Err(); first != nil {
+				pos := reader.Remaining()
+				if reader.U64() != 0 || reader.Remaining() != pos || reader.Done() != first {
+					t.Fatal("failed read changed cursor or cause")
+				}
+			}
+		}
 	})
 }
 
@@ -115,5 +126,45 @@ func TestDecoderFailurePosition(t *testing.T) {
 				t.Fatalf("after another read: remaining %d, error %v, want %d and %v", d.Remaining(), d.Err(), want, first)
 			}
 		})
+	}
+}
+
+// Ceph v20.2.4 MON hello capture in internal/transport/testdata.
+// Both checksums are little-endian words following the covered bytes.
+func TestCRCNativeHello(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		seed  uint32
+		input string
+		want  uint32
+	}{
+		{"preamble", 0, "01012400000008000000000000000000000000000000000000000000", 0x066bbd3f},
+		{"segment", 0xffffffff, "010101011c0000000200000000000000100000000200879c7f0000010000000000000000", 0xe817e092},
+	} {
+		data, err := hex.DecodeString(tc.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := CRC(tc.seed, data); got != tc.want {
+			t.Errorf("%s: got %08x, want %08x", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestEncoderNestedFields(t *testing.T) {
+	for _, body := range [][]byte{nil, {0, 255, 1}} {
+		original := bytes.Clone(body)
+		var fields, outer Encoder
+		fields.U16(0xfedc)
+		fields.Raw(body)
+		fields.Bytes(body)
+		outer.Struct(3, 1, fields.Data)
+		clear(body)
+		clear(fields.Data)
+		d := NewDecoder(outer.Data)
+		version, child := d.Struct(3)
+		if version != 3 || child.U16() != 0xfedc || !bytes.Equal(child.Raw(uint32(len(original))), original) || !bytes.Equal(child.Bytes(), original) || child.Done() != nil || d.Done() != nil {
+			t.Fatalf("nested fields %x: %v %v", outer.Data, child.Err(), d.Err())
+		}
 	}
 }

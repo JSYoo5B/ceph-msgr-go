@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
 func mdsSessionsProfileEnv() map[string]string {
@@ -196,6 +198,25 @@ func mdsSessionsNativeSample(address string, nonce uint32) map[string]any {
 	}
 }
 
+func TestMDSSessionsNumericClientType(t *testing.T) {
+	entry := mdsSessionsNativeSample("192.0.2.1:0", 1)
+	auth := entry["auth_name"].(map[string]any)
+	delete(auth, "type_str")
+	data, _ := json.Marshal([]any{entry})
+	got, err := parseMDSSessionsList(data)
+	if err != nil || len(got) != 1 || got[0].AuthType != "client" || got[0].AuthID != "mds-fresh-owned" {
+		t.Fatal("numeric client type lost", got, err)
+	}
+	auth["type"] = 4
+	for _, text := range []string{"", "client"} {
+		auth["type_str"] = text
+		data, _ = json.Marshal([]any{entry})
+		if _, err := parseMDSSessionsList(data); err == nil {
+			t.Fatal("non-client auth type accepted", text)
+		}
+	}
+}
+
 func TestMDSSessionsNativeListingPreservesComparedFields(t *testing.T) {
 	for _, tc := range []struct{ addr, want string }{{"172.18.0.9:0", "172.18.0.9:0/123456"}, {"[fd62:93fe::9]:0", "[fd62:93fe::9]:0/123456"}} {
 		data, _ := json.Marshal([]any{mdsSessionsNativeSample(tc.addr, 123456)})
@@ -336,6 +357,21 @@ func TestMDSSessionsControlRejectsBeforeNativeWork(t *testing.T) {
 		entries, _ := os.ReadDir(out)
 		if len(entries) != 0 {
 			t.Fatal("unowned session mutation produced an acknowledgement or receipt", entries)
+		}
+	}
+}
+
+func TestQuincyProbeCannotMutateByGlobalID(t *testing.T) {
+	out, token := t.TempDir(), strings.Repeat("a1", 16)
+	c := &fixtureCluster{
+		profile:     profile{mdsFresh: true, mdsSessions: true, ceph: cephReleases.Probes["quincy"]},
+		mdsFresh:    &mdsFreshScope{out: out, token: token, fs: new(cephfs.Filesystem)},
+		mdsSessions: &mdsSessionsScope{out: out},
+	}
+	for _, action := range [][]string{{"evict", "42"}, {"refuse-on"}, {"stale-on"}, {"require-on"}} {
+		err := c.mdsSessionsControl(context.Background(), out, append([]string{"1", token}, action...))
+		if err == nil || !strings.Contains(err.Error(), "only observes") || c.mdsSessions.lastRequestID != 0 {
+			t.Fatal("probe admitted an action without native ownership evidence", action, err)
 		}
 	}
 }

@@ -297,7 +297,10 @@ func PGInfoPG(info []byte) (ceph.PGID, error) {
 // with the shard l.To (MOSDPGLog::get_spg).
 func PGLogSPG(l cephosd.OSDPGLog) (cephosd.SPGID, error) {
 	pg, err := PGInfoPG(l.Info)
-	return cephosd.SPGID{PG: pg, Shard: l.To}, err
+	if err != nil {
+		return cephosd.SPGID{}, fmt.Errorf("MOSDPGLog: %w", err)
+	}
+	return cephosd.SPGID{PG: pg, Shard: l.To}, nil
 }
 
 func encodePGNotify(e *wire.Encoder, n cephosd.PGNotify) {

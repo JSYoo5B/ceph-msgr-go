@@ -83,7 +83,7 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 		if epoch != oracle.Epoch {
 			continue
 		}
-		if err := managerMapPolicyField(version, oracle.ForceDisabledModules != nil); err != nil {
+		if err := managerMapPolicyField(testcluster.FixtureRelease(t).Version, version, oracle.ForceDisabledModules != nil); err != nil {
 			t.Fatalf("epoch %d: %v", oracle.Epoch, err)
 		}
 		var forceDisabled []string
