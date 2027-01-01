@@ -51,17 +51,11 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		return nil, messenger.ErrClosed
+	operation, release, err := c.beginMonitorOperation(ctx)
+	if err != nil {
+		return nil, err
 	}
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	defer c.core.WG.Done()
-	operation, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(c.core.Ctx, cancel)
-	defer func() { stop(); cancel() }()
+	defer release()
 
 	fsid, addresses, err := c.namedMonitorAddresses(operation, name)
 	if err != nil {
