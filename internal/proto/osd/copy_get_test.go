@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -57,13 +58,13 @@ func TestCopyGetNativeOutput(t *testing.T) {
 				t.Fatal(name, chunk)
 			}
 		}
-		if name != "partial" && (len(chunk.ReqIDs) != 1 || chunk.ReqIDs[0].ReqID.NameNum != 3 || chunk.ReqIDs[0].Version != 13 || chunk.ReturnCodes[0] != -2) {
+		if name != "partial" && (len(chunk.ReqIDs) != 1 || chunk.ReqIDs[0].ReqID.NameNum != 3 || chunk.ReqIDs[0].Version != 13 || len(chunk.ReturnCodes) != 1 || chunk.ReturnCodes[0] != -2) {
 			t.Fatal(name, chunk)
 		}
 		old := bytes.Clone(data)
 		old[0] = 7
 		for _, bad := range [][]byte{old, data[:len(data)-1], append(bytes.Clone(data), 0)} {
-			if _, err := DecodeCopyData(bad); err == nil {
+			if got, err := DecodeCopyData(bad); err == nil || !reflect.DeepEqual(got, cephosd.CopyData{}) {
 				t.Fatalf("accepted malformed %s", name)
 			}
 		}

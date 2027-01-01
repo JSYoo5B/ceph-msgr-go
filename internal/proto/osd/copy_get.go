@@ -36,7 +36,7 @@ func DecodeCopyData(data []byte) (cephosd.CopyData, error) {
 	for range p.Count(8, uint32(len(data)/8)) {
 		k := p.String()
 		if _, ok := out.Attributes[k]; ok {
-			return out, ErrRequest
+			return cephosd.CopyData{}, ErrRequest
 		}
 		out.Attributes[k] = p.Bytes()
 	}
@@ -59,10 +59,13 @@ func DecodeCopyData(data []byte) (cephosd.CopyData, error) {
 	for range p.Count(8, uint32(len(out.ReqIDs))) {
 		i := p.U32()
 		if _, ok := out.ReturnCodes[i]; ok || i >= uint32(len(out.ReqIDs)) {
-			return out, ErrRequest
+			return cephosd.CopyData{}, ErrRequest
 		}
 		out.ReturnCodes[i] = int32(p.U32())
 	}
 	exactEnd(d, p)
-	return out, d.Done()
+	if err := d.Done(); err != nil {
+		return cephosd.CopyData{}, err
+	}
+	return out, nil
 }

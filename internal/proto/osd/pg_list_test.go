@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -90,7 +91,7 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 			t.Fatal("malformed page admitted")
 		}
 	}
-	if _, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) {
+	if got, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) || !reflect.DeepEqual(got, PGListPage{}) {
 		t.Fatal("server exceeded requested count")
 	}
 	r := pgListNativeRequest()
