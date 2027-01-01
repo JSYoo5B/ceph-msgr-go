@@ -1,8 +1,9 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // OSDPing ops (MOSDPing.h). A stock OSD sends PING, PING_REPLY and YOU_DIED;

@@ -15,11 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"

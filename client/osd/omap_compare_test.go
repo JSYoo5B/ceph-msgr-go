@@ -5,15 +5,15 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {

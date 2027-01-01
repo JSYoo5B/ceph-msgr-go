@@ -6,12 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"net/netip"
 	"os"
-
 	"slices"
 	"strconv"
 	"strings"
@@ -21,18 +18,18 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 // nativeTestDigest returns one natively encoded PGMapDigest of

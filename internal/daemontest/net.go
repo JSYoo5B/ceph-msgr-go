@@ -3,7 +3,6 @@ package daemontest
 import (
 	"context"
 	"net"
-
 	"sync"
 	"testing"
 	"time"

@@ -1,8 +1,6 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +11,7 @@ import (
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 

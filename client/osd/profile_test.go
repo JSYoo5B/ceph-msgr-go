@@ -3,10 +3,10 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 

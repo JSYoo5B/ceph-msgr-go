@@ -3,11 +3,12 @@ package integration_test
 import (
 	"context"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // readFault is one receipt of the owned-pool oracle mode readfault

@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"sort"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // Catalog interpretation belongs to the command consumer. These private test

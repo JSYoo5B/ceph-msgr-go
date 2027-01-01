@@ -1,10 +1,11 @@
 package integration_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestFixtureKeyringSelection(t *testing.T) {

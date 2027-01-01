@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // Mutate an independently checked two-op native reply envelope to inject

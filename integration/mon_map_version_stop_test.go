@@ -3,7 +3,6 @@ package integration_test
 import (
 	"context"
 	"errors"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"io"
 	"net"
 	"os"
@@ -12,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The CRC relay first observes a transmitted MMonGetVersion and its exact

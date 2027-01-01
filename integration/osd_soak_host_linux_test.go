@@ -1,14 +1,14 @@
 package integration_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"bufio"
 	"errors"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // hostDisk is the free and total space of the filesystem holding path. In a

@@ -16,10 +16,9 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativeMonOutcomeResult struct {

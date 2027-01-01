@@ -3,11 +3,12 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdLockOwnerLossSample is a consistent record of one run up to the given

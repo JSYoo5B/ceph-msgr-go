@@ -33,13 +33,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"runtime"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"github.com/klauspost/compress/snappy"
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // CompressionAlgorithm numbers match Ceph's Compressor::CompressionAlgorithm

@@ -7,7 +7,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
 

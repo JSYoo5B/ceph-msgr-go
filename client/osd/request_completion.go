@@ -2,7 +2,6 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 

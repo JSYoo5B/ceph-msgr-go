@@ -3,10 +3,11 @@ package osd
 import (
 	"errors"
 	"fmt"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-	"testing"
 )
 
 // The native flag byte has six defined bits. Both opcodes admit any

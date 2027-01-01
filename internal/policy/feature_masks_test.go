@@ -1,8 +1,9 @@
 package policy
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestFeatureMasksByRole pins what each session role and opt-in profile

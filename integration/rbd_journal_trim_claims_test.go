@@ -2,10 +2,11 @@ package integration_test
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdJournalTrimSample is a consistent record of one trimming run with

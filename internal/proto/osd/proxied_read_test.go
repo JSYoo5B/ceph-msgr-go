@@ -1,9 +1,10 @@
 package osd
 
 import (
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 )
 
 // A read the OSD proxies to a manifest redirect target echoes the requested

@@ -1,10 +1,10 @@
 package client
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"iter"
 	"slices"
 
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 

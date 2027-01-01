@@ -2,8 +2,6 @@ package mgr
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
-
 	"strconv"
 	"strings"
 	"testing"
@@ -11,10 +9,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

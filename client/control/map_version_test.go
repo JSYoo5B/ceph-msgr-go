@@ -3,10 +3,10 @@ package control
 import (
 	"context"
 	"errors"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"testing"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )

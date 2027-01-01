@@ -3,9 +3,10 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"testing"
 )
 
 func TestOSDMapWaitReportsRPCFailureWithoutWaitingForMapDeadline(t *testing.T) {

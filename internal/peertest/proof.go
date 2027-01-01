@@ -2,6 +2,7 @@ package peertest
 
 import (
 	"bytes"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )

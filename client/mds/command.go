@@ -1,11 +1,10 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
 
 // CommandSubmission preserves local attempt identity, including the original

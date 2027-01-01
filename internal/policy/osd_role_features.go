@@ -1,8 +1,9 @@
 package policy
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
-
-import "github.com/JSYoo5B/ceph-msgr-go/messenger"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // Feature masks of the OSD daemon role's sessions (daemon/osd,
 // "Feature contracts and advertisement"). Bit numbers are from

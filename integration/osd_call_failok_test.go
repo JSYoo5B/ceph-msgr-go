@@ -3,11 +3,12 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"testing"
-	"time"
 )
 
 // hello.write_return_data stages xattr "foo" and, given input, then fails with

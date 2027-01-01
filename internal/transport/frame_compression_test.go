@@ -3,8 +3,9 @@ package transport
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // A frame written with compression enabled round-trips through the real

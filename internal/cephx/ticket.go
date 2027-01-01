@@ -2,11 +2,11 @@ package cephx
 
 import (
 	"crypto/rand"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"math"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

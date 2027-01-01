@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"reflect"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"reflect"
-	"testing"
 )
 
 func TestRequestV9AdmissionIdentityAndEveryTruncation(t *testing.T) {

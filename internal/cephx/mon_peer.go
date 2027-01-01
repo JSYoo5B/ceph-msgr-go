@@ -3,9 +3,10 @@ package cephx
 import (
 	"crypto/rand"
 	"encoding/binary"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // MON-role authorizers: what a MON presents when it

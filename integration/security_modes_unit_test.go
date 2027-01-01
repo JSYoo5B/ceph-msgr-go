@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
