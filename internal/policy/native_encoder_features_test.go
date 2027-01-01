@@ -27,7 +27,7 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"replicatedPGReplyV8Features":   base | replicatedPGReplyV8Features,
 		"replicatedPGRequestV9Features": base | replicatedPGRequestV9Features,
 		"MDSMonFeatures":                MDSMonFeatures &^ (mapEncoding | 1<<31 | 1<<21 | 1<<39),
-		"MDSOSDFeatures":                MDSOSDFeatures &^ MDSOSDMapAdmissionFeatures,
+		"MDSOSDFeatures":                MDSOSDFeatures &^ DaemonOSDMapAdmissionFeatures,
 		"MDSPeerFeatures":               MDSPeerFeatures,
 		"MgrOSDPeerFeatures":            MgrOSDPeerFeatures,
 		"MgrOSDPeerRequiredFeatures":    MgrOSDPeerRequiredFeatures,

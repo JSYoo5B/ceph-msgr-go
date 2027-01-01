@@ -71,10 +71,8 @@ const (
 // Beyond the base Features:
 //
 //   - OBJECTLOCATOR (8) and PGID64 (9): they select the MOSDOp v6 and
-//     MOSDOpReply 6/2 forms of package internal/proto/osd, the only forms this
-//     session encodes and decodes (osd.EncodeRequest, osd.DecodeReply).
-//     NEW_OSDOP_ENCODING (56) and NEW_OSDOPREPLY_ENCODING (58) are not
-//     advertised, so the OSD never selects another form.
+//     MOSDOpReply 6/2 forms. DaemonOSDCrush adds bit 58, selecting
+//     MOSDOpReply 8/2. Neither offer includes NEW_OSDOP_ENCODING (56).
 //   - OSDREPLYMUX (12): admission only. The stock MDS's default policy
 //     lossy_client(OSDREPLYMUX) requires it of OSD peers (main in
 //     ceph_mds.cc); no encoding of MOSDOp or MOSDOpReply reads it.
@@ -86,11 +84,11 @@ const (
 // when a pool hashes its PG seed with the pool ID or an EC rule exists.
 // The v6 front carries the negotiated mask, but neither bit selects
 // another codec. Maps stay opaque and the caller chooses the primary.
-const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux | MDSOSDMapAdmissionFeatures
+const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux | DaemonOSDMapAdmissionFeatures
 
-// MDSOSDMapAdmissionFeatures identifies the map-dependent admission bits
-// the MDS role offers to an OSD without requiring them in return.
-const MDSOSDMapAdmissionFeatures = primaryUpmapFeature | 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
+// DaemonOSDMapAdmissionFeatures identifies the map-dependent admission bits
+// daemon objecters and cluster peers offer to an OSD without requiring them in return.
+const DaemonOSDMapAdmissionFeatures = primaryUpmapFeature | 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
 
 // MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,

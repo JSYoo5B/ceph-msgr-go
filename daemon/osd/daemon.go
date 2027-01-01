@@ -47,6 +47,13 @@ var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired"
 // control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
+	// EnableOSDDefaultCrush offers default CRUSH features on OSD
+	// cluster, heartbeat and object sessions. Set it only when the consumer
+	// evaluates straw2, the retry and chooseleaf tunables and primary
+	// affinity. Otherwise a stock OSD requiring these features refuses
+	// identification with ceph.ErrFeatures. Placement stays with the caller.
+	// Negotiating chooseleaf_stable selects v8 replies to v6 requests.
+	EnableOSDDefaultCrush bool
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD
 	// ID; Key is its secret.
 	Identity       string
@@ -117,6 +124,7 @@ type State struct {
 
 // presenceRole is the OSD role's part of a MON control channel.
 type presenceRole struct {
+	osdCrush        uint64
 	id              int32
 	public          []ceph.Address
 	compression     []messenger.Compression
@@ -252,7 +260,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	role := &presenceRole{id: id, compression: slices.Clone(options.Compression), public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
+	role := &presenceRole{osdCrush: policy.DaemonOSDCrush(options.EnableOSDDefaultCrush), id: id, compression: slices.Clone(options.Compression), public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err

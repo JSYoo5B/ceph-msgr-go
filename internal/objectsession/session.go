@@ -209,7 +209,7 @@ func (s *Session[T]) request(ctx context.Context, request osd.Request, convert f
 		if adjust != nil {
 			adjust(&input)
 		}
-		m, err := osdproto.EncodeRequest(input, s.features, s.limit)
+		m, err := osdproto.EncodeObjecterRequest(input, s.features, s.limit)
 		if err != nil {
 			if errors.Is(err, osdproto.ErrFeatures) {
 				err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
@@ -221,7 +221,11 @@ func (s *Session[T]) request(ctx context.Context, request osd.Request, convert f
 	}, func(tid uint64) {
 		result.Submission = osd.Submission{Transaction: tid, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
 	}, func(reply message.Message) error {
-		decoded, err := osdproto.DecodeReply(reply, s.limit)
+		decode := osdproto.DecodeReply
+		if s.features&(1<<ceph.FeatureNewOSDOpReplyEncoding) != 0 {
+			decode = osdproto.DecodeReplyV8
+		}
+		decoded, err := decode(reply, s.limit)
 		submission := result.Submission
 		result = conversions.Reply(decoded)
 		result.Submission = submission

@@ -61,3 +61,19 @@ func TestDefaultCrushHandshakeAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestDaemonDefaultCrushAdmission(t *testing.T) {
+	const crush = 1<<18 | 1<<25 | 1<<41 | 1<<48 | 1<<58
+	const admission = 1<<30 | 1<<31 | 1<<36
+	if DaemonOSDCrush(false) != 0 || DaemonOSDCrush(true) != crush {
+		t.Fatal("daemon CRUSH offer must add exactly the five opt-in bits")
+	}
+	for name, offer := range map[string]uint64{"MDS": MDSOSDFeatures, "objecter": OSDObjecterFeatures, "cluster": OSDClusterFeatures, "heartbeat": OSDHeartbeatFeatures} {
+		if offer&crush != 0 || offer&(1<<38) != 0 {
+			t.Fatal(name, "advertises unselected CRUSH features")
+		}
+		if name != "heartbeat" && offer&admission != admission {
+			t.Fatal(name, "lacks primary, EC or hash admission")
+		}
+	}
+}

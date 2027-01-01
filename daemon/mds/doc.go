@@ -611,11 +611,11 @@
 // advertises its own mask (policy.MDSOSDFeatures): the base,
 // OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
 // codecs, and OSDREPLYMUX (12), admission only. It also offers
-// OSDHASHPSPOOL (30) and CRUSH_V2 (36) for admission on maps with hashed
-// pools and EC rules (OSD::check_osdmap_features, OSDMap::get_features).
-// The v6 front includes the negotiated feature word. Neither bit selects
-// another codec or enables placement. The retained native vectors use a
-// peer without those bits. The OSD's public messenger admits it under its
+// OSDHASHPSPOOL (30), SERVER_REEF (31) and CRUSH_V2 (36) for hashed
+// pools, primary overrides and EC rules. The retained vectors predate
+// those offers. Default tunables and straw2 require EnableOSDDefaultCrush.
+// With it the caller evaluates these rules and primary affinity, and the
+// role can negotiate v8 replies. The v6 front carries the negotiated mask. The OSD's public messenger admits it under its
 // default policy, and drops a session whose CLIENT_IDENT target address (with the
 // nonce) is not one of its own (ProtocolV2::handle_client_ident). It
 // registers the lossy session by the peer's address vector, so a second

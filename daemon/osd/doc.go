@@ -835,6 +835,11 @@
 // the OSD service authorizer from the daemon ticket and lossy_client with
 // OSDREPLYMUX (Tentacle ceph_osd.cc). Sessions share an instance nonce,
 // increasing global sequence, transaction counter and MaxInFlight budget.
+// EnableOSDDefaultCrush offers the default tunables and straw2 on both
+// sides of cluster and heartbeat links and on outbound object sessions.
+// Without it, a stock OSD enforcing these requirements refuses identification.
+// The caller handles placement including primary affinity and overrides.
+// Object sessions with bit 58 negotiated receive v8 replies.
 // The v6 request carries the caller's client incarnation and the negotiated
 // MDS object mask plus OSD_CACHEPOOL for tier admission. The base flags
 // are ONDISK, KNOWN_REDIR and SUPPORTSPOOLEIO (osdc/Objecter.cc).

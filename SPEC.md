@@ -804,6 +804,10 @@ apart, so the caller's statement includes primary affinity. Without the option
 such OSDs refuse the session before any object request. Stock OSDs of v17.2.8, v18.2.7,
 v19.2.8, v20.2.4, v20.2.6 and v21.2.2 identified a client with the option.
 Placement and object I/O on default maps are left to the consumer to verify.
+The MDS and OSD roles each have their own `EnableOSDDefaultCrush` for
+the same consumer commitment. It adds all five bits to daemon objecters
+and both directions of OSD cluster and heartbeat sessions. Object requests
+stay v6 and negotiated bit 58 selects v8 replies. It changes no boot claims.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
 admission-only exception for both roles. Daemon-role sessions follow the stock
 daemon's messenger policy for the same session type. A bit a stock peer requires

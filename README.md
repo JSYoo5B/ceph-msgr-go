@@ -155,6 +155,10 @@ On Reef and later, MON and targeted OSD sessions offer SERVER_REEF for
 `pg-upmap-primary` admission. Use the effective primary from the current
 map, including overrides. The classic maps shared by OSDs omit overrides.
 Obtain the versioned maps from the MON before calculating placement.
+For default tunables and straw2, set `EnableOSDDefaultCrush` on the
+client, MDS or OSD role only if your placement layer evaluates those
+features and primary affinity. Daemon objecters keep v6 requests and
+can receive v8 replies. Client sessions need a v8 reply profile.
 
 ## Limits and contracts
 

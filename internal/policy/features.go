@@ -74,6 +74,15 @@ const replicatedPGRequestV9Features uint64 = replicatedPGReplyV8Features | 1<<ce
 // OSD_PRIMARY_AFFINITY, so offering it admits maps with a changed affinity.
 const defaultCrushFeatures uint64 = 1<<ceph.FeatureCrushTunables | 1<<ceph.FeatureCrushTunables2 | 1<<ceph.FeatureCrushTunables3 | 1<<ceph.FeatureCrushV4
 
+// DaemonOSDCrush returns the optional offer for daemon sessions with
+// stock OSDs. Bit 58 selects v8 replies on the two objecter paths.
+func DaemonOSDCrush(enabled bool) uint64 {
+	if !enabled {
+		return 0
+	}
+	return defaultCrushFeatures | 1<<ceph.FeatureCrushTunables5
+}
+
 func handshakeFeatures(role uint8, profile Profile) (supported, required uint64) {
 	supported, required = featuresForRole(role), messenger.RequiredFeatures
 	if role == uint8(ceph.EntityTypeMon) {
