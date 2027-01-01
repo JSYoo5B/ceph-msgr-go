@@ -75,11 +75,26 @@ func TestEncoderLimits(t *testing.T) {
 				continue
 			}
 			encoders = append(encoders, id)
+			if start == 0 {
+				start = at(unit.Name.End())
+				out.Write(src[:start])
+				out.WriteString(`
+ import probeErrors "errors"
+ import probeWire "github.com/JSYoo5B/ceph-msgr-go/wire"
+ `)
+			}
 			out.Write(src[start:at(fn.Body.Pos())])
 			fmt.Fprintf(&out, "{ frame, failure := probe%s(%s)\n", name, strings.Join(args, ","))
+			// The listing reply budget is local and does not change the
+			// encoded bytes. Keep it admissible when reducing the frame limit.
+			firstArg := fn.Type.Params.List[0].Type
+			switch string(src[at(firstArg.Pos()):at(firstArg.End())]) {
+			case "PGListRequest", "ScrubListRequest":
+				fmt.Fprintf(&out, "%s.MaxOutputBytes = MinPGListBytes\n", args[0])
+			}
 			args[index] = "uint32(frame.FrameSize()-1)"
 			fmt.Fprintf(&out, `if failure == nil {
- if _, short := probe%s(%s); short == nil { panic("%s accepted a short limit") }
+ if _, short := probe%s(%s); !probeErrors.Is(short, probeWire.ErrLimit) { panic("%s did not report wire.ErrLimit") }
  println("checked %s")
  }
  return frame, failure
