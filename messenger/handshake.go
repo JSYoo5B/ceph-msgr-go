@@ -147,17 +147,17 @@ type Compression uint32
 // even when they cannot be negotiated by this implementation.
 const (
 	// CompressionNone denotes uncompressed frames.
-	CompressionNone = Compression(transport.CompAlgNone)
+	CompressionNone = Compression(0)
 	// CompressionSnappy denotes Snappy compression.
-	CompressionSnappy = Compression(transport.CompAlgSnappy)
+	CompressionSnappy = Compression(1)
 	// CompressionZlib denotes Zlib compression.
-	CompressionZlib = Compression(transport.CompAlgZlib)
+	CompressionZlib = Compression(2)
 	// CompressionZstd denotes Zstd compression.
-	CompressionZstd = Compression(transport.CompAlgZstd)
+	CompressionZstd = Compression(3)
 	// CompressionLZ4 denotes LZ4 compression.
-	CompressionLZ4 = Compression(transport.CompAlgLZ4)
+	CompressionLZ4 = Compression(4)
 	// CompressionBrotli denotes Brotli compression.
-	CompressionBrotli = Compression(transport.CompAlgBrotli)
+	CompressionBrotli = Compression(5)
 )
 
 func init() {
