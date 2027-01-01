@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -163,11 +161,9 @@ const mdsCephFSDataNativePython = `
 import cephfs, hashlib, json, os, subprocess, sys, time
 identity, fsname, directory, snapshot, pool, action, path = sys.argv[1:8]
 extra = sys.argv[8:]
-CONF = '/tmp/ceph-msgr-test/ceph.conf'
-FILES = ('go-file', 'native-file', 'trunc-file', 'shared-file', 'snap-file', 'capsnap-file')
+` + cephFSProbeConfig + `FILES = ('go-file', 'native-file', 'trunc-file', 'shared-file', 'snap-file', 'capsnap-file')
 CHUNK = 16384
 LIMIT = 4 << 20
-MASK = 0x13cf
 if not directory.startswith('ceph-msgr-data-') or any(c in directory for c in '/. ') or not snapshot or any(c in snapshot for c in '/. '):
     raise ValueError('directory or snapshot is not owned')
 root = '/' + directory
@@ -186,7 +182,7 @@ def stream(seed, n):
     return bytes(out[:n])
 def stat(p):
     try:
-        s = fs.statx(p, MASK, 0)
+        s = fs.statx(p, STAT_VERSIONED, 0)
     except cephfs.ObjectNotFound as e:
         return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0, 'mtime': 0, 'version': 0}
     return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size'],
@@ -272,8 +268,7 @@ def objects(ino, count, snaps, content=False):
     finally:
         cluster.shutdown()
     return result
-fs = cephfs.LibCephFS(conffile=CONF, auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-out = {'action': action, 'path': path}
+` + cephFSProbeMount + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()
@@ -759,7 +754,7 @@ func (c *fixtureCluster) prepareMDSCephFSData(ctx context.Context, out string) e
 	if len(sessions) != 0 {
 		return errors.New("MDS CephFS data acceptance requires an owned filesystem without client sessions")
 	}
-	data, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -773,40 +768,12 @@ func (c *fixtureCluster) prepareMDSCephFSData(ctx context.Context, out string) e
 		return errors.New("DATA journal and client transport must be running before acceptance")
 	}
 	x.baselineReady = true
-	x.goIntent = true
-	if err := c.mdsCephFSDataJournal(); err != nil {
+	if err := c.provisionCephFS(ctx, c.mdsCephFSDataJournal,
+		cephFSIdentity{name: "mds-cephfs-data-" + s.token, caps: mdsCephFSDataGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-data.key")},
+		cephFSIdentity{name: "mds-cephfs-data-native-" + s.token, caps: mdsCephFSDataNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
+	); err != nil {
 		return err
 	}
-	if x.goClient, err = c.cluster.CreateClient(ctx, "mds-cephfs-data-"+s.token, mdsCephFSDataGoCaps(s.name)); err != nil {
-		return fmt.Errorf("create dedicated MDS CephFS data identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.goClient.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs-data.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	x.nativeIntent = true
-	if err := c.mdsCephFSDataJournal(); err != nil {
-		return err
-	}
-	if x.native, err = c.cluster.CreateClient(ctx, "mds-cephfs-data-native-"+s.token, mdsCephFSDataNativeCaps(s.name)); err != nil {
-		return fmt.Errorf("create dedicated native CephFS data identity: %w", err)
-	}
-	nativeKeyring, err := connectionKeyring(x.native.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	if _, err := mdsSessionsKeyringSecret(nativeKeyring); err != nil {
-		return err
-	}
-	// The native-only key stays in memory and reaches each worker on its
-	// standard input (runKeyedNative); no host keyring file is written.
 	c.profile.mdsCephFSDataIdentity = "client.mds-cephfs-data-" + s.token
 	if err := c.mdsCephFSDataJournal(); err != nil {
 		return err
@@ -846,7 +813,7 @@ func (c *fixtureCluster) mdsCephFSDataRunNativeAdmitted(ctx context.Context, act
 	case "read-shared":
 		// The concurrent reader waits until the Go client flushes its
 		// buffered data and acknowledges the revoke.
-		timeout = 75 * time.Second
+		timeout = mdsCephFSDataReaderTimeout
 	}
 	argv := append([]string{"python3", "-c", mdsCephFSDataNativePython, "client.mds-cephfs-data-native-" + s.token, s.name,
 		x.plan.Directory, x.plan.Snapshot, x.dataPoolName, action, path}, extra...)
@@ -864,7 +831,7 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 	if !c.profile.mdsCephFSData || !c.profile.mdsFresh || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
 		return errors.New("invalid owned MDS CephFS data control scope")
 	}
-	ctx, stop := context.WithTimeout(ctx, 110*time.Second)
+	ctx, stop := context.WithTimeout(ctx, 4*time.Minute)
 	defer stop()
 	if err := lockMDSFresh(ctx, &s.mu); err != nil {
 		return err
@@ -880,7 +847,7 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 	x.lastRequestID = id
 	started := time.Now()
 	result := mdsCephFSDataResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
-		FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation, Restart: x.restart}
+		FSCID: s.oracle.FSCID, FSName: s.name, Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation, Restart: x.restart}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
 		result.ObservedUTC = time.Now().UTC().Format(time.RFC3339Nano)
@@ -889,18 +856,7 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 		}
 		resultErr = errors.Join(resultErr, writeMDSFreshJSON(out, "mds-cephfs-data-result.json", result))
 	}()
-	checkIdentity := func() error {
-		current, err := c.readMDSFreshOracle(ctx)
-		if err != nil {
-			return err
-		}
-		owned := x.current
-		if current.FSID != s.oracle.FSID || current.FSCID != s.oracle.FSCID || current.MDS.GID != owned.GID || current.MDS.Endpoint != owned.Endpoint || current.MDS.Nonce != owned.Nonce ||
-			current.MDS.Incarnation != owned.Incarnation || current.MDS.Name != owned.Name || current.MDS.Rank != 0 || current.MetadataPool != s.oracle.MetadataPool || !reflect.DeepEqual(current.DataPools, s.oracle.DataPools) {
-			return errors.New("MDS CephFS data native target changed during the owned action")
-		}
-		return nil
-	}
+
 	switch action.name {
 	case "restart-fire", "restart-status":
 		// Fire targets the armed GID; status observes a transitional map.
@@ -917,14 +873,14 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 		if x.restart.pending() {
 			return errors.New("MDS CephFS data action refused while the owned restart is not adopted")
 		}
-		if err := checkIdentity(); err != nil {
+		if err := c.checkCephFSTarget(ctx, x.current); err != nil {
 			return err
 		}
 		if err := c.mdsCephFSDataAct(ctx, id, action, &result); err != nil {
 			return err
 		}
 	}
-	if err := checkIdentity(); err != nil {
+	if err := c.checkCephFSTarget(ctx, x.current); err != nil {
 		return err
 	}
 	result.IdentityChecked = true
@@ -1061,37 +1017,33 @@ func (c *fixtureCluster) mdsCephFSDataAct(ctx context.Context, id int64, action 
 }
 
 type mdsCephFSDataCleanup struct {
-	Source                string                     `json:"source_commit"`
-	Token                 string                     `json:"token"`
-	FSName                string                     `json:"fs_name"`
-	Attempted             bool                       `json:"attempted"`
-	Mutations             []*mdsCephFSMutation       `json:"mutations"`
-	Restart               *mdsCephFSRestart          `json:"restart,omitempty"`
-	Runtime               []*mdsCephFSDataRuntime    `json:"runtime"`
-	FlushJournal          *mdsCephFSDataFlushJournal `json:"flush_journal,omitempty"`
-	Config                map[string]string          `json:"config,omitempty"`
-	ConfigRestored        bool                       `json:"config_restored"`
-	OSDDrop               *mdsCephFSDataOSDDrop      `json:"osd_drop,omitempty"`
-	OSDConfigRestored     bool                       `json:"osd_config_restored"`
-	OSDDropHistory        []*mdsCephFSDataOSDDrop    `json:"osd_drop_history,omitempty"`
-	OSDRestart            *mdsCephFSDataOSDRestart   `json:"osd_restart,omitempty"`
-	OSDRunning            bool                       `json:"osd_running"`
-	Reader                *mdsCephFSDataReader       `json:"reader,omitempty"`
-	ResidualSessions      []mdsSessionsNative        `json:"residual_owned_sessions"`
-	NamespaceChecked      bool                       `json:"namespace_checked"`
-	NamespaceRestored     bool                       `json:"namespace_restored"`
-	NamespaceNote         string                     `json:"namespace_note,omitempty"`
-	Namespace             *mdsCephFSDataNative       `json:"namespace,omitempty"`
-	LayoutRestored        bool                       `json:"layout_restored"`
-	NewBlocklist          []mdsSessionsBlock         `json:"new_blocklist"`
-	RemovedBlocklist      []mdsCephFSRemovedBlock    `json:"removed_blocklist"`
-	KeptBlocklist         []mdsSessionsBlock         `json:"kept_new_blocklist"`
-	FinalBlocklist        []mdsSessionsBlock         `json:"final_blocklist,omitempty"`
-	BlocklistRestored     bool                       `json:"blocklist_restored"`
-	ClientIdentityRemoved bool                       `json:"client_identity_removed"`
-	NativeIdentityRemoved bool                       `json:"native_identity_removed"`
-	Completed             bool                       `json:"completed"`
-	Errors                []string                   `json:"errors,omitempty"`
+	Source            string                     `json:"source_commit"`
+	Token             string                     `json:"token"`
+	FSName            string                     `json:"fs_name"`
+	Attempted         bool                       `json:"attempted"`
+	Mutations         []*mdsCephFSMutation       `json:"mutations"`
+	Restart           *mdsCephFSRestart          `json:"restart,omitempty"`
+	Runtime           []*mdsCephFSDataRuntime    `json:"runtime"`
+	FlushJournal      *mdsCephFSDataFlushJournal `json:"flush_journal,omitempty"`
+	Config            map[string]string          `json:"config,omitempty"`
+	ConfigRestored    bool                       `json:"config_restored"`
+	OSDDrop           *mdsCephFSDataOSDDrop      `json:"osd_drop,omitempty"`
+	OSDConfigRestored bool                       `json:"osd_config_restored"`
+	OSDDropHistory    []*mdsCephFSDataOSDDrop    `json:"osd_drop_history,omitempty"`
+	OSDRestart        *mdsCephFSDataOSDRestart   `json:"osd_restart,omitempty"`
+	OSDRunning        bool                       `json:"osd_running"`
+	Reader            *mdsCephFSDataReader       `json:"reader,omitempty"`
+	ResidualSessions  []mdsSessionsNative        `json:"residual_owned_sessions"`
+	NamespaceChecked  bool                       `json:"namespace_checked"`
+	NamespaceRestored bool                       `json:"namespace_restored"`
+	NamespaceNote     string                     `json:"namespace_note,omitempty"`
+	Namespace         *mdsCephFSDataNative       `json:"namespace,omitempty"`
+	LayoutRestored    bool                       `json:"layout_restored"`
+	mdsCephFSBlocklistReceipt
+	ClientIdentityRemoved bool     `json:"client_identity_removed"`
+	NativeIdentityRemoved bool     `json:"native_identity_removed"`
+	Completed             bool     `json:"completed"`
+	Errors                []string `json:"errors,omitempty"`
 }
 
 // finishMDSCephFSData runs once, inside the cached MDS fresh cleanup and
@@ -1108,10 +1060,11 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
+	parent := ctx
+	ctx, stop := context.WithTimeout(parent, mdsDataBound)
 	defer stop()
 	receipt := mdsCephFSDataCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
-		NewBlocklist: []mdsSessionsBlock{}, RemovedBlocklist: []mdsCephFSRemovedBlock{}, KeptBlocklist: []mdsSessionsBlock{}}
+		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
 	if err := writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt); err != nil {
 		return err
 	}
@@ -1121,49 +1074,23 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	goName, nativeName := "mds-cephfs-data-"+s.token, "mds-cephfs-data-native-"+s.token
+
 	if x.baselineReady {
-		fail(c.mdsCephFSDataRestoreRuntime(ctx, &receipt))
+		restore, cancel := context.WithTimeout(ctx, mdsRestoreBound)
+		fail(c.mdsCephFSDataRestoreRuntime(restore, &receipt))
 		// The OSD override is restored before any native namespace readback.
-		fail(c.mdsCephFSDataRestoreOSDDrop(ctx, &receipt))
+		fail(c.mdsCephFSDataRestoreOSDDrop(restore, &receipt))
+		cancel()
 		receipt.OSDDropHistory = x.osdDropHistory
 		// A stopped OSD is started again before any native readback.
 		fail(c.mdsCephFSDataRestoreOSDRestart(ctx, &receipt))
 		// A background reader ends before any other native work.
-		fail(x.reader.awaitCleanup(ctx, &receipt))
-		sessions, _, err := c.mdsCephFSDataSessions(ctx)
-		fail(err)
-		goPresent := false
-		for _, session := range sessions {
-			if session.AuthID == goName || session.AuthID == nativeName {
-				receipt.ResidualSessions = append(receipt.ResidualSessions, session)
-				goPresent = goPresent || session.AuthID == goName
-			}
-		}
-		switch {
-		case err != nil:
-			receipt.NamespaceNote = "native session listing failed; namespace readback skipped"
-		case x.native == nil:
-			receipt.NamespaceNote = "native identity was never created; no native namespace mutation was possible"
-			receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.LayoutRestored = true, len(x.mutations) == 0, len(x.mutations) == 0
-		case x.restart.pending():
-			receipt.NamespaceNote = "owned restart remains unadopted; native namespace readback skipped"
-		case goPresent:
-			// A native mount could wait on capability revocations from a Go
-			// session whose process is gone. The filesystem removal discards it.
-			receipt.NamespaceNote = "Go session still present; namespace readback skipped and residual entries are discarded with the owned filesystem"
-		default:
-			_, native, err := c.mdsCephFSDataRunNative(ctx, "stat", "dir")
-			fail(err)
-			if err == nil {
-				receipt.Namespace, receipt.NamespaceChecked, receipt.NamespaceRestored = &native, true, !native.Stat.Exists
-				// The layout is gone with the directory, or was removed natively.
-				receipt.LayoutRestored = !native.Stat.Exists || native.LayoutAbsent
-				if !receipt.NamespaceRestored {
-					receipt.NamespaceNote = "the owned directory (with any snapshot, file or layout in it) remained; it is discarded with the owned filesystem"
-				}
-			}
-		}
+		reader, stopReader := context.WithTimeout(ctx, mdsReaderBound)
+		fail(x.reader.awaitCleanup(reader, &receipt))
+		stopReader()
+		check, stopCheck := context.WithTimeout(ctx, mdsCheckBound)
+		c.checkDataNamespace(check, &receipt, fail)
+		stopCheck()
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		fail(err)
 		if err == nil {
@@ -1179,52 +1106,15 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 					continue
 				}
 				receipt.NewBlocklist = append(receipt.NewBlocklist, entry)
-				kind, ownerErr := x.blockOwner(entry, armedGone)
-				fail(ownerErr)
-				if kind == "" {
-					receipt.KeptBlocklist = append(receipt.KeptBlocklist, entry)
-					receipt.BlocklistRestored = false
-					continue
-				}
-				if _, err := c.cluster.Ceph(ctx, "osd", "blocklist", "rm", entry.Address); err != nil {
-					receipt.BlocklistRestored = false
-					fail(err)
-					continue
-				}
-				receipt.RemovedBlocklist = append(receipt.RemovedBlocklist, mdsCephFSRemovedBlock{Kind: kind, Entry: entry})
 			}
-			if len(receipt.KeptBlocklist) != 0 {
-				fail(errors.New("MDS CephFS data acceptance kept new blocklist entries it cannot attribute to an owned session or restart"))
-			}
-			if len(receipt.RemovedBlocklist) != 0 {
-				final, err := c.mdsSessionsBlocklist(ctx)
-				fail(err)
-				receipt.FinalBlocklist = final
-				for _, removed := range receipt.RemovedBlocklist {
-					if err != nil || mdsSessionsFindBlock(final, removed.Entry.Address) != nil {
-						receipt.BlocklistRestored = false
-						fail(errors.New("owned blocklist entry remained after removal"))
-					}
-				}
-			}
+			receipt.restore(ctx, "MDS CephFS data", func(entry mdsSessionsBlock) (string, error) { return x.blockOwner(entry, armedGone) }, c.mdsCephFSBlocklistOps(), fail)
 		}
 	} else {
 		receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.LayoutRestored, receipt.BlocklistRestored, receipt.ConfigRestored, receipt.OSDConfigRestored = true, true, true, true, true, true
 		receipt.OSDRunning = true
 		receipt.NamespaceNote = "preparation ended before any owned namespace mutation was possible"
 	}
-	remove := func(config *ceph.ClientConfig, intent bool, label string) bool {
-		if config == nil {
-			if intent {
-				fail(fmt.Errorf("MDS CephFS data %s identity creation outcome is unknown", label))
-				return false
-			}
-			return true
-		}
-		err := config.Remove(ctx)
-		fail(err)
-		return err == nil
-	}
+	remove := cephFSRemover(parent, "MDS CephFS data", fail)
 	receipt.ClientIdentityRemoved = remove(x.goClient, x.goIntent, "client")
 	receipt.NativeIdentityRemoved = remove(x.native, x.nativeIntent, "native oracle")
 	for _, err := range errs {
@@ -1246,3 +1136,41 @@ var _ = collectDiagnosticFiles(
 	"mds-cephfs-data-result.json",
 	"mds-cephfs-data-results.json",
 )
+
+func (c *fixtureCluster) checkDataNamespace(ctx context.Context, receipt *mdsCephFSDataCleanup, fail func(error)) {
+	s, x := c.mdsFresh, c.mdsCephFSData
+	goName, nativeName := "mds-cephfs-data-"+s.token, "mds-cephfs-data-native-"+s.token
+	sessions, _, err := c.mdsCephFSDataSessions(ctx)
+	fail(err)
+	goPresent := false
+	for _, session := range sessions {
+		if session.AuthID == goName || session.AuthID == nativeName {
+			receipt.ResidualSessions = append(receipt.ResidualSessions, session)
+			goPresent = goPresent || session.AuthID == goName
+		}
+	}
+	switch {
+	case err != nil:
+		receipt.NamespaceNote = "native session listing failed; namespace readback skipped"
+	case x.native == nil:
+		receipt.NamespaceNote = "native identity was never created; no native namespace mutation was possible"
+		receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.LayoutRestored = true, len(x.mutations) == 0, len(x.mutations) == 0
+	case x.restart.pending():
+		receipt.NamespaceNote = "owned restart remains unadopted; native namespace readback skipped"
+	case goPresent:
+		// A native mount could wait on capability revocations from a Go
+		// session whose process is gone. The filesystem removal discards it.
+		receipt.NamespaceNote = "Go session still present; namespace readback skipped and residual entries are discarded with the owned filesystem"
+	default:
+		_, native, err := c.mdsCephFSDataRunNative(ctx, "stat", "dir")
+		fail(err)
+		if err == nil {
+			receipt.Namespace, receipt.NamespaceChecked, receipt.NamespaceRestored = &native, true, !native.Stat.Exists
+			// The layout is gone with the directory, or was removed natively.
+			receipt.LayoutRestored = !native.Stat.Exists || native.LayoutAbsent
+			if !receipt.NamespaceRestored {
+				receipt.NamespaceNote = "the owned directory (with any snapshot, file or layout in it) remained; it is discarded with the owned filesystem"
+			}
+		}
+	}
+}

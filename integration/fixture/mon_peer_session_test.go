@@ -45,7 +45,7 @@ func TestMonPeerSetupDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := strings.ReplaceAll(monPeerSessionWorker, "/out/", "./")
-	cmd := exec.Command("python3", "-c", monSetupStandIns+worker)
+	cmd := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", monSetupStandIns+worker)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if strings.Contains(string(output), "private-diagnostic") {

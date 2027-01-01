@@ -23,7 +23,7 @@ func TestMDSSessionsClosedProfileAndForeignCredentials(t *testing.T) {
 		env := mdsSessionsProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSSessionsIntegration$" || !p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
+		if err != nil || p.testRun != "^TestCephMDSSessionsIntegration$" || !p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute {
 			t.Fatal("MDS sessions did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		p.mdsFreshIdentity, p.mdsSessionsForeignIdentity = "client.readonly-owned", "client.foreign-owned"

@@ -666,15 +666,8 @@ prefix = '/' + directory
 parts = path.split('/')
 if not directory.startswith('ceph-msgr-ranks-') or '/' in directory or not (path == prefix or (path.startswith(prefix + '/') and len(parts) <= 5 and '..' not in parts and '' not in parts[1:])):
     raise ValueError('path outside the owned directory')
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-out = {'action': action, 'path': path}
+STAT_FLAGS = 0
+` + cephFSProbeStat + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()
@@ -1009,7 +1002,7 @@ func (c *fixtureCluster) mdsCephFSRankedOwned() func(string) bool {
 }
 
 func (c *fixtureCluster) mdsCephFSRanksTopology(ctx context.Context) (mdsCephFSRanksTopology, error) {
-	data, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err != nil {
 		return mdsCephFSRanksTopology{}, err
 	}
@@ -1018,7 +1011,7 @@ func (c *fixtureCluster) mdsCephFSRanksTopology(ctx context.Context) (mdsCephFSR
 
 // mdsCephFSRanksTell addresses one proven daemon by name.
 func (c *fixtureCluster) mdsCephFSRanksTell(ctx context.Context, d *mdsCephFSRanksDaemon, args ...string) ([]byte, error) {
-	return c.cluster.Ceph(ctx, append([]string{"tell", "mds." + d.Name}, args...)...)
+	return c.cephCommand(ctx, append([]string{"tell", "mds." + d.Name}, args...)...)
 }
 
 // mdsCephFSRanksSessions reads the sessions of one proven daemon with their
@@ -1518,7 +1511,7 @@ func (c *fixtureCluster) mdsCephFSRanksPlacement(ctx context.Context, action mds
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("placement last views %+v: %w", views, ctx.Err())
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
@@ -1552,7 +1545,7 @@ func (c *fixtureCluster) mdsCephFSRanksReplayEnable(ctx context.Context, id int6
 		return err
 	}
 	started := time.Now()
-	output, err := c.cluster.Ceph(ctx, "fs", "set", s.name, "allow_standby_replay", "true")
+	output, err := c.cephCommand(ctx, "fs", "set", s.name, "allow_standby_replay", "true")
 	r.AppliedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	if len(output) != 0 {
 		r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
@@ -1591,7 +1584,7 @@ func (c *fixtureCluster) mdsCephFSRanksReplayEnable(ctx context.Context, id int6
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("replay last topology %+v: %w", t, errors.Join(proofErr, ctx.Err()))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -1774,7 +1767,7 @@ func (c *fixtureCluster) mdsCephFSRanksTakeoverAct(ctx context.Context, id int64
 			return err
 		}
 		// The armed GID names exactly the proven rank-0 daemon incarnation.
-		output, err := c.cluster.Ceph(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
+		output, err := c.cephCommand(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
 		r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
 		if len(output) != 0 {
 			r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
@@ -1841,7 +1834,7 @@ func (c *fixtureCluster) mdsCephFSRanksTakeoverAct(ctx context.Context, id int64
 			}
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return fmt.Errorf("takeover last status %+v: %w", status, errors.Join(proofErr, ctx.Err()))
 			case <-time.After(250 * time.Millisecond):
 			}
 		}
@@ -1915,7 +1908,8 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	ctx, stop := context.WithTimeout(ctx, 100*time.Second)
+	parent := ctx
+	ctx, stop := context.WithTimeout(parent, mdsRankBound)
 	defer stop()
 	receipt := mdsCephFSRanksCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
 		Shape: x.shape, ReplayEnable: x.replayEnable, Runtime: x.runtime, ResidualSessions: []mdsSessionsNative{},
@@ -2064,18 +2058,7 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 		receipt.RuntimeRestored = true
 		receipt.NamespaceNote = "preparation ended before any owned mutation was possible"
 	}
-	remove := func(config *ceph.ClientConfig, intent bool, label string) bool {
-		if config == nil {
-			if intent {
-				fail(fmt.Errorf("MDS CephFS ranks %s identity creation outcome is unknown", label))
-				return false
-			}
-			return true
-		}
-		err := config.Remove(ctx)
-		fail(err)
-		return err == nil
-	}
+	remove := cephFSRemover(parent, "MDS CephFS ranks", fail)
 	receipt.ClientIdentityRemoved = remove(x.goClient, x.goIntent, "client")
 	receipt.NativeIdentityRemoved = remove(x.native, x.nativeIntent, "native oracle")
 	for _, err := range errs {

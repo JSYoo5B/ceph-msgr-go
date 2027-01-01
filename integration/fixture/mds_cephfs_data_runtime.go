@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
@@ -83,11 +81,7 @@ func (c *fixtureCluster) mdsCephFSDataAsokTimeout(ctx context.Context, timeout t
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.cluster.RunNativeCommand(ctx, d.Container, ceph.NativeCommand{Argv: append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + d.DaemonName + ".asok"}, args...), Timeout: timeout, MaxStdout: mdsCephFSDataJSONLimit, MaxStderr: 16 << 10, Label: "owned DATA MDS admin socket " + args[0]})
-	if err != nil || !p.Complete() || p.ExitCode != 0 {
-		return nil, errors.Join(err, errors.New("owned DATA MDS admin socket command did not complete"))
-	}
-	return bytes.TrimSpace(p.Stdout), nil
+	return c.ownedMDSCommand(ctx, d, timeout, mdsCephFSDataJSONLimit, args...)
 }
 func (c *fixtureCluster) mdsCephFSDataCheckDaemon(ctx context.Context, d mdsFreshDaemon) error {
 	data, err := c.mdsCephFSDataAsok(ctx, "status")
@@ -130,7 +124,12 @@ func (c *fixtureCluster) mdsCephFSDataApplyRuntime(ctx context.Context, d mdsFre
 		r.config = c.mdsCephFSDataRuntimeConfig(d, r.Kind)
 	}
 	if restore {
-		return r.config.restore(ctx, slices.Sorted(maps.Keys(r.Baseline)), r.Baseline, &r.RestoreReadback)
+		order := slices.Sorted(maps.Keys(r.Baseline))
+		// Lift the blackhole even if closing a debug window fails.
+		if i := slices.Index(order, "ms_blackhole_client"); i > 0 {
+			order[0], order[i] = order[i], order[0]
+		}
+		return r.config.restore(ctx, order, r.Baseline, &r.RestoreReadback)
 	}
 	if err := c.mdsCephFSDataReleaseDiscarded(ctx); err != nil {
 		return err

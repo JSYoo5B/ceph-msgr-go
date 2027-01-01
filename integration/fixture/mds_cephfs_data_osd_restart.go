@@ -191,7 +191,7 @@ func (c *fixtureCluster) mdsCephFSDataOSDStoreReadback(ctx context.Context) (mds
 // each CLI call bounded by 15 seconds.
 func (c *fixtureCluster) mdsCephFSDataOSDView(ctx context.Context, id int) (mdsCephFSDataOSDState, error) {
 	call, stop := context.WithTimeout(ctx, 15*time.Second)
-	data, err := c.cluster.Ceph(call, "osd", "dump", "--format", "json")
+	data, err := c.cephCommand(call, "osd", "dump", "--format", "json")
 	stop()
 	if err != nil {
 		return mdsCephFSDataOSDState{}, err
@@ -201,7 +201,7 @@ func (c *fixtureCluster) mdsCephFSDataOSDView(ctx context.Context, id int) (mdsC
 		return state, err
 	}
 	call, stop = context.WithTimeout(ctx, 15*time.Second)
-	pgs, err := c.cluster.Ceph(call, "pg", "ls", "--format", "json")
+	pgs, err := c.cephCommand(call, "pg", "ls", "--format", "json")
 	stop()
 	if err != nil {
 		return state, err
@@ -305,7 +305,6 @@ func (c *fixtureCluster) mdsCephFSDataAwaitOSD(ctx context.Context, r *mdsCephFS
 	for {
 		after, err := c.mdsCephFSDataOSDView(ctx, id)
 		r.Views++
-		r.LastError = ""
 		if err != nil {
 			r.LastError = err.Error()
 		} else {
@@ -318,7 +317,7 @@ func (c *fixtureCluster) mdsCephFSDataAwaitOSD(ctx context.Context, r *mdsCephFS
 		select {
 		case <-ctx.Done():
 			r.State, r.WaitMillis = "wait-uncertain", time.Since(begin).Milliseconds()
-			r.Error = fmt.Sprintf("DATA OSD did not come back with every PG active: %v", errors.Join(err, ctx.Err()))
+			r.Error = fmt.Sprintf("DATA OSD did not come back with every PG active (last view=%+v, last error=%s): %v", r.LastView, r.LastError, ctx.Err())
 			return errors.Join(errors.New(r.Error), c.mdsCephFSDataJournal())
 		case <-tick.C:
 		}
@@ -340,9 +339,11 @@ func (c *fixtureCluster) mdsCephFSDataRestoreOSDRestart(ctx context.Context, rec
 		return err
 	}
 	dump := func(ctx context.Context) ([]byte, error) {
-		return c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+		return c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	}
-	view, err := restoreOSDRestart(ctx, r, daemon, d.ID, d, dump, 500*time.Millisecond)
+	wait, cancel := context.WithTimeout(ctx, mdsCephFSDataOSDRestartWait)
+	defer cancel()
+	view, err := restoreOSDRestart(wait, r, daemon, d.ID, d, dump, 500*time.Millisecond)
 	if err == nil {
 		r.CleanupView, receipt.OSDRunning = view, true
 	}

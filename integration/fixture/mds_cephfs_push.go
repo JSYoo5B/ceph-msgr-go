@@ -304,7 +304,7 @@ func (c *fixtureCluster) mdsCephFSPushWaitConfig(ctx context.Context, min, max u
 		}
 		select {
 		case <-ctx.Done():
-			return state, fmt.Errorf("MDS daemon recall settings did not reach %d/%d: %w", min, max, ctx.Err())
+			return state, fmt.Errorf("MDS daemon recall settings did not reach %d/%d (last %+v): %w", min, max, state, ctx.Err())
 		case <-tick.C:
 		}
 	}
@@ -315,7 +315,7 @@ func (c *fixtureCluster) mdsCephFSPushWaitConfig(ctx context.Context, min, max u
 // option may have a central entry, so restoration is exact.
 func (c *fixtureCluster) prepareMDSCephFSPush(ctx context.Context, out string) error {
 	s, x := c.mdsFresh, c.mdsCephFS
-	data, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -380,15 +380,8 @@ def owned(p):
 snapshot = len(path.split('/')) == 5
 if not owned(path) or (action == 'rename' and (len(extra) != 1 or not owned(extra[0]) or snapshot or len(extra[0].split('/')) == 5)):
     raise ValueError('path outside the owned directory')
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-out = {'action': action, 'path': path}
+STAT_FLAGS = 0
+` + cephFSProbeStat + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()

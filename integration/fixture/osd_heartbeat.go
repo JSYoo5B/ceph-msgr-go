@@ -127,7 +127,7 @@ type osdHeartbeatScope struct {
 }
 
 func (c *fixtureCluster) osdHeartbeatMap(ctx context.Context) (osdHeartbeatMap, error) {
-	data, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	if err != nil {
 		return osdHeartbeatMap{}, fmt.Errorf("native osd dump: %w", err)
 	}
@@ -199,7 +199,7 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 			{"mon", "mon_osd_min_down_reporters", &s.receipt.MinReporters},
 			{"mon", "mon_osd_reporter_subtree_level", &s.receipt.SubtreeLevel},
 		} {
-			value, err := c.cluster.Ceph(ctx, "config", "get", setting.who, setting.name)
+			value, err := c.cephCommand(ctx, "config", "get", setting.who, setting.name)
 			if err != nil {
 				return fmt.Errorf("native config get %s %s: %w", setting.who, setting.name, err)
 			}
@@ -269,7 +269,7 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 		if err != nil {
 			return fmt.Errorf("read the logs of osd.%d: %w", id, err)
 		}
-		log, err := c.cluster.Ceph(ctx, "log", "last", strconv.Itoa(osdHeartbeatLogLines), "info", "cluster")
+		log, err := c.cephCommand(ctx, "log", "last", strconv.Itoa(osdHeartbeatLogLines), "info", "cluster")
 		if err != nil {
 			return fmt.Errorf("native log last: %w", err)
 		}

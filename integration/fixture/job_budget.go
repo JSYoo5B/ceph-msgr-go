@@ -84,7 +84,7 @@ func loadJobBudget(getenv func(string) string) (jobBudget, error) {
 // diagnostics on failure, the fixture's bounded termination and the
 // read-only removal proof of the cold-bootstrap fixture after it.
 func teardownReserve(p profile) time.Duration {
-	reserve := diagnosticsReserve + p.cleanupBudget()
+	reserve := diagnosticsReserve + p.cleanupBudget() + 2*removalBudget
 	if p.mgrServiceColdBootstrap() {
 		reserve += coldBootstrapProofBudget
 	}
@@ -97,7 +97,7 @@ func teardownReserve(p profile) time.Duration {
 func afterSuiteReserve(p profile) time.Duration {
 	var reserve time.Duration
 	if p.mdsFresh {
-		reserve += mdsFreshFinishMax
+		reserve += p.mdsFinishBudget()
 	}
 	if p.rbdBase {
 		reserve += rbdBaseFinishBudget

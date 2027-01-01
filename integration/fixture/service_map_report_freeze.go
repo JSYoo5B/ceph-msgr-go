@@ -248,6 +248,10 @@ func (c *fixtureCluster) serviceMapReportFreezeControl(ctx context.Context, out 
 			r.Daemons = append(r.Daemons, serviceMapFreezeChange(ctx, "mon."+mon.DaemonName, "mon_mgr_beacon_grace", grace, mon.AdminSocket))
 		}
 	}
+	if fields[2] == "on" && (err != nil || len(mons) == 0 || slices.ContainsFunc(r.Daemons, func(d serviceMapFreezeDaemon) bool { return d.Error != "" })) {
+		r.Error = errors.Join(errors.New("MGR beacons unchanged: MON grace was not confirmed"), err).Error()
+		return writeServiceMapFreezeReceipt(out, r)
+	}
 	if managers, err := c.cluster.Managers(ctx); err != nil {
 		errs = append(errs, err)
 	} else {

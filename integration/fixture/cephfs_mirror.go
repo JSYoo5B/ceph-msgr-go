@@ -830,7 +830,7 @@ func (c *fixtureCluster) cephFSMirrorFinish(ctx context.Context, s *cephFSMirror
 			if err := s.source.Remove(ctx); err != nil {
 				return err
 			}
-			setting, err := c.cluster.Ceph(ctx, "config", "get", "mon", "mon_allow_pool_delete")
+			setting, err := c.cephCommand(ctx, "config", "get", "mon", "mon_allow_pool_delete")
 			r.Cleanup.PoolDeletionAfter = strings.TrimSpace(string(setting))
 			if err != nil || r.Cleanup.PoolDeletionAfter != "false" {
 				return errors.Join(err, fmt.Errorf("pool deletion setting after the removal is %q", r.Cleanup.PoolDeletionAfter))
@@ -857,12 +857,12 @@ func (c *fixtureCluster) cephFSMirrorFinish(ctx context.Context, s *cephFSMirror
 	r.Cleanup.Containers = len(s.owned)
 	for id := range s.owned {
 		if _, err := engine.ContainerInspect(ctx, id, client.ContainerInspectOptions{}); !errdefs.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("owned container removal not independently confirmed: %v", err))
+			errs = append(errs, removalFailure("owned container", id, err))
 		}
 	}
 	if network != "" {
 		if _, err := engine.NetworkInspect(ctx, network, client.NetworkInspectOptions{}); !errdefs.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("destination network removal not independently confirmed: %v", err))
+			errs = append(errs, removalFailure("destination network", network, err))
 		} else {
 			r.Cleanup.Network = true
 		}
@@ -880,7 +880,7 @@ func (c *fixtureCluster) cephFSMirrorFinish(ctx context.Context, s *cephFSMirror
 // cephFSMirrorSourceLeft lists the source cluster's filesystems and the pools
 // of the owned source filesystem that remain.
 func (c *fixtureCluster) cephFSMirrorSourceLeft(ctx context.Context) ([]string, []string, error) {
-	raw, err := c.cluster.Ceph(ctx, "fs", "ls", "--format", "json")
+	raw, err := c.cephCommand(ctx, "fs", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -896,7 +896,7 @@ func (c *fixtureCluster) cephFSMirrorSourceLeft(ctx context.Context) ([]string, 
 			left = append(left, fs.Name)
 		}
 	}
-	raw, err = c.cluster.Ceph(ctx, "osd", "pool", "ls", "--format", "json")
+	raw, err = c.cephCommand(ctx, "osd", "pool", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -919,7 +919,7 @@ func (c *fixtureCluster) cephFSMirrorSourceLeft(ctx context.Context) ([]string, 
 // (pybind/mgr/mirroring/fs/notify.py InstanceWatcher and
 // snapshot_mirror.py update_instances at v20.2.4).
 func (c *fixtureCluster) cephFSMirrorBlocklist(ctx context.Context, peer netip.Addr) ([]string, error) {
-	raw, err := c.cluster.Ceph(ctx, "osd", "blocklist", "ls", "--format", "json")
+	raw, err := c.cephCommand(ctx, "osd", "blocklist", "ls", "--format", "json")
 	if err != nil {
 		return nil, err
 	}

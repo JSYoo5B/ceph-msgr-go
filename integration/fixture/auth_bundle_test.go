@@ -77,7 +77,12 @@ func (f *fakeAuthBundleSources) QuorumStatus(ctx context.Context) (ceph.QuorumSt
 	}
 	return ceph.QuorumStatus{QuorumNames: []string{"a", "b", "c"}}, nil
 }
-func (f *fakeAuthBundleSources) OwnedManagers() []string { return []string{"a", "b"} }
+func (f *fakeAuthBundleSources) OwnedManagers(ctx context.Context) ([]string, error) {
+	if err := f.wait(ctx); err != nil {
+		return nil, err
+	}
+	return []string{"a", "b"}, nil
+}
 func (f *fakeAuthBundleSources) ContainerInstance(ctx context.Context, kind, name string) (string, string, error) {
 	f.record("container " + kind + "." + name)
 	if err := f.wait(ctx); err != nil {

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -335,28 +334,9 @@ def owned(p):
 if not owned(path):
     raise ValueError('path outside the owned directory')
 snap = '.snap' in path.split('/')
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-def flock_state():
-    s = fs.statx(path, 0x13cf, 0)
-    if s['size'] != 0:
-        raise ValueError('flock probe file is not empty')
-    fd = fs.open(path, os.O_RDONLY, 0)
-    try:
-        data = fs.read(fd, 0, 1)
-    finally:
-        fs.close(fd)
-    if len(data) != 0:
-        raise ValueError('flock probe file changed while reading')
-    return {'ino': s['ino'], 'size': s['size'], 'version': s['version'],
-            'mtime': int(s['mtime'].timestamp()), 'data_hex': data.hex()}
-` + mdsCephFSFcntlProbePython + `out = {'action': action, 'path': path}
+STAT_FLAGS = 0
+` + cephFSProbeStat + `FLOCK_BYTES = 0
+` + cephFSProbeFlock + mdsCephFSFcntlProbePython + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()
@@ -626,90 +606,54 @@ var mdsCephFSCompletionLogMarkers = []string{
 	"ignoring msg from not-open session", "ignoring sessionless msg", "missing required features",
 }
 
-// filterMDSCephFSCompletionLog keeps the lines of one client: its GlobalID,
-// its address nonce on a client message, a blackholed client message or a
-// closed marker. Lines are truncated; the result is bounded.
-func filterMDSCephFSCompletionLog(lines []string, gid uint64, nonce uint32) ([]string, int) {
+// newCompletionLogFilter maintains a bounded result while the daemon log
+// streams past. A cap line belongs to the preceding client's reconnect
+// handler only until another handler appears.
+func newCompletionLogFilter(kind string, gid uint64, nonce uint32, mark int) (*mdsCephFSCompletionLog, func(string)) {
+	result := &mdsCephFSCompletionLog{Mark: mark, GlobalID: gid, Nonce: nonce, Lines: []string{}}
 	client := "client." + strconv.FormatUint(gid, 10)
 	address := ":0/" + strconv.FormatUint(uint64(nonce), 10) + " "
 	messages := []string{"client_reply(", "client_caps(", "client_lease(", "client_session(", "client_snap(", "client_request(", "client_reconnect("}
-	kept, dropped := []string{}, 0
-	for _, line := range lines {
-		match := false
-		if i := strings.Index(line, client); i >= 0 {
-			rest := line[i+len(client):]
-			match = rest == "" || strings.ContainsRune(":) ,]", rune(rest[0]))
-		}
-		hasMessage := slices.ContainsFunc(messages, func(m string) bool { return strings.Contains(line, m) })
-		match = match || strings.Contains(line, " blackhole ") && hasMessage || strings.Contains(line, address) && hasMessage ||
-			slices.ContainsFunc(mdsCephFSCompletionLogMarkers, func(m string) bool { return strings.Contains(line, m) })
-		if !match {
-			continue
-		}
-		if len(kept) == mdsCephFSCompletionLogLines {
-			dropped++
-			continue
-		}
-		if len(line) > mdsCephFSCompletionLogLineBytes {
-			line = line[:mdsCephFSCompletionLogLineBytes]
-		}
-		kept = append(kept, line)
-	}
-	return kept, dropped
-}
-
-// filterMDSCephFSReconnectHandlers preserves source order and exact client
-// attribution. Handler lines directly record native MClientReconnect.more.
-func filterMDSCephFSReconnectHandlers(lines []string, gid uint64) []string {
-	prefix := "handle_client_reconnect client." + strconv.FormatUint(gid, 10)
-	var result []string
-	for _, line := range lines {
-		at := strings.Index(line, prefix)
-		if at < 0 {
-			continue
-		}
-		tail := strings.TrimSpace(line[at+len(prefix):])
-		if tail == "" || tail == "(more)" {
-			result = append(result, line)
-		}
-	}
-	return result
-}
-
-// filterMDSCephFSReconnectCaps keeps, in source order, this client's reconnect
-// handler lines and the "open cap realm" lines that follow each of them. At
-// debug_mds 15 Server::handle_client_reconnect writes that line once per
-// capability it reconnects on a cached auth inode, in the branch that also
-// recovers the capability's file locks, and it handles one message at a time.
-// Lines after another client's handler line are not attributed. The result is
-// bounded and its lines are truncated.
-func filterMDSCephFSReconnectCaps(lines []string, gid uint64) ([]string, int) {
 	const handler = "handle_client_reconnect client."
-	own := handler + strconv.FormatUint(gid, 10)
-	kept, dropped, inside := []string{}, 0, false
-	for _, line := range lines {
-		if at := strings.Index(line, handler); at >= 0 {
-			inside = false
-			if strings.HasPrefix(line[at:], own) {
-				tail := strings.TrimSpace(line[at+len(own):])
-				inside = tail == "" || tail == "(more)"
+	own := "handle_client_reconnect " + client
+	inside := false
+	return result, func(line string) {
+		result.Total++
+		if result.Total <= mark || kind == "mds-log-mark" {
+			return
+		}
+		switch kind {
+		case "reconnect-cap-log", "reconnect-log":
+			if at := strings.Index(line, handler); at >= 0 {
+				inside = false
+				if strings.HasPrefix(line[at:], own) {
+					tail := strings.TrimSpace(line[at+len(own):])
+					inside = tail == "" || tail == "(more)"
+				}
+				if !inside {
+					return
+				}
+			} else if kind != "reconnect-cap-log" || !inside || !strings.Contains(line, " open cap realm ") {
+				return
 			}
-			if !inside {
-				continue
+		default:
+			match := false
+			if i := strings.Index(line, client); i >= 0 {
+				rest := line[i+len(client):]
+				match = rest == "" || strings.ContainsRune(":) ,]", rune(rest[0]))
 			}
-		} else if !inside || !strings.Contains(line, " open cap realm ") {
-			continue
+			hasMessage := slices.ContainsFunc(messages, func(m string) bool { return strings.Contains(line, m) })
+			addressed := hasMessage && (strings.Contains(line, " blackhole ") || strings.Contains(line, address))
+			if !match && !addressed && !slices.ContainsFunc(mdsCephFSCompletionLogMarkers, func(m string) bool { return strings.Contains(line, m) }) {
+				return
+			}
 		}
-		if len(kept) == mdsCephFSCompletionLogLines {
-			dropped++
-			continue
+		if len(result.Lines) == mdsCephFSCompletionLogLines {
+			result.Dropped++
+			return
 		}
-		if len(line) > mdsCephFSCompletionLogLineBytes {
-			line = line[:mdsCephFSCompletionLogLineBytes]
-		}
-		kept = append(kept, line)
+		result.Lines = append(result.Lines, strings.Clone(line[:min(len(line), mdsCephFSCompletionLogLineBytes)]))
 	}
-	return kept, dropped
 }
 
 type mdsCephFSCompletionLog struct {
@@ -954,13 +898,7 @@ func (c *fixtureCluster) mdsCephFSCompletionAsok(ctx context.Context, timeout ti
 	if err != nil {
 		return nil, err
 	}
-	argv := append([]string{"ceph", "--admin-daemon", "/var/run/ceph/ceph-mds." + daemon.DaemonName + ".asok"}, args...)
-	process, err := c.cluster.RunNativeCommand(ctx, daemon.Container, ceph.NativeCommand{Argv: argv, Timeout: timeout, MaxStdout: mdsCephFSCompletionJSONLimit, MaxStderr: 16 << 10,
-		Label: "owned MDS admin socket " + args[0]})
-	if err != nil || !process.Complete() || process.ExitCode != 0 {
-		return nil, errors.Join(err, fmt.Errorf("owned MDS admin socket %s did not complete (exit %d, timed out %v)", args[0], process.ExitCode, process.TimedOut))
-	}
-	return bytes.TrimSpace(process.Stdout), nil
+	return c.ownedMDSCommand(ctx, daemon, timeout, mdsCephFSCompletionJSONLimit, args...)
 }
 
 func (c *fixtureCluster) mdsCephFSCompletionStatus(ctx context.Context) (mdsCephFSCompletionDaemonStatus, error) {
@@ -1008,42 +946,53 @@ func (c *fixtureCluster) mdsCephFSCompletionSessions(ctx context.Context, gids .
 	return sessions, completed, err
 }
 
-// mdsCephFSCompletionLogLines reads the owned daemon's container output (its
-// log) line by line, bounded.
-func (c *fixtureCluster) mdsCephFSCompletionLogLines(ctx context.Context) ([]string, error) {
+// scanCompletionLog counts every line, including a final unterminated
+// one. Keep the same prefix for matching even for a multi-megabyte line.
+func scanCompletionLog(reader io.Reader, visit func(string)) error {
+	buffered := bufio.NewReaderSize(reader, 64<<10)
+	const limit = 4 * mdsCephFSCompletionLogLineBytes
+	line := make([]byte, 0, limit)
+	for {
+		part, err := buffered.ReadSlice('\n')
+		line = append(line, part[:min(limit-len(line), len(part))]...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if len(line) > 0 {
+			visit(strings.TrimRight(string(line), "\r\n"))
+			line = line[:0]
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (c *fixtureCluster) completionLog(ctx context.Context, action mdsCephFSCompletionAction, result *mdsCephFSCompletionResult) error {
 	daemon, err := c.mdsCephFSCompletionDaemon()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var lines []string
-	err = scanContainerLog(ctx, daemon.Logs, mdsCephFSCompletionLogBytes, func(reader io.Reader) error {
-		buffered := bufio.NewReaderSize(reader, 64<<10)
-		for {
-			line, err := buffered.ReadString('\n')
-			if len(line) > 0 {
-				line = strings.TrimRight(line, "\r\n")
-				if len(line) > 4*mdsCephFSCompletionLogLineBytes {
-					line = line[:4*mdsCephFSCompletionLogLineBytes]
-				}
-				lines = append(lines, line)
-			}
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-		}
-	})
+	x := c.mdsCephFSCompletion
+	log, visit := newCompletionLogFilter(action.name, action.gid, action.nonce, x.logMark)
+	err = scanContainerLog(ctx, daemon.Logs, mdsCephFSCompletionLogBytes, func(reader io.Reader) error { return scanCompletionLog(reader, visit) })
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return lines, nil
+	if action.name == "mds-log-mark" {
+		x.logMark = log.Total
+	}
+	log.Mark = min(log.Total, x.logMark)
+	result.Log = log
+	return nil
 }
 
 func (c *fixtureCluster) mdsCephFSCompletionRankStatus(ctx context.Context, armed uint64) (mdsCephFSRankStatus, error) {
 	s, x := c.mdsFresh, c.mdsCephFSCompletion
-	data, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err != nil {
 		return mdsCephFSRankStatus{}, err
 	}
@@ -1113,7 +1062,7 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 			return errors.New("MDS CephFS completion acceptance refuses to adopt an existing central entry of a setting it changes")
 		}
 	}
-	data, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -1121,40 +1070,12 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 		return errors.Join(err, errors.New("MDS CephFS completion acceptance requires a filesystem that already allows snapshots"))
 	}
 	x.baselineReady = true
-	x.goIntent = true
-	if err := c.mdsCephFSCompletionJournal(); err != nil {
+	if err := c.provisionCephFS(ctx, c.mdsCephFSCompletionJournal,
+		cephFSIdentity{name: "mds-cephfs-completion-" + s.token, caps: mdsCephFSCompletionGoCapsFor(c.profile, s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-completion.key")},
+		cephFSIdentity{name: "mds-cephfs-completion-native-" + s.token, caps: mdsCephFSCompletionNativeCapsFor(c.profile, s.name), intent: &x.nativeIntent, client: &x.native},
+	); err != nil {
 		return err
 	}
-	if x.goClient, err = c.cluster.CreateClient(ctx, "mds-cephfs-completion-"+s.token, mdsCephFSCompletionGoCapsFor(c.profile, s.name)); err != nil {
-		return fmt.Errorf("create dedicated MDS CephFS completion identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.goClient.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs-completion.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	x.nativeIntent = true
-	if err := c.mdsCephFSCompletionJournal(); err != nil {
-		return err
-	}
-	if x.native, err = c.cluster.CreateClient(ctx, "mds-cephfs-completion-native-"+s.token, mdsCephFSCompletionNativeCapsFor(c.profile, s.name)); err != nil {
-		return fmt.Errorf("create dedicated native CephFS completion identity: %w", err)
-	}
-	nativeKeyring, err := connectionKeyring(x.native.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	if _, err := mdsSessionsKeyringSecret(nativeKeyring); err != nil {
-		return err
-	}
-	// The native-only key stays in memory and reaches each worker on its
-	// standard input (runKeyedNative); no host keyring file is written.
 	c.profile.mdsCephFSCompletionIdentity = "client.mds-cephfs-completion-" + s.token
 	if err := errors.Join(c.mdsCephFSCompletionJournal(), c.mdsCephFSCompletionWriteTarget()); err != nil {
 		return err
@@ -1213,7 +1134,7 @@ func (c *fixtureCluster) mdsCephFSCompletionControl(ctx context.Context, out str
 	x.lastRequestID = id
 	started := time.Now()
 	result := mdsCephFSCompletionResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
-		FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
+		FSCID: s.oracle.FSCID, FSName: s.name, Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
 		result.ObservedUTC = time.Now().UTC().Format(time.RFC3339Nano)
@@ -1222,18 +1143,7 @@ func (c *fixtureCluster) mdsCephFSCompletionControl(ctx context.Context, out str
 		}
 		resultErr = errors.Join(resultErr, writeMDSFreshJSON(out, "mds-cephfs-completion-result.json", result))
 	}()
-	checkIdentity := func() error {
-		current, err := c.readMDSFreshOracle(ctx)
-		if err != nil {
-			return err
-		}
-		owned := x.current
-		if current.FSID != s.oracle.FSID || current.FSCID != s.oracle.FSCID || current.MDS.GID != owned.GID || current.MDS.Endpoint != owned.Endpoint || current.MDS.Nonce != owned.Nonce ||
-			current.MDS.Incarnation != owned.Incarnation || current.MDS.Name != owned.Name || current.MDS.Rank != 0 || current.MetadataPool != s.oracle.MetadataPool || !reflect.DeepEqual(current.DataPools, s.oracle.DataPools) {
-			return errors.New("MDS CephFS completion native target changed during the owned action")
-		}
-		return nil
-	}
+
 	if r := x.pending(); r != nil {
 		// Between fire and adopt only transitional reads and daemon-local
 		// diagnostics of the respawned owned daemon are admitted.
@@ -1273,14 +1183,14 @@ func (c *fixtureCluster) mdsCephFSCompletionControl(ctx context.Context, out str
 			return err
 		}
 	default:
-		if err := checkIdentity(); err != nil {
+		if err := c.checkCephFSTarget(ctx, x.current); err != nil {
 			return err
 		}
 		if err := c.mdsCephFSCompletionAct(ctx, id, action, &result); err != nil {
 			return err
 		}
 	}
-	if err := checkIdentity(); err != nil {
+	if err := c.checkCephFSTarget(ctx, x.current); err != nil {
 		return err
 	}
 	result.IdentityChecked = true
@@ -1425,37 +1335,8 @@ func (c *fixtureCluster) mdsCephFSCompletionDaemonAct(ctx context.Context, id in
 		values, err := c.mdsCephFSCompletionConfig(ctx)
 		result.Config = values
 		return err
-	case "mds-log-mark":
-		lines, err := c.mdsCephFSCompletionLogLines(ctx)
-		if err != nil {
-			return err
-		}
-		x.logMark = len(lines)
-		result.Log = &mdsCephFSCompletionLog{Mark: x.logMark, Total: len(lines), Lines: []string{}}
-		return nil
-	case "mds-log", "reconnect-log", "reconnect-cap-log":
-		lines, err := c.mdsCephFSCompletionLogLines(ctx)
-		if err != nil {
-			return err
-		}
-		mark := min(x.logMark, len(lines))
-		selected := lines[mark:]
-		if action.name == "reconnect-cap-log" {
-			// Its own closed filter: the per-capability lines name an inode,
-			// not the client, so the general client filter would drop them.
-			kept, dropped := filterMDSCephFSReconnectCaps(selected, action.gid)
-			result.Log = &mdsCephFSCompletionLog{Mark: mark, Total: len(lines), Lines: kept, Dropped: dropped, GlobalID: action.gid, Nonce: action.nonce}
-			return nil
-		}
-		if action.name == "reconnect-log" {
-			// This read-only oracle keeps only this client's fragment handler
-			// lines before the general bounded filter. Large retained cap sets
-			// otherwise fill that filter with unrelated cap recovery details.
-			selected = filterMDSCephFSReconnectHandlers(selected, action.gid)
-		}
-		kept, dropped := filterMDSCephFSCompletionLog(selected, action.gid, action.nonce)
-		result.Log = &mdsCephFSCompletionLog{Mark: mark, Total: len(lines), Lines: kept, Dropped: dropped, GlobalID: action.gid, Nonce: action.nonce}
-		return nil
+	case "mds-log-mark", "mds-log", "reconnect-log", "reconnect-cap-log":
+		return c.completionLog(ctx, action, result)
 	}
 	kind, restore := action.name, false
 	if k := mdsCephFSCompletionRestoreOf(action.name); k != "" {
@@ -1632,7 +1513,7 @@ func (c *fixtureCluster) mdsCephFSCompletionWaitConfig(ctx context.Context, name
 		}
 		select {
 		case <-wait.Done():
-			return value, fmt.Errorf("MDS daemon %s did not reach %s: %w", name, want, wait.Err())
+			return value, fmt.Errorf("MDS daemon %s did not reach %s (last %q): %w", name, want, value, wait.Err())
 		case <-tick.C:
 		}
 	}
@@ -1770,12 +1651,14 @@ func (c *fixtureCluster) mdsCephFSCompletionEvict(ctx context.Context, id int64,
 	for {
 		sessions, _, err := c.mdsCephFSCompletionSessions(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSCompletionJournal())
 		}
 		present := slices.ContainsFunc(sessions, func(n mdsSessionsNative) bool { return n.ID == gid })
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSCompletionJournal())
 		}
 		if entry := mdsSessionsFindBlock(blocks, victim.Address); entry != nil && !present {
 			m.State, m.Until = "evicted", entry.Until
@@ -1783,7 +1666,7 @@ func (c *fixtureCluster) mdsCephFSCompletionEvict(ctx context.Context, id int64,
 		}
 		select {
 		case <-ctx.Done():
-			err := fmt.Errorf("MDS CephFS completion eviction did not remove the session and blocklist its address: %w", ctx.Err())
+			err := fmt.Errorf("MDS CephFS completion eviction did not remove the session and blocklist its address (present=%t, entries=%d): %w", present, len(blocks), ctx.Err())
 			m.State, m.Error = "uncertain", err.Error()
 			return errors.Join(err, c.mdsCephFSCompletionJournal())
 		case <-tick.C:
@@ -1855,7 +1738,7 @@ func (c *fixtureCluster) mdsCephFSCompletionRestartAct(ctx context.Context, id i
 		if err := c.mdsCephFSCompletionJournal(); err != nil {
 			return err
 		}
-		output, err := c.cluster.Ceph(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
+		output, err := c.cephCommand(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
 		r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
 		if len(output) != 0 {
 			r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
@@ -1983,7 +1866,8 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	ctx, stop := context.WithTimeout(ctx, 100*time.Second)
+	parent := ctx
+	ctx, stop := context.WithTimeout(parent, mdsRankBound)
 	defer stop()
 	receipt := mdsCephFSCompletionCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Runtime: x.runtime, Central: x.central,
 		Restarts: x.restarts, ResidualSessions: []mdsSessionsNative{}, mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
@@ -2000,78 +1884,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 		receipt.ConfigRestored, receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.BlocklistRestored = true, true, true, true
 		receipt.NamespaceNote = "preparation ended before any owned mutation was possible"
 	} else {
-		// An unjoinable filesystem never gets its rank back: restore that
-		// before anything expects an active incarnation.
-		joinable, err := c.mdsCephFSCharmapJoinableReconcile(ctx)
-		receipt.JoinableRestored = joinable
-		fail(err)
-		// A pending restart: wait for the respawned daemon to become active
-		// (it does so by itself once its reconnect window closes).
-		if r := x.pending(); r != nil {
-			wait, stopWait := context.WithTimeout(ctx, 60*time.Second)
-			for {
-				status, err := c.mdsCephFSCompletionRankStatus(wait, r.Armed.GID)
-				if err == nil && status.Rank0 != nil && status.Rank0.State == "up:active" && status.Rank0.GID != r.Armed.GID {
-					receipt.PendingRestartActive = true
-					break
-				}
-				if wait.Err() != nil {
-					fail(errors.New("a fired owned restart did not reach an active incarnation"))
-					break
-				}
-				time.Sleep(500 * time.Millisecond)
-			}
-			stopWait()
-		}
-		gid := x.current.GID
-		if status, err := c.mdsCephFSCompletionStatus(ctx); err == nil {
-			gid = status.GID
-		} else {
-			fail(err)
-		}
-		for _, r := range x.runtime {
-			if !r.active() {
-				continue
-			}
-			if r.IncarnationGID != gid {
-				r.State = "discarded-by-restart"
-				continue
-			}
-			err := c.mdsCephFSCompletionApplyRuntime(ctx, r, true)
-			r.State = "restored"
-			if err != nil {
-				r.State, r.Error = "restore-uncertain", err.Error()
-			}
-			fail(err)
-		}
-		fail(c.mdsCephFSCompletionReleaseDiscarded(ctx))
-		for _, o := range x.central {
-			if o.handle == nil || o.State == "restored" {
-				continue
-			}
-			err := o.handle.Restore(ctx)
-			if err == nil {
-				o.State = "restored"
-			}
-			fail(err)
-		}
-		restored, err := c.mdsCephFSCharmapReconcile(ctx)
-		receipt.CharmapRequiredRestored = restored
-		fail(err)
-		fail(c.mdsCephFSCompletionJournal())
-		config, err := c.mdsCephFSCompletionConfig(ctx)
-		fail(err)
-		receipt.Config = config
-		centralErr := c.mdsCephFSCompletionNoCentral(ctx)
-		fail(centralErr)
-		receipt.ConfigRestored = err == nil && centralErr == nil
-		for _, name := range []string{"ms_blackhole_client", "mds_early_reply", "mds_log_pause", "debug_mds", "debug_ms", "mds_deny_all_reconnect",
-			"mds_client_delegate_inos_pct", "mds_allow_async_dirops"} {
-			if config[name] != x.baselineConfig[name] {
-				receipt.ConfigRestored = false
-				fail(fmt.Errorf("MDS daemon %s=%s differs from baseline %s", name, config[name], x.baselineConfig[name]))
-			}
-		}
+		gid := c.restoreCompletionSettings(ctx, &receipt, fail)
 		sessions, _, err := c.mdsCephFSCompletionSessions(ctx)
 		fail(err)
 		goPresent := false
@@ -2114,18 +1927,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 			c.mdsCephFSCompletionRestoreBlocklist(ctx, &receipt, fail)
 		}
 	}
-	remove := func(config *ceph.ClientConfig, intent bool, label string) bool {
-		if config == nil {
-			if intent {
-				fail(fmt.Errorf("MDS CephFS completion %s identity creation outcome is unknown", label))
-				return false
-			}
-			return true
-		}
-		err := config.Remove(ctx)
-		fail(err)
-		return err == nil
-	}
+	remove := cephFSRemover(parent, "MDS CephFS completion", fail)
 	receipt.ClientIdentityRemoved = remove(x.goClient, x.goIntent, "client")
 	receipt.NativeIdentityRemoved = remove(x.native, x.nativeIntent, "native oracle")
 	for _, err := range errs {
@@ -2172,3 +1974,82 @@ var _ = collectDiagnosticFiles(
 	"mds-cephfs-heldflock-split-reconnect-results.json",
 	"mds-cephfs-multi-reconnect-results.json",
 )
+
+func (c *fixtureCluster) restoreCompletionSettings(ctx context.Context, receipt *mdsCephFSCompletionCleanup, fail func(error)) uint64 {
+	x := c.mdsCephFSCompletion
+	// An unjoinable filesystem never gets its rank back: restore that
+	// before anything expects an active incarnation.
+	joinable, err := c.mdsCephFSCharmapJoinableReconcile(ctx)
+	receipt.JoinableRestored = joinable
+	fail(err)
+	// A pending restart: wait for the respawned daemon to become active
+	// (it does so by itself once its reconnect window closes).
+	if r := x.pending(); r != nil {
+		wait, stopWait := context.WithTimeout(ctx, 60*time.Second)
+		err := pollUntil(wait, 500*time.Millisecond, "a fired owned restart did not reach an active incarnation", func(last *pollEvidence) (bool, error) {
+			status, err := c.mdsCephFSCompletionRankStatus(wait, r.Armed.GID)
+			last.record(status, err)
+			return err == nil && status.Rank0 != nil && status.Rank0.State == "up:active" && status.Rank0.GID != r.Armed.GID, nil
+		})
+		receipt.PendingRestartActive = err == nil
+		fail(err)
+		stopWait()
+	}
+	gid := x.current.GID
+	if status, err := c.mdsCephFSCompletionStatus(ctx); err == nil {
+		gid = status.GID
+	} else {
+		fail(err)
+	}
+	for _, r := range x.runtime {
+		if !r.active() {
+			continue
+		}
+		if r.IncarnationGID != gid {
+			r.State = "discarded-by-restart"
+			continue
+		}
+		err := c.mdsCephFSCompletionApplyRuntime(ctx, r, true)
+		r.State = "restored"
+		if err != nil {
+			r.State, r.Error = "restore-uncertain", err.Error()
+		}
+		fail(err)
+	}
+	fail(c.mdsCephFSCompletionReleaseDiscarded(ctx))
+	for _, o := range x.central {
+		if o.handle == nil || o.State == "restored" {
+			continue
+		}
+		err := o.handle.Restore(ctx)
+		if err == nil {
+			o.State = "restored"
+		} else {
+			o.State, o.Error = "restore-uncertain", err.Error()
+		}
+		fail(err)
+	}
+	restored, err := c.mdsCephFSCharmapReconcile(ctx)
+	receipt.CharmapRequiredRestored = restored
+	fail(err)
+	fail(c.mdsCephFSCompletionJournal())
+	config, err := c.mdsCephFSCompletionConfig(ctx)
+	fail(err)
+	receipt.Config = config
+	centralErr := c.mdsCephFSCompletionNoCentral(ctx)
+	fail(centralErr)
+	receipt.ConfigRestored = err == nil && centralErr == nil
+	for _, name := range mdsCephFSCompletionConfigNames {
+		// Reconnect timeout is checked through its central override.
+		// Session blocklist policy is observed but never changed here.
+		switch name {
+		case "mds_reconnect_timeout", "mds_session_blocklist_on_timeout", "mds_session_blocklist_on_evict":
+			continue
+		}
+		if config[name] != x.baselineConfig[name] {
+			receipt.ConfigRestored = false
+			fail(fmt.Errorf("MDS daemon %s=%s differs from baseline %s", name, config[name], x.baselineConfig[name]))
+		}
+	}
+	return gid
+}

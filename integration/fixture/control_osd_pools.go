@@ -52,17 +52,17 @@ func (c *fixtureCluster) prepareOSD(ctx context.Context, out string) error {
 	if err := control.CopyFileToContainer(ctx, filepath.Join(out, "legacy.crush"), "/tmp/legacy.crush", 0600); err != nil {
 		return err
 	}
-	if _, err := c.cluster.Ceph(ctx, "osd", "setcrushmap", "-i", "/tmp/legacy.crush"); err != nil {
+	if _, err := c.cephCommand(ctx, "osd", "setcrushmap", "-i", "/tmp/legacy.crush"); err != nil {
 		return err
 	}
-	installed, err := c.cluster.Ceph(ctx, "osd", "crush", "dump", "--format", "json")
+	installed, err := c.cephCommand(ctx, "osd", "crush", "dump", "--format", "json")
 	if err != nil {
 		return err
 	}
 	if err := verifyCRUSHInventory(installed, owned); err != nil {
 		return err
 	}
-	if _, err := c.cluster.Ceph(ctx, "balancer", "off"); err != nil {
+	if _, err := c.cephCommand(ctx, "balancer", "off"); err != nil {
 		return err
 	}
 	poolPGs, noHashPSPool := 1, true
@@ -80,7 +80,7 @@ func (c *fixtureCluster) prepareOSD(ctx context.Context, out string) error {
 	if c.profile.osdPGV8() {
 		validator = validateReplicatedPGPoolPolicy
 	}
-	policy, err := waitFixturePoolPolicy(ctx, c.profile.mgrCount == "2", c.poolPolicy, waitLegacyPoolObservation, validator)
+	policy, err := waitFixturePoolPolicy(ctx, c.profile.mgrCount == "2", c.poolPolicy, sleepContext, validator)
 	if err != nil {
 		return err
 	}
@@ -174,20 +174,6 @@ func waitFixturePoolPolicy(ctx context.Context, managers bool,
 		if waitErr := wait(ctx, 250*time.Millisecond); waitErr != nil {
 			return poolPolicy{}, errors.Join(err, waitErr)
 		}
-	}
-}
-
-func waitLegacyPoolObservation(ctx context.Context, delay time.Duration) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
 	}
 }
 

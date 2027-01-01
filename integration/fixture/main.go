@@ -38,14 +38,15 @@ func (e *cleanupFailure) Error() string { return "fixture cleanup: " + e.cause.E
 func (e *cleanupFailure) Unwrap() error { return e.cause }
 
 func command(ctx context.Context, args []string) (result error) {
-	commands := []string{"run", "serve", "probe-osd-ignore-cache"}
+	public := []string{"run", "serve", "probe-osd-ignore-cache"}
+	commands := slices.Clone(public)
 	for _, spec := range nativeEncoders {
 		commands = append(commands, spec.command)
 		if len(args) > 0 && args[0] == spec.command {
 			return runNativeEncoder(ctx, args[1:], spec)
 		}
 	}
-	if len(args) == 0 || !slices.Contains(commands[:3], args[0]) {
+	if len(args) == 0 || !slices.Contains(public, args[0]) {
 		return fmt.Errorf("usage: fixture-controller %s [options]", strings.Join(commands, "|"))
 	}
 	if args[0] == "probe-osd-ignore-cache" {
@@ -287,6 +288,9 @@ func recordUnstarted(out string, cause error) error {
 	return errors.Join(cause, err)
 }
 
+// Match the Windows wrapper lifetime of 1800 seconds.
+const serveLifetime = 30 * time.Minute
+
 func serve(ctx context.Context, project, out string, p profile) (result error) {
 	if p.runtime != "host" {
 		return recordUnstarted(out, errors.New("serve requires CEPH_MSGR_TEST_RUNTIME=host"))
@@ -304,7 +308,7 @@ func serve(ctx context.Context, project, out string, p profile) (result error) {
 	if err := stageAssets(project, out, p); err != nil {
 		return recordUnstarted(out, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, serveLifetime)
 	defer cancel()
 	c, err := startCluster(ctx, p, out)
 	defer func() {
@@ -403,8 +407,8 @@ func recordOwnership(c *fixtureCluster, out string, created ...*ceph.ManagerCont
 	return writeFixtureOwnership(out, containerID, c.NetworkName(), owned)
 }
 
-// ownedContainers maps every container the fixture owns to its ID: the native
-// oracle client, each MON, MGR, OSD and MDS daemon, and the control container.
+// ownedContainers snapshots the source cluster, oracle, and fresh MDS scope.
+// Dynamic filesystems and mirror destinations have separate cleanup receipts.
 func (c *fixtureCluster) ownedContainers(ctx context.Context, created ...*ceph.ManagerContainer) (string, map[string]string, error) {
 	containerID := ""
 	owned := map[string]string{}
@@ -436,7 +440,11 @@ func (c *fixtureCluster) ownedContainers(ctx context.Context, created ...*ceph.M
 	for name, id := range c.mdsFreshOwnership() {
 		owned[name] = id
 	}
-	if control, err := c.cluster.ControlContainer(ctx); err == nil && control != nil {
+	control, err := c.cluster.ControlContainer(ctx)
+	if err != nil {
+		return containerID, owned, fmt.Errorf("list control container: %w", err)
+	}
+	if control != nil {
 		owned["control"] = control.GetContainerID()
 	}
 	return containerID, owned, nil
@@ -462,6 +470,23 @@ func prepareEvidence(ctx context.Context, c *fixtureCluster, out string, p profi
 	if err := os.WriteFile(filepath.Join(out, "daemon-version"), []byte(version+"\n"), 0o600); err != nil {
 		return "", err
 	}
+	manifest := p.evidenceManifest(imageID, architecture, version)
+	data, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(out, "fixture-manifest.json"), append(data, '\n'), 0o600); err != nil {
+		return "", err
+	}
+	if release := p.release(); !strings.HasPrefix(version, release.daemonVersion()+" "+release.Family+" (") {
+		return "", fmt.Errorf("the daemons run %q, not %s", version, release.daemonVersion())
+	}
+	if p.runtime != "host" {
+		return "", nil
+	}
+	return publishProxy(ctx, c, out)
+}
+func (p profile) evidenceManifest(imageID, architecture, version string) map[string]any {
 	manifest := map[string]any{"image": p.image, "image_id": imageID, "architecture": architecture, "daemon_version": version,
 		"bootstrap": "public-api", "topology": p.topologyDescription(), "runtime": p.runtime, "fsid": p.fsid,
 		"key_type": p.keyType, "service_cipher": p.serviceCipher, "connection_mode": p.connectionMode, "ip_family": p.ipFamily, "osd": flagValue(p.osd), "osd_store": p.osdStore, "osd_replicas": p.osdReplicas, "osd_profile": p.osdProfile, "native_sparse_read_oracle": p.sparseReadOracle != "", "native_mapext_range_oracle": p.mapExtOracle != ""}
@@ -508,19 +533,9 @@ func prepareEvidence(ctx context.Context, c *fixtureCluster, out string, p profi
 	if p.mdsCephFS {
 		manifest["cephfs_mutations"] = "owned Go, recovery, native and push-native LibCephFS identities, three directories with their files, one user xattr and two native writes removed through Go requests and verified natively; one native rename, one snapshot and one quota created and removed natively; the owned daemon's mds_min_caps_per_client and mds_max_caps_per_client lowered and restored, and one cache drop; one owned client eviction and one owned rank-0 MDS restart whose blocklist entries are removed and verified during cleanup"
 	}
-	data, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(filepath.Join(out, "fixture-manifest.json"), append(data, '\n'), 0o600); err != nil {
-		return "", err
-	}
-	if release := p.release(); !strings.HasPrefix(version, release.daemonVersion()+" "+release.Family+" (") {
-		return "", fmt.Errorf("the daemons run %q, not %s", version, release.daemonVersion())
-	}
-	if p.runtime != "host" {
-		return "", nil
-	}
+	return manifest
+}
+func publishProxy(ctx context.Context, c *fixtureCluster, out string) (string, error) {
 	proxy, err := proxyEndpoint(ctx, c)
 	if err != nil {
 		return "", err

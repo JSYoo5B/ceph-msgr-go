@@ -36,7 +36,7 @@ func TestSuiteTimeoutWithoutJobDeadlineIsTheStaticTimeout(t *testing.T) {
 func TestSuiteTimeoutIsBoundedByTheJobDeadline(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	osd := profile{osd: true, testTimeout: "30m"}
-	if reserve := teardownReserve(osd); reserve != diagnosticsReserve+osd.cleanupBudget() || reserve != 3*time.Minute || afterSuiteReserve(osd) != 0 {
+	if reserve := teardownReserve(osd); reserve != diagnosticsReserve+osd.cleanupBudget()+2*removalBudget || reserve != 5*time.Minute || afterSuiteReserve(osd) != 0 {
 		t.Fatal("OSD reserves", reserve, afterSuiteReserve(osd))
 	}
 	for _, test := range []struct {
@@ -46,12 +46,12 @@ func TestSuiteTimeoutIsBoundedByTheJobDeadline(t *testing.T) {
 		selected bool
 		want     string
 	}{
-		{"default selection gets the job's remainder", 40 * time.Minute, false, false, "37m0s"},
-		{"remainder below the static default", 20 * time.Minute, false, false, "17m0s"},
+		{"default selection gets the job's remainder", 40 * time.Minute, false, false, "35m0s"},
+		{"remainder below the static default", 20 * time.Minute, false, false, "15m0s"},
 		{"explicit timeout is shorter", 40 * time.Minute, true, false, "30m0s"},
-		{"explicit timeout is longer than the remainder", 25 * time.Minute, true, false, "22m0s"},
+		{"explicit timeout is longer than the remainder", 25 * time.Minute, true, false, "20m0s"},
 		{"explicit selection keeps the static bound", 40 * time.Minute, false, true, "30m0s"},
-		{"explicit selection near the deadline", 12 * time.Minute, false, true, "9m0s"},
+		{"explicit selection near the deadline", 12 * time.Minute, false, true, "7m0s"},
 	} {
 		env := map[string]string{jobDeadlineEnv: deadlineIn(now, test.left)}
 		if test.explicit {
@@ -76,7 +76,7 @@ func TestSuiteTimeoutIsBoundedByTheJobDeadline(t *testing.T) {
 // timeout is given verbatim, never rounded to the disabling 0s.
 func TestSuiteTimeoutNeverDisablesTheAlarmUnderADeadline(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	b, err := loadJobBudget(budgetEnv(map[string]string{jobDeadlineEnv: deadlineIn(now, 23*time.Minute), timeoutEnv: "set"}))
+	b, err := loadJobBudget(budgetEnv(map[string]string{jobDeadlineEnv: deadlineIn(now, 25*time.Minute), timeoutEnv: "set"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestSuiteTimeoutNeverDisablesTheAlarmUnderADeadline(t *testing.T) {
 // The reserves count every bounded step after the tests: the finish steps of
 // the fixtures that have one and the cold-bootstrap removal proof.
 func TestJobBudgetReservesTheWorkAfterTheTests(t *testing.T) {
-	if got := afterSuiteReserve(profile{mdsFresh: true}); got != mdsFreshFinishBase+mdsFreshFinishSessions+mdsFreshFinishRanks {
+	if got := afterSuiteReserve(profile{mdsFresh: true}); got != mdsFreshFinishBase {
 		t.Error("MDS fresh finish reserve", got)
 	}
 	if got := afterSuiteReserve(profile{rbdBase: true}); got != rbdBaseFinishBudget {
@@ -115,7 +115,7 @@ func TestJobBudgetReservesTheWorkAfterTheTests(t *testing.T) {
 	if !cold.mgrServiceColdBootstrap() {
 		t.Fatal("the cold-bootstrap profile of this test is not one")
 	}
-	if teardownReserve(cold) != diagnosticsReserve+cold.cleanupBudget()+coldBootstrapProofBudget {
+	if teardownReserve(cold) != diagnosticsReserve+cold.cleanupBudget()+2*removalBudget+coldBootstrapProofBudget {
 		t.Error("cold-bootstrap teardown reserve", teardownReserve(cold))
 	}
 	now := time.Unix(1_800_000_000, 0)
@@ -177,5 +177,21 @@ func TestSuiteTimeoutReportNamesTheDeadline(t *testing.T) {
 	}
 	if want := "Ceph test suite api: -test.timeout 36m0s, job deadline 2027-01-15T08:00:00Z\n"; some.String() != want {
 		t.Errorf("report %q, want %q", some.String(), want)
+	}
+}
+
+func TestMDSFinishBudgetsIncludeReadbackAndRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		p     profile
+		extra time.Duration
+	}{
+		{profile{mdsFresh: true, mdsCephFS: true}, 3*30*time.Second + mdsRestoreBound + 2*mdsCheckBound + 4*identityRemoveBound},
+		{profile{mdsFresh: true, mdsCephFSData: true}, mdsCephFSDataOSDRestartWait + mdsReaderBound + 2*mdsRestoreBound + mdsCheckBound + 2*identityRemoveBound},
+		{profile{mdsFresh: true, mdsSessions: true}, 2*mdsRestoreBound + 2*mdsCheckBound + identityRemoveBound},
+	} {
+		want := mdsFilesystemBound + 2*cephCommandBound + 2*identityRemoveBound + tc.extra
+		if afterSuiteReserve(tc.p) < want || tc.p.cleanupBudget() < want {
+			t.Fatalf("finish %v, fallback %v, want at least %v", afterSuiteReserve(tc.p), tc.p.cleanupBudget(), want)
+		}
 	}
 }

@@ -103,3 +103,10 @@ func TestDeclaredInputIsReadAndAdmitted(t *testing.T) {
 		t.Fatal("a profile without the input lacks its fallback")
 	}
 }
+
+func TestHostRefusesDeclaredInput(t *testing.T) {
+	_, err := loadEnvironmentProfile([]string{"CEPH_MSGR_TEST_RUNTIME=host", "CEPH_MSGR_TEST_OSD_LOAD=1"})
+	if err == nil || !strings.Contains(err.Error(), "CEPH_MSGR_TEST_OSD_LOAD requires") {
+		t.Fatal(err)
+	}
+}

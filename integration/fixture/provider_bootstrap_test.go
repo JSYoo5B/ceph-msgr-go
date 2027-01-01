@@ -195,7 +195,7 @@ func TestLegacyPoolPolicyCancellationAndObservationErrorDoNotReadAgain(t *testin
 	_, err := waitLegacyPoolPolicy(ctx, true, func(context.Context) (poolPolicy, error) {
 		t.Fatal("canceled parent dispatched observation")
 		return poolPolicy{}, nil
-	}, waitLegacyPoolObservation)
+	}, sleepContext)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal("lost parent cancellation", err)
 	}
@@ -239,7 +239,7 @@ func TestLegacyPoolPolicyCancellationAndObservationErrorDoNotReadAgain(t *testin
 func TestLegacyPoolPolicyCanceledTimerReturnsPromptly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := waitLegacyPoolObservation(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+	if err := sleepContext(ctx, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Fatal("native readiness timer ignored cancellation", err)
 	}
 }

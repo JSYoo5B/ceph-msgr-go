@@ -283,7 +283,7 @@ func parseMDSCephFSRankStatus(dump []byte, oracle mdsFreshOracle, family string,
 
 func (c *fixtureCluster) mdsCephFSRankStatus(ctx context.Context) (mdsCephFSRankStatus, error) {
 	s, x := c.mdsFresh, c.mdsCephFS
-	data, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err != nil {
 		return mdsCephFSRankStatus{}, err
 	}
@@ -450,7 +450,7 @@ func (c *fixtureCluster) mdsCephFSRestartAct(ctx context.Context, id int64, acti
 		}
 		// The armed GID names exactly the proven incarnation: a different
 		// daemon in rank 0 cannot be failed by this command.
-		output, err := c.cluster.Ceph(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
+		output, err := c.cephCommand(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
 		r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
 		if len(output) != 0 {
 			r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
@@ -537,7 +537,7 @@ func (c *fixtureCluster) mdsCephFSTellGID(ctx context.Context, gid uint64, args 
 	}
 	run := c.mdsCephFS.ceph
 	if run == nil {
-		run = c.cluster.Ceph
+		run = c.cephCommand
 	}
 	return run(ctx, append([]string{"tell", "mds." + strconv.FormatUint(gid, 10)}, args...)...)
 }
@@ -729,12 +729,14 @@ func (c *fixtureCluster) mdsCephFSEvict(ctx context.Context, id int64, gid uint6
 	for {
 		sessions, _, err := c.mdsSessionsList(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSJournal())
 		}
 		present := slices.ContainsFunc(sessions, func(n mdsSessionsNative) bool { return n.ID == gid })
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSJournal())
 		}
 		if entry := mdsSessionsFindBlock(blocks, victim.Address); entry != nil && !present {
 			m.State, m.Until = "evicted", entry.Until
@@ -742,7 +744,7 @@ func (c *fixtureCluster) mdsCephFSEvict(ctx context.Context, id int64, gid uint6
 		}
 		select {
 		case <-ctx.Done():
-			err := fmt.Errorf("MDS CephFS eviction did not remove the session and blocklist its address: %w", ctx.Err())
+			err := fmt.Errorf("MDS CephFS eviction did not remove the session and blocklist its address (present=%t, entries=%d): %w", present, len(blocks), ctx.Err())
 			m.State, m.Error = "uncertain", err.Error()
 			return errors.Join(err, c.mdsCephFSJournal())
 		case <-tick.C:
@@ -887,7 +889,7 @@ type mdsCephFSBlocklistOps struct {
 func (c *fixtureCluster) mdsCephFSBlocklistOps() mdsCephFSBlocklistOps {
 	return mdsCephFSBlocklistOps{
 		remove: func(ctx context.Context, address string) error {
-			_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "rm", address)
+			_, err := c.cephCommand(ctx, "osd", "blocklist", "rm", address)
 			return err
 		},
 		read: c.mdsSessionsBlocklist,

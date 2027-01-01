@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -330,9 +329,7 @@ func classifyHandshake(e *mgrHandshakeEvent, function, message string) bool {
 // absence verdict can see what it could not attribute. Kept events are in
 // log order (Line).
 func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([]mgrHandshakeProcess, []mgrHandshakeEvent, []mgrHandshakeEvent, error) {
-	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
-	scanner := bufio.NewScanner(counted)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	scanner := newLogScanner(r, limit)
 	var processes []mgrHandshakeProcess
 	var events, unattributed []mgrHandshakeEvent
 	type lifetime struct {
@@ -436,9 +433,6 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 		if err := keep(&events, append(earlier, e)...); err != nil {
 			return nil, nil, nil, err
 		}
-	}
-	if counted.n > int64(limit) {
-		return nil, nil, nil, errContainerLogExceedsBound
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, nil, nil, err
