@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.6 headers
-// and ceph-common, commit 93037348b1a1afd7601232d52dd4748e7f9c75f5.
+// Development-only wrapper for the retained Tentacle v20.2.4 vectors
+// and the v20.2.6 reference SDK. See native_builder.py for source pins.
 // LGPL-2.1 native implementation is invoked, not copied.
 //
 // Vectors for the MON-role primitives. The wrapper starts the Go oracle
@@ -20,11 +20,12 @@
 //   AUTH_MODE_MON server: a new global ID, a reclaim with the old ticket,
 //   service tickets (PRINCIPAL_SESSION_KEY) and the rotating MGR secrets.
 // - refusals: inputs native code refuses (cephx_verify_authorizer, the
-//   CephxServiceHandler) and the
-//   Go answer to the same input.
+//   service consumer caps decoder on v20.2.4, or CephxServiceHandler)
+//   and the Go answer to the same input.
 // - frames: CRC-mode msgr2.1 lossless-session frames assembled natively.
 // All keys are synthetic constants shared with the oracle; none belongs to
 // a cluster.
+#include "native_bytes.h"
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
 #include "auth/KeyRing.h"
@@ -68,11 +69,7 @@ void require(bool condition, const std::string& reason) {
   if (!condition) throw std::runtime_error(reason);
 }
 std::string hex(const std::string& input) {
-  if (input.empty()) return "-";
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
+  return input.empty() ? "-" : native_vector::hex(input);
 }
 std::string unhex(const std::string& input) {
   if (input == "-") return "";
@@ -292,7 +289,11 @@ void go_authorizer(Oracle& oracle, std::map<std::string, Steps>& out, const std:
                    const Keys& keys, bool secure) {
   Run run{oracle};
   const size_t length = secure ? 64 : 0;
+#ifdef MSGR_RETAINED_TENTACLE
   auto f = run.ask(build);
+#else
+  auto f = run.ask(build + " explicit_caps");
+#endif
   std::unique_ptr<AuthAuthorizerChallenge> challenge;
   Verified v = native_verify(keys, unhex(f[1]), length, &challenge);
   require(!v.accepted && v.challenged, name + ": native did not challenge");
@@ -300,13 +301,18 @@ void go_authorizer(Oracle& oracle, std::map<std::string, Steps>& out, const std:
   f = run.ask("more " + hex(v.reply));
   v = native_verify(keys, unhex(f[1]), length, &challenge);
   require(v.accepted && v.info.ticket.name.to_str() == "mon." && v.info.ticket.global_id == 0 &&
-              !v.info.ticket.caps.allow_all && v.secret.size() == length,
-          name + ": native refused the response");
+              v.secret.size() == length, name + ": native refused the response");
+#ifdef MSGR_RETAINED_TENTACLE
+  require(v.info.ticket.caps.allow_all, name + ": native caps differ");
+  run.native("accepted mon. global ID 0 allow_all");
+#else
+  require(!v.info.ticket.caps.allow_all, name + ": expected explicit caps");
   auto caps = v.info.ticket.caps.caps.cbegin();
   std::string text;
   ceph::decode(text, caps);
   require(text == "allow *" && caps.end(), name + ": native caps differ");
   run.native("accepted mon. global ID 0 with explicit caps");
+#endif
   f = run.ask(std::string("finish ") + (secure ? "1 " : "0 ") + hex(v.reply));
   require(f.size() == 2 && f[1] == hex(v.secret), name + ": connection secret differs");
   run.native("secret matches");
@@ -428,7 +434,9 @@ void refusals(Oracle& oracle, std::map<std::string, Steps>& out) {
     authorizer_refusal("truncated-authorizer", "peer_verify truncated aes256k 1", good.substr(0, good.size() / 2));
   }
   // Caps that are not one encoded string, in a client.admin ticket for
-  // the MGR service, are rejected before a challenge.
+  // the MGR service. In v20.2.4 the verifier completes the handshake
+  // before DaemonServer::ms_handle_fast_authentication decodes the caps.
+  // In v20.2.6 cephx_verify_authorizer refuses the first request.
   {
     const std::string name = "caps-encoding-aes256k";
     CephXServiceTicketInfo info;
@@ -438,7 +446,11 @@ void refusals(Oracle& oracle, std::map<std::string, Steps>& out) {
     info.ticket.expires = utime_t(1767229200, 0);
     info.ticket.caps.allow_all = false;
     info.ticket.caps.caps.append(std::string("\x05\x00\x00\x00" "a", 5));
+#ifdef MSGR_RETAINED_TENTACLE
+    info.session_key = key(type, 0x53);
+#else
     info.session_key = key(type, 0x53, info.ticket.created);
+#endif
     std::string error;
     CephXTicketHandler handler(context, CEPH_ENTITY_TYPE_MGR);
     encode_encrypt_enc_bl(context, info, keys.services[{CEPH_ENTITY_TYPE_MGR, 5}], CEPHX_KEY_USAGE_TICKET_INFO,
@@ -451,10 +463,28 @@ void refusals(Oracle& oracle, std::map<std::string, Steps>& out) {
     const std::string first = a->bl.to_str();
     std::unique_ptr<AuthAuthorizerChallenge> challenge;
     Verified v = native_verify(keys, first, 64, &challenge);
+#ifdef MSGR_RETAINED_TENTACLE
+    require(!v.accepted && v.challenged, name + ": native did not challenge");
+    require(a->add_challenge(context, bl_of(v.reply)), name + ": add_challenge");
+    v = native_verify(keys, a->bl.to_str(), 64, &challenge);
+    require(v.accepted, name + ": native verifier refused");
+    bool decoded = true;
+    try {
+      std::string text;
+      auto p = v.info.ticket.caps.caps.cbegin();
+      decode(text, p);
+    } catch (const ceph::buffer::error&) {
+      decoded = false;
+    }
+    require(!decoded, name + ": native decoded the caps");
+    const char* verdict = "refused by the native caps decode after cephx_verify_authorizer";
+#else
     require(!v.accepted && !v.challenged, name + ": expected verifier refusal");
+    const char* verdict = "refused by cephx_verify_authorizer";
+#endif
     Run run{oracle};
     run.ask("svc_verify caps-encoding mgr aes256k 1 " + hex(first), true);
-    run.native("refused by cephx_verify_authorizer");
+    run.native(verdict);
     out[name] = run.steps;
   }
   // AUTH_MODE_MON refusals against native CephxServiceHandler.
@@ -557,12 +587,12 @@ int main(int argc, char** argv) {
         Keys mon;
         mon.named["mon."] = key(type, mon_secret_fill);
         const std::string name = "go-peer-authorizer-" + kind + (secure ? "-secure" : "-crc");
-        go_authorizer(oracle, exchanges, name, "peer_build " + name + " " + kind + " explicit_caps", mon, secure);
+        go_authorizer(oracle, exchanges, name, "peer_build " + name + " " + kind, mon, secure);
       }
       Keys mgr;
       mgr.services[{CEPH_ENTITY_TYPE_MGR, mgr_secret_id}] = key(type, mgr_secret_fill);
       const std::string name = "go-mgr-authorizer-" + kind;
-      go_authorizer(oracle, exchanges, name, "mgr_build " + name + " " + kind + " explicit_caps", mgr, true);
+      go_authorizer(oracle, exchanges, name, "mgr_build " + name + " " + kind, mgr, true);
       auth_mode_mon(oracle, exchanges, kind, type);
     }
     refusals(oracle, refused);

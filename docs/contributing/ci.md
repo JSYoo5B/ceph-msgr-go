@@ -252,8 +252,10 @@ offset, lengths and bytes.
 
 Cold Linux amd64 Docker builds took 7 min 47 s for allocation hints (20.2.4),
 7 min 50 s for v8 requests (17.2.8), 9 min 24 s for the OSD role (20.2.4)
-and 12 min 9 s for IgnoreCache (20.2.6). Budget about 20 minutes per run.
-The 35-minute limit allows for package downloads and slower runners.
+and 12 min 9 s for IgnoreCache (20.2.6). A cold MON role run (20.2.4) on
+12 cores took 20 min 19 s just to reach the verifier. The compilation step
+includes the Boost download and has a 30-minute timeout. The 35-minute job
+limit also covers package installation, configuration and the comparison.
 
 Weekly also runs `python3 tools/ceph_diff.py --weekly` and writes the
 comparison of the newest supported stable tag with Ceph main and the

@@ -97,6 +97,24 @@ class NativeVectorsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, error):
                 vectors.compare({"a": b"abc"}, data)
 
+    def test_randomized_exchange_preserves_verdict_and_keys(self):
+        suites = vectors.inventory()
+        for suite in ("mon_role", "mgr_acceptor"):
+            path = suites[suite, "20.2.4"]
+            proof = json.loads(path.read_text())
+            expected = vectors.stable_segments(proof, path.parent)
+            if suite == "mon_role":
+                fields = proof["fixtures"]["refusals"]["caps-encoding-aes256k"][0]
+                random, fixed, changed = "answer", "native", "accepted"
+            else:
+                fields = proof["fixtures"]["exchange-aes"]
+                random, fixed, changed = "nonce", "session_key", "00"
+            fields[random] = "different"
+            vectors.compare(expected, vectors.stable_segments(proof, path.parent))
+            fields[fixed] = changed
+            with self.assertRaisesRegex(ValueError, "byte"):
+                vectors.compare(expected, vectors.stable_segments(proof, path.parent))
+
     def test_known_change_requires_both_values(self):
         old = b"static constexpr int HEAD_VERSION = 4;\n ENCODE_START(2, 1, bl);"
         new = b"static constexpr int HEAD_VERSION = 5;\n ENCODE_START(3, 1, bl);\nDEFINE_CEPH_FEATURE(53, 4, SAMPLE)"

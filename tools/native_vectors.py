@@ -224,6 +224,19 @@ def replay(suite, producer, work):
     return proof
 
 
+def stable_segments(proof, directory=None):
+    """Compare also the fixed inputs and verdicts of randomized exchanges."""
+    stable = {key: data for key, data, _ in segments(proof, directory) if key.split("/")[0] not in RANDOM}
+    for name, fixture in proof.get("fixtures", {}).items():
+        if name in ("refusals", "exchanges"):
+            for case, steps in fixture.items():
+                stable[name + "/" + case] = canonical([step["native"] for step in steps])
+        elif name in ("exchange-aes", "exchange-aes256k"):
+            for field in ("service_key", "session_key"):
+                stable[name + "/" + field] = bytes.fromhex(fixture[field])
+    return stable
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["list", "check", "compare", "rotate"])
@@ -252,10 +265,8 @@ def main():
             parser.error("capture or decoder evidence has no C++ encoder")
         with tempfile.TemporaryDirectory() as tmp:
             fresh = replay(args.suite, args.producer, Path(tmp))
-        def stable(items):
-            return {key: data for key, data, _ in items if key.split("/")[0] not in RANDOM}
-        compare(stable(segments(proof, path.parent)), stable(segments(fresh)))
-        print("Matched deterministic segments. Randomized exchanges have native verdict checks only.")
+        compare(stable_segments(proof, path.parent), stable_segments(fresh))
+        print("Matched deterministic segments and checked native exchange verdicts.")
 
 
 if __name__ == "__main__":
