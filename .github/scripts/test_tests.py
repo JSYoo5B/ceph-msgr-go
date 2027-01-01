@@ -409,7 +409,8 @@ class Selection(unittest.TestCase):
                 ("client/osd/client.go", {"mon", "osd", "mds", "rbd"}),
                 ("daemon/mon/osd.go", {"mon"}),
                 ("internal/proto/mds/session.go", {"mds"}),
-                ("client/mgrservice/service.go", {"mon", "mgr", "osd"}),
+                ("client/mgrservice/service.go", {"mgr"}),
+                ("ceph/mgr/configure.go", {"mon", "mgr", "osd", "mds"}),
                 ("internal/transport/frame.go", product),
                 ("messenger/session.go", product),
                 ("integration/helpers_test.go", product),
@@ -980,6 +981,27 @@ esac""" % (root, root)}.items():
 
     def test_a_failure_outside_a_test_is_a_problem(self):
         self.assertEqual(self.run_job(self.PASSED, code=1), ["the fixture exited with 1"])
+
+    def test_only_ci_caps_later_cases_at_the_job_deadline(self):
+        cases = {case.name: case for case in (
+            tests.Case("TestCeph" + letter + "Integration", "integration/osd_a_test.go", False, [])
+            for letter in "AB")}
+        cap = tests.JOB_MINUTES * 60
+        limit = tests.CASE_MINUTES * 60
+        for local, want in ((True, cap + limit), (False, cap)):
+            clock = mock.Mock(return_value=0)
+            deadlines = []
+
+            def observe(case, release, directory, ends, served):
+                deadlines.append(ends)
+                clock.return_value = cap
+                return {"problems": []}
+
+            with self.subTest(local=local), tempfile.TemporaryDirectory() as root, mock.patch.multiple(
+                    tests, ROOT=Path(root), run_case=observe, pull=lambda image: None, docker_resources=set,
+                    report=mock.Mock(), leftovers=lambda before: []), mock.patch.object(tests.time, "time", clock):
+                tests.run(tests.job(list(cases), "osd", tests.DEFAULT), cases, {}, local=local)
+                self.assertEqual(deadlines, [limit, want])
 
     def test_every_run_on_a_desk_saves_its_files_in_a_new_directory(self):
         # The fixture does not write over the files of an earlier run.
