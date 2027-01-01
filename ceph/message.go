@@ -62,14 +62,14 @@ const (
 	// by the MGR daemon role with header version at least 1 and compat at most
 	// 1.
 	MgrCommandMessage uint16 = 0x709
-	// MgrCommandReplyMessage uses header 1/1 in both directions. The MGR
+	// MgrCommandReplyMessage is sent and received with header 1/1. The MGR
 	// echoes the request TID and clients match both type and transaction.
 	MgrCommandReplyMessage uint16 = 0x70a
 )
 
 // CephFS client and MDS daemon messages.
 const (
-	// ClientCapsMessage is sent as 12/1 or 13/1. Clients read versions 11
+	// ClientCapsMessage is sent with header 12/1 or 13/1. Clients read versions 11
 	// through 13 and compatible extensions.
 	ClientCapsMessage uint16 = 0x310
 	// ClientLeaseMessage is sent and received with header 1/1.
@@ -158,7 +158,7 @@ const (
 	// ClientReclaimMessage is sent by clients and received by the MDS role
 	// with header 1/1.
 	ClientReclaimMessage uint16 = 27
-	// ClientReclaimReplyMessage is sent as 1/1. Clients also read
+	// ClientReclaimReplyMessage is sent with header 1/1. Clients also read
 	// compatible extensions.
 	ClientReclaimReplyMessage uint16 = 28
 	// ClientReconnectMessage is sent by clients with header 5/4. The MDS role
@@ -176,14 +176,14 @@ const (
 	// ClientMetricsMessage is sent by clients and received by the MDS role
 	// with header 1/1.
 	ClientMetricsMessage uint16 = 29
-	// ClientSessionMessage is sent as 1/1 or 7/1. Clients also read 5/1
+	// ClientSessionMessage is sent with header 1/1 or 7/1. Clients also read 5/1
 	// and compatible extensions of 7/1.
 	ClientSessionMessage uint16 = 22
 	// FSMapUserMessage is sent and received: MFSMapUser
 	// (messages/MFSMapUser.h). The MON role sends it with header 1/1; a client
 	// session receives it in the exact current header form 1/1.
 	FSMapUserMessage uint16 = 103
-	// MDSMapMessage carries MMDSMap. MON and MDS ranks send 2/1.
+	// MDSMapMessage is sent by MON and MDS ranks with header 2/1.
 	// Ranks require 2/1. Clients also read compatible extensions.
 	MDSMapMessage uint16 = 21
 )
@@ -272,7 +272,7 @@ const (
 	// GetConfigMessage is sent and received on MON sessions with header 1/1.
 	GetConfigMessage uint16 = 63
 	// LogMessage is sent by OSD, MDS and MGR to MON and by MON to log
-	// subscribers. Receivers require 1/1.
+	// subscribers. Receivers require header 1/1.
 	LogMessage uint16 = 52
 	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
 	// is admitted.
@@ -362,7 +362,7 @@ const (
 
 // OSD daemon messages.
 const (
-	// OSDBackoffMessage is sent as 1/1. Clients also read compatible extensions.
+	// OSDBackoffMessage is sent with header 1/1. Clients also read compatible extensions.
 	OSDBackoffMessage uint16 = 61
 	// OSDPingMessage is sent and received: MOSDPing on heartbeat sessions,
 	// header 5/4 both ways (messages/MOSDPing.h); any other header is refused.
