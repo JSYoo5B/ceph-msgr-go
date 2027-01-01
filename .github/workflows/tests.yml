@@ -2,7 +2,7 @@ name: Tests
 
 # Native tests with real Ceph.
 #
-#   pull request to develop          smoke and the changed tests, on the default release
+#   pull request to develop          smoke and changed tests (a sample over the cap) on the default release
 #   pull request to main, support/*  every test on every tested release, in the areas it runs
 #   weekly                           the smoke tests on ARM64
 #   manual                           any selection

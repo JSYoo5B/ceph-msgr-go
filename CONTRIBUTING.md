@@ -26,9 +26,9 @@ Run `make pre-push` before you push. It needs no Docker. The
 [local checks](docs/contributing/testing.md#checks-without-docker) list its
 stages and prerequisites.
 
-A pull request also runs smoke and the native tests that it changes, on the default
-Ceph release. A comment such as `/ci run osd on 20.2.4` runs others, and
-`/ci require` makes them block the merge. See
+A pull request also runs smoke and up to 25 changed native cases on the default
+Ceph release. Above that limit it samples one changed case. A comment such as
+`/ci run osd on 20.2.4` runs others, and `/ci require` makes them block the merge. See
 [Continuous integration](docs/contributing/ci.md).
 
 ## Allocation coverage

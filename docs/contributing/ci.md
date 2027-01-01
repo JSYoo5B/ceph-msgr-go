@@ -28,7 +28,7 @@ commit that it merges, and Periodic finds what appears later.
 
 ## What a pull request runs
 
-To see what your branch would run, and which changed file caused it:
+To see what your branch would run, which file selected each case and what the plan leaves out:
 
 ```sh
 python3 .github/scripts/tests.py list --changed origin/develop
@@ -40,8 +40,20 @@ A pull request to `develop` uses the default release, the first of the
 | Changed path | Tests |
 | --- | --- |
 | Any code | Smoke: a short test of every area, about 20 minutes |
-| A file of native tests | Also the tests of that file. One without its own `//ceph:` line runs where a `run=` names it, or else in the suites of its area |
-| Files of native tests with more than 25 cases together | Only smoke. A notice in the job Plan tells the number |
+| Files of native tests with up to 25 cases beyond smoke | Also every such case. A test without its own `//ceph:` line runs where a `run=` names it, or else in the suites of its area |
+| More than 25 cases beyond smoke | Also one of them. Plan reports how many there were |
+
+The sample favors a single test over a suite, then a job that can run alongside
+smoke, then a cluster without extra OSD replicas. The case name breaks ties,
+so rerunning the same plan gives the same sample.
+
+The Plan summary lists affected areas with cases outside the plan, the number
+left out and a `/ci require` line for each. These are suggestions. They use the
+package and the areas of native tests that import it directly. Shared lower
+layers can affect every product area. A helper with no area in its name can
+affect its whole test package, and shared fixture code can affect every area,
+including the fixture-only RGW tests. These estimates describe the plan and
+cannot tell which paths a test actually exercised.
 
 A push does not run the area of the code that it changes, because an area takes up to
 16 hours of tests. If the change can break more than smoke shows, require the tests

@@ -375,11 +375,78 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.changed("client/osd/client.go", "internal/proto/mds/x.go", "go.mod", "integration/fixture/main.go"),
                          self.select("smoke"))
 
-    def test_a_change_of_many_test_files_runs_smoke_and_says_so(self):
-        paths = sorted({case.path for case in self.cases.values()})
+    def test_many_files_add_one_repeatable_case_in_a_job_outside_smoke(self):
+        paths = sorted({case.path for case in self.cases.values() if case.area == "osd"})
+        smoke = self.select("smoke")
         with contextlib.redirect_stderr(io.StringIO()) as said:
-            self.assertEqual(self.changed(*paths), self.select("smoke"))
-        self.assertIn("::notice::Only smoke runs", said.getvalue())
+            chosen = self.changed(*paths)
+            self.assertEqual(chosen, self.changed(*reversed(paths)))
+        self.assertIn("::notice::Sampled 1 of ", said.getvalue())
+        self.assertLess(smoke, chosen)
+        name, = chosen - smoke
+        self.assertIn(self.cases[name].path, paths)
+        self.assertFalse(self.cases[name].suite or self.cases[name].manual)
+        jobs = tests.split(chosen, self.cases, tests.DEFAULT)
+        self.assertIn([name], [job["cases"] for job in jobs])
+
+    def test_cap_counts_only_eligible_changes_and_can_sample_a_suite(self):
+        cases = [tests.Case("TestCephOSD%dIntegration" % i, "integration/osd_test.go", True, words)
+                 for i, words in enumerate([[], ["key_type=aes"], ["manual=1"], ["since=21"]])]
+        by_name = {case.name: case for case in cases}
+
+        def choose(cap):
+            with mock.patch.object(tests, "CHANGED_CASES", cap), contextlib.redirect_stderr(io.StringIO()):
+                return tests.select_changed([cases[0].path], by_name, {})
+
+        self.assertEqual(set(choose(2)), {cases[0].name, cases[1].name})
+        sampled = choose(1)
+        self.assertEqual(len(sampled), 1)
+        self.assertLess(sampled.keys(), choose(2).keys())
+
+    def test_areas_of_packages_and_shared_helpers(self):
+        product = set(tests.AREAS) - {"rgw"}
+        for path, areas in (
+                ("client/osd/client.go", {"mon", "osd", "mds", "rbd"}),
+                ("daemon/mon/osd.go", {"mon"}),
+                ("internal/proto/mds/session.go", {"mds"}),
+                ("client/mgrservice/service.go", {"mon", "mgr", "osd"}),
+                ("internal/transport/frame.go", product),
+                ("messenger/session.go", product),
+                ("integration/helpers_test.go", product),
+                ("integration/named_mgr_test.go", {"mon"}),
+                ("internal/testcluster/control.go", product),
+                ("integration/fixture/cluster.go", set(tests.AREAS)),
+                ("integration/fixture/control_mds.go", {"mds"}),
+                ("client/control/integration_service_map_holder_helpers_test.go", {"mon"}),
+                ("tools/osd_checksum_oracle.py", {"osd"}),
+                ("tools/test_x.py", set())):
+            with self.subTest(path):
+                self.assertEqual(tests.affected_areas([path], *self.found, tests.DEFAULT), areas)
+
+    def test_plan_reports_incomplete_areas_without_requesting_them(self):
+        smoke = self.select("smoke")
+        paths = ["internal/proto/mds/session.go", "tools/osd_checksum_oracle.py"]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory, "summary")
+            summary.write_text("earlier\n")
+            with mock.patch.object(tests, "changed_paths", return_value=paths), \
+                    mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": ""}), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(tests.main(["plan", "--changed", "base"]), 0)
+            jobs = tests.jobs_of(json.loads(output.getvalue()))
+            self.assertEqual({name for job in jobs for name in job["cases"]}, smoke)
+            text = summary.read_text()
+            self.assertTrue(text.startswith("earlier\n"))
+            self.assertCountEqual(re.findall(r"`/ci require (\w+)`", text), ["mds", "osd"])
+            for area in ("mds", "osd"):
+                eligible = self.area(area)
+                self.assertIn("%s: %d of %d" % (area, len(eligible - smoke), len(eligible)), text)
+
+    def test_no_suggestion_for_complete_or_unavailable_areas(self):
+        with mock.patch.dict(tests.RELEASES, {"18.2.7": ("mds", "osd")}):
+            chosen = self.select("mds", release="18.2.7")
+            lines = tests.plan_summary(["integration/fixture/main.go"], self.cases, self.others, chosen, "18.2.7")
+            self.assertEqual(re.findall(r"`/ci require (.*?)`", lines), ["osd on 18.2.7"])
 
     def test_one_test_file_is_never_too_many(self):
         for path in {case.path for case in self.cases.values()} | {other.path for other in self.others.values()}:
