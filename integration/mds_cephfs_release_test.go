@@ -137,7 +137,7 @@ func (s cephfsAgentSnapshot) validateEnd(end, want error) error {
 	if s.Pending != 0 {
 		return fmt.Errorf("capability agent has %d pending pushes", s.Pending)
 	}
-	if !errors.Is(end, want) {
+	if want == nil || !errors.Is(end, want) {
 		return fmt.Errorf("capability agent ended with %v, want %v", end, want)
 	}
 	return nil

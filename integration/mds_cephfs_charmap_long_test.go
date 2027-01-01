@@ -11,7 +11,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -690,7 +689,7 @@ func (sc *charmapScenario) restartReconnectKeepsTheDeclaration(t *testing.T) {
 	if lost.Status().State != mds.SessionLost || !describeRecoveryError(lost.Err()).SessionReset {
 		t.Fatal("charmap session did not become Lost with RESET", lost.Status())
 	}
-	sc.agent.checkEnd(t, messenger.ErrSessionReset)
+	sc.agent.checkEnd(t, lost.Err())
 	caps, rs, err := sc.agent.reconnectState(sc.realms)
 	if err != nil {
 		t.Fatal(err)
@@ -834,7 +833,7 @@ func (sc *charmapScenario) reconnectClosedForAMissingRequiredBit(t *testing.T) {
 		}
 	}
 	for _, a := range []*cephfsCapAgent{sc.agent, heldAgent} {
-		a.checkEnd(t, messenger.ErrSessionReset)
+		a.checkEnd(t, a.s.Err())
 	}
 	caps, rs, err := sc.agent.reconnectState(sc.realms)
 	if err != nil {

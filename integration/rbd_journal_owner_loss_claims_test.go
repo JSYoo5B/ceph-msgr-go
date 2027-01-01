@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const rbdJournalOwnerLossSampleAddress = "10.0.0.9:0/11"
@@ -113,8 +111,12 @@ func rbdJournalForcedBreakSample() *rbdJournalLostAppendRecord {
 			"force-break": free(clone("observe-recorded", "force-break")), "observe-fenced": free(clone("observe-recorded", "observe-fenced")),
 			"checkpoint": base.Views["checkpoint"]},
 		ExpectedHeadBefore: hash("a"), ExpectedHeadAfter: hash("b"), ExpectedCommitAfter: slices.Clone(base.ExpectedCommitAfter)}
-	state := testcluster.NewOSDReplyGate(true, rbdJournalLostAppendThreshold).State()
-	r.Gate = &state
+	// This gate observed the append and the fenced probe without ever
+	// being armed. No reply or transaction was selected for withholding.
+	r.Gate = base.Gate
+	r.Gate.Bound, r.Gate.BoundConnection, r.Gate.BoundWriteBytes = false, 0, 0
+	r.Gate.Held, r.Gate.Transaction, r.Gate.Sequence = nil, nil, nil
+	r.Gate.MarkedRequests, r.Gate.MarkedConnections = new(int), nil
 	r.Gate.Connections, r.Gate.LargeWrites = 1, 2
 	fenced := func(label string) rbdLockOwnerLossAttempt {
 		return rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", ErrorCode: -108, Error: "ceph: OSD result code -108", Submission: osd.Submission{Transaction: 12}}
