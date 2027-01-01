@@ -28,26 +28,29 @@ import (
 // errors.Is. Each of them can reach a caller of a public package, so a
 // caller classifies it by the public sentinel. The frame-layer kinds are
 // installed by messenger's initialization, which this test links.
-var publicErrorKinds = map[string]struct{ internal, public error }{
-	"internal/transport.ErrAuthentication":      {transport.ErrAuthentication, ceph.ErrAuthentication},
-	"internal/transport.ErrCRC":                 {transport.ErrCRC, messenger.ErrCRC},
-	"internal/transport.ErrAborted":             {transport.ErrAborted, messenger.ErrAborted},
-	"internal/transport.ErrNonce":               {transport.ErrNonce, messenger.ErrNonce},
-	"internal/transport.ErrCompression":         {transport.ErrCompression, messenger.ErrCompression},
-	"internal/cephx.ErrTicket":                  {cephx.ErrTicket, ceph.ErrTicket},
-	"internal/cephx.ErrTicketIssue":             {cephx.ErrTicketIssue, ceph.ErrTicketIssue},
-	"internal/cephx.ErrRotating":                {cephx.ErrRotating, ceph.ErrRotating},
-	"internal/cephx.ErrKey":                     {cephx.ErrKey, ceph.ErrKey},
-	"internal/cephx.ErrIntegrity":               {cephx.ErrIntegrity, ceph.ErrIntegrity},
-	"internal/cephx.ErrMonPeerSecret":           {cephx.ErrMonPeerSecret, ceph.ErrMonPeerSecret},
-	"internal/proto/osd.ErrRequest":             {osdproto.ErrRequest, cephosd.ErrRequest},
-	"internal/proto/osd.ErrRequestVersion":      {osdproto.ErrRequestVersion, cephosd.ErrRequestVersion},
-	"internal/proto/osd.ErrFeatures":            {osdproto.ErrFeatures, cephosd.ErrFeatures},
-	"internal/proto/mgr.ErrServiceRegistration": {mgrproto.ErrServiceRegistration, cephmgr.ErrServiceRegistration},
-	"internal/proto/mds.ErrMap":                 {mdsproto.ErrMap, cephmds.ErrMap},
-	"internal/proto/mds.ErrOptionalMetadata":    {mdsproto.ErrOptionalMetadata, cephmds.ErrOptionalMetadata},
-	"internal/proto/mds.ErrRequest":             {mdsproto.ErrRequest, cephmds.ErrRequest},
-	"internal/proto/mds.ErrSession":             {mdsproto.ErrSession, cephmds.ErrSession},
+var publicErrorKinds = map[string]struct {
+	internal, public error
+	message          string
+}{
+	"internal/transport.ErrAuthentication":      {transport.ErrAuthentication, ceph.ErrAuthentication, "ceph messenger: frame authentication failed"},
+	"internal/transport.ErrCRC":                 {transport.ErrCRC, messenger.ErrCRC, "ceph messenger: CRC mismatch"},
+	"internal/transport.ErrAborted":             {transport.ErrAborted, messenger.ErrAborted, "ceph messenger: aborted frame"},
+	"internal/transport.ErrNonce":               {transport.ErrNonce, messenger.ErrNonce, "ceph messenger: nonce counter exhausted"},
+	"internal/transport.ErrCompression":         {transport.ErrCompression, messenger.ErrCompression, "ceph messenger: compression"},
+	"internal/cephx.ErrTicket":                  {cephx.ErrTicket, ceph.ErrTicket, "cephx: missing, expired or malformed ticket"},
+	"internal/cephx.ErrTicketIssue":             {cephx.ErrTicketIssue, ceph.ErrTicketIssue, "cephx: ticket cannot be issued"},
+	"internal/cephx.ErrRotating":                {cephx.ErrRotating, ceph.ErrRotating, "cephx: invalid rotating secrets reply"},
+	"internal/cephx.ErrKey":                     {cephx.ErrKey, ceph.ErrKey, "cephx: invalid or unsupported key"},
+	"internal/cephx.ErrIntegrity":               {cephx.ErrIntegrity, ceph.ErrIntegrity, "cephx: ciphertext integrity check failed"},
+	"internal/cephx.ErrMonPeerSecret":           {cephx.ErrMonPeerSecret, ceph.ErrMonPeerSecret, "cephx: invalid MON-role authorizer secret"},
+	"internal/proto/osd.ErrRequest":             {osdproto.ErrRequest, cephosd.ErrRequest, "ceph osd: invalid object request"},
+	"internal/proto/osd.ErrRequestVersion":      {osdproto.ErrRequestVersion, cephosd.ErrRequestVersion, "ceph osd: MOSDOp version not written to this session"},
+	"internal/proto/osd.ErrFeatures":            {osdproto.ErrFeatures, cephosd.ErrFeatures, "ceph osd: unsupported negotiated encoding features"},
+	"internal/proto/mgr.ErrServiceRegistration": {mgrproto.ErrServiceRegistration, cephmgr.ErrServiceRegistration, "ceph messenger: invalid MGR service registration data"},
+	"internal/proto/mds.ErrMap":                 {mdsproto.ErrMap, cephmds.ErrMap, "ceph mds: invalid current map wire data"},
+	"internal/proto/mds.ErrOptionalMetadata":    {mdsproto.ErrOptionalMetadata, cephmds.ErrOptionalMetadata, "ceph mds: invalid InodeStat optional metadata"},
+	"internal/proto/mds.ErrRequest":             {mdsproto.ErrRequest, cephmds.ErrRequest, "ceph mds: invalid client request or reply wire data"},
+	"internal/proto/mds.ErrSession":             {mdsproto.ErrSession, cephmds.ErrSession, "ceph mds: invalid client session wire data"},
 }
 
 // internalSentinels lists the exported package-level Err* variables declared
@@ -134,27 +137,9 @@ func TestInternalSentinelsHavePublicKinds(t *testing.T) {
 		if !errors.Is(kind.internal, kind.public) {
 			t.Errorf("%s does not match its public sentinel %q", name, kind.public)
 		}
-	}
-}
 
-// TestInternalSentinelsKeepTheirMessages pins that exporting the kinds added
-// wrapping only: each internal sentinel reads as before.
-func TestInternalSentinelsKeepTheirMessages(t *testing.T) {
-	for name, want := range map[string]string{
-		"internal/transport.ErrCRC":            "ceph messenger: CRC mismatch",
-		"internal/transport.ErrAborted":        "ceph messenger: aborted frame",
-		"internal/transport.ErrNonce":          "ceph messenger: nonce counter exhausted",
-		"internal/transport.ErrCompression":    "ceph messenger: compression",
-		"internal/transport.ErrAuthentication": "ceph messenger: frame authentication failed",
-		"internal/cephx.ErrKey":                "cephx: invalid or unsupported key",
-		"internal/cephx.ErrIntegrity":          "cephx: ciphertext integrity check failed",
-		"internal/cephx.ErrTicket":             "cephx: missing, expired or malformed ticket",
-		"internal/proto/osd.ErrFeatures":       "ceph osd: unsupported negotiated encoding features",
-		"internal/proto/osd.ErrRequest":        "ceph osd: invalid object request",
-		"internal/proto/mds.ErrRequest":        "ceph mds: invalid client request or reply wire data",
-	} {
-		if got := publicErrorKinds[name].internal.Error(); got != want {
-			t.Errorf("%s reads %q, want %q", name, got, want)
+		if got := kind.internal.Error(); got != kind.message {
+			t.Errorf("%s reads %q, want %q", name, got, kind.message)
 		}
 	}
 }

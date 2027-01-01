@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -104,7 +105,10 @@ func TestHandshakeDaemonRequiresMDSENCFromMonitor(t *testing.T) {
 	if !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}
-	if err := <-peerDone; err != nil {
-		t.Logf("worker exited with %v", err)
+	select {
+	case peerErr := <-peerDone:
+		peertest.Check(t, peerErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("handshake peer did not stop")
 	}
 }

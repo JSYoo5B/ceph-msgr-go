@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 		pg      *CommandPG
 		reply   func(uint64) message.Message
 		code    int32
-		invalid bool
+		invalid error
 	}{
 		{name: "allow-all capability refusal", reply: func(id uint64) message.Message { return osdCommandReply(id, -13, "", nil) }, code: -13},
 		{name: "unknown prefix", reply: func(id uint64) message.Message {
@@ -159,19 +160,25 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 		}},
 		{name: "truncated reply front", reply: func(id uint64) message.Message {
 			m := osdCommandReply(id, 0, "status", nil)
-			m.Front = m.Front[:6]
+			const statusLengthOffset = 4
+			m.Front = m.Front[:statusLengthOffset+2]
 			return m
-		}, invalid: true},
+		}, invalid: io.ErrUnexpectedEOF},
 		{name: "unset reply compatibility", reply: func(id uint64) message.Message {
 			m := osdCommandReply(id, 0, "", nil)
 			m.CompatVersion = 0
 			return m
-		}, invalid: true},
-		{name: "unsupported reply compatibility", reply: func(id uint64) message.Message {
+		}, invalid: wire.ErrVersion},
+		{name: "compatibility exceeds header version", reply: func(id uint64) message.Message {
 			m := osdCommandReply(id, 0, "", nil)
 			m.CompatVersion = 2
 			return m
-		}, invalid: true},
+		}, invalid: message.ErrFrame},
+		{name: "unsupported reply compatibility", reply: func(id uint64) message.Message {
+			m := osdCommandReply(id, 0, "", nil)
+			m.Version, m.CompatVersion = 2, 2
+			return m
+		}, invalid: wire.ErrVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -207,12 +214,12 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			var command *ceph.CommandError
 			var unknown *messenger.OutcomeUnknownError
 			switch {
-			case tc.invalid:
-				if !errors.As(got.err, &unknown) || errors.As(got.err, &command) || got.result.Submission.Transaction != m.Transaction {
+			case tc.invalid != nil:
+				if !errors.Is(got.err, tc.invalid) || !errors.As(got.err, &unknown) || errors.As(got.err, &command) || got.result.Submission.Transaction != m.Transaction {
 					t.Fatal("invalid OSD command reply was not an uncertain outcome", got.err)
 				}
-				if _, err := o.NextMap(ctx); err == nil {
-					t.Fatal("invalid OSD command reply did not terminate the session")
+				if _, err := o.NextMap(ctx); !errors.Is(err, tc.invalid) {
+					t.Fatalf("map wait returned %v, want terminal cause %v", err, tc.invalid)
 				}
 			case tc.code < 0:
 				if !errors.As(got.err, &command) || command.Code != tc.code || got.result.Code != tc.code || errors.As(got.err, &unknown) {

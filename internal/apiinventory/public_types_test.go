@@ -54,6 +54,9 @@ func moduleExports(t *testing.T) (exports map[string]string, public []string) {
 	if err := scan.Err(); err != nil {
 		t.Fatal(err)
 	}
+	if len(public) < 15 {
+		t.Fatalf("found only %d public packages: %q", len(public), public)
+	}
 	sort.Strings(public)
 	return exports, public
 }
@@ -271,9 +274,7 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 // the internal API part of the public one.
 func TestPublicPackagesExposeNoInternalType(t *testing.T) {
 	exports, public := moduleExports(t)
-	if len(public) < 15 {
-		t.Fatalf("found only %d public packages: %q", len(public), public)
-	}
+
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
