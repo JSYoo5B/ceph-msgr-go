@@ -181,23 +181,23 @@ func TestBackoffMalformedControls(t *testing.T) {
 	for cut := 0; cut < len(good.Front); cut++ {
 		bad := good
 		bad.Front = good.Front[:cut]
-		if _, err := DecodeBackoff(bad, 1024); err == nil {
-			t.Fatalf("accepted truncated control at %d", cut)
+		if _, err := DecodeBackoff(bad, 1024); !errors.Is(err, message.ErrFrame) {
+			t.Fatalf("accepted truncated control at %d: %v", cut, err)
 		}
 	}
 	reversed := backoffRange()
 	reversed.Begin, reversed.End = reversed.End, reversed.Begin
-	if _, err := EncodeBackoff(reversed, 1024); err == nil {
-		t.Fatal("reversed range accepted")
+	if _, err := EncodeBackoff(reversed, 1024); !errors.Is(err, ErrRequest) {
+		t.Fatal("reversed range accepted", err)
 	}
 	noncanonical := backoffRange()
 	noncanonical.Begin = cephosd.PGCursor{Pool: -1}
-	if _, err := EncodeBackoff(noncanonical, 1024); err == nil {
-		t.Fatal("old minimum alias accepted")
+	if _, err := EncodeBackoff(noncanonical, 1024); !errors.Is(err, ErrRequest) {
+		t.Fatal("old minimum alias accepted", err)
 	}
 	noncanonical.Begin = cephosd.PGCursor{Max: true, Pool: 7}
-	if _, err := EncodeBackoff(noncanonical, 1024); err == nil {
-		t.Fatal("noncanonical maximum accepted")
+	if _, err := EncodeBackoff(noncanonical, 1024); !errors.Is(err, ErrRequest) {
+		t.Fatal("noncanonical maximum accepted", err)
 	}
 }
 

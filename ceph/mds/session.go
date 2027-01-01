@@ -44,11 +44,11 @@ type CapAuth struct {
 }
 
 // ClientSession is one MClientSession payload. Version is the header version
-// (1 for head-only messages, 5 from a Quincy MDS, 7 otherwise). Feature and
-// metric bitsets keep their raw little-endian bytes. Version 5 carries neither
-// CapAuths nor OldestClientTID. After decoding, CapAuths is nil, which does not
-// mean that the client has no grant, and OldestClientTID is 2^64-1, the native
-// value for none.
+// (1 for head-only messages, 5 from Quincy and Reef before 18.2.4, 7 otherwise).
+// Feature and metric bitsets keep their raw little-endian bytes.
+// Version 5 carries neither CapAuths nor OldestClientTID. After decoding,
+// CapAuths is nil, which does not mean that the client has no grant, and
+// OldestClientTID is 2^64-1, the native value for none.
 type ClientSession struct {
 	Version            uint16
 	Op                 uint32

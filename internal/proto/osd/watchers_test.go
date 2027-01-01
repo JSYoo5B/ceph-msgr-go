@@ -120,6 +120,10 @@ func FuzzDecodeWatchers(f *testing.F) {
 		if len(p) > 65536 {
 			t.Skip()
 		}
-		_, _ = DecodeWatchers(p)
+		entries, err := DecodeWatchers(p)
+		const minEntry = 6 + 9 + 8 + 4 + 19
+		if err != nil && entries != nil || len(entries) > len(p)/minEntry {
+			t.Fatalf("%d watchers in %d bytes: %v", len(entries), len(p), err)
+		}
 	})
 }

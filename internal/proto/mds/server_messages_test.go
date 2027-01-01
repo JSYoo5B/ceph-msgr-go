@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"net/netip"
 	"reflect"
@@ -231,6 +232,16 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 		f(&c)
 		return EncodeCaps(c, 0)
 	}
+	const (
+		headVersion     = 0
+		legacyRetry     = 18
+		releaseCount    = 20
+		structLength    = 2 + 8 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + 8 + cephmds.RequestArgsBytes + 8
+		metricCountHigh = 3
+		metricType      = 4
+		metricVersion   = 8
+		releaseItems    = 0
+	)
 	refused := map[string]message.Message{
 		"session v7 without metadata or features": {Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: empty7.Data},
 		"session unsorted metadata":               {Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: unsorted.Data},
@@ -239,12 +250,12 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 			s.SupportedFeatures = []byte{1, 2, 3}
 			m.Front = encodeSessionFront(s)
 		}),
-		"request head v4":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 4 }),
-		"request head v0":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 0 }),
-		"request struct_len":     mutate("request-v3", func(m *message.Message) { m.Front[2+8+4+4+1+1+2+4+4+4+8+cephmds.RequestArgsBytes+8]++ }),
-		"request legacy retry":   mutate("request-v2", func(m *message.Message) { m.Front[18]++ }),
+		"request head v4":        mutate("request-v3", func(m *message.Message) { m.Front[headVersion] = 4 }),
+		"request head v0":        mutate("request-v3", func(m *message.Message) { m.Front[headVersion] = 0 }),
+		"request struct_len":     mutate("request-v3", func(m *message.Message) { m.Front[structLength]++ }),
+		"request legacy retry":   mutate("request-v2", func(m *message.Message) { m.Front[legacyRetry]++ }),
 		"request trailing":       mutate("request-v1", func(m *message.Message) { m.Front = append(m.Front, 0) }),
-		"request releases bound": mutate("request-v1", func(m *message.Message) { m.Front[20], m.Front[21] = 0xff, 0xff }),
+		"request releases bound": mutate("request-v1", func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[releaseCount:], 0xffff) }),
 		"reconnect v3 realms": mutate("reconnect-v3", func(m *message.Message) {
 			m.Data = append(m.Data, make([]byte, 24)...)
 		}),
@@ -255,9 +266,9 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 			m.Data = e.Data
 		}),
 		"reconnect front":    mutate("reconnect-v5", func(m *message.Message) { m.Front = []byte{0} }),
-		"metric type 10":     mutate("metrics", func(m *message.Message) { m.Front[4] = 10 }),
-		"metric version":     mutate("metrics", func(m *message.Message) { m.Front[8] = 2 }),
-		"metric count":       mutate("metrics", func(m *message.Message) { m.Front[3] = 0x10 }),
+		"metric type 10":     mutate("metrics", func(m *message.Message) { m.Front[metricType] = 10 }),
+		"metric version":     mutate("metrics", func(m *message.Message) { m.Front[metricVersion] = 2 }),
+		"metric count":       mutate("metrics", func(m *message.Message) { m.Front[metricCountHigh] = 0x10 }),
 		"caps cas hash":      capsWith(func(c *cephmds.Caps) { c.Layout.CASHash = 1 }),
 		"caps negative pool": capsWith(func(c *cephmds.Caps) { c.Layout.Pool = -1 }),
 		"caps export padding": func() message.Message {
@@ -267,15 +278,19 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 		}(),
 		"reclaim trailing":  mutate("reclaim", func(m *message.Message) { m.Front = append(m.Front, 0) }),
 		"lease short":       mutate("lease", func(m *message.Message) { m.Front = m.Front[:10] }),
-		"cap release count": mutate("cap-release", func(m *message.Message) { m.Front[0] = 9 }),
+		"cap release count": mutate("cap-release", func(m *message.Message) { m.Front[releaseItems] = 9 }),
 	}
 	for name, m := range refused {
 		_, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
-		if !known || !errors.Is(err, cephmds.ErrServerMessageContent) && !errors.Is(err, cephmds.ErrServerMessageVersion) && !errors.Is(err, message.ErrFrame) {
-			t.Fatal(name, known, err)
+		want := cephmds.ErrServerMessageContent
+		switch name {
+		case "session v7 without metadata or features", "request head v4", "request head v0":
+			want = cephmds.ErrServerMessageVersion
+		case "reconnect front":
+			want = message.ErrFrame
 		}
-		if (name == "session v7 without metadata or features" || name == "request head v4" || name == "request head v0") && !errors.Is(err, cephmds.ErrServerMessageVersion) {
-			t.Fatal(name, "is a header version refusal", err)
+		if !known || !errors.Is(err, want) {
+			t.Fatalf("%s: known %v, got %v, want %v", name, known, err, want)
 		}
 	}
 }

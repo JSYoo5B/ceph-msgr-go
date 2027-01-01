@@ -256,6 +256,10 @@ func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err er
 	return c, codec.FinishFront(d, m.Version, 4)
 }
 
+func readMgrClose(d *wire.Decoder) (daemon, service string) {
+	return d.String(), d.String()
+}
+
 // DecodeMgrClose reads the MGR's echo of MMgrClose.
 func DecodeMgrClose(m message.Message, limit uint32) (service, daemon string, err error) {
 	limit = codec.Limit(limit)
@@ -269,7 +273,7 @@ func DecodeMgrClose(m message.Message, limit uint32) (service, daemon string, er
 	if err != nil {
 		return "", "", err
 	}
-	daemon, service = d.String(), d.String()
+	daemon, service = readMgrClose(d)
 	return service, daemon, codec.FinishFront(d, m.Version, 1)
 }
 

@@ -573,7 +573,12 @@ Support of a family starts at its first supported patch and includes the later
 ones. It does not mean that every configuration or every later patch was tested:
 the last column and the evidence below say what was. A patch before the first
 supported one may work, and the library does not refuse it, but it is not
-supported and no test covers it.
+supported. [CI representatives](docs/contributing/ci.md#tested-releases)
+include separate advisory client probes below these floors. Reef 18.2.7 and
+Squid 19.2.8 retain support based on earlier runs and source comparison
+with 18.2.8 and 19.2.9. Tentacle starts at 20.2.4 on the strength of the
+original native runs and retained vectors, with 20.2.6 covering later
+ticket checks. Other patches rely on comparison unless tested separately.
 
 The reference is Ceph
 `v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
@@ -969,6 +974,9 @@ Check product and fixture modules separately. The product remains CGO-free and
 independent of native Ceph. Fixture-only libraries, containers, native clients,
 source builders and command interpreters do not become product dependencies.
 Use the actual module versions in `go.mod` and `integration/fixture/go.mod`.
+
+The Windows interoperability check covers IPv4 host clients on the
+reference release (20.2.6) only. It runs no daemon-role suite.
 
 CI claims must identify the exact commit and attempt. Earlier-source, canceled,
 skipped or missing jobs are not passes of the current source. Maintain feature

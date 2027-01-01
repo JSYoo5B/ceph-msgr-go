@@ -46,7 +46,7 @@ type AuthReply struct {
 // DecodeAuthReply decodes a front-only MAuthReply within limit, which
 // includes the 41-byte Messenger header. Failure returns no partial reply.
 func DecodeAuthReply(m message.Message, limit uint32) (decoded AuthReply, decodeErr error) {
-	defer codec.WrapDecode("AuthReply", &decodeErr)
+	defer codec.AbortDecode("AuthReply", &decoded, &decodeErr)
 	limit = codec.Limit(limit)
 	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.AuthReplyMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {

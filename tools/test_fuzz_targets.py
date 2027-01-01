@@ -12,6 +12,10 @@ def events(*values):
 
 
 class FuzzTargetsTests(unittest.TestCase):
+    def test_weekly_budget_reserves_ten_minutes_for_build_and_setup(self):
+        seconds = int(fuzz.CI_FUZZTIME.removesuffix("s"))
+        self.assertLessEqual(len(fuzz.inventory(fuzz.ROOT)) * seconds, 20 * 60)
+
     def test_compiled_inventory_detects_added_removed_and_ambiguous_targets(self):
         output = events({"Action": "output", "Package": "example.test/m/internal/a", "Output": "FuzzA\n"},
                         {"Action": "output", "Package": "example.test/m/internal/a", "Output": "ok pkg 0.1s\n"})
@@ -106,7 +110,7 @@ class FuzzTargetsTests(unittest.TestCase):
                     mock.patch.object(fuzz.subprocess, "run", side_effect=run):
                 self.assertEqual(fuzz.main(["run", "--output", str(Path(directory) / "results")]), 0)
             args, timeout = calls[0]
-            self.assertIn("-fuzztime=20s", args)
+            self.assertIn("-fuzztime=30s", args)
             self.assertIn("-timeout=90s", args)
             self.assertEqual(timeout, 120)
 

@@ -46,7 +46,7 @@ import (
 
 // DecodeMonAuth reads MAuth 1/1.
 func DecodeMonAuth(m message.Message, limit uint32) (a cephmon.MonAuth, err error) {
-	defer codec.WrapDecode("MAuth", &err)
+	defer codec.AbortDecode("MAuth", &a, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.AuthMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return a, err
@@ -100,7 +100,7 @@ func DecodeMonGetMap(m message.Message, limit uint32) (err error) {
 
 // DecodeMonGetOSDMap reads MMonGetOSDMap 1/1.
 func DecodeMonGetOSDMap(m message.Message, limit uint32) (g cephmon.MonGetOSDMap, err error) {
-	defer codec.WrapDecode("MMonGetOSDMap", &err)
+	defer codec.AbortDecode("MMonGetOSDMap", &g, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGetOSDMapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
@@ -112,7 +112,7 @@ func DecodeMonGetOSDMap(m message.Message, limit uint32) (g cephmon.MonGetOSDMap
 
 // DecodeMonSubscribe reads MMonSubscribe 3/1.
 func DecodeMonSubscribe(m message.Message, limit uint32) (s cephmon.MonSubscribe, err error) {
-	defer codec.WrapDecode("MMonSubscribe", &err)
+	defer codec.AbortDecode("MMonSubscribe", &s, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.SubscribeMessage, Version: 3, Compat: 1}, limit)
 	if err != nil {
 		return s, err
@@ -140,7 +140,7 @@ func EncodeMonSubscribeAck(a cephmon.MonSubscribeAck, limit uint32) (message.Mes
 
 // DecodeMonCommandRequest reads MMonCommand 1/1.
 func DecodeMonCommandRequest(m message.Message, limit uint32) (c cephmon.MonCommandRequest, err error) {
-	defer codec.WrapDecode("MMonCommand", &err)
+	defer codec.AbortDecode("MMonCommand", &c, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonCommandMessage, Version: 1, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return c, err
@@ -174,7 +174,7 @@ func EncodeMonCommandReply(result int32, status string, output []byte, limit uin
 
 // DecodeMonStatfs reads MStatfs 2/1.
 func DecodeMonStatfs(m message.Message, limit uint32) (s cephmon.MonStatfs, err error) {
-	defer codec.WrapDecode("MStatfs", &err)
+	defer codec.AbortDecode("MStatfs", &s, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.StatfsMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return s, err
@@ -203,7 +203,7 @@ func EncodeMonStatfsReply(r cephmon.StatfsReplyResult, limit uint32) (message.Me
 
 // DecodeMonPoolOp reads MPoolOp 4/2.
 func DecodeMonPoolOp(m message.Message, limit uint32) (p cephmon.MonPoolOp, err error) {
-	defer codec.WrapDecode("MPoolOp", &err)
+	defer codec.AbortDecode("MPoolOp", &p, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.PoolOpMessage, Version: 4, Compat: 2}, limit)
 	if err != nil {
 		return p, err
@@ -235,7 +235,7 @@ func EncodeMonPoolOpReply(r cephmon.MonPoolOpReply, limit uint32) (message.Messa
 
 // DecodeMonGetPoolStats reads MGetPoolStats 1/1.
 func DecodeMonGetPoolStats(m message.Message, limit uint32) (g cephmon.MonGetPoolStats, err error) {
-	defer codec.WrapDecode("MGetPoolStats", &err)
+	defer codec.AbortDecode("MGetPoolStats", &g, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.GetPoolStatsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
@@ -281,7 +281,7 @@ func EncodeMonGetPoolStatsReply(r cephmon.MonGetPoolStatsReply, limit uint32) (m
 // DecodeMonLog reads a received MLog 1/1 (the batch a daemon or client
 // sends to its MON) with DecodeLog's entry rules.
 func DecodeMonLog(m message.Message, limit uint32) (decoded cephmon.LogBatch, decodeErr error) {
-	defer codec.WrapDecode("MonLog", &decodeErr)
+	defer codec.AbortDecode("MonLog", &decoded, &decodeErr)
 	limit = codec.Limit(limit)
 	if m.Type != ceph.LogMessage || m.Version != 1 || m.CompatVersion != 1 {
 		return cephmon.LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
@@ -323,7 +323,7 @@ func EncodeMonLog(b cephmon.LogBatch, limit uint32) (message.Message, error) {
 
 // DecodeMonGetConfig reads MGetConfig 1/1.
 func DecodeMonGetConfig(m message.Message, limit uint32) (g cephmon.MonGetConfig, err error) {
-	defer codec.WrapDecode("MGetConfig", &err)
+	defer codec.AbortDecode("MGetConfig", &g, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.GetConfigMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
@@ -343,7 +343,7 @@ func EncodeMonConfig(config map[string]string, limit uint32) (message.Message, e
 
 // DecodeMonGetVersion reads MMonGetVersion 1/1.
 func DecodeMonGetVersion(m message.Message, limit uint32) (g cephmon.MonGetVersionRequest, err error) {
-	defer codec.WrapDecode("MMonGetVersion", &err)
+	defer codec.AbortDecode("MMonGetVersion", &g, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGetVersionMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
@@ -427,7 +427,7 @@ func EncodeMonNVMeofGwMap(epoch uint32, gwmap []byte, limit uint32) (message.Mes
 
 // DecodeNVMeofGwBeacon reads MNVMeofGwBeacon 1/1 or 2/2.
 func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b cephmon.NVMeofGwBeacon, err error) {
-	defer codec.WrapDecode("MNVMeofGwBeacon", &err)
+	defer codec.AbortDecode("MNVMeofGwBeacon", &b, &err)
 	version := m.Version
 	if version != 1 && version != 2 {
 		return b, fmt.Errorf("%w: header %d/%d, admitted 1/1 and 2/2", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
@@ -447,7 +447,7 @@ func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b cephmon.NVMeofGwBe
 
 // DecodeMonLoadTargets reads MMDSLoadTargets 1/1.
 func DecodeMonLoadTargets(m message.Message, limit uint32) (t cephmon.MonLoadTargets, err error) {
-	defer codec.WrapDecode("MMDSLoadTargets", &err)
+	defer codec.AbortDecode("MMDSLoadTargets", &t, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MDSLoadTargetsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return t, err
@@ -463,7 +463,8 @@ func DecodeMonLoadTargets(m message.Message, limit uint32) (t cephmon.MonLoadTar
 // DecodeMgrCommandRequest reads. Its data segment is the command input.
 // Like every MON-role decoder it bounds the whole frame, the 41-byte
 // header included, by limit before reading.
-func DecodeMonTellCommand(m message.Message, limit uint32) (cephcommand.MgrCommandRequest, error) {
+func DecodeMonTellCommand(m message.Message, limit uint32) (request cephcommand.MgrCommandRequest, err error) {
+	defer codec.AbortDecode("MCommand", &request, &err)
 	limit = codec.Limit(limit)
 	if m.Type == ceph.TellCommandMessage && (m.Version != 1 || m.CompatVersion != 1) {
 		return cephcommand.MgrCommandRequest{}, fmt.Errorf("%w: MCommand %d/%d: %w", message.ErrFrame, m.Version, m.CompatVersion, ceph.ErrMonMessageVersion)

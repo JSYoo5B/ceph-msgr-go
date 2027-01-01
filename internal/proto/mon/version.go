@@ -32,7 +32,7 @@ type MonGetVersionReplyResult struct {
 
 // DecodeMonGetVersionReply decodes a v1 or v2 reply and refuses trailing bytes.
 func DecodeMonGetVersionReply(m message.Message, limit uint32) (decoded MonGetVersionReplyResult, decodeErr error) {
-	defer codec.WrapDecode("MonGetVersionReply", &decodeErr)
+	defer codec.AbortDecode("MonGetVersionReply", &decoded, &decodeErr)
 	var r MonGetVersionReplyResult
 	limit = codec.Limit(limit)
 	if m.Version != 1 && m.Version != 2 {

@@ -320,3 +320,19 @@ func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
 		t.Fatal("a refused report changed the byte count", len(got), bytesSchema.pathBytes)
 	}
 }
+
+func TestMgrCloseEchoRequiresExactHeader(t *testing.T) {
+	// A client can skip a compatible tail. Echoing it under a 1/1
+	// header would make the same bytes invalid.
+	m := message.Message{Type: ceph.MgrCloseMessage, Version: 3, CompatVersion: 1, Front: prototest.Cat(prototest.Str("0"), prototest.Str(""), []byte{'0'})}
+	if service, daemon, err := DecodeMgrClose(m, 0); err != nil || daemon != "0" || service != "" {
+		t.Fatal(service, daemon, err)
+	}
+	for _, front := range [][]byte{m.Front, m.Front[:len(m.Front)-1]} {
+		m.Front = front
+		got, err := DecodeMgrDaemonClose(m, 0)
+		if !errors.Is(err, wire.ErrVersion) || !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "MGR close") || !reflect.DeepEqual(got, MgrDaemonClose{}) {
+			t.Fatal(got, err)
+		}
+	}
+}

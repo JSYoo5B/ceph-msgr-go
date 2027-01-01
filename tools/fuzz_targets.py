@@ -20,7 +20,7 @@ TEST = re.compile(r"Fuzz[A-Za-z0-9_]+\Z")
 PACKAGE = re.compile(r"[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\Z")
 # Fuzzing time of each target in CI, and the two bounds of one target: the Go
 # test binary's own -timeout and the process limit that also covers its build.
-CI_FUZZTIME = "20s"
+CI_FUZZTIME = "30s"
 TARGET_GO_TIMEOUT = "90s"
 TARGET_PROCESS_TIMEOUT = 120
 

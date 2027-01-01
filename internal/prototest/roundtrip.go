@@ -2,9 +2,11 @@ package prototest
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // NativeRoundTrip reads the native vector m with dec and writes the
@@ -24,19 +26,19 @@ func NativeRoundTrip[T any](t *testing.T, name string, m message.Message, monDec
 		if _, err := dec(m, limit); err != nil {
 			t.Errorf("%s: refused at its frame limit: %v", name, err)
 		}
-		if _, err := dec(m, limit-1); err == nil {
-			t.Errorf("%s: decoded above its frame limit", name)
+		if _, err := dec(m, limit-1); !errors.Is(err, wire.ErrLimit) {
+			t.Errorf("%s: decoded above its frame limit: got %v, want ErrLimit", name, err)
 		}
-	} else if _, err := enc(v, limit-1); err == nil {
-		t.Errorf("%s: encoded above its frame limit", name)
+	} else if _, err := enc(v, limit-1); !errors.Is(err, wire.ErrLimit) {
+		t.Errorf("%s: encoded above its frame limit: got %v, want ErrLimit", name, err)
 	}
 	got, err := enc(v, limit)
 	if err != nil {
 		t.Errorf("%s: re-encode: %v", name, err)
 		return
 	}
-	if got.Type != m.Type || got.Version != m.Version || got.CompatVersion != m.CompatVersion || !bytes.Equal(got.Front, m.Front) {
-		t.Errorf("%s: %d %d/%d %x, native %d %d/%d %x", name, got.Type, got.Version, got.CompatVersion, got.Front,
-			m.Type, m.Version, m.CompatVersion, m.Front)
+	if got.Type != m.Type || got.Version != m.Version || got.CompatVersion != m.CompatVersion || got.Priority != m.Priority ||
+		!bytes.Equal(got.Middle, m.Middle) || !bytes.Equal(got.Data, m.Data) || !bytes.Equal(got.Front, m.Front) {
+		t.Errorf("%s: encoded %+v, native %+v", name, got, m)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 	"testing"
 
@@ -23,8 +24,12 @@ func TestPGListV8RejectsUnsupportedFeaturesAndInput(t *testing.T) {
 	for _, edit := range []func(*PGListRequest){func(r *PGListRequest) { r.Count = 0 }, func(r *PGListRequest) { r.MapEpoch = 0 }, func(r *PGListRequest) { r.PG.Pool = 1 << 63 }, func(r *PGListRequest) { r.Cursor = []byte{0} }, func(r *PGListRequest) { r.MaxOutputBytes = 48 }, func(r *PGListRequest) { r.MaxOutputBytes = 1025 }} {
 		bad := r
 		edit(&bad)
-		if _, err := EncodePGListRequestV8(bad, v8OracleFeatures, 1024); err == nil {
-			t.Fatal("invalid v8 PG list admitted", bad)
+		want := ErrRequest
+		if len(bad.Cursor) != 0 {
+			want = io.ErrUnexpectedEOF
+		}
+		if _, err := EncodePGListRequestV8(bad, v8OracleFeatures, 1024); !errors.Is(err, want) {
+			t.Fatalf("bad request %+v: got %v, want %v", bad, err, want)
 		}
 	}
 	r.MaxOutputBytes = MinPGListBytes

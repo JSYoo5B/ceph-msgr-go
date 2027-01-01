@@ -73,7 +73,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 // DecodeMgrDaemonOpen reads MMgrOpen versions 1 to 3 as DaemonServer
 // receives it. The data segment carries nothing and must be empty.
 func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOpen, err error) {
-	defer codec.WrapDecode("MGR open", &err)
+	defer codec.AbortDecode("MGR open", &o, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrOpenMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return o, err
@@ -103,7 +103,7 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOp
 
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
 func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemonUpdate, err error) {
-	defer codec.WrapDecode("MGR update", &err)
+	defer codec.AbortDecode("MGR update", &u, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrUpdateMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return u, err
@@ -129,12 +129,20 @@ func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemon
 
 // DecodeMgrDaemonClose reads an MMgrClose a daemon or client sent (header
 // 1/1, empty middle and data).
-func DecodeMgrDaemonClose(m message.Message, limit uint32) (MgrDaemonClose, error) {
-	service, daemon, err := DecodeMgrClose(m, limit)
+func DecodeMgrDaemonClose(m message.Message, limit uint32) (c MgrDaemonClose, err error) {
+	defer codec.AbortDecode("MGR close", &c, &err)
+	// MgrCloseEcho reuses the whole front under a 1/1 header. A client
+	// may ignore a compatible tail, but this acknowledgement cannot.
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.MgrCloseMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
-		return MgrDaemonClose{}, err
+		return c, err
 	}
-	return MgrDaemonClose{DaemonName: daemon, ServiceName: service, front: slices.Clone(m.Front)}, nil
+	c.DaemonName, c.ServiceName = readMgrClose(d)
+	if err = d.Done(); err != nil {
+		return c, err
+	}
+	c.front = slices.Clone(m.Front)
+	return c, nil
 }
 
 // MgrCloseEcho is native handle_close's acknowledgement: the same MMgrClose
@@ -190,7 +198,7 @@ func decodeMetricPayload(d *wire.Decoder) *cephmgr.MgrMetricPayload {
 // withdrawals and the packed buffer are returned together and in order;
 // MgrCounterSchema reads the packed values.
 func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemonReport, err error) {
-	defer codec.WrapDecode("MGR report", &err)
+	defer codec.AbortDecode("MGR report", &r, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrReportMessage, Version: 9, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err

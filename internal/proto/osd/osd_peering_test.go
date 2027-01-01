@@ -420,7 +420,15 @@ func TestOSDPGLogSPG(t *testing.T) {
 	if spg, err := PGLogSPG(l); err != nil || spg != (cephosd.SPGID{PG: ceph.PGID{Pool: 5, Seed: 0x15}, Shard: 1}) {
 		t.Fatal(spg, err)
 	}
-	if _, err := PGLogSPG(cephosd.OSDPGLog{Info: []byte{34, 26, 0, 0, 0, 0}}); err == nil {
-		t.Fatal("empty pg_info_t read")
+	for name, info := range map[string][]byte{
+		"empty":    {34, 26, 0, 0, 0, 0},
+		"trailing": append(bytes.Clone(l.Info), 0),
+	} {
+		bad := l
+		bad.Info = info
+		spg, err := PGLogSPG(bad)
+		if spg != (cephosd.SPGID{}) || !errors.Is(err, cephosd.ErrOSDPeerContent) || !strings.Contains(err.Error(), "MOSDPGLog") {
+			t.Fatal(name, spg, err)
+		}
 	}
 }

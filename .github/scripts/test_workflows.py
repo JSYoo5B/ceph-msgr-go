@@ -125,10 +125,21 @@ class Rules(unittest.TestCase):
                     if git_flow.INTEGRATION not in name:
                         self.assertFalse(set(title.lower().split()) & set(name.lower().split()))
 
-    def test_only_the_daily_run_saves_caches(self):
+    def test_weekly_saves_only_the_generated_fuzz_corpus(self):
         for name, text in WORKFLOWS.items():
             with self.subTest(name):
-                self.assertEqual("actions/cache/save" in text, name == "periodic.yml")
+                if name == "weekly.yml":
+                    fuzz = jobs(text)["fuzz"]
+                    self.assertEqual(text.count("actions/cache/save@"), 1)
+                    self.assertIn("actions/cache/save@", fuzz)
+                    self.assertNotIn("cache-mode: read", fuzz)
+                    self.assertIn('path=$(go env GOCACHE)/fuzz', fuzz)
+                    self.assertEqual(fuzz.count("path: ${{ steps.corpus.outputs.path }}"), 2)
+                    self.assertEqual(fuzz.count("key: weekly-corpus-v1-${{ github.run_id }}-${{ github.run_attempt }}"), 2)
+                    self.assertIn("restore-keys: weekly-corpus-v1-", fuzz)
+                    self.assertIn("github.ref_name == github.event.repository.default_branch", fuzz)
+                else:
+                    self.assertEqual("actions/cache/save" in text, name == "periodic.yml")
                 self.assertNotRegex(text, r"actions/cache@|cache: true")
                 self.assertLessEqual(set(re.findall(r"cache-mode: (.*)", text)), {"read"})
 
@@ -184,18 +195,46 @@ class Rules(unittest.TestCase):
                 self.assertIn("      groups: ${{ steps.%s.outputs.groups }}\n" % output, jobs(WORKFLOWS[name])[job])
                 run = jobs(WORKFLOWS[name])["run"]
                 self.assertIn("    name: ${{ matrix.group.name }}\n", run)
-                self.assertIn("      max-parallel: %d\n" % tests.RUNNERS, run)
+                manual = name == "tests.yml"
+                outer = "${{ github.event_name == 'workflow_dispatch' && 1 || %d }}" % tests.RUNNERS if manual else "1"
+                inner = "${{ github.event_name == 'workflow_dispatch' && 12 || matrix.group.parallel }}" if manual else "12"
+                self.assertIn("      max-parallel: %s\n" % outer, run)
+                self.assertIn("      queue: max\n", run)
+                self.assertIn("manual-native" if manual else "requested-native", run)
                 self.assertIn("        group: ${{ fromJSON(needs.%s.outputs.groups) }}\n    uses: ./.github/workflows/native-jobs.yml\n" % job, run)
-                self.assertIn("      jobs: ${{ toJSON(matrix.group.jobs) }}\n      parallel: ${{ matrix.group.parallel }}\n", run)
+                self.assertIn("      jobs: ${{ toJSON(matrix.group.jobs) }}\n      parallel: %s\n" % inner, run)
         self.assertIn("      ref: ${{ needs.start.outputs.sha }}\n", jobs(WORKFLOWS["ci-command-run.yml"])["run"])
         for name, job in (("tests.yml", "plan"), ("ci-command-run.yml", "start")):
             body = jobs(WORKFLOWS[name])[job]
             self.assertIn("--output plan.json", body)
-            self.assertIn("          name: Plan\n          path: plan.json\n", body)
+            self.assertIn("          name: Plan-attempt-${{ github.run_attempt }}\n          path: plan.json\n", body)
+            self.assertNotIn("overwrite: true", body)
+            self.assertIn("plan-id: ${{ steps.upload.outputs.artifact-id }}", body)
+            self.assertIn("plan-id: ${{ needs.%s.outputs.plan-id }}" % job, jobs(WORKFLOWS[name])["run"])
         called = jobs(WORKFLOWS["native-jobs.yml"])["run"]
+        self.assertIn("          artifact-ids: ${{ inputs.plan-id }}\n          merge-multiple: true", called)
         self.assertIn("    name: ${{ matrix.job.name }}\n", called)
         self.assertIn("      max-parallel: ${{ inputs.parallel }}\n      matrix:\n        job: ${{ fromJSON(inputs.jobs) }}\n", called)
         self.assertIn("          ref: ${{ inputs.ref }}\n", called)
+
+    def test_attempts_preserve_diagnostics_and_only_new_results_are_counted(self):
+        action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
+        self.assertNotIn("overwrite: true", action)
+        self.assertIn("name: attempt-${{ github.run_attempt }}-${{ fromJSON(inputs.job).artifact }}", action)
+        record = jobs(WORKFLOWS["periodic.yml"])["record"]
+        self.assertIn("pattern: attempt-*-*", record)
+        self.assertIn('--run-id "$GITHUB_RUN_ID" --artifacts results', record)
+        self.assertIn("git add periodic.json README.md attempts.json", record)
+        self.assertIn("git diff --cached --quiet", record)
+
+    def test_earlier_patches_are_advisory_on_release_and_rehearsal_only(self):
+        parts = jobs(WORKFLOWS["tests.yml"])
+        self.assertIn("github.event_name == 'pull_request' && github.base_ref != 'develop'", parts["plan"])
+        self.assertIn("inputs.tests == 'all' && inputs.release == 'all'", parts["plan"])
+        self.assertIn("tests.py probes", parts["plan"])
+        self.assertIn("continue-on-error: true", parts["probes"])
+        self.assertIn("needs: [plan, run]", parts["result"])
+        self.assertNotIn("probes", parts["result"])
 
     def test_a_job_finds_its_entry_in_the_plan(self):
         body = jobs(WORKFLOWS["native-jobs.yml"])["run"]

@@ -82,7 +82,7 @@ for path in sys.argv[1:]:
     if not isinstance(value, dict) or set(value) != {"version", "release", "release_type"}:
         raise SystemExit("Tell oracle version has an unexpected JSON shape")
     if any(not isinstance(field, str) or not field or len(field) > 128
-           or not field.isascii() or any(ord(char) < 32 or ord(char) == 127 for char in field)
+           or any(not 32 <= ord(char) <= 126 for char in field)
            for field in value.values()):
         raise SystemExit("Tell oracle version fields must be bounded printable strings")
     if not native_env.names_release(pin, value["version"], value["release"]):

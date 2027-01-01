@@ -1,7 +1,6 @@
 package codec
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -71,9 +70,5 @@ func AbortDecode[T any](name string, result *T, err *error) {
 	}
 	var zero T
 	*result = zero
-	if errors.Is(*err, message.ErrFrame) {
-		*err = fmt.Errorf("%s: %w", name, *err)
-		return
-	}
-	*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, name, *err)
+	WrapDecode(name, err)
 }

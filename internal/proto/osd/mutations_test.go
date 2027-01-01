@@ -49,22 +49,44 @@ func TestMutationVectorWireAndOwnership(t *testing.T) {
 }
 
 func TestMutationInputBoundsAndUnsupportedFields(t *testing.T) {
-	for _, op := range []Operation{
-		{Code: ceph.OSDOpWrite, Length: 2, Data: []byte{1}},
-		{Code: ceph.OSDOpWrite, Offset: math.MaxUint64, Length: 1, Data: []byte{1}},
-		{Code: ceph.OSDOpWriteFull, Offset: 1}, {Code: ceph.OSDOpAppend, Offset: 1},
-		{Code: ceph.OSDOpTruncate, Length: 1}, {Code: ceph.OSDOpZero, Data: []byte{1}},
-		{Code: ceph.OSDOpCreate, Offset: 1}, {Code: ceph.OSDOpDelete, Data: []byte{1}},
-		{Code: ceph.OSDOpAssertVersion}, {Code: ceph.OSDOpAssertVersion, Version: 1, Length: 1},
-		{Code: ceph.OSDOpCompareExtent, Length: 1}, {Code: ceph.OSDOpWrite, Version: 1},
-		{Code: ceph.OSDOpWrite, Flags: OpExclusive}, {Code: ceph.OSDOpCreate, Flags: 4},
-		{Code: ceph.OSDOpSetXattr}, // Empty xattr names must not alias internal OI_ATTR.
+	write := Operation{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}
+	version := Operation{Code: ceph.OSDOpAssertVersion, Version: 1}
+	offset := func(o *Operation) { o.Offset = 1 }
+	length := func(o *Operation) { o.Length = 1 }
+	data := func(o *Operation) { o.Data = []byte{1} }
+	for _, tc := range []struct {
+		name string
+		base Operation
+		edit func(*Operation)
+		want error
+	}{
+		{"write length", write, func(o *Operation) { o.Length++ }, ErrRequest},
+		{"write overflow", write, func(o *Operation) { o.Offset = math.MaxUint64 }, ErrRequest},
+		{"write full offset", Operation{Code: ceph.OSDOpWriteFull}, offset, ErrRequest},
+		{"append offset", Operation{Code: ceph.OSDOpAppend}, offset, ErrRequest},
+		{"truncate length", Operation{Code: ceph.OSDOpTruncate}, length, ErrRequest},
+		{"zero data", Operation{Code: ceph.OSDOpZero}, data, ErrRequest},
+		{"create offset", Operation{Code: ceph.OSDOpCreate}, offset, ErrRequest},
+		{"delete data", Operation{Code: ceph.OSDOpDelete}, data, ErrRequest},
+		{"assert zero", version, func(o *Operation) { o.Version = 0 }, ErrRequest},
+		{"assert length", version, length, ErrRequest},
+		{"compare data", Operation{Code: ceph.OSDOpCompareExtent, Length: 1, Data: []byte{1}}, func(o *Operation) { o.Data = nil }, ErrRequest},
+		{"write version", write, func(o *Operation) { o.Version = 1 }, ErrRequest},
+		{"exclusive write", write, func(o *Operation) { o.Flags = OpExclusive }, cephosd.ErrOperation},
+		{"create flags", Operation{Code: ceph.OSDOpCreate}, func(o *Operation) { o.Flags = OpFadviseRandom }, cephosd.ErrOperation},
+		{"empty xattr name", Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "k"}}, func(o *Operation) { o.Xattr.Name = "" }, ErrRequest},
 	} {
-		r := oracleRequest()
-		r.Operations = []Operation{op}
-		if _, err := EncodeRequest(r, oracleFeatures, 1024); err == nil {
-			t.Fatalf("accepted invalid operation: %+v", op)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			r := oracleRequest()
+			r.Operations = []Operation{tc.base}
+			if _, err := EncodeRequest(r, oracleFeatures, 1024); err != nil {
+				t.Fatal(err)
+			}
+			tc.edit(&r.Operations[0])
+			if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
 	}
 	r := oracleRequest()
 	r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: math.MaxUint64}}

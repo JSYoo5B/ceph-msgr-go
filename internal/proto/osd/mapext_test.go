@@ -38,15 +38,19 @@ func TestMapExtBoundsAndIsolation(t *testing.T) {
 	} {
 		bad := op
 		change(&bad)
-		if _, _, err := ValidateOperations([]Operation{bad}, 1024); err == nil {
-			t.Fatal("accepted invalid MAPEXT", bad)
+		want := ErrRequest
+		if bad.Flags != 0 {
+			want = cephosd.ErrOperation
+		}
+		if _, _, err := ValidateOperations([]Operation{bad}, 1024); !errors.Is(err, want) {
+			t.Fatal("accepted invalid MAPEXT", bad, err)
 		}
 	}
 	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("compound accepted", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, MapExt: op.MapExt}}, 1024); err == nil {
-		t.Fatal("inactive budget accepted")
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, MapExt: op.MapExt}}, 1024); !errors.Is(err, ErrRequest) {
+		t.Fatal("inactive budget accepted", err)
 	}
 	r := watchersNativeRequest()
 	r.Operations = []Operation{op}
