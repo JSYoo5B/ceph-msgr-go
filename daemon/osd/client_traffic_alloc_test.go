@@ -3,17 +3,16 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

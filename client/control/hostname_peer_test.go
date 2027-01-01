@@ -2,19 +2,19 @@ package control
 
 import (
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

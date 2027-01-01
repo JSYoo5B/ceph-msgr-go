@@ -1,8 +1,6 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"bytes"
 	"context"
 	"errors"
@@ -11,9 +9,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -130,7 +128,7 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 	var receipt *osdBackoffReceipt
 	if decoded.Op == cephosd.BackoffBlock {
 		if previous == nil {
-			if len(b.active) >= 64 || size > b.limit-b.activeBytes {
+			if len(b.active) >= client.MaxQueueItems || size > b.limit-b.activeBytes {
 				return ErrBackoffOverflow
 			}
 			receipt = &osdBackoffReceipt{connection: o, block: decoded, generation: generation, globalID: globalID}
@@ -150,7 +148,22 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 			b.activeBytes -= previous.bytes
 		}
 	}
-	event := BackoffEvent{Op: decoded.Op, Pool: decoded.PG.Pool, Seed: decoded.PG.Seed, Shard: decoded.Shard, MapEpoch: decoded.MapEpoch, ID: decoded.ID, Begin: backoffCursor(decoded.Begin), End: backoffCursor(decoded.End), Source: o.target, GlobalID: globalID, SessionGeneration: generation, Matched: matched, RawFront: bytes.Clone(decoded.RawFront), receipt: receipt}
+	event := BackoffEvent{
+		Op:                decoded.Op,
+		Pool:              decoded.PG.Pool,
+		Seed:              decoded.PG.Seed,
+		Shard:             decoded.Shard,
+		MapEpoch:          decoded.MapEpoch,
+		ID:                decoded.ID,
+		Begin:             backoffCursor(decoded.Begin),
+		End:               backoffCursor(decoded.End),
+		Source:            o.target,
+		GlobalID:          globalID,
+		SessionGeneration: generation,
+		Matched:           matched,
+		RawFront:          bytes.Clone(decoded.RawFront),
+		receipt:           receipt,
+	}
 	b.queue.Push(event, size)
 	return nil
 }
@@ -239,16 +252,16 @@ func (o *Connection) NextBackoff(ctx context.Context) (BackoffEvent, error) {
 // the original epoch to discard stale ACKs after a split. Native Objecter
 // resends outstanding operations on UNBLOCK; this client never does.
 //
-// An ACK for a shard other than 0 of an optimized erasure-coded PG that has a
-// pg_temp does not reach that PG. This client does not advertise
-// SERVER_TENTACLE, so the OSD reads the shard of every such message as
-// primary-first numbering and undoes it while the pg_temp lasts
-// (OSD::ms_fast_dispatch, dispatch_session_waiting and OSDMap::pgtemp_undo_primaryfirst), while the BLOCK names the actual shard and the
-// PG matches the ACK by the shard it carries (PrimaryLogPG::handle_backoff,
-// Session::ack_backoff); no shard satisfies both. The OSD then keeps the
-// restriction for the session after its UNBLOCK and drops later requests for
-// that PG on this connection without an answer (Session::check_backoff),
-// until the connection ends. Verified on Tentacle 20.2.4 for an optimized isa
+// An ACK for a nonzero shard of an optimized erasure-coded PG with pg_temp
+// cannot reach that PG. This client does not advertise SERVER_TENTACLE, so
+// the OSD interprets the shard as primary-first and undoes the numbering
+// while pg_temp lasts (OSD::ms_fast_dispatch, dispatch_session_waiting and
+// OSDMap::pgtemp_undo_primaryfirst). The BLOCK names the actual shard and
+// the PG matches the shard in the ACK (PrimaryLogPG::handle_backoff,
+// Session::ack_backoff). No shard satisfies both checks.
+// After UNBLOCK the OSD retains the restriction and silently drops requests
+// for that PG until the connection ends (Session::check_backoff).
+// Verified on Tentacle 20.2.4 for an optimized isa
 // k=2,m=2 PG led from parity shard 2.
 func (o *Connection) AckBackoff(ctx context.Context, event BackoffEvent) error {
 	if err := ctx.Err(); err != nil {

@@ -32,6 +32,9 @@ var ErrPeerOverflow = fmt.Errorf("ceph: peer message buffer exceeded: %w", messe
 // refused, or every peer when no hook is set.
 var ErrPeerDenied = errors.New("ceph: peer not authorized")
 
+// ErrPeerType indicates that a request cannot be sent to this peer role.
+var ErrPeerType = errors.New("ceph: message not sent to this peer type")
+
 // ListenerOptions configures mgr.Daemon.Listen.
 type ListenerOptions struct {
 	// Listener is a TCP listener the consumer bound; Listen owns it from
@@ -418,9 +421,6 @@ func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error 
 	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.options.MaxFrameSize)
 	return p.deliver(ctx, m, err)
 }
-
-// ErrPeerType indicates that a request cannot be sent to this peer role.
-var ErrPeerType = errors.New("ceph: message not sent to this peer type")
 
 // Scrub sends MOSDScrub2 on this accepted OSD session. The caller
 // selects the primary, epoch, PGs and repair or deep flags. A nil error

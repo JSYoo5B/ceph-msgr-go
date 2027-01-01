@@ -10,9 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -297,7 +295,7 @@ func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, err
 	}
 	// Check the aggregate raw size before building the front. OSDControl
 	// checks the complete frame including keys and fixed fields.
-	rawBytes := uint64(41) + uint64(len(s.OSDStat))
+	rawBytes := uint64(message.HeaderSize) + uint64(len(s.OSDStat))
 	for _, pg := range s.PGs {
 		rawBytes += uint64(len(pg.Stat))
 	}

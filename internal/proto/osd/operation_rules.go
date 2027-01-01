@@ -33,16 +33,20 @@ type operationRule struct {
 }
 
 var operationRules = map[uint16]operationRule{
-	OpCopyGet:                     {fieldCopyGet, false, OpFadviseMask, FlagRead},
-	ceph.OSDOpRead:                {0, false, OpFailOK | OpFadviseMask, FlagRead},
-	ceph.OSDOpStat:                {0, false, OpFailOK, FlagRead},
-	ceph.OSDOpWrite:               {0, false, OpFailOK | OpFadviseMask, FlagWrite},
-	ceph.OSDOpWriteFull:           {0, false, OpFailOK | OpFadviseMask, FlagWrite},
-	ceph.OSDOpWriteSame:           {0, false, OpFailOK | OpFadviseMask, FlagWrite},
-	ceph.OSDOpCopyFrom:            {fieldCopyFrom, false, OpFadviseMask, FlagWrite},
-	ceph.OSDOpCopyFrom2:           {fieldCopyFrom, false, 0, FlagWrite},
-	ceph.OSDOpSetRedirect:         {fieldCopyFrom, true, 0, FlagWrite},
-	ceph.OSDOpUnsetManifest:       {0, true, 0, FlagWrite},
+	OpCopyGet:               {fieldCopyGet, false, OpFadviseMask, FlagRead},
+	ceph.OSDOpRead:          {0, false, OpFailOK | OpFadviseMask, FlagRead},
+	ceph.OSDOpStat:          {0, false, OpFailOK, FlagRead},
+	ceph.OSDOpWrite:         {0, false, OpFailOK | OpFadviseMask, FlagWrite},
+	ceph.OSDOpWriteFull:     {0, false, OpFailOK | OpFadviseMask, FlagWrite},
+	ceph.OSDOpWriteSame:     {0, false, OpFailOK | OpFadviseMask, FlagWrite},
+	ceph.OSDOpCopyFrom:      {fieldCopyFrom, false, OpFadviseMask, FlagWrite},
+	ceph.OSDOpCopyFrom2:     {fieldCopyFrom, false, 0, FlagWrite},
+	ceph.OSDOpSetRedirect:   {fieldCopyFrom, true, 0, FlagWrite},
+	ceph.OSDOpUnsetManifest: {0, true, 0, FlagWrite},
+	// ISDIRTY reads the committed dirty flag as one reply byte. UNDIRTY
+	// clears it on commit. Neither takes input or shares a vector. The
+	// OSD applies dirty state after executing the vector (Ceph v20.2.4
+	// src/osd/PrimaryLogPG.cc do_osd_ops and make_writeable).
 	ceph.OSDOpIsdirty:             {0, true, 0, FlagRead},
 	ceph.OSDOpUndirty:             {0, true, 0, FlagWrite},
 	ceph.OSDOpAppend:              {0, false, OpFailOK | OpFadviseMask, FlagWrite},

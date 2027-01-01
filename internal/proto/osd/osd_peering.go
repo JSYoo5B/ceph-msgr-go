@@ -9,7 +9,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -93,11 +92,6 @@ func osdPeerDecoder(m message.Message, h codec.Header, limit uint32) (*wire.Deco
 	return d, err
 }
 
-// osdPeerMessageHeader is the Messenger message header that the frame
-// limit counts with the segments, as the repository's other bounded codecs
-// do.
-const osdPeerMessageHeader = 41
-
 // osdPeerBound refuses consumer content whose variable parts (raw
 // structures, segments and strings) with the message header already exceed
 // limit, before anything is copied. It is a lower bound: the fixed fields
@@ -105,7 +99,7 @@ const osdPeerMessageHeader = 41
 // message exactly, so no message over limit is returned.
 func osdPeerBound(limit uint32, sizes ...int) error {
 	limit = codec.Limit(limit)
-	total := uint64(osdPeerMessageHeader)
+	total := uint64(message.HeaderSize)
 	for _, n := range sizes {
 		total += uint64(n)
 	}

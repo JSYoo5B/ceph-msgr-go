@@ -3,9 +3,10 @@ package cephx
 import (
 	"crypto/rand"
 	"encoding/binary"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // MON-role authorizers: what a MON presents when it
@@ -41,6 +42,7 @@ import (
 // and the lifetime (native auth_service_ticket_ttl for a MON peer, the
 // rotating secret's TTL toward a MGR).
 type AuthorizerTicket struct {
+	// AllowAll is refused by v20.2.6 and v21.2.2. Supply explicit Caps.
 	AllowAll bool
 	Caps     string
 	TTL      time.Duration

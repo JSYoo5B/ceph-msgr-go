@@ -11,7 +11,7 @@ func BenchmarkReplicationReplyOneShard(b *testing.B) {
 	replica := ceph.PGShard{OSD: 3, Shard: 1}
 	b.ReportAllocs()
 	for b.Loop() {
-		reply := op.Reply(replica, 0, 12, OSDFlagOnDisk, ceph.EVersion{})
+		reply := op.Reply(replica, 0, 12, FlagOnDisk, ceph.EVersion{})
 		if reply.TID != op.TID || reply.PG.Shard != op.From.Shard || reply.From != replica {
 			b.Fatal("lost replication identity")
 		}

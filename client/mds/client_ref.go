@@ -2,13 +2,14 @@ package mds
 
 import (
 	"context"
+	"sync/atomic"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sync/atomic"
 )
 
 // clientRef is what the MDS and MON MDS map code of this package keeps of a

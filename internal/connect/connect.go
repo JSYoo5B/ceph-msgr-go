@@ -2,16 +2,13 @@
 // the client core in internal/client) and the daemon roles share to reach and
 // authenticate a Ceph peer: monitor seed and dial address forms, the CephX
 // credential snapshots taken before a handshake, the connection-mode mapping,
-// the FSID form and the MonMap/MgrMap message header check.
+// and the MonMap/MgrMap message header check.
 package connect
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"slices"
@@ -19,7 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -28,7 +28,7 @@ import (
 // SERVER_IDENT must match. A hostname seed leaves the address endpoint unset.
 func SeedAddress(seed string) (string, ceph.Address, error) {
 	var a ceph.Address
-	a.Type = 2
+	a.Type = ceph.AddressMsgr2
 	if strings.HasPrefix(seed, "v1:") {
 		return "", a, errors.New("ceph: msgr1 monitor address unsupported")
 	}

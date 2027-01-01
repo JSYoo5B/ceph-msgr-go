@@ -2,11 +2,12 @@ package integration_test
 
 import (
 	"context"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"strings"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // TestCephFSCapAgentDefersPushAheadOfItsReply covers reply and revoke ordering. A GETATTR reply issues Fs on a directory (cap sequence 6); the MDS

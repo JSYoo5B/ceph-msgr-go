@@ -2,6 +2,7 @@ package osd
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -111,7 +112,7 @@ func appendObjects(e *wire.Encoder, h codec.Header, l uint32, objects []c.Recove
 	if len(objects) > maxOSDPeerEntries {
 		return message.Message{}, wire.ErrLimit
 	}
-	n := uint64(len(e.Data) + 4 + osdPeerMessageHeader)
+	n := uint64(len(e.Data) + 4 + message.HeaderSize)
 	for _, o := range objects {
 		n += uint64(hobjectWireSize(o.Object)) + 12
 		if n > uint64(codec.Limit(l)) {

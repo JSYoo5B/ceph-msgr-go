@@ -2,8 +2,9 @@ package mgrservice
 
 import (
 	"fmt"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"testing"
+
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 )
 
 func BenchmarkConfigure(b *testing.B) {

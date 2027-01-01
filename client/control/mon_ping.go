@@ -63,7 +63,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	}
 	var address ceph.Address
 	for _, candidate := range addresses {
-		if candidate.Type == 2 && candidate.Endpoint.IsValid() {
+		if candidate.Type == ceph.AddressMsgr2 && candidate.Endpoint.IsValid() {
 			address = candidate
 			break
 		}

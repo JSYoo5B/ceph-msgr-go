@@ -6,12 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"net/netip"
 	"os"
-
 	"slices"
 	"strconv"
 	"strings"
@@ -21,18 +18,18 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 // nativeTestDigest returns one natively encoded PGMapDigest of
@@ -84,7 +81,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	digest := nativeTestDigest(t, "digest-a")
 	report := MonReport{
-		HealthChecks:   []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		HealthChecks:   []cephmgr.HealthCheck{{Code: "GOTEST", Severity: ceph.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
 		ProgressEvents: []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		Digest:         digest,
 	}
@@ -93,7 +90,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	got := waitReports(t, f, 1)[0]
 	want, err := mgrproto.EncodeMonMgrReport(cephmgr.MonMgrReport{
-		HealthChecks: []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		HealthChecks: []cephmgr.HealthCheck{{Code: "GOTEST", Severity: ceph.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
 		Progress:     []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		GlobalID:     4242, Digest: digest,
 	}, 1<<20)

@@ -23,10 +23,9 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -440,7 +439,7 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 			c.self = &own
 			// The MON assigns standby and, with a rank, replay; every
 			// later state is the consumer's.
-			if (self.State == mdsStateStandby || self.State == mdsStateReplay) && (c.state == mdsStateBoot || c.state == mdsStateStandby) {
+			if (self.State == cephmds.StateStandby || self.State == cephmds.StateReplay) && (c.state == cephmds.StateBoot || c.state == cephmds.StateStandby) {
 				c.state = self.State
 			}
 		}
@@ -462,7 +461,7 @@ func (c *mdsRankConsumer) beat(ctx context.Context, edit func(*cephmds.Beacon)) 
 	c.seq++
 	b := c.base
 	b.Seq, b.State, b.LastEpochSeen = c.seq, c.state, c.epoch
-	if b.State != mdsStateBoot {
+	if b.State != cephmds.StateBoot {
 		b.SysInfo = nil
 	}
 	c.mu.Unlock()
@@ -870,7 +869,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		g := &goMDS{name: name, daemon: daemon, addresses: addresses}
 		run, stop := context.WithCancel(ctx)
 		g.stop = stop
-		g.rank = &mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot}
+		g.rank = &mdsRankConsumer{t: t, daemon: daemon, state: cephmds.StateBoot}
 		g.rank.base = cephmds.Beacon{FSID: fsidBytes, Name: name, GlobalID: daemon.Identity().GlobalID, MDSFeatures: stock.Features, FS: started.Filesystem,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)", "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
@@ -892,7 +891,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		// The MON may promote it in the epoch after its standby entry, so
 		// a later state counts too.
 		self := g.rank.await(t, ctx, "standby", func(self *cephmds.Daemon, null bool) bool {
-			return self != nil && !null && (self.State == mdsStateStandby || self.Rank == 0)
+			return self != nil && !null && (self.State == cephmds.StateStandby || self.Rank == 0)
 		})
 		t.Logf("mds.%s GID %d state %d at %s, join fscid %d", name, self.GID, self.State, addressText(addresses), self.JoinFSCID)
 		return g
@@ -900,7 +899,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	// takeRank waits for rank 0 in up:replay and beacons it to up:active.
 	takeRank := func(g *goMDS) {
 		self := g.rank.await(t, ctx, "rank 0 in up:replay", func(self *cephmds.Daemon, _ bool) bool {
-			return self != nil && self.Rank == 0 && self.State == mdsStateReplay
+			return self != nil && self.Rank == 0 && self.State == cephmds.StateReplay
 		})
 		t.Logf("mds.%s GID %d: rank 0 up:replay, incarnation %d", g.name, self.GID, self.Incarnation)
 		if err := g.daemon.SetMessengerName(0); err != nil {
@@ -909,7 +908,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		g.rank.advance(t, ctx, cephmds.StateReconnect)
 	}
 	finishRank := func(g *goMDS) {
-		g.rank.advance(t, ctx, mdsStateRejoin, cephmds.StateActive)
+		g.rank.advance(t, ctx, cephmds.StateRejoin, cephmds.StateActive)
 		dump := awaitFSDump(t, ctx, controlDir, "stock-client-active-"+g.name, func(d nativeFSDump) bool {
 			info, fs, ok := d.find(g.daemon.Identity().GlobalID)
 			return ok && fs == started.FSCID && info.Rank == 0 && info.State == "up:active"

@@ -3,7 +3,6 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"net"
 	"net/netip"
 	"slices"
@@ -14,10 +13,10 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -176,7 +175,7 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 		return nil, errors.New("ceph: a heartbeat client needs 1 to 16 presented addresses")
 	}
 	for _, a := range self {
-		if (a.Type != 1 && a.Type != 2) || !a.Endpoint.IsValid() {
+		if (a.Type != ceph.AddressLegacy && a.Type != ceph.AddressMsgr2) || !a.Endpoint.IsValid() {
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}

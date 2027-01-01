@@ -5,15 +5,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -149,10 +149,15 @@ func (r *request) releaseUnstarted() {
 // several small frames that were already queued. Zero keepalive interval
 // and timeout select 15 and 45 seconds respectively.
 type Config struct {
-	// OnMessage takes ownership of messages outside Replies, including their
-	// segments. An error ends the session.
+	// OnMessage runs serially on the reader for messages outside Replies.
+	// It owns all message segments and may retain them. Return promptly:
+	// blocking stalls replies, ACKs, keepalives and receive timestamps,
+	// so a healthy peer can hit ErrKeepaliveTimeout. An error ends the
+	// session. A nil callback discards these messages.
 	OnMessage func(message.Message) error
-	// OnClose receives the first failure after the connection closes.
+	// OnClose, if set, runs synchronously in the first Fail after the
+	// connection closes and the session lock is released. It can run in
+	// New. Return promptly and never wait for the session to exit.
 	OnClose                                           func(error)
 	WriteTimeout, KeepaliveInterval, KeepaliveTimeout time.Duration
 	// NextTransaction supplies a unique nonzero ID for each Call, for

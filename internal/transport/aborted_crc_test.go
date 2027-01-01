@@ -5,8 +5,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type crcLateStatusFixture struct {

@@ -2,14 +2,13 @@ package mds
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"maps"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -99,7 +98,7 @@ func checkBeacon(b cephmds.Beacon) error {
 		return fmt.Errorf("%w: %d health metrics", cephmds.ErrDaemonControlContent, len(b.Health))
 	}
 	for _, h := range b.Health {
-		if h.Type == 0 || h.Severity > cephmds.HealthOK {
+		if h.Type == 0 || h.Severity > ceph.HealthOK {
 			return fmt.Errorf("%w: health metric type %d severity %d", cephmds.ErrDaemonControlContent, h.Type, h.Severity)
 		}
 		if err := checkStringMap(h.Metadata); err != nil {
@@ -158,10 +157,8 @@ func EncodeBeacon(b cephmds.Beacon, limit uint32) (message.Message, error) {
 // fitsLimit refuses a front that, framed, would exceed the frame limit
 // (zero selects wire.DefaultLimit), as frameFront refuses it on receipt.
 func fitsLimit(front []byte, limit uint32) error {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(front))+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if uint64(len(front))+message.HeaderSize > uint64(limit) {
 		return fmt.Errorf("%w: %w", cephmds.ErrDaemonControlContent, wire.ErrLimit)
 	}
 	return nil
@@ -174,9 +171,7 @@ func controlFront(m message.Message, h codec.Header, limit uint32) (*wire.Decode
 	if err != nil {
 		return nil, err
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	return wire.NewDecoderLimit(raw, limit), nil
 }
 
@@ -210,7 +205,7 @@ func DecodeBeacon(m message.Message, limit uint32) (decoded cephmds.Beacon, deco
 	for range n {
 		metric := currentStruct(health, 1, 1)
 		h := cephmds.HealthMetric{Type: metric.U16(), Severity: metric.U8(), Message: metric.String(), Metadata: codec.DecodeSortedStringMap(metric, MaxMapEntries, ErrMap)}
-		if h.Type == 0 || h.Severity > cephmds.HealthOK {
+		if h.Type == 0 || h.Severity > ceph.HealthOK {
 			metric.Fail(ErrMap)
 		}
 		health.Fail(metric.Done())

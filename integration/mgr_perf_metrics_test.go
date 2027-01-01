@@ -14,7 +14,6 @@ import (
 
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -18,7 +17,7 @@ import (
 // MConfig replies have no request transaction, service version or cursor.
 func GetConfig(identity, hostname string) message.Message {
 	e := wire.Encoder{}
-	e.U32(8) // ceph.EntityName CLIENT type, distinct from a global-ID entity_name_t.
+	e.U32(ceph.EntityTypeClient) // ceph.EntityName CLIENT type, distinct from a global-ID entity_name_t.
 	e.String(strings.TrimPrefix(identity, "client."))
 	e.String(hostname)
 	e.String("")

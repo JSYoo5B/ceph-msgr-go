@@ -2,10 +2,11 @@ package policy
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestNativeEncoderFeatureMasks(t *testing.T) {

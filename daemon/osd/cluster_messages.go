@@ -471,7 +471,7 @@ type RepOpResponse struct {
 // builds (cephosd.OSDRepOp.Reply): the header TID, request ID and PG (the primary's
 // shard) come from the request. The caller supplies From, Result, MapEpoch,
 // AckType and LastCompleteOnDisk. A stock primary counts
-// the write committed on a reply with cephosd.OSDFlagOnDisk.
+// the write committed on a reply with cephosd.FlagOnDisk.
 func (m *ClusterMessage) ReplyRepOp(ctx context.Context, response RepOpResponse) (presence.Send, error) {
 	return m.answer(ctx, ceph.OSDRepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDRepOpReply(r.repOp.Reply(response.From, response.Result, response.MapEpoch, response.AckType, response.LastCompleteOnDisk), limit)

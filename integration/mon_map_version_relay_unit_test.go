@@ -4,17 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"io"
-	"net"
-	"testing"
-	"time"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

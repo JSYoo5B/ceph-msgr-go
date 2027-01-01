@@ -214,7 +214,7 @@ func (b *recoveryBudget) info(raw []byte) {
 
 func writeBatch[T any](h codec.Header, l uint32, b c.RecoveryBatch, ops []T, check func(*recoveryBudget, T), write func(*wire.Encoder, T), repair *bool) (message.Message, error) {
 	budget := recoveryBudget{remaining: uint64(codec.Limit(l))}
-	budget.take(41 + 17 + 4 + 4 + 8 + 1 + 11 + 4)
+	budget.take(message.HeaderSize + 17 + 4 + 4 + 8 + 1 + 11 + 4)
 	if repair != nil {
 		budget.take(1)
 	}

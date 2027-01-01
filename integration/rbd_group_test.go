@@ -1476,8 +1476,6 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 		evidence.Requests = append(evidence.Requests, e)
 	}
 	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
-	// call sends one read-mode CALL alone in its request and requires the
-	// given result; it returns the class output of a success.
 	// write sends one write-mode CALL alone in its request, which must
 	// succeed on disk: the Go client's own lock and group-record mutations.
 	write := func(t *testing.T, label string, pool int64, object, class, method string, input []byte) {
@@ -1495,6 +1493,8 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 			t.Fatalf("Go CALL %s.%s (%s) was not applied on disk", class, method, label)
 		}
 	}
+	// call sends one read-mode CALL alone in its request and requires the
+	// given result; it returns the class output of a success.
 	call := func(t *testing.T, label string, pool int64, object, class, method string, input []byte, code int32) []byte {
 		t.Helper()
 		r, o := route(t, pool, object)

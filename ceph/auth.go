@@ -15,6 +15,9 @@ const AuthMethodCephX uint32 = 2
 type AuthenticationError struct {
 	Method uint32
 	Code   int32
+	// AllowedMethods and AllowedModes carry the peer's raw method and
+	// connection mode lists on AUTH_BAD_METHOD. Treat them as read-only.
+	AllowedMethods, AllowedModes []uint32
 }
 
 func (e *AuthenticationError) Error() string {

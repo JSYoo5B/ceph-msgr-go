@@ -1,8 +1,6 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 	"errors"
 	"fmt"
@@ -10,11 +8,11 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -143,8 +141,14 @@ func (o *Connection) open(ctx context.Context) error {
 	return c.core.ConnectTarget(ctx, o.targetState(), ceph.EntityTypeOSD, func(linked context.Context, authorizer *cephx.Authorizer) (*messenger.Transport, error) {
 		return c.core.OpenInstance(linked, connect.DialAddress(o.address), policy.DialOptions{
 			Target: o.address, Role: uint8(ceph.EntityTypeOSD), PeerID: policy.PeerID(uint64(o.target.ID)),
-			Auth:    policy.ServiceAuth{Authorizer: authorizer},
-			Profile: policy.Profile{OSDCache: c.options.EnableOSDCachePools, OSDCrush: c.options.EnableOSDDefaultCrush, PG: c.options.OSDProfile.ReplicatedPG(), Reply: c.options.OSDProfile.ReplyV8(), Request: c.options.OSDProfile.RequestV9()},
+			Auth: policy.ServiceAuth{Authorizer: authorizer},
+			Profile: policy.Profile{
+				OSDCache: c.options.EnableOSDCachePools,
+				OSDCrush: c.options.EnableOSDDefaultCrush,
+				PG:       c.options.OSDProfile.ReplicatedPG(),
+				Reply:    c.options.OSDProfile.ReplyV8(),
+				Request:  c.options.OSDProfile.RequestV9(),
+			},
 		})
 	}, func(tr *messenger.Transport, id uint64) (messenger.Config, func(*messenger.Session)) {
 		config := c.core.SessionConfig()
@@ -163,7 +167,7 @@ func (o *Connection) open(ctx context.Context) error {
 			if m.Type == ceph.OSDBackoffMessage && o.client.options.OSDProfile.ReplicatedPG() {
 				return o.handleBackoff(s, m)
 			}
-			// Other routing and backoff instructions remain unsupported.
+			// Reject every other unsolicited control message.
 			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
 		}
 		config.OnClose = func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) }

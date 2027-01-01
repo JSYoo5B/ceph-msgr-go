@@ -11,10 +11,9 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -110,7 +109,7 @@ type monMDSMapWatch struct {
 	id           uint64
 	startEpoch   uint64
 	limit        uint64
-	// All remaining fields are protected by client.mu.
+	// All remaining fields are protected by client.Core.Mu.
 	source, observed *messenger.Session
 	generation       uint64
 	requested        uint64
@@ -338,7 +337,7 @@ func (s *monMDSMapWatch) registration() client.Registration[uint64] {
 			if s.topic == fullMap {
 				item.What = "fsmap"
 				if s.once {
-					item.Flags = 1 // CEPH_SUBSCRIBE_ONETIME, Ceph v20.2.4 src/include/ceph_fs.h
+					item.Flags = cephmon.SubscribeOnetime
 				}
 			}
 			return c.core.Subscribe(ctx, monSession, []cephmon.SubscribeItem{item})

@@ -2,11 +2,12 @@ package osd
 
 import (
 	"fmt"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // Placement is selected by the caller from its applied map.
@@ -99,17 +100,17 @@ func cloneOSDPrimaryFirst(f *PrimaryFirst) *PrimaryFirst {
 	if f == nil {
 		return nil
 	}
-	copy := *f
-	return &copy
+	cloned := *f
+	return &cloned
 }
 
 func cloneOSDPlacement(p *Placement) *Placement {
 	if p == nil {
 		return nil
 	}
-	copy := *p
-	copy.PrimaryFirst = cloneOSDPrimaryFirst(p.PrimaryFirst)
-	return &copy
+	cloned := *p
+	cloned.PrimaryFirst = cloneOSDPrimaryFirst(p.PrimaryFirst)
+	return &cloned
 }
 
 func (o *Connection) validatePlacement(request Request) error {
@@ -153,7 +154,7 @@ func (o *Connection) decodeObjectReply(m message.Message, owned bool) (osdproto.
 		return osdproto.Reply{}, fmt.Errorf("%w: unknown OSD profile", osdproto.ErrFeatures)
 	}
 	if profile.ReplyV8() {
-		if o.features&(1<<58) == 0 {
+		if o.features&(1<<ceph.FeatureNewOSDOpReplyEncoding) == 0 {
 			return osdproto.Reply{}, fmt.Errorf("%w: v8 replies require negotiated NEW_OSDOPREPLY_ENCODING", osdproto.ErrFeatures)
 		}
 		if !owned {

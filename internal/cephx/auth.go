@@ -4,12 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -496,7 +496,7 @@ func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 		e.U8(0)
 		e.U64(0)
 	} else {
-		plain, err := a.ticket.Key.Open(usageAuthorizeChallenge, challenge)
+		plain, err := a.ticket.Key.Open(UsageAuthorizeChallenge, challenge)
 		if err != nil {
 			return nil, err
 		}
@@ -519,7 +519,7 @@ func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 	if random == nil {
 		random = rand.Reader
 	}
-	p, err := a.ticket.Key.sealFrom(random, usageAuthorize, e.Data)
+	p, err := a.ticket.Key.sealFrom(random, UsageAuthorize, e.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -537,7 +537,7 @@ func (a *Authorizer) Finish(p []byte, requireConnectionSecret bool) ([]byte, err
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	plain, err := a.ticket.Key.Open(usageAuthorizeReply, ciphertext)
+	plain, err := a.ticket.Key.Open(UsageAuthorizeReply, ciphertext)
 	if err != nil {
 		return nil, err
 	}

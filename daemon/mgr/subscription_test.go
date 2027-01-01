@@ -16,11 +16,11 @@ func TestMgrMonitorSubscriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(d)
-	f.CheckSubscription(t, 1, cephmon.MonSubscription{Topic: "mgrmap"}, cephmon.MonSubscription{Topic: "monmap"})
+	f.CheckSubscription(t, 1, cephmon.SubscribeItem{What: "mgrmap"}, cephmon.SubscribeItem{What: "monmap"})
 
 	// Digest delivery is opt-in on the admitted session.
 	if err := testMonitor(t, d).Subscribe(daemontest.Bounded(t), []cephmon.SubscribeItem{{What: "mgrdigest"}}); err != nil {
 		t.Fatal(err)
 	}
-	f.CheckSubscription(t, 2, cephmon.MonSubscription{Topic: "mgrdigest"})
+	f.CheckSubscription(t, 2, cephmon.SubscribeItem{What: "mgrdigest"})
 }

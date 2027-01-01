@@ -37,7 +37,6 @@ import (
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -137,14 +136,14 @@ const (
 
 // Feature bits read by the MON-role encoders (include/ceph_features.h).
 const (
-	MonFeatureMonEnc         = 1 << 15
-	MonFeatureMsgAddr2       = 1 << 59
-	MonFeatureServerNautilus = 1<<2 | 1<<28 | 1<<57
-	MonFeaturePGID64         = 1 << 9
-	MonFeaturePGPool3        = 1 << 11
-	MonFeatureOSDEnc         = 1 << 13
-	MonFeatureSubscribe2     = 1 << 4
-	MonFeatureMDSEnc         = 1 << 29
+	MonFeatureMonEnc         = 1 << ceph.FeatureMonEnc
+	MonFeatureMsgAddr2       = 1 << ceph.FeatureMsgAddr2
+	MonFeatureServerNautilus = 1<<ceph.FeatureServerNautilus | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerJewel
+	MonFeaturePGID64         = 1 << ceph.FeaturePGID64
+	MonFeaturePGPool3        = 1 << ceph.FeaturePGPool3
+	MonFeatureOSDEnc         = 1 << ceph.FeatureOSDEnc
+	MonFeatureSubscribe2     = 1 << ceph.FeatureSubscribe2
+	MonFeatureMDSEnc         = 1 << ceph.FeatureMDSEnc
 )
 
 // MaxMonEntries caps every decoded collection independently of the bytes
@@ -186,7 +185,7 @@ func (e *MonEncoder) Err() error { return e.err }
 // NewMonEncoder reserves room for the header and supplied segment sizes. A zero limit selects wire.DefaultLimit.
 func NewMonEncoder(limit uint32, segments ...int) *MonEncoder {
 	limit = Limit(limit)
-	room := int64(limit) - 41
+	room := int64(limit) - message.HeaderSize
 	for _, s := range segments {
 		room -= int64(s)
 	}
@@ -444,7 +443,7 @@ func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, err
 // limit (zero selects wire.DefaultLimit).
 func FitsFrame(front []byte, limit uint32) error {
 	limit = Limit(limit)
-	if uint64(len(front))+41 > uint64(limit) {
+	if uint64(len(front))+message.HeaderSize > uint64(limit) {
 		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, wire.ErrLimit)
 	}
 	return nil

@@ -19,41 +19,9 @@ var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired"
 // encoded ServiceMap or empty: the MON keeps its current ServiceMap for an
 // empty one, and a nonempty one replaces it whatever its epoch. Digest is
 // one encoded PGMapDigest and is required.
-//
-// An active native MGR sends its MON an MMonMgrReport every report period
-// (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc, send_report): its health
-// checks, an encoded ServiceMap when it changed, its progress events and its
-// own GID in the front, and a PGMapDigest in the data segment. Here every
-// part is the consumer's: the library encodes what the consumer supplies
-// (internal/proto/mgr), adds this daemon's global ID and carries
-// it on one MON session. It computes no statistic, aggregates no PGMap,
-// keeps no report schedule and resends nothing. The digest is the
-// consumer's pre-encoded PGMapDigest in the encoding a Tentacle MGR uses
-// (structure 5/1 with CEPH_FEATURES_ALL); the library reads it completely
-// before anything is sent and refuses what the MON could not decode, since
-// the MON decodes it outside an exception handler.
-//
-// The MON replies nothing and accepts a report only from the MgrMap's
-// active GID (ceph/ceph/blob/v20.2.4/src/mon/MgrStatMonitor.cc,
-// preprocess_report): from a standby, or after this daemon lost the active
-// role, it drops the report without a trace on the wire. A nil SendReport
-// therefore means a local write on that MON session, never MON acceptance;
-// what the MON committed is observed through MON reads (control.Client.Statfs
-// answers from the committed digest, `health detail` lists the committed
-// checks).
-//
-// Reports go through a MonitorSession, a handle bound to one admitted MON
-// session. When that session ends (MON loss and reconnection, a session
-// failure, Close or a terminal daemon cause) the handle expires: SendReport
-// through it is refused with ErrMonitorExpired before anything is
-// queued, and one already waiting to be written is withdrawn under the
-// daemon lock that records the end, so nothing is written on that session
-// after its end was recorded. The report is never moved to the replacement
-// session; the consumer obtains a new handle (Monitor) and decides what to
-// send there. Outcomes are those of the other daemon-role sends: nil once
-// the frame was written to the socket; an error wrapping messenger.ErrNotSent when it
-// never started; a messenger.OutcomeUnknownError when the write started and then
-// failed or was abandoned.
+// Supply health checks and progress events in the form expected by
+// the MON. The library adds the daemon's global ID and validates the
+// encoded PGMapDigest (Tentacle structure 5/1) before transmission.
 type MonReport struct {
 	HealthChecks   []cephmgr.HealthCheck
 	ServiceMap     []byte
@@ -61,9 +29,22 @@ type MonReport struct {
 	Digest         []byte
 }
 
-// MonitorSession is a handle bound to one admitted MON session of a
-// Daemon. Its identity is fixed when Monitor returns it. Refusals before
-// writing wrap messenger.ErrNotSent and the cause.
+// MonitorSession binds reports to the MON session admitted when Monitor
+// returned. The handle expires on disconnect, Close or daemon failure.
+// Obtain another handle after reconnection. Reports are never replayed.
+//
+// SendReport returns nil after a local socket write. The MON sends no
+// reply and silently drops reports from a GID other than the active
+// manager. Check the committed digest with control.Client.Statfs and
+// committed health checks with a MON query.
+//
+// A refusal before writing wraps messenger.ErrNotSent and its cause,
+// including ErrMonitorExpired for an expired handle. Session termination
+// withdraws queued reports under the daemon lock. A write that starts
+// and then fails or is abandoned returns a messenger.OutcomeUnknownError.
+//
+// Report handling follows Ceph v20.2.4 src/mgr/DaemonServer.cc send_report
+// and src/mon/MgrStatMonitor.cc preprocess_report.
 type MonitorSession struct {
 	daemon *Daemon
 	// monitor binds the handle to the admitted MON session.

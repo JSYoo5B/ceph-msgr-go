@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 

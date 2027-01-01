@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -26,7 +25,8 @@ import (
 // be nonempty, ordered, nonoverlapping and inside the request, and their sum
 // must equal the byte count. Length reports this count locally and keeps the
 // requested length on a proxied read. A failed operation
-// keeps its union and returns no output. EC is not supported.
+// keeps its union and returns no output. See ErasureReexecutedVector for
+// compound restrictions on erasure-coded pools.
 type SparseReadInput struct{ MaxOutputBytes uint32 }
 
 func validateSparseReadOperation(op Operation, limit uint32) error {

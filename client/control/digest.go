@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 

@@ -6,12 +6,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// The messenger runs the msgr2.1 authentication
-// frames (AUTH_REQUEST, AUTH_REPLY_MORE, AUTH_REQUEST_MORE, AUTH_DONE,
-// AUTH_BAD_METHOD and AUTH_SIGNATURE) and leaves the payloads, the session
-// key and the connection secret to a plugin: an Authenticator on the
-// connecting side, a Verifier on the accepting side. The repository's
-// plugins are CephX (internal/policy over internal/cephx).
+// The messenger exchanges the msgr2.1 authentication frames (AUTH_REQUEST,
+// AUTH_REPLY_MORE, AUTH_REQUEST_MORE, AUTH_DONE, AUTH_BAD_METHOD and
+// AUTH_SIGNATURE). An Authenticator on the connecting side and a Verifier on
+// the accepting side handle the payloads, session key and connection secret.
+// The CephX implementations use internal/policy over internal/cephx.
 
 // SessionKey signs a handshake transcript for AUTH_SIGNATURE.
 type SessionKey interface {

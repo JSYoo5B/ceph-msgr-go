@@ -14,10 +14,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// fsidMismatch is the refusal Client.Dial reports for an authenticated
-// MonMap whose FSID differs from Options.ExpectedFSID.
-const fsidMismatch = "ceph: monitor FSID mismatch"
-
 // countFSIDMismatches splits err's joined and wrapped leaf causes into FSID
 // refusals and every other cause. An authentication rejection, an unknown
 // outcome, a transport failure or a context error is another cause: none of
@@ -39,7 +35,7 @@ func countFSIDMismatches(err error) (mismatches, others int) {
 		case interface{ Unwrap() error }:
 			walk(cause.Unwrap())
 		default:
-			if err != nil && err.Error() == fsidMismatch {
+			if errors.Is(err, ceph.ErrFSIDMismatch) {
 				mismatches++
 			} else {
 				others++

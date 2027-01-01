@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"github.com/klauspost/compress/snappy"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // compressedCRCFrame assembles a CRC-mode frame whose segments are already

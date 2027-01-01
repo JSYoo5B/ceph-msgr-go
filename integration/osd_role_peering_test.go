@@ -27,9 +27,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // osdRolePeeringAdmitted asks the fixture whether this run admits the
@@ -371,7 +370,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 					return
 				}
 			}
-			s, err := m.ReplyRepOp(r.ctx, osd.RepOpResponse{From: self, Result: 0, MapEpoch: r.epoch(op.MapEpoch), AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: op.Version})
+			s, err := m.ReplyRepOp(r.ctx, osd.RepOpResponse{From: self, Result: 0, MapEpoch: r.epoch(op.MapEpoch), AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: op.Version})
 			r.sent(s, err, "repop reply")
 		case m.UpdateLogMissing != nil:
 			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, ceph.EVersion{})
@@ -824,7 +823,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		old := osdRoleDump(t, ctx, admin)
 		// Hold a synthetic previous-interval reply in the consumer. A new
 		// peer cannot reuse the old generation's session-bound reply handle.
-		stale := cephosd.OSDRepOpReply{PG: cephosd.SPGID{PG: ceph.PGID{Pool: uint64(poolID)}, Shard: -1}, MapEpoch: old.Epoch, MinEpoch: old.Epoch, From: ceph.PGShard{OSD: int32(id), Shard: -1}, AckType: cephosd.OSDFlagOnDisk, TID: 77}
+		stale := cephosd.OSDRepOpReply{PG: cephosd.SPGID{PG: ceph.PGID{Pool: uint64(poolID)}, Shard: -1}, MapEpoch: old.Epoch, MinEpoch: old.Epoch, From: ceph.PGShard{OSD: int32(id), Shard: -1}, AckType: cephosd.FlagOnDisk, TID: 77}
 		shutdown()
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd down", "ids": []string{strconv.Itoa(id)}})
 		down := osdRoleUntil(t, ctx, admin, time.Minute, "Go down", func(d nativeOSDRoleDump) bool { e, ok := d.osd(id); return ok && e.Up == 0 })

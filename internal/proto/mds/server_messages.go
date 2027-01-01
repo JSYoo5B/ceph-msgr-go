@@ -9,7 +9,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -158,7 +157,7 @@ func serverMessage(m message.Message, limit uint32) (message.Message, error) {
 // content of the given sizes that alone would make the framed message
 // exceed the frame limit.
 func serverWithin(limit uint32, sizes ...uint64) error {
-	size := uint64(41)
+	size := uint64(message.HeaderSize)
 	for _, n := range sizes {
 		size += n
 	}

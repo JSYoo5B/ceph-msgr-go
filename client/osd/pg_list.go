@@ -1,17 +1,15 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-
 	"context"
 	"errors"
 	"fmt"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -81,7 +79,18 @@ type PGListReply struct {
 var ErrPGListTarget = errors.New("ceph: OSD PG listing target differs from its explicit metadata")
 
 func pgListWireInput(r PGListRequest) osdproto.PGListRequest {
-	input := osdproto.PGListRequest{ClientInc: r.ClientIncarnation, MapEpoch: r.MapEpoch, PG: osdproto.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Namespace: r.Namespace, Cursor: r.Cursor, Count: r.Count, StartEpoch: r.StartEpoch, MaxOutputBytes: r.MaxOutputBytes, Erasure: r.PG.Erasure, Shard: primaryFirstShard(r.PG.Shard, r.PG.PrimaryFirst)}
+	input := osdproto.PGListRequest{
+		ClientInc:      r.ClientIncarnation,
+		MapEpoch:       r.MapEpoch,
+		PG:             osdproto.PG{Pool: r.PG.Pool, Seed: r.PG.Seed},
+		Namespace:      r.Namespace,
+		Cursor:         r.Cursor,
+		Count:          r.Count,
+		StartEpoch:     r.StartEpoch,
+		MaxOutputBytes: r.MaxOutputBytes,
+		Erasure:        r.PG.Erasure,
+		Shard:          primaryFirstShard(r.PG.Shard, r.PG.PrimaryFirst),
+	}
 	if r.Filter != nil {
 		filter := *r.Filter
 		input.Filter = &filter
@@ -119,7 +128,11 @@ func (o *Connection) ListPG(ctx context.Context, request PGListRequest) (PGListR
 
 // pgOperation sends one PG-level operation to the explicit primary and
 // validates its reply; a refusal returns *Error with the reply retained.
-func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incarnation, epoch uint32, label string, encode func(control.OSDProfile) (message.Message, error), validate func(osdproto.Reply, bool) error) (Reply, osdproto.Reply, error) {
+func (o *Connection) pgOperation(
+	ctx context.Context, target PGListTarget, incarnation, epoch uint32, label string,
+	encode func(control.OSDProfile) (message.Message, error),
+	validate func(osdproto.Reply, bool) error,
+) (Reply, osdproto.Reply, error) {
 	var result Reply
 	c := o.client
 	if err := ctx.Err(); err != nil {

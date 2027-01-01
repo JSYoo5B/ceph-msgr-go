@@ -2,11 +2,11 @@ package mds
 
 import (
 	"bytes"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,16 +22,6 @@ const (
 	MaxSessionMetadata uint32 = 1024
 	MaxSessionCapAuths uint32 = 4096
 	MaxSessionCapGIDs  uint32 = 4096
-)
-
-// Session operations from include/ceph_fs.h. The numeric values are wire data.
-const (
-	SessionFlushMessageAck   uint32 = 9
-	SessionReject            uint32 = 11
-	SessionRequestFlushMDLog uint32 = 12
-
-	// SessionFlagBlocklisted is MClientSession::SESSION_BLOCKLISTED.
-	SessionFlagBlocklisted uint32 = 1
 )
 
 // ClientFeatures is the exact CephFS client feature bitset the session
@@ -137,7 +127,7 @@ func EncodeRequestOpen(metadata map[string]string, features []byte) message.Mess
 // REQUEST_CLOSE, FLUSHMSG_ACK or REQUEST_FLUSH_MDLOG). With empty metadata and features the native
 // encoder selects header version 1, so oldest_client_tid is not transmitted.
 func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
-	if op != cephmds.SessionRequestRenewCaps && op != cephmds.SessionRequestClose && op != SessionFlushMessageAck && op != SessionRequestFlushMDLog {
+	if op != cephmds.SessionRequestRenewCaps && op != cephmds.SessionRequestClose && op != cephmds.SessionFlushMessageAck && op != cephmds.SessionRequestFlushMDLog {
 		return message.Message{}, ErrSession
 	}
 	e := wire.Encoder{}

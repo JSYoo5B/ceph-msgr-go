@@ -179,7 +179,7 @@ func (f *FakeMon) serve(conn net.Conn) error {
 	}
 	entity, name, services := f.Entity, f.Name, f.Services
 	if entity == 0 {
-		entity, name, services = 0x10, "x", cephx.MgrDaemonServices
+		entity, name, services = ceph.EntityTypeMgr, "x", cephx.MgrDaemonServices
 	}
 	serverFeatures := f.ServerFeatures
 	f.Mu.Unlock()
@@ -219,7 +219,7 @@ func (f *FakeMon) serve(conn net.Conn) error {
 	f.Conns = append(f.Conns, c)
 	f.Idents = append(f.Idents, ident)
 	f.Mu.Unlock()
-	if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}); err != nil {
+	if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}); err != nil {
 		return err
 	}
 	f.Ready <- c
@@ -324,7 +324,7 @@ func (f *FakeMon) Next(t *testing.T) *FakeMonConn {
 
 // CheckSubscription waits for MMonSubscribe number n (starting at one)
 // and checks its complete ordered entry list and empty hostname.
-func (f *FakeMon) CheckSubscription(t *testing.T, n int, want ...cephmon.MonSubscription) {
+func (f *FakeMon) CheckSubscription(t *testing.T, n int, want ...cephmon.SubscribeItem) {
 	t.Helper()
 	ctx := Bounded(t)
 	for {

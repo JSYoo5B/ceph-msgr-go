@@ -1,10 +1,10 @@
 package client
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"iter"
 	"slices"
 
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -92,8 +92,7 @@ func (c *Core) monHandler(t uint16) func(*messenger.Session, message.Message) er
 }
 
 // Registry holds the live child connections of one kind, keyed by K, in that
-// kind's state: the map that replaces a per-kind field of the owner, and a
-// per-kind generation that identifies each connection locally. A child
+// kind's state. A per-kind generation identifies each connection. A child
 // derives its context from Core.Ctx and attaches its sessions with
 // Core.Attach, so Close reaches it; the kind's IdentityChangedLocked hook
 // retires its sessions on an identity change. Every method needs Core.Mu

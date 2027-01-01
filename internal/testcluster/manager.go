@@ -65,7 +65,7 @@ func (h *ManagerHost) Advertise(t testing.TB, l net.Listener) ceph.Address {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	return ceph.Address{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, l.Addr().(*net.TCPAddr).AddrPort().Port())}
+	return ceph.Address{Type: ceph.AddressMsgr2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, l.Addr().(*net.TCPAddr).AddrPort().Port())}
 }
 
 // StockManagers tracks which stock daemons still need a restart.

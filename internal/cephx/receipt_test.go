@@ -1,8 +1,9 @@
 package cephx
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestTicketReceiptIsLocalParseIdentityAndAtomicOnFailure(t *testing.T) {

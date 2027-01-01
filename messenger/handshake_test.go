@@ -3,15 +3,16 @@ package messenger
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"net"
-	"net/netip"
-	"testing"
-	"time"
 )
 
 func TestAuthenticatedHandshakeAndContextLifetime(t *testing.T) {

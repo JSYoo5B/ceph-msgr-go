@@ -147,24 +147,24 @@ func (c *CommandListener) Join() { c.l.wg.Wait() }
 // closes options.Listener and returns an error.
 func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRole) (*Listener, error) {
 	if options.Listener == nil {
-		return nil, errors.New("ceph: MGR listener requires a bound listener")
+		return nil, errors.New("ceph: listener requires a bound listener")
 	}
 	fail := func(err error) (*Listener, error) {
 		_ = options.Listener.Close()
 		return nil, err
 	}
 	if host.Verifier == nil || host.GlobalSeq == nil || host.Acceptor == nil || role.ServerID == nil {
-		return fail(errors.New("ceph: MGR listener requires the host's Verifier, GlobalSeq and Acceptor and the role's ServerID"))
+		return fail(errors.New("ceph: listener requires the host's Verifier, GlobalSeq and Acceptor and the role's ServerID"))
 	}
 	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
 	if len(options.Addresses) == 0 || len(options.Addresses) > 16 {
-		return fail(errors.New("ceph: MGR listener needs 1 to 16 advertised addresses"))
+		return fail(errors.New("ceph: listener needs 1 to 16 advertised addresses"))
 	}
 	for _, a := range options.Addresses {
-		if a.Type != 2 || !a.Endpoint.IsValid() {
+		if a.Type != ceph.AddressMsgr2 || !a.Endpoint.IsValid() {
 			return fail(errors.New("ceph: every advertised MGR address must be a msgr2 address with an endpoint"))
 		}
 	}

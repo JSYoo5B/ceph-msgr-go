@@ -102,11 +102,7 @@ func FuzzPeerMessages(f *testing.F) {
 			})
 		case ceph.SubscribeMessage:
 			prototest.CheckRoundTrip(t, m, DecodeMonSubscribe, func(v cephmon.MonSubscribe, limit uint32) (message.Message, error) {
-				items := make([]cephmon.SubscribeItem, len(v.Entries))
-				for i, e := range v.Entries {
-					items[i] = cephmon.SubscribeItem{What: e.Topic, Start: e.Start, Flags: e.Flags}
-				}
-				return SubscribeItems(items, v.Hostname, limit)
+				return SubscribeItems(v.Entries, v.Hostname, limit)
 			})
 		case ceph.MonSyncMessage:
 			prototest.CheckRoundTrip(t, m, DecodeMonSync, EncodeMonSync)

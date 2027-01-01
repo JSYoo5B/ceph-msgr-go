@@ -1,10 +1,11 @@
 package mgr
 
 import (
+	"testing"
+
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 )
 
 func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {

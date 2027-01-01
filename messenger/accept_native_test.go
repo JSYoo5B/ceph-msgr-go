@@ -3,12 +3,13 @@ package messenger
 import (
 	"bytes"
 	"encoding/hex"
+	"net/netip"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"net/netip"
-	"testing"
 )
 
 // TestAcceptFramesMatchNativeAssembly compares every control frame the

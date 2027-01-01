@@ -3,11 +3,12 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdLockOwnerLossSample is a consistent record of one run up to the given
@@ -369,11 +370,7 @@ func TestRBDLockOwnerLossClaims(t *testing.T) {
 	t.Logf("%d contradictory records refused", len(cases))
 }
 
-// TestRBDLockOwnerLossTestOnlyEncodings checks the test-only break_lock input
-// and the projections of native and Go observations against fixed bytes. The
-// lock.get_info vector is the output a live OSD returned for librbd's managed
-// lock held by client.4809.
-// The breaker checks its target before the MON blocklist command and before
+// TestRBDLockOwnerLossBreakTargets checks the target before blocklisting and before
 // each break_lock. A lock that changed to another single owner during the
 // polling keeps every length check satisfied, so these guards are what stops
 // the sequence before either mutation.
@@ -425,6 +422,10 @@ func TestRBDLockOwnerLossBreakTargets(t *testing.T) {
 	}
 }
 
+// TestRBDLockOwnerLossTestOnlyEncodings checks the test-only break_lock input
+// and the projections of native and Go observations against fixed bytes. The
+// lock.get_info vector is the output a live OSD returned for librbd's managed
+// lock held by client.4809.
 func TestRBDLockOwnerLossTestOnlyEncodings(t *testing.T) {
 	input, err := rbdLockBreakInput(rbdLockOwnerLossLocker{Entity: "client.4809", Cookie: "auto 7000"})
 	want := "0101" + "22000000" + "08000000" + hex.EncodeToString([]byte("rbd_lock")) + "08" + "c912000000000000" + "09000000" + hex.EncodeToString([]byte("auto 7000"))
