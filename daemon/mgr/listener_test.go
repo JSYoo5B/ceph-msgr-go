@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -229,7 +228,7 @@ func TestMgrListenerRefusalsAreRecordedWithoutPublication(t *testing.T) {
 }
 
 func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
-	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxHandshakes: 2, HandshakeTimeout: 500 * time.Millisecond})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxHandshakes: 2, HandshakeTimeout: 3 * time.Second})
 	// Two stalled connections hold both handshake slots; a third connection
 	// is closed at once, and both stalled ones end at the deadline.
 	var stalled []*daemontest.OSDPeer
@@ -252,12 +251,15 @@ func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
 		_ = o.Conn.Close()
 	}
 	// One stalled peer does not delay another peer's admission.
-	slow, _ := f.osd(t, daemontest.OSDPeerConfig{StopAfter: "connect"})
+	slow, err := f.osd(t, daemontest.OSDPeerConfig{StopAfter: "connect"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cleanuptest.Close(slow.Conn)
-	start := time.Now()
+	waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Handshakes == 1 })
 	osd, err := f.osd(t, daemontest.OSDPeerConfig{Osd: 1})
-	if err != nil || time.Since(start) > 400*time.Millisecond {
-		t.Fatal("admission waited for a slow peer", err, time.Since(start))
+	if err != nil || f.listener.State().Failed != s.Failed {
+		t.Fatal("admission waited for a slow peer to time out", err, f.listener.State())
 	}
 	_ = osd.Conn.Close()
 }
@@ -305,7 +307,7 @@ func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
 }
 
 func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
-	before := runtime.NumGoroutine()
+	before := cleanuptest.Workers()
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, HandshakeTimeout: 10 * time.Second})
 	osd, err := f.osd(t, daemontest.OSDPeerConfig{Osd: 1})
 	if err != nil {
@@ -360,13 +362,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 		t.Fatal("listener socket still accepts")
 	}
 	_ = f.daemon.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for runtime.NumGoroutine() > before+2 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if n := runtime.NumGoroutine(); n > before+2 {
-		t.Fatalf("goroutines %d after Close, %d before", n, before)
-	}
+	cleanuptest.CheckWorkers(t, before)
 }
 
 func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {

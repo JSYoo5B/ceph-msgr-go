@@ -70,16 +70,8 @@ extra = sys.argv[6:]
 if not directory.startswith('ceph-msgr-ranks-') or any(c in directory for c in '/. ') or child != 'cmap':
     raise ValueError('path outside the owned directory')
 base = '/' + directory + '/' + child
-MASK = 0x30f
-NOFOLLOW = 0x100
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, NOFOLLOW)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-def charmap(p):
+STAT_FLAGS = 0x100  # AT_SYMLINK_NOFOLLOW
+` + cephFSProbeStat + `def charmap(p):
     try:
         return {name: fs.getxattr(p, 'ceph.dir.' + name, 64).decode('utf-8') for name in ('casesensitive', 'normalization', 'encoding')}
     except cephfs.NoData:

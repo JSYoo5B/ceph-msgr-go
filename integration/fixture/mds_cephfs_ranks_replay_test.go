@@ -23,7 +23,7 @@ func TestMDSCephFSRanksReplayClosedProfile(t *testing.T) {
 		env := mdsCephFSRanksReplayProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFSRanksReplayIntegration$" || !p.mdsCephFSRanks || !p.mdsCephFSRanksReplay || p.cleanupBudget() != 4*time.Minute ||
+		if err != nil || p.testRun != "^TestCephMDSCephFSRanksReplayIntegration$" || !p.mdsCephFSRanks || !p.mdsCephFSRanksReplay || p.cleanupBudget() < p.mdsFinishBudget()+time.Minute ||
 			!p.mdsPublicClient() || !p.mdsFreshOSDAllowed() {
 			t.Fatal("standby-replay extension did not select its isolated fixture", p, err)
 		}

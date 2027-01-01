@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
-	"runtime"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -90,7 +91,7 @@ func fixtureRecoveryRead(ctx context.Context, c *control.Client, mgr bool) error
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
-	baseline := runtime.NumGoroutine()
+	baseline := cleanuptest.Workers()
 	c, ctx := fixtureClient(t, 4*time.Minute)
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
@@ -176,7 +177,5 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 			cycle+1, baseline.Second.ElectionEpoch, baseline.Second.Leader, outage.Outcome, outage.ExitCode, outage.Stderr, restored.Second.ElectionEpoch, restored.Second.Leader, restored.Second.MapEpoch)
 	}
 	_ = c.Close()
-	if after := runtime.NumGoroutine(); after > baseline+4 {
-		t.Errorf("workers remain after quorum recovery: before=%d after=%d", baseline, after)
-	}
+	cleanuptest.CheckWorkers(t, baseline)
 }

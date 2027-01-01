@@ -5,11 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -18,6 +13,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -94,26 +95,8 @@ func (p *namedTestPeer) serve() {
 		return
 	}
 	p.initialID <- id
-	type incoming struct {
-		frame transport.Frame
-		err   error
-	}
-	frames, abort, drained := make(chan incoming), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(drained)
-		for {
-			f, err := r.Read()
-			select {
-			case frames <- incoming{f, err}:
-			case <-abort:
-				return
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
+	frames, stopReading := readPeerFrames(p.conn, r)
+	defer stopReading()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -149,7 +132,7 @@ func (p *namedTestPeer) serve() {
 				return
 			}
 			p.requests <- m
-			if m.Type == 5 {
+			if m.Type == ceph.MonGetMapMessage {
 				if !p.mapMissing && send(p.mapMessage) != nil {
 					return
 				}
@@ -162,11 +145,11 @@ func (p *namedTestPeer) serve() {
 				}
 				continue
 			}
-			if m.Type != 97 && m.Type != ceph.MonCommandMessage {
+			if m.Type != ceph.TellCommandMessage && m.Type != ceph.MonCommandMessage {
 				p.errors <- fmt.Errorf("unexpected message type %d", m.Type)
 				return
 			}
-			if m.Type == 97 {
+			if m.Type == ceph.TellCommandMessage {
 				p.tellCount.Add(1)
 			}
 			if strings.Contains(string(m.Front), "hold") {
@@ -177,11 +160,11 @@ func (p *namedTestPeer) serve() {
 			}
 			code := int32(0)
 			if strings.Contains(string(m.Front), "deny") {
-				code = -13
+				code = -cephEACCES
 			}
 			front := binary.LittleEndian.AppendUint32(nil, uint32(code))
 			front = namedTestString(front, "named status")
-			typ := uint16(98)
+			typ := ceph.TellCommandReplyMessage
 			if m.Type == ceph.MonCommandMessage {
 				front = append(make([]byte, 18), front...)
 				front = binary.LittleEndian.AppendUint32(front, 0)

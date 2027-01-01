@@ -108,7 +108,7 @@ func TestMDSCephFSRestartStepsAreOrderedAndOneShot(t *testing.T) {
 	var result mdsCephFSResult
 	// Without an armed restart nothing can be fired, observed or adopted;
 	// these refusals happen before any native command.
-	for _, name := range []string{"restart-fire", "restart-status", "restart-adopt", "restart-unknown"} {
+	for _, name := range []string{"restart-fire", "restart-status", "restart-adopt", "restart-unknown", "restart-other"} {
 		if err := c.mdsCephFSRestartAct(context.Background(), 5, mdsCephFSAction{name: name}, &result); wrongRefusal(t, err, restartReason[name]) {
 			t.Fatal("restart step admitted without an armed restart", name)
 		}

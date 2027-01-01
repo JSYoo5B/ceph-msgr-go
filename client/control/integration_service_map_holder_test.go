@@ -63,12 +63,13 @@ func TestCephServiceMapNativeHolderIntegration(t *testing.T) {
 		t.Fatalf("holder is not alive while its daemon is registered: %+v", present.Holder)
 	}
 	t.Logf("fresh native view: service map epoch %d, gid %d, start epoch %s", *present.View.Epoch, *present.View.Entry.GID, optionalEpoch(present.View.Entry.StartEpoch))
+	// Check retention across an interval with no refresh by this observer.
 	time.Sleep(3 * time.Second)
 	again, err := observeNativeServiceHolder(ctx, control, token, "observe")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !serviceHolderPresent(again, ready) || !again.Holder.Alive {
+	if !serviceHolderPresent(again, ready) || again.Holder == nil || !again.Holder.Alive {
 		t.Fatalf("registration was not retained while held: view=%+v holder=%+v", again.View, again.Holder)
 	}
 

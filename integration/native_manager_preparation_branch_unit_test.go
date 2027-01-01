@@ -7,9 +7,8 @@ import (
 )
 
 // TestManagerRestorationBranches checks both native states the MGR
-// preparation can meet after the test observed the paused GID missing, with
-// the receipts periodic 49143548227 wrote for the re-registered one, and
-// rejects every other sequence.
+// preparation can meet after observing the paused GID missing. It rejects
+// every other sequence.
 func TestManagerRestorationBranches(t *testing.T) {
 	const rejection = "monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
 	observed := managerPauseObservation{Epoch: 5, Rejection: rejection}

@@ -214,12 +214,12 @@ func (c *fixtureCluster) namedMonTarget(ctx context.Context, out string, fields 
 		case "thaw":
 			receipt.Before, receipt.Dump, err = c.thawNamedMonTarget(call, process)
 		default:
-			receipt.Dump, err = c.cluster.Ceph(call, "mon", "dump", "--format", "json")
+			receipt.Dump, err = c.cephCommand(call, "mon", "dump", "--format", "json")
 		}
 		if err != nil {
 			return err
 		}
-		if receipt.Quorum, err = c.cluster.Ceph(call, "quorum_status", "--format", "json"); err != nil {
+		if receipt.Quorum, err = c.cephCommand(call, "quorum_status", "--format", "json"); err != nil {
 			return fmt.Errorf("native quorum_status: %w", err)
 		}
 		if namedMonTargetFreeze.lease == nil {
@@ -244,7 +244,7 @@ func (c *fixtureCluster) namedMonTarget(ctx context.Context, out string, fields 
 }
 
 func (c *fixtureCluster) namedMonDump(ctx context.Context) (json.RawMessage, namedMonMap, error) {
-	raw, err := c.cluster.Ceph(ctx, "mon", "dump", "--format", "json")
+	raw, err := c.cephCommand(ctx, "mon", "dump", "--format", "json")
 	var m namedMonMap
 	if err == nil {
 		err = json.Unmarshal(raw, &m)
@@ -256,7 +256,7 @@ func (c *fixtureCluster) namedMonDump(ctx context.Context) (json.RawMessage, nam
 }
 
 func (c *fixtureCluster) namedMonQuorum(ctx context.Context) ([]string, error) {
-	raw, err := c.cluster.Ceph(ctx, "quorum_status", "--format", "json")
+	raw, err := c.cephCommand(ctx, "quorum_status", "--format", "json")
 	var status struct {
 		QuorumNames []string `json:"quorum_names"`
 	}
@@ -265,20 +265,6 @@ func (c *fixtureCluster) namedMonQuorum(ctx context.Context) ([]string, error) {
 	}
 	slices.Sort(status.QuorumNames)
 	return status.QuorumNames, err
-}
-
-func namedMonPoll(ctx context.Context, what string, done func() (bool, error)) error {
-	for {
-		ok, err := done()
-		if ok || err != nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("%s: %w", what, ctx.Err())
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
 }
 
 // freezeNamedMonTarget freezes MON c, waits until the quorum is a and b,
@@ -321,17 +307,18 @@ func (c *fixtureCluster) freezeNamedMonTarget(ctx context.Context, process *ceph
 	if err != nil {
 		return nil, nil, fmt.Errorf("freeze MON c: %w", err)
 	}
-	if err := namedMonPoll(ctx, "quorum without the frozen MON c", func() (bool, error) {
+	if err := pollUntil(ctx, 500*time.Millisecond, "quorum without the frozen MON c", func(last *pollEvidence) (bool, error) {
 		quorum, err := c.namedMonQuorum(ctx)
+		last.record(quorum, err)
 		return err == nil && slices.Equal(quorum, []string{"a", "b"}), nil
 	}); err != nil {
 		return nil, nil, err
 	}
 	removing = true
-	if _, err := c.cluster.Ceph(ctx, "mon", "rm", namedMonTargetFrom); err != nil {
+	if _, err := c.cephCommand(ctx, "mon", "rm", namedMonTargetFrom); err != nil {
 		return nil, nil, fmt.Errorf("native mon rm c: %w", err)
 	}
-	if _, err := c.cluster.Ceph(ctx, "mon", "add", namedMonTargetTo, address); err != nil {
+	if _, err := c.cephCommand(ctx, "mon", "add", namedMonTargetTo, address); err != nil {
 		return nil, nil, fmt.Errorf("native mon add d: %w", err)
 	}
 	after, renamed, err := c.namedMonDump(ctx)
@@ -372,8 +359,9 @@ func (c *fixtureCluster) thawNamedMonTarget(ctx context.Context, process *ceph.M
 		return nil, nil, fmt.Errorf("thaw MON c: %w", err)
 	}
 	namedMonTargetFreeze.lease = nil
-	if err := namedMonPoll(ctx, "MON c renaming its address back from the quorum", func() (bool, error) {
+	if err := pollUntil(ctx, 500*time.Millisecond, "MON c renaming its address back from the quorum", func(last *pollEvidence) (bool, error) {
 		raw, m, err := c.namedMonDump(ctx)
+		last.record(m, err)
 		if err != nil || m.Epoch == renamed.Epoch {
 			return false, nil
 		}
@@ -381,12 +369,17 @@ func (c *fixtureCluster) thawNamedMonTarget(ctx context.Context, process *ceph.M
 			return false, fmt.Errorf("the map after the thaw: %w", err)
 		}
 		quorum, err := c.namedMonQuorum(ctx)
+		last.record(quorum, err)
 		if err != nil || !slices.Equal(quorum, []string{"a", "b", namedMonTargetFrom}) {
 			return false, nil
 		}
 		status, err := process.AdminSocket(ctx, "mon_status")
 		var parsed namedMonProcessStatus
-		if err != nil || json.Unmarshal(status, &parsed) != nil || !namedMonProcessServes(parsed, m) {
+		if err == nil {
+			err = json.Unmarshal(status, &parsed)
+		}
+		last.record(parsed, err)
+		if err != nil || !namedMonProcessServes(parsed, m) {
 			return false, nil
 		}
 		after = raw

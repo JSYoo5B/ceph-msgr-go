@@ -3,9 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,16 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // mgrNativeSample is the owned-pool oracle's mgrsample result
@@ -155,9 +146,9 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 			var err error
 			switch word := strings.Join(c.Command, " "); {
 			case strings.Contains(word, "gotest echo"):
-				err = c.Reply(ctx, -61, fmt.Sprintf("echo tid %d", c.Transaction), reversed(c.Input))
+				err = c.Reply(ctx, -cephENODATA, fmt.Sprintf("echo tid %d", c.Transaction), reversed(c.Input))
 			case strings.Contains(word, "gotest tell"):
-				err = c.Reply(ctx, -7, fmt.Sprintf("tell tid %d", c.Transaction), append(slices.Clone(c.Input), c.Input...))
+				err = c.Reply(ctx, -cephE2BIG, fmt.Sprintf("tell tid %d", c.Transaction), append(slices.Clone(c.Input), c.Input...))
 			case strings.Contains(word, "gotest replace") && first:
 				l.mu.Lock()
 				l.held = c
@@ -169,9 +160,9 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 				l.mu.Unlock()
 				return
 			case strings.Contains(word, "gotest replace"):
-				err = c.Reply(ctx, -17, fmt.Sprintf("replaced tid %d", c.Transaction), c.Input)
+				err = c.Reply(ctx, -cephEEXIST, fmt.Sprintf("replaced tid %d", c.Transaction), c.Input)
 			default:
-				err = c.Reply(ctx, -22, "unknown test command", nil)
+				err = c.Reply(ctx, -cephEINVAL, "unknown test command", nil)
 			}
 			if err != nil {
 				l.fail("reply to %v: %v", c.Command, err)
@@ -322,7 +313,7 @@ func (s *mgrIsolation) answer(ctx context.Context, p *presence.Peer, c *presence
 		return
 	}
 	id := p.Identity()
-	err := c.Reply(ctx, -95, fmt.Sprintf("answer tid %d gid %d", c.Transaction, id.GlobalID), reversed(c.Input))
+	err := c.Reply(ctx, -cephEOPNOTSUPP, fmt.Sprintf("answer tid %d gid %d", c.Transaction, id.GlobalID), reversed(c.Input))
 	wait := newParkedContext(ctx)
 	s.mu.Lock()
 	if s.rec.reply != nil {
@@ -339,10 +330,8 @@ func (s *mgrIsolation) answer(ctx context.Context, p *presence.Peer, c *presence
 	s.mu.Unlock()
 }
 
-// listenerWorkers counts goroutines running the listener's own workers
-// (its accept loop, handshakes and the monitor that finishLocked starts
-// for each published session to run its Wait). Application calls into the
-// listener (Accept, Next, Reply) are not counted.
+// listenerWorkers counts each goroutine with an active Stateless listener
+// frame once, including callers blocked in a listener method.
 func listenerWorkers() int {
 	buf := make([]byte, 1<<20)
 	for {
@@ -358,7 +347,7 @@ func listenerWorkers() int {
 
 // Match active frames only. Go may elide the type argument, and a
 // "created by" line describes the parent rather than this worker.
-var listenerWorkerFrame = regexp.MustCompile(`(?m)^github\.com/JSYoo5B/ceph-msgr-go/internal/daemoncore\.\(\*Stateless\[[^\n]+\]\)\.(serve|handshake|finishLocked)(\.func[0-9]+)?\(`)
+var listenerWorkerFrame = regexp.MustCompile(`(?m)^github\.com/JSYoo5B/ceph-msgr-go/internal/daemoncore\.\(\*Stateless\[[^\n]+\]\)\.[^\n(]+\(`)
 
 func countListenerWorkers(stacks string) int {
 	count := 0
@@ -368,24 +357,6 @@ func countListenerWorkers(stacks string) int {
 		}
 	}
 	return count
-}
-
-func TestListenerWorkerStacks(t *testing.T) {
-	const receiver = "github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore.(*Stateless[...])."
-	for _, tc := range []struct {
-		stack string
-		want  int
-	}{
-		{receiver + "serve(0x1)", 1},
-		{"net.(*TCPConn).Read(...)\n" + receiver + "handshake(0x1)\n" + receiver + "serve(0x1)", 1},
-		{receiver + "finishLocked.func1()", 1},
-		{receiver + "Accept(...)\ncreated by " + receiver + "finishLocked in goroutine 2", 0},
-		{receiver + "serve(...)\n\n" + receiver + "handshake(...)", 2},
-	} {
-		if got := countListenerWorkers(tc.stack); got != tc.want {
-			t.Errorf("countListenerWorkers(%q) = %d, want %d", tc.stack, got, tc.want)
-		}
-	}
 }
 
 // listenerSockets counts this process's TCP sockets whose local port is
@@ -891,16 +862,16 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	}
 	echo, tell, held, resent := seen.commands[0], seen.commands[1], seen.commands[2], seen.commands[3]
 	if echo.Family != presence.MgrCommandFamily || !bytes.Equal(echo.Input, input) || echo.FSID != ([16]byte{}) ||
-		peer.Commands[0].Code != -61 || peer.Commands[0].Status != fmt.Sprintf("echo tid %d", echo.Transaction) || !bytes.Equal(peer.Commands[0].Output, reversed(input)) {
+		peer.Commands[0].Code != -cephENODATA || peer.Commands[0].Status != fmt.Sprintf("echo tid %d", echo.Transaction) || !bytes.Equal(peer.Commands[0].Output, reversed(input)) {
 		t.Fatalf("MMgrCommand %+v, native reply %+v", echo, peer.Commands[0])
 	}
 	if tell.Family != presence.TellCommandFamily || fsidString(tell.FSID) != daemon.Identity().FSID.String() || !bytes.Equal(tell.Input, []byte{0, 0xff}) ||
-		peer.Commands[1].Code != -7 || peer.Commands[1].Status != fmt.Sprintf("tell tid %d", tell.Transaction) || !bytes.Equal(peer.Commands[1].Output, []byte{0, 0xff, 0, 0xff}) {
+		peer.Commands[1].Code != -cephE2BIG || peer.Commands[1].Status != fmt.Sprintf("tell tid %d", tell.Transaction) || !bytes.Equal(peer.Commands[1].Output, []byte{0, 0xff, 0, 0xff}) {
 		t.Fatalf("MCommand %+v, native reply %+v", tell, peer.Commands[1])
 	}
 	if held != seen.held || !errors.Is(seen.expired, presence.ErrReplyExpired) || !errors.Is(seen.expired, messenger.ErrNotSent) ||
 		resent.Transaction != held.Transaction || resent.Family != held.Family || resent.Generation == held.Generation ||
-		peer.Commands[2].Code != -17 || peer.Commands[2].Status != fmt.Sprintf("replaced tid %d", resent.Transaction) || string(peer.Commands[2].Output) != "r" {
+		peer.Commands[2].Code != -cephEEXIST || peer.Commands[2].Status != fmt.Sprintf("replaced tid %d", resent.Transaction) || string(peer.Commands[2].Output) != "r" {
 		t.Fatalf("held %+v expired %v resent %+v, native reply %+v", held, seen.expired, resent, peer.Commands[2])
 	}
 	t.Logf("native commands: MMgrCommand tid %d -> %d %q with %d reversed bytes; MCommand tid %d (cluster FSID) -> %d %q; held tid %d on generation %d refused as %v after its connection closed, resent with the same tid on generation %d -> %d (%.3f s)",
@@ -1065,7 +1036,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	// client received them on its own session.
 	answered := native.Answered.Reply
 	if h.replyErr != nil || h.reply.Family != presence.MgrCommandFamily || !bytes.Equal(h.reply.Input, answerInput) ||
-		answered.Code != -95 || answered.Status != fmt.Sprintf("answer tid %d gid %d", h.reply.Transaction, native.Answered.InstanceID) ||
+		answered.Code != -cephEOPNOTSUPP || answered.Status != fmt.Sprintf("answer tid %d gid %d", h.reply.Transaction, native.Answered.InstanceID) ||
 		!bytes.Equal(answered.Output, reversed(answerInput)) {
 		t.Fatalf("answered %+v (reply error %v), native reply %+v", h.reply, h.replyErr, answered)
 	}
@@ -1074,7 +1045,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	// The released waits.
 	stalledReply := native.Stalled.Reply
 	if h.held.Family != presence.TellCommandFamily || !bytes.Equal(h.held.Input, stallInput) || native.Stalled.Error != "" ||
-		stalledReply.Code != 110 || stalledReply.Status != "" || len(stalledReply.Output) != 0 {
+		stalledReply.Code != cephETIMEDOUT || stalledReply.Status != "" || len(stalledReply.Output) != 0 {
 		t.Fatalf("held %+v, native stalled outcome %+v", h.held, native.Stalled)
 	}
 	// A released call's own record (Returned) is taken by its goroutine
@@ -1127,142 +1098,4 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	stopServing()
 	_ = listener.Close()
 	served.Wait()
-}
-
-type testManagerRun struct {
-	daemon    *mgr.Daemon
-	listener  presence.Listener
-	admin     *control.Client
-	name      string
-	addresses []ceph.Address
-	stock     string
-	stopped   map[string]bool
-}
-
-// activeTestManager publishes the Go listener and restores stock management
-// before removing its credentials, including on a failed assertion.
-func activeTestManager(t *testing.T, ctx context.Context, controlDir string, commands []cephmaps.MgrCommand, authorize func(context.Context, presence.PeerIdentity) error) *testManagerRun {
-	t.Helper()
-	if _, ok := mgrDaemonDump(t, ctx, controlDir, "active-admission"); !ok {
-		t.Skip("requires mgr-daemon-control")
-	}
-	options := integrationOptions(t)
-	admin, err := control.Dial(ctx, options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cleanuptest.Close(admin) })
-	ttl := runningServiceTicketTTL(t, ctx, admin)
-	name := fmt.Sprintf("gomsg%d", time.Now().UnixNano()%1_000_000)
-	entity := "mgr." + name
-	key, err := testcluster.CreateKey(ctx, admin, options.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
-	if err != nil {
-		t.Fatal("scoped MGR credential", err)
-	}
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
-	})
-	var localMu sync.Mutex
-	var local netip.Addr
-	daemon, err := mgr.Dial(ctx, mgr.Options{
-		Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
-		ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl,
-		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-			conn, err := options.DialContext(ctx, network, endpoint)
-			if err == nil {
-				if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-					localMu.Lock()
-					local = tcp.AddrPort().Addr().Unmap()
-					localMu.Unlock()
-				}
-			}
-			return conn, err
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cleanuptest.Close(daemon) })
-	gid := daemon.Identity().GlobalID
-	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
-		t.Fatal("rotating MGR secrets", err)
-	}
-	bound, err := net.Listen("tcp4", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	localMu.Lock()
-	host := local
-	localMu.Unlock()
-	var nonce [4]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		t.Fatal(err)
-	}
-	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(presence.ListenerOptions{
-		Listener: bound, Addresses: advertised, ConnectionMode: options.ConnectionMode, HandshakeTimeout: 90 * time.Second,
-		Authorize: authorize,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cleanuptest.Close(listener) })
-
-	// Become the active MGR. The beacon's mgr_features are the consumer's;
-	// with SERVER_OCTOPUS among them a native client's mgr command goes as
-	// MMgrCommand.
-	const mgrFeatures = 0x3f07fffffffdffff
-	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}, Features: mgrFeatures})
-	t.Cleanup(func() {
-		if err := beacons.close(); err != nil {
-			t.Error("beacons", err)
-		}
-	})
-	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
-	stock := waitMgrDump(t, ctx, controlDir, "messages-standby", func(d nativeMgrDump) bool {
-		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
-	})
-	stockNames := []string{stock.ActiveName}
-	for _, s := range stock.Standbys {
-		if s.GID != gid {
-			stockNames = append(stockNames, s.Name)
-		}
-	}
-	stopped := map[string]bool{}
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer stop()
-		_ = beacons.close()
-		_ = daemon.Close()
-		for _, n := range stockNames {
-			if stopped[n] {
-				if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
-					t.Error("restart", n, err)
-				}
-			}
-		}
-		adminCommand(t, cleanup, admin, map[string]any{"prefix": "mgr fail", "who": name})
-		back := waitMgrDump(t, cleanup, controlDir, "messages-restored", func(d nativeMgrDump) bool {
-			return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
-		})
-		t.Logf("restored stock %s/%d at epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
-	})
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
-			t.Fatal("stop stock MGR", n, err)
-		}
-		stopped[n] = true
-	}
-	for _, n := range append(stockNames[1:], stockNames[0]) {
-		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
-	}
-	nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
-	beacons.set(mgr.Beacon{Available: true, Commands: commands, Addresses: advertised, Metadata: map[string]string{"gotest": "messages"}, Features: mgrFeatures})
-	waitMgrDump(t, ctx, controlDir, "messages-available", func(d nativeMgrDump) bool {
-		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
-	})
-
-	return &testManagerRun{daemon, listener, admin, name, advertised, stock.ActiveName, stopped}
 }

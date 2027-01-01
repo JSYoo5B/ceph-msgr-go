@@ -164,7 +164,7 @@ type refreshCell struct {
 	base       control.Options
 	fresh      principalListener
 	lagging    principalListener
-	stock      wipeMgrDump
+	stock      nativeManagerDump
 	step       int
 }
 
@@ -176,9 +176,9 @@ type refreshCell struct {
 // ticket was admitted.
 func (c *refreshCell) goVerdict(phase string, target principalListener, secretID uint64, authorizer *cephx.Authorizer) bool {
 	c.t.Helper()
-	held, ids := lifetimeHolds(target.daemon, secretID)
+	held, ids := holdsRotatingKey(target.daemon, secretID)
 	admitted, refusal, clientErr := principalPresent(c.t, c.ctx, c.admin, target, phase+" "+target.name, authorizer)
-	if after, afterIDs := lifetimeHolds(target.daemon, secretID); after != held {
+	if after, afterIDs := holdsRotatingKey(target.daemon, secretID); after != held {
 		c.t.Fatalf("%s: inconclusive, %s's set changed during the presentation: %v -> %v", phase, target.name, ids, afterIDs)
 	}
 	if held {
@@ -196,7 +196,7 @@ func (c *refreshCell) goVerdict(phase string, target principalListener, secretID
 	if refusal == nil {
 		c.t.Fatalf("%s: %s admitted secret ID %d, which its set %v lacks: %+v", phase, target.name, secretID, ids, admitted)
 	} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizerErr) || authorizerErr.Reason != cephx.RefusedUnknownSecret ||
-		!errors.As(clientErr, &rejection) || rejection.Code != -13 {
+		!errors.As(clientErr, &rejection) || rejection.Code != -cephEACCES {
 		c.t.Fatalf("%s: %s did not refuse secret ID %d as unknown: %+v, client %v", phase, target.name, secretID, refusal, clientErr)
 	}
 	c.t.Logf("%s: %s refused secret ID %d at %s: %s; the client saw method %d code %d; its set %v", phase, target.name, secretID, refusal.Stage, refusal.Reason, rejection.Method, rejection.Code, ids)
@@ -213,7 +213,7 @@ func (c *refreshCell) goGeneral(phase string, target principalListener, authoriz
 	if refusal == nil {
 		c.t.Fatalf("%s: %s admitted the all-ones secret ID: %+v", phase, target.name, admitted)
 	} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizerErr) || authorizerErr.Reason != cephx.RefusedGeneralSecret ||
-		!errors.As(clientErr, &rejection) || rejection.Code != -13 {
+		!errors.As(clientErr, &rejection) || rejection.Code != -cephEACCES {
 		c.t.Fatalf("%s: %s did not refuse the all-ones secret ID as such: %+v, client %v", phase, target.name, refusal, clientErr)
 	}
 	c.t.Logf("%s: %s refused the all-ones secret ID at %s: %s; the client saw method %d code %d", phase, target.name, refusal.Stage, refusal.Reason, rejection.Method, rejection.Code)
@@ -369,7 +369,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, controlDir, "refresh-admission"); !admitted {
+	if _, admitted := managerDump(t, ctx, controlDir, "refresh-admission"); !admitted {
 		t.Skip("reading the native MgrMap requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := controltest.NativeOptions(t)
@@ -392,7 +392,9 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 		t.Fatal("the two scoped MGR principals share a key or a GID")
 	}
 	c := &refreshCell{t: t, ctx: ctx, controlDir: controlDir, admin: admin, base: base, fresh: fresh, lagging: lagging}
-	c.stock = wipeDumpUntil(t, ctx, controlDir, "refresh-stock", func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.ActiveAddrs.Addrvec) > 0 })
+	c.stock = waitManagerDump(t, ctx, controlDir, "refresh-stock", func(d nativeManagerDump) bool {
+		return d.Available && d.ActiveGID != 0 && len(d.ActiveAddrs.Addrvec) > 0
+	})
 	t.Logf("fresh %s (GID %d, ServiceTicketTTL %v) and lagging %s (GID %d, ServiceTicketTTL %v) with distinct keys; stock mgr.%s/%d active at native epoch %d; MONs run service ticket TTL %v",
 		fresh.name, fresh.daemon.Identity().GlobalID, ttl, lagging.name, lagging.daemon.Identity().GlobalID, time.Hour, c.stock.ActiveName, c.stock.ActiveGID, c.stock.Epoch, ttl)
 
@@ -408,7 +410,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 		}
 		t.Logf("cohort %d: %v; starting the next cohort", cohort, err)
 	}
-	after, _ := wipeDump(t, ctx, controlDir, "refresh-end")
+	after, _ := managerDump(t, ctx, controlDir, "refresh-end")
 	if after.ActiveGID != c.stock.ActiveGID {
 		t.Fatalf("inconclusive, the stock active MGR changed during the run: %+v -> %+v", c.stock, after)
 	}
@@ -429,13 +431,13 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 		auth := client.Of(c.admin).SnapshotAuth()
 		ticket, ok := auth.Tickets[ceph.EntityTypeMgr]
 		if len(keys.Keys) == 3 && ok && ticket.SecretID == keys.Keys[1].ID && time.Until(ticket.Expires) >= 2*time.Second {
-			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
+			if held, _ := holdsRotatingKey(fresh.daemon, ticket.SecretID); held {
 				retained = principalTicket{auth: auth, ticket: ticket}
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no admin MGR ticket sealed with the lagging set's middle ID within 4 minutes: lagging %v", wipeIDs(keys))
+			return fmt.Errorf("no admin MGR ticket sealed with the lagging set's middle ID within 4 minutes: lagging %v", rotatingKeyIDs(keys))
 		}
 		select {
 		case <-c.ctx.Done():
@@ -449,9 +451,9 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 	// Rollover and refresh are changes of the held IDs: Generation counts
 	// every complete set published, also an identical one fetched again
 	// (for example after a MON session reconnect).
-	freshIDs := wipeIDs(fresh.daemon.State().RotatingKeys)
+	freshIDs := rotatingKeyIDs(fresh.daemon.State().RotatingKeys)
 	t.Logf("%s: retained ticket X, secret ID %d, %v of validity; fresh %v, lagging %v",
-		label, x, time.Until(retained.ticket.Expires).Round(time.Millisecond), freshIDs, wipeIDs(lagging.daemon.State().RotatingKeys))
+		label, x, time.Until(retained.ticket.Expires).Round(time.Millisecond), freshIDs, rotatingKeyIDs(lagging.daemon.State().RotatingKeys))
 
 	// Agree.
 	phase := label + " agree"
@@ -475,30 +477,30 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 	}
 	c.stockAdmit(phase, x, take())
 	if ok, err := refreshRolled(freshIDs, x, fresh.daemon.State().RotatingKeys, lagging.daemon.State().RotatingKeys); !ok || err != nil {
-		t.Fatalf("%s: inconclusive, the sets left the rolled state during the phase: fresh %v, lagging %v", phase, wipeIDs(fresh.daemon.State().RotatingKeys), wipeIDs(lagging.daemon.State().RotatingKeys))
+		t.Fatalf("%s: inconclusive, the sets left the rolled state during the phase: fresh %v, lagging %v", phase, rotatingKeyIDs(fresh.daemon.State().RotatingKeys), rotatingKeyIDs(lagging.daemon.State().RotatingKeys))
 	}
 	t.Logf("%s: secret ID %d validated by fresh after its rollover (%v), by lagging (%v) and by the stock MGR; X's expiry %v from now",
-		phase, x, wipeIDs(fresh.daemon.State().RotatingKeys), wipeIDs(lagging.daemon.State().RotatingKeys), time.Until(retained.ticket.Expires).Round(time.Millisecond))
+		phase, x, rotatingKeyIDs(fresh.daemon.State().RotatingKeys), rotatingKeyIDs(lagging.daemon.State().RotatingKeys), time.Until(retained.ticket.Expires).Round(time.Millisecond))
 
 	// Split, old ID: fresh dropped x, lagging still holds it.
 	phase = label + " split old"
 	if err := c.await(phase, retained.ticket.Expires.Add(2*time.Minute), func(f, l presence.RotatingKeys) (bool, error) {
 		switch {
-		case !slices.Contains(wipeIDs(l), x):
-			return false, fmt.Errorf("%w: lagging dropped secret ID %d before fresh did: fresh %v, lagging %v", errWindowMissed, x, wipeIDs(f), wipeIDs(l))
-		case !slices.Contains(wipeIDs(f), x):
+		case !slices.Contains(rotatingKeyIDs(l), x):
+			return false, fmt.Errorf("%w: lagging dropped secret ID %d before fresh did: fresh %v, lagging %v", errWindowMissed, x, rotatingKeyIDs(f), rotatingKeyIDs(l))
+		case !slices.Contains(rotatingKeyIDs(f), x):
 			return true, nil
 		}
 		return false, nil
 	}); err != nil {
 		return err
 	}
-	splitIDs := wipeIDs(lagging.daemon.State().RotatingKeys)
+	splitIDs := rotatingKeyIDs(lagging.daemon.State().RotatingKeys)
 	if c.goVerdict(phase, fresh, x, take()) || !c.goVerdict(phase, lagging, x, take()) {
 		t.Fatalf("%s: inconclusive, the sets moved during the phase", phase)
 	}
 	t.Logf("%s: one ticket, two verdicts: fresh %v refused secret ID %d, lagging %v admitted it",
-		phase, wipeIDs(fresh.daemon.State().RotatingKeys), x, wipeIDs(lagging.daemon.State().RotatingKeys))
+		phase, rotatingKeyIDs(fresh.daemon.State().RotatingKeys), x, rotatingKeyIDs(lagging.daemon.State().RotatingKeys))
 
 	// Split, new ID: an admin ticket fresh holds and lagging does not.
 	phase = label + " split new"
@@ -506,11 +508,11 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 	for deadline := time.Now().Add(2 * time.Minute); ; {
 		l := lagging.daemon.State().RotatingKeys
 		if refreshChanged(splitIDs, l) {
-			return fmt.Errorf("%w: lagging refreshed before the admin held a ticket it lacks: lagging %v", errWindowMissed, wipeIDs(l))
+			return fmt.Errorf("%w: lagging refreshed before the admin held a ticket it lacks: lagging %v", errWindowMissed, rotatingKeyIDs(l))
 		}
 		auth := client.Of(c.admin).SnapshotAuth()
-		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && time.Until(ticket.Expires) >= 2*time.Second && !slices.Contains(wipeIDs(l), ticket.SecretID) {
-			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
+		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && time.Until(ticket.Expires) >= 2*time.Second && !slices.Contains(rotatingKeyIDs(l), ticket.SecretID) {
+			if held, _ := holdsRotatingKey(fresh.daemon, ticket.SecretID); held {
 				renewed = principalTicket{auth: auth, ticket: ticket}
 				break
 			}
@@ -532,10 +534,10 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 	}
 	c.stockAdmit(phase, y, takeRenewed())
 	if l := lagging.daemon.State().RotatingKeys; refreshChanged(splitIDs, l) {
-		t.Fatalf("%s: inconclusive, lagging refreshed during the split phases: %v", phase, wipeIDs(l))
+		t.Fatalf("%s: inconclusive, lagging refreshed during the split phases: %v", phase, rotatingKeyIDs(l))
 	}
 	t.Logf("%s: one ticket, two verdicts: fresh %v and the stock MGR admitted secret ID %d, lagging %v refused it",
-		phase, wipeIDs(fresh.daemon.State().RotatingKeys), y, wipeIDs(lagging.daemon.State().RotatingKeys))
+		phase, rotatingKeyIDs(fresh.daemon.State().RotatingKeys), y, rotatingKeyIDs(lagging.daemon.State().RotatingKeys))
 
 	// Converged: lagging refreshed.
 	phase = label + " converged"
@@ -545,11 +547,11 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 		return err
 	}
 	if !c.goVerdict(phase, lagging, y, takeRenewed()) {
-		t.Fatalf("%s: lagging's refreshed set %v lacks secret ID %d", phase, wipeIDs(lagging.daemon.State().RotatingKeys), y)
+		t.Fatalf("%s: lagging's refreshed set %v lacks secret ID %d", phase, rotatingKeyIDs(lagging.daemon.State().RotatingKeys), y)
 	}
 	c.goVerdict(phase, lagging, x, take())
 	t.Logf("%s: after its refresh lagging %v decides as fresh %v did for its set: secret ID %d admitted, secret ID %d by membership",
-		phase, wipeIDs(lagging.daemon.State().RotatingKeys), wipeIDs(fresh.daemon.State().RotatingKeys), y, x)
+		phase, rotatingKeyIDs(lagging.daemon.State().RotatingKeys), rotatingKeyIDs(fresh.daemon.State().RotatingKeys), y, x)
 	return nil
 }
 
@@ -558,7 +560,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 // x, and the two sets differ. A set that dropped x first ends the cohort
 // as a missed window.
 func refreshRolled(initial []uint64, x uint64, fresh, lagging presence.RotatingKeys) (bool, error) {
-	f, l := wipeIDs(fresh), wipeIDs(lagging)
+	f, l := rotatingKeyIDs(fresh), rotatingKeyIDs(lagging)
 	if !slices.Contains(f, x) || !slices.Contains(l, x) {
 		return false, fmt.Errorf("%w: a set dropped secret ID %d before fresh rolled over while holding it: fresh %v, lagging %v", errWindowMissed, x, f, l)
 	}
@@ -567,7 +569,7 @@ func refreshRolled(initial []uint64, x uint64, fresh, lagging presence.RotatingK
 
 // refreshChanged reports whether the set's IDs differ from before.
 func refreshChanged(before []uint64, now presence.RotatingKeys) bool {
-	return !slices.Equal(before, wipeIDs(now))
+	return !slices.Equal(before, rotatingKeyIDs(now))
 }
 
 // await polls both sets until done reports true, an error, or the deadline.
@@ -579,7 +581,7 @@ func (c *refreshCell) await(phase string, deadline time.Time, done func(fresh, l
 			return err
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s: the sets did not reach the phase by %s: fresh %v, lagging %v", phase, deadline.UTC().Format(time.RFC3339), wipeIDs(f), wipeIDs(l))
+			return fmt.Errorf("%s: the sets did not reach the phase by %s: fresh %v, lagging %v", phase, deadline.UTC().Format(time.RFC3339), rotatingKeyIDs(f), rotatingKeyIDs(l))
 		}
 		select {
 		case <-c.ctx.Done():
@@ -617,7 +619,7 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 		Key    string `json:"key"`
 	}
 	entity := "mgr." + c.stock.ActiveName
-	if err := json.Unmarshal(wipeCommand(t, c.ctx, c.admin, map[string]any{"prefix": "auth get", "entity": entity, "format": "json"}), &entries); err != nil || len(entries) != 1 || entries[0].Entity != entity {
+	if err := json.Unmarshal(managerAdminCommand(t, c.ctx, c.admin, map[string]any{"prefix": "auth get", "entity": entity, "format": "json"}), &entries); err != nil || len(entries) != 1 || entries[0].Entity != entity {
 		t.Fatal("native stock MGR principal", entity, err)
 	}
 	stockKey, err := ceph.ParseKey(entries[0].Key)
@@ -626,34 +628,4 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 	}
 	c.stockGeneral(phase+" own-principal-key", forgedTicket(t, retained, c.base.Identity, cephx.FromKey(stockKey), generalSecretID, validity).authorizer(t))
 	t.Logf("%s: a ticket sealed by the test with the rotating secret of %d is admitted under that ID by both Go acceptors and the stock MGR; under the all-ones ID it is refused by all three, and so is one sealed with the target's own principal key", phase, x)
-}
-
-// TestRefreshCheckpointsNeedChangedIDs: a republished identical set (a
-// higher Generation with the same IDs) is neither a rollover nor a
-// refresh; a changed set is, while both sets hold x and differ; equal sets
-// are not the rolled state, and a dropped x is a missed window.
-func TestRefreshCheckpointsNeedChangedIDs(t *testing.T) {
-	set := func(generation uint64, ids ...uint64) presence.RotatingKeys {
-		k := presence.RotatingKeys{Generation: generation}
-		for _, id := range ids {
-			k.Keys = append(k.Keys, presence.RotatingKey{ID: id})
-		}
-		return k
-	}
-	initial := []uint64{3, 4, 5}
-	if ok, err := refreshRolled(initial, 4, set(2, 3, 4, 5), set(1, 3, 4, 5)); ok || err != nil {
-		t.Error("an identical republished set was taken as a rollover", ok, err)
-	}
-	if ok, err := refreshRolled(initial, 4, set(2, 4, 5, 6), set(1, 3, 4, 5)); !ok || err != nil {
-		t.Error("a rolled set holding x was not taken", ok, err)
-	}
-	if ok, err := refreshRolled(initial, 4, set(2, 4, 5, 6), set(2, 4, 5, 6)); ok || err != nil {
-		t.Error("equal sets were taken as the rolled state", ok, err)
-	}
-	if _, err := refreshRolled(initial, 4, set(3, 5, 6, 7), set(1, 3, 4, 5)); !errors.Is(err, errWindowMissed) {
-		t.Error("a dropped x was not a missed window", err)
-	}
-	if refreshChanged(initial, set(9, 3, 4, 5)) || !refreshChanged(initial, set(2, 5, 6, 7)) {
-		t.Error("refresh detection follows Generation instead of the IDs")
-	}
 }

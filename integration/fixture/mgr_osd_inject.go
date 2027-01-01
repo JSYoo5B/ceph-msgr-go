@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
@@ -44,17 +45,9 @@ func (c *fixtureCluster) mgrOSDInject(ctx context.Context, out string, fields []
 		if err != nil {
 			return err
 		}
-		call, cancel := context.WithTimeout(ctx, 30*time.Second)
-		code, stream, err := daemon.Exec(call, []string{"ceph", "daemon", "osd.0", "config", "set", "ms_inject_socket_failures", fields[2]}, tcexec.Multiplexed())
-		var data []byte
-		if err == nil && stream != nil {
-			data, err = io.ReadAll(io.LimitReader(stream, 4096))
+		if err := receipt.setSocketFailures(ctx, daemon, "osd.0", fields[2]); err != nil {
+			return err
 		}
-		cancel()
-		if err != nil {
-			return fmt.Errorf("osd.0 admin socket config set: %w", err)
-		}
-		receipt.Code, receipt.Output = code, string(data)
 	}
 	data, err := json.Marshal(receipt)
 	if err != nil {
@@ -66,3 +59,21 @@ func (c *fixtureCluster) mgrOSDInject(ctx context.Context, out string, fields []
 var _ = defineRequestControl("mgr-osd-inject", controlAfterRanked, (*fixtureCluster).mgrOSDInject)
 
 var _ = collectDiagnosticFiles("mgr-osd-inject.json")
+
+// The OSD test judges the exit code from the receipt. The MDS control
+// additionally requires success before proceeding to the next phase.
+func (r *mgrOSDInjectReceipt) setSocketFailures(ctx context.Context, d testcontainers.Container, name, period string) error {
+	call, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	code, stream, err := d.Exec(call, []string{"ceph", "daemon", name, "config", "set", "ms_inject_socket_failures", period}, tcexec.Multiplexed())
+	r.Code = code
+	if err == nil && stream != nil {
+		var data []byte
+		data, err = io.ReadAll(io.LimitReader(stream, 4096))
+		r.Output = string(data)
+	}
+	if err != nil {
+		return fmt.Errorf("%s admin socket config set: %w", name, err)
+	}
+	return nil
+}

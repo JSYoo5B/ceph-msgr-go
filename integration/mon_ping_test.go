@@ -6,19 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -55,7 +55,7 @@ type monPingObservation struct {
 // and admission of a minimally capable identity.
 //
 // Not covered: a native MON freeze or restart, interrupted authentication or
-// membership change during a ping, native malformed replies, older releases
+// membership change during a ping, native malformed replies
 // and arbitrary address/security combinations. The JSON is the caller's to
 // interpret; an accepted raw reply is not a health verdict.
 //
@@ -224,16 +224,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 		check(t, "c", raw)
 	})
 	t.Run("command_restricted_identity_can_ping", func(t *testing.T) {
-		restricted := integrationOptions(t)
-		rawKey, err := os.ReadFile(filepath.Join(controlDir, "configwatch.key"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		restricted.Key, err = ceph.ParseKey(strings.TrimSpace(string(rawKey)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		restricted.Identity = "client.configwatch"
+		restricted := restrictedOptions(t, "configwatch")
 		other, err := control.Dial(ctx, restricted)
 		if err != nil {
 			t.Fatal(err)

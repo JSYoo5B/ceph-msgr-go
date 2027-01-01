@@ -4,18 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -32,79 +29,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// wipeMgrDump is the part of the native `mgr dump` the wipe cell reads,
-// through the fixture's own CLI (control mgr-daemon-dump).
-type wipeMgrDump struct {
-	Epoch       uint32 `json:"epoch"`
-	ActiveGID   uint64 `json:"active_gid"`
-	ActiveName  string `json:"active_name"`
-	Available   bool   `json:"available"`
-	ActiveAddrs struct {
-		Addrvec []struct {
-			Type  string `json:"type"`
-			Addr  string `json:"addr"`
-			Nonce uint32 `json:"nonce"`
-		} `json:"addrvec"`
-	} `json:"active_addrs"`
-	Standbys []struct {
-		GID  uint64 `json:"gid"`
-		Name string `json:"name"`
-	} `json:"standbys"`
-}
-
-func wipeDump(t *testing.T, ctx context.Context, controlDir, label string) (wipeMgrDump, bool) {
-	t.Helper()
-	if err := testcluster.RequestControl(ctx, controlDir, "mgr-daemon-dump", "mgr-daemon-dump-completed", label); err != nil {
-		t.Fatal("native mgr dump", label, err)
-	}
-	data, err := os.ReadFile(filepath.Join(controlDir, "mgr-daemon-dump.json"))
-	var receipt struct {
-		Label    string          `json:"label"`
-		Admitted bool            `json:"admitted"`
-		Dump     json.RawMessage `json:"dump"`
-	}
-	if err != nil || json.Unmarshal(data, &receipt) != nil || receipt.Label != label {
-		t.Fatal("native mgr dump receipt", label, err)
-	}
-	var dump wipeMgrDump
-	if receipt.Admitted && (json.Unmarshal(receipt.Dump, &dump) != nil || dump.Epoch == 0) {
-		t.Fatal("native mgr dump content", label)
-	}
-	return dump, receipt.Admitted
-}
-
-func wipeDumpUntil(t *testing.T, ctx context.Context, controlDir, label string, ok func(wipeMgrDump) bool) wipeMgrDump {
-	t.Helper()
-	for attempt := 1; ; attempt++ {
-		dump, _ := wipeDump(t, ctx, controlDir, fmt.Sprintf("%s-%d", label, attempt))
-		if ok(dump) {
-			return dump
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("native MgrMap did not reach %s: %+v", label, dump)
-		case <-time.After(time.Second):
-		}
-	}
-}
-
-func wipeCommand(t *testing.T, ctx context.Context, admin *control.Client, command map[string]any) []byte {
-	t.Helper()
-	encoded, err := json.Marshal(command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
-	if err != nil || result.Code != 0 {
-		t.Fatalf("native fixture command %v: code %d %q %v", command["prefix"], result.Code, result.Message, err)
-	}
-	return result.Data
-}
-
-// wipeFingerprints commits to each held rotating key without revealing it:
-// HMAC-SHA256 keyed by the secret over a per-run random probe
-// (cephx.Key.Signature). The values are compared in memory and never
-// logged.
+// wipeFingerprints computes HMAC-SHA256 over a random per-run probe
+// with each held rotating key. The test compares the results in memory
+// and never logs them.
 func wipeFingerprints(d *Daemon, probe []byte) map[uint64][]byte {
 	d.core.Lock()
 	defer d.core.Unlock()
@@ -116,14 +43,6 @@ func wipeFingerprints(d *Daemon, probe []byte) map[uint64][]byte {
 		}
 	}
 	return out
-}
-
-func wipeIDs(keys presence.RotatingKeys) []uint64 {
-	var ids []uint64
-	for _, key := range keys.Keys {
-		ids = append(ids, key.ID)
-	}
-	return ids
 }
 
 // TestCephMgrDaemonRotatingWipeIntegration is the native auth-epoch
@@ -187,7 +106,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, controlDir, "wipe-admission"); !admitted {
+	if _, admitted := managerDump(t, ctx, controlDir, "wipe-admission"); !admitted {
 		t.Skip("the wipe cell requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := controltest.NativeOptions(t)
@@ -219,31 +138,13 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 
 	name := fmt.Sprintf("gowipe%d", time.Now().UnixNano()%1_000_000)
 	entity := "mgr." + name
-	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
-	if err != nil {
-		t.Fatal("scoped MGR credential", err)
-	}
-	defer func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
-	}()
-	var localMu sync.Mutex
-	var local netip.Addr
+	key, removeKey := testcluster.ManagerKey(t, ctx, admin, base.ConnectionMode, entity)
+	defer removeKey()
+	var local testcluster.ManagerHost
 	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
-		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-			conn, err := base.DialContext(ctx, network, endpoint)
-			if err == nil {
-				if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-					localMu.Lock()
-					local = tcp.AddrPort().Addr().Unmap()
-					localMu.Unlock()
-				}
-			}
-			return conn, err
-		},
+		DialContext: local.Capture(base.DialContext),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -259,14 +160,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	localMu.Lock()
-	host := local
-	localMu.Unlock()
-	var nonce [4]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		t.Fatal(err)
-	}
-	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	advertised := []ceph.Address{local.Advertise(t, bound)}
 	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: bound, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
 		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
@@ -282,91 +176,10 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	defer cleanuptest.Close(listener)
 
 	// Become the active MGR.
-	var beaconMu sync.Mutex
-	beacon := Beacon{Metadata: map[string]string{"gotest": "standby"}}
-	stopBeacons, beaconsDone := make(chan struct{}), make(chan struct{})
-	var beaconErr error
-	go func() {
-		defer close(beaconsDone)
-		tick := time.NewTicker(2 * time.Second)
-		defer tick.Stop()
-		for {
-			beaconMu.Lock()
-			current := beacon
-			beaconMu.Unlock()
-			send, stop := context.WithTimeout(context.Background(), 20*time.Second)
-			monitor, err := daemon.Monitor(send)
-			if err == nil {
-				err = monitor.SendBeacon(send, current)
-			}
-			stop()
-			if err != nil {
-				beaconMu.Lock()
-				beaconErr = err
-				beaconMu.Unlock()
-				return
-			}
-			select {
-			case <-stopBeacons:
-				return
-			case <-tick.C:
-			}
-		}
-	}()
-	beaconsStopped := false
-	endBeacons := func() error {
-		if !beaconsStopped {
-			beaconsStopped = true
-			close(stopBeacons)
-		}
-		<-beaconsDone
-		beaconMu.Lock()
-		defer beaconMu.Unlock()
-		return beaconErr
-	}
+	_, managers, endBeacons := promoteManager(t, ctx, controlDir, admin, daemon, advertised, "rotating-wipe")
+	defer managers.Restart(t, controlDir)
 	defer func() { _ = endBeacons() }()
-	stock := wipeDumpUntil(t, ctx, controlDir, "wipe-standby", func(d wipeMgrDump) bool {
-		return d.Available && len(d.Standbys) == 2 && slices.ContainsFunc(d.Standbys, func(s struct {
-			GID  uint64 `json:"gid"`
-			Name string `json:"name"`
-		}) bool {
-			return s.GID == gid
-		})
-	})
-	stockNames := []string{stock.ActiveName}
-	for _, s := range stock.Standbys {
-		if s.GID != gid {
-			stockNames = append(stockNames, s.Name)
-		}
-	}
-	restored := false
-	defer func() {
-		if restored {
-			return
-		}
-		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer stop()
-		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
-				t.Error("restart stock MGR", n, err)
-			}
-		}
-	}()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
-			t.Fatal("stop stock MGR", n, err)
-		}
-	}
-	for _, n := range append(stockNames[1:], stockNames[0]) {
-		wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
-	}
-	wipeDumpUntil(t, ctx, controlDir, "wipe-selected", func(d wipeMgrDump) bool { return d.ActiveGID == gid })
-	beaconMu.Lock()
-	beacon = Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "rotating-wipe"}}
-	beaconMu.Unlock()
-	wipeDumpUntil(t, ctx, controlDir, "wipe-available", func(d wipeMgrDump) bool {
-		return d.ActiveGID == gid && d.Available && len(d.ActiveAddrs.Addrvec) == 1 && d.ActiveAddrs.Addrvec[0].Nonce == advertised[0].Nonce
-	})
+	stockNames := managers.Names
 
 	acceptOSD := func(label string) *presence.Peer {
 		t.Helper()
@@ -484,11 +297,11 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	preFingerprints := wipeFingerprints(daemon, probe)
-	if len(preFingerprints) == 0 || !slices.Contains(wipeIDs(pre.RotatingKeys), retainedTicket.SecretID) {
-		t.Fatal("pre-wipe set", wipeIDs(pre.RotatingKeys), retainedTicket.SecretID)
+	if len(preFingerprints) == 0 || !slices.Contains(rotatingKeyIDs(pre.RotatingKeys), retainedTicket.SecretID) {
+		t.Fatal("pre-wipe set", rotatingKeyIDs(pre.RotatingKeys), retainedTicket.SecretID)
 	}
 	t.Logf("pre-wipe: rotating IDs %v (max %d, generation %d, invalidations %d, MON session %d), MON auth epoch %d; retained CLIENT MGR ticket secret ID %d valid for %v",
-		wipeIDs(pre.RotatingKeys), pre.RotatingKeys.MaxVersion, pre.RotatingKeys.Generation, pre.RotatingKeys.Invalidations, pre.RotatingKeys.MonitorGeneration, pre.Monitor.AuthEpoch, retainedTicket.SecretID, time.Until(retainedTicket.Expires).Round(time.Millisecond))
+		rotatingKeyIDs(pre.RotatingKeys), pre.RotatingKeys.MaxVersion, pre.RotatingKeys.Generation, pre.RotatingKeys.Invalidations, pre.RotatingKeys.MonitorGeneration, pre.Monitor.AuthEpoch, retainedTicket.SecretID, time.Until(retainedTicket.Expires).Round(time.Millisecond))
 
 	type monDump struct {
 		Epoch     uint32  `json:"epoch"`
@@ -497,7 +310,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	readMap := func() monDump {
 		t.Helper()
 		var m monDump
-		if err := json.Unmarshal(wipeCommand(t, ctx, admin, map[string]any{"prefix": "mon dump", "format": "json"}), &m); err != nil || m.Epoch == 0 || m.AuthEpoch == nil {
+		if err := json.Unmarshal(managerAdminCommand(t, ctx, admin, map[string]any{"prefix": "mon dump", "format": "json"}), &m); err != nil || m.Epoch == 0 || m.AuthEpoch == nil {
 			t.Fatal("native mon dump", err)
 		}
 		return m
@@ -549,7 +362,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		t.Fatalf("pre-wipe MGR ticket (secret ID %d) admitted after the wipe: %+v", retainedTicket.SecretID, id)
 	} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizer) ||
 		(authorizer.Reason != cephx.RefusedUnknownSecret && authorizer.Reason != cephx.RefusedTicket) ||
-		!errors.As(clientErr, &rejection) || rejection.Code != -13 {
+		!errors.As(clientErr, &rejection) || rejection.Code != -cephEACCES {
 		t.Fatalf("pre-wipe MGR ticket was not refused for its key: listener %+v, client %v", refusal, clientErr)
 	} else {
 		t.Logf("post-wipe: the daemon saw auth epoch %d %v after the wipe was sent; the retained ticket (secret ID %d, %v of validity left) was refused at %s: %s; the client saw method %d code %d", daemon.State().Monitor.AuthEpoch, seen, retainedTicket.SecretID, left, refusal.Stage, refusal.Reason, rejection.Method, rejection.Code)
@@ -600,7 +413,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	}
 	slices.Sort(repeated)
 	t.Logf("post-wipe: rotating IDs %v (max %d, generation %d, invalidations %d, MON session %d) published %v after the wipe; repeated IDs %v; no key fingerprint shared with the pre-wipe set; %d stale replies",
-		wipeIDs(post), post.MaxVersion, post.Generation, post.Invalidations, post.MonitorGeneration, post.Received.Sub(wipeAt).Round(time.Millisecond), repeated, state.StaleRotatingReplies)
+		rotatingKeyIDs(post), post.MaxVersion, post.Generation, post.Invalidations, post.MonitorGeneration, post.Received.Sub(wipeAt).Round(time.Millisecond), repeated, state.StaleRotatingReplies)
 
 	// 5. Fresh post-wipe handshakes: the renewed CLIENT ticket and the stock
 	// OSD's reconnection.
@@ -622,8 +435,8 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	}
 	if id, refusal, _ := present("post-wipe fresh ticket", freshUse); refusal != nil {
 		t.Fatalf("a MGR ticket issued after the wipe was refused: %+v", refusal)
-	} else if !slices.Contains(wipeIDs(daemon.State().RotatingKeys), id.SecretID) {
-		t.Fatal("fresh ticket secret ID", id.SecretID, wipeIDs(daemon.State().RotatingKeys))
+	} else if !slices.Contains(rotatingKeyIDs(daemon.State().RotatingKeys), id.SecretID) {
+		t.Fatal("fresh ticket secret ID", id.SecretID, rotatingKeyIDs(daemon.State().RotatingKeys))
 	} else {
 		t.Logf("post-wipe: the renewed CLIENT MGR ticket (secret ID %d) was admitted", id.SecretID)
 	}
@@ -637,8 +450,8 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	_ = osdBefore.Close()
 	osdAfter := acceptOSD("post-wipe")
 	held := daemon.State().RotatingKeys
-	if id := osdAfter.Identity(); !slices.Contains(wipeIDs(held), id.SecretID) || held.Invalidations != post.Invalidations {
-		t.Fatalf("post-wipe osd.0 session secret ID %d, held %v (invalidations %d)", id.SecretID, wipeIDs(held), held.Invalidations)
+	if id := osdAfter.Identity(); !slices.Contains(rotatingKeyIDs(held), id.SecretID) || held.Invalidations != post.Invalidations {
+		t.Fatalf("post-wipe osd.0 session secret ID %d, held %v (invalidations %d)", id.SecretID, rotatingKeyIDs(held), held.Invalidations)
 	}
 	osdHost := osdAfter.Identity().Remote.Addr()
 	for _, r := range listener.State().Recent {
@@ -646,7 +459,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 			t.Logf("osd.0 attempt before its post-wipe admission: stage %s refused %v: %s", r.Stage, r.Refused, r.Reason)
 		}
 	}
-	t.Logf("post-wipe: osd.0 session %d admitted with ticket secret ID %d from the post-wipe set %v", osdAfter.Identity().Generation, osdAfter.Identity().SecretID, wipeIDs(held))
+	t.Logf("post-wipe: osd.0 session %d admitted with ticket secret ID %d from the post-wipe set %v", osdAfter.Identity().Generation, osdAfter.Identity().SecretID, rotatingKeyIDs(held))
 
 	// Restore a stock active MGR; the wiped keys stay wiped.
 	_ = osdAfter.Close()
@@ -655,14 +468,9 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		t.Fatal("beacon loop", err)
 	}
 	_ = daemon.Close()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
-			t.Fatal("restart stock MGR", n, err)
-		}
-	}
-	restored = true
-	wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := wipeDumpUntil(t, ctx, controlDir, "wipe-restored", func(d wipeMgrDump) bool {
+	managers.Restart(t, controlDir)
+	managerAdminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
+	back := waitManagerDump(t, ctx, controlDir, "wipe-restored", func(d nativeManagerDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d; %s", back.ActiveName, back.ActiveGID, back.Epoch, strings.Join(stockNames, ","))

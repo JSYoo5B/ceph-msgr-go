@@ -37,7 +37,7 @@ func (c *fixtureCluster) mgrDaemonDump(ctx context.Context, out string, fields [
 	receipt := mgrDaemonDumpReceipt{Label: fields[1], Admitted: c.profile.admits(capMgrDaemonControl)}
 	if receipt.Admitted {
 		call, cancel := context.WithTimeout(ctx, nativeManagerMapTimeout)
-		data, err := c.cluster.Ceph(call, "mgr", "dump", "--format", "json")
+		data, err := c.cephCommand(call, "mgr", "dump", "--format", "json")
 		cancel()
 		if err != nil {
 			return fmt.Errorf("native mgr dump for %s: %w", fields[1], err)

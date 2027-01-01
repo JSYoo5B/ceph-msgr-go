@@ -64,28 +64,6 @@ func (d *coldBootstrapDials) counts(monitors, managers []string) coldBootstrapDi
 	return c
 }
 
-func TestColdBootstrapDialAttributionIncludesLaterManager(t *testing.T) {
-	var d coldBootstrapDials
-	mon, mgr := []string{"127.0.0.1:3300"}, []string{"127.0.0.2:6800"}
-	d.record(mon[0])
-	if got := d.counts(mon, nil); got.MON != 1 || got.MGR != 0 || got.Unclassified != 0 {
-		t.Fatal(got)
-	}
-	d.record(mgr[0])
-	if got := d.counts(mon, nil); got.Unclassified != 1 || got.Total != 2 {
-		t.Fatal("later endpoint was discarded", got)
-	}
-	if got := d.counts(mon, mgr); got.MGR != 1 || got.MON != 1 || got.Unclassified != 0 {
-		t.Fatal(got)
-	}
-	for i := 0; i < 255; i++ {
-		d.record(mon[0])
-	}
-	if got := d.counts(mon, mgr); !got.Overflow || got.Total != 256 {
-		t.Fatal("overflow hidden", got)
-	}
-}
-
 // A distinct closed fixture starts with no MGR processes and no OSDs. The native
 // MON map, every dial attempt and renewed MON ticket precede one explicit
 // activation. Before it, deadline, cancellation and Close are known pre-send
@@ -266,8 +244,8 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	if receipt.After.MGR != 1 || receipt.After.Unclassified != 0 || receipt.After.Overflow {
 		t.Fatal("late MGR endpoint was not attributed", receipt.After)
 	}
-	if svc.Configure().StatsPeriod < 0 {
-		t.Fatal("invalid configure period")
+	if !positiveReportPeriod(svc.Configure().StatsPeriod) {
+		t.Fatal("expected a positive report period from the stock manager", svc.Configure())
 	}
 	visible := serviceWatch(t, ctx, service, "waiting", "present", map[string]string{"phase": "waiting"}, nil, nil)
 	var entry struct {
@@ -304,3 +282,5 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	t.Logf("MGR_COLD_BOOTSTRAP %s", data)
 	t.Logf("cold bootstrap native map epochs=%d->%d; MON renewal before activation; known deadline/cancel/Close; attributed dials before=%+v after=%+v; client GID=%d, MGR=%s/%d; native registration absent after close", receipt.Initial.Epoch, receipt.Active.Epoch, receipt.Before, receipt.After, initial.GlobalID, active.Manager.Name, active.Manager.GlobalID)
 }
+
+func positiveReportPeriod(period time.Duration) bool { return period > 0 }

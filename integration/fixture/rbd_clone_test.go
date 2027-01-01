@@ -423,11 +423,8 @@ func TestRBDCloneJournalCarriesThePlan(t *testing.T) {
 // interpreter is available; the live acceptance runs it against native
 // librbd.
 func TestRBDCloneNativeDriverParses(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import ast, sys; ast.parse(sys.stdin.read())")
 	cmd.Stdin = strings.NewReader(rbdCloneNativePython)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD clone driver is not valid Python", err, string(output))

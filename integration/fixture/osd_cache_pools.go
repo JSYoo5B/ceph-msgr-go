@@ -49,7 +49,7 @@ func prepareIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out str
 	resources := &cachePoolResources{Clients: map[string]*ceph.ClientConfig{}}
 	var err error
 	cli := func(action string, argv ...string) error {
-		return mutate(action, func() error { _, e := c.cluster.Ceph(ctx, argv...); return e })
+		return mutate(action, func() error { _, e := c.cephCommand(ctx, argv...); return e })
 	}
 	for _, name := range []string{plan.Base, plan.Tier} {
 		name := name
@@ -96,7 +96,7 @@ func prepareIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out str
 	if err = cli("writeback-mode", "osd", "tier", "cache-mode", plan.Tier, "writeback"); err != nil {
 		return resources, err
 	}
-	dump, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+	dump, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	if err != nil {
 		return resources, err
 	}
@@ -117,12 +117,12 @@ func finishIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out stri
 	defer func() { resources.FinishError = result }()
 	var err error
 	cli := func(action string, argv ...string) error {
-		return mutate(action, func() error { _, e := c.cluster.Ceph(ctx, argv...); return e })
+		return mutate(action, func() error { _, e := c.cephCommand(ctx, argv...); return e })
 	}
 	if err = cli("detach-tier", "osd", "tier", "remove", plan.Base, plan.Tier); err != nil {
 		return err
 	}
-	dump, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+	dump, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -151,12 +151,12 @@ func finishIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out stri
 		if err = mutate("remove-client-"+role, func() error { return resources.Clients[role].Remove(ctx) }); err != nil {
 			return err
 		}
-		_, e := c.cluster.Ceph(ctx, "auth", "get", plan.Clients[role])
+		_, e := c.cephCommand(ctx, "auth", "get", plan.Clients[role])
 		if !errors.Is(e, fs.ErrNotExist) {
 			return errors.New("owned native client removal not confirmed")
 		}
 	}
-	listing, err := c.cluster.Ceph(ctx, "osd", "pool", "ls", "--format", "json")
+	listing, err := c.cephCommand(ctx, "osd", "pool", "ls", "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func finishIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out stri
 			return errors.New("owned cache pool remains")
 		}
 	}
-	rulesRaw, err := c.cluster.Ceph(ctx, "osd", "crush", "rule", "ls", "--format", "json")
+	rulesRaw, err := c.cephCommand(ctx, "osd", "crush", "rule", "ls", "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -184,7 +184,7 @@ func finishIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out stri
 			}
 		}
 	}
-	config, err := c.cluster.Ceph(ctx, "config", "dump", "--format", "json")
+	config, err := c.cephCommand(ctx, "config", "dump", "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ var poolDeleteSetting = ceph.ConfigSetting{Section: "mon", Name: "mon_allow_pool
 // entry by readback. The pre and post checks stay independent CLI reads.
 func clusterPoolRemovalConfig(cluster *ceph.Container) poolRemovalConfig {
 	return poolRemovalConfig{
-		observe: cluster.Ceph,
+		observe: boundedCeph(cluster.Ceph),
 		allow: func(ctx context.Context, setting ceph.ConfigSetting) (centralConfigRestorer, error) {
 			handle, err := override.SetConfig(ctx, cluster, setting)
 			if handle == nil {

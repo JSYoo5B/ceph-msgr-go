@@ -272,7 +272,7 @@ func (c *fixtureCluster) waitOSDReady(ctx context.Context, out, mode string) err
 		for _, daemon := range osds {
 			name := fmt.Sprintf("osd.%d", daemon.ID)
 			poll, cancel := context.WithTimeout(ctx, osdCleanPollTimeout)
-			data, err := c.cluster.Ceph(poll, "config", "show", name, "osd_recovery_retry_interval", "--format", "json")
+			data, err := c.cephCommand(poll, "config", "show", name, "osd_recovery_retry_interval", "--format", "json")
 			cancel()
 			if err != nil {
 				return fmt.Errorf("observe %s recovery retry interval: %w", name, err)
@@ -287,7 +287,7 @@ func (c *fixtureCluster) waitOSDReady(ctx context.Context, out, mode string) err
 			if err != nil {
 				return s, err
 			}
-			data, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+			data, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 			if err != nil {
 				return s, err
 			}
@@ -332,7 +332,7 @@ func (c *fixtureCluster) waitOSDReady(ctx context.Context, out, mode string) err
 // osdCleanStatus reads the native status through the owned cluster.
 func (c *fixtureCluster) osdCleanStatus(ctx context.Context) (osdCleanStatus, error) {
 	var s osdCleanStatus
-	data, err := c.cluster.Ceph(ctx, "status", "--format", "json")
+	data, err := c.cephCommand(ctx, "status", "--format", "json")
 	if err != nil {
 		return s, err
 	}

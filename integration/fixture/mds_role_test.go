@@ -9,7 +9,7 @@ import (
 func TestMDSRoleObjectOmapPagination(t *testing.T) {
 	// Run the embedded reader with the binding's iterator and no more flag.
 	// A page can end at the OSD's entry or byte limit before the requested count.
-	cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", `
+	cmd := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", `
 import base64, bisect, contextlib, io, json, pathlib, subprocess, sys, tempfile, types
 from unittest.mock import Mock
 

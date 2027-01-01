@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -197,6 +198,9 @@ func (f *rbdJournalHeldFake) reads() rbdJournalHeldOps {
 }
 
 func TestRBDJournalHeldObserveWaits(t *testing.T) {
+	synctest.Test(t, testRBDJournalHeldObserveWaits)
+}
+func testRBDJournalHeldObserveWaits(t *testing.T) {
 	objects := rbdJournalPrimaryObjects(3, "ab")
 	placed := func(pgid string, acting []int) []rbdJournalPlacement {
 		var set []rbdJournalPlacement

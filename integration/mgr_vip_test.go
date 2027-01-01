@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -13,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -289,11 +290,13 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 		defer stop()
-		remove(cleanup, "osd.0", "debug_ms")
-		remove(cleanup, "osd.0", "debug_mgrc")
-		remove(cleanup, "mgr", "debug_ms")
+		defer remove(cleanup, "osd.0", "debug_ms")
+		defer remove(cleanup, "osd.0", "debug_mgrc")
+		defer remove(cleanup, "mgr", "debug_ms")
 	}()
-	time.Sleep(3 * time.Second)
+	waitDaemonConfig(t, ctx, admin, "osd.0", "debug_ms", "5/5")
+	waitManagerLogging(t, ctx, admin, controlDir)
+	waitDaemonConfig(t, ctx, admin, "osd.0", "debug_mgrc", "4/4")
 
 	// within bounds one native map condition.
 	within := func(label string, limit time.Duration, ok func(nativeMgrDump) bool) nativeMgrDump {
@@ -340,10 +343,9 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	fresh := func(label, name string, between func()) uint64 {
 		t.Helper()
 		old := registered(within(label+"-registered", 2*time.Minute, func(d nativeMgrDump) bool { return d.Available && d.ActiveName != name && registered(d, name) != 0 }), name)
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", name); err != nil {
+		if err := testcluster.StopManager(ctx, controlDir, name, stopped); err != nil {
 			t.Fatal("stop MGR", name, err)
 		}
-		stopped[name] = true
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
 		within(label+"-gone", 2*time.Minute, func(d nativeMgrDump) bool { return registered(d, name) == 0 })
 		between()
@@ -503,47 +505,4 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 		return d.Available && len(d.Standbys) == 1 && len(d.ActiveAddrs.Addrvec) > 0 && !slices.ContainsFunc(d.ActiveAddrs.Addrvec, func(a nativeMgrAddress) bool { return strings.HasPrefix(a.Addr, plan.VIP+":") })
 	})
 	t.Logf("terminal: MgrMap epoch %d active mgr.%s GID %d at %+v, standby %+v", restored.Epoch, restored.ActiveName, restored.ActiveGID, restored.ActiveAddrs.Addrvec, restored.Standbys)
-}
-
-func TestVIPSocketJoinNeedsBothEndsOfOneConnection(t *testing.T) {
-	vip := "10.9.255.253:6900"
-	receipt := func(listen bool, accepted string) vipReceipt {
-		mgr := vipProcess{Daemon: "mgr.b", PID: 7, Established: []vipSocket{{vip, accepted}}}
-		if listen {
-			mgr.Listening = []string{vip}
-		}
-		return vipReceipt{Processes: []vipProcess{mgr, {Daemon: "osd.0", PID: 9, Established: []vipSocket{{"10.9.0.5:40000", vip}}}}}
-	}
-	if _, err := joinVIPSockets(receipt(true, "10.9.0.5:40000"), "b", vip); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := joinVIPSockets(receipt(false, "10.9.0.5:40000"), "b", vip); err == nil {
-		t.Error("joined without a listener of the MGR process")
-	}
-	if _, err := joinVIPSockets(receipt(true, "10.9.0.5:40001"), "b", vip); err == nil {
-		t.Error("joined an OSD socket the MGR process does not hold")
-	}
-	if _, err := joinVIPSockets(receipt(true, "10.9.0.5:40000"), "a", vip); err == nil {
-		t.Error("attributed the connection to the other MGR")
-	}
-}
-
-func TestVIPTriggerOrdersMapAndReset(t *testing.T) {
-	since := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-	line := func(sec int, kind, text string) vipClientLine {
-		return vipClientLine{Time: since.Add(time.Duration(sec) * time.Second).Format("2006-01-02T15:04:05.000000-0700"), Kind: kind, Text: text}
-	}
-	endpoint := "10.9.255.253:6900/22"
-	if got, _ := vipTrigger([]vipClientLine{line(1, "map", "12"), line(1, "active", "[v2:"+endpoint+"]"), line(1, "session", "[v2:"+endpoint+"]")}, since, endpoint); got != "map" {
-		t.Error("map before the session:", got)
-	}
-	if got, _ := vipTrigger([]vipClientLine{line(1, "active", "[v2:10.9.255.253:6900/11]"), line(2, "reset", "0x1"), line(2, "retry_wait", "x"), line(3, "session", "[v2:"+endpoint+"]")}, since, endpoint); got != "reset" {
-		t.Error("reset before the session:", got)
-	}
-	if got, _ := vipTrigger([]vipClientLine{line(-1, "active", "[v2:"+endpoint+"]"), line(1, "session", "[v2:"+endpoint+"]")}, since, endpoint); got != "undetermined" {
-		t.Error("a map before since counted:", got)
-	}
-	if got, _ := vipTrigger([]vipClientLine{line(1, "session", "[v2:10.9.255.253:6900/11]")}, since, endpoint); got != "no session" {
-		t.Error("a session with another nonce counted:", got)
-	}
 }

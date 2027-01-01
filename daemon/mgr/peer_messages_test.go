@@ -218,15 +218,15 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	// A canceled reply sends nothing and keeps the handle.
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := mgr.Reply(canceled, -22, "x", nil); !errors.Is(err, messenger.ErrNotSent) {
+	if err := mgr.Reply(canceled, -cephEINVAL, "x", nil); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled reply", err)
 	}
-	if err := mgr.Reply(context.Background(), -22, "bad input", []byte{9, 8}); err != nil {
+	if err := mgr.Reply(context.Background(), -cephEINVAL, "bad input", []byte{9, 8}); err != nil {
 		t.Fatal(err)
 	}
 	if r := o.Next(t); r.Type != ceph.MgrCommandReplyMessage || r.Transaction != 5 || !bytes.Equal(r.Data, []byte{9, 8}) {
 		t.Fatal("MMgrCommandReply on the wire", r)
-	} else if decoded, err := command.CommandReply(r, 1<<20); err != nil || decoded.Code != -22 || decoded.Message != "bad input" {
+	} else if decoded, err := command.CommandReply(r, 1<<20); err != nil || decoded.Code != -cephEINVAL || decoded.Message != "bad input" {
 		t.Fatal("reply content", decoded.Code, decoded.Message, err)
 	}
 	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, presence.ErrReplyDuplicate) || !errors.Is(err, messenger.ErrNotSent) {
@@ -237,7 +237,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	var start sync.WaitGroup
 	start.Add(1)
 	for i := 0; i < 2; i++ {
-		go func() { start.Wait(); results <- tell.Reply(context.Background(), -61, "gone", nil) }()
+		go func() { start.Wait(); results <- tell.Reply(context.Background(), -cephENODATA, "gone", nil) }()
 	}
 	start.Done()
 	a, b := <-results, <-results
@@ -315,14 +315,14 @@ func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 		if c == nil {
 			t.Fatal("command", family)
 		}
-		err := c.Reply(context.Background(), -13, status, make([]byte, fits+1))
+		err := c.Reply(context.Background(), -cephEACCES, status, make([]byte, fits+1))
 		if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatalf("family %#x: reply one byte over the %d-byte limit: %v", family, limit, err)
 		}
 		if p.Err() != nil {
 			t.Fatalf("family %#x: session %v after the refused reply", family, p.Err())
 		}
-		if err := c.Reply(context.Background(), -13, status, make([]byte, fits)); err != nil {
+		if err := c.Reply(context.Background(), -cephEACCES, status, make([]byte, fits)); err != nil {
 			t.Fatalf("family %#x: reply at the limit: %v", family, err)
 		}
 		r := o.Next(t)

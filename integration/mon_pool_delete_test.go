@@ -61,7 +61,7 @@ func TestCephMonPoolDeleteIntegration(t *testing.T) {
 		result, err := deletePool(id)
 		var server *control.PoolOpError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -1 || result.Code != -1 || result.Epoch == 0 {
+		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -cephEPERM || result.Code != -cephEPERM || result.Epoch == 0 {
 			t.Fatal(what, "expected EPERM", result, err)
 		}
 		unchanged(before)

@@ -456,7 +456,7 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The fixture collects the file as another user than this container's.
-	if err := os.WriteFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-load-results.json"), append(data, '\n'), 0o644); err != nil {
+	if err := testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-load-results.json"), append(data, '\n')); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("osd load results: %s", data)

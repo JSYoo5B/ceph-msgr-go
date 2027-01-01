@@ -163,7 +163,13 @@ func (c *fixtureCluster) observeManagerSessions(ctx context.Context, bound time.
 	var observed []monitorManagerSessions
 	// The owned roster is a local snapshot: the listing only waits for a
 	// concurrent topology change, and each read below has its own bound.
-	monitors, _ := c.cluster.Monitors(context.Background())
+	roster, stop := context.WithTimeout(ctx, bound)
+	monitors, err := c.cluster.Monitors(roster)
+	expired := roster.Err() != nil
+	stop()
+	if err != nil {
+		return []monitorManagerSessions{{Monitor: "roster", Status: boundedQueryStatus(err, expired), Error: queryError(err)}}
+	}
 	for _, mon := range monitors {
 		call, cancel := context.WithTimeout(ctx, bound)
 		data, err := adminSocket(call, c.cluster, "mon."+mon.DaemonName, "sessions")

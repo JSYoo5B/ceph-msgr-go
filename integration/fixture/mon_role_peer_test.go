@@ -61,7 +61,7 @@ func TestMonRolePeerInputAddressFamilies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command("python3", "-c", monRolePeerInput+`
+	output, err := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", monRolePeerInput+`
 import json, sys
 print(json.dumps([valid_request(r) for r in json.loads(sys.argv[1])]))
 `, string(encoded)).CombinedOutput()
@@ -124,7 +124,7 @@ class Rados:
 			t.Fatal(err)
 		}
 		worker := strings.Replace(monRolePeerWorker, "/out/mon-role-peer-input.json", "input.json", 1)
-		cmd := exec.Command("python3", "-c", harness+worker, "client", "10")
+		cmd := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", harness+worker, "client", "10")
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "STOP_AT_PING="+stop, "PYTHONPATH="+dir)
 		raw, err := cmd.CombinedOutput()

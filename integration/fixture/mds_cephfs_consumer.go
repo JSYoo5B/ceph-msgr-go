@@ -175,21 +175,14 @@ if not directory.startswith('ceph-msgr-completion-') or any(c in directory for c
 base = '/' + directory + '/' + p['dir']
 path = base + '/' + p['file']
 snaps = [base + '/.snap/' + s for s in p['snapshots']]
-MASK = 0x30f
 def payload(label, n):
     out, block = b'', hashlib.sha256(('ceph-msgr-blockdiff:' + directory + ':' + label).encode()).digest()
     while len(out) < n:
         out += block
         block = hashlib.sha256(block).digest()
     return out[:n]
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(q):
-    try:
-        s = fs.statx(q, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-def write(fd, label, offset, n):
+STAT_FLAGS = 0
+` + cephFSProbeStat + `def write(fd, label, offset, n):
     data = payload(label, n)
     if fs.write(fd, data, offset) != n:
         raise ValueError('short native write')

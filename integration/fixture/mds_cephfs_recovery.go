@@ -283,7 +283,7 @@ func parseMDSCephFSRankStatus(dump []byte, oracle mdsFreshOracle, family string,
 
 func (c *fixtureCluster) mdsCephFSRankStatus(ctx context.Context) (mdsCephFSRankStatus, error) {
 	s, x := c.mdsFresh, c.mdsCephFS
-	data, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err != nil {
 		return mdsCephFSRankStatus{}, err
 	}
@@ -333,191 +333,231 @@ func (c *fixtureCluster) mdsCephFSWriteTarget() error {
 // mdsCephFSRestartAct runs one restart step. arm and adopt run inside the
 // ordinary identity-checked control; fire and status do not, because the
 // first is time-critical and the second observes a transitional map.
-func (c *fixtureCluster) mdsCephFSRestartAct(ctx context.Context, id int64, action mdsCephFSAction, result *mdsCephFSResult) error {
-	s, x := c.mdsFresh, c.mdsCephFS
+func (c *fixtureCluster) mdsCephFSRestartAct(ctx context.Context, id int64, action mdsCephFSAction, result *mdsCephFSResult) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s: %w", action.name, err)
+		}
+	}()
 	switch action.name {
 	case "restart-arm":
-		if x.restart != nil {
-			return errors.New("MDS CephFS restart was already armed")
-		}
-		armed := x.current
-		r := &mdsCephFSRestart{State: "armed", ArmRequestID: id, Armed: armed, ArmedAddresses: []string{}}
-		for _, address := range armed.Addresses {
-			formatted, err := mdsSessionsAddress(address.Addr, address.Nonce)
-			if err != nil {
-				return err
-			}
-			r.ArmedAddresses = append(r.ArmedAddresses, formatted)
-		}
-		blocks, err := c.mdsSessionsBlocklist(ctx)
-		if err != nil {
-			return err
-		}
-		for _, address := range r.ArmedAddresses {
-			if mdsSessionsFindBlock(blocks, address) != nil {
-				return errors.New("MDS CephFS restart target address is already blocklisted")
-			}
-		}
-		x.restart = r
-		result.Restart = r
-		return c.mdsCephFSJournal()
+		return c.mdsCephFSRestartArm(ctx, id, result)
 	case "restart-pause":
-		r := x.restart
-		if r == nil || r.State != "armed" || r.Pause != nil || x.current.GID != r.Armed.GID {
-			return errors.New("MDS CephFS journal pause requires one armed, unfired restart and no earlier pause")
-		}
-		// The barrier below must abort nothing: the armed incarnation has
-		// to be idle.
-		data, err := c.mdsCephFSTellGID(ctx, r.Armed.GID, "scrub", "status", "--format", "json")
-		if err != nil {
-			return err
-		}
-		scrub, err := parseMDSCephFSScrubStatus(data)
-		if err != nil {
-			return err
-		}
-		if scrub != "no active scrubs running" {
-			return errors.New("MDS CephFS journal pause requires an idle scrub stack on the armed incarnation")
-		}
-		p := &mdsCephFSJournalPause{State: "intended", RequestID: id, ScrubBefore: scrub}
-		r.Pause = p
-		result.Restart = r
-		if err := c.mdsCephFSJournal(); err != nil {
-			return err
-		}
-		if err := c.mdsCephFSSetJournalPause(ctx, r.Armed.GID, p, true); err != nil {
-			p.State, p.Error = "uncertain", err.Error()
-			return errors.Join(err, c.mdsCephFSJournal())
-		}
-		p.State, p.AppliedUTC = "applied", time.Now().UTC().Format(time.RFC3339Nano)
-		return c.mdsCephFSJournal()
+		return c.mdsCephFSRestartPause(ctx, id, result)
 	case "restart-inflight":
-		r := x.restart
-		if r == nil || r.State != "armed" || r.Pause == nil || r.Pause.State != "applied" || r.Boundary != nil {
-			return errors.New("MDS CephFS in-flight check requires the applied journal pause of an unfired restart")
-		}
-		if !slices.Contains(slices.Collect(maps.Values(x.owned)), action.gid) {
-			return errors.New("MDS CephFS in-flight check is admitted only for an observed owned Go session")
-		}
-		// The op tracker read is the armed incarnation's own: a replacement
-		// in rank 0 has no such request and must not answer for it.
-		data, err := c.mdsCephFSTellGID(ctx, r.Armed.GID, "dump_ops_in_flight", "--format", "json")
-		if err != nil {
-			return err
-		}
-		op, held, err := mdsCephFSFindBoundaryOp(data, action.gid, action.tid)
-		if err != nil {
-			return err
-		}
-		// A request that is not held is an observation, not a control
-		// failure: the test decides, and fire stays refused.
-		r.Boundary = &mdsCephFSBoundaryOp{RequestID: id, GlobalID: action.gid, TID: action.tid, CheckedUTC: time.Now().UTC().Format(time.RFC3339Nano), InFlight: op != nil, Held: held, Op: op}
-		result.Restart = r
-		return c.mdsCephFSJournal()
+		return c.mdsCephFSRestartInflight(ctx, id, action, result)
 	case "restart-resume":
-		r := x.restart
-		if r == nil || r.State != "armed" || r.Pause == nil || (r.Pause.State != "intended" && r.Pause.State != "applied" && r.Pause.State != "uncertain") || x.current.GID != r.Armed.GID {
-			return errors.New("MDS CephFS journal resume requires a held pause of an unfired restart")
-		}
-		p := r.Pause
-		p.State, p.ResumeRequestID = "resume-intended", id
-		result.Restart = r
-		if err := c.mdsCephFSJournal(); err != nil {
-			return err
-		}
-		if err := c.mdsCephFSSetJournalPause(ctx, r.Armed.GID, p, false); err != nil {
-			p.State, p.Error = "resume-uncertain", err.Error()
-			return errors.Join(err, c.mdsCephFSJournal())
-		}
-		p.State, p.ResumedUTC, p.ResumedBy = "resumed", time.Now().UTC().Format(time.RFC3339Nano), "control"
-		return c.mdsCephFSJournal()
+		return c.mdsCephFSRestartResume(ctx, id, result)
 	case "restart-fire":
-		r := x.restart
-		if r == nil || r.State != "armed" {
-			return errors.New("MDS CephFS restart fire requires one armed, unfired restart")
-		}
-		// The restart is fired only behind the qualified fault boundary: an
-		// applied pause and the in-flight proof of the request it holds.
-		if r.Pause == nil || r.Pause.State != "applied" || r.Boundary == nil || !r.Boundary.Held {
-			return errors.New("MDS CephFS restart fire requires the applied journal pause and its in-flight proof")
-		}
-		// Journal the intent first; the outcome is recorded once and the
-		// command is never reissued, whatever it returns.
-		r.State, r.FireRequestID, r.FireStartedUTC = "intended", id, time.Now().UTC().Format(time.RFC3339Nano)
-		result.Restart = r
-		if err := c.mdsCephFSJournal(); err != nil {
-			return err
-		}
-		// The armed GID names exactly the proven incarnation: a different
-		// daemon in rank 0 cannot be failed by this command.
-		output, err := c.cluster.Ceph(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
-		r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
-		if len(output) != 0 {
-			r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
-		}
-		if err != nil {
-			r.State, r.Error = "uncertain", err.Error()
-			return errors.Join(err, c.mdsCephFSJournal())
-		}
-		r.State = "applied"
-		return c.mdsCephFSJournal()
+		return c.mdsCephFSRestartFire(ctx, id, result)
 	case "restart-status":
-		r := x.restart
-		if r == nil || (r.State != "applied" && r.State != "uncertain") {
-			return errors.New("MDS CephFS restart status requires a fired, unadopted restart")
-		}
-		status, err := c.mdsCephFSRankStatus(ctx)
-		if err != nil {
-			return err
-		}
-		result.Restart, result.RankStatus = r, &status
-		return nil
+		return c.mdsCephFSRestartStatus(ctx, result)
 	case "restart-adopt":
-		r := x.restart
-		if r == nil || (r.State != "applied" && r.State != "uncertain") {
-			return errors.New("MDS CephFS restart adoption requires a fired, unadopted restart")
-		}
-		// Full native proof: the same owned daemon name holds rank 0 up:active
-		// with a new GID, nonce and incarnation; FSCID and pools unchanged.
-		current, err := c.readMDSFreshOracle(ctx)
-		if err != nil {
-			return err
-		}
-		a, n := r.Armed, current.MDS
-		if current.FSID != s.oracle.FSID || current.FSCID != s.oracle.FSCID || current.MetadataPool != s.oracle.MetadataPool || !reflect.DeepEqual(current.DataPools, s.oracle.DataPools) ||
-			n.Name != a.Name || n.Rank != 0 || n.State != "up:active" || n.GID == a.GID || n.Nonce == a.Nonce || n.Nonce == 0 || n.Incarnation == a.Incarnation {
-			return errors.New("MDS CephFS restart adoption could not prove a new incarnation of the owned daemon")
-		}
-		status, err := c.mdsCephFSRankStatus(ctx)
-		if err != nil {
-			return err
-		}
-		if status.ArmedPresent || status.Rank0 == nil || status.Rank0.GID != n.GID {
-			return errors.New("MDS CephFS restart adoption found the armed daemon still mapped")
-		}
-		if p := r.Pause; p != nil {
-			// The pause was runtime-only state of the removed incarnation;
-			// the adopted one must journal again.
-			value, err := c.mdsCephFSGIDConfig(ctx, n.GID, "mds_log_pause")
-			if err != nil {
-				return err
-			}
-			if p.AdoptedReadback = value; value != "false" {
-				return errors.New("MDS CephFS adopted incarnation still has its journal paused")
-			}
-			if p.held() {
-				p.State, p.DiscardedUTC = "discarded", time.Now().UTC().Format(time.RFC3339Nano)
-			}
-		}
-		r.OldFencing = status.ArmedBlocklist
-		adopted := n
-		r.Adopted, r.AdoptRequestID, r.AdoptedUTC, r.State = &adopted, id, time.Now().UTC().Format(time.RFC3339Nano), "adopted"
-		x.current = n
-		result.Restart, result.RankStatus = r, &status
-		result.MDSGID, result.MDSEndpoint, result.MDSNonce, result.MDSIncarnation = n.GID, n.Endpoint, n.Nonce, n.Incarnation
-		return errors.Join(c.mdsCephFSJournal(), c.mdsCephFSWriteTarget())
+		return c.mdsCephFSRestartAdopt(ctx, id, result)
 	}
 	return errors.New("MDS CephFS restart action is not admitted")
+}
+
+func (c *fixtureCluster) mdsCephFSRestartArm(ctx context.Context, id int64, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	if x.restart != nil {
+		return errors.New("MDS CephFS restart was already armed")
+	}
+	armed := x.current
+	r := &mdsCephFSRestart{State: "armed", ArmRequestID: id, Armed: armed, ArmedAddresses: []string{}}
+	for _, address := range armed.Addresses {
+		formatted, err := mdsSessionsAddress(address.Addr, address.Nonce)
+		if err != nil {
+			return err
+		}
+		r.ArmedAddresses = append(r.ArmedAddresses, formatted)
+	}
+	blocks, err := c.mdsSessionsBlocklist(ctx)
+	if err != nil {
+		return err
+	}
+	for _, address := range r.ArmedAddresses {
+		if mdsSessionsFindBlock(blocks, address) != nil {
+			return errors.New("MDS CephFS restart target address is already blocklisted")
+		}
+	}
+	x.restart = r
+	result.Restart = r
+	return c.mdsCephFSJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRestartPause(ctx context.Context, id int64, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	r := x.restart
+	if r == nil || r.State != "armed" || r.Pause != nil || x.current.GID != r.Armed.GID {
+		return errors.New("MDS CephFS journal pause requires one armed, unfired restart and no earlier pause")
+	}
+	// The barrier below must abort nothing: the armed incarnation has
+	// to be idle.
+	data, err := c.mdsCephFSTellGID(ctx, r.Armed.GID, "scrub", "status", "--format", "json")
+	if err != nil {
+		return err
+	}
+	scrub, err := parseMDSCephFSScrubStatus(data)
+	if err != nil {
+		return err
+	}
+	if scrub != "no active scrubs running" {
+		return errors.New("MDS CephFS journal pause requires an idle scrub stack on the armed incarnation")
+	}
+	p := &mdsCephFSJournalPause{State: "intended", RequestID: id, ScrubBefore: scrub}
+	r.Pause = p
+	result.Restart = r
+	if err := c.mdsCephFSJournal(); err != nil {
+		return err
+	}
+	if err := c.mdsCephFSSetJournalPause(ctx, r.Armed.GID, p, true); err != nil {
+		p.State, p.Error = "uncertain", err.Error()
+		return errors.Join(err, c.mdsCephFSJournal())
+	}
+	p.State, p.AppliedUTC = "applied", time.Now().UTC().Format(time.RFC3339Nano)
+	return c.mdsCephFSJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRestartInflight(ctx context.Context, id int64, action mdsCephFSAction, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	r := x.restart
+	if r == nil || r.State != "armed" || r.Pause == nil || r.Pause.State != "applied" || r.Boundary != nil {
+		return errors.New("MDS CephFS in-flight check requires the applied journal pause of an unfired restart")
+	}
+	if !slices.Contains(slices.Collect(maps.Values(x.owned)), action.gid) {
+		return errors.New("MDS CephFS in-flight check is admitted only for an observed owned Go session")
+	}
+	// The op tracker read is the armed incarnation's own: a replacement
+	// in rank 0 has no such request and must not answer for it.
+	data, err := c.mdsCephFSTellGID(ctx, r.Armed.GID, "dump_ops_in_flight", "--format", "json")
+	if err != nil {
+		return err
+	}
+	op, held, err := mdsCephFSFindBoundaryOp(data, action.gid, action.tid)
+	if err != nil {
+		return err
+	}
+	// A request that is not held is an observation, not a control
+	// failure: the test decides, and fire stays refused.
+	r.Boundary = &mdsCephFSBoundaryOp{RequestID: id, GlobalID: action.gid, TID: action.tid, CheckedUTC: time.Now().UTC().Format(time.RFC3339Nano), InFlight: op != nil, Held: held, Op: op}
+	result.Restart = r
+	return c.mdsCephFSJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRestartResume(ctx context.Context, id int64, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	r := x.restart
+	if r == nil || r.State != "armed" || r.Pause == nil || (r.Pause.State != "intended" && r.Pause.State != "applied" && r.Pause.State != "uncertain") || x.current.GID != r.Armed.GID {
+		return errors.New("MDS CephFS journal resume requires a held pause of an unfired restart")
+	}
+	p := r.Pause
+	p.State, p.ResumeRequestID = "resume-intended", id
+	result.Restart = r
+	if err := c.mdsCephFSJournal(); err != nil {
+		return err
+	}
+	if err := c.mdsCephFSSetJournalPause(ctx, r.Armed.GID, p, false); err != nil {
+		p.State, p.Error = "resume-uncertain", err.Error()
+		return errors.Join(err, c.mdsCephFSJournal())
+	}
+	p.State, p.ResumedUTC, p.ResumedBy = "resumed", time.Now().UTC().Format(time.RFC3339Nano), "control"
+	return c.mdsCephFSJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRestartFire(ctx context.Context, id int64, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	r := x.restart
+	if r == nil || r.State != "armed" {
+		return errors.New("MDS CephFS restart fire requires one armed, unfired restart")
+	}
+	// The restart is fired only behind the qualified fault boundary: an
+	// applied pause and the in-flight proof of the request it holds.
+	if r.Pause == nil || r.Pause.State != "applied" || r.Boundary == nil || !r.Boundary.Held {
+		return errors.New("MDS CephFS restart fire requires the applied journal pause and its in-flight proof")
+	}
+	// Journal the intent first; the outcome is recorded once and the
+	// command is never reissued, whatever it returns.
+	r.State, r.FireRequestID, r.FireStartedUTC = "intended", id, time.Now().UTC().Format(time.RFC3339Nano)
+	result.Restart = r
+	if err := c.mdsCephFSJournal(); err != nil {
+		return err
+	}
+	// The armed GID names exactly the proven incarnation: a different
+	// daemon in rank 0 cannot be failed by this command.
+	output, err := c.cephCommand(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
+	r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	if len(output) != 0 {
+		r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
+	}
+	if err != nil {
+		r.State, r.Error = "uncertain", err.Error()
+		return errors.Join(err, c.mdsCephFSJournal())
+	}
+	r.State = "applied"
+	return c.mdsCephFSJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRestartStatus(ctx context.Context, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	r := x.restart
+	if r == nil || (r.State != "applied" && r.State != "uncertain") {
+		return errors.New("MDS CephFS restart status requires a fired, unadopted restart")
+	}
+	status, err := c.mdsCephFSRankStatus(ctx)
+	if err != nil {
+		return err
+	}
+	result.Restart, result.RankStatus = r, &status
+	return nil
+}
+
+func (c *fixtureCluster) mdsCephFSRestartAdopt(ctx context.Context, id int64, result *mdsCephFSResult) error {
+	s := c.mdsFresh
+	x := c.mdsCephFS
+	r := x.restart
+	if r == nil || (r.State != "applied" && r.State != "uncertain") {
+		return errors.New("MDS CephFS restart adoption requires a fired, unadopted restart")
+	}
+	// Full native proof: the same owned daemon name holds rank 0 up:active
+	// with a new GID, nonce and incarnation; FSCID and pools unchanged.
+	current, err := c.readMDSFreshOracle(ctx)
+	if err != nil {
+		return err
+	}
+	a, n := r.Armed, current.MDS
+	if current.FSID != s.oracle.FSID || current.FSCID != s.oracle.FSCID || current.MetadataPool != s.oracle.MetadataPool || !reflect.DeepEqual(current.DataPools, s.oracle.DataPools) ||
+		n.Name != a.Name || n.Rank != 0 || n.State != "up:active" || n.GID == a.GID || n.Nonce == a.Nonce || n.Nonce == 0 || n.Incarnation == a.Incarnation {
+		return errors.New("MDS CephFS restart adoption could not prove a new incarnation of the owned daemon")
+	}
+	status, err := c.mdsCephFSRankStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if status.ArmedPresent || status.Rank0 == nil || status.Rank0.GID != n.GID {
+		return errors.New("MDS CephFS restart adoption found the armed daemon still mapped")
+	}
+	if p := r.Pause; p != nil {
+		// The pause was runtime-only state of the removed incarnation;
+		// the adopted one must journal again.
+		value, err := c.mdsCephFSGIDConfig(ctx, n.GID, "mds_log_pause")
+		if err != nil {
+			return err
+		}
+		if p.AdoptedReadback = value; value != "false" {
+			return errors.New("MDS CephFS adopted incarnation still has its journal paused")
+		}
+		if p.held() {
+			p.State, p.DiscardedUTC = "discarded", time.Now().UTC().Format(time.RFC3339Nano)
+		}
+	}
+	r.OldFencing = status.ArmedBlocklist
+	adopted := n
+	r.Adopted, r.AdoptRequestID, r.AdoptedUTC, r.State = &adopted, id, time.Now().UTC().Format(time.RFC3339Nano), "adopted"
+	x.current = n
+	result.Restart, result.RankStatus = r, &status
+	result.MDSGID, result.MDSEndpoint, result.MDSNonce, result.MDSIncarnation = n.GID, n.Endpoint, n.Nonce, n.Incarnation
+	return errors.Join(c.mdsCephFSJournal(), c.mdsCephFSWriteTarget())
 }
 
 // mdsCephFSTellGID sends one command to exactly the MDS incarnation gid:
@@ -537,7 +577,7 @@ func (c *fixtureCluster) mdsCephFSTellGID(ctx context.Context, gid uint64, args 
 	}
 	run := c.mdsCephFS.ceph
 	if run == nil {
-		run = c.cluster.Ceph
+		run = c.cephCommand
 	}
 	return run(ctx, append([]string{"tell", "mds." + strconv.FormatUint(gid, 10)}, args...)...)
 }
@@ -729,12 +769,14 @@ func (c *fixtureCluster) mdsCephFSEvict(ctx context.Context, id int64, gid uint6
 	for {
 		sessions, _, err := c.mdsSessionsList(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSJournal())
 		}
 		present := slices.ContainsFunc(sessions, func(n mdsSessionsNative) bool { return n.ID == gid })
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		if err != nil {
-			return err
+			m.State, m.Error = "uncertain", err.Error()
+			return errors.Join(err, c.mdsCephFSJournal())
 		}
 		if entry := mdsSessionsFindBlock(blocks, victim.Address); entry != nil && !present {
 			m.State, m.Until = "evicted", entry.Until
@@ -742,7 +784,7 @@ func (c *fixtureCluster) mdsCephFSEvict(ctx context.Context, id int64, gid uint6
 		}
 		select {
 		case <-ctx.Done():
-			err := fmt.Errorf("MDS CephFS eviction did not remove the session and blocklist its address: %w", ctx.Err())
+			err := fmt.Errorf("MDS CephFS eviction did not remove the session and blocklist its address (present=%t, entries=%d): %w", present, len(blocks), ctx.Err())
 			m.State, m.Error = "uncertain", err.Error()
 			return errors.Join(err, c.mdsCephFSJournal())
 		case <-tick.C:
@@ -887,7 +929,7 @@ type mdsCephFSBlocklistOps struct {
 func (c *fixtureCluster) mdsCephFSBlocklistOps() mdsCephFSBlocklistOps {
 	return mdsCephFSBlocklistOps{
 		remove: func(ctx context.Context, address string) error {
-			_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "rm", address)
+			_, err := c.cephCommand(ctx, "osd", "blocklist", "rm", address)
 			return err
 		},
 		read: c.mdsSessionsBlocklist,

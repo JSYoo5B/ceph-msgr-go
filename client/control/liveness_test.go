@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -22,8 +23,8 @@ func TestInvalidKeepaliveConfigurationDoesNotDial(t *testing.T) {
 			options := mockOptions(t, 20, [16]byte{1})
 			options.KeepaliveInterval, options.KeepaliveTimeout = tc.interval, tc.timeout
 			options.DialContext = func(context.Context, string, string) (net.Conn, error) {
-				t.Fatal("invalid timing reached the network")
-				return nil, nil
+				t.Error("invalid timing reached the network")
+				return nil, errors.New("unexpected dial")
 			}
 			c, err := Dial(context.Background(), options)
 			if c != nil || err == nil {

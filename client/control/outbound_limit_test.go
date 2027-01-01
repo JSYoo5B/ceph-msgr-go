@@ -24,6 +24,9 @@ func publicLimitCalls(c *Client) []publicLimitCall {
 		{"MgrCommand", c.MgrCommand},
 		{"MonTell", c.MonTell},
 		{"MgrTell", c.MgrTell},
+		{"MgrTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
+			return c.MgrTellTo(ctx, "a", command)
+		}},
 		{"MonTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, "b", command)
 		}},

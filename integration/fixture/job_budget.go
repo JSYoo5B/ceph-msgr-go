@@ -18,7 +18,7 @@ import (
 // of the time after the tests for its own work, every part of it bounded:
 //
 //   - the success path's finish steps before termination (afterSuiteReserve),
-//     reserved for every suite run and run under jobBudget.workContext;
+//     reserved for every suite run and run under jobBudget.finishContext;
 //   - failure diagnostics and termination with the checks after it
 //     (teardownReserve).
 //
@@ -84,7 +84,7 @@ func loadJobBudget(getenv func(string) string) (jobBudget, error) {
 // diagnostics on failure, the fixture's bounded termination and the
 // read-only removal proof of the cold-bootstrap fixture after it.
 func teardownReserve(p profile) time.Duration {
-	reserve := diagnosticsReserve + p.cleanupBudget()
+	reserve := diagnosticsReserve + p.cleanupBudget() + 2*removalBudget
 	if p.mgrServiceColdBootstrap() {
 		reserve += coldBootstrapProofBudget
 	}
@@ -97,7 +97,7 @@ func teardownReserve(p profile) time.Duration {
 func afterSuiteReserve(p profile) time.Duration {
 	var reserve time.Duration
 	if p.mdsFresh {
-		reserve += mdsFreshFinishMax
+		reserve += p.mdsFinishBudget()
 	}
 	if p.rbdBase {
 		reserve += rbdBaseFinishBudget
@@ -108,9 +108,21 @@ func afterSuiteReserve(p profile) time.Duration {
 	return reserve
 }
 
+// Once finishMDSFresh acquires its lock, teardown reuses the recorded
+// result, even for an uncertain removal. Only a failed lock acquisition
+// can leave the whole finish to teardown. Count the lock twice and the
+// resource operations once. Diagnostics and container removal are separate.
+func remainingAfterFinish(p profile) time.Duration {
+	reserve := teardownReserve(p)
+	if p.mdsFresh {
+		reserve -= p.mdsFinishBudget() - mdsFinishLockBound
+	}
+	return reserve
+}
+
 // workLeft is the time before the reserves of the work after the tests.
 func (b jobBudget) workLeft(p profile, now time.Time) time.Duration {
-	return b.deadline.Sub(now) - teardownReserve(p) - afterSuiteReserve(p)
+	return b.deadline.Sub(now) - remainingAfterFinish(p) - afterSuiteReserve(p)
 }
 
 // suiteTimeout is the -test.timeout of one suite binary started at now.
@@ -150,10 +162,16 @@ func (b jobBudget) suiteTimeout(p profile, now time.Time) (string, error) {
 	return left.String(), nil
 }
 
-// workContext bounds work after the tests that is not itself a reserve (the
-// finish steps and the test listing) by the start of the teardown
-// reserve, so it cannot use the teardown's time. Without a deadline it is
-// ctx.
+// finishContext lets the successful suite use the MDS finish reserve.
+// A failed suite goes straight to teardown with that same reserve intact.
+func (b jobBudget) finishContext(ctx context.Context, p profile) (context.Context, context.CancelFunc) {
+	if b.deadline.IsZero() {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, b.deadline.Add(-remainingAfterFinish(p)))
+}
+
+// Listing tests must leave the full fallback cleanup available.
 func (b jobBudget) workContext(ctx context.Context, p profile) (context.Context, context.CancelFunc) {
 	if b.deadline.IsZero() {
 		return context.WithCancel(ctx)

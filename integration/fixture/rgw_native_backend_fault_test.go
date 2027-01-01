@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,16 +47,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 //ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeBackendFaultIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
-		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")
-	}
-	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") != "1" {
-		t.Fatal("CEPH_MSGR_TEST_RGW_NATIVE must be 1")
-	}
-	if runtime.GOOS != "linux" {
-		t.Fatal("RGW native checkpoint requires an authorized Linux Docker runner")
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
+	ctx, cancel := rgwNativeContext(t, 12*time.Minute)
 	defer cancel()
 	cluster, gateway := rgwNativeStartFixture(t, ctx, 1)
 	control := cluster.Container.Container
@@ -191,8 +180,9 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		t.Fatal("OSD stop was not observed", err)
 	}
 	var osdDown rgwNativeDaemonState
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "MON marking the stopped OSD down", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "MON marking the stopped OSD down", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := osdDump(read)
+		last.record(state, err)
 		if err != nil {
 			return false, nil
 		}
@@ -237,8 +227,9 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		t.Fatal("OSD process generation did not change", err)
 	}
 	var osdAfter rgwNativeDaemonState
-	if err := rgwNativeWaitFor(ctx, 3*time.Minute, time.Second, "MON marking the restarted OSD up", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 3*time.Minute, time.Second, "MON marking the restarted OSD up", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := osdDump(read)
+		last.record(state, err)
 		if err != nil {
 			return false, nil
 		}
@@ -376,8 +367,9 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		t.Fatal("manager process generation did not change", err)
 	}
 	var mgrAfter rgwNativeDaemonState
-	if err := rgwNativeWaitFor(ctx, 2*time.Minute, time.Second, "MON promoting the restarted manager", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 2*time.Minute, time.Second, "MON promoting the restarted manager", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := mgrDump(read)
+		last.record(state, err)
 		if err != nil {
 			return false, nil
 		}
@@ -387,21 +379,24 @@ func TestRGWNativeBackendFaultIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mgrPeers []string
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "gateway Messenger connection to the restarted manager", func(context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "gateway Messenger connection to the restarted manager", func(_ context.Context, last *pollEvidence) (bool, error) {
 		mgrPeers = rgwNativeConnectedTo(peers(), "mgr", mgrAfter.Nonce)
+		last.record(mgrPeers, nil)
 		return len(mgrPeers) != 0, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	var stamps map[string]string
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, 2*time.Second, "gateway status report to the restarted manager", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, 2*time.Second, "gateway status report to the restarted manager", func(read context.Context, last *pollEvidence) (bool, error) {
 		output, err := rgwNativeTryExec(read, control, "ceph", "service", "status", "--format", "json")
 		if err != nil {
+			last.record(nil, err)
 			return false, nil
 		}
 		if stamps, err = rgwNativeServiceStamps(output); err != nil {
 			return false, err
 		}
+		last.record(stamps, nil)
 		if len(stamps) != 1 {
 			return false, nil
 		}

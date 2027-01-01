@@ -168,16 +168,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("MON session after log overflow", err)
 	}
-	readonlyOptions := integrationOptions(t)
-	key, err := os.ReadFile(filepath.Join(controlDir, "readonly.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	readonlyOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	readonlyOptions.Identity = "client.readonly"
+	readonlyOptions := restrictedOptions(t, "readonly")
 	readonly, err := control.Dial(ctx, readonlyOptions)
 	if err != nil {
 		t.Fatal("authenticate read-only log viewer", err)

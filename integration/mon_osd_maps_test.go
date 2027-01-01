@@ -32,11 +32,13 @@ func monMapEpoch(batch osd.MapBatch) uint32 {
 
 func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, batches ...osd.MapBatch) {
 	t.Helper()
+	// Quincy has no ceph-dencoder. Still check every delivered envelope.
+	decode := testcluster.FixtureRelease(t).Number >= 18
 	var records []map[string]any
 	var fsid string
 	seen := make(map[string]bool)
 	for _, batch := range batches {
-		if fsid != "" && fsid != batch.FSID.String() {
+		if batch.FSID == (ceph.FSID{}) || fsid != "" && fsid != batch.FSID.String() {
 			t.Fatal("map FSID changed")
 		}
 		fsid = batch.FSID.String()
@@ -45,6 +47,12 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, b
 			blobs []cephmaps.OSDBlob
 		}{{"full", batch.FullMaps}, {"incremental", batch.IncrementalMaps}} {
 			for _, blob := range set.blobs {
+				if blob.Epoch == 0 || len(blob.Data) == 0 {
+					t.Fatal("empty map", set.kind, blob.Epoch)
+				}
+				if !decode {
+					continue
+				}
 				name := fmt.Sprintf("osd-map-%s-%d.bin", set.kind, blob.Epoch)
 				if seen[name] {
 					continue
@@ -56,6 +64,10 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, b
 				records = append(records, map[string]any{"kind": set.kind, "epoch": blob.Epoch})
 			}
 		}
+	}
+	if !decode {
+		t.Log("Quincy omits only the native map codec comparison")
+		return
 	}
 	manifest, err := json.Marshal(map[string]any{"fsid": fsid, "source": "mon", "blobs": records})
 	if err != nil {
@@ -102,11 +114,10 @@ func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *osd.MapStream, epoch 
 }
 
 // TestCephMonOSDMapsIntegration compares fixed and continuous map delivery
-// with native full maps at the sampled epochs.
+// and, from Reef, compares map encodings with the native codec.
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonOSDMapsIntegration(t *testing.T) {
-	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which encodes the native maps
 	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 60*time.Second)
 	initial := c.Snapshot()
@@ -142,34 +153,35 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	// This live watch and two concurrent private requests must not steal each
 	// other's uncorrelated replies or change the main CephX identity.
 	type received struct {
-		batch osd.MapBatch
-		err   error
+		request osd.MapRequest
+		batch   osd.MapBatch
+		err     error
 	}
 	results := make(chan received, 2)
 	for _, request := range []osd.MapRequest{{FullFirst: newEpoch, FullLast: newEpoch}, {IncrementalFirst: newEpoch, IncrementalLast: newEpoch}} {
-		go func(r osd.MapRequest) { b, e := osd.RequestMaps(ctx, c, r); results <- received{b, e} }(request)
+		go func(r osd.MapRequest) { b, e := osd.RequestMaps(ctx, c, r); results <- received{r, b, e} }(request)
 	}
-	var fullSeen, incSeen bool
 	for range 2 {
-		got := <-results
-		if got.err != nil {
-			t.Fatal(got.err)
+		select {
+		case got := <-results:
+			if got.err != nil || got.batch.FSID != initial.FSID || !exactMonMapReply(got.request, got.batch) {
+				t.Fatalf("range %+v: FSID %v full=%d incremental=%d epoch=%d: %v", got.request, got.batch.FSID, len(got.batch.FullMaps), len(got.batch.IncrementalMaps), monMapEpoch(got.batch), got.err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
-		fullSeen = fullSeen || len(got.batch.FullMaps) == 1
-		incSeen = incSeen || len(got.batch.IncrementalMaps) == 1
-	}
-	if !fullSeen || !incSeen {
-		t.Fatal("concurrent range replies crossed")
 	}
 	empty, err := osd.RequestMaps(ctx, c, osd.MapRequest{FullFirst: math.MaxUint32, FullLast: math.MaxUint32})
 	if err != nil || len(empty.FullMaps)+len(empty.IncrementalMaps) != 0 || empty.NewestMap < newEpoch {
 		t.Fatal("future epoch did not return empty native envelope", err)
 	}
-	if empty.OldestMap > 1 {
+	if empty.OldestMap <= 1 {
+		t.Log("epoch 1 still retained; trimmed ranges not exercised")
+	} else {
 		// The opt-in OSD fixture has independently trimmed early history. A
 		// direct range request reports absence, unlike subscription fallback.
 		trimmed, err := osd.RequestMaps(ctx, c, osd.MapRequest{FullFirst: 1, FullLast: 1})
-		if err != nil || len(trimmed.FullMaps)+len(trimmed.IncrementalMaps) != 0 || trimmed.OldestMap <= 1 {
+		if err != nil || !trimmedMonMapReply(trimmed) {
 			t.Fatal("trimmed exact range manufactured a full fallback", err)
 		}
 		t.Logf("trimmed epoch 1 returned an empty envelope with native retained boundary %d", trimmed.OldestMap)
@@ -192,7 +204,6 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
-	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which encodes the native maps
 	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -262,5 +273,17 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	fault.assertHeld(t)
-	t.Logf("raw map FIFO survived two pre-expiry renewals and sole-seed TCP loss, recovered through %s; all blobs matched native map encoder", recovered.Monitor.Endpoint)
+	t.Logf("raw map FIFO survived two pre-expiry renewals and sole-seed TCP loss, recovered through %s", recovered.Monitor.Endpoint)
+}
+
+// Each private request asks for exactly one epoch of one kind.
+func exactMonMapReply(r osd.MapRequest, b osd.MapBatch) bool {
+	if r.FullFirst != 0 {
+		return len(b.FullMaps) == 1 && b.FullMaps[0].Epoch == r.FullFirst && len(b.IncrementalMaps) == 0
+	}
+	return len(b.IncrementalMaps) == 1 && b.IncrementalMaps[0].Epoch == r.IncrementalFirst && len(b.FullMaps) == 0
+}
+
+func trimmedMonMapReply(b osd.MapBatch) bool {
+	return b.OldestMap > 1 && len(b.FullMaps)+len(b.IncrementalMaps) == 0
 }

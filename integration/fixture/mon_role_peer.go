@@ -174,12 +174,15 @@ mark('done')
                              rb'|  File "<string>", line [0-9]{1,5} in <module>')
         steps[-1]['log_tail'] = [line.decode('ascii') for line in trace.read(65536).splitlines()
                                  if allowed.fullmatch(line)][:24]
-    df = subprocess.run(['rados', '-n', name] + common + ['df', '--format=json'],
-                        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=bound)
-    stats = json.loads(df.stdout) if df.returncode == 0 else {}
-    if stats.get('pools') != [] or stats.get('total_objects') != 317:
-        raise SystemExit('unexpected rados df result')
-    steps.append({'program':'rados', 'exit':df.returncode, 'log_tail':client_events(os.path.join(work, 'log'))})
+    try:
+        df = subprocess.run(['rados', '-n', name] + common + ['df', '--format=json'],
+                            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=bound)
+        stats = json.loads(df.stdout) if df.returncode == 0 else {}
+        if stats.get('pools') != [] or stats.get('total_objects') != 317:
+            raise SystemExit('unexpected rados df result')
+        steps.append({'program':'rados', 'exit':df.returncode, 'log_tail':client_events(os.path.join(work, 'log'))})
+    except subprocess.TimeoutExpired:
+        steps.append({'program':'rados', 'timeout':bound, 'log_tail':client_events(os.path.join(work, 'log'))})
 elif kind == 'osd':
     data = os.path.join(work, 'osd')
     os.mkdir(data, 0o700)

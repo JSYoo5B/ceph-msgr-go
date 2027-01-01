@@ -304,7 +304,7 @@ func (c *fixtureCluster) mdsCephFSPushWaitConfig(ctx context.Context, min, max u
 		}
 		select {
 		case <-ctx.Done():
-			return state, fmt.Errorf("MDS daemon recall settings did not reach %d/%d: %w", min, max, ctx.Err())
+			return state, fmt.Errorf("MDS daemon recall settings did not reach %d/%d (last %+v): %w", min, max, state, ctx.Err())
 		case <-tick.C:
 		}
 	}
@@ -315,7 +315,7 @@ func (c *fixtureCluster) mdsCephFSPushWaitConfig(ctx context.Context, min, max u
 // option may have a central entry, so restoration is exact.
 func (c *fixtureCluster) prepareMDSCephFSPush(ctx context.Context, out string) error {
 	s, x := c.mdsFresh, c.mdsCephFS
-	data, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -334,23 +334,9 @@ func (c *fixtureCluster) prepareMDSCephFSPush(ctx context.Context, out string) e
 		return errors.New("MDS CephFS push acceptance refuses to adopt existing recall settings")
 	}
 	x.pushBaseline = &mdsCephFSPushBaseline{AllowSnaps: allow, Section: state.Section, DaemonMinCaps: state.DaemonMinCaps, DaemonMaxCaps: state.DaemonMaxCaps}
-	x.pushIntent = true
-	if err := c.mdsCephFSJournal(); err != nil {
-		return err
-	}
-	x.pushNative, err = c.cluster.CreateClient(ctx, "mds-cephfs-push-native-"+s.token, mdsCephFSPushNativeCaps(s.name))
-	if err != nil {
-		return fmt.Errorf("create dedicated native CephFS push identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.pushNative.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	if _, err := mdsSessionsKeyringSecret(keyring); err != nil {
-		return err
-	}
-	// The key reaches each push worker on its standard input only.
-	return nil
+	return c.provisionIdentities(ctx, c.mdsCephFSJournal, fixtureIdentity{
+		name: "mds-cephfs-push-native-" + s.token, caps: mdsCephFSPushNativeCaps(s.name), intent: &x.pushIntent, client: &x.pushNative,
+	})
 }
 
 // The push driver is a separate fixed LibCephFS program bound to the push
@@ -380,15 +366,8 @@ def owned(p):
 snapshot = len(path.split('/')) == 5
 if not owned(path) or (action == 'rename' and (len(extra) != 1 or not owned(extra[0]) or snapshot or len(extra[0].split('/')) == 5)):
     raise ValueError('path outside the owned directory')
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-out = {'action': action, 'path': path}
+STAT_FLAGS = 0
+` + cephFSProbeStat + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()
@@ -503,129 +482,129 @@ func (x *mdsCephFSScope) pushMutation(kind string) *mdsCephFSMutation {
 // mdsCephFSPushAct runs one push action. Native mutations are one-shot; the
 // removal of a snapshot or quota requires its applied creation, and the
 // recall settings move only between their baseline and the owned values.
-func (c *fixtureCluster) mdsCephFSPushAct(ctx context.Context, id int64, action mdsCephFSAction, result *mdsCephFSResult) error {
+func (c *fixtureCluster) mdsCephFSPushAct(ctx context.Context, id int64, action mdsCephFSAction, result *mdsCephFSResult) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s: %w", action.name, err)
+		}
+	}()
 	x := c.mdsCephFS
-	record := func(kind, target string) (*mdsCephFSMutation, error) {
-		if x.mutated(kind) {
-			return nil, fmt.Errorf("MDS CephFS %s was already issued", kind)
-		}
-		m := &mdsCephFSMutation{Kind: kind, RequestID: id, Target: target, State: "intended"}
-		x.mutations = append(x.mutations, m)
-		result.Mutation = m
-		return m, c.mdsCephFSJournal()
-	}
-	requireApplied := func(kind string) error {
-		if m := x.pushMutation(kind); m == nil || m.State != "applied" {
-			return fmt.Errorf("MDS CephFS push action requires an applied %s", kind)
-		}
-		return nil
-	}
-	native := func(m *mdsCephFSMutation, driver, target string, extra ...string) error {
-		path, err := x.push.path(target)
-		if err != nil {
-			return err
-		}
-		for i, arg := range extra {
-			if slices.Contains(mdsCephFSPushTargets, arg) {
-				if extra[i], err = x.push.path(arg); err != nil {
-					return err
-				}
-			}
-		}
-		process, output, err := c.mdsCephFSRunPushNative(ctx, driver, path, extra...)
-		result.Process = process
-		if err != nil {
-			if m != nil {
-				m.State, m.Error = "uncertain", err.Error()
-				err = errors.Join(err, c.mdsCephFSJournal())
-			}
-			return err
-		}
-		result.Native = &output
-		if m != nil {
-			m.State, m.NativeGlobalID = "applied", output.NativeGlobalID
-			return c.mdsCephFSJournal()
-		}
-		return nil
-	}
 	quota := strconv.FormatInt(x.push.QuotaMaxBytes, 10)
 	switch action.name {
 	case "push-stat":
-		return native(nil, "stat", action.target)
+		return c.runPushAction(ctx, result, nil, "stat", action.target)
 	case "push-rename":
-		m, err := record("push-rename", x.push.Victim+"->"+x.push.Renamed)
-		if err != nil {
-			return err
-		}
-		return native(m, "rename", "victim", "renamed")
+		return c.applyPushMutation(ctx, id, result, action.name, x.push.Victim+"->"+x.push.Renamed, "rename", "victim", "renamed")
 	case "push-snapshot-create":
-		m, err := record("push-snapshot-create", x.push.SnapDir+"/.snap/"+x.push.Snapshot)
-		if err != nil {
-			return err
-		}
-		return native(m, "mksnap", "snapshot")
+		return c.applyPushMutation(ctx, id, result, action.name, x.push.SnapDir+"/.snap/"+x.push.Snapshot, "mksnap", "snapshot")
 	case "push-snapshot-remove":
-		if err := requireApplied("push-snapshot-create"); err != nil {
+		if err := c.requirePushApplied("push-snapshot-create"); err != nil {
 			return err
 		}
-		m, err := record("push-snapshot-remove", x.push.SnapDir+"/.snap/"+x.push.Snapshot)
-		if err != nil {
-			return err
-		}
-		return native(m, "rmsnap", "snapshot")
+		return c.applyPushMutation(ctx, id, result, action.name, x.push.SnapDir+"/.snap/"+x.push.Snapshot, "rmsnap", "snapshot")
 	case "push-quota-set":
-		m, err := record("push-quota-set", x.push.QuotaDir+" ceph.quota.max_bytes="+quota)
-		if err != nil {
-			return err
-		}
-		return native(m, "setquota", "quota", quota)
+		return c.applyPushMutation(ctx, id, result, action.name, x.push.QuotaDir+" ceph.quota.max_bytes="+quota, "setquota", "quota", quota)
 	case "push-charmap-set":
-		m, err := record("push-charmap-set", x.push.CharmapDir+" ceph.dir.casesensitive=0 ceph.dir.normalization="+x.push.CharmapNormalization)
-		if err != nil {
-			return err
-		}
-		return native(m, "setcharmap", "charmap", x.push.CharmapNormalization)
+		return c.applyPushMutation(ctx, id, result, action.name, x.push.CharmapDir+" ceph.dir.casesensitive=0 ceph.dir.normalization="+x.push.CharmapNormalization, "setcharmap", "charmap", x.push.CharmapNormalization)
 	case "push-quota-clear":
-		if err := requireApplied("push-quota-set"); err != nil {
+		if err := c.requirePushApplied("push-quota-set"); err != nil {
 			return err
 		}
-		m, err := record("push-quota-clear", x.push.QuotaDir+" ceph.quota.max_bytes=0")
-		if err != nil {
-			return err
-		}
-		return native(m, "setquota", "quota", "0")
+		return c.applyPushMutation(ctx, id, result, action.name, x.push.QuotaDir+" ceph.quota.max_bytes=0", "setquota", "quota", "0")
 	case "push-recall-on":
 		return c.mdsCephFSPushRecallOn(ctx, id, result)
 	case "push-recall-max-off", "push-recall-off":
 		return c.mdsCephFSPushRecallOff(ctx, action.name == "push-recall-off", result)
 	case "push-cache-drop":
-		if err := requireApplied("push-config-min"); err != nil {
-			return err
-		}
-		m, err := record("push-cache-drop", fmt.Sprintf("tell mds.%s:0 cache drop %d", c.mdsFresh.name, x.push.DropTimeout))
-		if err != nil {
-			return err
-		}
-		started := time.Now().UTC()
-		data, err := c.mdsSessionsDaemon(ctx, "cache", "drop", strconv.Itoa(x.push.DropTimeout), "--format", "json")
-		finished := time.Now().UTC()
-		if len(data) != 0 {
-			m.Output = strings.TrimSpace(string(data[:min(len(data), 4096)]))
-		}
-		var drop mdsCephFSCacheDrop
-		if err == nil {
-			drop, err = parseMDSCephFSCacheDrop(data)
-		}
-		if err != nil {
-			m.State, m.Error = "uncertain", err.Error()
-			return errors.Join(err, c.mdsCephFSJournal())
-		}
-		drop.StartedUTC, drop.FinishedUTC = started.Format(time.RFC3339Nano), finished.Format(time.RFC3339Nano)
-		m.State = "applied"
-		result.CacheDrop = &drop
-		return c.mdsCephFSJournal()
+		return c.dropPushCache(ctx, id, result)
 	}
 	return errors.New("MDS CephFS push action is not admitted")
+}
+
+func (c *fixtureCluster) applyPushMutation(ctx context.Context, id int64, result *mdsCephFSResult, kind, description, driver, target string, extra ...string) error {
+	m, err := c.recordPushMutation(id, result, kind, description)
+	if err != nil {
+		return err
+	}
+	return c.runPushAction(ctx, result, m, driver, target, extra...)
+}
+
+func (c *fixtureCluster) recordPushMutation(id int64, result *mdsCephFSResult, kind, target string) (*mdsCephFSMutation, error) {
+	x := c.mdsCephFS
+	if x.mutated(kind) {
+		return nil, fmt.Errorf("MDS CephFS %s was already issued", kind)
+	}
+	m := &mdsCephFSMutation{Kind: kind, RequestID: id, Target: target, State: "intended"}
+	x.mutations = append(x.mutations, m)
+	result.Mutation = m
+	return m, c.mdsCephFSJournal()
+}
+
+func (c *fixtureCluster) requirePushApplied(kind string) error {
+	x := c.mdsCephFS
+	if m := x.pushMutation(kind); m == nil || m.State != "applied" {
+		return fmt.Errorf("MDS CephFS push action requires an applied %s", kind)
+	}
+	return nil
+}
+
+func (c *fixtureCluster) runPushAction(ctx context.Context, result *mdsCephFSResult, m *mdsCephFSMutation, driver, target string, extra ...string) error {
+	x := c.mdsCephFS
+	path, err := x.push.path(target)
+	if err != nil {
+		return err
+	}
+	for i, arg := range extra {
+		if slices.Contains(mdsCephFSPushTargets, arg) {
+			if extra[i], err = x.push.path(arg); err != nil {
+				return err
+			}
+		}
+	}
+	process, output, err := c.mdsCephFSRunPushNative(ctx, driver, path, extra...)
+	result.Process = process
+	if err != nil {
+		if m != nil {
+			m.State, m.Error = "uncertain", err.Error()
+			err = errors.Join(err, c.mdsCephFSJournal())
+		}
+		return err
+	}
+	result.Native = &output
+	if m != nil {
+		m.State, m.NativeGlobalID = "applied", output.NativeGlobalID
+		return c.mdsCephFSJournal()
+	}
+	return nil
+}
+
+func (c *fixtureCluster) dropPushCache(ctx context.Context, id int64, result *mdsCephFSResult) error {
+	x := c.mdsCephFS
+	if err := c.requirePushApplied("push-config-min"); err != nil {
+		return err
+	}
+	m, err := c.recordPushMutation(id, result, "push-cache-drop", fmt.Sprintf("tell mds.%s:0 cache drop %d", c.mdsFresh.name, x.push.DropTimeout))
+	if err != nil {
+		return err
+	}
+	started := time.Now().UTC()
+	data, err := c.mdsSessionsDaemon(ctx, "cache", "drop", strconv.Itoa(x.push.DropTimeout), "--format", "json")
+	finished := time.Now().UTC()
+	if len(data) != 0 {
+		m.Output = strings.TrimSpace(string(data[:min(len(data), 4096)]))
+	}
+	var drop mdsCephFSCacheDrop
+	if err == nil {
+		drop, err = parseMDSCephFSCacheDrop(data)
+	}
+	if err != nil {
+		m.State, m.Error = "uncertain", err.Error()
+		return errors.Join(err, c.mdsCephFSJournal())
+	}
+	drop.StartedUTC, drop.FinishedUTC = started.Format(time.RFC3339Nano), finished.Format(time.RFC3339Nano)
+	m.State = "applied"
+	result.CacheDrop = &drop
+	return c.mdsCephFSJournal()
 }
 
 // mdsCephFSPushRecallOn applies mds_min_caps_per_client, then

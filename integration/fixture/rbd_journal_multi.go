@@ -153,22 +153,6 @@ var (
 		"observe-settled", "observe-fenced", "replay"}
 )
 
-// rbdJournalMultiPGActionsFor returns the profile's multi-PG sequence, or
-// nil.
-func rbdJournalMultiPGActionsFor(p profile) []string {
-	switch {
-	case p.admits(capRBDJournalMultiPGHold) || p.admits(capRBDJournalErasureMultiPGHold) || p.admits(capRBDJournalMultiPGLockPaused):
-		return rbdJournalMultiPGHoldActions
-	case p.admits(capRBDJournalMultiPGFenced) || p.admits(capRBDJournalErasureMultiPGFenced):
-		return rbdJournalMultiPGFencedActions
-	case p.admits(capRBDJournalMultiPGThree) || p.admits(capRBDJournalErasureMultiPGThree):
-		return rbdJournalMultiPGThreeActions
-	case p.admits(capRBDJournalMultiPGThreeFenced):
-		return rbdJournalMultiPGThreeFencedActions
-	}
-	return nil
-}
-
 // rbdJournalSecondObject is journal object 1, the one PG B leads, and
 // rbdJournalThirdObject journal object 2, PG C's.
 func rbdJournalSecondObject(poolID int64, imageID string) string {
@@ -192,21 +176,7 @@ func (c *fixtureCluster) rbdJournalSplitPrimary(ctx context.Context) (rbdJournal
 			if x.group.secondPool == nil || !c.rbdJournalOwnedJournalPG(pgid) || pgid == x.journalPrimaryTemp {
 				return errors.New("primary override does not name the owned journal PG B")
 			}
-			set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
-			if err != nil {
-				return err
-			}
-			if set {
-				return errors.New("owned journal PG B already has a primary override")
-			}
-			// Recorded before the command, so that the cleanup removes it
-			// whatever the command's outcome.
-			x.journalPrimaryTempSecond = pgid
-			if err := c.rbdBaseJournal(); err != nil {
-				return err
-			}
-			_, err = c.cluster.Ceph(ctx, "osd", "primary-temp", pgid, strconv.Itoa(osd))
-			return err
+			return c.installJournalPrimary(ctx, pgid, osd, &x.journalPrimaryTempSecond)
 		}}
 	objects := rbdJournalPrimaryObjects(x.poolID, x.journalImageID)
 	return rbdJournalAlignPrimary(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], rbdJournalSecondObject(x.poolID, x.journalImageID), true, ops)
@@ -230,21 +200,7 @@ func (c *fixtureCluster) rbdJournalThirdPrimary(ctx context.Context) (rbdJournal
 			if x.group.secondPool == nil || !c.rbdJournalOwnedJournalPG(pgid) || pgid == x.journalPrimaryTemp || pgid == x.journalPrimaryTempSecond {
 				return errors.New("primary override does not name the owned journal PG C")
 			}
-			set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
-			if err != nil {
-				return err
-			}
-			if set {
-				return errors.New("owned journal PG C already has a primary override")
-			}
-			// Recorded before the command, so that the cleanup removes it
-			// whatever the command's outcome.
-			x.journalPrimaryTempThird = pgid
-			if err := c.rbdBaseJournal(); err != nil {
-				return err
-			}
-			_, err = c.cluster.Ceph(ctx, "osd", "primary-temp", pgid, strconv.Itoa(osd))
-			return err
+			return c.installJournalPrimary(ctx, pgid, osd, &x.journalPrimaryTempThird)
 		}}
 	objects := rbdJournalPrimaryObjects(x.poolID, x.journalImageID)
 	return rbdJournalAlignPrimaryTo(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], rbdJournalThirdObject(x.poolID, x.journalImageID),

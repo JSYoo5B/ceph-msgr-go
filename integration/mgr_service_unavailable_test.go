@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -134,15 +133,8 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	}
 	options := integrationOptions(t)
 	options.EnableMgrService = true
-	dial := options.DialContext
 	var dials atomic.Uint32
-	options.DialContext = func(call context.Context, network, address string) (net.Conn, error) {
-		_, role, _ := testcluster.SplitPeer(address)
-		if role == "mgr.a" || role == "mgr.b" {
-			dials.Add(1)
-		}
-		return dial(call, network, address)
-	}
+	countManagerDials(&options, &dials)
 	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)

@@ -325,11 +325,8 @@ func TestRBDWriteJournalMarksObservationsReadOnly(t *testing.T) {
 // interpreter is available; the live acceptance runs it against native
 // librbd.
 func TestRBDWriteNativeDriverParses(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import ast, sys; ast.parse(sys.stdin.read())")
 	cmd.Stdin = strings.NewReader(rbdWriteNativePython)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD write driver is not valid Python", err, string(output))
