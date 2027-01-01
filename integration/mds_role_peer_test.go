@@ -26,7 +26,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -244,7 +243,7 @@ func (c *mdsPeerRankConsumer) adopt(m cephmds.MDSMap, source string) {
 			c.self = &self
 		}
 	}
-	if c.self != nil && c.self.State != mdsStateBoot {
+	if c.self != nil && c.self.State != cephmds.StateBoot {
 		if !c.hold {
 			c.state = c.self.State
 		} else if c.self.State == c.state {
@@ -276,7 +275,7 @@ func (c *mdsPeerRankConsumer) run(ctx context.Context) {
 		}
 		c.mu.Lock()
 		if m.MDSMap.NullEpoch {
-			if self := m.MDSMap.Self; self != nil && self.State != mdsStateBoot && !c.hold {
+			if self := m.MDSMap.Self; self != nil && self.State != cephmds.StateBoot && !c.hold {
 				c.state = self.State
 			}
 		} else {
@@ -571,7 +570,7 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *mds.Peer, m
 		// (handle_cache_rejoin_weak); this consumer replicates nothing.
 		reply("MMDSCacheRejoin strong", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinStrong}})
 		reply("MMDSCacheRejoin ack", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinAck, ImportedCaps: emptyCephMap()}})
-	case content.CacheRejoin != nil && content.CacheRejoin.Op == cephmds.CacheRejoinStrong && selfState == mdsStateRejoin:
+	case content.CacheRejoin != nil && content.CacheRejoin.Op == cephmds.CacheRejoinStrong && selfState == cephmds.StateRejoin:
 		// A rejoining rank acks each survivor's strong rejoin
 		// (rejoin_send_acks).
 		reply("MMDSCacheRejoin ack", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinAck, ImportedCaps: emptyCephMap()}})
@@ -913,7 +912,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			t.Fatal(label, err)
 		}
 		gid := daemon.Identity().GlobalID
-		rank := &mdsPeerRankConsumer{gid: gid, messenger: messenger, mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot,
+		rank := &mdsPeerRankConsumer{gid: gid, messenger: messenger, mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, state: cephmds.StateBoot,
 			base: cephmds.Beacon{FSID: fsidBytes, Name: name, GlobalID: gid, MDSFeatures: stock.Features,
 				Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 				SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}}}
@@ -965,7 +964,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		first.rank.until(t, ctx, "rank 1", func() bool {
 			rank, state, ok := first.rank.published()
 			assigned = state
-			return ok && rank == 1 && (state == mdsStateCreating || state == mdsStateStarting)
+			return ok && rank == 1 && (state == cephmds.StateCreating || state == cephmds.StateStarting)
 		})
 		t.Logf("the MON gave GID %d rank 1 in state %d", gid, assigned)
 		if err := first.daemon.SetMessengerName(1); err != nil {
@@ -1265,13 +1264,13 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		gid2 := second.daemon.Identity().GlobalID
 		second.rank.until(t, ctx, "rank 1 in up:replay", func() bool {
 			rank, state, ok := second.rank.published()
-			return ok && rank == 1 && state == mdsStateReplay
+			return ok && rank == 1 && state == cephmds.StateReplay
 		})
 		if err := second.daemon.SetMessengerName(1); err != nil {
 			t.Fatal(err)
 		}
-		second.rank.want(mdsStateResolve)
-		second.rank.until(t, ctx, "up:resolve", func() bool { _, state, _ := second.rank.published(); return state == mdsStateResolve })
+		second.rank.want(cephmds.StateResolve)
+		second.rank.until(t, ctx, "up:resolve", func() bool { _, state, _ := second.rank.published(); return state == cephmds.StateResolve })
 		stock0, ok = second.rank.rankAddresses(0)
 		if !ok {
 			t.Fatal("rank 0 is not up in the new instance's map")
@@ -1282,8 +1281,8 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		})
 		second.rank.want(cephmds.StateReconnect)
 		second.rank.until(t, ctx, "up:reconnect", func() bool { _, state, _ := second.rank.published(); return state == cephmds.StateReconnect })
-		second.rank.want(mdsStateRejoin)
-		second.rank.until(t, ctx, "up:rejoin", func() bool { _, state, _ := second.rank.published(); return state == mdsStateRejoin })
+		second.rank.want(cephmds.StateRejoin)
+		second.rank.until(t, ctx, "up:rejoin", func() bool { _, state, _ := second.rank.published(); return state == cephmds.StateRejoin })
 		second.peers.send(ctx, stock0, "MMDSCacheRejoin weak", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinWeak}})
 		second.peers.until(t, ctx, "rank 0's rejoin ack and strong rejoin", func() bool {
 			ack := second.peers.count(func(e mdsPeerEvent) bool {
@@ -1364,7 +1363,7 @@ func TestMDSPeerStaleSourceRule(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.10:6800")
 	current := []ceph.Address{{Type: 2, Nonce: 7, Endpoint: endpoint}}
 	m := &cephmds.MDSMap{Up: []cephmds.RankGID{{Rank: 0, GID: 41}},
-		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: cephmds.StateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
+		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: cephmds.StateActive, Addresses: current}, {GID: 42, Rank: -1, State: cephmds.StateStandby}}}
 	same := slices.Clone(current)
 	old := []ceph.Address{{Type: 2, Nonce: 6, Endpoint: endpoint}}
 	resolve, expire, mdsMap := ceph.MDSResolveMessage, ceph.MDSCacheExpireMessage, ceph.MDSMapMessage

@@ -3,10 +3,11 @@ package testcluster
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // OSDReplyGate is a development-only fault for one object request of one

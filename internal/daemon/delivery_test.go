@@ -42,3 +42,14 @@ func TestCountedQueueReleasesDequeuedSlot(t *testing.T) {
 		t.Fatal("dequeue did not release slot", got, err)
 	}
 }
+
+func TestInboundLimitDefault(t *testing.T) {
+	for _, frame := range []uint32{1 << 10, 64 << 20, 64<<20 + 1, 128 << 20, 1 << 30} {
+		if got, err := Limit(0, frame); err != nil || got != max(64<<20, uint64(frame)) {
+			t.Errorf("frame %d: got %d, %v", frame, got, err)
+		}
+		if _, err := Limit(int(frame)-1, frame); err == nil {
+			t.Errorf("accepted explicit limit below %d", frame)
+		}
+	}
+}

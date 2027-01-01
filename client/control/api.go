@@ -2,19 +2,16 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -46,8 +43,8 @@ type Options struct {
 	EnableOSD bool
 	// EnableOSDCachePools negotiates OSD_CACHEPOOL on MON and OSD sessions.
 	// It requires EnableOSD and permits the bounded IgnoreCache request flag
-	// and the copy source cache flags (OSDCopyFromInput SourceIgnoreOverlay,
-	// SourceIgnoreCache); it adds no cache-tier discovery, routing, promotion
+	// and the SourceIgnoreOverlay and SourceIgnoreCache fields of
+	// osd.CopyFromInput. It adds no cache-tier discovery, routing, promotion
 	// or replay policy.
 	EnableOSDCachePools bool
 	// EnableOSDDefaultCrush lets OSD sessions meet the CRUSH requirements of a
@@ -182,6 +179,7 @@ type Options struct {
 	//
 	// An input larger than the budget fails with messenger.ErrLimitExceeded.
 	// Other inputs wait under their context before taking a MaxInFlight slot.
+	// Admission is unordered. Smaller inputs can repeatedly pass a larger one.
 	// MaxFrameSize independently limits individual frames. Headers, other
 	// metadata, recovery and control traffic, watch queues, transport scratch,
 	// replies and caller-held results or replay handles are excluded. This
@@ -255,7 +253,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		return result, err
 	}
 	defer lease.Release()
-	if err := c.admitCommand(ctx, raw); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
 	defer c.core.ReleaseCall()
@@ -340,19 +338,8 @@ func (c *Client) reserveCommand(ctx context.Context, raw ceph.Command) (*payload
 	if !command.FitsCommand(raw, c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
+	if _, err := command.TargetObject(raw.JSON); err != nil {
+		return nil, err
+	}
 	return c.core.Reserve(ctx, nil, uint64(len(raw.JSON))+uint64(len(raw.Input)))
-}
-
-func (c *Client) admitCommand(ctx context.Context, raw ceph.Command) error {
-	if err := c.core.AcquireCall(ctx, nil); err != nil {
-		return err
-	}
-	var object struct {
-		Prefix string `json:"prefix"`
-	}
-	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
-		c.core.ReleaseCall()
-		return errors.New("ceph: command JSON requires a string prefix")
-	}
-	return nil
 }

@@ -6,16 +6,17 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // readCompoundOp is one operation of a read-only compound with the action

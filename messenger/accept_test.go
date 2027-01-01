@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,12 +15,11 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -211,6 +211,9 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 	if !errors.As(err, &rejection) || rejection.Code != -95 || rejection.Method != 2 {
 		t.Fatal("mode refusal seen by the peer", err)
 	}
+	if !slices.Equal(rejection.AllowedMethods, []uint32{ceph.AuthMethodCephX}) || !slices.Equal(rejection.AllowedModes, []uint32{uint32(SecureMode)}) {
+		t.Fatal("lost peer method or mode list")
+	}
 	_ = client.Close()
 	acceptRefusal(t, <-done, AcceptAuthentication, true, ErrModeRefused)
 
@@ -373,7 +376,8 @@ func TestAcceptRefusesCorruptSignatureFrame(t *testing.T) {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
 		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
-		_, _, _ = f.osdPeer(&tamperingWriter{Conn: client, at: 5}, mode, osdIdent{id: 3})
+		const peerSignatureWrite = 5
+		_, _, _ = f.osdPeer(&tamperingWriter{Conn: client, at: peerSignatureWrite}, mode, osdIdent{id: 3})
 		_ = client.Close()
 		acceptRefusal(t, <-done, AcceptSignature, false, cause)
 	}
@@ -412,10 +416,11 @@ func TestAcceptCanceledBanner(t *testing.T) {
 }
 func TestAcceptCorruptHelloWrite(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, CRCMode)
-	// A partial write of the acceptor's frame ends the handshake; nothing is
+	// Corrupting the acceptor's HELLO ends the handshake. Nothing is
 	// published from a connection whose framing broke.
 	client, server := messengertest.TCPPair(t)
-	done := f.accept(&tamperingWriter{Conn: server, at: 2})
+	const acceptorHelloWrite = 2
+	done := f.accept(&tamperingWriter{Conn: server, at: acceptorHelloWrite})
 	_, _, _ = f.osdPeer(client, CRCMode, osdIdent{id: 3})
 	_ = client.Close()
 	if result := <-done; result.transport != nil || result.err == nil {

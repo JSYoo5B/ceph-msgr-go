@@ -2,6 +2,7 @@ package mon
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -33,9 +34,7 @@ type MonGetVersionReplyResult struct {
 func DecodeMonGetVersionReply(m message.Message, limit uint32) (decoded MonGetVersionReplyResult, decodeErr error) {
 	defer codec.AbortDecode("MonGetVersionReply", &decoded, &decodeErr)
 	var r MonGetVersionReplyResult
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if m.Version != 1 && m.Version != 2 {
 		return r, fmt.Errorf("%w: MMonGetVersionReply %d/%d, admitted 1/1 or 2/2", wire.ErrVersion, m.Version, m.CompatVersion)
 	}

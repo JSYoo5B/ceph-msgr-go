@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -21,7 +22,7 @@ func TestMapVersionRoundTripAndRefusals(t *testing.T) {
 	defer cleanuptest.Close(c)
 	for _, kind := range []MapKind{OSDMapKind, MonMapKind} {
 		got, err := c.MapVersion(ctx, kind)
-		if err != nil || got != (MapVersionResult{Newest: 42, Oldest: 3}) {
+		if err != nil || got != (cephmon.MapVersion{Newest: 42, Oldest: 3}) {
 			t.Fatal(kind, got, err)
 		}
 	}

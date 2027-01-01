@@ -3,11 +3,12 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdJournalConsumerHeaderReads are the journal header reads of a compared

@@ -26,9 +26,7 @@ type FSMap struct {
 // (6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad), which write version 7.
 func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr error) {
 	defer codec.WrapDecode("FSMap", &decodeErr)
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	raw, err := frameFront(m, codec.Header{Type: ceph.FSMapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return FSMap{}, err

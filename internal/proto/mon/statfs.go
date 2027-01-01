@@ -35,9 +35,7 @@ func Statfs(fsid ceph.FSID, dataPool *int64) message.Message {
 func DecodeStatfsReply(m message.Message, limit uint32) (decoded cephmon.StatfsReplyResult, decodeErr error) {
 	defer codec.AbortDecode("StatfsReply", &decoded, &decodeErr)
 	var r cephmon.StatfsReplyResult
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.StatfsReplyMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err

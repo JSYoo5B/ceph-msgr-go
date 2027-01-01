@@ -14,16 +14,25 @@ const (
 	SessionRequestRenewCaps uint32 = 4
 	// SessionRenewCaps is the MDS reply to a client's capability renewal request.
 	SessionRenewCaps uint32 = 5
-	// SessionStale denotes the stale session message.
+	// SessionStale tells the client its session needs renewal.
 	SessionStale uint32 = 6
-	// SessionRecallState denotes the recall state session message.
+	// SessionRecallState asks the client to reduce its cached state.
 	SessionRecallState uint32 = 7
 	// SessionFlushMessage asks the client to acknowledge a flush sent by
 	// the MDS (Ceph v20.2.4 src/mds/Server.cc).
 	SessionFlushMessage uint32 = 8
-	// SessionForceReadOnly denotes the force read only session message.
+	// SessionFlushMessageAck is the client's reply to SessionFlushMessage.
+	SessionFlushMessageAck uint32 = 9
+	// SessionForceReadOnly tells the client to stop writing.
 	SessionForceReadOnly uint32 = 10
+	// SessionReject tells the client the MDS refused its session.
+	SessionReject uint32 = 11
+	// SessionRequestFlushMDLog asks the MDS to flush its metadata journal.
+	SessionRequestFlushMDLog uint32 = 12
 )
+
+// SessionFlagBlocklisted marks a session refusal due to blocklisting.
+const SessionFlagBlocklisted uint32 = 1
 
 // CapAuth is one decoded MDSCapAuth entry from a session OPEN. UID -1 is
 // MDS_AUTH_UID_ANY. Values are raw server grants, not enforced locally.

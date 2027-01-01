@@ -3,10 +3,11 @@ package integration_test
 import (
 	"context"
 	"errors"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 func validateMixedCapSnapRecovery(flushed []cephfsCapSnap, status mds.SessionStatus) error {

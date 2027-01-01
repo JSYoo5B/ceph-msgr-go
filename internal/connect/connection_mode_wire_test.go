@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 

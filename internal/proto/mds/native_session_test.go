@@ -6,13 +6,13 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -159,8 +159,8 @@ func TestDecodeFreshNativeServerSessions(t *testing.T) {
 	}{
 		{"open", cephmds.ClientSession{Version: 7, Op: cephmds.SessionOpen, Metadata: map[string]string{}, SupportedFeatures: all, MetricFlags: metrics,
 			CapAuths: []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}, OldestClientTID: NoOldestClientTID}},
-		{"reject", cephmds.ClientSession{Version: 7, Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted (blacklisted)"},
-			Flags: SessionFlagBlocklisted, CapAuths: []cephmds.CapAuth{}, OldestClientTID: NoOldestClientTID}},
+		{"reject", cephmds.ClientSession{Version: 7, Op: cephmds.SessionReject, Metadata: map[string]string{"error_string": "blocklisted (blacklisted)"},
+			Flags: cephmds.SessionFlagBlocklisted, CapAuths: []cephmds.CapAuth{}, OldestClientTID: NoOldestClientTID}},
 		{"renewcaps", cephmds.ClientSession{Version: 1, Op: cephmds.SessionRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
 		{"recall-state", cephmds.ClientSession{Version: 1, Op: cephmds.SessionRecallState, MaxCaps: 100, MaxLeases: 7, OldestClientTID: NoOldestClientTID}},
 		{"stale", cephmds.ClientSession{Version: 1, Op: cephmds.SessionStale, OldestClientTID: NoOldestClientTID}},

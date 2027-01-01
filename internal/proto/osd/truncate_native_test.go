@@ -3,10 +3,10 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -46,8 +46,8 @@ func truncateNativeRequests() map[string]Request {
 // src/osdc/Objecter.h read_trunc, write_trunc and trunc). Fresh native encoders
 // built them and separate native decoders checked them; headers use offline
 // sequence/ACK inputs. The same requests without truncate fields must differ.
-// No v8 vector exists, so EncodeRequestV8's copy of the field order is not
-// covered.
+// The v6, v8 and v9 encoders share encodeOperations. These vectors do
+// not include a v8 request with truncate fields.
 func TestTruncateFieldRequestsMatchFreshNativeEncoder(t *testing.T) {
 	requests := truncateNativeRequests()
 	for _, tc := range []struct {

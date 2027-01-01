@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -49,9 +48,7 @@ func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err e
 			err = fmt.Errorf("%w: invalid service map: %w", message.ErrFrame, err)
 		}
 	}()
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.ServiceMapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return ServiceMap{}, err

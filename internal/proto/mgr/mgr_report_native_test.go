@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
-	"testing"
 )
 
 type mgrReportVector struct {
@@ -79,8 +80,8 @@ func mgrReportVectors(t *testing.T) map[string]mgrReportVector {
 func nativePopulatedReport(serviceMap, digest []byte) cephmgr.MonMgrReport {
 	return cephmgr.MonMgrReport{
 		HealthChecks: []cephmgr.HealthCheck{
-			{Code: "GOTEST_REPORT_WARN", Severity: cephmgr.HealthWarn, Summary: "gotest warning summary", Detail: []string{"first detail", "second detail ✓"}, Count: 3},
-			{Code: "GOTEST_REPORT_ERR", Severity: cephmgr.HealthError, Summary: "gotest error summary"},
+			{Code: "GOTEST_REPORT_WARN", Severity: ceph.HealthWarn, Summary: "gotest warning summary", Detail: []string{"first detail", "second detail ✓"}, Count: 3},
+			{Code: "GOTEST_REPORT_ERR", Severity: ceph.HealthError, Summary: "gotest error summary"},
 		},
 		ServiceMap: serviceMap,
 		Progress: []cephmgr.ProgressEvent{

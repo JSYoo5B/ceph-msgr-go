@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -31,7 +32,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 	for _, name := range []string{"statfs-a", "statfs-b", "statfs-c"} {
 		poolSeed(t, ctx, 1, name, "", []byte("statfs payload "+name), nil)
 	}
-	agree := func() (control.StatfsResult, poolReceipt) {
+	agree := func() (cephmon.StatfsReplyResult, poolReceipt) {
 		deadline := time.Now().Add(120 * time.Second)
 		for {
 			goStat, err := c.Statfs(ctx, nil)

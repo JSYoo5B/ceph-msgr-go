@@ -4,14 +4,14 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func publicNativeMDSFront(t *testing.T, name string) []byte {

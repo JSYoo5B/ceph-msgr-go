@@ -1,9 +1,9 @@
 package osd_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )

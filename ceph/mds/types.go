@@ -4,20 +4,45 @@ import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 // MDS daemon states of a beacon and an MDSMap entry (MDSMap::DaemonState).
 const (
-	// StateBoot identifies the boot MDS state.
+	// StateDNE means the rank does not exist.
+	StateDNE int32 = 0
+	// StateStopped means the rank has stopped.
+	StateStopped int32 = -1
+	// StateBoot means the daemon announces itself.
 	StateBoot int32 = -4
-	// StateStandby identifies the standby MDS state.
+	// StateStandby means the daemon awaits a rank.
 	StateStandby int32 = -5
-	// StateStandbyReplay identifies the standby replay MDS state.
+	// StateCreating means the daemon initializes a new rank.
+	StateCreating int32 = -6
+	// StateStarting means the daemon starts a stopped rank.
+	StateStarting int32 = -7
+	// StateStandbyReplay means a standby follows the active journal.
 	StateStandbyReplay int32 = -8
-	// StateReconnect identifies a recovering MDS accepting client reconnects.
+	// StateReplayOnce means the legacy one-shot replay state is set.
+	StateReplayOnce int32 = -9
+	// StateNull means no daemon state is set.
+	StateNull int32 = -10
+	// StateReplay means the rank replays its journal.
+	StateReplay int32 = 8
+	// StateResolve means the rank resolves distributed transactions.
+	StateResolve int32 = 9
+	// StateReconnect means the rank accepts client reconnections.
 	StateReconnect int32 = 10
-	// StateActive identifies an MDS serving its rank normally.
+	// StateRejoin means the rank rebuilds its shared cache state.
+	StateRejoin int32 = 11
+	// StateClientReplay means the rank replays client requests.
+	StateClientReplay int32 = 12
+	// StateActive means the rank serves requests.
 	StateActive int32 = 13
+	// StateStopping means the rank sheds its subtrees before stopping.
+	StateStopping int32 = 14
+	// StateDamaged means the rank requires repair.
+	StateDamaged int32 = 15
 )
 
 // Time is a ceph_timespec: seconds and nanoseconds, without host-time
-// conversion.
+// conversion. It models the packed CephFS field separately from
+// ceph.UTime, which represents a utime_t.
 type Time struct{ Seconds, Nanoseconds uint32 }
 
 // Filesystem is one FSMapUser entry: the signed filesystem ID

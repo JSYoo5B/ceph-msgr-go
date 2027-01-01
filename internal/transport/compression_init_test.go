@@ -2,8 +2,9 @@ package transport
 
 import (
 	"errors"
-	"github.com/klauspost/compress/zstd"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestZstdInitializationFailure(t *testing.T) {

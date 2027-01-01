@@ -66,22 +66,32 @@ func (o *Connection) PGCommand(ctx context.Context, pg CommandPG, command ceph.C
 
 func (o *Connection) command(ctx context.Context, input ceph.Command, pg *CommandPG) (CommandResult, error) {
 	var result CommandResult
-	t := client.TargetTell{Core: o.client.core, Context: o.ctx, Session: o.session, Closed: &o.closed, Identity: o.globalID, IdentityError: ErrIdentityChanged, Limit: o.client.options.MaxFrameSize, Validate: func(object map[string]json.RawMessage) error {
-		if pg == nil && !command.TargetsPG(object, "") {
-			return fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
-		} else if pg != nil {
-			if !command.TargetsPG(object, fmt.Sprintf("%d.%x", pg.Pool, pg.Seed)) || pg.Primary != o.target.ID {
-				return ErrCommandTarget
+	t := client.TargetTell{
+		Core:          o.client.core,
+		Context:       o.ctx,
+		Session:       o.session,
+		Closed:        &o.closed,
+		Identity:      o.globalID,
+		IdentityError: ErrIdentityChanged,
+		Limit:         o.client.options.MaxFrameSize,
+		Validate: func(object map[string]json.RawMessage) error {
+			if pg == nil && !command.TargetsPG(object, "") {
+				return fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
+			} else if pg != nil {
+				if !command.TargetsPG(object, fmt.Sprintf("%d.%x", pg.Pool, pg.Seed)) || pg.Primary != o.target.ID {
+					return ErrCommandTarget
+				}
 			}
-		}
-		return nil
-	}, Submitted: func(tid uint64) {
-		result.Submission = CommandSubmission{Transaction: tid, GlobalID: o.globalID, OSD: o.target.ID}
-		if pg != nil {
-			copied := *pg
-			result.Submission.PG = &copied
-		}
-	}}
+			return nil
+		},
+		Submitted: func(tid uint64) {
+			result.Submission = CommandSubmission{Transaction: tid, GlobalID: o.globalID, OSD: o.target.ID}
+			if pg != nil {
+				copied := *pg
+				result.Submission.PG = &copied
+			}
+		},
+	}
 	var err error
 	result.Result, err = t.Call(ctx, input)
 	return result, err

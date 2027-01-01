@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
 	"slices"
 	"strconv"
@@ -16,30 +14,31 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ErrInboundOverflow ends an OSD-role session whose undelivered inbound
 // messages exceeded the session's byte bound.
 var ErrInboundOverflow = fmt.Errorf("ceph: OSD role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
 
-// ErrMonitorExpired refuses a send through an MonitorSession whose MON
+// ErrMonitorExpired refuses a send through a MonitorSession whose MON
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired")
 
@@ -68,7 +67,8 @@ type Options struct {
 	PublicAddresses  []ceph.Address
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
-	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
+	// from MaxFrameSize to 1 GiB. Zero selects the larger of 64 MiB and
+	// MaxFrameSize. Each message counts
 	// 256 bytes plus twice its segments, for its raw and decoded copies.
 	// The bound refuses a message only behind others: one MaxFrameSize
 	// admitted is always queued when nothing is undelivered. See
@@ -87,7 +87,7 @@ type Options struct {
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
-// Identity is the identity an Daemon was admitted with.
+// Identity is the identity a Daemon was admitted with.
 type Identity struct {
 	Entity   string // The principal, osd.<id>.
 	ID       int32
@@ -188,7 +188,7 @@ func checkOSDAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an OSD address vector needs 1 to 16 addresses")
 	}
 	for _, a := range addresses {
-		if (a.Type != 1 && a.Type != 2) || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() {
+		if (a.Type != ceph.AddressLegacy && a.Type != ceph.AddressMsgr2) || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() {
 			return errors.New("ceph: an OSD address needs type 1 or 2 and a specific endpoint")
 		}
 	}

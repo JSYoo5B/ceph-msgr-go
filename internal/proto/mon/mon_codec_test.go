@@ -3,14 +3,14 @@ package mon
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -36,7 +36,7 @@ var monTestAddrs = []ceph.Address{
 }
 
 func monNested() cephmon.MonNestedMessage {
-	return cephmon.MonNestedMessage{Transaction: 31, Type: ceph.StatfsMessage, Priority: 127, Version: 2, CompatVersion: 1, SourceType: 8, SourceNum: 4242,
+	return cephmon.MonNestedMessage{Transaction: 31, Type: ceph.StatfsMessage, Priority: 127, Version: 2, CompatVersion: 1, SourceType: 8, SourceNum: -1,
 		Flags: 1, Front: []byte("statfs-front"), Data: []byte("d")}
 }
 
@@ -55,7 +55,7 @@ func monCodecCases() []monCodecCase {
 		},
 		func(m message.Message, l uint32) (any, error) { return DecodeMonProbe(m, l) })
 	add("sync", cephmon.MonSync{Op: MonSyncOpChunk, Cookie: 7, LastCommitted: 41, LastKey: [2]string{"paxos", "41"}, Chunk: []byte("chunk"),
-		ReplyTo: cephmon.EntityInst{Type: 1, Num: 1, Address: monTestAddrs[0]}},
+		ReplyTo: cephmon.EntityInst{Type: 1, Num: -1, Address: monTestAddrs[0]}},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonSync(v.(cephmon.MonSync), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonSync(m, l) })
 	add("election", cephmon.MonElection{FSID: fsid, Op: MonElectionOpAck, Epoch: 9, MonMap: []byte("m"), Quorum: []int32{0, 1}, QuorumFeatures: 3,

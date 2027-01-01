@@ -22,11 +22,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -523,7 +522,7 @@ func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 	if err := s.FlushJournal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if flush := mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
+	if flush := mdsSessionNext(t, peer, cephmds.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
 		t.Fatal("REQUEST_FLUSH_MDLOG", flush)
 	}
 	call, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})

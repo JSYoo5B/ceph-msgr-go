@@ -8,15 +8,11 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSD control messages at an accepting MON: the
-// MON-side decoders of what the OSD role's encoders in internal/proto/osd write
-// (the same structures and header versions), and the encoders of the MON's
-// MOSDPGCreate2 and MMonGetPurgedSnapsReply, whose OSD-side decoders are
-// there too. The MON's acknowledgement of MOSDMarkMeDown is EncodeOSDMarkMeDown
+// An accepting MON decodes OSD control messages and sends MOSDPGCreate2
+// and MMonGetPurgedSnapsReply. EncodeOSDMarkMeDown handles acknowledgement
 // (the pinned MON echoes the request). The whole message, header included,
 // is bounded before decoding.
 

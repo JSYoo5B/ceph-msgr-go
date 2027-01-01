@@ -1,8 +1,9 @@
 package policy
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
-
-import "github.com/JSYoo5B/ceph-msgr-go/messenger"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // Feature masks of the MDS daemon role's MON, MGR and command sessions, its OSD sessions, its
 // MDS-peer sessions and its CLIENT sessions. Bit numbers are from

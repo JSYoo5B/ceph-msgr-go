@@ -109,7 +109,7 @@ func TestRecoveryNative(t *testing.T) {
 
 func checkNativeRecovery[T any](t *testing.T, m message.Message, want T, encode func(T, uint32) (message.Message, error), decode func(message.Message, uint32) (T, error)) {
 	t.Helper()
-	limit := uint32(osdPeerMessageHeader + len(m.Front) + len(m.Data))
+	limit := uint32(m.FrameSize())
 	got, err := decode(m, limit)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("native type %d: %#v %v", m.Type, got, err)

@@ -9,7 +9,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -35,7 +34,8 @@ import (
 //
 // Structure versions of the raw nested structures, from
 // ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc: OSDSuperblock 11/5,
-// pg_history_t 10/4 and PastIntervals 1/1 (pg_stat_t is PGStatVersion). A
+// pg_history_t 10/4 and PastIntervals 1/1 (pg_stat_t is PGStatVersion).
+// Ceph v21.2.2 writes pg_history_t 11/4 with the same compatibility floor. A
 // raw structure is admitted when its compat is at most
 // the pinned version, as a pinned DECODE_START admits it.
 const (
@@ -87,7 +87,7 @@ func OSDControl(h codec.Header, e *wire.Encoder, limit uint32) (message.Message,
 
 // EncodeOSDBoot builds MOSDBoot 7/7.
 func EncodeOSDBoot(b cephosd.OSDBoot, limit uint32) (message.Message, error) {
-	if uint64(len(b.Superblock))+41 > uint64(codec.Limit(limit)) {
+	if uint64(len(b.Superblock))+message.HeaderSize > uint64(codec.Limit(limit)) {
 		return message.Message{}, fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, wire.ErrLimit)
 	}
 	if !codec.CheckRawStructure(b.Superblock, superblockVersion) {
@@ -187,7 +187,10 @@ func EncodeOSDBeacon(b cephosd.OSDBeacon, limit uint32) (message.Message, error)
 
 // EncodeOSDPGTemp builds MOSDPGTemp 2/1.
 func EncodeOSDPGTemp(t cephosd.OSDPGTemp, limit uint32) (message.Message, error) {
-	if len(t.PGTemp) > MaxOSDControlEntries || !codec.Ascending(t.PGTemp, func(a, b cephosd.PGTempEntry) int { return ComparePGID(a.PG, b.PG) }) {
+	if len(t.PGTemp) > MaxOSDControlEntries {
+		return message.Message{}, fmt.Errorf("%w: pg_temp exceeds %d entries", cephosd.ErrOSDControlContent, MaxOSDControlEntries)
+	}
+	if !codec.Ascending(t.PGTemp, func(a, b cephosd.PGTempEntry) int { return ComparePGID(a.PG, b.PG) }) {
 		return message.Message{}, fmt.Errorf("%w: pg_temp keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
 	e := wire.Encoder{}

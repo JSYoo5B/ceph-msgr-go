@@ -16,6 +16,7 @@ const SetAllocHint Opcode = Opcode(ceph.OSDOpSetAllocHint)
 type AllocHintFlags uint32
 
 const (
+	// AllocHintSequentialWrite hints at sequential writes.
 	AllocHintSequentialWrite AllocHintFlags = 1 << iota
 	// AllocHintRandomWrite hints that the object has the random write access pattern.
 	AllocHintRandomWrite

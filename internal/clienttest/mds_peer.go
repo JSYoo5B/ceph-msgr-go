@@ -31,9 +31,9 @@ func MDSMonitor(conn net.Conn, cfg Peer) error {
 	}
 	release := cfg.Release
 	if release == 0 {
-		release = 20
+		release = ceph.ReleaseTentacle
 	}
-	if release < 17 || release > 21 {
+	if release < ceph.ReleaseQuincy || release > ceph.ReleaseUmbrella {
 		return fmt.Errorf("unsupported synthetic MDS monitor release %d", release)
 	}
 	cfg.Release = 0

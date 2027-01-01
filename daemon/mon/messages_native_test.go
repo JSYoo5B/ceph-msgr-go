@@ -261,11 +261,11 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 	want := map[string]any{
 		"get-map":        GetMapRequest{},
 		"mgr-beacon":     MgrBeacon{PaxosVersion: 71, Beacon: cephmaps.MgrBeacon{FSID: monNativeFSID, GlobalID: 4242, Name: "reporter", Available: true, ServerAddresses: monNativeAddrs(6810), Metadata: map[string]string{"zone": "a"}, Services: map[string]string{"dashboard": "https://example.org/"}, Features: 0x35}},
-		"mon-mgr-report": cephmgr.MonMgrReport{GlobalID: 4343, HealthChecks: []cephmgr.HealthCheck{{Code: "REPORT_WARN", Severity: cephmgr.HealthWarn, Summary: "sample", Detail: []string{}, Count: 3}}, Progress: []cephmgr.ProgressEvent{{ID: "rebuild", Message: "copying", Progress: 0.25, AddToStatus: true}}, ServiceMap: []byte{}, Digest: []byte{}},
+		"mon-mgr-report": cephmgr.MonMgrReport{GlobalID: 4343, HealthChecks: []cephmgr.HealthCheck{{Code: "REPORT_WARN", Severity: ceph.HealthWarn, Summary: "sample", Detail: []string{}, Count: 3}}, Progress: []cephmgr.ProgressEvent{{ID: "rebuild", Message: "copying", Progress: 0.25, AddToStatus: true}}, ServiceMap: []byte{}, Digest: []byte{}},
 		"auth":           cephmon.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
 		"get-osdmap":     cephmon.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
-		"subscribe": cephmon.MonSubscribe{Hostname: "go-client", Entries: []cephmon.MonSubscription{
-			{Topic: "mdsmap.1"}, {Topic: "monmap", Start: 4, Flags: 1}, {Topic: "osdmap", Start: 41}}},
+		"subscribe": cephmon.MonSubscribe{Hostname: "go-client", Entries: []cephmon.SubscribeItem{
+			{What: "mdsmap.1"}, {What: "monmap", Start: 4, Flags: 1}, {What: "osdmap", Start: 41}}},
 		"mon-command": cephmon.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
 			Input: []byte("input")},
 		"command":        cephcommand.MgrCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "version"}`}},

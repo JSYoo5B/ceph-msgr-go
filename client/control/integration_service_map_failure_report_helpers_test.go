@@ -15,7 +15,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 

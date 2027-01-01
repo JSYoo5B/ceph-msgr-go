@@ -3,11 +3,12 @@ package messenger
 import (
 	"context"
 	"errors"
+	"sync/atomic"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sync/atomic"
-	"testing"
 )
 
 func TestOSDTransactionsSurviveNewSessionsAndDispatchReplies(t *testing.T) {

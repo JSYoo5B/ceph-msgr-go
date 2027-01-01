@@ -8,7 +8,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -79,10 +78,8 @@ func EncodeOrderedReconnect(ordered []cephmds.CapReconnect, realms []cephmds.Rea
 // (vector comparison and synthetic MDS peers).
 func DecodeReconnect(m message.Message, limit uint32) (caps []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool, decodeErr error) {
 	defer codec.WrapDecode("Reconnect", &decodeErr)
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if m.FrameSize() > uint64(limit) {
 		return nil, nil, false, wire.ErrLimit
 	}
 	if m.Type != ceph.ClientReconnectMessage || len(m.Front) != 0 || len(m.Middle) != 0 {

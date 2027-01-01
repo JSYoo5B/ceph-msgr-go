@@ -1,5 +1,8 @@
 package client
 
+// MaxQueueItems bounds undelivered stream batches independently of bytes.
+const MaxQueueItems = 64
+
 // Queue is a FIFO protected by its stream's lock. One node per item avoids
 // retaining uncharged backing arrays after large decoded maps are drained.
 type Queue[T any] struct {
@@ -25,7 +28,7 @@ func (q *Queue[T]) Bytes() uint64 { return q.bytes }
 // Fits checks a strict budget, including the first item. Backoffs need
 // this check before changing the active set or admitting an event.
 func (q *Queue[T]) Fits(size, limit uint64) bool {
-	return q.count < 64 && q.bytes <= limit && size <= limit-q.bytes
+	return q.count < MaxQueueItems && q.bytes <= limit && size <= limit-q.bytes
 }
 
 // Offer lets one frame-admitted item stand alone even above the estimate.

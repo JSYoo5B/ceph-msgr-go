@@ -23,21 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The daemon-role core: one
-// daemon identity's presence on the cluster messenger, which every daemon
-// role builds on. A Daemon authenticates a named principal to stock MON as
-// its role's entity type, keeps the MON-assigned global ID, holds the
-// principal's rotating service secrets and its tickets, reconnects to MON,
-// and registers the role's acceptors and dialed sessions so that its Close
-// and failure end them. The role (Role) supplies what its MON
-// sessions present and subscribe to and what they deliver; the role's
-// consumer decides everything else.
-//
-// Native reference (ceph/ceph/blob/v20.2.4/): src/mon/MonClient.cc
-// (in-session ticket renewal and rotating-secret refresh) and the role
-// daemons' MonClient setup (src/mgr/MgrStandby.cc, src/osd/OSD.cc,
-// src/mds/MDSDaemon.cc).
-
 // daemonFatal reports whether a MON session cause ends the daemon instead
 // of being retried as MON loss: an explicit refusal, a changed global ID, a
 // minimum release earlier than Tentacle or a terminal cause. Transport
@@ -244,7 +229,10 @@ func CheckOptions(options *Options) error {
 	if options.ServiceTicketTTL < time.Second {
 		return errors.New("ceph: ServiceTicketTTL must be at least one second")
 	}
-	if uint64(len(options.Hostname))+109 > uint64(options.MaxFrameSize) {
+	// Reserve up to 68 bytes of subscription metadata besides the
+	// hostname and message header, independently of the role.
+	const hostnameOverhead = message.HeaderSize + 68
+	if uint64(len(options.Hostname))+uint64(hostnameOverhead) > uint64(options.MaxFrameSize) {
 		return fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}
 	if options.DialContext == nil {
@@ -790,7 +778,7 @@ func (h *daemonSession) handle(m message.Message) error {
 		if errors.Is(err, ceph.ErrRelease) {
 			return err
 		}
-		return &presence.TerminalError{Err: fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}
+		return &presence.TerminalError{Err: err}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -798,7 +786,7 @@ func (h *daemonSession) handle(m message.Message) error {
 		return nil
 	}
 	if d.fsid != [16]byte{} && d.fsid != mon.FSID {
-		return &presence.TerminalError{Err: errors.New("ceph: monitor FSID mismatch")}
+		return &presence.TerminalError{Err: ceph.ErrFSIDMismatch}
 	}
 	d.fsid = mon.FSID
 	d.identity.FSID = mon.FSID
@@ -844,13 +832,13 @@ func (h *daemonSession) authReply(m message.Message) error {
 		// An explicit refusal of a renewal or rotating request: the
 		// principal's key or caps changed. The daemon cannot keep serving;
 		// sessionClosed ends it with this cause.
-		return &ceph.AuthenticationError{Method: 2, Code: reply.Result}
+		return &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: reply.Result}
 	}
 	if reply.GlobalID != 0 && reply.GlobalID != gid {
 		return presence.ErrIdentityChanged
 	}
 	kind, err := cephx.ResponseType(reply.ResultBL)
-	if err != nil || (kind == 0x0400) != request.rotating {
+	if err != nil || (kind == cephx.RequestRotatingKey) != request.rotating {
 		return fmt.Errorf("%w: auth reply does not answer the oldest request", message.ErrFrame)
 	}
 	if !request.rotating {

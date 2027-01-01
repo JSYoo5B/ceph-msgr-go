@@ -10,11 +10,10 @@ import (
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func writeSameSyntheticReply(t *testing.T, input Request, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {

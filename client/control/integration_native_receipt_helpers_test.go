@@ -1,11 +1,11 @@
 package control_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"encoding/json"
 	"io"
 	"os"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // readNativeReceiptFile shares only file IO and bounded JSON decoding. Each

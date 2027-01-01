@@ -1,8 +1,9 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func BenchmarkDecodePeerFindIno1Request(b *testing.B) {

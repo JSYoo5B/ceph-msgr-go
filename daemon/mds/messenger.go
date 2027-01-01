@@ -11,13 +11,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -686,7 +685,7 @@ func checkPeerAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
 	if !slices.ContainsFunc(addresses, func(a ceph.Address) bool {
-		return a.Type == 2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
+		return a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
 	}) {
 		return errors.New("ceph: an MDS address vector needs a msgr2 address with a specific IP and a nonzero port")
 	}

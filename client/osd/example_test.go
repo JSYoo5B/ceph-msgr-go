@@ -37,7 +37,7 @@ func ExampleWatchMaps() {
 	wait, endWait := context.WithTimeout(lifetime, time.Second)
 	batch, err := stream.Next(wait)
 	endWait()
-	if err == context.DeadlineExceeded && lifetime.Err() == nil {
+	if errors.Is(err, context.DeadlineExceeded) && lifetime.Err() == nil {
 		batch, err = stream.Next(lifetime)
 	}
 	if err != nil {

@@ -45,6 +45,7 @@ func newGCM(key, nonce []byte) (*gcmState, error) {
 }
 
 // next consumes one nonce. The result is valid until the following call.
+// Stop after MaxUint64 even when the initial counter was nonzero.
 func (s *gcmState) next() ([]byte, error) {
 	if s.exhausted {
 		return nil, ErrNonce

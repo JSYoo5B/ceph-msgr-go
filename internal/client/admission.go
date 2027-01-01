@@ -1,12 +1,10 @@
 package client
 
 import (
-	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -90,7 +88,7 @@ func (a *monAdmission) bufferManagerMap(m message.Message) error {
 	mgr, err := maps.DecodeMgr(m.Front, c.Config.MaxFrameSize)
 	if err != nil {
 		a.bufferedMgr = nil
-		return fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)
+		return err
 	}
 	if a.bufferedMgr == nil || mgr.Epoch >= a.bufferedEpoch {
 		a.bufferedMgr = &message.Message{Type: m.Type, Front: m.Front}

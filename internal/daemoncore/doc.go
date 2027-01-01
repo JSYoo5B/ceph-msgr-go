@@ -3,8 +3,12 @@
 // its own endpoint and uses the shared bounds, admission loop, link state
 // and manager report handling.
 //
-// Package
-// daemon/presence declares the types the role APIs expose; this package
-// keeps the engine, its CephX state and the lock protocol between the
-// engine and the roles out of the public API.
+// Daemon authenticates one principal, maintains its global ID, renews
+// tickets and rotating service secrets and reconnects to MON. Close and
+// terminal failures end the registered listeners and dialed sessions.
+// Each role supplies its subscriptions and delivery rules. The public
+// types shared by these roles live in daemon/presence.
+//
+// See Ceph v20.2.4 src/mon/MonClient.cc and the setup in src/mgr/MgrStandby.cc,
+// src/osd/OSD.cc and src/mds/MDSDaemon.cc.
 package daemoncore

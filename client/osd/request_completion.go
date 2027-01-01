@@ -2,7 +2,6 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -24,8 +23,13 @@ func rawOSDReply(r osdproto.Reply) Reply {
 			Hash: r.Redirect.Locator.Hash, Object: r.Redirect.Object, LegacyInstructions: r.Redirect.LegacyInstructions}}
 	result.Operations = make([]OperationResult, len(r.Operations))
 	for i, op := range r.Operations {
-		result.Operations[i] = OperationResult{WriteSamePatternLength: op.WriteSamePatternLength, CopyFromVersion: op.CopyFrom.Version, CopyFromSnapshot: op.CopyFrom.Snap, Code: Opcode(op.Code), Flags: OperationFlags(op.Flags),
-			Offset: op.Offset, Length: op.Length, TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence,
+		result.Operations[i] = OperationResult{
+			WriteSamePatternLength: op.WriteSamePatternLength,
+			CopyFromVersion:        op.CopyFrom.Version,
+			CopyFromSnapshot:       op.CopyFrom.Snap,
+			Code:                   Opcode(op.Code),
+			Flags:                  OperationFlags(op.Flags),
+			Offset:                 op.Offset, Length: op.Length, TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence,
 			PayloadLength: op.PayloadLength, Result: op.Result, Data: op.Data,
 			Xattr:     op.Xattr,
 			Class:     op.Class,

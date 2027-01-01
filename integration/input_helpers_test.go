@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // newCommand is a fixture consumer's JSON construction, outside the Messenger

@@ -8,17 +8,17 @@ import (
 	"io"
 	"net/netip"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -139,7 +139,7 @@ func TestNamedMonitorWireTargetRetainsAddressFamilyScopeAndFlow(t *testing.T) {
 	}
 }
 
-func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.T) {
+func TestNamedMonitorValidatesBeforeSlotAndDefersInputCopyAndDial(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), func(o *Options, _ []namedTestMember) { o.MaxInFlight = 1 }, nil)
 	held, cancelHeld := context.WithCancel(f.ctx)
 	defer cancelHeld()
@@ -149,12 +149,15 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 		first <- err
 	}()
 	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
+	if _, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`invalid JSON`)}); err == nil || !strings.Contains(err.Error(), "string prefix") {
+		t.Fatal("invalid command waited for a slot", err)
+	}
 	queued, cancelQueued := context.WithCancel(f.ctx)
 	waiterReady := make(chan struct{}, 1)
 	waiter := clienttest.ObserveWait(queued, waiterReady)
 	second := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonTellTo(waiter, "b", ceph.Command{JSON: []byte(`invalid JSON`)})
+		_, err := f.c.MonTellTo(waiter, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		second <- err
 	}()
 	select {
@@ -164,7 +167,7 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 	}
 	cancelQueued()
 	if err := admissionResult(t, f.ctx, second); !errors.Is(err, context.Canceled) {
-		t.Fatal("queued named command was validated before cancellation", err)
+		t.Fatal("queued named command did not honor cancellation", err)
 	}
 	if f.namedDials.Load() != 0 {
 		t.Fatal("queued named command opened a socket")

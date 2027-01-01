@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from snapshots and removed heads of

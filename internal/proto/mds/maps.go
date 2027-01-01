@@ -7,7 +7,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -69,9 +68,7 @@ func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decode
 	if err != nil {
 		return result, err
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	d := wire.NewDecoderLimit(raw, limit)
 	result.Epoch = d.U32()
 	result.RawMap = raw[len(raw)-d.Remaining():]
@@ -161,9 +158,7 @@ func (reader mapReader) decodeMessage(m message.Message, limit uint32) (decoded 
 // field that an extension lacks keeps its zero value. It does not sanitize pool IDs, infer
 // rank availability, normalize compatibility masks or apply map transitions.
 func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if uint64(len(data)) > uint64(limit) {
 		return cephmds.MDSMap{}, wire.ErrLimit
 	}

@@ -3,7 +3,7 @@
 // credential selection and authorization policy.
 //
 // The exchanges ride Messenger AuthRequest/ReplyMore/RequestMore/Done frames
-// (the session's MonAuth and ceph.EntityTypeAuth adapters). A client.* identity's
+// through policy.MonAuth and policy.ServiceAuth. A client.* identity's
 // tickets are renewed by a new handshake. NewMgrDaemon and NewMDSDaemon
 // request MON, OSD, MDS, MGR and AUTH tickets (MgrDaemonServices and
 // MDSDaemonServices). NewOSDDaemon requests OSDDaemonServices, which
@@ -29,7 +29,6 @@
 //
 // Source: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxClientHandler.cc,
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxServiceHandler.cc and
-// ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h. Proof paths and key
-// primitives are checked against source-derived and synthetic vectors, not a
-// native encoder.
+// ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h. Tests replay native MGR
+// acceptor and MON role vectors alongside synthetic proof and key checks.
 package cephx

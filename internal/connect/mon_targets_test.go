@@ -1,10 +1,11 @@
 package connect
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"slices"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestMonitorTargetsPreferHealthyAdmittedTarget(t *testing.T) {

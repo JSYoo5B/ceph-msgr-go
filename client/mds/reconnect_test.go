@@ -9,15 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -394,7 +392,7 @@ func (b *reconnectAdmissionBarrier) Done() <-chan struct{} {
 }
 
 func TestReconnectDenialAfterFirstFragment(t *testing.T) {
-	for _, op := range []uint32{cephmds.SessionClose, mdsproto.SessionReject} {
+	for _, op := range []uint32{cephmds.SessionClose, cephmds.SessionReject} {
 		c, lost, peers, ctx := lostCephFSSession(t, 4096)
 		m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 		if err != nil {
@@ -423,7 +421,7 @@ func TestReconnectDenialAfterFirstFragment(t *testing.T) {
 		err = <-result
 		var unknown *messenger.OutcomeUnknownError
 		var rejected *SessionRejectedError
-		if errors.As(err, &unknown) || op == cephmds.SessionClose && !errors.Is(err, ErrSessionReconnectDenied) || op == mdsproto.SessionReject && !errors.As(err, &rejected) {
+		if errors.As(err, &unknown) || op == cephmds.SessionClose && !errors.Is(err, ErrSessionReconnectDenied) || op == cephmds.SessionReject && !errors.As(err, &rejected) {
 			t.Fatalf("confirmed reconnect refusal %d: %v", op, err)
 		}
 	}

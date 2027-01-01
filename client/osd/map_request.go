@@ -6,16 +6,14 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -85,7 +83,7 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 	var failures []error
 	for _, member := range members {
 		for _, address := range member.Addresses {
-			if address.Type != 2 || !address.Endpoint.IsValid() {
+			if address.Type != ceph.AddressMsgr2 || !address.Endpoint.IsValid() {
 				continue
 			}
 			if err := operation.Err(); err != nil {
@@ -118,15 +116,15 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 				continue
 			}
 			defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
-			message := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
+			msg := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
 			if request == (MapRequest{}) {
-				message, err = mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Flags: 1}}, c.options.Hostname, c.options.MaxFrameSize)
+				msg, err = mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Flags: cephmon.SubscribeOnetime}}, c.options.Hostname, c.options.MaxFrameSize)
 				if err != nil {
 					return MapBatch{}, err
 				}
 			}
 			armed.Store(true)
-			if err := s.Send(operation, message); err != nil {
+			if err := s.Send(operation, msg); err != nil {
 				return MapBatch{}, c.requestedOSDMapError(s, err)
 			}
 			return c.awaitRequestedOSDMap(operation, s, response)

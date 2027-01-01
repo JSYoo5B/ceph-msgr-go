@@ -244,7 +244,7 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 		none := template[59:98] // default hobject_t in the native pg_info_t
 		rep := cephosd.OSDRepOp{
 			TID: 17, MapEpoch: p.Epoch, MinEpoch: epoch, ReqID: req, PG: spg, Object: obj,
-			AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk, Version: v,
+			AcksWanted: cephosd.FlagAck | cephosd.FlagOnDisk, Version: v,
 			LogEntries: primaryLog(head, req, v), PGStats: primaryStats(template),
 			NewTempObject: none, DiscardTempObject: none, From: ceph.PGShard{OSD: int32(id), Shard: -1},
 			Data: primaryTransaction(head, spg, op.Operations[0].Payload, nil),
@@ -267,7 +267,7 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 			if m.Generation != gen || r.MinEpoch != rep.MinEpoch || r.MapEpoch < epoch ||
 				r.TID != rep.TID || r.ReqID != req || r.PG != spg ||
 				r.From != (ceph.PGShard{OSD: 0, Shard: -1}) || r.Result != 0 ||
-				r.AckType&cephosd.OSDFlagOnDisk == 0 {
+				r.AckType&cephosd.FlagOnDisk == 0 {
 				t.Fatal(r)
 			}
 			t.Log("replica commit", r)

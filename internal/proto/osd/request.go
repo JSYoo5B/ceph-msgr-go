@@ -6,8 +6,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -33,15 +33,31 @@ type PreparedRequest struct {
 // DataBytes returns the validated encoded data length before allocation.
 func (p *PreparedRequest) DataBytes() uint64 { return p.dataBytes }
 
+// requestFixedBytes includes the header, routing fields, locator,
+// object length, operation count, snapshots, retry, features and reqid.
+// The optional trace, operations and variable fields are charged separately.
+func requestFixedBytes(version uint16) uint64 {
+	const locator = 6 + 8 + 4 + 4 + 4 + 8
+	const routing = 4 + 4 + 4 + 8 + 12 + 17
+	const tail = 4 + 2 + 8 + 8 + 4 + 4 + 8 + 6 + 21
+	size := uint64(message.HeaderSize + locator + routing + tail)
+	if version != 6 {
+		// Versioned spg and hash, reqid incarnation and three-word trace.
+		size += 23
+	}
+	return size
+}
+
+// Keep the same conservative reply allowance across request versions.
+const replyFixedBudget = message.HeaderSize + 149
+
 // PrepareRequest checks the selected envelope, operation policy and budgets
 // before allocating the wire message.
 func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint16) (PreparedRequest, error) {
 	if version == 6 {
 		r.Shard = -1
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if !r.Objecter {
 		if r.Flush || r.MapSnapClone {
 			return PreparedRequest{}, ErrRequest
@@ -110,10 +126,7 @@ func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint
 		return PreparedRequest{}, ErrRequest
 	}
 	// Include all fixed fields and length prefixes before allocating the front.
-	fixed := uint64(0) + 41 + 4 + 4 + 4 + 8 + 12 + 6 + 8 + 4 + 4 + 4 + 8 + 17 + 4 + 2 + 8 + 8 + 4 + 4 + 8 + 6 + 21
-	if version != 6 {
-		fixed += 23
-	}
+	fixed := requestFixedBytes(version)
 	var traceBytes uint64
 	if version == 9 {
 		traceBytes = emptyOTELBytes
@@ -169,7 +182,7 @@ func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint
 	if _, err := boundedBytes(limit, frontBytes, dataBytes); err != nil {
 		return PreparedRequest{}, err
 	}
-	replyBudget, err := boundedBytes(limit, 190, uint64(len(r.Object)), uint64(len(r.Operations))*(opWireSize+4))
+	replyBudget, err := boundedBytes(limit, replyFixedBudget, uint64(len(r.Object)), uint64(len(r.Operations))*ReplyOperationWireSize)
 	if err != nil {
 		return PreparedRequest{}, err
 	}

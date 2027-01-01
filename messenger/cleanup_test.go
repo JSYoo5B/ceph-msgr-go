@@ -2,13 +2,14 @@ package messenger
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 type cleanupConn struct {

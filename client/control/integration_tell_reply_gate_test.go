@@ -3,13 +3,13 @@ package control_test
 import (
 	"crypto/sha256"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"sync/atomic"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // tellReplyGate withholds exactly one incoming Tell reply (type 98) on an

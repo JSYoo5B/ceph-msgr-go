@@ -36,7 +36,7 @@ func DecodeMonMgrReport(m message.Message, limit uint32) (r cephmgr.MonMgrReport
 			c.Count = int64(h.U64())
 		}
 		codec.End(checks, cv, 2, h)
-		if c.Severity > cephmgr.HealthOK || (i > 0 && c.Code <= r.HealthChecks[i-1].Code) {
+		if c.Severity > ceph.HealthOK || (i > 0 && c.Code <= r.HealthChecks[i-1].Code) {
 			checks.Fail(fmt.Errorf("%w: health check out of order or severity unknown", message.ErrFrame))
 		}
 		r.HealthChecks = append(r.HealthChecks, c)

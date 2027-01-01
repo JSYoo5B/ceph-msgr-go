@@ -74,10 +74,11 @@ func createKey(ctx context.Context, admin MonCommander, mode messenger.Connectio
 // ceph/ceph/blob/v20.2.6/src/mon/PaxosService.cc), and on every release the
 // other MONs apply the commit later than the leader.
 //
-// Only an explicit refusal with -EACCES is repeated. AuthLimit includes the
-// connections, handshakes and pauses of all attempts at one MON. A MON answers a wrong key the same way, so a key that stays refused is an
-// error. Any other failure ends the wait at once. Each attempt stops when the
-// MON has accepted the key, before it would open a session for entity.
+// WaitKey retries only an explicit -EACCES refusal. AuthLimit covers all
+// connections, handshakes and pauses at one MON. A wrong key produces the
+// same refusal, so a persistent refusal is an error. Any other failure ends
+// the wait immediately. Each attempt stops when the MON accepts the key,
+// before opening a session for entity.
 func WaitKey(ctx context.Context, admin MonCommander, mode messenger.ConnectionMode, entity string, key ceph.Key) error {
 	return waitKey(ctx, admin, mode, entity, key, AuthLimit)
 }
@@ -190,7 +191,7 @@ func monitorAddresses(ctx context.Context, admin MonCommander) (map[string]ceph.
 			if err != nil {
 				return nil, err
 			}
-			addresses[member.Name] = ceph.Address{Type: 2, Nonce: a.Nonce, Endpoint: endpoint}
+			addresses[member.Name] = ceph.Address{Type: ceph.AddressMsgr2, Nonce: a.Nonce, Endpoint: endpoint}
 			break
 		}
 	}

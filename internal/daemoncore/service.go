@@ -19,7 +19,7 @@ func (d *Daemon) DialService(ctx context.Context, address ceph.Address, service 
 	if err := d.Terminal(); err != nil {
 		return nil, err
 	}
-	if address.Type != 2 || !address.Endpoint.IsValid() {
+	if address.Type != ceph.AddressMsgr2 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: a service peer needs a msgr2 address with an endpoint")
 	}
 	authorizer, err := d.Ticket().Authorizer(service)

@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	ctdiagnostics "github.com/JSYoo5B/ceph-testcontainers-go/ceph/diagnostics"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
-
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 func TestShortTicketProfileUsesNativeSurvivableFractionalAuthTTL(t *testing.T) {

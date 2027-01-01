@@ -1,14 +1,14 @@
 package testcluster
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"errors"
 	"net"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 func TestLostReplyConnDiscardedWriteNeverReachesPeer(t *testing.T) {

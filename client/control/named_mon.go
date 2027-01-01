@@ -7,7 +7,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -40,7 +39,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		return result, err
 	}
 	defer lease.Release()
-	if err := c.admitCommand(ctx, request); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
 	defer c.core.ReleaseCall()
@@ -60,7 +59,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	var failures []error
 	seen := make(map[ceph.Address]bool)
 	for _, address := range addresses {
-		if address.Type != 2 || !address.Endpoint.IsValid() || seen[address] {
+		if address.Type != ceph.AddressMsgr2 || !address.Endpoint.IsValid() || seen[address] {
 			continue
 		}
 		seen[address] = true
