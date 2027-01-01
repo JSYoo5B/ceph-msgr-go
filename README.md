@@ -165,6 +165,9 @@ can receive v8 replies. Client sessions need a v8 reply profile.
 The current client requires an authenticated MonMap with
 `min_mon_release >= 17`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
+Before joining as an OSD, check the [OSD peer requirements](SPEC.md#reference-and-release-admission)
+separately. The consumer must verify the OSD release floor and peer
+patches even after every MON has been upgraded.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries
 reservations, chunk requests and opaque maps. Consumers schedule scrubs,
