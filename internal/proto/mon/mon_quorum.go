@@ -114,7 +114,7 @@ func EncodeMonProbe(p cephmon.MonProbe, features uint64, limit uint32) (message.
 
 // DecodeMonProbe reads MMonProbe 8/5. Byte slices alias m.
 func DecodeMonProbe(m message.Message, limit uint32) (p cephmon.MonProbe, err error) {
-	defer codec.WrapDecode("MMonProbe", &err)
+	defer codec.AbortDecode("MMonProbe", &p, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonProbeMessage, Version: 8, Compat: 5}, limit)
 	if err != nil {
 		return p, err
@@ -147,7 +147,7 @@ func EncodeMonSync(s cephmon.MonSync, limit uint32) (message.Message, error) {
 
 // DecodeMonSync reads MMonSync 2/2. Chunk aliases m.
 func DecodeMonSync(m message.Message, limit uint32) (s cephmon.MonSync, err error) {
-	defer codec.WrapDecode("MMonSync", &err)
+	defer codec.AbortDecode("MMonSync", &s, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonSyncMessage, Version: 2, Compat: 2}, limit)
 	if err != nil {
 		return s, err
@@ -181,7 +181,7 @@ func EncodeMonElection(m cephmon.MonElection, limit uint32) (message.Message, er
 
 // DecodeMonElection reads MMonElection 9/5. Byte slices alias m.
 func DecodeMonElection(msg message.Message, limit uint32) (m cephmon.MonElection, err error) {
-	defer codec.WrapDecode("MMonElection", &err)
+	defer codec.AbortDecode("MMonElection", &m, &err)
 	d, err := codec.MonDecoder(msg, codec.Header{Type: ceph.MonElectionMessage, Version: 9, Compat: 5}, limit)
 	if err != nil {
 		return m, err
@@ -226,7 +226,7 @@ func EncodeMonPing(p cephmon.MonPing, limit uint32) (message.Message, error) {
 
 // DecodeMonPing reads MMonPing 1/1. Tracker aliases m.
 func DecodeMonPing(m message.Message, limit uint32) (p cephmon.MonPing, err error) {
-	defer codec.WrapDecode("MMonPing", &err)
+	defer codec.AbortDecode("MMonPing", &p, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonPingMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return p, err
@@ -270,7 +270,7 @@ func EncodeMonPaxos(p cephmon.MonPaxos, limit uint32) (message.Message, error) {
 
 // DecodeMonPaxos reads MMonPaxos 4/3. Byte slices alias m.
 func DecodeMonPaxos(m message.Message, limit uint32) (p cephmon.MonPaxos, err error) {
-	defer codec.WrapDecode("MMonPaxos", &err)
+	defer codec.AbortDecode("MMonPaxos", &p, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonPaxosMessage, Version: 4, Compat: 3}, limit)
 	if err != nil {
 		return p, err
@@ -312,7 +312,7 @@ func EncodeMonJoin(j cephmon.MonJoin, features uint64, limit uint32) (message.Me
 
 // DecodeMonJoin reads MMonJoin 3/2.
 func DecodeMonJoin(m message.Message, limit uint32) (j cephmon.MonJoin, err error) {
-	defer codec.WrapDecode("MMonJoin", &err)
+	defer codec.AbortDecode("MMonJoin", &j, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonJoinMessage, Version: 3, Compat: 2}, limit)
 	if err != nil {
 		return j, err
@@ -410,7 +410,7 @@ func EncodeMonForward(f cephmon.MonForward, features uint64, limit uint32) (mess
 
 // DecodeMonForward reads MForward 4/4. Byte slices alias m.
 func DecodeMonForward(m message.Message, limit uint32) (f cephmon.MonForward, err error) {
-	defer codec.WrapDecode("MForward", &err)
+	defer codec.AbortDecode("MForward", &f, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonForwardMessage, Version: 4, Compat: 4}, limit)
 	if err != nil {
 		return f, err
@@ -449,7 +449,7 @@ func EncodeMonRoute(r cephmon.MonRoute, limit uint32) (message.Message, error) {
 
 // DecodeMonRoute reads MRoute 3/3. Byte slices alias m.
 func DecodeMonRoute(m message.Message, limit uint32) (r cephmon.MonRoute, err error) {
-	defer codec.WrapDecode("MRoute", &err)
+	defer codec.AbortDecode("MRoute", &r, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonRouteMessage, Version: 3, Compat: 3}, limit)
 	if err != nil {
 		return r, err
@@ -488,7 +488,7 @@ func EncodeMonTimeCheck2(t cephmon.MonTimeCheck2, limit uint32) (message.Message
 
 // DecodeMonTimeCheck2 reads MTimeCheck2 1/1.
 func DecodeMonTimeCheck2(m message.Message, limit uint32) (t cephmon.MonTimeCheck2, err error) {
-	defer codec.WrapDecode("MTimeCheck2", &err)
+	defer codec.AbortDecode("MTimeCheck2", &t, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonTimeCheck2Message, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return t, err
@@ -539,7 +539,7 @@ func EncodeMonScrub(s cephmon.MonScrub, limit uint32) (message.Message, error) {
 
 // DecodeMonScrub reads MMonScrub 2/2.
 func DecodeMonScrub(m message.Message, limit uint32) (s cephmon.MonScrub, err error) {
-	defer codec.WrapDecode("MMonScrub", &err)
+	defer codec.AbortDecode("MMonScrub", &s, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonScrubMessage, Version: 2, Compat: 2}, limit)
 	if err != nil {
 		return s, err
@@ -575,7 +575,7 @@ func EncodeMonGlobalID(g cephmon.MonGlobalID, limit uint32) (message.Message, er
 
 // DecodeMonGlobalID reads MMonGlobalID 1/1.
 func DecodeMonGlobalID(m message.Message, limit uint32) (g cephmon.MonGlobalID, err error) {
-	defer codec.WrapDecode("MMonGlobalID", &err)
+	defer codec.AbortDecode("MMonGlobalID", &g, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGlobalIDMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
@@ -609,7 +609,7 @@ func EncodeMonUsedPendingKeys(u cephmon.MonUsedPendingKeys, limit uint32) (messa
 
 // DecodeMonUsedPendingKeys reads MMonUsedPendingKeys 1/1. Secrets alias m.
 func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u cephmon.MonUsedPendingKeys, err error) {
-	defer codec.WrapDecode("MMonUsedPendingKeys", &err)
+	defer codec.AbortDecode("MMonUsedPendingKeys", &u, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonUsedPendingKeysMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return u, err
@@ -643,7 +643,7 @@ func EncodeMonHealthChecks(h cephmon.MonHealthChecks, limit uint32) (message.Mes
 
 // DecodeMonHealthChecks reads MMonHealthChecks 1/1.
 func DecodeMonHealthChecks(m message.Message, limit uint32) (h cephmon.MonHealthChecks, err error) {
-	defer codec.WrapDecode("MMonHealthChecks", &err)
+	defer codec.AbortDecode("MMonHealthChecks", &h, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonHealthChecksMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return h, err
@@ -665,7 +665,7 @@ func EncodeLogAck(a cephmon.LogAck, limit uint32) (message.Message, error) {
 
 // DecodeLogAck reads MLogAck 1/1.
 func DecodeLogAck(m message.Message, limit uint32) (a cephmon.LogAck, err error) {
-	defer codec.WrapDecode("MLogAck", &err)
+	defer codec.AbortDecode("MLogAck", &a, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.LogAckMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return a, err

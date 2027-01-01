@@ -18,7 +18,7 @@ import (
 // version at least 1, compat at most 1, empty middle). Its data segment is
 // the command's bulk input; Transaction is the TID a reply must carry.
 func DecodeMgrCommandRequest(m message.Message, limit uint32) (c cephcommand.MgrCommandRequest, err error) {
-	defer codec.WrapDecode("command", &err)
+	defer codec.AbortDecode("command", &c, &err)
 	if m.Type != ceph.MgrCommandMessage && m.Type != ceph.TellCommandMessage {
 		return c, message.ErrFrame
 	}

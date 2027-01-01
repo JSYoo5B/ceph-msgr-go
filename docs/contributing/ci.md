@@ -376,8 +376,10 @@ catches new advisories without a source change.
 - No workflow has a `push` trigger or starts when a pull request is merged.
 - No workflow uses `pull_request_target`. `ci-command.yml` learns of a new commit
   from the start of Code checks.
-- Only Periodic saves the Go caches and the C++ clients, from the default branch.
-  Every other job restores them.
+- Only Periodic saves the Go module and build caches and the C++ clients, from the default branch.
+  Every other job restores them. Weekly saves the generated Go fuzz corpus
+  separately on the default branch. Its next run restores that corpus before
+  running each registered target for 30 seconds.
 - `ci-command.yml` and the two workflows that comment reports hold write
   permissions and run only code of the default branch. The single job that runs
   the pull request has a read-only token and `cache-mode: read`.

@@ -18,7 +18,7 @@ import (
 // decode them (a stock MON decodes the digest only when it applies the
 // report, which is the consumer's decision).
 func DecodeMonMgrReport(m message.Message, limit uint32) (r cephmgr.MonMgrReport, err error) {
-	defer codec.WrapDecode("MMonMgrReport", &err)
+	defer codec.AbortDecode("MMonMgrReport", &r, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonMgrReportMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err
