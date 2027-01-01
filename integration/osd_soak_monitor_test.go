@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // The soak monitor watches a workload's measured interval. It keeps two
@@ -389,11 +391,11 @@ func soakMonitorProblems(renewals []soakRenewal, samples []soakSample, duration 
 		for _, ticket := range []struct {
 			name string
 			k    soakTicket
-		}{{"AUTH", r.Auth}, {"OSD", r.OSD}} {
+		}{{name: "AUTH", k: r.Auth}, {name: "OSD", k: r.OSD}} {
 			k := ticket.k
-			if k.Renewals < 1 || k.Expired != 0 || k.Empty != 0 || k.Lapses != 0 || k.MaxObsGapNS > int64(soakTicketGapLimit) {
-				problems = append(problems, fmt.Sprintf("worker %d %s ticket: renewals=%d expired_samples=%d empty_samples=%d lapses=%d max_observation_gap=%s",
-					r.Worker, ticket.name, k.Renewals, k.Expired, k.Empty, k.Lapses, time.Duration(k.MaxObsGapNS)))
+			if k.Renewals < 1 || k.Expired != 0 || k.Empty != 0 || k.Lapses != 0 || k.Regressions != 0 || k.MaxObsGapNS > int64(soakTicketGapLimit) {
+				problems = append(problems, fmt.Sprintf("worker %d %s ticket: renewals=%d expired_samples=%d empty_samples=%d lapses=%d regressions=%d max_observation_gap=%s",
+					r.Worker, ticket.name, k.Renewals, k.Expired, k.Empty, k.Lapses, k.Regressions, time.Duration(k.MaxObsGapNS)))
 			}
 		}
 	}
@@ -429,7 +431,7 @@ func TestSoakTicketRenewalTracking(t *testing.T) {
 		t.Fatal("first ticket", k)
 	}
 	k.observe(ticket(issued.Add(9*time.Second)), start.Add(10*time.Second), start)
-	if k.Renewals != 1 || k.Lapses != 0 || k.MaxGapNS != int64(9*time.Second) || k.LastNS != int64(21*time.Second) || k.MaxObsGapNS != int64(8*time.Second) {
+	if k.Renewals != 1 || k.Lapses != 0 || k.Regressions != 0 || k.MaxGapNS != int64(9*time.Second) || k.LastNS != int64(21*time.Second) || k.MaxObsGapNS != int64(8*time.Second) {
 		t.Fatal("renewal", k)
 	}
 	k.observe(ticket(issued), start.Add(11*time.Second), start)
@@ -447,6 +449,7 @@ func TestSoakTicketRenewalTracking(t *testing.T) {
 		"no OSD renewal":   func(r *soakRenewal) { r.OSD.Renewals = 0 },
 		"lapsed renewal":   func(r *soakRenewal) { r.Auth.Lapses = 1 },
 		"observation gap":  func(r *soakRenewal) { r.OSD.MaxObsGapNS = int64(soakTicketGapLimit) + 1 },
+		"expiry regressed": func(r *soakRenewal) { r.Auth.Regressions = 1 },
 		"expired observed": func(r *soakRenewal) { r.Auth.Expired = 1 },
 	} {
 		stale := healthy
@@ -527,41 +530,43 @@ func TestSoakMonitorObservesTicketsWhenRead(t *testing.T) {
 // A resource read that blocks longer than a ticket's lifetime does not
 // delay the ticket reads, and the late sample is stamped when it completed.
 func TestSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
-	m := newSoakMonitorWith(t, &soakReceipts{}, 1)
-	m.ticketInterval, m.resourceInterval = 5*time.Millisecond, 50*time.Millisecond
-	blocked, unblock := make(chan struct{}), make(chan struct{})
-	var reads atomic.Int64
-	m.readNative = func(ctx context.Context) ([]soakOSDUsage, string) {
-		if reads.Add(1) == 2 {
-			close(blocked)
-			<-unblock
+	synctest.Test(t, func(t *testing.T) {
+		m := newSoakMonitorWith(t, &soakReceipts{}, 1)
+		m.ticketInterval, m.resourceInterval = 5*time.Millisecond, 50*time.Millisecond
+		blocked, unblock := make(chan struct{}), make(chan struct{})
+		var reads atomic.Int64
+		m.readNative = func(ctx context.Context) ([]soakOSDUsage, string) {
+			if reads.Add(1) == 2 {
+				close(blocked)
+				<-unblock
+			}
+			return []soakOSDUsage{{ID: 0, KB: 1, Utilization: 1}}, ""
 		}
-		return []soakOSDUsage{{ID: 0, KB: 1, Utilization: 1}}, ""
-	}
-	client := &fakeTickets{}
-	client.set(control.TicketState{Expires: time.Now().Add(time.Hour), RenewAfter: time.Now().Add(45 * time.Minute)})
-	m.attach(0, client)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	m.begin(ctx, time.Now(), cancel)
-	<-blocked
-	during := client.reads.Load()
-	time.Sleep(300 * time.Millisecond)
-	// Lenient counts: a ticket reader that waited for the resource read
-	// would make none, and its longest gap would exceed the 300 ms block.
-	if read := client.reads.Load() - during; read < 3 {
-		t.Fatalf("only %d ticket reads while a resource read was blocked", read)
-	}
-	close(unblock)
-	time.Sleep(20 * time.Millisecond)
-	m.stop()
-	k := m.renewals[0].OSD
-	if k.MaxObsGapNS >= int64(250*time.Millisecond) {
-		t.Fatalf("ticket reads waited for the resource read: longest gap %s", time.Duration(k.MaxObsGapNS))
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.samples) < 2 || m.samples[1].ReadElapsedNS < int64(250*time.Millisecond) || m.samples[1].AfterStartNS < m.samples[1].ReadElapsedNS {
-		t.Fatalf("the blocked sample is not stamped when its read completed: %+v", m.samples[:min(2, len(m.samples))])
-	}
+		client := &fakeTickets{}
+		client.set(control.TicketState{Expires: time.Now().Add(time.Hour), RenewAfter: time.Now().Add(45 * time.Minute)})
+		m.attach(0, client)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		m.begin(ctx, time.Now(), cancel)
+		<-blocked
+		during := client.reads.Load()
+		time.Sleep(300 * time.Millisecond)
+		// Lenient counts: a ticket reader that waited for the resource read
+		// would make none, and its longest gap would exceed the 300 ms block.
+		if read := client.reads.Load() - during; read < 3 {
+			t.Fatalf("only %d ticket reads while a resource read was blocked", read)
+		}
+		close(unblock)
+		time.Sleep(20 * time.Millisecond)
+		m.stop()
+		k := m.renewals[0].OSD
+		if k.MaxObsGapNS >= int64(250*time.Millisecond) {
+			t.Fatalf("ticket reads waited for the resource read: longest gap %s", time.Duration(k.MaxObsGapNS))
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if len(m.samples) < 2 || m.samples[1].ReadElapsedNS < int64(250*time.Millisecond) || m.samples[1].AfterStartNS < m.samples[1].ReadElapsedNS {
+			t.Fatalf("the blocked sample is not stamped when its read completed: %+v", m.samples[:min(2, len(m.samples))])
+		}
+	})
 }

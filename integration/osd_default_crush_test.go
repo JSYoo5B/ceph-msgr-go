@@ -215,12 +215,10 @@ func TestCephOSDDefaultCrushIntegration(t *testing.T) {
 			t.Fatal("the OSD did not receive the changed map", epoch, changed.Epoch)
 		}
 	}
-	// The OSD can receive a map shortly before it applies the requirements.
-	for i := 0; i < 3; i++ {
-		time.Sleep(500 * time.Millisecond)
-		if _, err := newestMap(caller); err != nil {
-			t.Fatal("session with an applied primary affinity", err)
-		}
+	// Open another session after the OSD reports the new map. This
+	// observes admission at that epoch, not the internal policy update.
+	if epoch, err := newestMap(caller); err != nil || epoch < changed.Epoch {
+		t.Fatal("admission after primary affinity map", epoch, err)
 	}
 
 	if !squid {

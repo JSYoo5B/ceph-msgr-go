@@ -3,15 +3,15 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // The watched object's primary OSD is SIGKILLed. The registration is part of
@@ -22,11 +22,10 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
-	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
-		// The shared restoration helper is legacy-v6 only.
-		t.Skip("requires three legacy-v6 BlueStore replicas")
+	if !nativeProfile().blueStore("3") {
+		t.Skip("requires three BlueStore replicas")
 	}
-	c, _, base, original := osdFixture(t)
+	c, _, base, original := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -45,29 +44,27 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	prepared = true
 	name := seeded.Objects[0]
 	place := func() osdFixtureOracle {
-		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+		return profilePlacement(t, ctx, name)
 	}
 	route := place()
 	old, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, _, err := old.WatchObject(ctx, osdObjectRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
+	watch, _, err := old.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
 	victim := strconv.Itoa(int(route.ID))
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim); err != nil {
-		t.Fatal("kill primary", err)
-	}
-	killed := time.Now()
-	_ = old.Close()
 	restarted := false
 	defer func() {
 		if !restarted {
 			recoverMutationFixture(t, c, base, original, victim, true)
 		}
 	}()
+	killOwnedOSD(t, ctx, dir, victim)
+	killed := time.Now()
+	_ = old.Close()
 	moved := place()
 	for deadline := killed.Add(60 * time.Second); moved.ID == route.ID; moved = place() {
 		if !pollAgain(deadline, time.Second) {
@@ -77,6 +74,9 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 
 	options := integrationOptions(t)
 	options.EnableOSD = true
+	if isReplicatedPGFixtureProfile() {
+		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
+	}
 	notifier, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload, ack := []byte{0, 0xff, 'f', 'o'}, []byte{0, 'a', 'c', 'k', 'f'}
-	pending, _, err := n.NotifyObject(ctx, osdObjectRequest(moved), payload, osd.WatchOptions{TimeoutSeconds: 20})
+	pending, _, err := n.NotifyObject(ctx, profileRequest(moved), payload, osd.WatchOptions{TimeoutSeconds: 20})
 	if err != nil {
 		t.Fatal("notify to the new primary", err)
 	}
@@ -104,7 +104,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(o)
-	current, _, err := o.ReconnectWatch(ctx, watch, osdObjectRequest(moved))
+	current, _, err := o.ReconnectWatch(ctx, watch, profileRequest(moved))
 	if err != nil {
 		t.Fatal("RECONNECT to the new primary", err)
 	}

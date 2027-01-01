@@ -64,27 +64,9 @@ func TestCephOSDReplicasIntegration(t *testing.T) {
 	}
 	checkOSDMetadata(t, reply, oracle)
 	stopped = true
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal("kill original primary", err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	if err := o.Close(); err != nil {
 		t.Fatal("close killed primary connection", err)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json"))
-	if err != nil {
-		t.Fatal("primary termination evidence", err)
-	}
-	var state struct {
-		Daemon    string `json:"daemon"`
-		ID        string `json:"id"`
-		ExitCode  *int   `json:"exit_code"`
-		OOMKilled *bool  `json:"oom_killed"`
-	}
-	if err := json.Unmarshal(data, &state); err != nil {
-		t.Fatal("decode primary termination evidence", err)
-	}
-	if state.Daemon != "osd."+name || state.ID == "" || state.ExitCode == nil || *state.ExitCode != 137 || state.OOMKilled == nil || *state.OOMKilled {
-		t.Fatalf("expected primary SIGKILL without OOM: %+v", state)
 	}
 	// The independent native client waits for the surviving PG to become
 	// readable. Native MON placement chooses the next explicit target; the Go

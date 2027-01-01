@@ -65,18 +65,22 @@ func watcherOracle(t *testing.T, ctx context.Context, action string) nativeWatch
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDListWatchersIntegration(t *testing.T) {
-	c, _, base, _ := osdFixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	prepared, watching := false, false
 	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
+		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
+		defer stop()
+		if prepared && !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+			t.Error("watcher object cleanup failed")
+		}
+	})
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
 		defer stop()
 		if watching {
 			watcherOracle(t, cleanup, "stop")
-		}
-		if prepared && !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
-			t.Error("watcher object cleanup failed")
 		}
 	})
 	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("watcher baseline")}, Reserve: 1})
@@ -93,13 +97,13 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 		}
 	}()
 	for _, name := range []string{main, absent} {
-		route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+		route := profilePlacement(t, ctx, name)
 		routes[name] = route
 		connections[name] = mutationConnection(t, c, ctx, route)
 	}
 	var evidence []osd.Reply
 	list := func(name string, budget uint32) (osd.Reply, error) {
-		reply, err := connections[name].Request(ctx, osdObjectRequest(routes[name], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: budget}}))
+		reply, err := connections[name].Request(ctx, profileRequest(routes[name], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: budget}}))
 		evidence = append(evidence, reply)
 		return reply, err
 	}
@@ -165,6 +169,9 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 	t.Run("populated output over local budget fails only its connection", func(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
+		if isReplicatedPGFixtureProfile() {
+			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
+		}
 		independent, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
@@ -172,7 +179,7 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 		defer cleanuptest.Close(independent)
 		limited := mutationConnection(t, independent, ctx, routes[main])
 		defer cleanuptest.Close(limited)
-		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 10}}))
+		reply, err := limited.Request(ctx, profileRequest(routes[main], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 10}}))
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 10 {
 			t.Fatal("populated listing escaped local budget", err)

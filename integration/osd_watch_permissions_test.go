@@ -23,28 +23,9 @@ import (
 //
 //scenario:covers Messenger/CephX
 func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
-	modern := isReplicatedPGFixtureProfile()
-	var c *control.Client
-	var base osdFixtureOracle
-	if modern {
-		c, _, base, _ = replicatedPGFixture(t)
-	} else {
-		c, _, base, _ = osdFixture(t)
-	}
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
-		if modern {
-			return replicatedPGOwned(t, call, base, mode, input)
-		}
-		return nativeOmapWrite(t, call, base, mode, input)
-	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
-		if modern {
-			return replicatedPGRequest(route, ops...)
-		}
-		return osdObjectRequest(route, ops...)
-	}
 	prepared := false
 	t.Cleanup(func() {
 		if !prepared {
@@ -52,19 +33,14 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 60*time.Second)
 		defer stop()
-		if result := owned(cleanup, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
+		if result := nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
 			t.Error("owned watch object was not removed", result.Cleanup)
 		}
 	})
-	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("permissions")}})
+	seeded := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("permissions")}})
 	prepared = true
 	name := seeded.Objects[0]
-	var route osdFixtureOracle
-	if modern {
-		route = replicatedPGNative(t, ctx, name).Placement
-	} else {
-		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
-	}
+	route := profilePlacement(t, ctx, name)
 	target := osd.Target{ID: route.ID, Address: route.Address}
 
 	options := integrationOptions(t)
@@ -77,7 +53,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	}
 	options.Identity = "client.readonly"
 	options.EnableOSD = true
-	if modern {
+	if isReplicatedPGFixtureProfile() {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
 	readonly, err := control.Dial(ctx, options)
@@ -91,7 +67,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	}
 	defer cleanuptest.Close(ro)
 
-	refused, reply, err := ro.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
+	refused, reply, err := ro.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -1 || reply.Code != -1 {
@@ -109,11 +85,11 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(admin)
-	watch, _, err := admin.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
+	watch, _, err := admin.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("admin watch", err)
 	}
-	pending, _, err := ro.NotifyObject(ctx, requestFor(route), []byte("ro"), osd.WatchOptions{TimeoutSeconds: 10})
+	pending, _, err := ro.NotifyObject(ctx, profileRequest(route), []byte("ro"), osd.WatchOptions{TimeoutSeconds: 10})
 	if err != nil {
 		t.Fatal("a read-only NOTIFY must be accepted", err)
 	}

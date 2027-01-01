@@ -102,11 +102,7 @@ func checksumCompoundNativeOnce(t *testing.T, ctx context.Context, name, which s
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	client, _, base, _ := fixture(t)
+	client, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("CHECKSUM compound acceptance requires a replicated pool; EC is outside this subset")
 	}
@@ -162,16 +158,16 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 		code    int32
 		failure int
 	}{
-		{"mixed", []osd.Operation{checksum(2, 0, 8, 4, 0x1234), stat, read(4, 8), checksum(1, 0, 16, 0, 0xfedcba9876543210)}, 0, -1},
-		{"distinct-seeds", []osd.Operation{checksum(0, 0, 8, 0, 0xffffffff), checksum(1, 8, 8, 4, 0x8000000000000001)}, 0, -1},
-		{"eof-prefix", []osd.Operation{checksum(2, 16, 8, 4, 1), read(0, 8), stat}, 0, -1},
-		{"trimmed", []osd.Operation{checksum(2, 12, 8, 0, 7), stat}, 0, -1},
-		{"checksum-before-assert", []osd.Operation{checksum(2, 0, 8, 4, 1), assertion, checksum(1, 0, 8, 0, 2), read(0, 4)}, -75, 1},
-		{"assert-first", []osd.Operation{assertion, checksum(2, 0, 8, 0, 1), stat}, -75, 0},
-		{"unaligned-after-read", []osd.Operation{read(0, 4), checksum(2, 12, 8, 8, 3), stat, checksum(0, 0, 8, 0, 4)}, -22, 1},
-		{"checksum-before-cmpext", []osd.Operation{checksum(2, 0, 8, 0, 5), cmp(bad), stat}, -4097, 1},
-		{"cmpext-first", []osd.Operation{cmp(good), checksum(1, 0, 8, 0, 6), read(8, 8)}, 0, -1},
-		{"missing", []osd.Operation{stat, checksum(2, 0, 8, 0, 1), read(0, 4)}, -2, -2},
+		{name: "mixed", ops: []osd.Operation{checksum(2, 0, 8, 4, 0x1234), stat, read(4, 8), checksum(1, 0, 16, 0, 0xfedcba9876543210)}, code: 0, failure: -1},
+		{name: "distinct-seeds", ops: []osd.Operation{checksum(0, 0, 8, 0, 0xffffffff), checksum(1, 8, 8, 4, 0x8000000000000001)}, code: 0, failure: -1},
+		{name: "eof-prefix", ops: []osd.Operation{checksum(2, 16, 8, 4, 1), read(0, 8), stat}, code: 0, failure: -1},
+		{name: "trimmed", ops: []osd.Operation{checksum(2, 12, 8, 0, 7), stat}, code: 0, failure: -1},
+		{name: "checksum-before-assert", ops: []osd.Operation{checksum(2, 0, 8, 4, 1), assertion, checksum(1, 0, 8, 0, 2), read(0, 4)}, code: -75, failure: 1},
+		{name: "assert-first", ops: []osd.Operation{assertion, checksum(2, 0, 8, 0, 1), stat}, code: -75, failure: 0},
+		{name: "unaligned-after-read", ops: []osd.Operation{read(0, 4), checksum(2, 12, 8, 8, 3), stat, checksum(0, 0, 8, 0, 4)}, code: -22, failure: 1},
+		{name: "checksum-before-cmpext", ops: []osd.Operation{checksum(2, 0, 8, 0, 5), cmp(bad), stat}, code: -4097, failure: 1},
+		{name: "cmpext-first", ops: []osd.Operation{cmp(good), checksum(1, 0, 8, 0, 6), read(8, 8)}, code: 0, failure: -1},
+		{name: "missing", ops: []osd.Operation{stat, checksum(2, 0, 8, 0, 1), read(0, 4)}, code: -2, failure: -2},
 	}
 	connections := map[int32]*osd.Connection{}
 	defer func() {

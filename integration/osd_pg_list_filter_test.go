@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sort"
-	"testing"
-	"time"
 )
 
 // PGNLS_FILTER with the OSD's built-in "plain" filter lists only objects whose
@@ -118,6 +120,8 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 		}
 		all = append(all, got...)
 	}
+	sort.Strings(all)
+	sort.Strings(names)
 	sort.Strings(filtered)
 	sort.Strings(viaClass)
 	var expected []string
@@ -125,7 +129,7 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 		expected = append(expected, name)
 	}
 	sort.Strings(expected)
-	if fmt.Sprint(filtered) != fmt.Sprint(expected) || fmt.Sprint(viaClass) != fmt.Sprint(expected) || len(all) != len(names) {
+	if !slices.Equal(filtered, expected) || !slices.Equal(viaClass, expected) || !slices.Equal(all, names) {
 		t.Fatalf("filtered %v, class filter %v, want %v; unfiltered %d of %d", filtered, viaClass, expected, len(all), len(names))
 	}
 	var route osdFixtureOracle
@@ -140,11 +144,11 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 		filter cephosd.PGListFilter
 		code   int32
 	}{
-		"class outside the load list":   {cephosd.PGListFilter{Name: "nosuchclass.filter"}, -1},
-		"missing filter in hello class": {cephosd.PGListFilter{Name: "hello.nosuchfilter"}, -22},
+		"class outside the load list":   {filter: cephosd.PGListFilter{Name: "nosuchclass.filter"}, code: -1},
+		"missing filter in hello class": {filter: cephosd.PGListFilter{Name: "hello.nosuchfilter"}, code: -22},
 		// The OSD reads the filter input and then the cursor from one stream,
 		// so only input running past the end is unambiguously malformed.
-		"plain input past the end": {cephosd.PGListFilter{Name: "plain", Input: []byte{0xf0, 0xff, 0xff, 0xff}}, -22},
+		"plain input past the end": {filter: cephosd.PGListFilter{Name: "plain", Input: []byte{0xf0, 0xff, 0xff, 0xff}}, code: -22},
 	} {
 		_, err := list(route, &tc.filter)
 		var server *osd.Error

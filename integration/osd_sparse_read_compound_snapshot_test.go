@@ -76,11 +76,7 @@ func poolSparseMapAt(t *testing.T, ctx context.Context, object, snap string) poo
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("SPARSE_READ compound acceptance requires a replicated pool; EC is outside this subset")
 	}
@@ -180,12 +176,12 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		observe string
 		ops     []osd.Operation
 	}{
-		{"clone-librbd-mixed", clone, snap.SnapID, snapName, []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
-		{"clone-fadvise-each", clone, snap.SnapID, snapName, []osd.Operation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
-		{"clone-size-clips", clone, snap.SnapID, snapName, []osd.Operation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
-		{"unchanged-resolves-head", unchanged, snap.SnapID, snapName, []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
-		{"deleted-head-clone", deleted, snap.SnapID, snapName, []osd.Operation{sr(0, 0x10000), rd(8190, 10), sr(0x11000, 0x20000)}},
-		{"above-seq-resolves-head", clone, above, "", []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x40), sr(0x20000, 0x10000)}},
+		{name: "clone-librbd-mixed", object: clone, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
+		{name: "clone-fadvise-each", object: clone, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
+		{name: "clone-size-clips", object: clone, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
+		{name: "unchanged-resolves-head", object: unchanged, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
+		{name: "deleted-head-clone", object: deleted, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{sr(0, 0x10000), rd(8190, 10), sr(0x11000, 0x20000)}},
+		{name: "above-seq-resolves-head", object: clone, snap: above, observe: "", ops: []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x40), sr(0x20000, 0x10000)}},
 	}
 	headBefore := map[string]poolSparseMap{}
 	for _, name := range []string{clone, unchanged, created, deleted} {
@@ -279,16 +275,16 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 			configure func(*osd.Request)
 			ops       []osd.Operation
 		}{
-			"snapdir": {func(r *osd.Request) { r.ReadSnapshot = ^uint64(0) }, baseline},
-			"snapcontext": {func(r *osd.Request) {
+			"snapdir": {configure: func(r *osd.Request) { r.ReadSnapshot = ^uint64(0) }, ops: baseline},
+			"snapcontext": {configure: func(r *osd.Request) {
 				at(r)
 				r.SnapContext = osd.SnapContext{Sequence: snap.SnapID, Snapshots: []uint64{snap.SnapID}}
-			}, baseline},
-			"failok":  {at, []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
-			"stat":    {at, []osd.Operation{sr(0, 8), {Code: osd.Stat}}},
-			"mapext":  {at, []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
-			"isdirty": {at, []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
-			"undirty": {nil, []osd.Operation{sr(0, 8), {Code: osd.Undirty}}},
+			}, ops: baseline},
+			"failok":  {configure: at, ops: []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
+			"stat":    {configure: at, ops: []osd.Operation{sr(0, 8), {Code: osd.Stat}}},
+			"mapext":  {configure: at, ops: []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
+			"isdirty": {configure: at, ops: []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
+			"undirty": {configure: nil, ops: []osd.Operation{sr(0, 8), {Code: osd.Undirty}}},
 		} {
 			reply, err := send(clone, tc.configure, tc.ops...)
 			var server *osd.Error

@@ -7,17 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +18,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // An EC mutation is in flight on the optimized isa k=2,m=2 pool when its PG's
@@ -195,15 +195,7 @@ func erasureKillOSD(t *testing.T, ctx context.Context, base osdFixtureOracle, id
 	// Registered before the kill is published: a kill whose wait failed or
 	// was abandoned may still run, and the restart is published after it.
 	t.Cleanup(restore)
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal("kill", id, err)
-	}
-	var state struct {
-		ExitCode *int `json:"exit_code"`
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json")); err != nil || json.Unmarshal(data, &state) != nil || state.ExitCode == nil || *state.ExitCode != 137 {
-		t.Fatal("expected SIGKILL evidence", err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	return restore
 }
 
@@ -211,32 +203,11 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
 	defer cancel()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	pg := 1
-	if hash {
-		pg = 8
-	}
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": pg, "hashpspool": hash, "erasure": true, "width": width.name, "optimized": optimized, "plugin": plugin})
-	if created.PoolType != 3 || created.ECOptimized != optimized || created.Width != width.name || created.ErasureCodeProfile != width.profile {
-		t.Fatal("pool is not the requested erasure-coded shape", width, created.PoolType, created.ECOptimized, created.Width, created.ErasureCodeProfile)
-	}
+	created := createErasurePool(t, ctx, erasurePoolSpec{slot: 1, width: width, plugin: plugin, optimized: optimized, overwrites: true}, t.Cleanup)
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	t.Logf("EC pool %d %s optimized=%v size=%d min_size=%d nonprimary shards %v owned OSDs %v",
 		created.PoolID, width, optimized, facts.size, facts.minSize, facts.nonprimary, facts.owned)
@@ -252,7 +223,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		seedRoute := poolPlace(t, ctx, 1, object, "")
 		facts.checkPlacement(t, seedRoute)
 		so := mutationConnection(t, c, ctx, seedRoute)
-		r := request(seedRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
+		r := profileRequest(seedRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
 		r.ModificationTime = osd.Time{Seconds: seeded}
 		if _, err := so.Request(ctx, r); err != nil {
 			t.Fatal("seed", err)
@@ -279,7 +250,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 			{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
 			{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attr}, Data: value},
 		}
-		first := request(route, ops...)
+		first := profileRequest(route, ops...)
 		first.ClientIncarnation = incarnation
 		first.ModificationTime = osd.Time{Seconds: mutated}
 		if retryApplied {
@@ -315,7 +286,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		}
 		go func() {
 			reply, err := o.Request(callCtx, first)
-			finished <- result{reply, err}
+			finished <- result{reply: reply, err: err}
 		}()
 		select {
 		case <-signal:
@@ -398,7 +369,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		freshEndpoint := osdEndpoint(t, fresh.Address)
 		t.Logf("epoch %d -> %d: primary osd.%d shard %d -> osd.%d shard %d, acting %v -> %v, pg_temp %v primary-first %+v",
 			route.Epoch, fresh.Epoch, route.ID, route.Shard, fresh.ID, fresh.Shard, route.Acting, fresh.Acting, fresh.PGTemp, routePrimaryFirst(fresh))
-		if fresh.Epoch <= route.Epoch || slicesContains(fresh.Acting, route.ID) || fresh.Replicas != facts.size || fresh.Nonprimary != len(facts.nonprimary) {
+		if fresh.Epoch <= route.Epoch || slices.Contains(fresh.Acting, route.ID) || fresh.Replicas != facts.size || fresh.Nonprimary != len(facts.nonprimary) {
 			t.Fatal("new placement does not reflect the killed primary or changed the pool facts", fresh)
 		}
 		n := poolObserve(t, ctx, 1, object, "", "")
@@ -432,7 +403,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 			}
 			ro := mutationConnection(t, fc.Client, ctx, fresh)
 			defer cleanuptest.Close(ro)
-			retry := request(fresh, ops...)
+			retry := profileRequest(fresh, ops...)
 			retry.ClientIncarnation = incarnation
 			retry.ModificationTime = first.ModificationTime
 			retry.Resubmit, retry.RetryAttempt = &sub, 1
@@ -477,7 +448,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				}
 				// A fresh transaction is the positive control for both byte and
 				// version oracles: the identical append must execute once more.
-				control := request(fresh, ops...)
+				control := profileRequest(fresh, ops...)
 				control.ClientIncarnation = incarnation
 				control.ModificationTime = first.ModificationTime
 				control.ModificationTime.Seconds++

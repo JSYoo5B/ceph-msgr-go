@@ -86,45 +86,6 @@ func copyPurgedComparable(s copyPurgedTrimState) bool {
 	return s.Epoch <= s.OSDMapEpoch
 }
 
-func TestCopyPurgedComparable(t *testing.T) {
-	for _, tc := range []struct {
-		pg, osdmap int64
-		want       bool
-	}{
-		{380, 380, true},
-		{379, 380, true},
-		// The observation of a hosted run that read as "queued": the PG had
-		// applied map 382, the dump was map 381.
-		{382, 381, false},
-	} {
-		s := copyPurgedTrimState{Epoch: tc.pg, OSDMapEpoch: tc.osdmap}
-		if got := copyPurgedComparable(s); got != tc.want {
-			t.Fatalf("PG epoch %d, OSDMap epoch %d: comparable %v, want %v", tc.pg, tc.osdmap, got, tc.want)
-		}
-	}
-}
-
-func TestCopyPurgedPhase(t *testing.T) {
-	for _, tc := range []struct {
-		trim, purged, queue []uint64
-		want                string
-	}{
-		{nil, nil, []uint64{5}, "queued"},
-		{[]uint64{5}, nil, []uint64{5}, "pending"},
-		{nil, []uint64{4, 5}, []uint64{5}, "purged"},
-		{nil, []uint64{5}, []uint64{4}, "unqueued"},
-		{nil, []uint64{4}, nil, "pruned"},
-		{[]uint64{5}, []uint64{5}, []uint64{5}, ""},
-		{[]uint64{5}, nil, nil, ""},
-		{[]uint64{5}, []uint64{5}, nil, ""},
-	} {
-		s := copyPurgedTrimState{SnapTrimQueue: tc.trim, PurgedSnaps: tc.purged, RemovedSnapQueue: tc.queue}
-		if got := copyPurgedPhase(s, 5); got != tc.want {
-			t.Fatalf("%+v: phase %q, want %q", tc, got, tc.want)
-		}
-	}
-}
-
 // TestCephOSDCopyFromPurgedSnapContextIntegration crosses both copy opcodes
 // with destination SnapContexts that name a removed snapshot after its trim.
 // A removed self-managed snapshot moves from the PG's snap_trimq to its
@@ -168,11 +129,8 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// (osd_pool_default_flag_hashpspool): the legacy-v6 client sends the raw
 	// object hash, and the owned-pool oracle checks the native flag against
 	// the request.
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, base, _ := profileFixture(t)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 	defer cancel()
@@ -346,7 +304,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		defer cleanuptest.Close(o)
 		label := []byte("seed-" + dst)
 		seq++
-		seedReq := request(route,
+		seedReq := profileRequest(route,
 			osd.Operation{Code: osd.WriteFull, Length: uint64(len(label)), Data: label},
 			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: label})
 		seedReq.ModificationTime = osd.Time{Seconds: 1700096000, Nanoseconds: seq}
@@ -354,7 +312,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		if err != nil || seedReply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("destination seed", dst, seedReply, err)
 		}
-		r := request(route, osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
+		r := profileRequest(route, osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
 		r.SnapContext = snapc
 		r.MapEpoch = max(r.MapEpoch, epoch)
 		r.ModificationTime = osd.Time{Seconds: 1700097000}

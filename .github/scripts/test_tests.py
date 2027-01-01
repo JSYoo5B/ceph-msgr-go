@@ -95,14 +95,33 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.select(name), {name for name in self.area("osd") if self.cases[name].suite})
         self.assertEqual(self.select("TestCephOSD*") & self.select(name), self.select(name))
 
-    def test_a_test_whose_client_is_not_built_for_the_release_is_refused(self):
-        compared = [test for test in self.others if tests.WITH_NATIVE_CLIENT.fullmatch(test)]
+    def test_go_assertions_run_even_without_the_cpp_clients(self):
+        compared = [test for test in set(self.others).union(c.test for c in self.cases.values()) if tests.WITH_NATIVE_CLIENT.fullmatch(test)]
         self.assertEqual(len(compared), 5)
-        for test in compared:  # its suites pass without it
-            self.assertTrue(self.select(test))
-            with self.subTest(test), self.assertRaisesRegex(ValueError, test + " has no test that runs on 20.2.4"):
-                self.select("smoke", test, release="20.2.4")
-        self.assertEqual(self.select("TestCephOSD*", release="20.2.4"), self.select("TestCephOSD*"))
+        for test in compared:
+            for release in tests.RELEASES:
+                with self.subTest(test=test, release=release):
+                    self.assertTrue(self.select(test, release=release))
+
+    def test_osd_profile_branches_have_legacy_and_explicit_pg_clusters(self):
+        for operation in (
+            "Resubmit", "ResubmitSnapshot", "ResubmitAfterTrim", "PoolSnapshot",
+            "CrossPoolAndNamespaceCopyFrom", "IOAcrossMonLeaderStop", "ReplicaRead", "ReplicaReadBounce",
+            "ReplicaReadPrimaryFailover", "WatchFailover", "WatchFailoverRedelivery", "WatchIntervalChange",
+            "WatchNotify", "WatchOverflow", "ListWatchers", "U64Xattr",
+            "WriteSame", "TierOpGo",
+        ):
+            test = "TestCephOSD" + operation + "Integration"
+            with self.subTest(test):
+                selected = [self.cases[name] for name in self.select(test)]
+                self.assertEqual({case.words.get("osd_profile", "legacy-v6") for case in selected},
+                                 {"legacy-v6", "replicated-pg-v8"})
+                for case in selected:
+                    if "run" in case.words:
+                        self.assertRegex(test, case.words["run"])
+                    if operation.startswith(("ReplicaRead", "WatchFailover", "WatchInterval")):
+                        self.assertEqual(case.words["osd_replicas"], "3")
+                        self.assertEqual(case.words["osd_store"], "bluestore")
 
     def test_umbrella_runs_what_tentacle_runs(self):
         for word in ("all", "smoke", *tests.AREAS):
@@ -671,8 +690,6 @@ class Commands(unittest.TestCase):
         self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
         self.assertIn("name the tests", self.plan())
         self.assertIn("no test matches", self.plan("smoke", "TestNothing"))
-        self.assertIn("has no test that runs on 20.2.4", self.plan("smoke", "TestCephOSDSparseReadIntegration", "--release", "20.2.4"))
-        self.assertIn("has no test that runs on 20.2.4", self.plan("TestCephOSDSparseReadIntegration", "--release", "all"))
         with registry("19.2.9"):  # all means the pinned ones
             self.assertEqual({job["release"] for job in self.plan("rbd", "--release", "all")}, set(tests.RELEASES))
         # No release is left out without a word.
@@ -724,13 +741,13 @@ class Commands(unittest.TestCase):
                     with self.subTest(command=command, words=words, release=release):
                         self.assertIn("18.2.7 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
         self.assertIn("18.2.7 runs only mon, mgr, mds, rbd", self.plan(case, "--release", "18.2.7", command="env"))
-        # The osd test of this pattern needs a C++ client, so 20.2.4 leaves it out. Here its area counts.
+        # A matching OSD test runs its Go assertions on every OSD release.
         pattern = "TestCeph*DWrit*eIntegration"
         self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
                          {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
         for word in (pattern, "TestCephOSDWriteSameIntegration"):
             self.assertIn(word + " needs osd, and 18.2.7 runs only mon, mgr, mds, rbd", self.plan(word, "--release", "18.2.7"))
-        self.assertEqual({job["name"] for job in self.plan(pattern, "--release", "20.2.4")}, {"rbd (crc)", "rbd (secure)"})
+        self.assertEqual(self.plan(pattern, "--release", "20.2.4"), self.plan("TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration", "--release", "20.2.4"))
         self.assertEqual(self.plan(*tests.AREAS, "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
 
     def test_a_run_by_hand_refuses_a_test_that_starts_later(self):
@@ -946,10 +963,14 @@ esac""" % (root, root)}.items():
         late = output.replace("--- SKIP", "    b_test.go:12: TestCephBIntegration needs Ceph 21, and the cluster runs 20.2.6\n--- SKIP")
         self.assertEqual(self.run_job(late, suite=True, others={"TestCephBIntegration": tests.Other("integration/osd_b_test.go")}), [])
 
-    def test_a_suite_without_the_native_clients_may_skip_their_tests(self):
+    def test_a_suite_without_the_native_clients_must_run_their_tests(self):
         test = "TestCephOSDSparseReadIntegration"
         output = self.PASSED.replace("tests: ", "tests: %s " % test) + "--- SKIP: %s (0.00s)\n" % test
-        self.assertEqual(self.run_job(output, suite=True, others={test: tests.Other("integration/osd_b_test.go")}), [])
+        self.assertEqual(self.run_job(output, suite=True, others={test: tests.Other("integration/osd_b_test.go")}), [test + ": skip"])
+        omitted = self.PASSED + "C++ comparison omitted: no matching client\n"
+        self.assertEqual(self.run_job(omitted, suite=True), [])
+        self.assertEqual(self.run_job(omitted, suite=True, words=["osd_native_clients=1"]),
+                         ["C++ comparison omitted: no matching client"])
 
     def test_a_test_that_needs_a_later_release_is_left_out_by_name(self):
         reason = "    b_test.go:12: TestCephBIntegration needs Ceph 20, and the cluster runs 19.2.8\n"

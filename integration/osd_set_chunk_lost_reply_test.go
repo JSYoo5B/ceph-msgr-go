@@ -66,7 +66,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	}
 	setup := mutationConnection(t, setupClient, ctx, route)
 	defer cleanuptest.Close(setup)
-	want := setChunkGoRefs(pools.ids[1], setChunkGoRef{source, route.Hash})
+	want := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: source, hash: route.Hash})
 
 	// Only the subject uses this gate. Its only OSD request addresses source;
 	// its object name in the request front marks the transfer, including any
@@ -116,7 +116,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	done := make(chan callResult, 1)
 	go func() {
 		reply, err := handle.Request(callCtx, request)
-		done <- callResult{reply, err}
+		done <- callResult{reply: reply, err: err}
 	}()
 	select {
 	case <-gate.Held():

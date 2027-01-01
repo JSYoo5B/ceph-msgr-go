@@ -529,16 +529,16 @@ func TestErasureOutageWitness(t *testing.T) {
 		victim, other int32
 		before, after pgIntervalObservation
 	}{
-		"victim out instead":     {facts, victim, other, victimOut, heldAt(victimOut, 31, 29)},
-		"other still live":       {facts, victim, other, stillLive, heldAt(stillLive, 31, 29)},
-		"two members out":        {facts, victim, other, twoOut, heldAt(twoOut, 31, 29)},
-		"interval changed after": {facts, victim, other, before, heldAt(before, 31, 31)},
-		"records after differ":   {facts, victim, other, before, func() pgIntervalObservation { o := heldAt(before, 31, 29); o.After.Epoch = 32; return o }()},
-		"primary moved":          {facts, victim, other, moved, heldAt(moved, 31, 29)},
-		"victim not a member":    {facts, 7, other, before, after},
-		"victim is other":        {facts, other, other, before, after},
-		"other is the primary":   {facts, victim, 3, before, after},
-		"unowned member":         {erasureFacts{size: 4, owned: []int32{1, 2, 3}, chunk: 4096}, victim, other, before, after},
+		"victim out instead":     {facts: facts, victim: victim, other: other, before: victimOut, after: heldAt(victimOut, 31, 29)},
+		"other still live":       {facts: facts, victim: victim, other: other, before: stillLive, after: heldAt(stillLive, 31, 29)},
+		"two members out":        {facts: facts, victim: victim, other: other, before: twoOut, after: heldAt(twoOut, 31, 29)},
+		"interval changed after": {facts: facts, victim: victim, other: other, before: before, after: heldAt(before, 31, 31)},
+		"records after differ":   {facts: facts, victim: victim, other: other, before: before, after: func() pgIntervalObservation { o := heldAt(before, 31, 29); o.After.Epoch = 32; return o }()},
+		"primary moved":          {facts: facts, victim: victim, other: other, before: moved, after: heldAt(moved, 31, 29)},
+		"victim not a member":    {facts: facts, victim: 7, other: other, before: before, after: after},
+		"victim is other":        {facts: facts, victim: other, other: other, before: before, after: after},
+		"other is the primary":   {facts: facts, victim: victim, other: 3, before: before, after: after},
+		"unowned member":         {facts: erasureFacts{size: 4, owned: []int32{1, 2, 3}, chunk: 4096}, victim: victim, other: other, before: before, after: after},
 	} {
 		if live, err := erasureOutageWitness(c.facts, origin, 24, c.victim, c.other, c.before, c.after); err == nil {
 			t.Fatal("outage witness accepted:", name, live)
@@ -556,8 +556,8 @@ func TestErasureReadShard(t *testing.T) {
 		k, chunk, size int
 		want           int
 	}{
-		{0, 2, 4096, 8192, 1}, {0, 3, 4096, 8192, 1}, {0, 4, 4096, 8192, 1},
-		{0, 3, 4096, 4096, -1}, {0, 3, 0, 8192, -1}, {1, 3, 4096, 100, 0}, {0, 1, 4096, 8192, -1},
+		{shard: 0, k: 2, chunk: 4096, size: 8192, want: 1}, {shard: 0, k: 3, chunk: 4096, size: 8192, want: 1}, {shard: 0, k: 4, chunk: 4096, size: 8192, want: 1},
+		{shard: 0, k: 3, chunk: 4096, size: 4096, want: -1}, {shard: 0, k: 3, chunk: 0, size: 8192, want: -1}, {shard: 1, k: 3, chunk: 4096, size: 100, want: 0}, {shard: 0, k: 1, chunk: 4096, size: 8192, want: -1},
 	} {
 		route.Shard = c.shard
 		if got := erasureReadShard(route, c.k, c.chunk, c.size); got != c.want {
@@ -623,12 +623,12 @@ func TestErasureIntervalHeldThrough(t *testing.T) {
 		changed bool
 		ok      bool
 	}{
-		"held at once":            {[]pgIntervalObservation{held}, 1, false, true},
-		"held after one behind":   {[]pgIntervalObservation{behind, held}, 2, false, true},
-		"changed after one":       {[]pgIntervalObservation{behind, changed, held}, 2, true, false},
-		"changed, held again":     {[]pgIntervalObservation{changed, held}, 1, true, false},
-		"never complete":          {[]pgIntervalObservation{behind, behind, behind}, 3, false, false},
-		"never complete, no more": {[]pgIntervalObservation{behind, behind, behind, held}, 3, false, false},
+		"held at once":            {seen: []pgIntervalObservation{held}, attempt: 1, changed: false, ok: true},
+		"held after one behind":   {seen: []pgIntervalObservation{behind, held}, attempt: 2, changed: false, ok: true},
+		"changed after one":       {seen: []pgIntervalObservation{behind, changed, held}, attempt: 2, changed: true, ok: false},
+		"changed, held again":     {seen: []pgIntervalObservation{changed, held}, attempt: 1, changed: true, ok: false},
+		"never complete":          {seen: []pgIntervalObservation{behind, behind, behind}, attempt: 3, changed: false, ok: false},
+		"never complete, no more": {seen: []pgIntervalObservation{behind, behind, behind, held}, attempt: 3, changed: false, ok: false},
 	} {
 		calls, pauses := 0, 0
 		o, n, err := erasureAwaitHeldThrough(func() pgIntervalObservation { calls++; return c.seen[calls-1] }, route, 3, func() { pauses++ })
@@ -704,10 +704,10 @@ func TestErasureObserveThrough(t *testing.T) {
 		changed bool
 		ok      bool
 	}{
-		"held":                     {[]pgIntervalObservation{heldAt(receipt.OriginObservation, 29, 24)}, false, true},
-		"repeered between":         {[]pgIntervalObservation{heldAt(receipt.OriginObservation, 29, 27)}, true, false},
-		"incomplete, then changed": {[]pgIntervalObservation{behind, heldAt(receipt.OriginObservation, 29, 27)}, true, false},
-		"incomplete, then held":    {[]pgIntervalObservation{behind, heldAt(receipt.OriginObservation, 29, 24)}, false, true},
+		"held":                     {seen: []pgIntervalObservation{heldAt(receipt.OriginObservation, 29, 24)}, changed: false, ok: true},
+		"repeered between":         {seen: []pgIntervalObservation{heldAt(receipt.OriginObservation, 29, 27)}, changed: true, ok: false},
+		"incomplete, then changed": {seen: []pgIntervalObservation{behind, heldAt(receipt.OriginObservation, 29, 27)}, changed: true, ok: false},
+		"incomplete, then held":    {seen: []pgIntervalObservation{behind, heldAt(receipt.OriginObservation, 29, 24)}, changed: false, ok: true},
 	} {
 		var order []string
 		observed := 0

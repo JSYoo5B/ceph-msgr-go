@@ -74,6 +74,21 @@ class SoakReceiptsTests(unittest.TestCase):
     def verify(self):
         return receipts.verify(self.root, self.sha, self.image, self.duration)
 
+    def test_steady_needs_an_unknown_append(self):
+        self.change("osd-soak-v1-steady-workload.json", lambda r: r["counters"].update(unknowns=0))
+        with self.assertRaisesRegex(ValueError, "missing unknown append"):
+            self.verify()
+
+    def test_failover_needs_an_observed_effect(self):
+        self.change("osd-soak-v1-failover-workload.json", lambda r: r["counters"].update(unknowns=0, replacements=0, resent=0))
+        with self.assertRaisesRegex(ValueError, "missing failover exercise"):
+            self.verify()
+
+    def test_regressing_expiry_is_a_failure(self):
+        self.change("osd-soak-v1-steady-monitor.json", lambda r: r["renewals"][0]["auth"].update(regressions=1))
+        with self.assertRaisesRegex(ValueError, "invalid auth renewal"):
+            self.verify()
+
     def test_complete_eight_observations(self):
         result = self.verify()
         self.assertEqual(result["observations"], 8)

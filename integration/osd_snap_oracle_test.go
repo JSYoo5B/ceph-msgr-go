@@ -39,7 +39,7 @@ func (c snapOracleContext) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Seq   uint64   `json:"seq"`
 		Snaps []uint64 `json:"snaps"`
-	}{c.Seq, snaps})
+	}{Seq: c.Seq, Snaps: snaps})
 }
 
 // snapOracleAction extends the shared OMAP write action with the data/xattr

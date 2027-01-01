@@ -6,12 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +13,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type omapWriteState struct {
@@ -128,30 +127,8 @@ type omapWriteReceipt struct {
 
 func nativeOmapWrite(t *testing.T, ctx context.Context, base osdFixtureOracle, mode string, input omapWriteInput) omapWriteReceipt {
 	t.Helper()
-	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	data, err := json.Marshal(input)
-	if err != nil || len(data) > 1<<20 {
-		t.Fatal("bounded OMAP write native input", err)
-	}
-	if err := os.Remove(filepath.Join(dir, "osd-omap-write-result.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if err := testcluster.ControlDaemonInput(ctx, dir, "verify", "osd-omap-write", mode, testcluster.ControlInput{Name: "osd-omap-write-input.json", Data: data, Private: true}); err != nil {
-		t.Fatal("native OMAP write "+mode, err)
-	}
-	f, err := os.Open(filepath.Join(dir, "osd-omap-write-result.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(f)
-	data, err = io.ReadAll(io.LimitReader(f, (512<<10)+1))
-	if err != nil || len(data) > 512<<10 {
-		t.Fatal("OMAP write native receipt exceeds bound", err)
-	}
 	var result omapWriteReceipt
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatal(err)
-	}
+	osdOracleControl(t, ctx, "osd-omap-write", mode, "osd-omap-write-input.json", "osd-omap-write-result.json", input, &result)
 	source := testcluster.FixtureRelease(t).Commit
 	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) {
 		t.Fatal("native OMAP write receipt provenance differs")
@@ -225,7 +202,7 @@ func equalOmapModel(got, want map[string][]byte) bool {
 // TestCephOSDOmapWritesIntegration checks OMAPGETHEADER, OMAPSETVALS,
 // OMAPSETHEADER, OMAPCLEAR and OMAPRMKEYS against complete native observations
 // (bytes, stat2, user version, xattrs, OMAP and the raw header through rados
-// getomapheader), and mirrors the C-expressible vectors on a native object. An
+// getomapheader), and mirrors the seed and FAILOK clear vectors on a native object. An
 // empty SETVALS, RMKEYS or SETHEADER still commits (version and mtime
 // advance); SETHEADER creates an absent object; RMKEYS or CLEAR on an absent
 // object is -2.
@@ -341,7 +318,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 			t.Error("bounded OMAP write acceptance evidence", err, len(data))
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, "osd-omap-write-results.json"), data, 0644); err != nil {
+		if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-omap-write-results.json"), data); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -442,14 +419,10 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 			if write && tc.code == 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("successful OMAP mutation reply lacks ONDISK")
 			}
+			if err := checkOperationResults(tc.ops, reply.Operations, tc.results); err != nil {
+				t.Fatal(err)
+			}
 			for i, result := range reply.Operations {
-				want := int32(0)
-				if tc.results != nil {
-					want = tc.results[i]
-				}
-				if result.Code != tc.ops[i].Code || result.Result != want && tc.code == 0 {
-					t.Fatalf("OMAP per-op result differs: op=%d code=%x result=%d want=%d", i, result.Code, result.Result, want)
-				}
 				t.Logf("op=%d code=%x result=%d length=%d payload=%d", i, result.Code, result.Result, result.Length, result.PayloadLength)
 			}
 			if tc.reads != nil {
@@ -528,7 +501,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 		// Pinned PrimaryLogPG.cc:4287-4321 bounds every RETURNVEC output of a
 		// successful mutation vector by osd_max_write_op_reply_len (64 bytes by
 		// default), then replies EOVERFLOW without submitting the transaction.
-		{name: "oversized read output refuses mutation vector without commit", object: main, code: -75, cachedAdvance: true,
+		{name: "oversized read output refuses mutation vector without commit", object: main, code: -75, results: []int32{0, -75, 0, 0, 0, 0}, cachedAdvance: true,
 			ops: []osd.Operation{getHeader, {Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 128, MaxOutputBytes: 64 << 10}}, {Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"", "a", "never"}, MaxOutputBytes: 64 << 10}}, set(cephosd.OmapEntry{Key: "c", Value: []byte("c")}), remove("a", "never"), setHeader(header2)},
 			reads: func(t *testing.T, reply osd.Reply, before omapWriteState) {
 				ops := reply.Operations
@@ -567,7 +540,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 		{name: "empty set map is an executed mutation", object: main, ops: []osd.Operation{set()}},
 		{name: "empty removal set is an executed mutation", object: main, ops: []osd.Operation{remove()}},
 		{name: "empty header is not clear", object: main, ops: []osd.Operation{setHeader([]byte{})}, apply: func(o string) { headers[o] = []byte{} }},
-		{name: "failed guard rolls back staged OMAP writes", object: main, code: -75,
+		{name: "failed guard rolls back staged OMAP writes", object: main, code: -75, results: []int32{0, 0, -75},
 			ops: []osd.Operation{set(cephosd.OmapEntry{Key: "rollback", Value: []byte("x")}), setHeader([]byte("rollback")), {Code: osd.AssertVersion, Version: 1 << 40}}},
 		{name: "set header creates missing object", object: absent[0], ops: []osd.Operation{setHeader([]byte("created-header"))},
 			apply: func(o string) { models[o], headers[o] = map[string][]byte{}, []byte("created-header") }},

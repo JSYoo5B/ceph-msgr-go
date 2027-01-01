@@ -22,11 +22,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	show := ceph.Command{JSON: []byte(`{"prefix":"config help","format":"json"}`)}

@@ -75,11 +75,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("SPARSE_READ compound acceptance requires a replicated pool; EC is outside this subset")
 	}
@@ -229,8 +225,8 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		name string
 		set  func(*osd.Request)
 	}{
-		{"balance", func(r *osd.Request) { r.BalanceReads = true }},
-		{"localize", func(r *osd.Request) { r.LocalizeReads = true }},
+		{name: "balance", set: func(r *osd.Request) { r.BalanceReads = true }},
+		{name: "localize", set: func(r *osd.Request) { r.LocalizeReads = true }},
 	}
 	librbd := []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}
 	fadvise := []osd.Operation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}
@@ -243,13 +239,13 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		ops     []osd.Operation
 	}
 	cells := []cell{
-		{"head-librbd-mixed", clone, 0, "", librbd},
-		{"head-fadvise-each", clone, 0, "", fadvise},
-		{"head-unchanged", unchanged, 0, "", []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
-		{"snap-clone-librbd-mixed", clone, snap.SnapID, snapName, librbd},
-		{"snap-clone-size-clips", clone, snap.SnapID, snapName, []osd.Operation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
-		{"snap-unchanged-resolves-head", unchanged, snap.SnapID, snapName, []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
-		{"snap-above-seq-resolves-head", clone, snap.SnapID + 1000, "", librbd},
+		{name: "head-librbd-mixed", object: clone, snap: 0, observe: "", ops: librbd},
+		{name: "head-fadvise-each", object: clone, snap: 0, observe: "", ops: fadvise},
+		{name: "head-unchanged", object: unchanged, snap: 0, observe: "", ops: []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
+		{name: "snap-clone-librbd-mixed", object: clone, snap: snap.SnapID, observe: snapName, ops: librbd},
+		{name: "snap-clone-size-clips", object: clone, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
+		{name: "snap-unchanged-resolves-head", object: unchanged, snap: snap.SnapID, observe: snapName, ops: []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
+		{name: "snap-above-seq-resolves-head", object: clone, snap: snap.SnapID + 1000, observe: "", ops: librbd},
 	}
 	// check sends one cell with one flag to one member and compares it with
 	// the native model.
@@ -373,9 +369,9 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		if reflect.DeepEqual(after.SparseMap.State, headBefore[clone].SparseMap.State) {
 			t.Fatal("native head did not change with the bouncing write")
 		}
-		head := cell{"bounce-head", clone, 0, "", librbd}
-		clipped := cell{"bounce-head-eof", clone, 0, "", []osd.Operation{sr(0x24000, 0x10000), rd(0x30000, 16)}}
-		atSnap := cell{"bounce-snap-clone", clone, snap.SnapID, snapName, librbd}
+		head := cell{name: "bounce-head", object: clone, snap: 0, observe: "", ops: librbd}
+		clipped := cell{name: "bounce-head-eof", object: clone, snap: 0, observe: "", ops: []osd.Operation{sr(0x24000, 0x10000), rd(0x30000, 16)}}
+		atSnap := cell{name: "bounce-snap-clone", object: clone, snap: snap.SnapID, observe: snapName, ops: librbd}
 		for _, id := range primaries[clone].Acting {
 			route := routes[clone][id]
 			for _, flag := range flags {
@@ -455,18 +451,18 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 			configure func(*osd.Request)
 			ops       []osd.Operation
 		}{
-			"snapdir": {func(r *osd.Request) { balance(r); r.ReadSnapshot = ^uint64(0) }, baseline},
-			"snapcontext": {func(r *osd.Request) {
+			"snapdir": {configure: func(r *osd.Request) { balance(r); r.ReadSnapshot = ^uint64(0) }, ops: baseline},
+			"snapcontext": {configure: func(r *osd.Request) {
 				balance(r)
 				r.ReadSnapshot = snap.SnapID
 				r.SnapContext = osd.SnapContext{Sequence: snap.SnapID, Snapshots: []uint64{snap.SnapID}}
-			}, baseline},
-			"retry":   {func(r *osd.Request) { balance(r); r.RetryAttempt = 1 }, baseline},
-			"failok":  {balance, []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
-			"stat":    {balance, []osd.Operation{sr(0, 8), {Code: osd.Stat}}},
-			"mapext":  {func(r *osd.Request) { r.LocalizeReads = true }, []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
-			"isdirty": {balance, []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
-			"write":   {balance, []osd.Operation{sr(0, 8), {Code: osd.Write, Length: 1, Data: []byte{1}}}},
+			}, ops: baseline},
+			"retry":   {configure: func(r *osd.Request) { balance(r); r.RetryAttempt = 1 }, ops: baseline},
+			"failok":  {configure: balance, ops: []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
+			"stat":    {configure: balance, ops: []osd.Operation{sr(0, 8), {Code: osd.Stat}}},
+			"mapext":  {configure: func(r *osd.Request) { r.LocalizeReads = true }, ops: []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
+			"isdirty": {configure: balance, ops: []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
+			"write":   {configure: balance, ops: []osd.Operation{sr(0, 8), {Code: osd.Write, Length: 1, Data: []byte{1}}}},
 		} {
 			reply, err := send(replica, tc.configure, tc.ops...)
 			var server *osd.Error

@@ -20,11 +20,8 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("k=2,m=1 with overwrites needs three BlueStore OSDs")
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, _, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, _, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	t.Cleanup(func() {
@@ -55,7 +52,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, route)
 	defer cleanuptest.Close(o)
 	send := func(configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
-		r := request(route, ops...)
+		r := profileRequest(route, ops...)
 		if ops[0].Code != osd.Read && ops[0].Code != osd.ListSnapshots {
 			r.ModificationTime = osd.Time{Seconds: 1700003200}
 		}

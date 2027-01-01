@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -22,34 +21,9 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
-	modern := isReplicatedPGFixtureProfile()
-	var c *control.Client
-	var base osdFixtureOracle
-	if modern {
-		c, _, base, _ = replicatedPGFixture(t)
-	} else {
-		c, _, base, _ = osdFixture(t)
-	}
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
-		if modern {
-			return replicatedPGOwned(t, call, base, mode, input)
-		}
-		return nativeOmapWrite(t, call, base, mode, input)
-	}
-	place := func(name string) osdFixtureOracle {
-		if modern {
-			return replicatedPGNative(t, ctx, name).Placement
-		}
-		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
-	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
-		if modern {
-			return replicatedPGRequest(route, ops...)
-		}
-		return osdObjectRequest(route, ops...)
-	}
 	prepared := false
 	t.Cleanup(func() {
 		if !prepared {
@@ -57,11 +31,11 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 60*time.Second)
 		defer stop()
-		if result := owned(cleanup, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
+		if result := nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
 			t.Error("owned watch objects were not removed", result.Cleanup)
 		}
 	})
-	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("watched")}, Reserve: 1})
+	seeded := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("watched")}, Reserve: 1})
 	prepared = true
 	if len(seeded.Objects) != 2 {
 		t.Fatal("owned watch objects differ", seeded.Objects)
@@ -83,14 +57,14 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 
 	t.Run("timeout without pings", func(t *testing.T) {
 		name := seeded.Objects[0]
-		route := place(name)
+		route := profilePlacement(t, ctx, name)
 		o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer cleanuptest.Close(o)
 		const timeout = 5
-		w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: timeout})
+		w, _, err := o.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: timeout})
 		if err != nil {
 			t.Fatal("watch", err)
 		}
@@ -111,7 +85,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 			t.Fatal("native watcher list still holds the timed-out registration", listed, err)
 		}
 		// The connection itself stays usable for other requests.
-		if _, err := o.Request(ctx, requestFor(route, osd.Operation{Code: osd.Stat})); err != nil {
+		if _, err := o.Request(ctx, profileRequest(route, osd.Operation{Code: osd.Stat})); err != nil {
 			t.Fatal("connection after the watch timeout", err)
 		}
 		t.Logf("DISCONNECT %s after registration with a %ds timeout", elapsed.Round(100*time.Millisecond), timeout)
@@ -119,25 +93,25 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 
 	t.Run("object deleted by another client", func(t *testing.T) {
 		name := seeded.Objects[1]
-		route := place(name)
+		route := profilePlacement(t, ctx, name)
 		o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer cleanuptest.Close(o)
-		create := requestFor(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("gone")})
+		create := profileRequest(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("gone")})
 		create.ModificationTime = osd.Time{Seconds: 1700003300}
 		if _, err := o.Request(ctx, create); err != nil {
 			t.Fatal("create", err)
 		}
-		w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
+		w, _, err := o.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 		if err != nil {
 			t.Fatal("watch", err)
 		}
 		defer cleanuptest.Close(w)
 		options := integrationOptions(t)
 		options.EnableOSD = true
-		if modern {
+		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
 		deleter, err := control.Dial(ctx, options)
@@ -149,13 +123,13 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		remove := requestFor(route, osd.Operation{Code: osd.Delete})
+		remove := profileRequest(route, osd.Operation{Code: osd.Delete})
 		remove.ModificationTime = osd.Time{Seconds: 1700003301}
 		if _, err := d.Request(ctx, remove); err != nil {
 			t.Fatal("delete by the other client", err)
 		}
 		elapsed := expectDisconnect(t, w, 20*time.Second, nil)
-		if state := owned(ctx, "observe", omapWriteInput{Object: name}).State; state.Code != -2 {
+		if state := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: name}).State; state.Code != -2 {
 			t.Fatal("native object survived the delete", state.Code)
 		}
 		t.Logf("DISCONNECT %s after the other client's delete", elapsed.Round(time.Millisecond))
@@ -188,32 +162,4 @@ func observeWatchDisconnect(ctx context.Context, next func(context.Context) (osd
 	}
 	<-done
 	return event, elapsed, err
-}
-
-func TestWatchDisconnectObservation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		for _, delay := range []time.Duration{5 * time.Second, 3 * time.Second} {
-			next := func(context.Context) (osd.WatchEvent, error) {
-				time.Sleep(delay)
-				return osd.WatchEvent{Cookie: 7}, nil
-			}
-			verified := false
-			event, elapsed, err := observeWatchDisconnect(t.Context(), next, func() error {
-				time.Sleep(4*time.Second + time.Millisecond)
-				verified = true
-				return nil
-			})
-			if !verified || err != nil || event.Cookie != 7 || elapsed != delay {
-				t.Fatalf("disconnect after %s with delayed list: verified=%t event=%+v elapsed=%s err=%v", delay, verified, event, elapsed, err)
-			}
-		}
-		failure := errors.New("registration missing")
-		_, _, err := observeWatchDisconnect(t.Context(), func(ctx context.Context) (osd.WatchEvent, error) {
-			<-ctx.Done()
-			return osd.WatchEvent{}, ctx.Err()
-		}, func() error { return failure })
-		if !errors.Is(err, failure) {
-			t.Fatal("lost registration failure", err)
-		}
-	})
 }

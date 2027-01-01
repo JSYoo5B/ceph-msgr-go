@@ -251,12 +251,16 @@ func TestCephOSDObjectBackoffFailoverIntegration(t *testing.T) {
 	var connections []*osd.Connection
 	var pendingCancels []context.CancelFunc
 	prepared, scoped := false, false
+	cleanupStarted := false
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 4*time.Minute)
 		defer stop()
 		dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 		// Publish the receipt even when a cleanup helper stops this goroutine.
 		defer func() {
+			if cleanupStarted && !evidence.Cleaned {
+				evidence.CleanupFailures = append(evidence.CleanupFailures, "owned-object cleanup incomplete")
+			}
 			data, err := json.Marshal(evidence)
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(dir, "osd-object-backoff-results.json"), data)
@@ -292,16 +296,16 @@ func TestCephOSDObjectBackoffFailoverIntegration(t *testing.T) {
 		}
 		if prepared && (!scoped || evidence.Restored) {
 			waitOSDFixtureClean(t, cleanup, base)
-			evidence.CleanupFailures = append(evidence.CleanupFailures, "owned-object cleanup started")
-			evidence.Cleaned = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
-			evidence.CleanupFailures = evidence.CleanupFailures[:len(evidence.CleanupFailures)-1]
+			cleanupStarted = true
+			evidence.Cleaned = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
+
 			if !evidence.Cleaned {
 				t.Error("native object backoff owned-object cleanup incomplete")
 			}
 		}
 	})
 
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte{0, 255, 'o', 'b', 'j', '-', 'b', 'o'}}, Reserve: 8})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte{0, 255, 'o', 'b', 'j', '-', 'b', 'o'}}, Reserve: 8})
 	prepared = true
 	if len(owned.Objects) != 9 {
 		t.Fatal("object backoff ownership requires one seeded and eight reserved objects", owned.Objects)
@@ -449,7 +453,7 @@ samePGPair:
 	pendingCancels = append(pendingCancels, pendingCancel)
 	done := make(chan completion, 1)
 	sent := time.Now()
-	go func() { r, e := o.Request(pendingCtx, original); done <- completion{r, e} }()
+	go func() { r, e := o.Request(pendingCtx, original); done <- completion{reply: r, err: e} }()
 	eventCtx, stopEvent := context.WithTimeout(ctx, 30*time.Second)
 	block, err := o.NextBackoff(eventCtx)
 	stopEvent()
@@ -509,62 +513,77 @@ samePGPair:
 		statY.GlobalID != block.GlobalID || readY.GlobalID != block.GlobalID || readY.Transaction <= statY.Transaction {
 		t.Fatal("same session unrelated-object READ lost native bytes/version or authenticated request identity", readY, statY, nativeY.Actual)
 	}
-	// This new matching request is known unsent. Session.Call still allocates
-	// a submission TID; no wire reply TID or raw reply exists for the refusal.
-	blockedStat := replicatedPGRequest(route, osd.Operation{Code: osd.Stat})
-	blockedStat.ClientIncarnation = 85
-	reply, err := o.Request(ctx, blockedStat)
-	evidence.Replies["same-session-blocked-object-stat"] = reply
-	evidence.Errors["same-session-blocked-object-stat"] = fmt.Sprint(err)
-	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, osd.ErrBackoff) || errors.As(err, &unknown) || reply.Submission.Transaction <= readY.Transaction ||
-		reply.Submission.GlobalID != block.GlobalID || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
-		reply.Submission.ClientIncarnation != blockedStat.ClientIncarnation || reply.Submission.MapEpoch != blockedStat.MapEpoch ||
-		!reflect.DeepEqual(reply.Submission.Placement, blockedStat.Placement) {
-		t.Fatal("matching object on the blocked session was not a known local unsent refusal", reply, err)
-	}
-	select {
-	case completed := <-done:
-		t.Fatal("original blocked mutation completed while the stale replica was paused", completed.reply, completed.err)
-	default:
-	}
-	afterY := replicatedPGNative(t, ctx, y)
-	evidence.Snapshots["same-session-other-after"] = afterY.Actual
-	if !reflect.DeepEqual(afterY.Actual, nativeY.Actual) {
-		t.Fatal("same session unrelated-object reads changed native bytes/version/mtime", nativeY.Actual, afterY.Actual)
-	}
-	// Another session to the same primary has no daemon backoff: an unrelated
-	// stat and a read of the degraded (primary-readable) object proceed.
-	otherStat, err := o2.Request(ctx, replicatedPGRequest(routeY, osd.Operation{Code: osd.Stat}))
-	evidence.Replies["other-session-other-object-stat"] = otherStat
-	if err != nil {
-		t.Fatal("other session stat of an unrelated object during object BLOCK", err)
-	}
-	checkReplicatedPGReply(t, otherStat, routeY)
-	readX, err := o2.Request(ctx, replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(baseX))}))
-	evidence.Replies["other-session-degraded-read"] = readX
-	if err != nil || len(readX.Operations) != 1 || !bytes.Equal(readX.Operations[0].Data, baseX) {
-		t.Fatal("other session read of the degraded object during BLOCK", readX, err)
-	}
-	// Native exact-source ACK reception at the PG boundary.
-	for deadline := time.Now().Add(15 * time.Second); ; {
-		var history struct {
-			Acks []objectBackoffAck `json:"acks"`
+	checkBlockedRequest := func() {
+		t.Helper()
+		// This new matching request is known unsent. Session.Call still allocates
+		// a submission TID; no wire reply TID or raw reply exists for the refusal.
+		blockedStat := replicatedPGRequest(route, osd.Operation{Code: osd.Stat})
+		blockedStat.ClientIncarnation = 85
+		reply, err := o.Request(ctx, blockedStat)
+		evidence.Replies["same-session-blocked-object-stat"] = reply
+		evidence.Errors["same-session-blocked-object-stat"] = fmt.Sprint(err)
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.Is(err, osd.ErrBackoff) || errors.As(err, &unknown) || reply.Submission.Transaction <= readY.Transaction ||
+			reply.Submission.GlobalID != block.GlobalID || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
+			reply.Submission.ClientIncarnation != blockedStat.ClientIncarnation || reply.Submission.MapEpoch != blockedStat.MapEpoch ||
+			!reflect.DeepEqual(reply.Submission.Placement, blockedStat.Placement) {
+			t.Fatal("matching object on the blocked session was not a known local unsent refusal", reply, err)
 		}
-		objectBackoffMust(t, ctx, "ack-history", map[string]any{"osd": primary, "object": x, "pgid": route.PGID}, &history)
-		for i := range history.Acks {
-			a := history.Acks[i]
-			if a.Client == "client."+strconv.FormatUint(block.GlobalID, 10) && a.ID == block.ID && a.MapEpoch == block.MapEpoch && a.PGID == route.PGID && a.SingleObject && a.ReachedPG {
-				evidence.GoAck = &a
+		select {
+		case completed := <-done:
+			t.Fatal("original blocked mutation completed while the stale replica was paused", completed.reply, completed.err)
+		default:
+		}
+		afterY := replicatedPGNative(t, ctx, y)
+		evidence.Snapshots["same-session-other-after"] = afterY.Actual
+		if !reflect.DeepEqual(afterY.Actual, nativeY.Actual) {
+			t.Fatal("same session unrelated-object reads changed native bytes/version/mtime", nativeY.Actual, afterY.Actual)
+		}
+	}
+	checkBlockedRequest()
+
+	checkOtherSession := func() {
+		t.Helper()
+		// Another session to the same primary has no daemon backoff: an unrelated
+		// stat and a read of the degraded (primary-readable) object proceed.
+		otherStat, err := o2.Request(ctx, replicatedPGRequest(routeY, osd.Operation{Code: osd.Stat}))
+		evidence.Replies["other-session-other-object-stat"] = otherStat
+		if err != nil {
+			t.Fatal("other session stat of an unrelated object during object BLOCK", err)
+		}
+		checkReplicatedPGReply(t, otherStat, routeY)
+		readX, err := o2.Request(ctx, replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(baseX))}))
+		evidence.Replies["other-session-degraded-read"] = readX
+		if err != nil || len(readX.Operations) != 1 || !bytes.Equal(readX.Operations[0].Data, baseX) {
+			t.Fatal("other session read of the degraded object during BLOCK", readX, err)
+		}
+	}
+	checkOtherSession()
+
+	waitForBackoffAck := func() {
+		t.Helper()
+		// Native exact-source ACK reception at the PG boundary.
+		for deadline := time.Now().Add(15 * time.Second); ; {
+			var history struct {
+				Acks []objectBackoffAck `json:"acks"`
+			}
+			objectBackoffMust(t, ctx, "ack-history", map[string]any{"osd": primary, "object": x, "pgid": route.PGID}, &history)
+			for i := range history.Acks {
+				a := history.Acks[i]
+				if a.Client == "client."+strconv.FormatUint(block.GlobalID, 10) && a.ID == block.ID && a.MapEpoch == block.MapEpoch && a.PGID == route.PGID && a.SingleObject && a.ReachedPG {
+					evidence.GoAck = &a
+				}
+			}
+			if evidence.GoAck != nil || !pollAgain(deadline, time.Second) {
+				break
 			}
 		}
-		if evidence.GoAck != nil || !pollAgain(deadline, time.Second) {
-			break
+		if evidence.GoAck == nil {
+			t.Fatal("native history lacks the Go original-epoch ACK_BLOCK for the object")
 		}
 	}
-	if evidence.GoAck == nil {
-		t.Fatal("native history lacks the Go original-epoch ACK_BLOCK for the object")
-	}
+	waitForBackoffAck()
+
 	// Native librados client on the same object, and an unrelated native stat.
 	tailNative := []byte("native-once")
 	objectBackoffMust(t, ctx, "native-start", map[string]any{"object": x, "label": "block", "data": base64.StdEncoding.EncodeToString(tailNative)}, nil)
@@ -653,6 +672,7 @@ samePGPair:
 	case <-time.After(3 * time.Second):
 	}
 	pendingCancel()
+	var unknown *messenger.OutcomeUnknownError
 	first := <-done
 	evidence.Replies["blocked-original"] = first.reply
 	evidence.Errors["blocked-original"] = fmt.Sprint(first.err)
@@ -714,7 +734,7 @@ samePGPair:
 	pending2Ctx, pending2Cancel := context.WithTimeout(ctx, 90*time.Second)
 	pendingCancels = append(pendingCancels, pending2Cancel)
 	done2 := make(chan completion, 1)
-	go func() { r, e := o3.Request(pending2Ctx, original2); done2 <- completion{r, e} }()
+	go func() { r, e := o3.Request(pending2Ctx, original2); done2 <- completion{reply: r, err: e} }()
 	goClient := "client." + strconv.FormatUint(c.Snapshot().GlobalID, 10)
 	for deadline := time.Now().Add(20 * time.Second); ; {
 		var r struct {

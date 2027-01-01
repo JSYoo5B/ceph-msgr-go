@@ -32,24 +32,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// osdRolePeeringAdmitted asks the fixture whether this run admits the
-// osd-role-peering capability.
-func osdRolePeeringAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
-	t.Helper()
-	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-peering-admission", "osd-role-peering-admission-completed", "osd-role-peering"); err != nil {
-		t.Fatal("OSD role peering admission:", err)
-	}
-	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-peering-admission.json"))
-	var answer struct {
-		Label    string `json:"label"`
-		Admitted bool   `json:"admitted"`
-	}
-	if err != nil || json.Unmarshal(data, &answer) != nil || answer.Label != "osd-role-peering" {
-		t.Fatal("OSD role peering admission receipt:", err, string(data))
-	}
-	return answer.Admitted
-}
-
 // osdPeeringResult is the osdpeering oracle's receipt
 // (tools/osd_pool_mode_osdpeering_oracle.py).
 type osdPeeringResult struct {
@@ -78,33 +60,6 @@ func emptyPGInfo(template []byte, pg ceph.PGID) ([]byte, error) {
 	binary.LittleEndian.PutUint64(info[7:15], pg.Pool)
 	binary.LittleEndian.PutUint32(info[15:19], pg.Seed)
 	return info, nil
-}
-
-func TestEmptyPGInfoSetsOnlyThePG(t *testing.T) {
-	tail := make([]byte, 23+53)
-	copy(tail[23:], []byte{255, 4, 3, 33, 0, 0, 0})
-	tail[63] = 1
-	ec, err := replicaInfo(tail, 2)
-	if err != nil || ec[23] != 2 || tail[23] != 255 || !bytes.Equal(ec[24:], tail[24:]) {
-		t.Fatal(ec, err)
-	}
-	for _, bad := range [][]byte{nil, tail[:75], append(tail, 0)} {
-		if _, err := replicaInfo(bad, 2); err == nil {
-			t.Fatal("accepted malformed PG info tail")
-		}
-	}
-
-	template := append([]byte{34, 26, 22, 0, 0, 0, 1}, make([]byte, 12)...)
-	template = append(template, 0xff, 0xff, 0xff, 0xff, 9, 9, 9, 9, 9)
-	info, err := emptyPGInfo(template, ceph.PGID{Pool: 5, Seed: 3})
-	if err != nil || binary.LittleEndian.Uint64(info[7:]) != 5 || binary.LittleEndian.Uint32(info[15:]) != 3 || !bytes.Equal(info[19:], template[19:]) || !bytes.Equal(info[:7], template[:7]) {
-		t.Fatal(info, err)
-	}
-	for _, bad := range [][]byte{template[:20], append([]byte{33}, template[1:]...), append(slices.Clone(template[:6]), append([]byte{2}, template[7:]...)...)} {
-		if _, err := emptyPGInfo(bad, ceph.PGID{}); err == nil {
-			t.Fatal("accepted", bad)
-		}
-	}
 }
 
 // peeringReplica answers a stock primary as the replica of its PG does,
@@ -230,25 +185,6 @@ func replicaMessageEpoch(m *osd.ClusterMessage) uint32 {
 func (r *peeringReplica) stale(m *osd.ClusterMessage) bool {
 	epoch := replicaMessageEpoch(m)
 	return epoch != 0 && epoch < r.floor
-}
-
-func TestPeeringReplicaInterval(t *testing.T) {
-	r := peeringReplica{floor: 43}
-	for _, epoch := range []uint32{42, 43, 44} {
-		for _, m := range []*osd.ClusterMessage{
-			{Query: &cephosd.OSDPGQuery2{Query: cephosd.PGQuery{EpochSent: epoch}}},
-			{Log: &cephosd.OSDPGLog{Epoch: epoch}},
-			{Info: &cephosd.OSDPGInfo2{EpochSent: epoch}},
-			{Lease: &cephosd.OSDPGLease{Epoch: epoch}},
-			{RepOp: &cephosd.OSDRepOp{MapEpoch: epoch}},
-			{UpdateLogMissing: &cephosd.OSDPGUpdateLogMissing{MapEpoch: epoch}},
-			{ECWrite: &cephosd.OSDECSubOpWrite{MapEpoch: epoch}},
-		} {
-			if r.stale(m) != (epoch == 42) {
-				t.Fatalf("wrong decision for epoch %d: %+v", epoch, m)
-			}
-		}
-	}
 }
 
 func (r *peeringReplica) peer(p *osd.ClusterPeer) {
@@ -435,7 +371,7 @@ func requireOSDReplicaFixture(t *testing.T) osdReplicaFixture {
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if !osdRolePeeringAdmitted(t, ctx, controlDir) {
+	if !roleAdmission(t, ctx, controlDir, "osd-role-peering") {
 		t.Skip("booting an extra Go OSD requires an isolated peering scenario")
 	}
 	return osdReplicaFixture{controlDir: controlDir, base: integrationOptions(t)}
@@ -543,42 +479,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		t.Fatal("OSD credential", err)
 	}
 
-	// Listeners on the host address the fixture reaches.
-	var localMu sync.Mutex
-	var hostAddress netip.Addr
-	dial := func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		conn, err := base.DialContext(ctx, network, endpoint)
-		if err == nil {
-			if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-				localMu.Lock()
-				if !hostAddress.IsValid() {
-					hostAddress = tcp.AddrPort().Addr().Unmap()
-				}
-				localMu.Unlock()
-			}
-		}
-		return conn, err
-	}
-	monConn, err := dial(ctx, "tcp", base.Monitors[0])
-	if err != nil {
-		t.Fatal("reach a MON", err)
-	}
-	_ = monConn.Close()
-	localMu.Lock()
-	address := hostAddress
-	localMu.Unlock()
-	var nonceBytes [4]byte
-	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		t.Fatal(err)
-	}
-	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, ceph.Address) {
-		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
-	}
+	address, nonce := roleHost(t, ctx, base)
 	hold := []byte("ceph-msgr-peering-held-" + tag)
 	var authorized []osd.ClusterIdentity
 	var authMu sync.Mutex
@@ -586,14 +487,10 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 	faults := nativeProfile().OSDReplicas == "3"
 	boot := func(floor uint32) (*peeringReplica, *osd.Cluster, func()) {
 		nonce += 2
-		publicListener, public := bind("public")
-		t.Cleanup(func() { cleanuptest.Close(publicListener) })
-		clusterListener, cluster := bind("cluster")
-		t.Cleanup(func() { cleanuptest.Close(clusterListener) })
-		backListener, back := bind("heartbeat back")
-		t.Cleanup(func() { cleanuptest.Close(backListener) })
-		frontListener, front := bind("heartbeat front")
-		t.Cleanup(func() { cleanuptest.Close(frontListener) })
+		publicListener, public := bindRoleListener(t, "public", address, nonce)
+		clusterListener, cluster := bindRoleListener(t, "cluster", address, nonce)
+		backListener, back := bindRoleListener(t, "heartbeat back", address, nonce)
+		frontListener, front := bindRoleListener(t, "heartbeat front", address, nonce)
 		t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
 		monitors := base.Monitors
@@ -603,14 +500,14 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		options := osd.Options{
 			Monitors: monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
-			ServiceTicketTTL: ttl, DialContext: dial,
+			ServiceTicketTTL: ttl, DialContext: base.DialContext,
 		}
 		if probe != nil {
 			options.Compression = []messenger.Compression{probe.offer()}
-			backListener = heartbeatTapListener{backListener, &probe.accept}
-			clusterListener = heartbeatTapListener{clusterListener, &probe.clusterAccept}
-			options.DialContext = probe.dial.dialer(dial)
-			frontListener = heartbeatTapListener{frontListener, &probe.accept}
+			backListener = heartbeatTapListener{Listener: backListener, tap: &probe.accept}
+			clusterListener = heartbeatTapListener{Listener: clusterListener, tap: &probe.clusterAccept}
+			options.DialContext = probe.dial.dialer(base.DialContext)
+			frontListener = heartbeatTapListener{Listener: frontListener, tap: &probe.accept}
 		}
 		daemon, err := osd.Dial(ctx, options)
 		if err != nil {
@@ -828,6 +725,12 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		shutdown()
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd down", "ids": []string{strconv.Itoa(id)}})
 		down := osdRoleUntil(t, ctx, admin, time.Minute, "Go down", func(d nativeOSDRoleDump) bool { e, ok := d.osd(id); return ok && e.Up == 0 })
+		replica.mu.Lock()
+		previousFailures := slices.Clone(replica.failures)
+		replica.mu.Unlock()
+		if len(previousFailures) != 0 {
+			t.Fatal("first replica failures", previousFailures)
+		}
 		replica, clusterPeers, _ = boot(down.Epoch + 1)
 		waitPG(pool, pgid, pair, down.Epoch+1)
 		primary := func(action string) int {

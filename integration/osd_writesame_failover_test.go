@@ -3,17 +3,15 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // A committed WRITESAME reply survives SIGKILL of the object's primary: the two
@@ -92,26 +90,9 @@ func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 		t.Fatalf("native bytes/version/mtime before termination differ: %x version=%d", before.Data, before.Version)
 	}
 	stopped = true
-	if err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal("force primary termination", err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	if err = o.Close(); err != nil {
 		t.Fatal("close killed primary connection", err)
-	}
-	crashData, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var crash struct {
-		Daemon    string `json:"daemon"`
-		ExitCode  *int   `json:"exit_code"`
-		OOMKilled *bool  `json:"oom_killed"`
-	}
-	if err = json.Unmarshal(crashData, &crash); err != nil {
-		t.Fatal(err)
-	}
-	if crash.Daemon != "osd."+name || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
-		t.Fatalf("expected primary SIGKILL without OOM: %+v", crash)
 	}
 	after := observe()
 	if after.Code != 0 || after.Version != before.Version || after.Seconds != before.Seconds || after.Nanos != before.Nanos || !bytes.Equal(after.Data, want) || !reflect.DeepEqual(after.Attributes, attrs) {

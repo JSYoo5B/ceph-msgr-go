@@ -48,11 +48,7 @@ import (
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which decodes the stored object_info
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 	defer cancel()
 
@@ -113,12 +109,14 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		return nativeSnapRead(t, ctx, base, name, snap, nil)
 	}
 	list := func(t *testing.T, name string) snapToolResult { return nativeListSnaps(t, ctx, base, name) }
-	observe := func(t *testing.T, name string) state { return state{read(t, name, snapOracleHead), list(t, name)} }
+	observe := func(t *testing.T, name string) state {
+		return state{Read: read(t, name, snapOracleHead), List: list(t, name)}
+	}
 
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
 	defer cleanuptest.Close(sourceConn)
-	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})); err != nil {
+	if _, err := sourceConn.Request(ctx, profileRequest(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})); err != nil {
 		t.Fatal(err)
 	}
 	snaps := nativeSnapCreate(t, ctx, base, 3)
@@ -133,14 +131,14 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		data  string
 		snapc osd.SnapContext
 	}{
-		{"clone-s3-bytes", osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}},
-		{"head-data", osd.SnapContext{Sequence: s3, Snapshots: []uint64{s3, s2, s1}}},
+		{data: "clone-s3-bytes", snapc: osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}},
+		{data: "head-data", snapc: osd.SnapContext{Sequence: s3, Snapshots: []uint64{s3, s2, s1}}},
 	} {
 		marker := "clone-s3"
 		if i == 1 {
 			marker = "head"
 		}
-		overwrite := request(srcRoute,
+		overwrite := profileRequest(srcRoute,
 			osd.Operation{Code: osd.WriteFull, Length: uint64(len(w.data)), Data: []byte(w.data)},
 			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte(marker)})
 		overwrite.SnapContext = w.snapc
@@ -199,7 +197,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		for _, tc := range list {
 			label := fmt.Sprintf("sentinel-%x-%s", code, tc.name)
 			data := []byte(label)
-			seedReq := request(route,
+			seedReq := profileRequest(route,
 				osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
 				osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: data},
 				osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "destination-only"}, Data: data})
@@ -215,7 +213,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				t.Fatalf("%s: native seed differs: %+v", tc.name, before.Read.Operations[:3])
 			}
 			op := osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: tc.snap, SourceVersion: tc.version, SourceCloneID: tc.cloneID}}
-			r := request(route, op)
+			r := profileRequest(route, op)
 			if epoch > r.MapEpoch {
 				r.MapEpoch = epoch
 			}
@@ -268,20 +266,20 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		for index, code := range codes {
 			dst := owned.Objects[1+index]
 			cells(t, code, dst, 0, []sourceCell{
-				{"clone-s2", s2, true, 0, 0, &cloneS2},
-				{"clone-s3", s3, true, 0, 0, &cloneS3},
-				{"covered-not-clone", s1, true, 0, -2, nil},
-				{"covered-resolved", s1, false, 0, 0, &cloneS2},
-				{"above-seq", cephosd.MaxSnap, true, 0, 0, &head},
-				{"clone-s2-version", s2, true, cloneS2.Version, 0, &cloneS2},
-				{"clone-s2-newer-version", s2, true, cloneS3.Version, -75, nil},
+				{name: "clone-s2", snap: s2, cloneID: true, version: 0, aggregate: 0, source: &cloneS2},
+				{name: "clone-s3", snap: s3, cloneID: true, version: 0, aggregate: 0, source: &cloneS3},
+				{name: "covered-not-clone", snap: s1, cloneID: true, version: 0, aggregate: -2, source: nil},
+				{name: "covered-resolved", snap: s1, cloneID: false, version: 0, aggregate: 0, source: &cloneS2},
+				{name: "above-seq", snap: cephosd.MaxSnap, cloneID: true, version: 0, aggregate: 0, source: &head},
+				{name: "clone-s2-version", snap: s2, cloneID: true, version: cloneS2.Version, aggregate: 0, source: &cloneS2},
+				{name: "clone-s2-newer-version", snap: s2, cloneID: true, version: cloneS3.Version, aggregate: -75, source: nil},
 			})
 			if t.Failed() {
 				return
 			}
 			// Known-unsent: a clone id at the head. TIDs stay consecutive.
 			o, route := conns[dst], routes[dst]
-			readReq := request(route, osd.Operation{Code: osd.Read, Length: 64})
+			readReq := profileRequest(route, osd.Operation{Code: osd.Read, Length: 64})
 			first, err := o.Request(ctx, readReq)
 			if err != nil {
 				t.Fatal(err)
@@ -289,7 +287,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			before := observe(t, dst)
 			for _, snap := range []uint64{0, cephosd.NoSnap} {
 				in := osd.CopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: snap, SourceCloneID: true}
-				reply, err := o.Request(ctx, request(route, osd.Operation{Code: code, CopyFrom: in}))
+				reply, err := o.Request(ctx, profileRequest(route, osd.Operation{Code: code, CopyFrom: in}))
 				var server *osd.Error
 				var unknown *messenger.OutcomeUnknownError
 				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
@@ -328,8 +326,8 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	t.Run("pending", func(t *testing.T) {
 		for index, code := range codes {
 			cells(t, code, owned.Objects[1+index], removed.Epoch, []sourceCell{
-				{"removed-pending-resolved", s3, false, 0, -2, nil},
-				{"removed-pending-clone-id", s3, true, 0, 0, &cloneS3},
+				{name: "removed-pending-resolved", snap: s3, cloneID: false, version: 0, aggregate: -2, source: nil},
+				{name: "removed-pending-clone-id", snap: s3, cloneID: true, version: 0, aggregate: 0, source: &cloneS3},
 			})
 			if t.Failed() {
 				return
@@ -356,8 +354,8 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	t.Run("trimmed", func(t *testing.T) {
 		for index, code := range codes {
 			cells(t, code, owned.Objects[1+index], removed.Epoch, []sourceCell{
-				{"removed-trimmed-clone-id", s3, true, 0, -2, nil},
-				{"clone-s2-after-trim", s2, true, 0, 0, &cloneS2},
+				{name: "removed-trimmed-clone-id", snap: s3, cloneID: true, version: 0, aggregate: -2, source: nil},
+				{name: "clone-s2-after-trim", snap: s2, cloneID: true, version: 0, aggregate: 0, source: &cloneS2},
 			})
 		}
 	})

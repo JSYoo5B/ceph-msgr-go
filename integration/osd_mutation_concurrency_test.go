@@ -82,7 +82,7 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 					request.ClientIncarnation, request.ModificationTime = 37, mtime
 					<-start
 					reply, err := o.Request(ctx, request)
-					finished <- completion{id, reply, err}
+					finished <- completion{id: id, reply: reply, err: err}
 				}(id)
 			}
 			close(start)

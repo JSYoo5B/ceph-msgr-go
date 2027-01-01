@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"slices"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -13,9 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"slices"
-	"testing"
-	"time"
 )
 
 // erasureOptimizedAccepts reports whether the cluster's optimized erasure-coded
@@ -121,32 +123,11 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	pg := 1
-	if hash {
-		pg = 8
-	}
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": pg, "hashpspool": hash, "erasure": true, "width": width.name, "optimized": optimized, "plugin": plugin})
-	if created.PoolType != 3 || created.Size != width.size() || created.ECOptimized != optimized || created.Width != width.name || created.ErasureCodeProfile != width.profile {
-		t.Fatal("native pool is not the requested erasure-coded shape", width, created.PoolType, created.Size, created.ECOptimized, created.Width, created.ErasureCodeProfile)
-	}
+	created := createErasurePool(t, ctx, erasurePoolSpec{slot: 1, width: width, plugin: plugin, optimized: optimized, overwrites: true}, t.Cleanup)
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	profiles := map[string]string{}
 	for _, name := range []string{width.profile, "default"} {
@@ -178,7 +159,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		defer cleanuptest.Close(fresh)
 		o := mutationConnection(t, fresh, ctx, base)
 		defer cleanuptest.Close(o)
-		if _, err := o.Request(ctx, request(base, osd.Operation{Code: osd.Stat})); err != nil {
+		if _, err := o.Request(ctx, profileRequest(base, osd.Operation{Code: osd.Stat})); err != nil {
 			t.Fatal("replicated-pool I/O after the EC rule appeared", err)
 		}
 	})
@@ -194,7 +175,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	o := mutationConnection(t, c, ctx, route)
 	defer cleanuptest.Close(o)
 	send := func(timeout time.Duration, edit func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
-		r := request(route, ops...)
+		r := profileRequest(route, ops...)
 		if ops[0].Code != osd.Read && ops[0].Code != osd.Stat && ops[0].Code != osd.GetXattr && ops[0].Code != osd.Checksum {
 			r.ModificationTime = osd.Time{Seconds: 1700002000}
 		}
@@ -248,7 +229,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 			t.Fatal("native state after overwrite, append and xattr differs")
 		}
 		stat := must(t, "stat", osd.Operation{Code: osd.Stat})
-		if len(stat.Operations[0].Data) < 8 || uint64(stat.Operations[0].Data[0])|uint64(stat.Operations[0].Data[1])<<8 != uint64(len(want)) {
+		if len(stat.Operations[0].Data) < 8 || binary.LittleEndian.Uint64(stat.Operations[0].Data) != uint64(len(want)) {
 			t.Fatal("stat size differs", stat.Operations[0].Data)
 		}
 		must(t, "truncate", osd.Operation{Code: osd.Truncate, Offset: 4000})
@@ -300,8 +281,8 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 			} {
 				reply, err := send(5*time.Second, edit, osd.Operation{Code: osd.Read, Length: 16})
 				t.Logf("%s: code=%d err=%v", name, reply.Code, err)
-				if err == nil {
-					t.Fatal("a read with the wrong shard succeeded", name)
+				if !unansweredOSDRead(err) || reply.Submission.Transaction == 0 {
+					t.Fatal("wrong shard did not yield a submitted uncertain timeout", name, reply, err)
 				}
 			}
 			// An OSD silently discards a request older than its PG's
@@ -314,7 +295,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	}
 
 	t.Run("watch and notify across clients on an EC object", func(t *testing.T) {
-		watchRequest := request(route)
+		watchRequest := profileRequest(route)
 		w, _, err := o.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 		if err != nil {
 			t.Fatal("watch", err)
@@ -334,7 +315,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		no := mutationConnection(t, notifier, ctx, route)
 		defer cleanuptest.Close(no)
 		payload := []byte{0, 0xff, 'e', 'c'}
-		n, _, err := no.NotifyObject(ctx, request(route), payload, osd.WatchOptions{TimeoutSeconds: 10})
+		n, _, err := no.NotifyObject(ctx, profileRequest(route), payload, osd.WatchOptions{TimeoutSeconds: 10})
 		if err != nil {
 			t.Fatal("notify", err)
 		}

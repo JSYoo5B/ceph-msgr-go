@@ -86,10 +86,10 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 			t.Fatal("native state before the crash differs")
 		}
 		name := strconv.FormatInt(int64(target.ID), 10)
-		if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-			t.Fatal(err)
-		}
-		recoverMutationFixture(t, c, base, original, name, true)
+		func() {
+			defer recoverMutationFixture(t, c, base, original, name, true)
+			killOwnedOSD(t, ctx, dir, name)
+		}()
 		after := observe()
 		if after.Version != before.Version || !reflect.DeepEqual(omapWriteInventory(t, after), omapWriteInventory(t, before)) || !bytes.Equal(*after.Header, header) || xattrInventory(after.nativeXattrSnapshot)["durable"] != "yes" {
 			t.Fatal("OMAP/xattr state changed across SIGKILL and restart", before.Version, after.Version)
@@ -141,7 +141,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 			lost <- struct {
 				r osd.Reply
 				e error
-			}{r, e}
+			}{r: r, e: e}
 		}()
 		select {
 		case <-blocked:

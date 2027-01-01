@@ -87,40 +87,18 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	pg := 1
-	if hash {
-		pg = 8
-	}
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": pg, "hashpspool": hash, "erasure": true, "width": width.name, "optimized": optimized, "plugin": plugin})
-	if created.PoolType != 3 || created.ECOptimized != optimized || created.Width != width.name || created.ErasureCodeProfile != width.profile {
-		t.Fatal("native pool is not the requested erasure-coded shape", width, created.PoolType, created.ECOptimized, created.Width, created.ErasureCodeProfile)
-	}
+	created := createErasurePool(t, ctx, erasurePoolSpec{slot: 1, width: width, plugin: plugin, optimized: optimized, overwrites: true}, t.Cleanup)
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	t.Logf("EC pool %d %s optimized=%v size=%d min_size=%d nonprimary shards %v", created.PoolID, width, optimized, facts.size, facts.minSize, facts.nonprimary)
 	writeOn := func(t *testing.T, route osdFixtureOracle, data []byte, snap uint64) osd.Reply {
 		t.Helper()
 		o := mutationConnection(t, c, ctx, route)
 		defer cleanuptest.Close(o)
-		r := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r := profileRequest(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		r.ModificationTime = osd.Time{Seconds: 1700004000}
 		if snap != 0 {
 			r.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
@@ -152,7 +130,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		route := poolPlace(t, ctx, 1, "ec-snap", "")
 		o := mutationConnection(t, c, ctx, route)
 		defer cleanuptest.Close(o)
-		read := request(route, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 64)})
+		read := profileRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 64)})
 		read.ReadSnapshot = snap
 		reply, err := o.Request(ctx, read)
 		if err != nil || !bytes.Equal(reply.Operations[0].Data, original) {
@@ -190,9 +168,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 				waitOSDFixtureClean(t, recover, base)
 			}
 		}()
-		if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-			t.Fatal(err)
-		}
+		killOwnedOSD(t, ctx, dir, name)
 		// The write is sent on a placement judged active under the
 		// unchanged primary with the victim's position alone empty, and it
 		// counts as a degraded write only if that interval held around it.
@@ -259,9 +235,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 			_ = testcluster.ControlDaemon(recover, dir, "start", "osd", otherName)
 			waitOSDFixtureClean(t, recover, base)
 		}()
-		if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", otherName); err != nil {
-			t.Fatal(err)
-		}
+		killOwnedOSD(t, ctx, dir, otherName)
 		var before, held pgIntervalObservation
 		_, changed, err := erasureHeldRequests(3, func() (osdFixtureOracle, error) {
 			o, err := erasureAwaitPG(t, ctx, object, fmt.Sprintf("PG without osd.%d", other), func(o pgIntervalObservation) error {

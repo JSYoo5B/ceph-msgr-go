@@ -36,11 +36,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDRedirectIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -164,26 +160,30 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 		}
 	}
 	tgt = poolObserve(t, ctx, 2, "redirect-target", "", "")
-	if want := append(bytes.Clone(written), tail...); !bytes.Equal(tgt.Data, want) || attrNames(tgt)["via-redirect"] != "proxied" {
-		t.Fatalf("target after APPEND and SETXATTR through the redirect: %q %v", tgt.Data, attrNames(tgt))
+	if want := append(bytes.Clone(written), tail...); !bytes.Equal(tgt.Data, want) || xattrInventory(tgt)["via-redirect"] != "proxied" {
+		t.Fatalf("target after APPEND and SETXATTR through the redirect: %q %v", tgt.Data, xattrInventory(tgt))
 	}
 	if got, err := send("redirected", read); err != nil || !bytes.Equal(got.Operations[0].Data, tgt.Data) {
 		t.Fatal("read through the redirect after the proxied writes", err)
 	}
-	// An OMAP write is proxied too; the target's OMAP, read directly in pool 2
-	// (not through the redirect), holds the new value.
-	omapValue := []byte("omap through the redirect")
-	if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&cephosd.FlagOnDisk == 0 {
-		t.Fatal("OMAP write through the redirect", err)
+	checkProxiedOmap := func() {
+		t.Helper()
+		// An OMAP write is proxied too; the target's OMAP, read directly in pool 2
+		// (not through the redirect), holds the new value.
+		omapValue := []byte("omap through the redirect")
+		if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&cephosd.FlagOnDisk == 0 {
+			t.Fatal("OMAP write through the redirect", err)
+		}
+		direct := poolPlace(t, ctx, 2, "redirect-target", "")
+		if connections[direct.ID] == nil {
+			connections[direct.ID] = mutationConnection(t, c, ctx, direct)
+		}
+		omap, err := connections[direct.ID].Request(ctx, pools.request(direct, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"via-redirect"}, MaxOutputBytes: 4096}}))
+		if err != nil || len(omap.Operations) != 1 || !bytes.Contains(omap.Operations[0].Data, omapValue) {
+			t.Fatal("the target's OMAP lacks the proxied value", err)
+		}
 	}
-	direct := poolPlace(t, ctx, 2, "redirect-target", "")
-	if connections[direct.ID] == nil {
-		connections[direct.ID] = mutationConnection(t, c, ctx, direct)
-	}
-	omap, err := connections[direct.ID].Request(ctx, pools.request(direct, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"via-redirect"}, MaxOutputBytes: 4096}}))
-	if err != nil || len(omap.Operations) != 1 || !bytes.Contains(omap.Operations[0].Data, omapValue) {
-		t.Fatal("the target's OMAP lacks the proxied value", err)
-	}
+	checkProxiedOmap()
 
 	if _, err := send("redirected", osd.Operation{Code: osd.UnsetManifest}); err != nil {
 		t.Fatal("unset manifest", err)
@@ -198,117 +198,137 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 
 	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
-	for name, tc := range map[string]struct {
-		object string
-		op     osd.Operation
-		code   int32
-	}{
-		"redirect of an absent object": {"redirect-absent", redirect("redirect-target"), -2},
-		"unset on a plain object":      {"plain", osd.Operation{Code: osd.UnsetManifest}, -95},
-	} {
-		if _, err := send(tc.object, tc.op); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
-			t.Fatal(name, "expected a known refusal", tc.code, err)
+	checkRejectedRedirects := func() {
+		t.Helper()
+		for name, tc := range map[string]struct {
+			object string
+			op     osd.Operation
+			code   int32
+		}{
+			"redirect of an absent object": {object: "redirect-absent", op: redirect("redirect-target"), code: -2},
+			"unset on a plain object":      {object: "plain", op: osd.Operation{Code: osd.UnsetManifest}, code: -95},
+		} {
+			if _, err := send(tc.object, tc.op); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
+				t.Fatal(name, "expected a known refusal", tc.code, err)
+			}
+		}
+		self := osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[1], TargetName: "plain"}}
+		if _, err := send("plain", self); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -22 {
+			t.Fatal("a self redirect must be a known -EINVAL", err)
 		}
 	}
-	self := osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[1], TargetName: "plain"}}
-	if _, err := send("plain", self); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -22 {
-		t.Fatal("a self redirect must be a known -EINVAL", err)
-	}
-	// A duplicate reply returns the recorded codes and output with the
-	// request's unions; the first reply is the control.
-	poolSeed(t, ctx, 1, "resent", "", []byte("resent"), []nativeXattrEntry{{Name: []byte("probe"), Value: []byte("value")}, {Name: []byte("long"), Value: bytes.Repeat([]byte("x"), 100)}})
-	setxattr := osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "written"}, Data: []byte("w")}
-	vector := func(object string, ops ...osd.Operation) (*osd.Connection, osd.Request) {
-		route := poolPlace(t, ctx, 1, object, "")
-		if connections[route.ID] == nil {
-			connections[route.ID] = mutationConnection(t, c, ctx, route)
-		}
-		r := pools.request(route, ops...)
-		r.ModificationTime = osd.Time{Seconds: 1700007002}
-		return connections[route.ID], r
-	}
-	for name, ops := range map[string][]osd.Operation{
-		"GETXATTR": {getxattr, setxattr},
-		"CALL":     {compoundCallOp(osd.CallWrite, "hello", "write_return_data", nil)},
-	} {
-		o, r := vector("resent", ops...)
-		first, err := o.Request(ctx, r)
-		if err != nil || len(first.Operations[0].Data) == 0 {
-			t.Fatal(name, "before the resend", err)
-		}
-		r.Resubmit, r.RetryAttempt = &first.Submission, 1
-		again, err := o.Request(ctx, r)
-		if err != nil || again.UserVersion != first.UserVersion || again.Code != first.Code || again.Operations[0].Class.OutputLength != 0 || again.Operations[0].Xattr.ValueLength != 0 || !bytes.Equal(again.Operations[0].Data, first.Operations[0].Data) {
-			t.Fatal(name, "duplicate reply differs", err, again.Code, again.UserVersion, first.UserVersion)
-		}
-	}
-	// GETXATTRS encodes an empty map even when it fails, and a write reply
-	// above osd_max_write_op_reply_len is refused with the length kept.
-	getxattrs := osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}}
-	optional := getxattrs
-	optional.Flags = osd.FailOK
-	create := osd.Operation{Code: osd.WriteFull, Length: 7, Data: []byte("created")}
-	long := osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "long", MaxOutputBytes: 64}}
-	for name, tc := range map[string]struct {
-		object string
-		ops    []osd.Operation
-		code   int32
-	}{
-		"GETXATTRS of an absent object": {"xattrs-absent", []osd.Operation{getxattrs, create}, -2},
-		"oversized GETXATTR":            {"resent", []osd.Operation{long, setxattr}, -75},
-	} {
-		o, r := vector(tc.object, tc.ops...)
-		reply, err := o.Request(ctx, r)
-		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
-			t.Fatal(name, "expected a known refusal", tc.code, err)
-		}
-		first := reply.Operations[0]
-		if first.Result != tc.code || tc.code == -2 && !bytes.Equal(first.Data, make([]byte, 4)) || tc.code == -75 && (first.Xattr.ValueLength != 100 || len(first.Data) != 0) {
-			t.Fatal(name, "unexpected failure output", first)
-		}
-	}
-	o, r := vector("xattrs-optional", optional, create)
-	if reply, err := o.Request(ctx, r); err != nil || reply.Operations[0].Result != -2 || !bytes.Equal(reply.Operations[0].Data, make([]byte, 4)) {
-		t.Fatal("write after an optional GETXATTRS", err)
-	}
-	if n := poolObserve(t, ctx, 1, "xattrs-optional", "", ""); n.Code != 0 || !bytes.Equal(n.Data, create.Data) {
-		t.Fatal("the write after an optional GETXATTRS is missing", n.Code)
-	}
-	// SKIPRWLOCKS on a writing vector is refused locally.
-	if route := poolPlace(t, ctx, 1, "plain", ""); true {
-		w := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
-		w.ModificationTime, w.SkipRWLocks = osd.Time{Seconds: 1700007001}, true
-		if reply, err := connections[route.ID].Request(ctx, w); err == nil || reply.Submission != (osd.Submission{}) {
-			t.Fatal("SKIPRWLOCKS on a write was submitted", err)
-		}
-	}
-	// Local refusals: a target without the opcode, and an empty SetRedirect.
-	for _, op := range []osd.Operation{{Code: osd.Read, Length: 1, Redirect: osd.RedirectInput{TargetName: "x"}}, {Code: osd.SetRedirect}} {
-		if reply, err := send("plain", op); err == nil || reply.Submission != (osd.Submission{}) {
-			t.Fatal("a malformed redirect was submitted", op.Code, err)
-		}
-	}
+	checkRejectedRedirects()
 
-	// DELETE of a redirected object is proxied like the other writes: the
-	// target goes away and the manifest object stays. IGNORE_REDIRECT probes
-	// the manifest object itself; native observation of pool 2 shows the target.
-	poolSeed(t, ctx, 2, "doomed-target", "", []byte("doomed target"), nil)
-	doomedTarget := poolObserve(t, ctx, 2, "doomed-target", "", "")
-	poolSeed(t, ctx, 1, "doomed", "", []byte("doomed"), nil)
-	if _, err := send("doomed", osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[2], TargetName: "doomed-target", TargetVersion: doomedTarget.Version}}); err != nil {
-		t.Fatal("set the second redirect", err)
+	checkDuplicateReplies := func() {
+		t.Helper()
+		// A duplicate reply returns the recorded codes and output with the
+		// request's unions; the first reply is the control.
+		poolSeed(t, ctx, 1, "resent", "", []byte("resent"), []nativeXattrEntry{{Name: []byte("probe"), Value: []byte("value")}, {Name: []byte("long"), Value: bytes.Repeat([]byte("x"), 100)}})
+		setxattr := osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "written"}, Data: []byte("w")}
+		vector := func(object string, ops ...osd.Operation) (*osd.Connection, osd.Request) {
+			route := poolPlace(t, ctx, 1, object, "")
+			if connections[route.ID] == nil {
+				connections[route.ID] = mutationConnection(t, c, ctx, route)
+			}
+			r := pools.request(route, ops...)
+			r.ModificationTime = osd.Time{Seconds: 1700007002}
+			return connections[route.ID], r
+		}
+		for name, ops := range map[string][]osd.Operation{
+			"GETXATTR": {getxattr, setxattr},
+			"CALL":     {compoundCallOp(osd.CallWrite, "hello", "write_return_data", nil)},
+		} {
+			o, r := vector("resent", ops...)
+			first, err := o.Request(ctx, r)
+			if err != nil || len(first.Operations[0].Data) == 0 {
+				t.Fatal(name, "before the resend", err)
+			}
+			r.Resubmit, r.RetryAttempt = &first.Submission, 1
+			again, err := o.Request(ctx, r)
+			if err != nil || again.UserVersion != first.UserVersion || again.Code != first.Code || again.Operations[0].Class.OutputLength != 0 || again.Operations[0].Xattr.ValueLength != 0 || !bytes.Equal(again.Operations[0].Data, first.Operations[0].Data) {
+				t.Fatal(name, "duplicate reply differs", err, again.Code, again.UserVersion, first.UserVersion)
+			}
+		}
+		// GETXATTRS encodes an empty map even when it fails, and a write reply
+		// above osd_max_write_op_reply_len is refused with the length kept.
+		getxattrs := osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}}
+		optional := getxattrs
+		optional.Flags = osd.FailOK
+		create := osd.Operation{Code: osd.WriteFull, Length: 7, Data: []byte("created")}
+		long := osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "long", MaxOutputBytes: 64}}
+		for name, tc := range map[string]struct {
+			object string
+			ops    []osd.Operation
+			code   int32
+		}{
+			"GETXATTRS of an absent object": {object: "xattrs-absent", ops: []osd.Operation{getxattrs, create}, code: -2},
+			"oversized GETXATTR":            {object: "resent", ops: []osd.Operation{long, setxattr}, code: -75},
+		} {
+			o, r := vector(tc.object, tc.ops...)
+			reply, err := o.Request(ctx, r)
+			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
+				t.Fatal(name, "expected a known refusal", tc.code, err)
+			}
+			first := reply.Operations[0]
+			if first.Result != tc.code || tc.code == -2 && !bytes.Equal(first.Data, make([]byte, 4)) || tc.code == -75 && (first.Xattr.ValueLength != 100 || len(first.Data) != 0) {
+				t.Fatal(name, "unexpected failure output", first)
+			}
+		}
+		o, r := vector("xattrs-optional", optional, create)
+		if reply, err := o.Request(ctx, r); err != nil || reply.Operations[0].Result != -2 || !bytes.Equal(reply.Operations[0].Data, make([]byte, 4)) {
+			t.Fatal("write after an optional GETXATTRS", err)
+		}
+		if n := poolObserve(t, ctx, 1, "xattrs-optional", "", ""); n.Code != 0 || !bytes.Equal(n.Data, create.Data) {
+			t.Fatal("the write after an optional GETXATTRS is missing", n.Code)
+		}
 	}
-	if reply, err := send("doomed", osd.Operation{Code: osd.Delete}); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
-		t.Fatal("delete of a redirected object", err)
+	checkDuplicateReplies()
+
+	checkLocalRefusals := func() {
+		t.Helper()
+		// SKIPRWLOCKS on a writing vector is refused locally.
+		{
+			route := poolPlace(t, ctx, 1, "plain", "")
+			w := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
+			w.ModificationTime, w.SkipRWLocks = osd.Time{Seconds: 1700007001}, true
+			if reply, err := connections[route.ID].Request(ctx, w); !localOSDRefusal(reply, err, cephosd.ErrRequest) {
+				t.Fatal("SKIPRWLOCKS on a write was submitted", err)
+			}
+		}
+		// Local refusals: a target without the opcode, and an empty SetRedirect.
+		for _, op := range []osd.Operation{{Code: osd.Read, Length: 1, Redirect: osd.RedirectInput{TargetName: "x"}}, {Code: osd.SetRedirect}} {
+			if reply, err := send("plain", op); !localOSDRefusal(reply, err, cephosd.ErrRequest) {
+				t.Fatal("a malformed redirect was submitted", op.Code, err)
+			}
+		}
 	}
-	route := poolPlace(t, ctx, 1, "doomed", "")
-	probe := pools.request(route, osd.Operation{Code: osd.Stat})
-	probe.IgnoreRedirect = true
-	_, probeErr := connections[route.ID].Request(ctx, probe)
-	if probeErr != nil {
-		t.Fatal("the manifest object did not survive the proxied delete", probeErr)
+	checkLocalRefusals()
+
+	checkProxiedDelete := func() {
+		t.Helper()
+		// DELETE of a redirected object is proxied like the other writes: the
+		// target goes away and the manifest object stays. IGNORE_REDIRECT probes
+		// the manifest object itself; native observation of pool 2 shows the target.
+		poolSeed(t, ctx, 2, "doomed-target", "", []byte("doomed target"), nil)
+		doomedTarget := poolObserve(t, ctx, 2, "doomed-target", "", "")
+		poolSeed(t, ctx, 1, "doomed", "", []byte("doomed"), nil)
+		if _, err := send("doomed", osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[2], TargetName: "doomed-target", TargetVersion: doomedTarget.Version}}); err != nil {
+			t.Fatal("set the second redirect", err)
+		}
+		if reply, err := send("doomed", osd.Operation{Code: osd.Delete}); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
+			t.Fatal("delete of a redirected object", err)
+		}
+		route := poolPlace(t, ctx, 1, "doomed", "")
+		probe := pools.request(route, osd.Operation{Code: osd.Stat})
+		probe.IgnoreRedirect = true
+		_, probeErr := connections[route.ID].Request(ctx, probe)
+		if probeErr != nil {
+			t.Fatal("the manifest object did not survive the proxied delete", probeErr)
+		}
+		if after := poolObserve(t, ctx, 2, "doomed-target", "", ""); after.Code != -2 {
+			t.Fatal("the redirect target survived the proxied delete", after.Code)
+		}
 	}
-	if after := poolObserve(t, ctx, 2, "doomed-target", "", ""); after.Code != -2 {
-		t.Fatal("the redirect target survived the proxied delete", after.Code)
-	}
+	checkProxiedDelete()
+
 }

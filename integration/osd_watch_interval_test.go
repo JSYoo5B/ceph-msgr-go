@@ -3,15 +3,15 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // A replica of the watched object's PG is SIGKILLed, which starts a new PG
@@ -23,11 +23,10 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
-	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
-		// The shared restoration helper is legacy-v6 only.
-		t.Skip("requires three legacy-v6 BlueStore replicas")
+	if !nativeProfile().blueStore("3") {
+		t.Skip("requires three BlueStore replicas")
 	}
-	c, _, base, original := osdFixture(t)
+	c, _, base, original := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -46,7 +45,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	prepared = true
 	name := seeded.Objects[0]
 	place := func() osdFixtureOracle {
-		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+		return profilePlacement(t, ctx, name)
 	}
 	route := place()
 	if len(route.Acting) != 3 {
@@ -57,7 +56,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, _, err := o.WatchObject(ctx, osdObjectRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
+	watch, _, err := o.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -72,10 +71,6 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 		}
 	}
 	victim := strconv.Itoa(int(replica))
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim); err != nil {
-		t.Fatal("kill replica", err)
-	}
-	killed := time.Now()
 	restarted := false
 	defer func() {
 		if !restarted {
@@ -83,6 +78,8 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 			recoverMutationFixture(t, c, base, original, victim, true)
 		}
 	}()
+	killOwnedOSD(t, ctx, dir, victim)
+	killed := time.Now()
 	moved := place()
 	for deadline := killed.Add(60 * time.Second); slices.Contains(moved.Acting, replica); moved = place() {
 		if !pollAgain(deadline, time.Second) {
@@ -122,7 +119,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(n)
-	current, reply, err := n.ReconnectWatch(ctx, watch, osdObjectRequest(moved))
+	current, reply, err := n.ReconnectWatch(ctx, watch, profileRequest(moved))
 	if current != nil {
 		defer cleanuptest.Close(current)
 	}

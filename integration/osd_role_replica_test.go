@@ -4,17 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -50,7 +47,7 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	if !osdRolePeeringAdmitted(t, ctx, controlDir) {
+	if !roleAdmission(t, ctx, controlDir, "osd-role-peering") {
 		t.Skip("a pool replicated to an extra Go OSD identity requires an isolated peering scenario")
 	}
 	base := integrationOptions(t)
@@ -150,35 +147,7 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 		t.Fatal("OSD credential", err)
 	}
 
-	// Listeners on the host address the fixture reaches.
-	var localMu sync.Mutex
-	var hostAddress netip.Addr
-	dial := func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		conn, err := base.DialContext(ctx, network, endpoint)
-		if err == nil {
-			if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-				localMu.Lock()
-				if !hostAddress.IsValid() {
-					hostAddress = tcp.AddrPort().Addr().Unmap()
-				}
-				localMu.Unlock()
-			}
-		}
-		return conn, err
-	}
-	probe, err := dial(ctx, "tcp", base.Monitors[0])
-	if err != nil {
-		t.Fatal("reach a MON", err)
-	}
-	_ = probe.Close()
-	localMu.Lock()
-	address := hostAddress
-	localMu.Unlock()
-	var nonceBytes [4]byte
-	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		t.Fatal(err)
-	}
-	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
+	address, nonce := roleHost(t, ctx, base)
 	var split *osdSplitNetwork
 	if scenario == replicaNetwork {
 		split = newOSDSplitNetwork(t, before, address)
@@ -187,27 +156,20 @@ func runReplicaScenario(t *testing.T, scenario replicaScenario) {
 	if split != nil {
 		clusterAddress = split.cluster.Addr()
 	}
-	bind := func(name string, ip netip.Addr) (net.Listener, ceph.Address) {
-		l, err := net.Listen("tcp", net.JoinHostPort(ip.String(), "0"))
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(ip, uint16(l.Addr().(*net.TCPAddr).Port))}
-	}
-	publicListener, public := bind("public", address)
+	publicListener, public := bindRoleListener(t, "public", address, nonce)
 	t.Cleanup(func() { cleanuptest.Close(publicListener) })
-	clusterListener, cluster := bind("cluster", clusterAddress)
+	clusterListener, cluster := bindRoleListener(t, "cluster", clusterAddress, nonce)
 	t.Cleanup(func() { cleanuptest.Close(clusterListener) })
-	backListener, back := bind("heartbeat back", clusterAddress)
+	backListener, back := bindRoleListener(t, "heartbeat back", clusterAddress, nonce)
 	t.Cleanup(func() { cleanuptest.Close(backListener) })
-	frontListener, front := bind("heartbeat front", address)
+	frontListener, front := bindRoleListener(t, "heartbeat front", address, nonce)
 	t.Cleanup(func() { cleanuptest.Close(frontListener) })
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
 	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
-		ServiceTicketTTL: ttl, DialContext: dial,
+		ServiceTicketTTL: ttl, DialContext: base.DialContext,
 	})
 	if err != nil {
 		t.Fatal(err)

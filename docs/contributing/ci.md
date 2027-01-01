@@ -104,8 +104,10 @@ per line:
   Naming a release that does not run the selected area or test is such a mistake,
   also as part of `all`: name the releases for `rgw` instead. So is naming a test
   that [starts with a later release](testing.md#declaring-the-cluster), also with a
-  pattern that reaches others: name the area, which leaves it out. The five tests that
-  compare with a C++ client run only on the default release, for which it is built.
+  pattern that reaches others: name the area, which leaves it out. The Go checks for
+  WRITESAME, U64 CMPXATTR, sparse reads (head and snapshot) and snapshot
+  MAPEXT run on all supported releases. Only the reference release builds
+  the matching C++ clients. A selected comparison must run there.
 - The same holds for `/ci drop` and `/ci retry` of something that is not required.
   What is required can be dropped even if its test no longer exists.
 - Each selection and release has its own commit status that links to its run:

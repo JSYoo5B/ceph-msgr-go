@@ -5,16 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephOSDSparseReadCompoundDegradedReplicaIntegration sends the
@@ -69,11 +71,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("SPARSE_READ compound acceptance requires a replicated pool; EC is outside this subset")
 	}
@@ -184,11 +182,9 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	}()
 	recovery.hold(ctx)
 	started = false
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal(err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	deadline := time.Now().Add(120 * time.Second)
-	for slicesContains(route(subject, nil).Acting, victim) {
+	for slices.Contains(route(subject, nil).Acting, victim) {
 		if !pollAgain(deadline, 2*time.Second) {
 			t.Fatal("victim never left the acting set")
 		}
@@ -203,7 +199,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	started = true
-	for !slicesContains(route(subject, nil).Acting, victim) {
+	for !slices.Contains(route(subject, nil).Acting, victim) {
 		if !pollAgain(deadline.Add(120*time.Second), 2*time.Second) {
 			t.Fatal("victim never rejoined the acting set")
 		}
@@ -220,8 +216,8 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		name string
 		set  func(*osd.Request)
 	}{
-		{"balance", func(r *osd.Request) { r.BalanceReads = true }},
-		{"localize", func(r *osd.Request) { r.LocalizeReads = true }},
+		{name: "balance", set: func(r *osd.Request) { r.BalanceReads = true }},
+		{name: "localize", set: func(r *osd.Request) { r.LocalizeReads = true }},
 	}
 	at := func(flag func(*osd.Request), readSnap uint64) func(*osd.Request) {
 		return func(r *osd.Request) { flag(r); r.ReadSnapshot = readSnap }

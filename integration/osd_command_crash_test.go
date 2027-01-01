@@ -98,7 +98,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 				t.Fatal(form, "before the crash", err)
 			}
 		}
-		return side{hold, handle}
+		return side{hold: hold, handle: handle}
 	}
 	// Neither side's keepalive can expire within the test. On the ended
 	// side that leaves the transport as the only source of the session's
@@ -122,9 +122,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 			recoverMutationFixture(t, c, base, original, name, true)
 		}
 	}()
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal(err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	select {
 	case <-ended.hold.closed:
 	case <-ctx.Done():
@@ -160,7 +158,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		finished := make(chan outcome, 1)
 		go func() {
 			result, err := padded(ctx, unaware[form].handle, form)
-			finished <- outcome{result, err}
+			finished <- outcome{result: result, err: err}
 		}()
 		// The padded command's local write returned, with or without an
 		// error. Only then may the session learn that its peer is gone.
@@ -285,7 +283,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 			call, stop := context.WithTimeout(ctx, 120*time.Second)
 			defer stop()
 			result, err := o.Command(call, bench)
-			done <- outcome{result, err}
+			done <- outcome{result: result, err: err}
 		}()
 		select {
 		case r := <-done:

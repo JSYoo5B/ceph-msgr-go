@@ -81,8 +81,8 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 	var evidence []caseEvidence
 	defer func() {
 		encoded, err := json.Marshal(evidence)
-		if err == nil && len(encoded) <= 512<<10 {
-			err = os.WriteFile(filepath.Join(dir, "osd-alloc-hint-results.json"), encoded, 0644)
+		if err == nil {
+			err = writeBoundedOSDEvidence(filepath.Join(dir, "osd-alloc-hint-results.json"), encoded, 512<<10)
 		}
 		if err != nil {
 			t.Error("bounded allocation hint evidence", err)

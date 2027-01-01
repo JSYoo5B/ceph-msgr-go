@@ -278,8 +278,8 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			name, dst string
 			edit      func(*osd.CopyFromInput)
 		}{
-			{"COPY_FROM2 plain for truncate comparison", plain, nil},
-			{"COPY_FROM2 with TRUNCATE_SEQ", sequenced, func(in *osd.CopyFromInput) { in.TruncateSequence, in.TruncateSize = 5, 4 }},
+			{name: "COPY_FROM2 plain for truncate comparison", dst: plain, edit: nil},
+			{name: "COPY_FROM2 with TRUNCATE_SEQ", dst: sequenced, edit: func(in *osd.CopyFromInput) { in.TruncateSequence, in.TruncateSize = 5, 4 }},
 		} {
 			op := copyOp(osd.CopyFrom2, src, tc.edit)
 			reply, err := send(tc.dst, op)

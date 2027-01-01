@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
 	"testing"
@@ -30,11 +29,7 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -123,12 +118,7 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 			t.Error("resume", err)
 			return
 		}
-		for _, action := range []string{"kill", "start"} {
-			if err := testcluster.ControlDaemon(restore, dir, testcluster.DaemonAction(action), "osd", frozen); err != nil {
-				t.Error(action, err)
-				return
-			}
-		}
+		restartThawedOSD(t, restore, dir, frozen)
 		waitOSDFixtureClean(t, restore, base)
 		fresh := nativeMutation(t, restore, map[string]any{"compare": false, "placement": true}).Placement
 		publishReplicaOSDRouting(t, dir, adoptMutationPlacement(t, base, fresh))

@@ -46,14 +46,14 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		if prepared {
 			cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			if !replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+			if !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
 				t.Error("owned objects were not removed")
 			}
 		}
 	})
 	var route osdFixtureOracle
 	for batch := 0; batch < 4 && name == ""; batch++ {
-		owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("split resubmit")}, Reserve: 8})
+		owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("split resubmit")}, Reserve: 8})
 		prepared = true
 		for _, candidate := range owned.Objects {
 			if native := replicatedPGNative(t, ctx, candidate); native.Placement.Hash&8 != 0 {
@@ -62,7 +62,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 			}
 		}
 		if name == "" {
-			if !replicatedPGOwned(t, ctx, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+			if !nativeOmapWrite(t, ctx, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
 				t.Fatal("unselected candidate cleanup incomplete")
 			}
 			prepared = false
@@ -114,7 +114,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	}
 	done := make(chan completion, 1)
 	armed.Store(true)
-	go func() { r, e := o.Request(call, request); done <- completion{r, e} }()
+	go func() { r, e := o.Request(call, request); done <- completion{reply: r, err: e} }()
 	select {
 	case <-blocked:
 	case <-ctx.Done():
@@ -175,7 +175,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	call2, stopCall2 := context.WithCancel(ctx)
 	defer stopCall2()
 	armed.Store(true)
-	go func() { r, e := fresh.Request(call2, request2); done <- completion{r, e} }()
+	go func() { r, e := fresh.Request(call2, request2); done <- completion{reply: r, err: e} }()
 	select {
 	case <-blocked:
 	case <-ctx.Done():

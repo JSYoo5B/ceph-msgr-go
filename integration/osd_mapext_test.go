@@ -126,19 +126,19 @@ func TestCephOSDMapExtIntegration(t *testing.T) {
 		name, object   string
 		offset, length uint64
 	}{
-		{"full native operation", main, 0, ^uint64(0)},
-		{"partial native map intersection", main, 3, 7},
-		{"EOF clipped extent", main, 29, 100},
-		{"beyond EOF empty", main, 64, 1},
-		{"sparse full native operation", sparse, 0, ^uint64(0)},
-		{"sparse range native map intersection", sparse, 8190, 10},
-		{"absent signed ENOENT", absent, 0, ^uint64(0)},
+		{name: "full native operation", object: main, offset: 0, length: ^uint64(0)},
+		{name: "partial native map intersection", object: main, offset: 3, length: 7},
+		{name: "EOF clipped extent", object: main, offset: 29, length: 100},
+		{name: "beyond EOF empty", object: main, offset: 64, length: 1},
+		{name: "sparse full native operation", object: sparse, offset: 0, length: ^uint64(0)},
+		{name: "sparse range native map intersection", object: sparse, offset: 8190, length: 10},
+		{name: "absent signed ENOENT", object: absent, offset: 0, length: ^uint64(0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := mapExtOracle(t, ctx, tc.object, tc.offset, tc.length)
 			op := osd.Operation{Code: osd.MapExt, Offset: tc.offset, Length: tc.length, MapExt: osd.MapExtInput{MaxOutputBytes: 4096}}
 			reply, err := connections[tc.object].Request(ctx, osdObjectRequest(routes[tc.object], op))
-			evidence = append(evidence, receipt{tc.name, native, reply})
+			evidence = append(evidence, receipt{Name: tc.name, Native: native, Go: reply})
 			if native.Code < 0 {
 				var server *osd.Error
 				if !errors.As(err, &server) || server.Code != native.Code || reply.Code != native.Code || len(reply.RawData) != 0 {

@@ -86,7 +86,7 @@ type upmapAuthEvidence struct {
 
 func upmapAuthObservation(c *control.Client) *upmapAuthEvidence {
 	s := c.Snapshot()
-	return &upmapAuthEvidence{time.Now().UTC(), s.GlobalID, s.Monitor.Ready, s.AuthTicket, s.OSDTicket, s.AuthRejection}
+	return &upmapAuthEvidence{ObservedAt: time.Now().UTC(), GlobalID: s.GlobalID, MonitorReady: s.Monitor.Ready, AuthTicket: s.AuthTicket, OSDTicket: s.OSDTicket, Rejection: s.AuthRejection}
 }
 
 type upmapGoEvidence struct {
@@ -293,7 +293,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 				Requests     []upmapGoEvidence      `json:"go_requests"`
 				Cleaned      bool                   `json:"cleaned"`
 				CleanupError string                 `json:"cleanup_error"`
-			}{"owned auxiliary two-replica pool only; retained empty pool belongs to fixture teardown; caller placement and one explicit APPEND per mapped phase; no automatic replay", controls, requests, cleaned, cleanupError})
+			}{Scope: "owned auxiliary two-replica pool only; retained empty pool belongs to fixture teardown; caller placement and one explicit APPEND per mapped phase; no automatic replay", Controls: controls, Requests: requests, Cleaned: cleaned, CleanupError: cleanupError})
 			if err == nil && len(data) <= 8<<20 {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-upmap-results.json"), data)
 			} else if err == nil {

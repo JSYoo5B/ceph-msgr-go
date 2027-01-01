@@ -309,8 +309,6 @@ func poolPlaceOn(t *testing.T, ctx context.Context, slot int, object, namespace 
 	return r
 }
 
-func attrNames(a nativeXattrSnapshot) map[string]string { return xattrInventory(a) }
-
 // TestCephOSDCrossPoolAndNamespaceCopyFromIntegration copies native-seeded
 // sources between the two owned pools and across namespaces with COPY_FROM2:
 // the destination equals the source in bytes and xattrs, the source is
@@ -321,11 +319,7 @@ func attrNames(a nativeXattrSnapshot) map[string]string { return xattrInventory(
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -374,7 +368,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 				if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Code != 0 {
 					t.Fatal("cross-pool copy", err)
 				}
-				if after.Code != 0 || !bytes.Equal(after.Data, data) || !reflect.DeepEqual(attrNames(after), attrNames(seeded)) || reply.UserVersion != after.Version {
+				if after.Code != 0 || !bytes.Equal(after.Data, data) || !reflect.DeepEqual(xattrInventory(after), xattrInventory(seeded)) || reply.UserVersion != after.Version {
 					t.Fatalf("destination differs from source: code=%d data=%x", after.Code, after.Data)
 				}
 				if reply.PG.Pool != uint64(route.Pool) || route.Pool != pools.ids[tc.dstSlot] {
@@ -405,11 +399,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -440,7 +430,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 	}
 	head := poolObserve(t, ctx, 1, object, "", "")
 	clone := poolObserve(t, ctx, 1, object, "", "owned-pool-snap")
-	if !bytes.Equal(head.Data, newHead) || !bytes.Equal(clone.Data, original) || !reflect.DeepEqual(attrNames(clone), attrNames(seeded)) {
+	if !bytes.Equal(head.Data, newHead) || !bytes.Equal(clone.Data, original) || !reflect.DeepEqual(xattrInventory(clone), xattrInventory(seeded)) {
 		t.Fatalf("native head/clone differ: head=%x clone=%x", head.Data, clone.Data)
 	}
 	t.Run("read at the pool snapshot", func(t *testing.T) {
@@ -492,7 +482,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 			t.Fatal("rollback", err)
 		}
 		after := poolObserve(t, ctx, 1, object, "", "")
-		if after.Code != 0 || !bytes.Equal(after.Data, original) || !reflect.DeepEqual(attrNames(after), attrNames(seeded)) {
+		if after.Code != 0 || !bytes.Equal(after.Data, original) || !reflect.DeepEqual(xattrInventory(after), xattrInventory(seeded)) {
 			t.Fatalf("head after rollback is not the original: %x", after.Data)
 		}
 	})

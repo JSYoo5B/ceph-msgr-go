@@ -272,10 +272,13 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 			entry["case_evidence"] = n.Cases[which]
 		}
 		controls = append(controls, entry)
+		if problem := errors.Join(err, readErr); problem != nil {
+			return n, problem
+		}
 		if !reflect.DeepEqual(n.Plan, initial.Plan) || !testcluster.FixtureSource(n.Source) {
 			return n, errors.New("foreign native cache control response")
 		}
-		return n, errors.Join(err, readErr)
+		return n, nil
 	}
 	var clients []*control.Client
 	t.Cleanup(func() {
@@ -452,9 +455,9 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 			r     osd.Request
 			route cachePoolPlacement
 		}{
-			{"read-only-write", ro, cachePoolRequest(route, "writefull-ignore"), route},
-			{"base-only-tier-read", base, cachePoolRequest(route, "read-ignore"), route},
-			{"wrong-namespace", rw, cachePoolRequest(route, "read-ignore"), route},
+			{name: "read-only-write", c: ro, r: cachePoolRequest(route, "writefull-ignore"), route: route},
+			{name: "base-only-tier-read", c: base, r: cachePoolRequest(route, "read-ignore"), route: route},
+			{name: "wrong-namespace", c: rw, r: cachePoolRequest(route, "read-ignore"), route: route},
 		}
 		cases[2].r.Object.Namespace = "cache-foreign"
 		baseRoute := cachePoolRoute(t, initial, initial.Plan.Base, "writefull-ignore-go")
@@ -478,7 +481,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 			c     *control.Client
 			r     osd.Request
 			route cachePoolPlacement
-		}{"tier-only-base-read", rw, cachePoolRequest(baseRoute, "read-ignore"), baseRoute})
+		}{name: "tier-only-base-read", c: rw, r: cachePoolRequest(baseRoute, "read-ignore"), route: baseRoute})
 		for _, item := range cases {
 			r := subject(t, item.c, item.name, item.r, item.route)
 			if r.Code != -1 || len(r.Operations) != 1 || r.Operations[0].Result != -1 && r.Operations[0].Result != 0 {

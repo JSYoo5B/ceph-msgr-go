@@ -42,24 +42,7 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	defer func() {
 		restore, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
-		cleanup, err := osd.Open(restore, observer, osd.Target{ID: oracle.ID, Address: oracle.Address})
-		if err != nil {
-			t.Error("open explicitly targeted metadata outcome cleanup", err)
-			return
-		}
-		defer cleanuptest.Close(cleanup)
-		request := osdObjectRequest(oracle,
-			osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}},
-			osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
-		request.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
-		if _, err := cleanup.Request(restore, request); err != nil {
-			t.Error("restore original fixture bytes/mtime and remove owned outcome attribute", err)
-			return
-		}
-		after := nativeXattrCompare(t, restore, oracle, observation).Actual
-		if !xattrSnapshotEqual(initial, after, false) {
-			t.Error("metadata outcome cleanup changed preexisting native bytes/attributes/mtime")
-		}
+		restoreXattrFixture(t, restore, observer, oracle, initial, observation, []string{name}, original)
 	}()
 	options := integrationOptions(t)
 	options.EnableOSD = true
@@ -104,7 +87,7 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	finished := make(chan completion, 1)
 	// One actual mixed vector is submitted. Receive withholding retains no
 	// response bytes or keys; independent native reads establish execution.
-	go func() { reply, err := o.Request(ctx, request); finished <- completion{reply, err} }()
+	go func() { reply, err := o.Request(ctx, request); finished <- completion{reply: reply, err: err} }()
 	select {
 	case <-blocked:
 	case <-ctx.Done():

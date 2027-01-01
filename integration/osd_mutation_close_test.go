@@ -74,7 +74,7 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	// the Go session while native readback independently observes execution.
 	go func() {
 		reply, err := o.Request(ctx, request)
-		finished <- completion{reply, err}
+		finished <- completion{reply: reply, err: err}
 	}()
 	select {
 	case <-blocked:

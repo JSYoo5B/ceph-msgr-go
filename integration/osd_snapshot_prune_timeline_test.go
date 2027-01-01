@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // These are observation intervals, not simultaneous cluster snapshots. MgrMap
@@ -315,64 +317,68 @@ func readPrunePGMap(ctx context.Context, c *control.Client) (ceph.Result, error)
 // A delayed/missing reply must not outlive its per-read or enclosing deadline.
 // An explicit unavailable map is data, whereas a timeout has no map at all.
 func TestPruneTimelineBoundsAndRetainsFirstFailure(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	p := &pruneTimeline{}
-	unavailable := false
-	p.record(pruneRead(ctx, "mgr-map", time.Second, func(ctx context.Context, o *pruneObservation) error {
-		o.Manager = &pruneMgrState{Epoch: 7, Available: &unavailable}
-		return nil
-	}))
-	blocked := func(ctx context.Context, o *pruneObservation) error { <-ctx.Done(); return ctx.Err() }
-	p.record(pruneRead(ctx, "mgr-map", 5*time.Millisecond, blocked))
-	p.record(pruneRead(ctx, "pruned", time.Second, func(ctx context.Context, o *pruneObservation) error {
-		<-ctx.Done()
-		o.Manager = &pruneMgrState{Epoch: 8, Available: &unavailable}
-		return nil // a late successful callback is still past the read deadline.
-	}))
-	if len(p.Observations) != 3 || p.Observations[0].Error != "" || p.Observations[0].Manager == nil || *p.Observations[0].Manager.Available || p.Observations[1].Manager != nil || !p.Observations[1].Timeout || !p.Observations[2].Timeout || p.Observations[2].Manager != nil || p.FirstFailure.Kind != "mgr-map" {
-		t.Fatalf("lost explicit unavailable, timeout or first failure: %+v", p)
-	}
-	parentDeadline, _ := ctx.Deadline()
-	if p.Observations[2].Deadline.After(parentDeadline) {
-		t.Fatal("read exceeded enclosing deadline")
-	}
-	if _, err := json.Marshal(p); err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		p := &pruneTimeline{}
+		unavailable := false
+		p.record(pruneRead(ctx, "mgr-map", time.Second, func(ctx context.Context, o *pruneObservation) error {
+			o.Manager = &pruneMgrState{Epoch: 7, Available: &unavailable}
+			return nil
+		}))
+		blocked := func(ctx context.Context, o *pruneObservation) error { <-ctx.Done(); return ctx.Err() }
+		p.record(pruneRead(ctx, "mgr-map", 5*time.Millisecond, blocked))
+		p.record(pruneRead(ctx, "pruned", time.Second, func(ctx context.Context, o *pruneObservation) error {
+			<-ctx.Done()
+			o.Manager = &pruneMgrState{Epoch: 8, Available: &unavailable}
+			return nil // a late successful callback is still past the read deadline.
+		}))
+		if len(p.Observations) != 3 || p.Observations[0].Error != "" || p.Observations[0].Manager == nil || *p.Observations[0].Manager.Available || p.Observations[1].Manager != nil || !p.Observations[1].Timeout || !p.Observations[2].Timeout || p.Observations[2].Manager != nil || p.FirstFailure.Kind != "mgr-map" {
+			t.Fatalf("lost explicit unavailable, timeout or first failure: %+v", p)
+		}
+		parentDeadline, _ := ctx.Deadline()
+		if p.Observations[2].Deadline.After(parentDeadline) {
+			t.Fatal("read exceeded enclosing deadline")
+		}
+		if _, err := json.Marshal(p); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 func TestPruneManagerSamplerRunsDuringBlockedTrim(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	p := &pruneTimeline{}
-	observed := make(chan struct{}, 8)
-	stop := p.sampleManagers(ctx, 20*time.Millisecond, time.Millisecond, func(ctx context.Context, o *pruneObservation) error {
-		select {
-		case observed <- struct{}{}:
-		default:
-		}
-		return nil
-	})
-	trim := pruneRead(ctx, "pruned", 100*time.Millisecond, func(ctx context.Context, o *pruneObservation) error {
-		for i := 0; i < 3; i++ {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		p := &pruneTimeline{}
+		observed := make(chan struct{}, 8)
+		stop := p.sampleManagers(ctx, 20*time.Millisecond, time.Millisecond, func(ctx context.Context, o *pruneObservation) error {
 			select {
-			case <-observed:
-			case <-ctx.Done():
-				return ctx.Err()
+			case observed <- struct{}{}:
+			default:
+			}
+			return nil
+		})
+		trim := pruneRead(ctx, "pruned", 100*time.Millisecond, func(ctx context.Context, o *pruneObservation) error {
+			for i := 0; i < 3; i++ {
+				select {
+				case <-observed:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return nil
+		})
+		stop()
+		stop() // cleanup may join an already stopped sampler.
+		if trim.Error != "" || len(p.Observations) < 2 {
+			t.Fatalf("MGR sampling blocked behind trim: %+v", p)
+		}
+		for _, o := range p.Observations {
+			if o.Error != "" {
+				t.Fatal("normal stop became a failure", o)
 			}
 		}
-		return nil
 	})
-	stop()
-	stop() // cleanup may join an already stopped sampler.
-	if trim.Error != "" || len(p.Observations) < 2 {
-		t.Fatalf("MGR sampling blocked behind trim: %+v", p)
-	}
-	for _, o := range p.Observations {
-		if o.Error != "" {
-			t.Fatal("normal stop became a failure", o)
-		}
-	}
 }
 
 // The PGMap sample keeps the owned PG's row of a full dump and refuses the
@@ -476,24 +482,26 @@ func TestPruneSamplePGMapBracketsAndAttribution(t *testing.T) {
 // Stopping the PGMap sampler joins it, and a sample cut short by the stop is
 // not recorded.
 func TestPrunePGMapSamplerStops(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	p := &pruneTimeline{}
-	taken := make(chan struct{})
-	calls := 0
-	stop := p.samplePGMaps(ctx, time.Millisecond, func(ctx context.Context) prunePGMapSample {
-		// The sampler calls sample from its one goroutine only.
-		if calls++; calls == 1 {
-			return prunePGMapSample{Label: "prune"}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		p := &pruneTimeline{}
+		taken := make(chan struct{})
+		calls := 0
+		stop := p.samplePGMaps(ctx, time.Millisecond, func(ctx context.Context) prunePGMapSample {
+			// The sampler calls sample from its one goroutine only.
+			if calls++; calls == 1 {
+				return prunePGMapSample{Label: "prune"}
+			}
+			close(taken)
+			<-ctx.Done()
+			return prunePGMapSample{Label: "cut"}
+		})
+		<-taken
+		stop()
+		stop()
+		if len(p.PGMaps) != 1 || p.PGMaps[0].Label != "prune" {
+			t.Fatalf("sampler records %+v", p.PGMaps)
 		}
-		close(taken)
-		<-ctx.Done()
-		return prunePGMapSample{Label: "cut"}
 	})
-	<-taken
-	stop()
-	stop()
-	if len(p.PGMaps) != 1 || p.PGMaps[0].Label != "prune" {
-		t.Fatalf("sampler records %+v", p.PGMaps)
-	}
 }

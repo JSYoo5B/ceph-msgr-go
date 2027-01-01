@@ -41,8 +41,8 @@ func erasurePartialWriteNewIntervalScenario(t *testing.T, width erasureWidth) {
 	interval := changed.Observation.Query.SameIntervalSince
 
 	writes := []shardWrite{
-		{"full write", state.want.full, run.everyShard()},
-		{"partial overwrite", state.want.patch, state.want.written},
+		{label: "full write", version: state.want.full, named: run.everyShard()},
+		{label: "partial overwrite", version: state.want.patch, named: state.want.written},
 	}
 	keys := []pgHistoryTarget{state.fullKey, state.patchKey}
 	// Only the pool's nonprimary shards may show a head past their entries.
@@ -72,7 +72,7 @@ func erasurePartialWriteNewIntervalScenario(t *testing.T, width erasureWidth) {
 			reply.UserVersion, state.patched.UserVersion, replayVersion(reply), interval)
 	}
 	key := run.key(firstIncarnation, reply)
-	writes = append(writes, shardWrite{"first write of the new interval", replayVersion(reply), run.everyShard()})
+	writes = append(writes, shardWrite{label: "first write of the new interval", version: replayVersion(reply), named: run.everyShard()})
 	t.Logf("first write of the new interval %s [%d,+%d) at %s, user version %d", key, offset, len(first), writes[2].version, reply.UserVersion)
 
 	primary, shards = run.capture(append(keys, key), state.misses, nil)

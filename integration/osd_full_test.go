@@ -24,11 +24,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -132,19 +128,15 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		route := poolPlace(t, ctx, 1, "full-b", "")
 		o := mutationConnection(t, c, ctx, route)
 		defer cleanuptest.Close(o)
-		for _, edit := range []func(*osd.Request){
-			func(r *osd.Request) { r.FullTry, r.FullForce = true, true },
-		} {
-			r := pools.request(route, write("x"))
-			r.ModificationTime = osd.Time{Seconds: 1700000801}
-			edit(&r)
-			if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (osd.Submission{}) {
-				t.Fatal("conflicting full flags were submitted", err)
-			}
+		r := pools.request(route, write("x"))
+		r.ModificationTime = osd.Time{Seconds: 1700000801}
+		r.FullTry, r.FullForce = true, true
+		if reply, err := o.Request(ctx, r); !localOSDRefusal(reply, err, cephosd.ErrRequest) {
+			t.Fatal("conflicting full flags were submitted", err)
 		}
 		read := pools.request(route, osd.Operation{Code: osd.Read, Length: 4})
 		read.FullTry = true
-		if reply, err := o.Request(ctx, read); err == nil || reply.Submission != (osd.Submission{}) {
+		if reply, err := o.Request(ctx, read); !localOSDRefusal(reply, err, cephosd.ErrRequest) {
 			t.Fatal("a read vector carried a full flag", err)
 		}
 	})
@@ -164,7 +156,7 @@ func nativeFullRatios(t *testing.T, ctx context.Context, set map[string]float64)
 		input["set"] = set
 	}
 	r := nativePool(t, ctx, "fullratios", input)
-	return fullRatios{r.NearfullRatio, r.BackfillfullRatio, r.FullRatio, r.Epoch, r.FullOSDs, r.OwnedFlags}
+	return fullRatios{Nearfull: r.NearfullRatio, Backfillfull: r.BackfillfullRatio, Full: r.FullRatio, Epoch: r.Epoch, FullOSDs: r.FullOSDs, OwnedFlags: r.OwnedFlags}
 }
 
 func hasPoolFlag(names, flag string) bool {
@@ -188,11 +180,7 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("OSD fullness is measured on the BlueStore fixture")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)

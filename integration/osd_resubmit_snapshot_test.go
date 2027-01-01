@@ -25,11 +25,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -78,7 +74,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	o := mutationConnection(t, client, ctx, route)
 
 	updated := bytes.Repeat([]byte("snap-updated\xff"), 180)
-	snapWrite := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(updated)), Data: updated})
+	snapWrite := profileRequest(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(updated)), Data: updated})
 	snapWrite.ClientIncarnation = 23
 	snapWrite.ModificationTime = osd.Time{Seconds: 1700009100}
 	snapWrite.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
@@ -92,7 +88,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	armed.Store(true)
 	go func() {
 		r, e := o.Request(call, snapWrite)
-		finished <- result{r, e}
+		finished <- result{reply: r, err: e}
 	}()
 	select {
 	case <-blocked:
@@ -134,7 +130,6 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d native=%d", resolved.Transaction, resolved.UserVersion, executed.Version)
 	}
-	time.Sleep(300 * time.Millisecond)
 	head := poolObserve(t, ctx, 1, object, "", "")
 	clone := poolObserveSnap(t, ctx, 1, object, "", "", snap)
 	if head.Version != executed.Version || !bytes.Equal(head.Data, updated) || !bytes.Equal(clone.Data, original) {

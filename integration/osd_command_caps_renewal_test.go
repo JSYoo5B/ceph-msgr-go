@@ -25,11 +25,7 @@ import (
 //
 //scenario:covers Messenger/CephX
 func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	const entity = "client.ceph-msgr-caps-renewal"

@@ -51,11 +51,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 	if err != nil || duration < 30*time.Second {
 		t.Fatal("OSD soak duration must be at least 30s", value)
 	}
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	_, _, base, _ := fixture(t)
+	_, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), duration+3*time.Minute)
 	defer cancel()
 	receipts := newSoakReceipts(t, "steady", duration)
@@ -162,7 +158,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			attr := ""
 			stamp := uint32(1700100000)
 			build := func(ops ...osd.Operation) osd.Request {
-				r := request(route, ops...)
+				r := profileRequest(route, ops...)
 				stamp++
 				if ops[0].Code != osd.Read {
 					r.ModificationTime = osd.Time{Seconds: stamp}
@@ -286,7 +282,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 					appends.Add(1)
 				}
 			}
-			results[w] = outcome{expected, attr}
+			results[w] = outcome{data: expected, attr: attr}
 		}(w)
 	}
 	started := time.Now()
@@ -316,6 +312,9 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 		}
 	}
 	receipts.requireMonitor(t)
+	if unknowns.Load() == 0 || resubmissions.Load() == 0 {
+		t.Fatal("no unknown append resolved by resubmission", unknowns.Load(), resubmissions.Load())
+	}
 	if appends.Load() < 100 || reads.Load() < 10 || churns.Load() < 10 {
 		t.Fatalf("insufficient exercise: appends=%d reads=%d churns=%d", appends.Load(), reads.Load(), churns.Load())
 	}

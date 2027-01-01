@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,22 +28,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-func primaryAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
-	t.Helper()
-	if err := testcluster.RequestControl(ctx, controlDir, "osd-primary-admission", "osd-primary-admission-completed", "osd-primary"); err != nil {
-		t.Fatal("OSD primary admission:", err)
-	}
-	data, err := os.ReadFile(filepath.Join(controlDir, "osd-primary-admission.json"))
-	var answer struct {
-		Label    string `json:"label"`
-		Admitted bool   `json:"admitted"`
-	}
-	if err != nil || json.Unmarshal(data, &answer) != nil || answer.Label != "osd-primary" {
-		t.Fatal("OSD primary admission receipt:", err, string(data))
-	}
-	return answer.Admitted
-}
 
 // TestCephOSDRolePrimaryIntegration boots an isolated Go OSD as primary.
 //
@@ -77,7 +60,7 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if !primaryAdmitted(t, ctx, controlDir) {
+	if !roleAdmission(t, ctx, controlDir, "osd-primary") {
 		t.Skip("requires the isolated primary scenario")
 	}
 	base := integrationOptions(t)
@@ -624,34 +607,11 @@ func bootPrimary(t *testing.T, ctx context.Context, base control.Options, admin 
 		t.Fatal("OSD credential", err)
 	}
 
-	// Listeners on the host address the fixture reaches.
-	conn, err := base.DialContext(ctx, "tcp", base.Monitors[0])
-	if err != nil {
-		t.Fatal("reach MON", err)
-	}
-	local, ok := conn.LocalAddr().(*net.TCPAddr)
-	cleanuptest.Close(conn)
-	if !ok {
-		t.Fatal("missing local TCP address")
-	}
-	address := local.AddrPort().Addr().Unmap()
-	var nonceBytes [4]byte
-	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		t.Fatal(err)
-	}
-	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, ceph.Address) {
-		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		t.Cleanup(func() { cleanuptest.Close(l) })
-		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
-	}
-	publicListener, public := bind("public")
-	clusterListener, cluster := bind("cluster")
-	backListener, back := bind("heartbeat back")
-	frontListener, front := bind("heartbeat front")
+	address, nonce := roleHost(t, ctx, base)
+	publicListener, public := bindRoleListener(t, "public", address, nonce)
+	clusterListener, cluster := bindRoleListener(t, "cluster", address, nonce)
+	backListener, back := bindRoleListener(t, "heartbeat back", address, nonce)
+	frontListener, front := bindRoleListener(t, "heartbeat front", address, nonce)
 	options := osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},

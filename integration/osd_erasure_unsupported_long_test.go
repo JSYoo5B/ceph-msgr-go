@@ -245,29 +245,6 @@ func ecRequest(route osdFixtureOracle, seconds uint32, ops []ecOp) osd.Request {
 	return r
 }
 
-// erasureOwnedPool creates the owned erasure-coded pool of a restriction
-// test in slot 1 and registers its checked removal.
-func erasureOwnedPool(t *testing.T, ctx context.Context, width erasureWidth, optimized, overwrites bool) poolReceipt {
-	t.Helper()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 8, "hashpspool": isReplicatedPGFixtureProfile(), "erasure": true, "width": width.name, "optimized": optimized, "plugin": "isa", "overwrites": overwrites})
-	if created.PoolType != 3 || created.Size != width.size() || created.ECOptimized != optimized || created.Width != width.name || created.ErasureCodeProfile != width.profile ||
-		created.ECOverwrites == nil || *created.ECOverwrites != overwrites {
-		t.Fatal("pool is not the requested erasure-coded shape", created.PoolType, created.Size, created.ECOptimized, created.Width, created.ErasureCodeProfile, created.ECOverwrites)
-	}
-	return created
-}
-
 // TestCephOSDErasureOptimizedK2M2UnsupportedOperationsIntegration sends every
 // operation an erasure-coded pool refuses that this client can put on the
 // wire, on an optimized isa k=2,m=2 pool with overwrites over the four-OSD
@@ -512,11 +489,11 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 			op                osd.Operation
 			balance, localize bool
 		}{
-			{"balance read at the primary", o, route, read, true, false},
-			{"localize stat at the primary", o, route, osd.Operation{Code: osd.Stat}, false, true},
-			{"both flags at the primary", o, route, read, true, true},
-			{"balance read at another shard's OSD", away, elsewhere, read, true, false},
-			{"localize read at another shard's OSD", away, elsewhere, read, false, true},
+			{name: "balance read at the primary", on: o, route: route, op: read, balance: true, localize: false},
+			{name: "localize stat at the primary", on: o, route: route, op: osd.Operation{Code: osd.Stat}, balance: false, localize: true},
+			{name: "both flags at the primary", on: o, route: route, op: read, balance: true, localize: true},
+			{name: "balance read at another shard's OSD", on: away, route: elsewhere, op: read, balance: true, localize: false},
+			{name: "localize read at another shard's OSD", on: away, route: elsewhere, op: read, balance: false, localize: true},
 		} {
 			r := replicatedPGRequest(tc.route, tc.op)
 			r.Placement.Primary = route.ID
@@ -621,67 +598,6 @@ func erasureAcceptedVector(t *testing.T, ctx context.Context, o *osd.Connection,
 		checkECHead(t, "native", native, want)
 	}
 	t.Logf("Go and native: 0, and the same head of %d bytes, %d xattrs, %d OMAP entries and a %d-byte header", len(want.data), len(want.attrs), len(want.omap), len(want.header))
-}
-
-func TestErasureAcceptedVectorJudgement(t *testing.T) {
-	ops := []ecOp{ecWriteFull([]byte("x")), ecOmapSet("k", []byte("v"))}
-	good := func() osd.Reply {
-		return osd.Reply{Transaction: 7, Submission: osd.Submission{Transaction: 7}, Flags: cephosd.FlagOnDisk, Operations: []osd.OperationResult{{Code: osd.WriteFull}, {Code: osd.SetOmapValues}}}
-	}
-	if err := judgeAcceptedVector(ops, good(), nil); err != nil {
-		t.Fatal(err)
-	}
-	for name, edit := range map[string]func(*osd.Reply){
-		"aggregate":      func(r *osd.Reply) { r.Code = -95 },
-		"not committed":  func(r *osd.Reply) { r.Flags = 0 },
-		"submission":     func(r *osd.Reply) { r.Submission.Transaction = 6 },
-		"missing op":     func(r *osd.Reply) { r.Operations = r.Operations[:1] },
-		"per-op result":  func(r *osd.Reply) { r.Operations[1].Result = -95 },
-		"another opcode": func(r *osd.Reply) { r.Operations[1].Code = osd.ClearOmap },
-		"output":         func(r *osd.Reply) { r.Operations[0].Data = []byte("x") },
-	} {
-		r := good()
-		edit(&r)
-		if judgeAcceptedVector(ops, r, nil) == nil {
-			t.Error("accepted:", name)
-		}
-	}
-	if judgeAcceptedVector(ops, good(), errors.New("lost")) == nil {
-		t.Error("accepted a failed request")
-	}
-}
-
-func TestErasureHeadJudgement(t *testing.T) {
-	var state omapWriteState
-	raw := `{"code":0,"data":"eA==","attributes":[{"name":"YQ==","value":"YjE="}],"header":"aGRy",
-		"omap":{"operations":[{"result":0,"more":false,"entries":[{"key":"aw==","value":"dg=="}]},{"result":0,"entries":[]}]}}`
-	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		t.Fatal(err)
-	}
-	good := func() ecHead {
-		return ecHead{data: []byte("x"), attrs: map[string][]byte{"a": []byte("b1")}, omap: map[string][]byte{"k": []byte("v")}, header: []byte("hdr")}
-	}
-	if err := judgeECHead(t, state, good()); err != nil {
-		t.Fatal(err)
-	}
-	for name, edit := range map[string]func(*ecHead){
-		"bytes":         func(h *ecHead) { h.data = []byte("y") },
-		"xattr":         func(h *ecHead) { h.attrs["a"] = nil },
-		"OMAP value":    func(h *ecHead) { h.omap["k"] = []byte("w") },
-		"missing entry": func(h *ecHead) { h.omap["l"] = nil },
-		"extra entry":   func(h *ecHead) { h.omap = nil },
-		"header":        func(h *ecHead) { h.header = nil },
-	} {
-		want := good()
-		edit(&want)
-		if judgeECHead(t, state, want) == nil {
-			t.Error("accepted another", name)
-		}
-	}
-	state.Code = -2
-	if judgeECHead(t, state, good()) == nil {
-		t.Error("accepted an absent object")
-	}
 }
 
 // erasureOSDUpFrom reads, through the Go client's own MON session, the

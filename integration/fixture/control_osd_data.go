@@ -264,6 +264,17 @@ func (c *fixtureCluster) controlOSDPGListRequest(ctx context.Context, out string
 
 var _ = defineControl("osd-pg-list", frozenControlRank(38), (*fixtureCluster).controlOSDPGListRequest)
 
+// The Python drivers use the C API to prepare and inspect both objects.
+// Only execute needs the separately built and verified C++ client.
+func allowTwinPhase(out, name, client string) bool {
+	if client != "" {
+		return true
+	}
+	raw, err := readBoundedFile(filepath.Join(out, name+"-input.json"), 4<<20)
+	var input struct{ Phase string }
+	return err == nil && json.Unmarshal(raw, &input) == nil && (input.Phase == "seed" || input.Phase == "observe")
+}
+
 func (c *fixtureCluster) controlOSDU64XattrRequest(ctx context.Context, out string) error {
 	var fields []string
 	var err error
@@ -272,7 +283,7 @@ func (c *fixtureCluster) controlOSDU64XattrRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || !c.profile.osd || c.profile.u64XattrOracle == "" || fields[1] != "compare" {
+		if len(fields) != 2 || !c.profile.osd || !allowTwinPhase(out, "osd-u64-xattr", c.profile.u64XattrOracle) || fields[1] != "compare" {
 			return errors.New("invalid native U64 xattr oracle request")
 		}
 		args := []string{"python3", "/out/osd_u64_xattr_oracle.py", "/tmp/ceph-msgr-test", "/out"}
@@ -296,7 +307,7 @@ func (c *fixtureCluster) controlOSDWriteSameRequest(ctx context.Context, out str
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || !c.profile.osd || c.profile.writeSameOracle == "" || fields[1] != "compare" {
+		if len(fields) != 2 || !c.profile.osd || !allowTwinPhase(out, "osd-writesame", c.profile.writeSameOracle) || fields[1] != "compare" {
 			return errors.New("invalid native WRITESAME oracle request")
 		}
 		args := []string{"python3", "/out/osd_writesame_oracle.py", "/tmp/ceph-msgr-test", "/out"}

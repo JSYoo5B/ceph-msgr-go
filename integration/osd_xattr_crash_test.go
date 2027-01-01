@@ -5,18 +5,17 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDXattrCrashIntegration commits one APPEND+SET+RM vector with
@@ -76,19 +75,7 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 		fresh := nativeMutation(t, restore, map[string]any{"compare": false, "placement": true}).Placement
 		oracle = adoptMutationPlacement(t, oracle, fresh)
 		publishReplicaOSDRouting(t, dir, oracle)
-		cleanup := mutationConnection(t, c, restore, oracle)
-		defer cleanuptest.Close(cleanup)
-		// This explicit repair removes only owned attrs and restores original
-		// bytes/mtime; it never replays the tested APPEND+SET+RM vector.
-		r := osdObjectRequest(oracle, remove(keptName), remove(removedName), osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
-		r.ModificationTime = osd.Time{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
-		if _, err := cleanup.Request(restore, r); err != nil {
-			t.Error("restore metadata crash fixture bytes/owned attrs/mtime", err)
-			return
-		}
-		if after := nativeXattrCompare(t, restore, oracle, observation).Actual; !xattrSnapshotEqual(initial, after, false) {
-			t.Error("metadata crash cleanup changed preexisting bytes/attrs/mtime")
-		}
+		restoreXattrFixture(t, restore, c, oracle, initial, observation, []string{keptName, removedName}, original)
 	}()
 	o := mutationConnection(t, c, ctx, oracle)
 	defer cleanuptest.Close(o)
@@ -132,27 +119,9 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 		t.Fatal("native before-crash bytes/attrs/version/mtime differ from ONDISK vector")
 	}
 	stopped = true
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", primaryName); err != nil {
-		t.Fatal("kill actual selected metadata primary", err)
-	}
+	killOwnedOSD(t, ctx, dir, primaryName)
 	if err := o.Close(); err != nil {
 		t.Fatal("close killed metadata primary session", err)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json"))
-	if err != nil {
-		t.Fatal("metadata primary termination receipt", err)
-	}
-	var crash struct {
-		Daemon    string `json:"daemon"`
-		ID        string `json:"id"`
-		ExitCode  *int   `json:"exit_code"`
-		OOMKilled *bool  `json:"oom_killed"`
-	}
-	if err := json.Unmarshal(data, &crash); err != nil {
-		t.Fatal(err)
-	}
-	if crash.Daemon != "osd."+primaryName || crash.ID == "" || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
-		t.Fatal("metadata crash was not proven primary SIGKILL without OOM", crash)
 	}
 	// Native readback waits for the surviving PG to be readable; a size3 PG
 	// with two acting replicas cannot be clean before the original is restored.

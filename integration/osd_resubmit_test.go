@@ -32,13 +32,11 @@ import (
 // every opcode); resubmission through a different client identity is refused
 // locally.
 //
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore run=^TestCephOSD(Resubmit|ResubmitSnapshot|ResubmitAfterTrim|PoolSnapshot|CrossPoolAndNamespaceCopyFrom|IOAcrossMonLeaderStop)Integration$
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_profile=replicated-pg-v8 run=^TestCephOSD(Resubmit|ResubmitSnapshot|ResubmitAfterTrim|PoolSnapshot|CrossPoolAndNamespaceCopyFrom|IOAcrossMonLeaderStop)Integration$
 //scenario:covers CLIENT to OSD
 func TestCephOSDResubmitIntegration(t *testing.T) {
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	_, _, base, _ := fixture(t)
+	_, _, base, _ := profileFixture(t)
 	// The fixture's own context is a short bootstrap deadline.
 	ctx, cancelAll := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancelAll()
@@ -63,7 +61,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		return nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: name}).State
 	}
 	route := func(name string) osdFixtureOracle {
-		r := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+		r := profilePlacement(t, ctx, name)
 		if r.Name != name || r.Pool != base.Pool || r.ID < 0 {
 			t.Fatal("native placement differs", r)
 		}
@@ -74,14 +72,14 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		return osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: []byte(tail)}
 	}
 	build := func(target osdFixtureOracle, tail string) osd.Request {
-		r := request(target, appendOp(tail))
+		r := profileRequest(target, appendOp(tail))
 		r.ClientIncarnation = incarnation
 		r.ModificationTime = osd.Time{Seconds: 1700001000}
 		return r
 	}
 
 	t.Run("completed request answered from the PG log", func(t *testing.T) {
-		client, _, _, _ := fixture(t)
+		client, _, _, _ := profileFixture(t)
 		target := route(owned.Objects[0])
 		o := mutationConnection(t, client, ctx, target)
 		defer cleanuptest.Close(o)
@@ -162,7 +160,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		finished := make(chan result, 1)
 		go func() {
 			r, e := o.Request(callCtx, request)
-			finished <- result{r, e}
+			finished <- result{reply: r, err: e}
 		}()
 		select {
 		case <-blocked:
@@ -203,7 +201,6 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		if resolved.Transaction != lost.reply.Submission.Transaction || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 		}
-		time.Sleep(300 * time.Millisecond)
 		if after := observe(owned.Objects[1]); !bytes.Equal(after.Data, want) || after.Version != executed.Version {
 			t.Fatalf("resubmission appended again: %x version %d", after.Data, after.Version)
 		}
@@ -213,7 +210,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 	// with EXCL would answer EEXIST, DELETE would answer ENOENT and a second
 	// APPEND would double the bytes. The logged answer must come back instead.
 	t.Run("non-idempotent vectors answered from the PG log", func(t *testing.T) {
-		client, _, _, _ := fixture(t)
+		client, _, _, _ := profileFixture(t)
 		for _, tc := range []struct {
 			name, object string
 			prepare      []osd.Operation
@@ -264,13 +261,13 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			target := route(tc.object)
 			o := mutationConnection(t, client, ctx, target)
 			if len(tc.prepare) > 0 {
-				prepared := request(target, tc.prepare...)
+				prepared := profileRequest(target, tc.prepare...)
 				prepared.ClientIncarnation, prepared.ModificationTime = incarnation, osd.Time{Seconds: 1700001001}
 				if _, err := o.Request(ctx, prepared); err != nil {
 					t.Fatal(tc.name, "prepare", err)
 				}
 			}
-			original := request(target, tc.ops...)
+			original := profileRequest(target, tc.ops...)
 			original.ClientIncarnation, original.ModificationTime = incarnation, osd.Time{Seconds: 1700001002}
 			first, err := o.Request(ctx, original)
 			if err != nil {

@@ -21,7 +21,7 @@ func pgListV8NamespaceNative(t *testing.T, ctx context.Context, name, namespace 
 		return replicatedPGNative(t, ctx, name)
 	}
 	var result mutationOracle
-	replicatedPGControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", map[string]any{"compare": false, "placement": true, "object": name, "namespace": namespace}, &result)
+	osdOracleControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", map[string]any{"compare": false, "placement": true, "object": name, "namespace": namespace}, &result)
 	r := result.Placement
 	if r.Name != name || r.Namespace != namespace || r.Pool < 0 || r.PG >= 8 || r.Hash == r.PG || r.Epoch == 0 || r.ID < 0 || r.Address == "" || len(r.Acting) == 0 || r.Acting[0] != r.ID {
 		t.Fatal("native isolated namespace placement differs", result)
@@ -66,7 +66,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 				Profile                      string             `json:"profile"`
 				Cases                        []pgListV8Evidence `json:"cases"`
 				DefaultClean, NamespaceClean bool
-			}{nativeProfile().OSDProfile, evidence, defaultClean, namespaceClean})
+			}{Profile: nativeProfile().OSDProfile, Cases: evidence, DefaultClean: defaultClean, NamespaceClean: namespaceClean})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-pg-list-v8-results.json"), data)
 			}
@@ -94,7 +94,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 			_ = conn.Close()
 		}
 		if prepared {
-			defaultClean = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
+			defaultClean = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
 			if !defaultClean {
 				t.Error("native default v8 listing cleanup incomplete")
 			}
@@ -104,7 +104,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 			t.Error("PG listings or owned cleanup altered the original native fixture")
 		}
 	})
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("v8 namespace inventory")}, Reserve: 8})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("v8 namespace inventory")}, Reserve: 8})
 	prepared = true
 	groups := map[uint32][]osdFixtureOracle{}
 	connection := func(route osdFixtureOracle) *osd.Connection {
@@ -160,8 +160,8 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		route           osdFixtureOracle
 		conn            *osd.Connection
 	}{
-		{"default actual PG count-one pages", "", defaultRoute, defaultConn},
-		{"isolated namespace actual PG count-one pages", namespace, nsRoute, nsConn},
+		{name: "default actual PG count-one pages", namespace: "", route: defaultRoute, conn: defaultConn},
+		{name: "isolated namespace actual PG count-one pages", namespace: namespace, route: nsRoute, conn: nsConn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			record := pgListV8Evidence{Name: tc.name, Namespace: tc.namespace, Placement: tc.route}

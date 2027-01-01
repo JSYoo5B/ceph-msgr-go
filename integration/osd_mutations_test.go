@@ -3,21 +3,20 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"net"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"os"
-	"path/filepath"
-	"strconv"
-	"sync/atomic"
-	"testing"
-	"time"
 )
 
 type mutationSnapshot struct {
@@ -37,22 +36,8 @@ type mutationOracle struct {
 
 func nativeMutation(t *testing.T, ctx context.Context, input any) mutationOracle {
 	t.Helper()
-	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	data, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = testcluster.ControlDaemonInput(ctx, dir, "verify", "osd-mutation", "compare", testcluster.ControlInput{Name: "osd-mutation-input.json", Data: data, Private: true}); err != nil {
-		t.Fatal("native mutation oracle", err)
-	}
-	data, err = os.ReadFile(filepath.Join(dir, "osd-mutation-result.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var result mutationOracle
-	if err = json.Unmarshal(data, &result); err != nil {
-		t.Fatal(err)
-	}
+	osdOracleControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", input, &result)
 	return result
 }
 
@@ -71,7 +56,7 @@ func restoreMutationObject(t *testing.T, c *control.Client, oracle osdFixtureOra
 	defer cancel()
 	o := mutationConnection(t, c, ctx, oracle)
 	defer cleanuptest.Close(o)
-	r := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
+	r := profileRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
 	r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 	if _, err := o.Request(ctx, r); err != nil {
 		t.Error("restore fixture object and mtime", err)
@@ -197,7 +182,7 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 // One APPEND whose reply is withheld after OSD authentication executes (a
 // native read proves it before cancellation); the call keeps
 // OutcomeUnknownError with its submission, and a fresh caller session reads
-// the bytes with a larger TID without repeating the append.
+// the bytes with a larger TID. A deduplicated send is invisible to readback.
 //
 //spec:live OSD operations
 //scenario:covers Messenger/CephX
@@ -242,7 +227,7 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 	finished := make(chan result, 1)
 	go func() {
 		r, e := o.Request(callCtx, osdObjectRequest(oracle, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail}))
-		finished <- result{r, e}
+		finished <- result{reply: r, err: e}
 	}()
 	select {
 	case <-blocked:
@@ -273,14 +258,14 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 	armed.Store(false)
 	o = mutationConnection(t, c, ctx, oracle)
 	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)}))
-	if err != nil || read.Transaction <= got.reply.Submission.Transaction || !bytes.Equal(read.Operations[0].Data, want) {
+	if err != nil || read.Transaction <= got.reply.Submission.Transaction || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("fresh session identity/readback", err)
 	}
-	time.Sleep(200 * time.Millisecond)
+
 	if native := nativeMutation(t, ctx, map[string]any{"compare": false}); !bytes.Equal(native.Actual.Data, want) {
-		t.Fatal("mutation was replayed")
+		t.Fatal("native append bytes changed after reopening")
 	}
-	t.Log("native readback proved one append; local cancellation retained request identity, fresh session did not replay")
+	t.Log("native readback shows one append effect; cancellation retained request identity")
 }
 
 // An ONDISK write survives an orderly BlueStore stop and start: native and a
@@ -331,7 +316,7 @@ func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	o = mutationConnection(t, c, ctx, oracle)
 	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want))}))
-	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != native.Actual.Version || !bytes.Equal(read.Operations[0].Data, want) {
+	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != native.Actual.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("Go readback after restart", err)
 	}
 	t.Log("ONDISK write survived orderly BlueStore OSD restart; independent native and Go readback matched")
@@ -379,7 +364,7 @@ func recoverMutationFixture(t *testing.T, c *control.Client, oracle osdFixtureOr
 	}
 	// A restarted daemon need not become primary again. Read current native
 	// placement on both success and failure paths before restoring the object.
-	fresh := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true}).Placement
+	fresh := profilePlacement(t, ctx, oracle.Name)
 	oracle = adoptMutationPlacement(t, oracle, fresh)
 	publishReplicaOSDRouting(t, dir, oracle)
 	restoreMutationObject(t, c, oracle, original)

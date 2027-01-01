@@ -50,8 +50,8 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	baseline := []byte{0, 0xff, 'c', 'a', 'p', 's'}
 	big := bytes.Repeat([]byte{0, 0xff, 'B', 10}, 25)
 	longK, longL := "c"+strings.Repeat("k", 40), "c"+strings.Repeat("l", 40)
-	entries := []omapNativeEntry{{[]byte("a0"), []byte("v0")}, {[]byte("a1"), []byte("v1")}, {[]byte("a2"), []byte("v2")}, {[]byte("a3"), []byte("v3")},
-		{[]byte("b-big"), big}, {[]byte("b-small"), []byte("s")}, {[]byte(longK), []byte("x")}, {[]byte(longL), []byte("y")}, {[]byte("\xff"), []byte{0, 0xff}}}
+	entries := []omapNativeEntry{{Key: []byte("a0"), Value: []byte("v0")}, {Key: []byte("a1"), Value: []byte("v1")}, {Key: []byte("a2"), Value: []byte("v2")}, {Key: []byte("a3"), Value: []byte("v3")},
+		{Key: []byte("b-big"), Value: big}, {Key: []byte("b-small"), Value: []byte("s")}, {Key: []byte(longK), Value: []byte("x")}, {Key: []byte(longL), Value: []byte("y")}, {Key: []byte("\xff"), Value: []byte{0, 0xff}}}
 	sort.Slice(entries, func(i, j int) bool { return bytes.Compare(entries[i].Key, entries[j].Key) < 0 })
 	keys := make([][]byte, len(entries))
 	names := make([]string, len(entries))
@@ -143,7 +143,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 			t.Error("bounded OMAP caps evidence", err)
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, "osd-omap-caps-results.json"), data, 0644); err != nil {
+		if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-omap-caps-results.json"), data); err != nil {
 			t.Error(err)
 		}
 	}()

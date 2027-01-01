@@ -99,7 +99,7 @@ DAEMON_ROLES_SINCE = 20
 LOCAL_IMPORT = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/([\w/]+)"', re.MULTILINE)
 USES_DAEMON_ROLE = re.compile(r'^(?:import )?\s*(?:\w+ )?"github\.com/JSYoo5B/ceph-msgr-go/daemon/', re.MULTILINE)
 FOR_THIS_SCRIPT = ("since", "manual", "partial", "osd_native_clients")
-# These compare the Go client with a C++ client and skip without it. The clients
+# These tests require the Go assertions even without the C++ clients. The clients
 # are built for the default release only.
 WITH_NATIVE_CLIENT = re.compile(r"TestCephOSD(WriteSame|U64Xattr|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration")
 
@@ -268,7 +268,7 @@ def select(words, cases, others, release=DEFAULT):
             late = {cases[name].test for name in found}.difference(cases[name].test for name in found if cases[name].since <= number(release))
             late |= {cases[name].test for name in own if cases[name].needs > number(release)}
             late |= {test for test in named if others[test].needs > number(release) or not starts[test]}
-            found += [case.name for test in named if release == DEFAULT or not WITH_NATIVE_CLIENT.fullmatch(test) for case in starts[test]]
+            found += [case.name for test in named for case in starts[test]]
         else:
             found = [name for name, case in cases.items() if case.area == word and not case.manual]
         absent = sorted({cases[name].area for name in found}.union(area_of(others[test].path) for test in named).difference(areas))
@@ -588,10 +588,12 @@ def read_results(lines, case, compared, served=()):
             problems.append("%s: %s" % (result[3], result[2].lower()))
         elif result and not result[1]:
             results[result[3]] = result[2]
+        if compared and "C++ comparison omitted:" in line:
+            problems.append(line.strip())
     for test in selected:
         result = results.get(test, "no result")
         needs_client = WITH_NATIVE_CLIENT.fullmatch(test) is not None
-        may_skip = test in late or case.suite and (not compared if needs_client else test not in served)
+        may_skip = test in late or case.suite and not needs_client and test not in served
         if result != "PASS" and not (result == "SKIP" and may_skip):
             problems.append("%s: %s" % (test, result.lower()))
     if "PASS" not in results.values() and not problems:

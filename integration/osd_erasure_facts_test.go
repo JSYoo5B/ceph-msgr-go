@@ -159,8 +159,8 @@ func TestErasureFactsOfTheWiderWidths(t *testing.T) {
 		owned           int
 		wrongNonprimary []string
 	}{
-		{erasureK3M1, 4, 3, []int{1, 2}, 4, []string{"{1}", "{2}", "{1,2,3}", "{}"}},
-		{erasureK4M2, 6, 5, []int{1, 2, 3}, 6, []string{"{1,2}", "{1,2,3,4}", "{2,3,4}", "{}"}},
+		{width: erasureK3M1, size: 4, min: 3, nonprimary: []int{1, 2}, owned: 4, wrongNonprimary: []string{"{1}", "{2}", "{1,2,3}", "{}"}},
+		{width: erasureK4M2, size: 6, min: 5, nonprimary: []int{1, 2, 3}, owned: 6, wrongNonprimary: []string{"{1,2}", "{1,2,3,4}", "{2,3,4}", "{}"}},
 	} {
 		if c.width.size() != c.size || c.width.minSize() != c.min || !slices.Equal(c.width.nonprimaryShards(true), c.nonprimary) ||
 			len(c.width.nonprimaryShards(false)) != 0 {
@@ -213,7 +213,7 @@ func TestErasureLeadAndReadParticipation(t *testing.T) {
 	for _, c := range []struct {
 		width erasureWidth
 		lead  int
-	}{{erasureK2M1, 2}, {erasureK2M2, 2}, {erasureK3M1, 3}, {erasureK4M2, 4}} {
+	}{{width: erasureK2M1, lead: 2}, {width: erasureK2M2, lead: 2}, {width: erasureK3M1, lead: 3}, {width: erasureK4M2, lead: 4}} {
 		facts := erasureFacts{size: c.width.size(), nonprimary: c.width.nonprimaryShards(true), chunk: 4096}
 		if got := erasureLeadAfterLoss(facts, 0); got != c.lead {
 			t.Fatal(c.width, "lead after the loss of shard 0", got, "want", c.lead)
@@ -230,12 +230,12 @@ func TestErasureLeadAndReadParticipation(t *testing.T) {
 		t.Fatal("a 12000-byte k=3,m=1 object on three live shards needs every one of them")
 	}
 	for name, c := range map[string]struct{ live, k, chunk, size int }{
-		"two data chunks only": {3, 3, 4096, 8192},
-		"past one stripe":      {3, 3, 4096, 12289},
-		"unknown chunk":        {3, 3, 0, 12000},
-		"more than k live":     {4, 3, 4096, 12000},
-		"k=2,m=2 outage":       {3, 2, 4096, 8000},
-		"k=4,m=2 outage":       {5, 4, 4096, 16000},
+		"two data chunks only": {live: 3, k: 3, chunk: 4096, size: 8192},
+		"past one stripe":      {live: 3, k: 3, chunk: 4096, size: 12289},
+		"unknown chunk":        {live: 3, k: 3, chunk: 0, size: 12000},
+		"more than k live":     {live: 4, k: 3, chunk: 4096, size: 12000},
+		"k=2,m=2 outage":       {live: 3, k: 2, chunk: 4096, size: 8000},
+		"k=4,m=2 outage":       {live: 5, k: 4, chunk: 4096, size: 16000},
 	} {
 		if erasureReadNeedsEveryShard(c.live, c.k, c.chunk, c.size) {
 			t.Fatal("read participation claimed:", name)

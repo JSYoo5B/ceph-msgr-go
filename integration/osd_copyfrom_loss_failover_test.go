@@ -3,20 +3,19 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"reflect"
+	"strconv"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"path/filepath"
-	"reflect"
-	"strconv"
-	"testing"
-	"time"
 )
 
 // requireCopyPairProfile admits the failover controls only on a
@@ -88,12 +87,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 				return
 			}
 		}
-		for _, action := range []string{"kill", "start"} {
-			if err := testcluster.ControlDaemon(restore, dir, testcluster.DaemonAction(action), "osd", frozen); err != nil {
-				t.Error(action, err)
-				return
-			}
-		}
+		restartThawedOSD(t, restore, dir, frozen)
 		waitOSDFixtureClean(t, restore, base)
 		fresh := nativeMutation(t, restore, map[string]any{"compare": false, "placement": true}).Placement
 		publishReplicaOSDRouting(t, dir, adoptMutationPlacement(t, base, fresh))
@@ -114,7 +108,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 	}
 	paused = false
 	after := poolObserve(t, ctx, 2, destination, "", "")
-	if after.Code != 0 || !bytes.Equal(after.Data, data) || !reflect.DeepEqual(attrNames(after), attrNames(seeded)) || reply.UserVersion != after.Version {
+	if after.Code != 0 || !bytes.Equal(after.Data, data) || !reflect.DeepEqual(xattrInventory(after), xattrInventory(seeded)) || reply.UserVersion != after.Version {
 		t.Fatalf("destination differs from the source: code=%d %d bytes", after.Code, len(after.Data))
 	}
 	t.Logf("copy completed in %s with osd.%s frozen; source primary osd.%d -> osd.%d (epoch %d -> %d), destination primary osd.%d", elapsed.Round(100*time.Millisecond), frozen, srcRoute.ID, moved.ID, srcRoute.Epoch, moved.Epoch, dstRoute.ID)
@@ -181,12 +175,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 		}
 		// The frozen daemon is restarted rather than thawed in place (see the
 		// source failover test); the killed one is started again.
-		for _, action := range []string{"kill", "start"} {
-			if err := testcluster.ControlDaemon(recover, dir, testcluster.DaemonAction(action), "osd", frozen); err != nil {
-				t.Error(action, err)
-				return
-			}
-		}
+		restartThawedOSD(t, recover, dir, frozen)
 		if down {
 			if err := testcluster.ControlDaemon(recover, dir, "start", "osd", killed); err != nil {
 				t.Error("start killed destination primary", err)
@@ -211,7 +200,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 		call, stop := context.WithTimeout(ctx, 150*time.Second)
 		defer stop()
 		reply, err := o.Request(call, r)
-		done <- outcome{reply, err}
+		done <- outcome{reply: reply, err: err}
 	}()
 	select {
 	case result := <-done:
@@ -219,15 +208,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 	}
 	down = true
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", killed); err != nil {
-		t.Fatal("kill destination primary", err)
-	}
-	var crash struct {
-		ExitCode *int `json:"exit_code"`
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json")); err != nil || json.Unmarshal(data, &crash) != nil || crash.ExitCode == nil || *crash.ExitCode != 137 {
-		t.Fatal("expected SIGKILL evidence", err)
-	}
+	killOwnedOSD(t, ctx, dir, killed)
 	result := <-done
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(result.err, &unknown) {
@@ -238,8 +219,8 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	restore()
 	after := poolObserve(t, ctx, 2, destination, "", "")
 	copied := after.Code == 0
-	if copied && (!bytes.Equal(after.Data, data) || !reflect.DeepEqual(attrNames(after), attrNames(seeded))) {
-		t.Fatalf("partial destination after the crash: %d bytes, attrs %v", len(after.Data), attrNames(after))
+	if copied && (!bytes.Equal(after.Data, data) || !reflect.DeepEqual(xattrInventory(after), xattrInventory(seeded))) {
+		t.Fatalf("partial destination after the crash: %d bytes, attrs %v", len(after.Data), xattrInventory(after))
 	}
 	if !copied && after.Code != -2 {
 		t.Fatal("destination observation", after.Code)

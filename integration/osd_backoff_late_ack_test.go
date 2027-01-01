@@ -69,7 +69,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 				LateAckQueued, Restored, Cleaned                           bool
 				CleanupError                                               string
 				NativeAck                                                  nativeLateAckReceipt `json:"native_ack_receipt"`
-			}{nativeProfile().OSDProfile, start, finish, block, unblock, pendingReply, blockedReply, appendReply, readReply, before, afterRestore, afterBlocked, afterAppend, afterRead, lateAckQueued, restored, cleaned, cleanupError, nativeAck})
+			}{Profile: nativeProfile().OSDProfile, Start: start, Finish: finish, Block: block, Unblock: unblock, Pending: pendingReply, Blocked: blockedReply, Append: appendReply, Read: readReply, Before: before, AfterRestore: afterRestore, AfterBlocked: afterBlocked, AfterAppend: afterAppend, AfterRead: afterRead, LateAckQueued: lateAckQueued, Restored: restored, Cleaned: cleaned, CleanupError: cleanupError, NativeAck: nativeAck})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-backoff-late-ack-results.json"), data)
 			}
@@ -103,7 +103,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 		if prepared && (!started || restored) {
 			cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			cleaned = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
+			cleaned = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
 			if !cleaned {
 				t.Error("late-ACK native owned cleanup incomplete")
 			}
@@ -112,7 +112,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 			t.Error("late-ACK owned head retained because native pool restoration was not confirmed")
 		}
 	})
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte{0, 255, 128, 'l', 'a', 't', 'e', '-', 'a', 'c', 'k'}}})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte{0, 255, 128, 'l', 'a', 't', 'e', '-', 'a', 'c', 'k'}}})
 	prepared = true
 	if len(owned.Objects) != 1 {
 		t.Fatal("native late-ACK recipe needs one first owned object")
@@ -144,7 +144,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 		err   error
 	}
 	done := make(chan completion, 1)
-	go func() { r, e := o.Request(pendingCtx, request); done <- completion{r, e} }()
+	go func() { r, e := o.Request(pendingCtx, request); done <- completion{reply: r, err: e} }()
 	block, err = o.NextBackoff(ctx)
 	if err != nil {
 		t.Fatal("actual native BLOCK before delayed ACK", err)

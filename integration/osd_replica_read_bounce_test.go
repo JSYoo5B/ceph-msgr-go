@@ -5,15 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"strconv"
-	"testing"
-	"time"
 )
 
 // A replica answers a balanced read with -EAGAIN instead of serving bytes it
@@ -29,11 +31,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -106,8 +104,8 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 	}
 	expectServed := func(t *testing.T, id int32, want []byte) {
 		t.Helper()
-		reply, err := balancedRead(t, id)
-		if err != nil || !bytes.Equal(reply.Operations[0].Data, want) {
+		reply, err := awaitReplicaRead(func() (osd.Reply, error) { return balancedRead(t, id) })
+		if err != nil || len(reply.Operations) != 1 || !bytes.Equal(reply.Operations[0].Data, want) {
 			t.Fatalf("osd.%d did not serve the native bytes: %v", id, err)
 		}
 	}
@@ -128,7 +126,6 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 			t.Fatal("native bytes differ from the write")
 		}
 		settleReplicas(func() { fillPG(t) })
-		time.Sleep(time.Second)
 		expectServed(t, replicas[0], data)
 	})
 
@@ -150,11 +147,9 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		}()
 		recovery.hold(ctx)
 		started = false
-		if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-			t.Fatal(err)
-		}
+		killOwnedOSD(t, ctx, dir, name)
 		deadline := time.Now().Add(120 * time.Second)
-		for slicesContains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
+		for slices.Contains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
 			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatal("victim never left the acting set")
 			}
@@ -166,7 +161,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		started = true
-		for !slicesContains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
+		for !slices.Contains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
 			if !pollAgain(deadline.Add(120*time.Second), 2*time.Second) {
 				t.Fatal("victim never rejoined the acting set")
 			}
@@ -187,7 +182,6 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		// unstable-write cause on Tentacle: only the missing object remains. Before
 		// it, the missing object also holds back the committed point of the PG.
 		settleReplicas(func() { fillPG(t) })
-		time.Sleep(time.Second)
 		expectBounce(t, victim, "object missing while recovery is held")
 		expectServed(t, route.ID, data)
 		recovery.release(ctx)

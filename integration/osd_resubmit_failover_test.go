@@ -31,7 +31,6 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Skip("requires three sparse-file BlueStore replicas")
 	}
 	// The shared restoration helper is legacy-v6 only, so no PG profile runs here.
-	request := osdObjectRequest
 	c, _, base, original := osdFixture(t)
 	ctx, cancelAll := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancelAll()
@@ -100,7 +99,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	defer cleanuptest.Close(lc)
 	const incarnation = 11
 	build := func(target osdFixtureOracle, seconds uint32, ops ...osd.Operation) osd.Request {
-		r := request(target, ops...)
+		r := osdObjectRequest(target, ops...)
 		r.ClientIncarnation = incarnation
 		r.ModificationTime = osd.Time{Seconds: seconds}
 		return r
@@ -124,7 +123,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	finished := make(chan result, 1)
 	go func() {
 		r, e := o.Request(callCtx, appendRequest)
-		finished <- result{r, e}
+		finished <- result{reply: r, err: e}
 	}()
 	select {
 	case <-blocked:
@@ -143,9 +142,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		}
 	}
 	stopped = true
-	if err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", primary); err != nil {
-		t.Fatal("force primary termination", err)
-	}
+	killOwnedOSD(t, ctx, dir, primary)
 	cancel()
 	lost := <-finished
 	var unknown *messenger.OutcomeUnknownError
@@ -188,7 +185,6 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
-	time.Sleep(300 * time.Millisecond)
 	if after := observe(); !bytes.Equal(after.Data, tail) || after.Version != executed.Version {
 		t.Fatalf("resubmission to the replacement primary appended again: %x version %d", after.Data, after.Version)
 	}

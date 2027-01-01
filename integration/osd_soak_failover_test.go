@@ -90,11 +90,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	if err != nil || duration < 30*time.Second {
 		t.Fatal("OSD soak duration must be at least 30s", value)
 	}
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	_, _, base, _ := fixture(t)
+	_, _, base, _ := profileFixture(t)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	ctx, cancel := context.WithTimeout(context.Background(), duration+5*time.Minute)
 	defer cancel()
@@ -214,7 +210,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				stamp++
 				var original *osd.Submission
 				for attempt := int32(0); attempt <= 30; attempt++ {
-					r := request(route, ops...)
+					r := profileRequest(route, ops...)
 					r.ModificationTime = osd.Time{Seconds: stamp}
 					if original != nil {
 						r.Resubmit, r.RetryAttempt = original, attempt
@@ -257,7 +253,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 				switch {
 				case i%25 == 24:
-					read := request(route, osd.Operation{Code: osd.Read, Length: uint64(len(expected) + 64)})
+					read := profileRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(expected) + 64)})
 					call, done := context.WithTimeout(ctx, 6*time.Second)
 					reply, err := o.Request(call, read)
 					done()
@@ -296,7 +292,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 					appends.Add(1)
 				}
 			}
-			results[w] = outcome{expected, attr}
+			results[w] = outcome{data: expected, attr: attr}
 		}(w)
 	}
 
@@ -324,7 +320,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 		}
 		soakOracle.Lock()
 		phaseStarted := time.Now()
-		err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim)
+		_, err = checkedOSDKill(dir, victim, func() error { return testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim) })
 		soakOracle.Unlock()
 		receipts.write(t, fmt.Sprintf("fault-%03d-kill", faults+1), map[string]any{"victim": victim, "primary": r.ID, "acting": r.Acting, "elapsed_ns": time.Since(phaseStarted).Nanoseconds(), "passed": err == nil})
 		if err != nil {
@@ -368,6 +364,9 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 		}
 	}
 	receipts.requireMonitor(t)
+	if unknowns.Load() == 0 && resent.Load() == 0 && replacements.Load() == 0 {
+		t.Fatal("no uncertain request, resend or replacement during failover")
+	}
 	if faults < 1 || appends.Load() < 100 || reads.Load() < 10 {
 		t.Fatalf("insufficient exercise: faults=%d appends=%d reads=%d", faults, appends.Load(), reads.Load())
 	}

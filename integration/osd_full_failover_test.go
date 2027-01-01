@@ -99,7 +99,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		call, stop := context.WithTimeout(ctx, 120*time.Second)
 		defer stop()
 		reply, err := o.Request(call, request(held, nil, "held while full"))
-		done <- outcome{reply, err}
+		done <- outcome{reply: reply, err: err}
 	}()
 	select {
 	case r := <-done:
@@ -107,9 +107,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	case <-time.After(2 * time.Second):
 	}
 	victim = strconv.Itoa(int(held.ID))
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim); err != nil {
-		t.Fatal("kill primary", err)
-	}
+	killOwnedOSD(t, ctx, dir, victim)
 	lost := <-done
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) {

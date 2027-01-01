@@ -404,8 +404,8 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 			_ = connection.Close()
 		}
 		data, err := json.Marshal(r.evidence)
-		if err == nil && len(data) <= 1<<20 {
-			err = os.WriteFile(filepath.Join(dir, "osd-call-compound-results.json"), data, 0644)
+		if err == nil {
+			err = writeBoundedOSDEvidence(filepath.Join(dir, "osd-call-compound-results.json"), data, 1<<20)
 		}
 		if err != nil {
 			t.Error("bounded compound CALL evidence", err)
@@ -483,9 +483,9 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 		name string
 		ops  []osd.Operation
 	}{
-		{"full rewrite then full read is refused", []osd.Operation{writer("turn_it_to_11", nil), reader("replay", nil)}},
-		{"write method then read method is refused", []osd.Operation{writeReturn, short}},
-		{"read, write, read methods are refused", []osd.Operation{short, writeReturn, short}},
+		{name: "full rewrite then full read is refused", ops: []osd.Operation{writer("turn_it_to_11", nil), reader("replay", nil)}},
+		{name: "write method then read method is refused", ops: []osd.Operation{writeReturn, short}},
+		{name: "read, write, read methods are refused", ops: []osd.Operation{short, writeReturn, short}},
 	} {
 		r.refuse(t, tc.name, main, tc.ops...)
 		if t.Failed() {

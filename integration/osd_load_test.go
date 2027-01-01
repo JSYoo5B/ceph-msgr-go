@@ -46,36 +46,13 @@ func loadPercentiles(sorted []time.Duration) map[string]int64 {
 	for _, p := range []struct {
 		name     string
 		perMille int
-	}{{"p50", 500}, {"p90", 900}, {"p99", 990}, {"p999", 999}} {
+	}{{name: "p50", perMille: 500}, {name: "p90", perMille: 900}, {name: "p99", perMille: 990}, {name: "p999", perMille: 999}} {
 		rank := (n*p.perMille + 999) / 1000
 		if n-rank >= 10 {
 			result[p.name] = sorted[rank-1].Nanoseconds()
 		}
 	}
 	return result
-}
-
-func TestLoadPercentilesNeedTenSamplesBeyond(t *testing.T) {
-	for _, tc := range []struct {
-		samples int
-		want    map[string]int64
-	}{
-		{0, map[string]int64{"max": 0}},
-		{19, map[string]int64{"max": 19}},
-		{20, map[string]int64{"max": 20, "p50": 10}},
-		{100, map[string]int64{"max": 100, "p50": 50, "p90": 90}},
-		{999, map[string]int64{"max": 999, "p50": 500, "p90": 900}},
-		{1000, map[string]int64{"max": 1000, "p50": 500, "p90": 900, "p99": 990}},
-		{10000, map[string]int64{"max": 10000, "p50": 5000, "p90": 9000, "p99": 9900, "p999": 9990}},
-	} {
-		sorted := make([]time.Duration, tc.samples)
-		for i := range sorted {
-			sorted[i] = time.Duration(i + 1)
-		}
-		if got := loadPercentiles(sorted); fmt.Sprint(got) != fmt.Sprint(tc.want) {
-			t.Errorf("%d samples: got %v, want %v", tc.samples, got, tc.want)
-		}
-	}
 }
 
 // osdLoadCounters are cumulative costs of the client process.

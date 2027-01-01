@@ -3,14 +3,13 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration classifies the
@@ -78,21 +77,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 	c, _, _, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 8, "hashpspool": isReplicatedPGFixtureProfile(), "erasure": true, "width": width.name, "optimized": true, "plugin": "isa"})
-	if created.PoolType != 3 || !created.ECOptimized || created.Width != width.name || created.ErasureCodeProfile != width.profile {
-		t.Fatal("pool is not the requested erasure-coded shape", created.PoolType, created.ECOptimized, created.Width, created.ErasureCodeProfile)
-	}
+	created := createErasurePool(t, ctx, erasurePoolSpec{slot: 1, width: width, plugin: "isa", optimized: true, overwrites: true, pgs: 8}, t.Cleanup)
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, true)
 	const object = "read-compound-ec"
 	data := make([]byte, 8192)
@@ -123,17 +108,17 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		code    int32
 		failing int
 	}{
-		{"read-read", []readCompoundOp{rcRead(0, 32), rcRead(32, 32)}, 0, -1},
-		{"assert-read-cmpext", []readCompoundOp{rcAssert(v), rcRead(0, 16), rcCmpExt(16, data[16:20])}, 0, -1},
-		{"read-cmpxattr-true", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("alpha"))}, 1, -1},
-		{"stat-xattrs-say-hello", []readCompoundOp{rcStat(), rcXattrs(), rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))}, 0, -1},
-		{"xattrs-cmpxattr-true", []readCompoundOp{rcXattrs(), rcCmpXattr("b", osd.XattrEqual, []byte{0, 255, 'b', 0})}, 1, -1},
-		{"omap-reads-empty", []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, cephosd.OmapEqual)}, 0, -1},
-		{"stat-replay", []readCompoundOp{rcStat(), replay}, replayCode, replayFailing},
-		{"xattrs-object-prefix-enoent", []readCompoundOp{rcXattrs(), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("z"), rcHello("z"))}, -2, 1},
-		{"read-cmpxattr-false-assert", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcAssert(v)}, -125, 1},
-		{"read-cmpext-mismatch-read", []readCompoundOp{rcRead(0, 8), rcCmpExt(16, wrong), rcRead(8, 8)}, -4098, 1},
-		{"assert-lower-read", []readCompoundOp{rcAssert(v - 1), rcRead(0, 8)}, -34, 0},
+		{name: "read-read", ops: []readCompoundOp{rcRead(0, 32), rcRead(32, 32)}, code: 0, failing: -1},
+		{name: "assert-read-cmpext", ops: []readCompoundOp{rcAssert(v), rcRead(0, 16), rcCmpExt(16, data[16:20])}, code: 0, failing: -1},
+		{name: "read-cmpxattr-true", ops: []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("alpha"))}, code: 1, failing: -1},
+		{name: "stat-xattrs-say-hello", ops: []readCompoundOp{rcStat(), rcXattrs(), rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))}, code: 0, failing: -1},
+		{name: "xattrs-cmpxattr-true", ops: []readCompoundOp{rcXattrs(), rcCmpXattr("b", osd.XattrEqual, []byte{0, 255, 'b', 0})}, code: 1, failing: -1},
+		{name: "omap-reads-empty", ops: []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, cephosd.OmapEqual)}, code: 0, failing: -1},
+		{name: "stat-replay", ops: []readCompoundOp{rcStat(), replay}, code: replayCode, failing: replayFailing},
+		{name: "xattrs-object-prefix-enoent", ops: []readCompoundOp{rcXattrs(), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("z"), rcHello("z"))}, code: -2, failing: 1},
+		{name: "read-cmpxattr-false-assert", ops: []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcAssert(v)}, code: -125, failing: 1},
+		{name: "read-cmpext-mismatch-read", ops: []readCompoundOp{rcRead(0, 8), rcCmpExt(16, wrong), rcRead(8, 8)}, code: -4098, failing: 1},
+		{name: "assert-lower-read", ops: []readCompoundOp{rcAssert(v - 1), rcRead(0, 8)}, code: -34, failing: 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,11 +161,11 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 			ops   []readCompoundOp
 			times int
 		}{
-			{"read-then-call", []readCompoundOp{rcRead(0, 8), say}, 2},
-			{"call-then-cmpext", []readCompoundOp{say, rcCmpExt(16, data[16:20])}, 2},
-			{"cmpext-then-call", []readCompoundOp{rcCmpExt(16, data[16:20]), say}, 1},
-			{"call-cmpext-read", []readCompoundOp{say, rcCmpExt(16, data[16:20]), rcRead(0, 8)}, 3},
-			{"stat-then-call", []readCompoundOp{rcStat(), say}, 1},
+			{name: "read-then-call", ops: []readCompoundOp{rcRead(0, 8), say}, times: 2},
+			{name: "call-then-cmpext", ops: []readCompoundOp{say, rcCmpExt(16, data[16:20])}, times: 2},
+			{name: "cmpext-then-call", ops: []readCompoundOp{rcCmpExt(16, data[16:20]), say}, times: 1},
+			{name: "call-cmpext-read", ops: []readCompoundOp{say, rcCmpExt(16, data[16:20]), rcRead(0, 8)}, times: 3},
+			{name: "stat-then-call", ops: []readCompoundOp{rcStat(), say}, times: 1},
 		} {
 			n := nativeReadCompoundRun(t, ctx, 1, object, tc.ops)
 			call := n.Native.Operations[slices.IndexFunc(tc.ops, func(op readCompoundOp) bool { return op.op.Code == osd.Call })]
@@ -202,19 +187,17 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 			ops  []osd.Operation
 			want error
 		}{
-			"checksum-read":    {[]osd.Operation{rcChecksum(2, 0, 16, 8, 1).op, rcRead(0, 8).op}, nil},
-			"sparse-read-read": {[]osd.Operation{{Code: osd.SparseRead, Length: 16, SparseRead: osd.SparseReadInput{MaxOutputBytes: 4096}}, rcRead(0, 8).op}, nil},
-			"read-stat":        {[]osd.Operation{rcRead(0, 32).op, rcStat().op}, cephosd.ErrOperation},
-			"stat-read":        {[]osd.Operation{rcStat().op, rcRead(0, 64).op}, cephosd.ErrOperation},
-			"xattrs-read":      {[]osd.Operation{rcXattrs().op, rcRead(0, 16).op}, cephosd.ErrOperation},
-			"cmpext-getxattr":  {[]osd.Operation{rcCmpExt(16, data[16:20]).op, getxattr}, cephosd.ErrOperation},
-			"read-omap-keys":   {[]osd.Operation{rcRead(0, 8).op, rcKeys("", 8).op}, cephosd.ErrOperation},
-			"read-say-hello":   {[]osd.Operation{rcRead(0, 8).op, say}, cephosd.ErrOperation},
+			"checksum-read":    {ops: []osd.Operation{rcChecksum(2, 0, 16, 8, 1).op, rcRead(0, 8).op}, want: cephosd.ErrRequest},
+			"sparse-read-read": {ops: []osd.Operation{{Code: osd.SparseRead, Length: 16, SparseRead: osd.SparseReadInput{MaxOutputBytes: 4096}}, rcRead(0, 8).op}, want: cephosd.ErrRequest},
+			"read-stat":        {ops: []osd.Operation{rcRead(0, 32).op, rcStat().op}, want: cephosd.ErrOperation},
+			"stat-read":        {ops: []osd.Operation{rcStat().op, rcRead(0, 64).op}, want: cephosd.ErrOperation},
+			"xattrs-read":      {ops: []osd.Operation{rcXattrs().op, rcRead(0, 16).op}, want: cephosd.ErrOperation},
+			"cmpext-getxattr":  {ops: []osd.Operation{rcCmpExt(16, data[16:20]).op, getxattr}, want: cephosd.ErrOperation},
+			"read-omap-keys":   {ops: []osd.Operation{rcRead(0, 8).op, rcKeys("", 8).op}, want: cephosd.ErrOperation},
+			"read-say-hello":   {ops: []osd.Operation{rcRead(0, 8).op, say}, want: cephosd.ErrOperation},
 		} {
 			reply, err := o.Request(ctx, replicatedPGRequest(route, tc.ops...))
-			var server *osd.Error
-			var unknown *messenger.OutcomeUnknownError
-			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
+			if !localOSDRefusal(reply, err, tc.want) {
 				t.Fatal("a client-refused EC compound was transmitted", name, reply.Submission, err)
 			}
 		}

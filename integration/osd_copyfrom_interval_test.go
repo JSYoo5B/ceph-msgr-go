@@ -134,7 +134,7 @@ func TestCopyFromIntervalJudgements(t *testing.T) {
 	for name, c := range map[string]struct {
 		r            osdFixtureOracle
 		epoch, since uint32
-	}{"replicated, same epoch": {route, 30, 28}, "replicated, a later map": {route, 34, 30}, "erasure-coded": {ec, 31, 25}} {
+	}{"replicated, same epoch": {r: route, epoch: 30, since: 28}, "replicated, a later map": {r: route, epoch: 34, since: 30}, "erasure-coded": {r: ec, epoch: 31, since: 25}} {
 		if err := copyIntervalHeld(observe(c.r, c.epoch, c.since), c.r); err != nil {
 			t.Errorf("held interval refused (%s): %v", name, err)
 		}
@@ -144,21 +144,21 @@ func TestCopyFromIntervalJudgements(t *testing.T) {
 		changed bool
 	}{
 		// The same members after a repeer: only the interval start tells.
-		"same members, later interval": {func(o *copyIntervalObservation) { o.Query.SameIntervalSince = 32 }, true},
-		"another primary": {func(o *copyIntervalObservation) {
+		"same members, later interval": {edit: func(o *copyIntervalObservation) { o.Query.SameIntervalSince = 32 }, changed: true},
+		"another primary": {edit: func(o *copyIntervalObservation) {
 			b := *o.Before
 			b.ID, b.PrimaryID = 0, 0
 			o.Before, o.After = &b, &b
-		}, true},
-		"older placement":    {func(o *copyIntervalObservation) { b := *o.Before; b.Epoch = 29; o.Before, o.After = &b, &b }, true},
-		"another acting set": {func(o *copyIntervalObservation) { o.Query.Acting = []int32{1, 2, 0} }, true},
-		"another spg":        {func(o *copyIntervalObservation) { o.Query.PGID = "4.3s0" }, true},
-		"no interval start":  {func(o *copyIntervalObservation) { o.Query.SameIntervalSince = 0 }, true},
-		"records differ":     {func(o *copyIntervalObservation) { a := *o.After; a.Epoch++; o.After = &a }, false},
-		"no record":          {func(o *copyIntervalObservation) { o.After = nil }, false},
-		"no query":           {func(o *copyIntervalObservation) { o.Query, o.QueryFailure = nil, "pg query returned -2" }, false},
-		"refused query":      {func(o *copyIntervalObservation) { c := -2; o.Code = &c }, false},
-		"primary behind":     {func(o *copyIntervalObservation) { o.Query.Epoch = 33 }, false},
+		}, changed: true},
+		"older placement":    {edit: func(o *copyIntervalObservation) { b := *o.Before; b.Epoch = 29; o.Before, o.After = &b, &b }, changed: true},
+		"another acting set": {edit: func(o *copyIntervalObservation) { o.Query.Acting = []int32{1, 2, 0} }, changed: true},
+		"another spg":        {edit: func(o *copyIntervalObservation) { o.Query.PGID = "4.3s0" }, changed: true},
+		"no interval start":  {edit: func(o *copyIntervalObservation) { o.Query.SameIntervalSince = 0 }, changed: true},
+		"records differ":     {edit: func(o *copyIntervalObservation) { a := *o.After; a.Epoch++; o.After = &a }, changed: false},
+		"no record":          {edit: func(o *copyIntervalObservation) { o.After = nil }, changed: false},
+		"no query":           {edit: func(o *copyIntervalObservation) { o.Query, o.QueryFailure = nil, "pg query returned -2" }, changed: false},
+		"refused query":      {edit: func(o *copyIntervalObservation) { c := -2; o.Code = &c }, changed: false},
+		"primary behind":     {edit: func(o *copyIntervalObservation) { o.Query.Epoch = 33 }, changed: false},
 	} {
 		o := observe(route, 34, 30)
 		c.edit(&o)

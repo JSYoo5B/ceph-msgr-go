@@ -187,7 +187,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 				FaultOSDDials, StaleOSDDials                                   int32
 				Restored, Cleaned                                              bool
 				CleanupError                                                   string
-			}{"owned single-OSD split/merge; unchanged snapshot is observation only; uncertain submissions remain unknown", start, observed, finish, oldRoute, freshRoute, initialReply, oldUnknown, staleUnknown, freshRead, freshAppend, baseline, executed, staleObservation, final, faultDials.Load(), staleDials.Load(), restored, cleaned, cleanupError}
+			}{Scope: "owned single-OSD split/merge; unchanged snapshot is observation only; uncertain submissions remain unknown", Start: start, Observed: observed, Finish: finish, OldPlacement: oldRoute, FreshPlacement: freshRoute, Initial: initialReply, OriginalUnknown: oldUnknown, StaleUnknown: staleUnknown, FreshRead: freshRead, FreshAppend: freshAppend, Baseline: baseline, ExecutedBeforeSplit: executed, StaleTimeObservation: staleObservation, Final: final, FaultOSDDials: faultDials.Load(), StaleOSDDials: staleDials.Load(), Restored: restored, Cleaned: cleaned, CleanupError: cleanupError}
 			data, err := json.Marshal(evidence)
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-split-results.json"), data)
@@ -228,7 +228,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 		if prepared && (!started || restored) {
 			cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			cleaned = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
+			cleaned = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
 			if !cleaned {
 				t.Error("native split owned cleanup incomplete")
 			}
@@ -240,7 +240,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	// UUID candidates are consumer setup. Select a raw hash whose bit 3 moves it
 	// into a split child, but obtain every actual PG from the independent client.
 	for batch := 0; batch < 4 && name == ""; batch++ {
-		owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("split candidate")}, Reserve: 8})
+		owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("split candidate")}, Reserve: 8})
 		prepared = true
 		for _, candidate := range owned.Objects {
 			native := replicatedPGNative(t, ctx, candidate)
@@ -251,7 +251,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 			}
 		}
 		if name == "" {
-			if !replicatedPGOwned(t, ctx, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+			if !nativeOmapWrite(t, ctx, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
 				t.Fatal("unselected candidate cleanup incomplete")
 			}
 			prepared = false
@@ -317,7 +317,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	}
 	done := make(chan completion, 1)
 	armed.Store(true)
-	go func() { r, e := faultConn.Request(call, oldRequest); done <- completion{r, e} }()
+	go func() { r, e := faultConn.Request(call, oldRequest); done <- completion{reply: r, err: e} }()
 	select {
 	case <-blocked:
 	case <-ctx.Done():
@@ -399,7 +399,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	if staleDials.Load() != 1 {
 		t.Fatal("stale-parent request automatically redialed", staleDials.Load())
 	}
-	identity := nativeSplitIdentity{staleUnknown.Submission.GlobalID, staleUnknown.Submission.Transaction, staleUnknown.Submission.ClientIncarnation, staleUnknown.Submission.MapEpoch, uint64(oldRoute.Pool), oldRoute.PG, oldRoute.Hash}
+	identity := nativeSplitIdentity{GlobalID: staleUnknown.Submission.GlobalID, Transaction: staleUnknown.Submission.Transaction, ClientIncarnation: staleUnknown.Submission.ClientIncarnation, MapEpoch: staleUnknown.Submission.MapEpoch, Pool: uint64(oldRoute.Pool), Seed: oldRoute.PG, RawHash: oldRoute.Hash}
 	input, err := json.Marshal(identity)
 	if err != nil {
 		t.Fatal(err)

@@ -104,8 +104,8 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 	var evidence []caseReceipt
 	defer func() {
 		data, err := json.Marshal(evidence)
-		if err == nil && len(data) <= 512<<10 {
-			err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-checksum-results.json"), data)
+		if err == nil {
+			err = writeBoundedOSDEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-checksum-results.json"), data, 512<<10)
 		}
 		if err != nil {
 			t.Error(err)
@@ -114,7 +114,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 	for _, algorithm := range []struct {
 		name string
 		kind uint8
-	}{{"CRC32C", cephosd.ChecksumCRC32C}, {"XXHASH32", cephosd.ChecksumXXHash32}, {"XXHASH64", cephosd.ChecksumXXHash64}} {
+	}{{name: "CRC32C", kind: cephosd.ChecksumCRC32C}, {name: "XXHASH32", kind: cephosd.ChecksumXXHash32}, {name: "XXHASH64", kind: cephosd.ChecksumXXHash64}} {
 		for _, tc := range []struct {
 			name, object   string
 			offset, length uint64
@@ -122,14 +122,14 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 			seed           uint64
 			code           int32
 		}{
-			{"single seeded checksum", main, 0, 12, 0, 0xffffffff, 0},
-			{"single zero seed", main, 0, 12, 0, 0, 0},
-			{"chunked binary extent", main, 2, 8, 4, 0x12345678, 0},
-			{"trimmed aligned extent", main, 8, 8, 4, 0, 0},
-			{"trimmed unaligned signed EINVAL", main, 6, 8, 4, 0xffffffff, -22},
-			{"exact EOF empty output", main, 12, 8, 4, 0xffffffff, 0},
-			{"past EOF empty output", main, 20, 8, 4, 0xffffffff, 0},
-			{"absent signed ENOENT", absent, 0, 8, 4, 0xffffffff, -2},
+			{name: "single seeded checksum", object: main, offset: 0, length: 12, chunk: 0, seed: 0xffffffff, code: 0},
+			{name: "single zero seed", object: main, offset: 0, length: 12, chunk: 0, seed: 0, code: 0},
+			{name: "chunked binary extent", object: main, offset: 2, length: 8, chunk: 4, seed: 0x12345678, code: 0},
+			{name: "trimmed aligned extent", object: main, offset: 8, length: 8, chunk: 4, seed: 0, code: 0},
+			{name: "trimmed unaligned signed EINVAL", object: main, offset: 6, length: 8, chunk: 4, seed: 0xffffffff, code: -22},
+			{name: "exact EOF empty output", object: main, offset: 12, length: 8, chunk: 4, seed: 0xffffffff, code: 0},
+			{name: "past EOF empty output", object: main, offset: 20, length: 8, chunk: 4, seed: 0xffffffff, code: 0},
+			{name: "absent signed ENOENT", object: absent, offset: 0, length: 8, chunk: 4, seed: 0xffffffff, code: -2},
 		} {
 			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
 				seed := tc.seed
@@ -167,7 +167,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 				if after.Code != native.After.Code || after.Version != native.After.Version || after.Seconds != native.After.Seconds || after.Nanos != native.After.Nanos || !bytes.Equal(after.Data, native.After.Data) {
 					t.Fatal("checksum changed bytes/version/mtime", after, native.After)
 				}
-				evidence = append(evidence, caseReceipt{tc.name, algorithm.kind, seed, native, reply})
+				evidence = append(evidence, caseReceipt{Name: tc.name, Type: algorithm.kind, Seed: seed, Native: native, Go: reply})
 			})
 			if t.Failed() {
 				return
@@ -224,7 +224,7 @@ func TestCephOSDChecksumWholeObjectIntegration(t *testing.T) {
 		name string
 		kind uint8
 		seed uint64
-	}{{"CRC32C", cephosd.ChecksumCRC32C, 0xffffffff}, {"XXHASH32", cephosd.ChecksumXXHash32, 0x12345678}, {"XXHASH64", cephosd.ChecksumXXHash64, 0xfedcba9812345678}} {
+	}{{name: "CRC32C", kind: cephosd.ChecksumCRC32C, seed: 0xffffffff}, {name: "XXHASH32", kind: cephosd.ChecksumXXHash32, seed: 0x12345678}, {name: "XXHASH64", kind: cephosd.ChecksumXXHash64, seed: 0xfedcba9812345678}} {
 		input := cephosd.ChecksumInput{Type: algorithm.kind, Seed: algorithm.seed, WholeObject: true}
 		for _, tc := range []struct {
 			name, object string
@@ -232,9 +232,9 @@ func TestCephOSDChecksumWholeObjectIntegration(t *testing.T) {
 			data         []byte
 			digests      int
 		}{
-			{"object with data", full, 0, baseline, 1},
-			{"empty object", empty, 0, nil, 0},
-			{"missing object", missing, -2, nil, 0},
+			{name: "object with data", object: full, code: 0, data: baseline, digests: 1},
+			{name: "empty object", object: empty, code: 0, data: nil, digests: 0},
+			{name: "missing object", object: missing, code: -2, data: nil, digests: 0},
 		} {
 			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
 				native := nativeChecksum(t, ctx, tc.object, 0, 0, 0, algorithm.seed, algorithm.kind, 0)

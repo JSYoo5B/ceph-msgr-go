@@ -96,8 +96,8 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 	var evidence []caseEvidence
 	defer func() {
 		data, err := json.Marshal(evidence)
-		if err == nil && len(data) <= 512<<10 {
-			err = os.WriteFile(filepath.Join(dir, "osd-call-results.json"), data, 0644)
+		if err == nil {
+			err = writeBoundedOSDEvidence(filepath.Join(dir, "osd-call-results.json"), data, 512<<10)
 		}
 		if err != nil {
 			t.Error("bounded CALL evidence", err)
@@ -156,6 +156,9 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Fatal("Go CALL request", err)
+			}
+			if len(reply.Operations) != 1 || len(native.Vector.Prvals) != 1 {
+				t.Fatal("CALL result count", reply, native.Vector)
 			}
 			op := reply.Operations[0]
 			t.Logf("go aggregate=%d result=%d output=%q outputLength=%d flags=%#x; native aggregate=%d prval=%d output=%q", reply.Code, op.Result, op.Data, op.Class.OutputLength, reply.Flags, native.Vector.Aggregate, native.Vector.Prvals[0].Prval, native.Vector.Output)

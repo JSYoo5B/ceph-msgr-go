@@ -84,26 +84,7 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 			return
 		}
 		_ = o.Close()
-		cleanup, err := osd.Open(cleanupCtx, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer cleanuptest.Close(cleanup)
-		var ops []osd.Operation
-		for _, name := range names {
-			ops = append(ops, remove(name))
-		}
-		r := osdObjectRequest(oracle, ops...)
-		r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
-		if _, err := cleanup.Request(cleanupCtx, r); err != nil {
-			t.Error("remove owned limit-test attributes/restore mtime", err)
-			return
-		}
-		after := nativeXattrCompare(t, cleanupCtx, oracle, observe).Actual
-		if !xattrSnapshotEqual(initial, after, false) {
-			t.Error("limit test cleanup changed original bytes/attrs/mtime")
-		}
+		restoreXattrFixture(t, cleanupCtx, c, oracle, initial, observe, names, nil)
 	}()
 	// Recorded first: an apply whose wait failed may still run, and the
 	// cleanup's restore runs after it in the same control.
@@ -144,12 +125,12 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 		results []int32
 	}
 	cases := []limitCase{
-		{"value 32 accepted", []osd.Operation{set(names[0], bytes.Repeat([]byte{0xff}, 32))}, 0, []int32{0}},
-		{"value 33 EFBIG", []osd.Operation{set(names[0], bytes.Repeat([]byte{0xff}, 33))}, -27, []int32{-27}},
-		{"name 32 accepted", []osd.Operation{set(names[2], []byte{0, 0xff})}, 0, []int32{0}},
-		{"name 33 ENAMETOOLONG", []osd.Operation{set(names[3], []byte{0, 0xff})}, -36, []int32{-36}},
-		{"earlier SET rolled back by value refusal", []osd.Operation{set(names[1], []byte("staged")), set(names[0], bytes.Repeat([]byte{0xff}, 33))}, -27, []int32{0, -27}},
-		{"earlier SET rolled back by name refusal", []osd.Operation{set(names[1], []byte("staged")), set(names[3], []byte{0, 0xff})}, -36, []int32{0, -36}},
+		{name: "value 32 accepted", ops: []osd.Operation{set(names[0], bytes.Repeat([]byte{0xff}, 32))}, code: 0, results: []int32{0}},
+		{name: "value 33 EFBIG", ops: []osd.Operation{set(names[0], bytes.Repeat([]byte{0xff}, 33))}, code: -27, results: []int32{-27}},
+		{name: "name 32 accepted", ops: []osd.Operation{set(names[2], []byte{0, 0xff})}, code: 0, results: []int32{0}},
+		{name: "name 33 ENAMETOOLONG", ops: []osd.Operation{set(names[3], []byte{0, 0xff})}, code: -36, results: []int32{-36}},
+		{name: "earlier SET rolled back by value refusal", ops: []osd.Operation{set(names[1], []byte("staged")), set(names[0], bytes.Repeat([]byte{0xff}, 33))}, code: -27, results: []int32{0, -27}},
+		{name: "earlier SET rolled back by name refusal", ops: []osd.Operation{set(names[1], []byte("staged")), set(names[3], []byte{0, 0xff})}, code: -36, results: []int32{0, -36}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

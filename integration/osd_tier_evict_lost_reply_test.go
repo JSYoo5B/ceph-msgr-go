@@ -65,7 +65,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	before := tierGoObserve(t, ctx, source)
 	chunk := poolObserve(t, ctx, 2, target, "", "")
 	refs, ok := setChunkGoRefsAttr(chunk)
-	wantRefs := setChunkGoRefs(pools.ids[1], setChunkGoRef{source, route.Hash})
+	wantRefs := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: source, hash: route.Hash})
 	if !tierGoHolds(before, seed, false, 0) || before.Version == 0 || chunk.Code != 0 || !bytes.Equal(chunk.Data, targetData) || !ok || !bytes.Equal(refs, wantRefs) {
 		t.Fatal("the owned clean manifest and its single reference were not established")
 	}
@@ -118,7 +118,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	done := make(chan callResult, 1)
 	go func() {
 		reply, err := handle.Request(callCtx, request)
-		done <- callResult{reply, err}
+		done <- callResult{reply: reply, err: err}
 	}()
 	select {
 	case <-gate.Held():

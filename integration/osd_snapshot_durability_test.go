@@ -29,11 +29,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon termination persistence needs the BlueStore fixture")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -70,9 +66,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 			waitOSDFixtureClean(t, recover, base)
 		}
 	}()
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal(err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	if err := testcluster.ControlDaemon(ctx, dir, "start", "osd", name); err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +104,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -171,7 +161,7 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 		e error
 	}
 	lost := make(chan result, 1)
-	go func() { r, e := o.Request(callCtx, w); lost <- result{r, e} }()
+	go func() { r, e := o.Request(callCtx, w); lost <- result{r: r, e: e} }()
 	select {
 	case <-blocked:
 	case <-ctx.Done():
