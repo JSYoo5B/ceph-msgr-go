@@ -189,16 +189,8 @@ exec ceph-mds -f -i "$1" --keyring /etc/ceph/rolling.keyring --mds-join-fs "$2" 
 	if err != nil {
 		return err
 	}
-	version, err := nativeVersion(ctx, &fixtureCluster{Container: u.replacement})
-	if err != nil {
-		return err
-	}
-	pin, err := target.named(version, target.Image)
-	if err != nil || pin != target {
-		return fmt.Errorf("replacement MDS: %q: %v", version, err)
-	}
-	s.Version = pin.Version
-	return nil
+	s.Version, err = socketVersion(ctx, u.replacement, "/var/run/ceph/ceph-mds."+id+".asok", target)
+	return err
 }
 
 func (c *fixtureCluster) observeUpgrade(ctx context.Context, s *upgradeStep) error {
