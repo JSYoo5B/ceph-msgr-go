@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
@@ -165,30 +164,11 @@ type osdReply struct {
 	peer        *osdPeer
 	family      uint16
 	transaction uint64
-	mu          sync.Mutex
-	state       uint8
+	state       daemon.Reply
 }
 
-// answer writes m once through h with the state rules of peerReply.answer:
-// a reply that was not written may be retried while the session lives; a
-// written or uncertain one is final.
 func (h *osdReply) answer(ctx context.Context, m message.Message) error {
-	h.mu.Lock()
-	if h.state != daemon.ReplyOpen {
-		h.mu.Unlock()
-		return ErrReplyDone
-	}
-	h.state = daemon.ReplySending
-	h.mu.Unlock()
-	err := h.peer.send(ctx, m)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if err != nil && errors.Is(err, messenger.ErrNotSent) {
-		h.state = daemon.ReplyOpen
-		return err
-	}
-	h.state = daemon.ReplyDone
-	return err
+	return h.state.Answer(ctx, h.peer.session, m, ErrReplyDone, ErrPeerExpired)
 }
 
 func (p *osdPeer) hasFeatures(mask uint64) bool { return p.features&mask == mask }

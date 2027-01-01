@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -126,6 +125,8 @@ func decoded[T any](v T, err error) (any, error) {
 // field (the others nil). Its decoded structures alias the segments. The
 // reply helpers answer the request as Next received it: editing these
 // fields, or a copy of the message, does not change the reply.
+// A queued reply spends the handle. A refusal leaves it open, but a
+// retry stays bound to the original generation even after loss or reset.
 type ClusterMessage struct {
 	OSDMap                                 *osdclient.MapBatch
 	Generation                             uint64
@@ -178,9 +179,7 @@ type osdClusterReply struct {
 	generation uint64
 	family     uint16
 	request    osdClusterRequest
-	mu         sync.Mutex
-	// sending is set while a reply is admitted, answered once one queued.
-	sending, answered bool
+	state      daemon.Reply
 }
 
 // osdClusterRequest is the correlation of a received request, the field of
@@ -448,13 +447,9 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 	if h == nil || h.family != family || ok != nil && !ok(&h.request) {
 		return nil, daemon.NotSent(ErrClusterNotRequest)
 	}
-	h.mu.Lock()
-	if h.sending || h.answered {
-		h.mu.Unlock()
+	if !h.state.Claim() {
 		return nil, daemon.NotSent(ErrClusterReplyDuplicate)
 	}
-	h.sending = true
-	h.mu.Unlock()
 	s, err := func() (presence.Send, error) {
 		data, err := build(&h.request, h.peer.cluster.options.MaxFrameSize)
 		if err != nil {
@@ -462,9 +457,9 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 		}
 		return h.peer.send(ctx, h.generation, data)
 	}()
-	h.mu.Lock()
-	h.sending, h.answered = false, err == nil
-	h.mu.Unlock()
+	if err != nil {
+		h.state.Release()
+	}
 	return s, err
 }
 

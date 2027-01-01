@@ -95,6 +95,9 @@ func (id PeerIdentity) clone() PeerIdentity {
 // session's frame limit, a selecting feature was missing or the content
 // was malformed), and a messenger.OutcomeUnknownError when the write started and
 // failed. A written reply does not mean the peer processed it.
+// The first reply after session loss returns ErrPeerExpired and spends
+// the handle. Later attempts return ErrReplyDone. A refusal before writing
+// on a live session leaves the handle open.
 type PeerSession struct {
 	peer     *osdPeer
 	identity PeerIdentity

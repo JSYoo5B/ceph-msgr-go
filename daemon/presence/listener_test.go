@@ -3,6 +3,7 @@ package presence
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"testing"
 
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
@@ -18,7 +19,7 @@ const rawOnlyType = 0x7f0
 // TestMgrListenerCanceledWaitsConsumeNothing calls Accept with a peer
 // queued and Next with a message queued, each with a canceled context.
 func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
-	p := &Peer{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}, changed: make(chan struct{})}
+	p := &Peer{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}, inbound: daemon.NewCountedQueue[InboundMessage](1<<20, 4)}
 	if err := p.enqueue(message.Message{Type: rawOnlyType, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,9 +38,9 @@ func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
 // holding a message when the session fails does: Next must keep returning
 // the cause, with nothing delivered after it.
 func TestMgrPeerQueuesNothingAfterItsTerminalCause(t *testing.T) {
-	p := &Peer{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}, changed: make(chan struct{})}
+	p := &Peer{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}, inbound: daemon.NewCountedQueue[InboundMessage](1<<20, 4)}
 	cause := errors.New("test transport loss")
-	p.closed(cause)
+	p.inbound.Close(cause)
 	if _, err := p.Next(context.Background()); !errors.Is(err, cause) {
 		t.Fatal("Next before the late message", err)
 	}
@@ -57,18 +58,17 @@ func TestMgrPeerQueuesNothingAfterItsTerminalCause(t *testing.T) {
 // existed before cancellation, so each call must return the context error
 // and leave it queued.
 func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
-	p := &Peer{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}, changed: make(chan struct{})}
-	err := clienttest.ContendedCancel(t, &p.mu, func(ctx context.Context) error {
+	p := &Peer{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}, inbound: daemon.NewCountedQueue[InboundMessage](1<<20, 4)}
+	err := clienttest.ContendedCancel(t, &p.inbound.Mu, func(ctx context.Context) error {
 		_, err := p.Next(ctx)
 		return err
 	}, func() {
-		p.queue = append(p.queue, InboundMessage{Type: rawOnlyType, Front: []byte{1}})
-		p.sizes = append(p.sizes, 1+64)
-		p.bytes += 1 + 64
-		p.signal()
+		if !p.inbound.PushLocked(InboundMessage{Type: rawOnlyType, Front: []byte{1}}, 65) {
+			t.Error("publication refused")
+		}
 	})
-	if !errors.Is(err, context.Canceled) || len(p.queue) != 1 {
-		t.Fatal("Next consumed a message published after cancellation", err, p.queue)
+	if !errors.Is(err, context.Canceled) || p.inbound.Len() != 1 {
+		t.Fatal("Next consumed a message published after cancellation", err, p.inbound.Len())
 	}
 }
 

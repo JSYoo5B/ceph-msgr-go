@@ -87,20 +87,18 @@ type KeyServer interface {
 
 type keyServer struct{ KeyServer }
 
-func publicEntity(n ceph.EntityName) ceph.EntityName { return ceph.EntityName{Type: n.Type, ID: n.ID} }
-
 func (k keyServer) StartSession(n ceph.EntityName, id uint64) (uint64, error) {
-	return k.KeyServer.StartSession(publicEntity(n), id)
+	return k.KeyServer.StartSession(n, id)
 }
 func (k keyServer) Entity(n ceph.EntityName) (cephx.MonEntitySecrets, bool) {
-	s, ok := k.KeyServer.Entity(publicEntity(n))
+	s, ok := k.KeyServer.Entity(n)
 	out := cephx.MonEntitySecrets{Secret: cephx.FromKey(s.Secret)}
 	if s.HasPending {
 		out.Pending = cephx.FromKey(s.Pending)
 	}
 	return out, ok
 }
-func (k keyServer) UsedPendingKey(n ceph.EntityName) { k.KeyServer.UsedPendingKey(publicEntity(n)) }
+func (k keyServer) UsedPendingKey(n ceph.EntityName) { k.KeyServer.UsedPendingKey(n) }
 func (k keyServer) ServiceSecret(service uint32) (cephx.MonServiceSecret, bool) {
 	s, ok := k.KeyServer.ServiceSecret(service)
 	return cephx.MonServiceSecret{ID: s.ID, Secret: cephx.FromKey(s.Secret), TTL: s.TTL}, ok
@@ -110,10 +108,10 @@ func (k keyServer) ServiceSecretByID(service uint32, id uint64) (cephx.Key, bool
 	return cephx.FromKey(s), ok
 }
 func (k keyServer) Caps(n ceph.EntityName, service uint32) (bool, string, bool) {
-	return k.KeyServer.Caps(publicEntity(n), service)
+	return k.KeyServer.Caps(n, service)
 }
 func (k keyServer) Rotating(n ceph.EntityName) (cephx.RotatingSecrets, bool) {
-	secrets, version, ok := k.KeyServer.Rotating(publicEntity(n))
+	secrets, version, ok := k.KeyServer.Rotating(n)
 	out := cephx.RotatingSecrets{MaxVersion: version}
 	for _, s := range secrets {
 		out.Keys = append(out.Keys, cephx.RotatingKey{ID: s.ID, Key: cephx.FromKey(s.Secret), Expires: s.Expires})
@@ -574,12 +572,7 @@ type Peer struct {
 	auth     *cephx.MonAuthServer
 	authMu   sync.Mutex
 	sends    chan struct{} // admitStatelessSend slots
-	mu       sync.Mutex
-	changed  chan struct{}
-	queue    []InboundMessage
-	sizes    []int
-	bytes    int
-	err      error
+	inbound  *daemon.Queue[InboundMessage]
 }
 
 // Identity returns the current session's identity; slices are copies.
@@ -616,36 +609,11 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 		return p.decoded(InboundMessage{Generation: m.Generation, Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type,
 			Priority: d.Priority, Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data}), nil
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return InboundMessage{}, err
-		}
-		done := ctx.Done()
-		p.mu.Lock()
-		if daemon.Signaled(done) {
-			p.mu.Unlock()
-			return InboundMessage{}, ctx.Err()
-		}
-		if len(p.queue) > 0 {
-			m := p.queue[0]
-			p.queue[0] = InboundMessage{}
-			p.queue = p.queue[1:]
-			p.bytes -= p.sizes[0]
-			p.sizes = p.sizes[1:]
-			p.mu.Unlock()
-			return p.decoded(m), nil
-		}
-		err, changed := p.err, p.changed
-		p.mu.Unlock()
-		if err != nil {
-			return InboundMessage{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return InboundMessage{}, ctx.Err()
-		}
+	m, err := p.inbound.Drain(ctx)
+	if err != nil {
+		return InboundMessage{}, err
 	}
+	return p.decoded(m), nil
 }
 
 // Send queues m for the session of generation (see the package comment).
@@ -749,36 +717,14 @@ func (p *Peer) Close() error {
 
 func (p *Peer) enqueue(m message.Message) error {
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.err != nil {
-		return p.err
-	}
-	options := p.endpoint.options
-	if len(p.queue) >= options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
-	}
-	p.queue = append(p.queue, InboundMessage{
+	in := InboundMessage{
 		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
-		Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
-	})
-	p.sizes = append(p.sizes, size)
-	p.bytes += size
-	close(p.changed)
-	p.changed = make(chan struct{})
-	return nil
+		Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+	}
+	return p.inbound.PushOrError(in, uint64(size), errInboundOverflow)
 }
 
-func (p *Peer) closed(err error) {
-	p.mu.Lock()
-	if p.err == nil {
-		p.err = err
-	}
-	close(p.changed)
-	p.changed = make(chan struct{})
-	p.mu.Unlock()
-}
+var errInboundOverflow = fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 
 // ListenerState is a local view without I/O.
 type ListenerState struct {
@@ -994,11 +940,11 @@ func (l *Listener) handshake(conn net.Conn) {
 		return
 	}
 	if published == nil {
-		p := &Peer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
+		p := &Peer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), inbound: daemon.NewCountedQueue[InboundMessage](uint64(l.endpoint.options.MaxBufferedBytes), l.endpoint.options.MaxBufferedMessages)}
 		o := l.endpoint.options
 		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout}
 		config.OnMessage = p.enqueue
-		config.OnClose = p.closed
+		config.OnClose = p.inbound.Close
 		p.session = messenger.New(transport, config)
 		clientSlot = false
 		l.clients[p] = struct{}{}
@@ -1207,7 +1153,7 @@ func (s *MgrSession) enqueue(m message.Message) error {
 	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 	in.Decoded, in.DecodeErr = s.decodeManager(m)
 	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
-		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
+		return errInboundOverflow
 	}
 	return nil
 }
