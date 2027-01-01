@@ -366,12 +366,12 @@ type RoleMap struct {
 	NullEpoch bool
 }
 
-// ControlMessage is one inbound message of an MDS-role MON, MGR or OSD
-// session, in arrival order. Peer is the sender's entity type (1 MON, 0x10
-// MGR, 4 OSD: an OSD session delivers only messages that answer no pending
-// request, such as an OSDMap, and all of them raw); Transaction is the header TID; Front, Middle and Data are owned
-// copies of the raw segments. At most one decoded field is set, by Type;
-// none for a type delivered raw.
+// ControlMessage is one inbound message in arrival order on an MDS-role MON,
+// MGR or OSD session. Peer identifies the sender (1 MON, 0x10 MGR, 4 OSD).
+// OSD sessions deliver only raw messages that answer no pending request,
+// such as an OSDMap. Transaction is the header TID. Front, Middle and Data
+// are owned copies of the raw segments. Type selects at most one decoded
+// field. Raw messages have none.
 type ControlMessage struct {
 	Peer                   uint8
 	Generation             uint64

@@ -15,13 +15,15 @@ import (
 )
 
 // OpenSession sends one REQUEST_OPEN on this connection and waits for OPEN.
-// An explicit REJECT returns *SessionRejectedError and a server CLOSE
-// returns ErrSessionClosed; both leave no session. An OPEN observed before returning wins a concurrent cancellation.
-// When ctx ends after the
-// request was queued, OpenSession returns the still-opening session with a
-// messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
-// or end it with Close. Transport loss while awaiting OPEN returns no
-// session and a messenger.OutcomeUnknownError wrapping the cause. This
+// REJECT returns *SessionRejectedError and a server CLOSE returns
+// ErrSessionClosed. Both leave no session. An OPEN observed before return
+// wins a concurrent cancellation. If ctx ends after queueing, OpenSession
+// returns the still-opening session and a messenger.OutcomeUnknownError
+// because the MDS may open it later. Keep waiting with WaitOpen or end it
+// with Close.
+//
+// Transport loss while awaiting OPEN returns no session and a
+// messenger.OutcomeUnknownError wrapping the cause. This
 // client refuses the unresolved MDS address with ErrSessionActive for the
 // lifetime of the control.Client, even after reconnecting to a new address.
 // To open a fresh session at the old address, dial a new control.Client.
@@ -160,16 +162,16 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	return session, nil
 }
 
-// Close sends REQUEST_CLOSE (with the current push sequence) once and waits
-// for the MDS CLOSE, a terminal transport failure or ctx. It returns nil after
-// a confirmed CLOSE or REJECT. A ctx error leaves the session Closing; Close
-// can be called again to keep waiting. If the transport ends first, the remote
-// session is unconfirmed: the error wraps ErrSessionActive and this client
-// refuses further connections to that MDS address. Server::handle_client_session drops a REQUEST_CLOSE whose sequence is behind the
-// push sequence without replying, so a counted push that arrives while the
-// CLOSE waits for writer admission makes the session send a fresh CLOSE with
-// the current sequence, as Client::got_mds_push does. If admission of
-// that resend times out, the session keeps retrying while Closing.
+// Close sends REQUEST_CLOSE with the current push sequence and waits for the
+// MDS to reply, the transport to fail or ctx to end. A confirmed CLOSE or
+// REJECT returns nil. A ctx error leaves the session Closing. Call Close
+// again to keep waiting. If the transport fails first, the error wraps
+// ErrSessionActive and this client refuses further connections to that MDS
+// address. Server::handle_client_session silently drops a REQUEST_CLOSE with
+// an outdated sequence. If a counted push arrives while CLOSE awaits writer
+// admission, the session resends CLOSE with the current sequence as
+// Client::got_mds_push does. If admission times out, the session keeps
+// retrying while Closing.
 func (s *Session) Close(ctx context.Context) error {
 	if err := s.lockRequestAdmission(ctx); err != nil {
 		return s.closeResult(err)

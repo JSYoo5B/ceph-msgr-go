@@ -7,7 +7,7 @@ import (
 )
 
 // SparseRead reads allocated ranges and their bytes from an explicitly
-// targeted replicated-pool object: the head, or at ReadSnapshot the clone (or
+// targeted object. It reads the head or, at ReadSnapshot, the clone (or
 // head) the OSD resolves for that snapshot. Only fadvise cache hints are
 // accepted as operation flags; there is no write context or implicit
 // whole-object range. Length must be positive and bounded. Allocation
@@ -29,8 +29,8 @@ import (
 // and the requested length on a proxied read. Use len(SparseRead.Data) for
 // the byte count. Past EOF the map and bytes are empty. A
 // failed operation carries no output. The local budget neither caps server
-// work nor truncates output: output over budget fails the session. Guards in
-// compounds with MAPEXT, ISDIRTY or UNDIRTY are unsupported. A single
+// work nor truncates output: output over budget fails the session. Sparse read
+// compounds cannot include guards, MAPEXT, ISDIRTY or UNDIRTY. A single
 // SPARSE_READ can target an erasure-coded pool. See Placement for
 // restrictions on mixed output vectors.
 const SparseRead Opcode = Opcode(ceph.OSDOpSparseRead)

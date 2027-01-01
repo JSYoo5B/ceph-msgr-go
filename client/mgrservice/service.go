@@ -17,7 +17,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MaxServices bounds the service registrations one client holds open. Further opens return messenger.ErrLimitExceeded.
+// MaxServices limits the number of open registrations per client. Further
+// opens return messenger.ErrLimitExceeded.
 const MaxServices = 16
 
 var (
