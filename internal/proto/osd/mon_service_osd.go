@@ -233,9 +233,12 @@ func EncodeOSDPGCreate2(c cephosd.OSDPGCreate2, limit uint32) (message.Message, 
 	e := codec.NewMonEncoder(limit)
 	e.U32(c.Epoch)
 	spg := func(pg cephosd.SPGID) {
-		e.Struct(1, 1, func(b *codec.MonEncoder) {
-			writeSPGFields(b, pg.PG, pg.Shard)
-		})
+		// Reserve the fixed spg_t envelope, pg_t and shard together so
+		// request encoders can use the same concrete writer without escaping.
+		const spgSize = 6 + (1 + 8 + 4 + 4) + 1
+		if e.Take(spgSize) {
+			encodeSPGID(&e.Encoder, pg)
+		}
 	}
 	e.U32(uint32(len(c.PGs)))
 	for _, pg := range c.PGs {

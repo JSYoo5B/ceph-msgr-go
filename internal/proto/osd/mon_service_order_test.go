@@ -6,6 +6,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestPurgedSnapshotKeyOrder(t *testing.T) {
@@ -29,6 +30,21 @@ func TestPurgedSnapshotKeyOrder(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestPGCreationFrameLimit(t *testing.T) {
+	req := c.OSDPGCreate2{PGs: []c.PGCreate{{PG: c.SPGID{PG: ceph.PGID{Pool: 3, Seed: 4}, Shard: -1}}}}
+	m, err := EncodeOSDPGCreate2(req, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := uint32(m.FrameSize())
+	if _, err := EncodeOSDPGCreate2(req, size); err != nil {
+		t.Fatal("exact limit", err)
+	}
+	if _, err := EncodeOSDPGCreate2(req, size-1); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("one byte short", err)
 	}
 }
 
