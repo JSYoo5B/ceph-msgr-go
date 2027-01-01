@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -267,37 +268,39 @@ func TestMDSFreshControlRejectsBeforeNativeWork(t *testing.T) {
 }
 
 func TestMDSFreshCleanupCachesUnknownAndLocksAreBounded(t *testing.T) {
-	unknown := errors.New("uncertain native Remove")
-	calls := 0
-	c := &fixtureCluster{mdsFresh: &mdsFreshScope{out: t.TempDir(), token: strings.Repeat("a1", 16), name: "owned", removeFilesystem: func(ctx context.Context) error {
-		calls++
-		deadline, ok := ctx.Deadline()
-		if !ok || time.Until(deadline) > 45*time.Second {
-			t.Fatal("cleanup native mutation has no bounded deadline")
+	synctest.Test(t, func(t *testing.T) {
+		unknown := errors.New("uncertain native Remove")
+		calls := 0
+		c := &fixtureCluster{mdsFresh: &mdsFreshScope{out: t.TempDir(), token: strings.Repeat("a1", 16), name: "owned", removeFilesystem: func(ctx context.Context) error {
+			calls++
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) != fixtureStartupTimeout {
+				t.Fatal("filesystem removal needs the full bounded provider window")
+			}
+			return unknown
+		}}}
+		if err := c.finishMDSFresh(context.Background()); !errors.Is(err, unknown) || calls != 1 || !c.mdsFresh.cleanupAttempted {
+			t.Fatal("first uncertain removal lost its pending identity", err, calls)
 		}
-		return unknown
-	}}}
-	if err := c.finishMDSFresh(context.Background()); !errors.Is(err, unknown) || calls != 1 || !c.mdsFresh.cleanupAttempted {
-		t.Fatal("first uncertain removal lost its pending identity", err, calls)
-	}
-	if err := c.finishMDSFresh(context.Background()); !errors.Is(err, unknown) {
-		t.Fatal("cached uncertain cleanup was replayed or replaced", err)
-	}
-	if calls != 1 {
-		t.Fatal("uncertain native Remove was replayed", calls)
-	}
-	var mu sync.Mutex
-	mu.Lock()
-	ctx, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer stop()
-	if err := lockMDSFresh(ctx, &mu); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal("native cleanup/observation lock ignored its deadline", err)
-	}
-	mu.Unlock()
-	if err := lockMDSFresh(context.Background(), &mu); err != nil {
-		t.Fatal(err)
-	}
-	mu.Unlock()
+		if err := c.finishMDSFresh(context.Background()); !errors.Is(err, unknown) {
+			t.Fatal("cached uncertain cleanup was replayed or replaced", err)
+		}
+		if calls != 1 {
+			t.Fatal("uncertain native Remove was replayed", calls)
+		}
+		var mu sync.Mutex
+		mu.Lock()
+		ctx, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer stop()
+		if err := lockMDSFresh(ctx, &mu); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal("native cleanup/observation lock ignored its deadline", err)
+		}
+		mu.Unlock()
+		if err := lockMDSFresh(context.Background(), &mu); err != nil {
+			t.Fatal(err)
+		}
+		mu.Unlock()
+	})
 }
 
 func TestMDSFreshEvidencePermissionsAndSize(t *testing.T) {

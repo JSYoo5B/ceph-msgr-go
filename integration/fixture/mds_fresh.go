@@ -546,7 +546,9 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 // Data may need both an OSD restart and the outstanding reader to finish.
 // Ranks and completion each need a topology wait before namespace readback.
 const (
-	mdsFilesystemBound = 45 * time.Second
+	// Filesystem.Remove uses the provider startup timeout for draining
+	// ranks, removing MDS daemons, and deleting both pools and their rules.
+	mdsFilesystemBound = fixtureStartupTimeout
 	mdsFreshFinishBase = mdsFilesystemBound + 2*cephCommandBound + 2*identityRemoveBound + 15*time.Second
 	mdsRestoreBound    = 90 * time.Second
 	mdsCheckBound      = 45 * time.Second
