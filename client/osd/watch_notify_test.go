@@ -196,7 +196,8 @@ func testNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	d.U64(52)
 	d.U64(82)
 	event := watchSyntheticEvent(cephosd.WatchEventComplete, cookie, 99, nil, d.Data)
-	binary.LittleEndian.PutUint32(event.Front[len(event.Front)-12:], 0xffffff92)
+	const returnAndNotifier = 4 + 8
+	binary.LittleEndian.PutUint32(event.Front[len(event.Front)-returnAndNotifier:], 0xffffff92)
 	event.Transaction = req.Transaction
 	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)

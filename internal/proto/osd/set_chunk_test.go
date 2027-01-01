@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -125,8 +126,18 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err := setChunkEncode(r, version, -1); err == nil {
-					t.Fatal("invalid SET_CHUNK request encoded", version)
+				want := ErrRequest
+				switch name {
+				case "without reference", "reference and failok", "fadvise", "non-zero source offset", "compound", "leading stat":
+					want = cephosd.ErrOperation
+				}
+				features := nativeRequestFeatures[version]
+				if r.IgnoreCache {
+					// Reach the request checks with cache pooling negotiated.
+					features |= FeatureCachePool
+				}
+				if _, err := encodeNativeRequest(version, r, features, -1); !errors.Is(err, want) {
+					t.Fatalf("SET_CHUNK v%d: got %v, want %v", version, err, want)
 				}
 			}
 		})
@@ -168,9 +179,19 @@ func TestSetChunkAcceptsDistinctTargets(t *testing.T) {
 		}
 	}
 	r := setChunkUnitRequest()
-	r.Operations[0].SetChunk.TargetObject = string(make([]byte, wire.DefaultLimit))
-	if err := setChunkEncode(r, 6, -1); err == nil {
-		t.Fatal("unbounded SET_CHUNK target encoded")
+	// Keep the target valid so only the byte budget can reject it.
+	r.Operations[0].SetChunk.TargetObject = strings.Repeat("x", 1024)
+	msg, err := EncodeRequest(r, nativeRequestFeatures[6], wire.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := uint32(msg.FrameSize())
+	if _, err := EncodeRequest(r, nativeRequestFeatures[6], limit); err != nil {
+		t.Fatal("exact SET_CHUNK budget", err)
+	}
+	r.Operations[0].SetChunk.TargetObject += "x"
+	if _, err := EncodeRequest(r, nativeRequestFeatures[6], limit); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("one extra target byte", err)
 	}
 }
 
