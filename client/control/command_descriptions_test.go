@@ -37,7 +37,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 				}
 				code := int32(0)
 				if mode.Load() == 1 {
-					code = -13
+					code = -cephEACCES
 				}
 				e.U32(uint32(code))
 				e.String("catalog status")
@@ -83,7 +83,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 						t.Fatal("successful catalog lost raw result", response, err)
 					}
 				case 1:
-					if !errors.As(err, &server) || server.Code != -13 || response.Code != -13 || !bytes.Equal(response.Data, []byte("non-JSON server output\n")) {
+					if !errors.As(err, &server) || server.Code != -cephEACCES || response.Code != -cephEACCES || !bytes.Equal(response.Data, []byte("non-JSON server output\n")) {
 						t.Fatal("server refusal was decoded or changed", response, err)
 					}
 				case 2:

@@ -134,7 +134,7 @@ func TestServiceHolderReadyAcceptsOnlyAnAbsentBaselineReadyHolder(t *testing.T) 
 		"state":         func(v map[string]any) { v["state"] = "holder-spawn-outcome-unknown" },
 		"no baseline":   func(v map[string]any) { v["baseline"] = nil },
 		"present":       func(v map[string]any) { v["baseline"].(map[string]any)["owned_present"] = true },
-		"unreadable":    func(v map[string]any) { v["baseline"].(map[string]any)["code"] = -13 },
+		"unreadable":    func(v map[string]any) { v["baseline"].(map[string]any)["code"] = -cephEACCES },
 		"missing code":  func(v map[string]any) { delete(v["baseline"].(map[string]any), "code") },
 		"no readiness":  func(v map[string]any) { delete(v, "ready") },
 		"zero gid":      func(v map[string]any) { v["ready"].(map[string]any)["gid"] = 0 },
@@ -166,7 +166,7 @@ func TestServiceHolderViewsRequireTheHoldersOwnIdentity(t *testing.T) {
 		"daemon": func(v map[string]any) {
 			v["view"].(map[string]any)["entry"].(map[string]any)["daemon"] = "holder-0000000000000000"
 		},
-		"refused":     func(v map[string]any) { v["view"].(map[string]any)["code"] = -13 },
+		"refused":     func(v map[string]any) { v["view"].(map[string]any)["code"] = -cephEACCES },
 		"no view":     func(v map[string]any) { v["view"] = nil },
 		"no epoch":    func(v map[string]any) { v["view"].(map[string]any)["epoch"] = nil },
 		"missing gid": func(v map[string]any) { delete(v["view"].(map[string]any)["entry"].(map[string]any), "gid") },
@@ -189,7 +189,7 @@ func TestServiceHolderAbsenceNeedsAReadableDump(t *testing.T) {
 	}
 	for name, edit := range map[string]func(map[string]any){
 		"present":    nil,
-		"refused":    func(v map[string]any) { absent(v); v["view"].(map[string]any)["code"] = -110 },
+		"refused":    func(v map[string]any) { absent(v); v["view"].(map[string]any)["code"] = -cephETIMEDOUT },
 		"undecoded":  func(v map[string]any) { absent(v); v["view"].(map[string]any)["code"] = nil },
 		"no epoch":   func(v map[string]any) { absent(v); v["view"].(map[string]any)["epoch"] = nil },
 		"no view":    func(v map[string]any) { v["view"] = nil },

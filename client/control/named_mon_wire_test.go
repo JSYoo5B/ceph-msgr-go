@@ -125,23 +125,32 @@ func namedTestInitialID(p []byte) (uint64, error) {
 	if err != nil || frame.Tag != transport.AuthRequest || len(frame.Segments) != 1 {
 		return 0, errors.New("initial AUTH_REQUEST missing")
 	}
+	const (
+		modeCount   = 4
+		mode        = modeCount + 4
+		payloadSize = mode + 4
+		payload     = payloadSize + 4
+		entityType  = 1
+		nameSize    = entityType + 4
+		name        = nameSize + 4
+	)
 	front := frame.Segments[0]
-	if len(front) < 16 || binary.LittleEndian.Uint32(front) != 2 || binary.LittleEndian.Uint32(front[4:]) != 1 || binary.LittleEndian.Uint32(front[8:]) != 2 {
+	if len(front) < payload || binary.LittleEndian.Uint32(front) != 2 || binary.LittleEndian.Uint32(front[modeCount:]) != 1 || binary.LittleEndian.Uint32(front[mode:]) != 2 {
 		return 0, errors.New("initial method/mode mismatch")
 	}
-	n := int(binary.LittleEndian.Uint32(front[12:]))
-	if n != len(front)-16 {
+	n := int(binary.LittleEndian.Uint32(front[payloadSize:]))
+	if n != len(front)-payload {
 		return 0, errors.New("initial auth payload length mismatch")
 	}
-	body := front[16:]
-	if len(body) < 9 || body[0] != 10 || binary.LittleEndian.Uint32(body[1:]) != 8 {
+	body := front[payload:]
+	if len(body) < name || body[0] != 10 || binary.LittleEndian.Uint32(body[entityType:]) != 8 {
 		return 0, errors.New("initial identity type mismatch")
 	}
-	n = int(binary.LittleEndian.Uint32(body[5:]))
-	if n != 4 || len(body) != 9+n+8 || string(body[9:9+n]) != "test" {
+	n = int(binary.LittleEndian.Uint32(body[nameSize:]))
+	if n != 4 || len(body) != name+n+8 || string(body[name:name+n]) != "test" {
 		return 0, errors.New("initial identity mismatch")
 	}
-	global := binary.LittleEndian.Uint64(body[9+n:])
+	global := binary.LittleEndian.Uint64(body[name+n:])
 	more, err := r.Read()
 	if err != nil || more.Tag != transport.AuthRequestMore || len(more.Segments) != 1 {
 		return 0, errors.New("initial CephX proof missing")
@@ -153,7 +162,14 @@ func namedTestInitialID(p []byte) (uint64, error) {
 	proof := encoded[4:]
 	// New AUTH credentials carry a v1 ticket with secret ID zero and an empty
 	// ticket blob, rather than reclaiming the primary MON's previous proof.
-	if len(proof) < 36 || binary.LittleEndian.Uint16(proof) != 0x100 || proof[2] != 3 || proof[19] != 1 || binary.LittleEndian.Uint64(proof[20:]) != 0 || binary.LittleEndian.Uint32(proof[28:]) != 0 {
+	const (
+		proofVersion  = 2
+		ticketVersion = proofVersion + 1 + 8 + 8 // version, challenge and proof key
+		secretID      = ticketVersion + 1
+		ticketSize    = secretID + 8
+		minimumProof  = ticketSize + 4 + 4 // blob length and requested services
+	)
+	if len(proof) < minimumProof || binary.LittleEndian.Uint16(proof) != 0x100 || proof[proofVersion] != 3 || proof[ticketVersion] != 1 || binary.LittleEndian.Uint64(proof[secretID:]) != 0 || binary.LittleEndian.Uint32(proof[ticketSize:]) != 0 {
 		return 0, errors.New("directed authentication reused a previous ticket proof")
 	}
 	return global, nil
@@ -170,11 +186,12 @@ func namedTestClientID(p []byte) (uint64, error) {
 			return 0, err
 		}
 	} // HELLO, AUTH_REQUEST, AUTH_REQUEST_MORE
-	secret := make([]byte, 40)
+	const keyBytes, nonceBytes = 16, 12
+	secret := make([]byte, keyBytes+2*nonceBytes)
 	for i := range secret {
 		secret[i] = byte(i)
 	} // Existing mock peer's independent secure secret.
-	if err := r.EnableSecure(secret[:16], secret[28:40]); err != nil {
+	if err := r.EnableSecure(secret[:keyBytes], secret[keyBytes+nonceBytes:]); err != nil {
 		return 0, err
 	}
 	var frame transport.Frame
@@ -186,23 +203,24 @@ func namedTestClientID(p []byte) (uint64, error) {
 		}
 	}
 	front := frame.Segments[0]
-	if len(front) < 5 || front[0] != 2 {
+	const vectorHeader, addressSize, addressHeader = 5, 3, 7
+	if len(front) < vectorHeader || front[0] != 2 {
 		return 0, errors.New("CLIENT_IDENT address vector missing")
 	}
 	count := binary.LittleEndian.Uint32(front[1:])
 	if count > 64 {
 		return 0, errors.New("CLIENT_IDENT address count invalid")
 	}
-	offset := 5
+	offset := vectorHeader
 	skipAddress := func() bool {
-		if len(front)-offset < 7 || front[offset] != 1 {
+		if len(front)-offset < addressHeader || front[offset] != 1 {
 			return false
 		}
-		size := int(binary.LittleEndian.Uint32(front[offset+3:]))
-		if size > len(front)-offset-7 {
+		size := int(binary.LittleEndian.Uint32(front[offset+addressSize:]))
+		if size > len(front)-offset-addressHeader {
 			return false
 		}
-		offset += 7 + size
+		offset += addressHeader + size
 		return true
 	}
 	for range count {

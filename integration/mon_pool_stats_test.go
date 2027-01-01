@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -75,16 +72,7 @@ func TestCephMonPoolStatsIntegration(t *testing.T) {
 			t.Fatalf("pool present=%t version=%d librados=%d\n got    %+v store %+v\n native %+v", ok, got.Version, native.NumObjects, stat, stat.Store, dump.Pool)
 		}
 	}
-	options := integrationOptions(t)
-	key, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "configwatch.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	options.Identity = "client.configwatch"
+	options := restrictedOptions(t, "configwatch")
 	options.EnableOSD = true
 	restricted, err := control.Dial(ctx, options)
 	if err != nil {

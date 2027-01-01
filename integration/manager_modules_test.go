@@ -2,17 +2,15 @@ package integration_test
 
 import (
 	"context"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"net"
 	"reflect"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // TestCephManagerModulesIntegration compares module metadata with the
@@ -24,15 +22,8 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
-	dial := options.DialContext
 	var managerDials atomic.Uint32
-	options.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		_, role, _ := testcluster.SplitPeer(address)
-		if role == "mgr.a" || role == "mgr.b" {
-			managerDials.Add(1)
-		}
-		return dial(ctx, network, address)
-	}
+	countManagerDials(&options, &managerDials)
 	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)

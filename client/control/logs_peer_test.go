@@ -84,7 +84,7 @@ func logTestMessage(fsid [16]byte, version uint64, entries ...cephmon.LogEntry) 
 	for _, entry := range entries {
 		p = append(p, logTestEntry(entry)...)
 	}
-	return message.Message{Type: 52, Version: 1, CompatVersion: 1, Front: p}
+	return message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: p}
 }
 
 func logTestRawEntry(message string) cephmon.LogEntry {
@@ -134,28 +134,8 @@ func (p *logTestPeer) serve(t testing.TB, early bool) {
 		peertest.Check(t, err)
 		return
 	}
-	type incoming struct {
-		frame transport.Frame
-		err   error
-	}
-	frames := make(chan incoming)
-	drained := make(chan struct{})
-	abort := make(chan struct{})
-	go func() {
-		defer close(drained)
-		for {
-			f, err := r.Read()
-			select {
-			case frames <- incoming{f, err}:
-			case <-abort:
-				return
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
+	frames, stopReading := readPeerFrames(p.conn, r)
+	defer stopReading()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -164,7 +144,7 @@ func (p *logTestPeer) serve(t testing.TB, early bool) {
 	}
 	if early {
 		// A recovering candidate must not decode logs before MonMap admission.
-		if send(message.Message{Type: 52, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
+		if send(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 			return
 		}
 	}

@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,6 +12,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -155,7 +156,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	result, err := c.MonTellTo(probe, "b", ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_named_tell__","format":"json"}`)})
 	var server *ceph.CommandError
 	var authentication *ceph.AuthenticationError
-	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
+	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -cephEINVAL || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 		t.Fatal("named daemon rejection lost raw server result", result.Code, err)
 	}
 	type response struct {
@@ -212,7 +213,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = readonly.Close() })
 	readonlyID := readonly.Snapshot().GlobalID
 	result, err = readonly.MonTellTo(ctx, "b", command)
-	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -13 || result.Message == "" || server.Code != result.Code || server.Message != result.Message || readonly.Snapshot().GlobalID != readonlyID || readonly.Snapshot().AuthRejection != nil {
+	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -cephEACCES || result.Message == "" || server.Code != result.Code || server.Message != result.Message || readonly.Snapshot().GlobalID != readonlyID || readonly.Snapshot().AuthRejection != nil {
 		t.Fatal("named Tell permission denial changed authentication or hid server result", result.Code, err)
 	}
 	if err := fixtureRecoveryRead(ctx, readonly, false); err != nil {

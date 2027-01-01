@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -108,15 +106,8 @@ func TestCephDigestIntegration(t *testing.T) {
 	options.MaxInFlight = 1
 	options.ConnectTimeout = 2 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
-	dial := options.DialContext
 	var managerDials atomic.Uint32
-	options.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		_, role, _ := testcluster.SplitPeer(address)
-		if role == "mgr.a" || role == "mgr.b" {
-			managerDials.Add(1)
-		}
-		return dial(ctx, network, address)
-	}
+	countManagerDials(&options, &managerDials)
 	seedFault := installSeedPathFault(&options)
 	c, err := control.Dial(ctx, options)
 	if err != nil {
@@ -126,19 +117,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	seedFault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
 	initialName := digestFixtureMonitorName(t, initial.Monitor.Endpoint)
-	held, stopHeld := context.WithCancel(ctx)
-	gate := &configSlotContext{Context: held, entered: make(chan struct{}), release: make(chan struct{})}
-	finished := make(chan error, 1)
-	go func() {
-		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
-		finished <- err
-	}()
-	t.Cleanup(func() { stopHeld(); gate.unblock() })
-	select {
-	case <-gate.entered:
-	case <-ctx.Done():
-		t.Fatal("command did not occupy the sole slot", ctx.Err())
-	}
+	releaseSlot := holdCommandSlot(t, ctx, c)
 	stream, err := c.WatchDigest(ctx, control.DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -149,17 +128,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	if _, err := c.WatchDigest(ctx, control.DigestOptions{}); !errors.Is(err, control.ErrWatchActive) {
 		t.Fatal("second digest watch acquired the slot", err)
 	}
-	stopHeld()
-	gate.unblock()
-	select {
-	case err := <-finished:
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
-			t.Fatal("unsent held command cancellation", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("held command did not finish", ctx.Err())
-	}
+	releaseSlot()
 	local, stopLocal := context.WithCancel(ctx)
 	stopLocal()
 	if _, err := stream.Next(local); !errors.Is(err, context.Canceled) {

@@ -32,7 +32,7 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 	_ = first.conn.Close()
 	second := configTestNextPeer(t, ctx, peers)
 	second.registration(t, ctx, c.options.Identity) // Fresh Subscribe + GetConfig, no cursor.
-	bad := message.Message{Type: 62, Version: 2, CompatVersion: 2, Front: []byte{0}}
+	bad := message.Message{Type: ceph.ConfigMessage, Version: 2, CompatVersion: 2, Front: []byte{0}}
 	if err := c.handleConfig(previous, bad); err != nil {
 		t.Fatal("stale source was decoded", err)
 	}

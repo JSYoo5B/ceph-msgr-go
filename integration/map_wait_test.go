@@ -5,15 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -30,15 +31,8 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	prepareNativeManagerFailover(t, ctx, controlDir)
 	options := integrationOptions(t)
 	options.MaxInFlight = 1
-	dial := options.DialContext
 	var managerDials atomic.Uint32
-	options.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		_, role, _ := testcluster.SplitPeer(address)
-		if role == "mgr.a" || role == "mgr.b" {
-			managerDials.Add(1)
-		}
-		return dial(ctx, network, address)
-	}
+	countManagerDials(&options, &managerDials)
 	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
@@ -65,19 +59,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 			t.Fatal(prefix, result.Code, err)
 		}
 	}
-	held, stopHeld := context.WithCancel(ctx)
-	gate := &configSlotContext{Context: held, entered: make(chan struct{}), release: make(chan struct{})}
-	finished := make(chan error, 1)
-	go func() {
-		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
-		finished <- err
-	}()
-	t.Cleanup(func() { stopHeld(); gate.unblock() })
-	select {
-	case <-gate.entered:
-	case <-ctx.Done():
-		t.Fatal("sole command slot not occupied", ctx.Err())
-	}
+	releaseSlot := holdCommandSlot(t, ctx, c)
 	type monResult struct {
 		state control.MonitorState
 		err   error
@@ -191,17 +173,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	if _, err = c.WaitMgrMap(ctx, 0); err != nil {
 		t.Fatal("cancelled wait terminated client", err)
 	}
-	stopHeld()
-	gate.unblock()
-	select {
-	case err := <-finished:
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
-			t.Fatal("held unsent command", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("release held slot", ctx.Err())
-	}
+	releaseSlot()
 	closedWait := make(chan error, 1)
 	observed := &mapWaitObservedContext{Context: ctx, waiting: make(chan struct{})}
 	go func() { _, err := c.WaitMonMap(observed, ^uint32(0)); closedWait <- err }()

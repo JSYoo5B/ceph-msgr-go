@@ -12,7 +12,7 @@ import (
 
 func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T) {
 	f := newStreamCloseFixture(t)
-	cause := &ceph.AuthenticationError{Method: 2, Code: -13}
+	cause := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 	rejected := make(chan struct{})
 	go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 	clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
@@ -27,7 +27,7 @@ func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T
 		t.Error("auth rejection was published without its registered stream causes", published, configCause, logCause, configActive, logActive)
 	}
 	state := f.client.Snapshot()
-	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -13 || state.Monitor.Ready || state.Manager.Ready {
+	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -cephEACCES || state.Monitor.Ready || state.Manager.Ready {
 		t.Fatal("published auth rejection lost server code or readiness", state)
 	}
 	closed := make(chan error, 2)
@@ -95,7 +95,7 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 			clienttest.AwaitCleanup(t, f.ctx, f.logs.done)
 			// The terminal watch slots have already been released. A later
 			// auth rejection must not replace either watch's earlier cause.
-			cause := &ceph.AuthenticationError{Method: 2, Code: -13}
+			cause := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 			rejected := make(chan struct{})
 			go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 			if mode != "client close" {

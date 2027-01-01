@@ -145,13 +145,18 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 }
 
 func TestHostnameRequestLimitBeforeDial(t *testing.T) {
-	const frameLimit = 1024
+	const (
+		frameLimit           = 1024
+		subscriptionOverhead = 110
+		getConfigOverhead    = 57
+		longNameBytes        = 900
+	)
 	for _, test := range []struct {
 		name, identity string
 		hostBytes      int
 	}{
-		{"subscription governs", "client.test", frameLimit - 110},
-		{"getconfig governs", "client." + strings.Repeat("x", 900), frameLimit - (57 + 900)},
+		{"subscription governs", "client.test", frameLimit - subscriptionOverhead},
+		{"getconfig governs", "client." + strings.Repeat("x", longNameBytes), frameLimit - (getConfigOverhead + longNameBytes)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, extra := range []int{0, 1} {

@@ -407,7 +407,11 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			e.U64(300)
 			e.U64(700)
 			e.U64(12)
-			if err := send(message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			response := message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data}
+			if cfg.Reply != nil {
+				cfg.Reply(&response)
+			}
+			if err := send(response); err != nil {
 				return err
 			}
 			continue

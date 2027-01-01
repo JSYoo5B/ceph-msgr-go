@@ -3,14 +3,15 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 type snapshotAuthenticationError struct {
@@ -73,13 +74,13 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 		t.Fatal("snapshot mutation affected the client or MGR readiness", state)
 	}
 	blocked.Store(true)
-	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -13}))
+	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}))
 	state = c.Snapshot()
-	if state.AuthRejection == nil || state.AuthRejection.Code != -13 || state.Monitor.Ready || state.Manager.Ready || state.Closed {
+	if state.AuthRejection == nil || state.AuthRejection.Code != -cephEACCES || state.Monitor.Ready || state.Manager.Ready || state.Closed {
 		t.Fatal("rejected authentication was reported as ready", state)
 	}
 	state.AuthRejection.Code = 0
-	if c.Snapshot().AuthRejection.Code != -13 {
+	if c.Snapshot().AuthRejection.Code != -cephEACCES {
 		t.Fatal("snapshot altered the published authentication rejection")
 	}
 	_ = c.Close()
@@ -169,7 +170,7 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = c.Close() // Stop other lock owners before testing the custom callback.
-	c.core.AuthErr = snapshotAuthenticationError{err: &ceph.AuthenticationError{Method: 2, Code: -13}, onAs: func() {
+	c.core.AuthErr = snapshotAuthenticationError{err: &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}, onAs: func() {
 		if !c.core.Mu.TryLock() {
 			t.Error("Snapshot invoked a custom authentication error under its client lock")
 			return
@@ -177,7 +178,7 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 		c.core.Mu.Unlock()
 	}}
 	state := c.Snapshot()
-	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -13 {
+	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -cephEACCES {
 		t.Fatal("custom authentication error lost its typed rejection", state)
 	}
 }

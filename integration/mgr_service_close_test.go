@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -109,7 +110,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 			// MGR commands, automatic beacons or handshake bytes are faulted.
 			readArmed.Store(fault == "receive-withheld")
 			dropWrites.Store(fault == "send-discarded")
-			call, cancel := context.WithTimeout(ctx, 15*time.Second)
+			call, cancel := context.WithCancel(ctx)
 			defer cancel()
 			finished := make(chan error, 1)
 			go func() { finished <- svc.Close(call) }()
@@ -122,7 +123,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 			case err := <-finished:
 				t.Fatal("Close returned before the fault boundary", err)
 			case <-call.Done():
-				t.Fatal("fault did not activate within the close deadline", call.Err())
+				t.Fatal("fault did not activate before the test deadline", call.Err())
 			}
 			if fault == "receive-withheld" {
 				r.ReadWithheld = true

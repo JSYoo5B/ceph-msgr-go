@@ -37,7 +37,7 @@ func TestNativeMgrReceiptSeparatesEffectiveModeFromExplicitEntry(t *testing.T) {
 		t.Fatal("explicit entry presence was not compared exactly")
 	}
 	failed := receipt.Views
-	failed.ConfigEntries.Code, failed.ConfigEntries.Entries = -13, nil
+	failed.ConfigEntries.Code, failed.ConfigEntries.Entries = -cephEACCES, nil
 	if nativeMgrMatches(failed, nativeMgrState{mode: "upmap"}) {
 		t.Fatal("a refused config dump established entry absence")
 	}

@@ -7,15 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -42,11 +43,11 @@ func crashRefused(t *testing.T, result ceph.Result, err error, message string) b
 		return false
 	}
 	if testcluster.FixtureRelease(t).Number < 21 {
-		return err == nil && result.Code == 22
+		return err == nil && result.Code == cephEINVAL
 	}
 	var refused *ceph.CommandError
 	var unknown *messenger.OutcomeUnknownError
-	return errors.As(err, &refused) && !errors.As(err, &unknown) && result.Code == -22 && refused.Code == -22
+	return errors.As(err, &refused) && !errors.As(err, &unknown) && result.Code == -cephEINVAL && refused.Code == -cephEINVAL
 }
 
 // readCrashStore reads a crash record from the MON's config-key store through
@@ -55,7 +56,7 @@ func readCrashStore(ctx context.Context, observer *control.Client, id string) (c
 	command, _ := json.Marshal(map[string]string{"prefix": "config-key get", "key": crashStoreKey(id)})
 	result, err := observer.MonCommand(ctx, ceph.Command{JSON: command})
 	var server *ceph.CommandError
-	if errors.As(err, &server) && server.Code == -2 && result.Code == -2 {
+	if errors.As(err, &server) && server.Code == -cephENOENT && result.Code == -cephENOENT {
 		return crashReport{}, false, nil
 	}
 	if err != nil {
@@ -193,7 +194,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		if testcluster.FixtureRelease(t).Number < 18 {
 			refusal = "got an unexpected keyword argument 'inbuf'"
 		}
-		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || !strings.Contains(result.Message, refusal) {
+		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -cephEINVAL || server.Code != result.Code || !strings.Contains(result.Message, refusal) {
 			t.Fatal("a module command without input did not refuse the input", result.Code, result.Message, err)
 		}
 	})

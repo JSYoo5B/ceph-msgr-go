@@ -50,7 +50,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		return ceph.Command{JSON: encoded}
 	}
 	initial, err := observeNativeMonOutcome(ctx, controlDir, token, "initial")
-	if err != nil || initial.Result.Code != -2 {
+	if err != nil || initial.Result.Code != -cephENOENT {
 		t.Fatal("native initial absence did not establish ownership", initial.Result.Code, err)
 	}
 	t.Log(monOutcomeResultSummary(initial))
@@ -62,7 +62,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 			t.Error("native cleanup did not return a confirmed removal and fresh absence; outcome remains uncertain, no retry", err)
 			return
 		}
-		if receipt.Removal == nil || receipt.Removal.Code != 0 || receipt.Result.Code != -2 {
+		if receipt.Removal == nil || receipt.Removal.Code != 0 || receipt.Result.Code != -cephENOENT {
 			t.Error("native cleanup failed its independent absence check", receipt)
 			return
 		}
@@ -70,8 +70,8 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}()
 	options := controltest.NativeOptions(t)
 	dial := options.DialContext
-	var rejectedPort atomic.Value
-	rejectedPort.Store("")
+	var rejectedRole atomic.Value
+	rejectedRole.Store("")
 	var writes atomic.Int32
 	var connectionID atomic.Uint64
 	probe := &monOutcomeWrites{}
@@ -81,7 +81,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	var blockOnce sync.Once
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		_, role, _ := testcluster.SplitPeer(endpoint)
-		if role == rejectedPort.Load().(string) {
+		if role == rejectedRole.Load().(string) {
 			return nil, net.ErrClosed
 		}
 		conn, err := dial(ctx, network, endpoint)
@@ -107,7 +107,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	endpoint := old.RemoteAddr().String()
 	client.Of(c).Mu.Unlock()
 	_, role, _ := testcluster.SplitPeer(endpoint)
-	name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
+	name := fixtureMonitorName(role)
 	mu.Lock()
 	stalled := connections[endpoint]
 	mu.Unlock()
@@ -157,7 +157,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	// Restart the real daemon, then release the intentionally withheld receive.
 	// Exclude its endpoint so recovery must authenticate a different MON.
-	rejectedPort.Store(role)
+	rejectedRole.Store(role)
 	if err := testcluster.RestartMonitor(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), name); err != nil {
 		t.Fatal("restart the MON that applied the unanswered mutation", err)
 	}

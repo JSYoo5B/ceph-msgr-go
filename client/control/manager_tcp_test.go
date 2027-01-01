@@ -57,7 +57,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 						select {
 						case err := <-peerDone[i]:
 							if err != nil {
-								t.Logf("worker exited with %v", err)
+								t.Logf("mock peer exited with %v", err)
 							}
 						case <-time.After(3 * time.Second):
 							t.Errorf("TCP peer %d did not stop after cleanup", i)
