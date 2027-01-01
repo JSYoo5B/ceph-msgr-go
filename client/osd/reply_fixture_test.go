@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -13,6 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -174,4 +177,22 @@ func exchangeRead(t *testing.T, ctx context.Context, o *Connection, peer *osdTes
 		t.Fatal("read submission identity lost", sub)
 	}
 	return sent, got.Value, got.Err
+}
+
+func requireCompoundRefusal(t *testing.T, ctx context.Context, o *Connection, peer *osdTestPeer, r Request, m message.Message, want string) {
+	t.Helper()
+	_, got, err := exchangeRead(t, ctx, o, peer, r, m)
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("malformed compound: got %v, want uncertain frame error containing %q", err, want)
+	}
+	if !bytes.Equal(got.RawFront, m.Front) || !bytes.Equal(got.RawData, m.Data) {
+		t.Fatal("malformed compound lost its raw reply")
+	}
+	for _, op := range got.Operations {
+		if op.SparseRead.Extents != nil || op.SparseRead.Data != nil || op.Checksum.Values != nil {
+			t.Fatal("malformed compound exposed unvalidated output", op)
+		}
+	}
+	peer.requireNoRequest(t, o)
 }

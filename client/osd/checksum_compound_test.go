@@ -3,7 +3,6 @@ package osd
 import (
 	"bytes"
 	"context"
-
 	"errors"
 	"reflect"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -130,19 +128,26 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 }
 
 func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
-	for _, kind := range []string{"aggregate", "positive-aggregate-negative-op", "suffix-data", "suffix-negative", "checksum-count", "extra-data"} {
+	for kind, want := range map[string]string{
+		"aggregate":                      "aggregate contradicts",
+		"positive-aggregate-negative-op": "aggregate contradicts",
+		"suffix-data":                    "unexecuted or ambiguous operation",
+		"suffix-negative":                "unexecuted or ambiguous operation",
+		"checksum-budget":                "checksum reply differs from submitted extent or budget",
+		"checksum-count":                 "checksum value count differs from returned extent",
+		"extra-data":                     "trailing bytes",
+	} {
 		t.Run(kind, func(t *testing.T) {
 			_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 			r := checksumCompoundInput()
 			r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
-			type response struct {
-				reply Reply
-				err   error
-			}
-			done := make(chan response, 1)
-			go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
-			sent := peer.next(t)
 			outputs, codes, aggregate := [][]byte{checksumCompoundPayload(11, 22), nil, nil}, []int32{0, -75, 0}, int32(-75)
+			valid := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			_, base, err := exchangeRead(t, ctx, o, peer, r, valid)
+			var server *Error
+			if !errors.As(err, &server) || server.Code != aggregate || len(base.Operations) != 3 || len(base.Operations[0].Checksum.Values) != 2 {
+				t.Fatal("valid prefix refused", base, err)
+			}
 			switch kind {
 			case "aggregate":
 				aggregate = -34
@@ -152,33 +157,17 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 				outputs[2] = []byte{1}
 			case "suffix-negative":
 				codes[2] = -2
-			case "checksum-count":
+			case "checksum-budget":
 				outputs[0] = checksumCompoundPayload(11, 22, 33)
 			}
 			m := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			if kind == "checksum-count" {
+				setReplyLength(m, r.Object.Name, 0, 4)
+			}
 			if kind == "extra-data" {
 				m.Data = append(m.Data, 9)
 			}
-			m.Transaction = sent.Transaction
-			_ = peer.writeMessage(m)
-			select {
-			case got := <-done:
-				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
-					t.Fatal("malformed compound accepted as signed server error", got.err)
-				}
-				if !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
-					t.Fatal("malformed compound lost its raw reply")
-				}
-				for _, op := range got.reply.Operations {
-					if len(op.Checksum.Values) != 0 {
-						t.Fatal("malformed compound exposed unvalidated checksum values", op)
-					}
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			peer.requireNoRequest(t, o)
+			requireCompoundRefusal(t, ctx, o, peer, r, m, want)
 		})
 	}
 }

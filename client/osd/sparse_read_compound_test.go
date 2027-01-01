@@ -197,66 +197,46 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 }
 
 func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
-	for _, kind := range []string{"aggregate", "positive-aggregate-negative-op", "suffix-data", "terminal-data", "budget", "length"} {
+	for kind, want := range map[string]string{
+		"aggregate":                      "aggregate contradicts",
+		"positive-aggregate-negative-op": "aggregate contradicts",
+		"suffix-data":                    "unexecuted or ambiguous operation",
+		"terminal-data":                  "failed OSD operation returned output",
+		"budget":                         "sparse read reply differs from submitted extent or budget",
+		"length":                         "sparse read returned length differs from data",
+	} {
 		t.Run(kind, func(t *testing.T) {
 			_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 			r := sparseReadCompoundInput()
 			r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
-			if kind == "budget" {
-				r.Operations[0].SparseRead.MaxOutputBytes = 8
-			}
-			done := make(chan struct {
-				reply Reply
-				err   error
-			}, 1)
-			go func() {
-				got, err := o.Request(ctx, r)
-				done <- struct {
-					reply Reply
-					err   error
-				}{got, err}
-			}()
-			sent := peer.next(t)
 			outputs := [][]byte{sparseReadCompoundPayload(0, []byte{1, 2, 3, 4}), {5, 6, 7, 8}, nil}
 			lengths, codes, aggregate := []uint64{4, 4, 64}, []int32{0, 0, -5}, int32(-5)
+			if kind == "suffix-data" {
+				// Stop at the READ. The sparse suffix must still echo the request.
+				codes[1], codes[2] = -5, 0
+			}
+			valid := sparseReadCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
+			_, base, err := exchangeRead(t, ctx, o, peer, r, valid)
+			var server *Error
+			if !errors.As(err, &server) || server.Code != aggregate || len(base.Operations) != 3 || len(base.Operations[0].SparseRead.Extents) != 1 {
+				t.Fatal("valid prefix refused", base, err)
+			}
 			switch kind {
 			case "aggregate":
 				aggregate = -22
 			case "positive-aggregate-negative-op":
 				aggregate = 0
 			case "suffix-data":
-				outputs[2], codes[1], aggregate = []byte{1}, -5, -5
-				lengths[1] = 4
+				outputs[2] = []byte{1}
+			case "budget":
+				r.Operations[0].SparseRead.MaxOutputBytes = 8
 			case "terminal-data":
 				outputs[2] = sparseReadCompoundPayload(128, nil)
 			case "length":
 				lengths[0] = 63
 			}
 			m := sparseReadCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
-			m.Transaction = sent.Transaction
-			_ = peer.writeMessage(m)
-			select {
-			case got := <-done:
-				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
-					t.Fatal("malformed compound accepted", got.err)
-				}
-				if !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
-					t.Fatal("malformed compound lost its raw reply")
-				}
-				for _, op := range got.reply.Operations {
-					if op.SparseRead.Extents != nil || op.SparseRead.Data != nil {
-						t.Fatal("malformed compound exposed unvalidated sparse-read output", op)
-					}
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			select {
-			case extra := <-peer.requests:
-				t.Fatal("malformed reply triggered replay", extra.Transaction)
-			default:
-			}
+			requireCompoundRefusal(t, ctx, o, peer, r, m, want)
 		})
 	}
 }
