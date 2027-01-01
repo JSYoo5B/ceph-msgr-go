@@ -397,7 +397,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 			index  int
 			method string
 			input  []byte
-		}{{3, "get_minimum_set", nil}, {4, "get_active_set", nil}, {5, "client_list", rbdJournalClientListInput()}, {6, "get_client", rbdString("")}, {8, "get_client", rbdString(s.plan.OracleClient)}} {
+		}{{rbdJournalExecMinimum, "get_minimum_set", nil}, {rbdJournalExecActive, "get_active_set", nil}, {rbdJournalExecClients, "client_list", rbdJournalClientListInput()}, {rbdJournalExecImage, "get_client", rbdString("")}, {rbdJournalExecOracle, "get_client", rbdString(s.plan.OracleClient)}} {
 			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
 			reply, err := o.Request(ctx, req)
 			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)

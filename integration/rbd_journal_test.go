@@ -1310,7 +1310,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		outputs, codes = append(outputs, r.Operations[0].Data), append(codes, 0)
 		for _, id := range clientIDs {
 			want := int32(0)
-			for _, call := range n.ClassCalls[6:9] {
+			for _, call := range n.ClassCalls[rbdJournalExecImage:rbdJournalExecNextTag] {
 				if call.InputHex == hex.EncodeToString(rbdString(id)) {
 					want = call.Code
 				}
@@ -1334,20 +1334,20 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			}
 		}
 		var v headerView
-		d := &rbdDecoder{data: slices.Concat(outputs[0], outputs[1], outputs[2], outputs[3], outputs[4])}
+		d := &rbdDecoder{data: slices.Concat(outputs[rbdJournalExecOrder], outputs[rbdJournalExecSplay], outputs[rbdJournalExecPool], outputs[rbdJournalExecMinimum], outputs[rbdJournalExecActive])}
 		v.Order, v.Splay, v.PoolID, v.MinimumSet, v.ActiveSet = d.u8(), d.u8(), int64(d.u64()), d.u64(), d.u64()
 		if err := d.done(); err != nil {
 			t.Fatal(label, "journal metadata decoding", err)
 		}
 		var err error
-		if v.Clients, err = decodeRBDJournalClients(outputs[5]); err != nil {
+		if v.Clients, err = decodeRBDJournalClients(outputs[rbdJournalExecClients]); err != nil {
 			t.Fatal(label, "client_list decoding", err)
 		}
 		for i, slot := range []**rbdJournalClient{&v.Image, &v.Go, &v.Oracle} {
-			if codes[6+i] != 0 {
+			if codes[rbdJournalExecImage+i] != 0 {
 				continue
 			}
-			client, err := decodeRBDJournalClient(outputs[6+i])
+			client, err := decodeRBDJournalClient(outputs[rbdJournalExecImage+i])
 			if err != nil || client.ID != clientIDs[i] {
 				t.Fatal(label, "get_client decoding", clientIDs[i], err)
 			}
@@ -1356,13 +1356,13 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 				t.Fatal(label, "get_client differs from client_list", client.ID)
 			}
 		}
-		v.GoClientCode = codes[7]
-		d = &rbdDecoder{data: outputs[9]}
+		v.GoClientCode = codes[rbdJournalExecGo]
+		d = &rbdDecoder{data: outputs[rbdJournalExecNextTag]}
 		v.NextTag = d.u64()
 		if err := d.done(); err != nil {
 			t.Fatal(label, err)
 		}
-		if v.Tags, err = decodeRBDJournalTags(outputs[10]); err != nil {
+		if v.Tags, err = decodeRBDJournalTags(outputs[rbdJournalExecTags]); err != nil {
 			t.Fatal(label, "tag_list decoding", err)
 		}
 		tags := []map[string]any{}

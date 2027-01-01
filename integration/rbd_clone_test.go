@@ -1090,14 +1090,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		return outputs
 	}
-	// sameAsNative compares a Go input and raw output with one native
-	// librados exec of the same method on the same object.
-	sameAsNative := func(t *testing.T, action string, e nativeRBDWriteClassCall, object, class, method string, input, output []byte) {
-		t.Helper()
-		if e.Object != object || e.Class != class || e.Method != method || e.InputHex != hex.EncodeToString(input) || e.Code != 0 || e.OutputHex != hex.EncodeToString(output) {
-			t.Fatalf("Go CALL %s.%s differs from native librados exec (%s): native=%+v go_input=%x go_output=%x", class, method, action, e, input, output)
-		}
-	}
+
 	// sparseRead sends one SPARSE_READ alone (the product admits it only
 	// alone), at the head (snap 0) or at a read snapshot, as librbd does for
 	// whole-object reads of the clone, of the clone at a clone snapshot and
@@ -1348,12 +1341,12 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		// send_v2_get_parent), each one compound read.
 		idObject := "rbd_id." + plan.Clone
 		id := calls(t, "clone_get_id", idObject, read("rbd", "get_id", nil))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[0], idObject, "rbd", "get_id", nil, id)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecID], idObject, "rbd", "get_id", nil, id)
 		if d := (&rbdDecoder{data: id}); d.str() != cloneID || d.done() != nil {
 			t.Fatal("rbd_id get_id differs from the native clone id", id)
 		}
 		prefix := calls(t, "clone_get_object_prefix", cloneHeader, read("rbd", "get_object_prefix", nil))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[9], cloneHeader, "rbd", "get_object_prefix", nil, prefix)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecPrefix], cloneHeader, "rbd", "get_object_prefix", nil, prefix)
 		if d := (&rbdDecoder{data: prefix}); d.str() != "rbd_data."+cloneID || d.done() != nil {
 			t.Fatal("clone object prefix differs", prefix)
 		}
@@ -1366,7 +1359,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			if method == "get_info" {
 				class = "lock"
 			}
-			sameAsNative(t, "setup", setup.CloneCalls[1+i], cloneHeader, class, method, mutableInputs[i], mutable[i])
+			checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecSize+i], cloneHeader, class, method, mutableInputs[i], mutable[i])
 		}
 		d := &rbdDecoder{data: mutable[0]}
 		if headOrder, size := d.u8(), d.u64(); d.done() != nil || int(headOrder) != order || size != plan.Size {
@@ -1389,8 +1382,8 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatal("clone header is locked", info, err)
 		}
 		parent := calls(t, "clone_parent", cloneHeader, read("rbd", "parent_get", nil), read("rbd", "parent_overlap_get", rbdLE64(rbdNoSnap)))
-		sameAsNative(t, "setup", setup.CloneCalls[6], cloneHeader, "rbd", "parent_get", nil, parent[0])
-		sameAsNative(t, "setup", setup.CloneCalls[7], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecParent], cloneHeader, "rbd", "parent_get", nil, parent[0])
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecOverlap], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
 		spec, err := decodeRBDParentSpec(parent[0])
 		if err != nil || spec != (rbdParentSpec{PoolID: oracle.Pool.ID, ImageID: parentID, SnapID: parentSnapID}) {
 			t.Fatal("parent_get differs from the native librbd parent spec", spec, err)
@@ -1401,19 +1394,19 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		evidence.ParentSpec, evidence.HeadOverlap = spec, headOverlap
 		legacy := calls(t, "clone_get_parent", cloneHeader, read("rbd", "get_parent", rbdLE64(rbdNoSnap)))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[8], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecLegacyParent], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
 		if got, err := decodeRBDLegacyParent(legacy); err != nil || got != (rbdLegacyParent{PoolID: spec.PoolID, ImageID: spec.ImageID, SnapID: spec.SnapID, Overlap: *headOverlap}) {
 			t.Fatal("legacy get_parent differs from parent_get", got, err)
 		}
 		opFeatures := calls(t, "clone_op_features", cloneHeader, read("rbd", "op_features_get", nil))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[10], cloneHeader, "rbd", "op_features_get", nil, opFeatures)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecOpFeatures], cloneHeader, "rbd", "op_features_get", nil, opFeatures)
 		if d = (&rbdDecoder{data: opFeatures}); d.u64() != rbdOpFeatureCloneChild || d.done() != nil {
 			t.Fatal("clone op features differ", opFeatures)
 		}
 		// The parent: its id object names the spec's image id; the header at
 		// the parent snapshot gives the layout and the clone v2 child link.
 		pid := calls(t, "parent_get_id", "rbd_id."+plan.Parent, read("rbd", "get_id", nil))[0]
-		sameAsNative(t, "setup", setup.ParentCalls[0], "rbd_id."+plan.Parent, "rbd", "get_id", nil, pid)
+		checkRBDNativeCall(t, "setup", setup.ParentCalls[rbdParentExecID], "rbd_id."+plan.Parent, "rbd", "get_id", nil, pid)
 		if d = (&rbdDecoder{data: pid}); d.str() != spec.ImageID || d.done() != nil {
 			t.Fatal("parent id object differs from the parent spec", pid)
 		}
@@ -1425,7 +1418,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		out := calls(t, "parent_header", parentHeader, specs...)
 		for i, method := range parentMethods {
-			sameAsNative(t, "setup", setup.ParentCalls[1+i], parentHeader, "rbd", method, parentInputs[i], out[i])
+			checkRBDNativeCall(t, "setup", setup.ParentCalls[rbdParentExecPrefix+i], parentHeader, "rbd", method, parentInputs[i], out[i])
 		}
 		if d = (&rbdDecoder{data: out[0]}); d.str() != "rbd_data."+parentID || d.done() != nil {
 			t.Fatal("parent object prefix differs", out[0])
@@ -1808,7 +1801,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		mutableInputs := [][]byte{rbdLE64(rbdNoSnap), append(rbdLE64(rbdNoSnap), 0), rbdLE64(rbdNoSnap), nil, rbdLockGetInfoInput()}
 		mutable := calls(t, "snapshot_mutable_metadata", cloneHeader, read("rbd", "get_size", mutableInputs[0]), read("rbd", "get_features", mutableInputs[1]),
 			read("rbd", "get_flags", mutableInputs[2]), read("rbd", "get_snapcontext", nil), read("lock", "get_info", mutableInputs[4]))
-		sameAsNative(t, "snapshot", snapped.CloneCalls[4], cloneHeader, "rbd", "get_snapcontext", nil, mutable[3])
+		checkRBDNativeCall(t, "snapshot", snapped.CloneCalls[rbdCloneExecSnapContext], cloneHeader, "rbd", "get_snapcontext", nil, mutable[3])
 		var err error
 		if snapc, err = decodeRBDSnapContext(mutable[3]); err != nil || snapc.Sequence != snapID || !reflect.DeepEqual(snapc.Snapshots, []uint64{snapID}) || snapID <= parentSnapID {
 			t.Fatal("clone SnapContext after the snapshot differs", snapc, err)
@@ -1817,7 +1810,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		perSnapshot := calls(t, "clone_snapshot", cloneHeader, read("rbd", "snapshot_get", snapInputs), read("rbd", "parent_overlap_get", snapInputs),
 			read("rbd", "get_flags", snapInputs), read("rbd", "get_protection_status", snapInputs))
 		for i, method := range []string{"snapshot_get", "parent_overlap_get", "get_flags", "get_protection_status"} {
-			sameAsNative(t, "snapshot", snapped.CloneSnapshotCalls[i], cloneHeader, "rbd", method, snapInputs, perSnapshot[i])
+			checkRBDNativeCall(t, "snapshot", snapped.CloneSnapshotCalls[rbdCloneSnapExecSnapshot+i], cloneHeader, "rbd", method, snapInputs, perSnapshot[i])
 		}
 		info, err := decodeRBDSnapshotInfo(perSnapshot[0])
 		if err != nil || info.ID != snapID || info.Name != plan.CloneSnapshot || info.ImageSize != plan.Size || info.ChildCount != 0 {
@@ -1835,7 +1828,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatal("clone snapshot protection differs (unprotected expected)", perSnapshot[3])
 		}
 		legacy := calls(t, "clone_snapshot_get_parent", cloneHeader, read("rbd", "get_parent", snapInputs))[0]
-		sameAsNative(t, "snapshot", snapped.CloneSnapshotCalls[4], cloneHeader, "rbd", "get_parent", snapInputs, legacy)
+		checkRBDNativeCall(t, "snapshot", snapped.CloneSnapshotCalls[rbdCloneSnapExecLegacyParent], cloneHeader, "rbd", "get_parent", snapInputs, legacy)
 		if got, err := decodeRBDLegacyParent(legacy); err != nil || got != (rbdLegacyParent{PoolID: oracle.Pool.ID, ImageID: parentID, SnapID: parentSnapID, Overlap: plan.Size}) {
 			t.Fatal("legacy get_parent(snapshot) differs", got, err)
 		}
@@ -1898,8 +1891,8 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatal("native flatten parent state differs", flattened.CloneView.Parent, flattened.CloneView.Overlap, flattened.CloneSnapshotView.Parent, flattened.Children)
 		}
 		parent := calls(t, "flattened_parent", cloneHeader, read("rbd", "parent_get", nil), read("rbd", "parent_overlap_get", rbdLE64(rbdNoSnap)))
-		sameAsNative(t, "flatten", flattened.CloneCalls[6], cloneHeader, "rbd", "parent_get", nil, parent[0])
-		sameAsNative(t, "flatten", flattened.CloneCalls[7], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
+		checkRBDNativeCall(t, "flatten", flattened.CloneCalls[rbdCloneExecParent], cloneHeader, "rbd", "parent_get", nil, parent[0])
+		checkRBDNativeCall(t, "flatten", flattened.CloneCalls[rbdCloneExecOverlap], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
 		spec, err := decodeRBDParentSpec(parent[0])
 		if err != nil || spec != evidence.ParentSpec {
 			t.Fatal("parent_get after the flatten differs", spec, err)
@@ -1910,14 +1903,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		evidence.FlattenedHeadOverlap = overlap
 		legacy := calls(t, "flattened_get_parent", cloneHeader, read("rbd", "get_parent", rbdLE64(rbdNoSnap)))[0]
-		sameAsNative(t, "flatten", flattened.CloneCalls[8], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
+		checkRBDNativeCall(t, "flatten", flattened.CloneCalls[rbdCloneExecLegacyParent], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
 		got, err := decodeRBDLegacyParent(legacy)
 		if err != nil || got.ImageID != parentID || got.Overlap != 0 {
 			t.Fatal("legacy get_parent after the flatten differs", got, err)
 		}
 		evidence.FlattenedLegacyParent = &got
 		snapOverlap := calls(t, "flattened_snapshot_overlap", cloneHeader, read("rbd", "parent_overlap_get", rbdLE64(snapID)))[0]
-		sameAsNative(t, "flatten", flattened.CloneSnapshotCalls[1], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(snapID), snapOverlap)
+		checkRBDNativeCall(t, "flatten", flattened.CloneSnapshotCalls[rbdCloneSnapExecOverlap], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(snapID), snapOverlap)
 		if o, err := decodeRBDOptionalU64(snapOverlap); err != nil || o == nil || *o != plan.Size {
 			t.Fatal("snapshot parent overlap after the flatten differs", o, err)
 		}

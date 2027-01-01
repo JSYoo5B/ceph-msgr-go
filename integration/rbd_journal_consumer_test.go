@@ -226,7 +226,7 @@ func rbdJournalConsumerPhaseOf(dir string, p nativeRBDJournalProducePhase) (*rbd
 	if p.Wait != nil {
 		v.WaitMet, v.WaitPolls = p.Wait.Met, p.Wait.Polls
 	}
-	if len(p.ClassCalls) != 11 {
+	if len(p.ClassCalls) != rbdJournalExecCount {
 		return nil, nil, errors.New("producer phase exec list is incomplete")
 	}
 	out := func(i int) ([]byte, error) {
@@ -236,14 +236,14 @@ func rbdJournalConsumerPhaseOf(dir string, p nativeRBDJournalProducePhase) (*rbd
 		}
 		return hex.DecodeString(c.OutputHex)
 	}
-	minimum, err1 := out(3)
-	active, err2 := out(4)
+	minimum, err1 := out(rbdJournalExecMinimum)
+	active, err2 := out(rbdJournalExecActive)
 	if err := errors.Join(err1, err2); err != nil || len(minimum) != 8 || len(active) != 8 {
 		return nil, nil, fmt.Errorf("producer phase object sets do not decode: %v", err)
 	}
 	v.Header.MinimumSet, v.Header.ActiveSet = binary.LittleEndian.Uint64(minimum), binary.LittleEndian.Uint64(active)
 	for i, c := range []*rbdJournalClient{&v.Header.Image, &v.Header.Go, &v.Header.Oracle} {
-		data, err := out(6 + i)
+		data, err := out(rbdJournalExecImage + i)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -412,8 +412,8 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 			index  int
 			method string
 			input  []byte
-		}{{3, "get_minimum_set", nil}, {4, "get_active_set", nil}, {5, "client_list", rbdJournalClientListInput()}, {6, "get_client", rbdString("")},
-			{7, "get_client", rbdString(s.plan.GoClient)}, {8, "get_client", rbdString(s.plan.OracleClient)}} {
+		}{{rbdJournalExecMinimum, "get_minimum_set", nil}, {rbdJournalExecActive, "get_active_set", nil}, {rbdJournalExecClients, "client_list", rbdJournalClientListInput()}, {rbdJournalExecImage, "get_client", rbdString("")},
+			{rbdJournalExecGo, "get_client", rbdString(s.plan.GoClient)}, {rbdJournalExecOracle, "get_client", rbdString(s.plan.OracleClient)}} {
 			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
 			reply, err := conn.Request(ctx, req)
 			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
@@ -428,7 +428,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 				read.Detail = fmt.Sprintf("go %v, native %s %d", err, nc.Method, nc.Code)
 			} else {
 				read.Equal = hex.EncodeToString(reply.Operations[0].Data) == nc.OutputHex
-				if c.index == 6 {
+				if c.index == rbdJournalExecImage {
 					if image, err = decodeRBDJournalClient(reply.Operations[0].Data); err != nil {
 						t.Fatal("Go read of the image journal client", stage, err)
 					}

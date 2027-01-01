@@ -1276,7 +1276,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		if label == "setup" {
 			blocklist = &[]nativeRBDLockBlock{}
 		}
-		v, err := rbdLockOwnerLossNativeView(label, "", n.ClassCalls[5], n.ClassCalls[6], n.MapRaw, n.Watchers, n.Lockers, blocklist, n.Flags)
+		v, err := rbdLockOwnerLossNativeView(label, "", n.ClassCalls[rbdLockExecHeaderLock], n.ClassCalls[rbdLockExecMapLock], n.MapRaw, n.Watchers, n.Lockers, blocklist, n.Flags)
 		if err != nil {
 			t.Fatal(err)
 		}

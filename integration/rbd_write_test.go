@@ -713,7 +713,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		}
 	}
 	if len(setup.Snapshots) != 1 || setup.Snapshots[0].Name != plan.Snapshot || setup.Snapshots[0].Size != plan.Size || setup.Stat.Size != plan.Size || setup.Features != plan.Features ||
-		len(setup.ClassCalls) != 8 || !setup.Lockers.Empty || len(setup.Metadata) != 0 || len(setup.Watchers) != 0 {
+		len(setup.ClassCalls) != rbdWriteExecCount || !setup.Lockers.Empty || len(setup.Metadata) != 0 || len(setup.Watchers) != 0 {
 		t.Fatal("native RBD write image setup differs", setup.Stat, setup.Snapshots)
 	}
 	blobs := func(n *nativeRBDWrite) map[string][]byte {
@@ -842,15 +842,6 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
 		return got.Data
 	}
-	// sameAsNative compares a Go input and raw output with one native
-	// librados exec of the same method on the same object.
-	sameAsNative := func(t *testing.T, n *nativeRBDWrite, index int, object, class, method string, input, output []byte) {
-		t.Helper()
-		e := n.ClassCalls[index]
-		if e.Object != object || e.Class != class || e.Method != method || e.InputHex != hex.EncodeToString(input) || e.Code != 0 || e.OutputHex != hex.EncodeToString(output) {
-			t.Fatalf("Go CALL %s.%s differs from native librados exec (%s): native=%+v go_input=%x go_output=%x", class, method, n.Action, e, input, output)
-		}
-	}
 	listWatchers := func(t *testing.T, label string, r rbdRoute, o *osd.Connection) []cephosd.Watcher {
 		t.Helper()
 		req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
@@ -872,7 +863,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	t.Run("snapcontext_data_writes", func(t *testing.T) {
 		idObject := "rbd_id." + plan.Image
 		out := call(t, "get_id", idObject, "rbd", "get_id", osd.CallRead, nil)
-		sameAsNative(t, setup, 0, idObject, "rbd", "get_id", nil, out)
+		checkRBDNativeCall(t, setup.Action, setup.ClassCalls[rbdExecID], idObject, "rbd", "get_id", nil, out)
 		d := &rbdDecoder{data: out}
 		imageID = d.str()
 		if err := d.done(); err != nil || imageID != setup.ImageID {
@@ -881,7 +872,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		header, evidence.ImageID = "rbd_header."+imageID, imageID
 		// The write SnapContext comes from the header, as librbd builds it.
 		out = call(t, "get_snapcontext", header, "rbd", "get_snapcontext", osd.CallRead, nil)
-		sameAsNative(t, setup, 5, header, "rbd", "get_snapcontext", nil, out)
+		checkRBDNativeCall(t, setup.Action, setup.ClassCalls[rbdExecSnapContext], header, "rbd", "get_snapcontext", nil, out)
 		d = &rbdDecoder{data: out}
 		snapc.Sequence = d.u64()
 		for i, n := uint32(0), d.u32(); i < n && i < 64; i++ {
@@ -892,13 +883,13 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		}
 		evidence.SnapContext = snapc
 		out = call(t, "get_object_prefix", header, "rbd", "get_object_prefix", osd.CallRead, nil)
-		sameAsNative(t, setup, 3, header, "rbd", "get_object_prefix", nil, out)
+		checkRBDNativeCall(t, setup.Action, setup.ClassCalls[rbdExecPrefix], header, "rbd", "get_object_prefix", nil, out)
 		d = &rbdDecoder{data: out}
 		if prefix = d.str(); d.done() != nil || prefix != setup.Stat.Prefix || prefix != "rbd_data."+imageID {
 			t.Fatal("get_object_prefix differs from native librbd block name prefix", prefix)
 		}
 		out = call(t, "get_size_head", header, "rbd", "get_size", osd.CallRead, rbdLE64(rbdNoSnap))
-		sameAsNative(t, setup, 1, header, "rbd", "get_size", rbdLE64(rbdNoSnap), out)
+		checkRBDNativeCall(t, setup.Action, setup.ClassCalls[rbdExecHeadSize], header, "rbd", "get_size", rbdLE64(rbdNoSnap), out)
 		d = &rbdDecoder{data: out}
 		headOrder, headSize := d.u8(), d.u64()
 		if err := d.done(); err != nil || int(headOrder) != setup.Stat.Order || headSize != plan.Size {
@@ -1079,8 +1070,8 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 				}
 			}
 		}
-		if written.Stat.Size != plan.Size || !written.Lockers.Empty || len(written.Metadata) != 0 || len(written.Watchers) != 0 || written.ClassCalls[5].OutputHex != setup.ClassCalls[5].OutputHex {
-			t.Fatal("native observation after the Go writes differs", written.Stat, written.ClassCalls[5])
+		if written.Stat.Size != plan.Size || !written.Lockers.Empty || len(written.Metadata) != 0 || len(written.Watchers) != 0 || written.ClassCalls[rbdExecSnapContext].OutputHex != setup.ClassCalls[rbdExecSnapContext].OutputHex {
+			t.Fatal("native observation after the Go writes differs", written.Stat, written.ClassCalls[rbdExecSnapContext])
 		}
 		t.Logf("SnapContext seq %d snaps %v; %d Go object writes; LIST_SNAPS after %v", snapc.Sequence, snapc.Snapshots, len(evidence.Writes), evidence.ListSnapsAfter)
 	})
@@ -1112,9 +1103,9 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		}
 		resized = checkNative(t, "observe-resized", native(t, "observe-resized"))
 		views := blobs(resized)
-		sameAsNative(t, resized, 1, header, "rbd", "get_size", rbdLE64(rbdNoSnap), headSize)
-		sameAsNative(t, resized, 2, header, "rbd", "get_size", rbdLE64(snapc.Sequence), snapSize)
-		sameAsNative(t, resized, 6, header, "rbd", "metadata_list", rbdMetadataListInput(), list)
+		checkRBDNativeCall(t, resized.Action, resized.ClassCalls[rbdExecHeadSize], header, "rbd", "get_size", rbdLE64(rbdNoSnap), headSize)
+		checkRBDNativeCall(t, resized.Action, resized.ClassCalls[rbdExecSnapSize], header, "rbd", "get_size", rbdLE64(snapc.Sequence), snapSize)
+		checkRBDNativeCall(t, resized.Action, resized.ClassCalls[rbdWriteExecMetadata], header, "rbd", "metadata_list", rbdMetadataListInput(), list)
 		if resized.Stat.Size != plan.GoResize || resized.Stat.Objects != plan.GoResize>>order || len(resized.Snapshots) != 1 || resized.Snapshots[0] != snapshot ||
 			len(resized.Metadata) != 1 || resized.Metadata[0].Key != plan.MetadataKey || resized.Metadata[0].Value != plan.MetadataValue || !resized.Lockers.Empty {
 			t.Fatal("native librbd does not reflect the Go header writes", resized.Stat, resized.Metadata)
@@ -1171,7 +1162,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		evidence.Lock = lockEvidence
 		before := call(t, "lock_get_info_before", header, "lock", "get_info", osd.CallRead, rbdLockGetInfoInput())
 		lockEvidence.InfoBefore = hex.EncodeToString(before)
-		sameAsNative(t, resized, 7, header, "lock", "get_info", rbdLockGetInfoInput(), before)
+		checkRBDNativeCall(t, resized.Action, resized.ClassCalls[rbdWriteExecLock], header, "lock", "get_info", rbdLockGetInfoInput(), before)
 		if info, err := decodeRBDLockInfo(before); err != nil || len(info.Lockers) != 0 || info.Type != 0 || info.Tag != "" {
 			t.Fatal("header holds a lock before the Go lock", info, err)
 		}
@@ -1201,7 +1192,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 			t.Fatal("Go lock is not in librbd's managed-lock format", l)
 		}
 		lockedNative := checkNative(t, "observe-locked", native(t, "observe-locked"))
-		sameAsNative(t, lockedNative, 7, header, "lock", "get_info", rbdLockGetInfoInput(), locked)
+		checkRBDNativeCall(t, lockedNative.Action, lockedNative.ClassCalls[rbdWriteExecLock], header, "lock", "get_info", rbdLockGetInfoInput(), locked)
 		lockers := lockedNative.Lockers
 		lockEvidence.NativeLockers = &lockers
 		legacy := fmt.Sprintf("%s/%d", l.Address.Endpoint, l.Address.Nonce)
@@ -1225,7 +1216,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		}
 		lockEvidence.Unlocked = &unlockedInfo
 		unlockedNative := checkNative(t, "observe-unlocked", native(t, "observe-unlocked"))
-		sameAsNative(t, unlockedNative, 7, header, "lock", "get_info", rbdLockGetInfoInput(), after)
+		checkRBDNativeCall(t, unlockedNative.Action, unlockedNative.ClassCalls[rbdWriteExecLock], header, "lock", "get_info", rbdLockGetInfoInput(), after)
 		if !unlockedNative.Lockers.Empty || len(unlockedNative.Lockers.Lockers) != 0 {
 			t.Fatal("native librbd still lists lockers after the Go unlock", unlockedNative.Lockers)
 		}
@@ -1361,7 +1352,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		final := checkNative(t, "watch", result)
-		sameAsNative(t, final, 1, header, "rbd", "get_size", rbdLE64(rbdNoSnap), headSize)
+		checkRBDNativeCall(t, final.Action, final.ClassCalls[rbdExecHeadSize], header, "rbd", "get_size", rbdLE64(rbdNoSnap), headSize)
 		if final.NativeGlobalID != state.NativeGlobalID || final.Stat.Size != plan.GoResizeWatched || len(final.Snapshots) != 1 || final.Snapshots[0] != snapshot || len(final.Phases) != 3 ||
 			strings.Contains(string(result.Process.Stderr), "update notification timed-out") {
 			t.Fatal("native RBD write watch receipt differs", final.Stat, result.Process.Stderr)

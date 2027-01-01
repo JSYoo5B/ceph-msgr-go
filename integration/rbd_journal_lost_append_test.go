@@ -741,11 +741,11 @@ func rbdJournalLostAppendViewOf(dir string, result nativeRBDJournalResult, entry
 			}
 		}
 	}
-	if !found || len(n.ClassCalls) != 11 || n.ClassCalls[9].Method != "get_next_tag_tid" || n.ClassCalls[10].Method != "tag_list" || n.ClassCalls[9].Code != 0 || n.ClassCalls[10].Code != 0 {
+	if !found || len(n.ClassCalls) != rbdJournalExecCount || n.ClassCalls[rbdJournalExecNextTag].Method != "get_next_tag_tid" || n.ClassCalls[rbdJournalExecTags].Method != "tag_list" || n.ClassCalls[rbdJournalExecNextTag].Code != 0 || n.ClassCalls[rbdJournalExecTags].Code != 0 {
 		return nil, errors.New("native journal header observation is incomplete")
 	}
-	next, err1 := hex.DecodeString(n.ClassCalls[9].OutputHex)
-	list, err2 := hex.DecodeString(n.ClassCalls[10].OutputHex)
+	next, err1 := hex.DecodeString(n.ClassCalls[rbdJournalExecNextTag].OutputHex)
+	list, err2 := hex.DecodeString(n.ClassCalls[rbdJournalExecTags].OutputHex)
 	tags, err3 := decodeRBDJournalTags(list)
 	if err1 != nil || err2 != nil || err3 != nil || len(next) != 8 || len(tags) == 0 {
 		return nil, errors.New("native journal tag observation does not decode")
@@ -1144,7 +1144,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	}
 	if plan.Pool != oracle.Plan.Pool || plan.Image != "ceph-msgr-journal-"+token || len(plan.GoWrites) == 0 || plan.Features != rbdJournalImageFeatures ||
 		setup.JournalHeader != journalHeader || setup.JournalPrefix != prefix || setup.HeaderObject != header || setup.Features != plan.Features ||
-		!setup.Lockers.Empty || len(setup.Watchers) != 0 || len(setup.ClassCalls) != 11 {
+		!setup.Lockers.Empty || len(setup.Watchers) != 0 || len(setup.ClassCalls) != rbdJournalExecCount {
 		t.Fatal("native RBD journal image setup differs", plan, setup.ImageID, setup.Lockers)
 	}
 	record.Image, record.ImageID, record.JournalHeader = plan.Image, imageID, journalHeader
@@ -1172,7 +1172,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	}
 	// Journal metadata as native librados exec returned it.
 	var metadata []byte
-	for _, call := range setup.ClassCalls[:5] {
+	for _, call := range setup.ClassCalls[:rbdJournalExecClients] {
 		out, err := hex.DecodeString(call.OutputHex)
 		if err != nil || call.Code != 0 {
 			t.Fatal("native journal metadata exec failed", call)
@@ -1197,8 +1197,8 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		consumer != (len(plan.ProduceEvents) != 0) {
 		t.Fatal("journal metadata differs", order, splay, minimumSet, activeSet, plan.JournalOrder, err)
 	}
-	imageOutput, err := hex.DecodeString(setup.ClassCalls[6].OutputHex)
-	if err != nil || setup.ClassCalls[6].InputHex != hex.EncodeToString(rbdString("")) {
+	imageOutput, err := hex.DecodeString(setup.ClassCalls[rbdJournalExecImage].OutputHex)
+	if err != nil || setup.ClassCalls[rbdJournalExecImage].InputHex != hex.EncodeToString(rbdString("")) {
 		t.Fatal("native get_client of the image client differs")
 	}
 	imageClient, err := decodeRBDJournalClient(imageOutput)

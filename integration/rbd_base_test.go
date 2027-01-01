@@ -523,7 +523,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || plan.Pool != "ceph-msgr-rbd-"+token || plan.Image != "ceph-msgr-image-"+token ||
 		oracle.Pool.Name != plan.Pool || oracle.Pool.Flags&1 != 0 || native.PoolID != oracle.Pool.ID || native.Action != "setup" || native.Token != token ||
 		identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+plan.Pool ||
-		len(native.Snapshots) != 1 || len(native.ClassCalls) != 8 || plan.Order != 16 || plan.Features != 1 {
+		len(native.Snapshots) != 1 || len(native.ClassCalls) != rbdBaseExecCount || plan.Order != 16 || plan.Features != 1 {
 		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
 	}
 	snapshot := native.Snapshots[0]
@@ -665,7 +665,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	t.Run("header_class_calls", func(t *testing.T) {
 		idObject := "rbd_id." + plan.Image
 		out, _ := call(t, "get_id", idObject, "get_id", nil)
-		sameAsNative(t, native.ClassCalls, 0, idObject, "get_id", nil, out)
+		sameAsNative(t, native.ClassCalls, rbdExecID, idObject, "get_id", nil, out)
 		d := &rbdDecoder{data: out}
 		imageID = d.str()
 		if err := d.done(); err != nil || imageID != native.ImageID {
@@ -674,7 +674,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		header := "rbd_header." + imageID
 		evidence.ImageID = imageID
 		out, _ = call(t, "get_snapcontext", header, "get_snapcontext", nil)
-		sameAsNative(t, native.ClassCalls, 5, header, "get_snapcontext", nil, out)
+		sameAsNative(t, native.ClassCalls, rbdExecSnapContext, header, "get_snapcontext", nil, out)
 		d = &rbdDecoder{data: out}
 		seq, count := d.u64(), d.u32()
 		var snaps []uint64
@@ -687,7 +687,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		snapID = snaps[0]
 		evidence.SnapshotID = snapID
 		out, _ = call(t, "get_size_head", header, "get_size", rbdLE64(rbdNoSnap))
-		sameAsNative(t, native.ClassCalls, 1, header, "get_size", rbdLE64(rbdNoSnap), out)
+		sameAsNative(t, native.ClassCalls, rbdExecHeadSize, header, "get_size", rbdLE64(rbdNoSnap), out)
 		d = &rbdDecoder{data: out}
 		headOrder, headSize := d.u8(), d.u64()
 		if err := d.done(); err != nil || int(headOrder) != native.Stat.Order || headSize != native.Stat.Size || headSize != plan.Size {
@@ -695,14 +695,14 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		}
 		order = int(headOrder)
 		out, _ = call(t, "get_size_snapshot", header, "get_size", rbdLE64(snapID))
-		sameAsNative(t, native.ClassCalls, 2, header, "get_size", rbdLE64(snapID), out)
+		sameAsNative(t, native.ClassCalls, rbdExecSnapSize, header, "get_size", rbdLE64(snapID), out)
 		d = &rbdDecoder{data: out}
 		snapOrder, snapSize := d.u8(), d.u64()
 		if err := d.done(); err != nil || snapOrder != headOrder || snapSize != snapshot.Size {
 			t.Fatal("get_size(snapshot) differs from native librbd snapshot size", snapOrder, snapSize, err)
 		}
 		out, _ = call(t, "get_object_prefix", header, "get_object_prefix", nil)
-		sameAsNative(t, native.ClassCalls, 3, header, "get_object_prefix", nil, out)
+		sameAsNative(t, native.ClassCalls, rbdExecPrefix, header, "get_object_prefix", nil, out)
 		d = &rbdDecoder{data: out}
 		prefix = d.str()
 		if err := d.done(); err != nil || prefix != native.Stat.Prefix || prefix != "rbd_data."+imageID {
@@ -710,20 +710,20 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		}
 		input := append(rbdLE64(rbdNoSnap), 0) // snap id and read_only=false
 		out, _ = call(t, "get_features", header, "get_features", input)
-		sameAsNative(t, native.ClassCalls, 4, header, "get_features", input, out)
+		sameAsNative(t, native.ClassCalls, rbdExecFeatures, header, "get_features", input, out)
 		d = &rbdDecoder{data: out}
 		features, incompatible := d.u64(), d.u64()
 		if err := d.done(); err != nil || features != native.Features || features != plan.Features || incompatible&^features != 0 {
 			t.Fatal("get_features differs from native librbd features", features, incompatible, err)
 		}
 		out, _ = call(t, "get_snapshot_name", header, "get_snapshot_name", rbdLE64(snapID))
-		sameAsNative(t, native.ClassCalls, 6, header, "get_snapshot_name", rbdLE64(snapID), out)
+		sameAsNative(t, native.ClassCalls, rbdBaseExecSnapName, header, "get_snapshot_name", rbdLE64(snapID), out)
 		d = &rbdDecoder{data: out}
 		if name := d.str(); d.done() != nil || name != snapshot.Name || name != plan.Snapshot {
 			t.Fatal("get_snapshot_name differs from native librbd snapshot name", name)
 		}
 		out, _ = call(t, "snapshot_get", header, "snapshot_get", rbdLE64(snapID))
-		sameAsNative(t, native.ClassCalls, 7, header, "snapshot_get", rbdLE64(snapID), out)
+		sameAsNative(t, native.ClassCalls, rbdBaseExecSnapshot, header, "snapshot_get", rbdLE64(snapID), out)
 		info, err := decodeRBDSnapshotInfo(out)
 		if err != nil || info.ID != snapID || info.NamespaceType != uint32(snapshot.Namespace) || info.Name != snapshot.Name || info.ImageSize != snapshot.Size || info.ChildCount != 0 || info.Seconds == 0 {
 			t.Fatal("snapshot_get differs from native librbd snapshot", info, err)
@@ -1145,18 +1145,18 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		if timedOut := strings.Count(string(result.Process.Stderr), "update notification timed-out"); timedOut != 1 {
 			t.Fatalf("native librbd reported %d timed-out header notifies, want 1: %q", timedOut, result.Process.Stderr)
 		}
-		sameAsNative(t, final.ClassCalls, 1, header, "get_size", rbdLE64(rbdNoSnap), pendingHead)
-		sameAsNative(t, final.ClassCalls, 2, header, "get_size", rbdLE64(snapID), pendingSnap)
+		sameAsNative(t, final.ClassCalls, rbdExecHeadSize, header, "get_size", rbdLE64(rbdNoSnap), pendingHead)
+		sameAsNative(t, final.ClassCalls, rbdExecSnapSize, header, "get_size", rbdLE64(snapID), pendingSnap)
 		if watchers := listWatchers(t, "list_watchers_librbd_closed"); len(watchers) != 1 || watchers[0].Cookie != w.Cookie() || uint64(watchers[0].NameNumber) != gid {
 			t.Fatal("librbd close left header watchers other than Go", watchers)
 		}
 		out, _ := call(t, "get_size_head_resized", header, "get_size", rbdLE64(rbdNoSnap))
-		sameAsNative(t, final.ClassCalls, 1, header, "get_size", rbdLE64(rbdNoSnap), out)
+		sameAsNative(t, final.ClassCalls, rbdExecHeadSize, header, "get_size", rbdLE64(rbdNoSnap), out)
 		if d := (&rbdDecoder{data: out}); d.u8() != uint8(order) || d.u64() != plan.ResizeNoAck || d.done() != nil {
 			t.Fatal("get_size(head) after the native resizes differs", out)
 		}
 		out, _ = call(t, "get_size_snapshot_resized", header, "get_size", rbdLE64(snapID))
-		sameAsNative(t, final.ClassCalls, 2, header, "get_size", rbdLE64(snapID), out)
+		sameAsNative(t, final.ClassCalls, rbdExecSnapSize, header, "get_size", rbdLE64(snapID), out)
 		if d := (&rbdDecoder{data: out}); d.u8() != uint8(order) || d.u64() != snapshot.Size || d.done() != nil {
 			t.Fatal("get_size(snapshot) changed with the head resize", out)
 		}
