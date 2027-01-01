@@ -59,7 +59,7 @@ func (sc *cephfsScenario) runFlockWaiter(t *testing.T, interrupt bool) {
 		observation = "same-session ordered barrier, local wait expiry, explicit interrupt and original acquire replies; no direct native wait-queue observation"
 	}
 	prefix := label + "-flock-"
-	e := &pendingFlockEvidence{Source: testcluster.FixtureRelease(t).Commit,
+	e := &pendingFlockEvidence{Source: testcluster.ReleaseOf(t, "mds").Commit,
 		Observation: observation,
 		Ino:         ino, GlobalID: s.Status().GlobalID, BeforeSession: s.Status(), ResumesBefore: conn.Resumes(), WaitTimeoutMillis: 750,
 		NativeBeforeSource: "filelock_nonblocking_native_conflict", CleanupErrors: []string{}}

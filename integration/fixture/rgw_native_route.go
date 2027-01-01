@@ -156,7 +156,7 @@ func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writ
 	finish := rgwProcessGroup(cmd)
 	defer finish()
 	cmd.Dir = dir
-	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", cephEnv: p.release().Version, "GOWORK": "off"}, true)
+	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", rgwCeph.variable: p.roleRelease(rgwCeph).Version, cephEnv: p.release().Version, "GOWORK": "off"}, true)
 	cmd.Stderr = os.Stderr
 	output, err := cmd.StdoutPipe()
 	if err != nil {

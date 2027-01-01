@@ -459,7 +459,7 @@ func (c *fixtureCluster) mdsSessionsJournal() error {
 		identity = "client.mds-sessions-foreign-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-sessions-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"foreign_identity": identity, "foreign_fs_name": x.foreignFS, "baseline": x.baseline, "mutations": x.mutations,
 		"owned_session_addresses": x.owned,
 	})
@@ -659,7 +659,7 @@ func (c *fixtureCluster) prepareMDSSessions(ctx context.Context, out string) err
 		return err
 	}
 	return writeMDSFreshJSON(out, "mds-sessions-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds_gid": s.oracle.MDS.GID, "client_identity": s.oracle.ClientIdentity, "foreign_identity": c.profile.mdsSessionsForeignIdentity,
 		"foreign_fs_name": x.foreignFS, "baseline": x.baseline,
 		"stale_window": map[string]int64{"session_timeout": int64(mdsSessionsStaleWindow.Timeout / time.Second), "session_autoclose": int64(mdsSessionsStaleWindow.Autoclose / time.Second)},
@@ -703,7 +703,7 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsSessionsResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, GlobalIDs: action.gids, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
+	result := mdsSessionsResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, GlobalIDs: action.gids, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
 		MDSGID: s.oracle.MDS.GID, MDSEndpoint: s.oracle.MDS.Endpoint, MDSNonce: s.oracle.MDS.Nonce, MDSIncarnation: s.oracle.MDS.Incarnation, Sessions: []mdsSessionsNative{}, Blocklist: []mdsSessionsBlock{}, BaselineBlocklist: x.baseline.Blocklist}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1076,7 +1076,7 @@ func (c *fixtureCluster) finishMDSSessions(ctx context.Context) error {
 	var errs []error
 	ctx, stop := context.WithTimeout(parent, 3*mdsRestoreBound+2*mdsCheckBound)
 	defer stop()
-	receipt := mdsSessionsCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, BaselineMap: x.baseline.Map, RemovedBlocklist: []mdsSessionsBlock{}, UnownedBlocklist: []mdsSessionsBlock{}}
+	receipt := mdsSessionsCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, BaselineMap: x.baseline.Map, RemovedBlocklist: []mdsSessionsBlock{}, UnownedBlocklist: []mdsSessionsBlock{}}
 	if err := writeMDSFreshJSON(x.out, "mds-sessions-cleanup.json", receipt); err != nil {
 		errs = append(errs, err)
 	}

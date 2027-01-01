@@ -62,6 +62,25 @@ def selected_release(out):
     """The release a fixture runs: a declared patch as it is declared, or
     another patch of a supported release."""
     pin = json.loads((Path(out) / "ceph-release.json").read_text())
+    return checked_release(pin)
+
+
+def observed_release(role, out=None):
+    """Read an observed, unambiguous role. Offline parsers use their test pin."""
+    directory = Path(out) if out is not None else Path(__file__).parent
+    if out is None and not (directory / "ceph-release.json").exists():
+        return ORACLE_RELEASE
+    report = json.loads((directory / "daemon-releases.json").read_text())
+    if role == "oracle":
+        return checked_release(report["oracle"])
+    peers = [checked_release(pin) for name, pin in report["daemons"].items()
+             if name == role or name.startswith(role + ".")]
+    if not peers or any(pin != peers[0] for pin in peers):
+        raise ValueError("missing or ambiguous daemon release for " + role)
+    return peers[0]
+
+
+def checked_release(pin):
     declared = RELEASES.get(pin.get("family")) if isinstance(pin, dict) else None
     if (declared is None or pin.keys() != declared.keys() or pin["number"] != declared["number"]
             or not names_release(pin, pin["version"], pin["family"])

@@ -166,6 +166,9 @@ Snappy and Zstd on front and back heartbeats in both directions with either
 side dialing. Stock OSDs acknowledged compressed OSDMaps sent by Go over
 Go-initiated cluster connections. Live compressed CLIENT frames are unverified.
 
+For mixed clusters, see [Upgrades](SPEC.md#upgrades) for the verified
+release pairs, the OSD profile and the actions to take at failover.
+
 Before retrying an operation, check its outcome rules. Start with the
 package overview, then look up the method and its result type.
 

@@ -48,7 +48,10 @@ class Selection(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.found = tests.find_cases()
+        # These tests compare single-release inventories across patches.
+        # Mixed rows have a separate, pair-specific inventory.
+        cases, others = tests.find_cases()
+        cls.found = ({name: case for name, case in cases.items() if not case.mixed}, others)
         cls.cases, cls.others = cls.found
 
     TENTACLE = ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration")
@@ -652,8 +655,8 @@ class Jobs(unittest.TestCase):
             self.assertEqual(len({job["artifact"] for job in alone}), len(alone))
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
                              sorted(name for name, case in cases.items() if not case.manual and case.area in areas
-                                    and case.since <= tests.number(release)))
-        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)* \((secure|crc)\)", job["name"])])
+                                    and case.since <= tests.number(release) and case.words.get("ceph", release) == release))
+        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)*( with \d+\.2\.\d+)? \((secure|crc)\)", job["name"])])
         self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
         for job in jobs:
             self.assertEqual(len(set(tests.evidence_names(job["cases"], cases).values())), len(job["cases"]), job["title"])
@@ -881,6 +884,16 @@ class Declarations(unittest.TestCase):
             (Path(root) / path).write_text(source)
             return tests.find_cases()
 
+    def test_mixed_declarations_are_separate_from_single_release_clusters(self):
+        pair = " ceph=19.2.8 peers_ceph=17.2.8"
+        test = "\nfunc TestCephXIntegration(t *testing.T) {\n}\n"
+        cases, _ = self.find("//ceph:cluster\n//mixed:cluster" + pair + test)
+        self.assertEqual(sorted(bool(case.mixed) for case in cases.values()), [False, True])
+        for line in ("//ceph:cluster" + pair, "//mixed:cluster", "//mixed:suite" + pair, "//mixed:cluster osd",
+                     "//mixed:cluster" + pair + "\n"):
+            with self.subTest(line), self.assertRaises(ValueError):
+                self.find(line + test)
+
     def test_each_line_is_one_case(self):
         cases, others = self.find("// TestCephXIntegration does x.\n//\n//ceph:cluster\n//ceph:suite osd=1\n"
                                   "func TestCephXIntegration(t *testing.T) {\n}\n\nfunc TestCephYIntegration(t *testing.T) { y(t) }\n")
@@ -923,12 +936,12 @@ class Declarations(unittest.TestCase):
         # What a job is follows from the names of the files, so nothing else has a line.
         test = "//ceph:cluster\nfunc TestCephXIntegration(t *testing.T) {\n"
         for wrong in ("//ceph:job\n\n", "//ceph:cluster osd=1\n\n"):
-            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "a //ceph: line belongs to no native test"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "a cluster or suite declaration belongs to no native test"):
                 self.find(wrong + test)
 
     def test_a_wrong_line_is_refused(self):
         test = "func TestCephXIntegration(t *testing.T) {\n"
-        for reason, source in {"wrong //ceph: line": "//ceph:cluster osd\n" + test, "twice": "//ceph:cluster osd=1\n//ceph:cluster osd=1\n" + test,
+        for reason, source in {"wrong cluster or suite declaration": "//ceph:cluster osd\n" + test, "twice": "//ceph:cluster osd=1\n//ceph:cluster osd=1\n" + test,
                                "TestX has a wrong": "//ceph:cluster\nfunc TestX(t *testing.T) {\n"}.items():
             with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
                 self.find(source)

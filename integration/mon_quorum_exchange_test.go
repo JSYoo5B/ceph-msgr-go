@@ -12,6 +12,7 @@ import (
 	cm "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	proto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // verifyMonQuorum checks the first election on the private two-member
@@ -33,6 +34,8 @@ func verifyMonQuorum(t *testing.T, ctx context.Context, p *mon.Peer, dir string)
 		t.Fatal("unexpected stock voter")
 	}
 	gen := id.Generation
+	// The private stock voter runs inside the oracle container.
+	voterRelease := testcluster.ReleaseOf(t, "oracle").Number
 	fsid := plan.FSID
 	var proposal, epoch uint32
 	var pn uint64
@@ -50,14 +53,14 @@ func verifyMonQuorum(t *testing.T, ctx context.Context, p *mon.Peer, dir string)
 				t.Fatal("wrong bootstrap probe")
 			}
 			if seq == 1 && v.Op == proto.MonProbeOpProbe {
-				monSend(t, ctx, p, gen, 0, cm.MonProbe{Op: proto.MonProbeOpProbe, Name: plan.Voter, FSID: fsid, Leader: -1, MonRelease: 20})
+				monSend(t, ctx, p, gen, 0, cm.MonProbe{Op: proto.MonProbeOpProbe, Name: plan.Voter, FSID: fsid, Leader: -1, MonRelease: voterRelease})
 				continue
 			}
 			if seq != 2 || v.Op != proto.MonProbeOpReply || len(v.MonMap) == 0 || mapped || v.PaxosLast != 0 {
 				t.Fatal("expected empty stock store and bootstrap map")
 			}
 			mapped = true
-			monSend(t, ctx, p, gen, 0, cm.MonProbe{Op: proto.MonProbeOpReply, Name: plan.Voter, FSID: fsid, Leader: -1, MonRelease: 20, MonMap: v.MonMap})
+			monSend(t, ctx, p, gen, 0, cm.MonProbe{Op: proto.MonProbeOpReply, Name: plan.Voter, FSID: fsid, Leader: -1, MonRelease: voterRelease, MonMap: v.MonMap})
 		case cm.MonElection:
 			if !mapped || v.FSID != fsid || len(v.MonMap) == 0 {
 				t.Fatal("unbound election")

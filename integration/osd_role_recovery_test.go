@@ -26,6 +26,7 @@ import (
 // require a clean stock PG. The replica keeps data only in memory.
 //
 //spec:live OSD daemon recovery and backfill
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=osd-role-peering
 //ceph:cluster osd=1 capabilities=osd-role-peering
 //ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
 //scenario:covers Messenger/CephX

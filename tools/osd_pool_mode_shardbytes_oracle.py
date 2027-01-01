@@ -48,7 +48,6 @@ BEFORE = "osd-shard-bytes-before.json"
 CAPTURE = "osd-shard-bytes-capture.json"
 LIST_FILE = re.compile(r"osd-shard-bytes-s([0-7])-list\.json")
 DATA_FILE = re.compile(r"osd-shard-bytes-s([0-7])-data\.bin")
-SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 MAX_RECORD = 64 << 10
 MAX_LIST = 16 << 10
 MAX_SHARD = 64 << 10
@@ -303,7 +302,7 @@ def judge(before_raw, after, capture_raw, files, descriptor, profile, native, re
         failures.append("placement or epoch changed between the before and after brackets")
     pgid, up, pool, name = before["pgid"], before["up"], before.get("pool_id"), before.get("object")
     receipt.update(pgid=pgid, up=up, acting=before.get("acting"))
-    if (not isinstance(capture, dict) or capture.get("schema_version") != 1 or capture.get("source_commit") != SOURCE_COMMIT
+    if (not isinstance(capture, dict) or capture.get("schema_version") != 1 or capture.get("source_commit") != native_env.observed_release("osd")["commit"]
             or not isinstance(capture.get("shards"), list)):
         failures.append("the capture record has an unexpected shape or provenance")
         return finish()

@@ -287,6 +287,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc.
 //
 //spec:live MON daemon role
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 oracle_ceph=20.2.6
 //ceph:cluster
 //ceph:cluster ip_family=6
 //ceph:cluster key_type=aes connection_mode=crc ip_family=6

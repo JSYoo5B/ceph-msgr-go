@@ -379,7 +379,7 @@ func rbdJournalLostAppendClaims(r *rbdJournalLostAppendRecord, stage string) []s
 	if want := order[:slices.Index(order, stage)+1]; !reflect.DeepEqual(r.Order, want) {
 		fail("order: steps completed as %v, want %v", r.Order, want)
 	}
-	if e.Length <= 0 || len(e.SHA256) != 64 || e.Tag == 0 || r.SubjectGlobalID == 0 || r.SubjectGlobalID == r.ObserverGlobalID || r.WatchCookie == 0 {
+	if e.Length <= 0 || len(e.SHA256) != 64 || e.Tag == 0 || r.SubjectGlobalID == 0 || r.ObserverGlobalID == 0 || r.SubjectGlobalID == r.ObserverGlobalID || r.WatchCookie == 0 {
 		fail("identity: entry or client identity incomplete")
 	}
 	owner := fmt.Sprintf("client.%d", r.SubjectGlobalID)
@@ -825,6 +825,8 @@ func TestCephRBDJournalLostAppendReplyIntegration(t *testing.T) {
 // covered: a dead or partitioned primary, a trimmed PG log, a second
 // resubmission, lock-owner loss after the change, and pools with several PGs.
 //
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
+//mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
 //scenario:covers RBD underlying I/O

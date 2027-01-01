@@ -303,7 +303,7 @@ func (c *fixtureCluster) mdsRoleFuseHelper(ctx context.Context, s *mdsRoleFuseSc
 	}
 	// The multiplexed stream carries the tar archive on stdout; tar writes
 	// nothing to stderr on success.
-	ctr, err := testcontainers.Run(ctx, c.profile.image,
+	ctr, err := testcontainers.Run(ctx, c.profile.roleRelease(oracleCeph).Image,
 		testcontainers.WithEntrypoint("sleep"),
 		testcontainers.WithCmd("infinity"),
 		testcontainers.WithLabels(map[string]string{mdsRoleFuseLabel: "true", "ceph-msgr-go.integration": "true"}),

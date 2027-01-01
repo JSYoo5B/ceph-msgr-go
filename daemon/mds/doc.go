@@ -1,6 +1,11 @@
 // Package mds provides the sessions, authentication and messages a metadata
 // server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
 //
+// The role supports Quincy (17) CephFS clients on Tentacle (20) and
+// Umbrella (21) clusters. Daemon peers must run Tentacle or newer.
+// During an upgrade the MON minimum alone cannot establish the release
+// of each peer.
+//
 // # Umbrella v21.2.2
 //
 // The MDS continues to require Tentacle or newer on its MON channel. The

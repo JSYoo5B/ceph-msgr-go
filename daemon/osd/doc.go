@@ -1,6 +1,10 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
+// The role targets Tentacle (20) and Umbrella (21). The client packages
+// start at Quincy (17). A MON minimum of 20 alone cannot establish the
+// release of each peer during an upgrade.
+//
 // # Umbrella v21.2.2
 //
 // The OSD keeps the Tentacle feature masks and sub-operation headers.

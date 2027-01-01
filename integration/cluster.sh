@@ -60,17 +60,16 @@ print(value["active_name"])
 PY
     )
     timeout 5 ceph -c "$root/ceph.conf" -n client.test -k "$keyring" -m "$tell_monitors" tell "mgr.$tell_mgr" version --format json > /out/tell-oracle-mgr.json
-    python3 - /out/tell-oracle-mon.json /out/tell-oracle-mgr.json <<'PY'
+    python3 - /out/tell-oracle-mon.json /out/tell-oracle-mgr.json "$tell_mgr" <<'PY'
 import json
 import sys
 sys.path.insert(0, "/out")
 import native_env
-pin = native_env.selected_release("/out")
 
 # Pinned admin_socket.cc VersionHook emits these three top-level strings;
 # version.cc supplies the build version, release name, and release type.
 # Keep each daemon's original JSON bytes unchanged for the Go comparison.
-for path in sys.argv[1:]:
+for path, daemon in ((sys.argv[1], "mon.a"), (sys.argv[2], "mgr." + sys.argv[3])):
     with open(path, "rb") as source:
         data = source.read(4097)
     if len(data) > 4096:
@@ -85,6 +84,7 @@ for path in sys.argv[1:]:
            or any(not 32 <= ord(char) <= 126 for char in field)
            for field in value.values()):
         raise SystemExit("Tell oracle version fields must be bounded printable strings")
+    pin = native_env.observed_release(daemon, "/out")
     if not native_env.names_release(pin, value["version"], value["release"]):
         raise SystemExit("Tell oracle daemon differs from selected release")
 PY

@@ -249,13 +249,13 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 	sc.identity, sc.key = os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_KEY_FILE")
 	sc.plan = sc.oracle.Plan.Inode
-	if !testcluster.FixtureSource(sc.oracle.Source) || sc.oracle.Token != fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
+	if !fresh.matchesSources(t, sc.oracle.Source) || sc.oracle.Token != fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
 		sc.oracle.FSCID != fresh.FSCID || sc.oracle.FSName != fresh.FSName || sc.identity != "client.mds-cephfs-completion-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity ||
 		sc.oracle.ClientCaps["mds"] != "allow rwps fsname="+fresh.FSName || sc.oracle.NativeCaps["mds"] != "allow rws fsname="+fresh.FSName ||
 		sc.oracle.Plan.Directory != "ceph-msgr-completion-"+sc.oracle.Token || sc.oracle.DataPool <= 0 ||
 		sc.plan.Dir != "inode" || sc.plan.Sub != "layout" || sc.plan.File != "file" || sc.plan.LayoutFile != "layout-file" || sc.plan.Xattr != "user.ceph-msgr-inode" ||
 		len(sc.plan.Snapshots) != 2 || len(sc.plan.Metadata) != 1 || sc.plan.ObjectSize != 64<<10 ||
-		!testcluster.FixtureSource(current.Source) || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
+		current.Source != sc.oracle.Source || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("inode-request oracle, caps or closed plan differs")
 	}
 	sc.nativeControl = &mdsCephFSCompletionControl{dir: dir, token: sc.oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
@@ -274,7 +274,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		if sc.agent != nil {
 			sc.facts["agent"] = sc.agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("inode-request evidence exceeds bound")
 		}

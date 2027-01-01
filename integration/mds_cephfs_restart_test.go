@@ -11,7 +11,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type restartStatus func() *nativeMDSCephFSRankStatus
@@ -157,7 +156,7 @@ func (d dataRestart) reconnect(t *testing.T, ctx context.Context, armed *nativeM
 	var recorded nativeMDSCephFSTarget
 	native := d.native
 	if err := readMDSFreshJSON(filepath.Join(native.dir, "mds-cephfs-data-target.json"), &recorded); err != nil ||
-		!testcluster.FixtureSource(recorded.Source) || recorded.Token != native.oracle.Token || recorded.FSID != native.fresh.FSID || recorded.FSCID != native.fresh.FSCID ||
+		recorded.Source != native.fresh.MDSSource || recorded.Token != native.oracle.Token || recorded.FSID != native.fresh.FSID || recorded.FSCID != native.fresh.FSCID ||
 		recorded.FSName != native.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
 		t.Fatal("recorded data target differs from adopted incarnation", recorded, err)
 	}

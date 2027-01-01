@@ -66,6 +66,21 @@ func rbdJournalLostAppendSample(mode string) *rbdJournalLostAppendRecord {
 	return r
 }
 
+func TestRBDJournalLostAppendRequiresDistinctClients(t *testing.T) {
+	for _, change := range []func(*rbdJournalLostAppendRecord){
+		func(r *rbdJournalLostAppendRecord) { r.ObserverGlobalID = 0 },
+		func(r *rbdJournalLostAppendRecord) { r.ObserverGlobalID = r.SubjectGlobalID },
+		func(r *rbdJournalLostAppendRecord) { r.WatchCookie = 0 },
+		func(r *rbdJournalLostAppendRecord) { r.Entry.SHA256 = "" },
+	} {
+		r := rbdJournalLostAppendSample("secure")
+		change(r)
+		if problems := rbdJournalLostAppendClaims(r, "replay"); !slices.Contains(problems, "identity: entry or client identity incomplete") {
+			t.Errorf("missing identity refusal: %v", problems)
+		}
+	}
+}
+
 // TestRBDJournalLostAppendClaims feeds the claims contradictory records. Each
 // one keeps every other part of the record intact, so a claim that another
 // part of the evidence would satisfy is still refused.

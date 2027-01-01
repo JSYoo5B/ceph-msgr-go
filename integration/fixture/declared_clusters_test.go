@@ -205,11 +205,14 @@ func TestEveryDeclaredClusterGetsAKeyTypeOfItsRelease(t *testing.T) {
 			if cluster.Since > int(release.Number) || cluster.Params["key_type"] != "" || cluster.Params["service_cipher"] != "" {
 				continue
 			}
+			if strings.Contains(cluster.ID, " ceph=") && cluster.Params["ceph"] != release.Version {
+				continue
+			}
 			on := declaredCluster{ID: cluster.ID, Params: maps.Clone(cluster.Params)}
 			on.Params["ceph"] = release.Version
 			p, err := on.profile()
 			want := "aes256k"
-			if release.Number < 19 {
+			if oldest, e := p.checkReleases(); e == nil && oldest.Number < 19 {
 				want = "aes"
 			}
 			env := p.containerEnvironment()

@@ -96,7 +96,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 	}
 	sc.identity, sc.keyFile = os.Getenv("CEPH_MSGR_MDS_CEPHFS_RANKS_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_RANKS_KEY_FILE")
 	sc.plan, sc.topo = oracle.Plan, oracle.Topology
-	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != sc.fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != sc.fresh.FSID ||
+	if !sc.fresh.matchesSources(t, oracle.Source) || len(oracle.Token) != 32 || oracle.Token != sc.fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != sc.fresh.FSID ||
 		oracle.FSCID != sc.fresh.FSCID || sc.identity != "client.mds-cephfs-ranks-"+oracle.Token || oracle.ClientIdentity != sc.identity ||
 		sc.plan.Directory != "ceph-msgr-ranks-"+oracle.Token || sc.plan.Migrate != "mig" || !slices.Equal(sc.plan.MigrateFiles, []string{"file-0", "file-1", "file-2"}) || !sc.topo.stable() ||
 		sc.topo.Ranks[0].GID != sc.fresh.MDS.GID || len(sc.topo.Standbys) != 1 {
@@ -122,7 +122,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 			s := sc.agent.snapshot()
 			snapshot = &s
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "held_flock": sc.e, "agent": snapshot, "native": sc.nativeControl.receipts,
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "held_flock": sc.e, "agent": snapshot, "native": sc.nativeControl.receipts,
 			"mds_dials": sc.dials.attempts(), "osd_dials": sc.dials.OSD.Load(), "case_ms": caseTimes, "elapsed_ms": time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("held-lock standby takeover evidence exceeds bound")

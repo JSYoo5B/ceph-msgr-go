@@ -59,6 +59,19 @@ class SelectedReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.select([])
 
+    def test_observed_release_requires_one_build_per_role(self):
+        old, new = (native_env.RELEASES[name] for name in ("quincy", "squid"))
+        with tempfile.TemporaryDirectory() as out:
+            path = Path(out) / "daemon-releases.json"
+            with self.assertRaises(FileNotFoundError):
+                native_env.observed_release("osd", out)
+            path.write_text(json.dumps({"oracle": new, "daemons": {"osd.0": old, "osd.1": new}}))
+            self.assertEqual(native_env.observed_release("oracle", out), new)
+            self.assertEqual(native_env.observed_release("osd.0", out), old)
+            for role in ("mds", "osd"):
+                with self.assertRaises(ValueError):
+                    native_env.observed_release(role, out)
+
     def test_the_daemon_must_run_the_selected_release(self):
         pin = native_env.RELEASES["squid"]
         with tempfile.TemporaryDirectory() as out:

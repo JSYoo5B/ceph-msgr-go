@@ -182,9 +182,10 @@ type stockClientEvent struct {
 // MDS daemon with the subset above. Everything it does is test code: the
 // library sends nothing on its own.
 type stockClientConsumer struct {
-	t      *testing.T
-	daemon string
-	epoch  func() uint32
+	workers sync.WaitGroup
+	t       *testing.T
+	daemon  string
+	epoch   func() uint32
 
 	mu       sync.Mutex
 	events   []stockClientEvent
@@ -216,7 +217,7 @@ func (c *stockClientConsumer) serve(ctx context.Context, mdsMessenger *mds.Messe
 		c.mu.Lock()
 		c.sessions = append(c.sessions, s)
 		c.mu.Unlock()
-		go c.session(ctx, s)
+		c.workers.Go(func() { c.session(ctx, s) })
 	}
 }
 
@@ -298,14 +299,14 @@ func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession)
 			// once the client acknowledged the CLOSE, or after 15 s: the
 			// client marks its connection down on CLOSE and may not have
 			// acknowledged it first.
-			go func() {
+			c.workers.Go(func() {
 				bound, stop := context.WithTimeout(ctx, 15*time.Second)
 				defer stop()
 				if err := sent.Result(bound); err != nil {
 					c.t.Logf("%s CLOSE to %s not acknowledged: %v", c.daemon, e.Entity, err)
 				}
 				_ = s.Close()
-			}()
+			})
 		}
 	}
 }
@@ -872,7 +873,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		g.rank = &mdsRankConsumer{t: t, daemon: daemon, state: cephmds.StateBoot}
 		g.rank.base = cephmds.Beacon{FSID: fsidBytes, Name: name, GlobalID: daemon.Identity().GlobalID, MDSFeatures: stock.Features, FS: started.Filesystem,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)", "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
+			SysInfo: mdsSysInfo(t, addresses[0].Endpoint.String())}
 		g.clients = &stockClientConsumer{t: t, daemon: "mds." + name, epoch: g.rank.currentEpoch}
 		g.messenger, err = daemon.Serve(mds.MessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
 			AuthorizeClient: func(_ context.Context, id mds.ClientIdentity) error {
@@ -884,10 +885,10 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go g.rank.run(run)
-		go g.rank.beacons(run)
-		go g.clients.serve(run, g.messenger)
-		t.Cleanup(func() { stop(); _ = daemon.Close() })
+		g.clients.workers.Go(func() { g.rank.run(run) })
+		g.clients.workers.Go(func() { g.rank.beacons(run) })
+		g.clients.workers.Go(func() { g.clients.serve(run, g.messenger) })
+		t.Cleanup(func() { stop(); _ = daemon.Close(); g.clients.workers.Wait() })
 		// The MON may promote it in the epoch after its standby entry, so
 		// a later state counts too.
 		self := g.rank.await(t, ctx, "standby", func(self *cephmds.Daemon, null bool) bool {

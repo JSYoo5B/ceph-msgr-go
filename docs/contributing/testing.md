@@ -58,7 +58,8 @@ The doc comment of a native test names the clusters it needs. One line is one ru
 func TestCephOSDNameIntegration(t *testing.T) {
 ```
 
-- `//ceph:cluster` runs this test on such a cluster.
+- `//ceph:cluster` runs this test on a single release.
+- `//mixed:cluster` declares [a pair of releases](#declaring-a-mixed-cluster).
 - `//ceph:suite` runs every test that such a cluster can serve. A test without a
   line of its own runs only there, or where `run=` names it. Its name chooses all
   of those cases. On a release that starts none of the clusters that name it, the
@@ -99,6 +100,35 @@ what its tests are about.
 `TestEveryDeclaredClusterIsAdmitted` in `integration/fixture` checks that the
 fixture accepts every line, and `TestEveryClusterHasATestOnItsFirstRelease` that the
 `since=` of a cluster fits the tests it runs.
+
+### Declaring a mixed cluster
+
+Use `//mixed:cluster` for one MON patch and a second patch for its peers.
+Reserve `//ceph:cluster` for a single release. For example,
+this line starts a replicated pool on Squid under Umbrella MONs.
+
+```go
+//mixed:cluster ceph=21.2.2 osd_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
+```
+
+`peers_ceph` selects MGRs, OSDs and all MDSs. An explicit `mgr_ceph`,
+`osd_ceph` or `mds_ceph` overrides it. The native client follows the MONs
+unless `oracle_ceph` selects the other build. The fixture refuses unknown
+pins, peers newer than the MONs and gaps larger than two releases. The two
+sites of the mirror use `ceph` and `destination_ceph`. The gateway uses
+`rgw_ceph`. Only the manual rolling test accepts `upgrade_ceph`.
+
+Read `testcluster.ReleaseOf(t, "osd.0")` for an individual daemon,
+`"mds"` for a role on one build or `"oracle"` for the native client.
+Missing or ambiguous observations fail the test. `ObservedReleases` reads
+the initial daemon inventory and both map policies from `daemon-releases.json`.
+Check each receipt against its producer. Shard captures and copy controls
+use the OSD commit. The fresh filesystem start record pairs the MON
+`source_commit` with the rank's `mds_source_commit`. Subsequent MDS receipts
+use the rank's commit as `source_commit`. The native client determines
+whether `rados listsnaps` prints `seq`, even when it queries an older OSD.
+The rolling test records each transition in `rolling-upgrade.json`.
+Use [the mixed selection](ci.md#mixed-releases) to check the resulting jobs.
 
 ### Adding to the fixture
 

@@ -7,6 +7,13 @@
 // interpretation and management policy. No Ceph installation is required on
 // the client host.
 //
+// Dial requires min_mon_release >= 17 (Quincy). During upgrades the
+// monitor floor says nothing about the OSDs serving a particular pool.
+// Choose a profile all of them can read. Changing the profile requires a
+// new Client. After a manager change, reopen a service registration on
+// the new manager. An MDS replacement requires an explicit reconnect
+// using the new rank address and the caller's retained session state.
+//
 // Dial returns a Client that lives until Close. A context bounds only the call
 // that receives it, with one exception: the context of a Client Watch method
 // (WatchConfig, WatchDigest, WatchLogs, WatchServiceMap) also bounds the
