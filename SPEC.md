@@ -815,8 +815,8 @@ requires Squid or later at the MONs and at every target OSD (#1060).
 A new profile needs a new `control.Dial`. The client keeps its chosen profile
 through map updates. A blocklisted client needs a fresh identity and address.
 
-After MGR failover, wait for the new manager and explicitly reopen the
-service registration. After MDS failover, open the replacement rank and
+If a connection loss or MGR failover ends a registration, wait for the
+active manager and explicitly reopen the service registration. After MDS failover, open the replacement rank and
 call `ReconnectSession` with the old session and retained state. An older
 rank can still reject features such as fscrypt after the MONs advance.
 Check uncertain writes against independent state before resubmitting.

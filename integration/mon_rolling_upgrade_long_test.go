@@ -204,7 +204,10 @@ func TestCephRollingUpgradeIntegration(t *testing.T) {
 			t.Fatal(action, "MON tell", err)
 		}
 		waitClientState(t, c, step, func(state control.State) bool { return state.Manager.Available && state.Manager.GlobalID == s.MgrGID })
-		if i != 0 && previous.MgrGID != s.MgrGID {
+		// Losing the MON connection can retire a service handle even
+		// while the same MGR remains active. Reopen only after it has
+		// terminated and before submitting this step's report.
+		if i != 0 && (previous.MgrGID != s.MgrGID || svc.Err() != nil) {
 			select {
 			case <-svc.Done():
 			case <-step.Done():
@@ -213,6 +216,7 @@ func TestCephRollingUpgradeIntegration(t *testing.T) {
 			if svc.Err() == nil {
 				t.Fatal("manager loss without terminal cause")
 			}
+			t.Logf("%s: reopening terminated service registration (manager changed=%t): %v", action, previous.MgrGID != s.MgrGID, svc.Err())
 			if err = c.WaitMgrReady(step); err != nil {
 				t.Fatal("new MGR", err)
 			}
