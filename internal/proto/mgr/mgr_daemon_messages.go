@@ -74,7 +74,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 // DecodeMgrDaemonOpen reads MMgrOpen versions 1 to 3 as DaemonServer
 // receives it. The data segment carries nothing and must be empty.
 func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOpen, err error) {
-	defer codec.WrapDecode("MGR open", &err)
+	defer codec.AbortDecode("MGR open", &o, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrOpenMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return o, err
@@ -104,7 +104,7 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOp
 
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
 func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemonUpdate, err error) {
-	defer codec.WrapDecode("MGR update", &err)
+	defer codec.AbortDecode("MGR update", &u, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrUpdateMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return u, err
@@ -191,7 +191,7 @@ func decodeMetricPayload(d *wire.Decoder) *cephmgr.MgrMetricPayload {
 // withdrawals and the packed buffer are returned together and in order;
 // MgrCounterSchema reads the packed values.
 func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemonReport, err error) {
-	defer codec.WrapDecode("MGR report", &err)
+	defer codec.AbortDecode("MGR report", &r, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrReportMessage, Version: 9, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err

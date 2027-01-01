@@ -242,7 +242,7 @@ func decodeOSDStat(d *wire.Decoder) cephmgr.OSDStat {
 // carries nothing and must be empty. A legacy OSD's zero num_osds is
 // returned as encoded (native decode raises it to 1).
 func DecodePGStats(m message.Message, limit uint32) (s cephmgr.PGStats, err error) {
-	defer codec.WrapDecode("PG statistics", &err)
+	defer codec.AbortDecode("PG statistics", &s, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.PGStatsMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return s, err
