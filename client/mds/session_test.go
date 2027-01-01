@@ -566,7 +566,7 @@ func waitOpenDuringClose(t *testing.T, admit bool) {
 		event.Metadata["key"] = "changed"
 		event.SupportedFeatures[0] = 0
 		info, err := s.WaitOpen(short)
-		if err != nil || info.Sequence != 7 || info.Metadata["key"] != "original" || len(info.CapAuths) != 1 || len(info.SupportedFeatures) == 0 || info.SupportedFeatures[0] != 0xe0 {
+		if err != nil || info.Sequence != 7 || info.Metadata["key"] != "original" || len(info.CapAuths) != 1 || len(info.SupportedFeatures) == 0 || info.SupportedFeatures[0] != 0xff {
 			t.Fatal(info, err)
 		}
 		if status := s.Status(); status.State != SessionClosing || status.RenewSequence != 0 {

@@ -13,9 +13,29 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func TestSessionReleaseAcrossRestart(t *testing.T) {
+	// Keep the expected OPEN bitsets independent of the synthetic peer.
+	nativeFeatures := func(dir string, version uint16) []byte {
+		t.Helper()
+		front := prototest.HexFile(t, "../../internal/proto/mds/testdata/"+dir+"mds-session-native-open.front.hex")
+		open, err := mdsproto.DecodeClientSession(message.Message{Type: ceph.ClientSessionMessage, Version: version, CompatVersion: 1, Front: front}, 0)
+		if err != nil || open.Op != cephmds.SessionOpen {
+			t.Fatalf("native OPEN v%d: op %d, err %v", version, open.Op, err)
+		}
+		return open.SupportedFeatures
+	}
+	// Reef adds MDS_AUTH_CAPS_CHECK (bit 21). Squid through Umbrella
+	// share the Tentacle OPEN mask, including CHARMAP and FILE_BLOCKDIFF.
+	tentacle := nativeFeatures("", 7)
+	want := map[byte][]byte{
+		17: nativeFeatures("quincy/", 5),
+		18: binary.LittleEndian.AppendUint64(nil, 1<<22-1),
+		19: tentacle, 20: tentacle, 21: tentacle,
+	}
 	for _, pair := range [][2]byte{{17, 17}, {18, 18}, {19, 19}, {20, 20}, {21, 21}, {20, 17}, {17, 21}} {
 		initial, next := pair[0], pair[1]
 		t.Run(fmt.Sprintf("%d-to-%d", initial, next), func(t *testing.T) {
@@ -23,8 +43,8 @@ func TestSessionReleaseAcrossRestart(t *testing.T) {
 			checkOpen := func(s *Session, major byte) {
 				t.Helper()
 				features := s.Status().Open.SupportedFeatures
-				if !bytes.Equal(features, binary.LittleEndian.AppendUint64(nil, clienttest.Profile(major).CephFS)) {
-					t.Fatal("OPEN features", features)
+				if !bytes.Equal(features, want[major]) {
+					t.Fatalf("release %d OPEN features %x, want %x", major, features, want[major])
 				}
 			}
 			checkOpen(lost, initial)
