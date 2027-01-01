@@ -139,8 +139,13 @@ func TestCopyFromValidationBounds(t *testing.T) {
 	for name, edit := range bad {
 		op := base
 		edit(&op)
-		if _, _, err := ValidateOperations([]Operation{op}, 4096); err == nil {
-			t.Fatal("accepted", name)
+		want := ErrRequest
+		switch name {
+		case "exclusive", "failok", "unknown flag", "flush flag", "rwordered flag", "copy-from truncate", "copy-from flush", "copy-from unknown":
+			want = cephosd.ErrOperation
+		}
+		if _, _, err := ValidateOperations([]Operation{op}, 4096); !errors.Is(err, want) {
+			t.Fatal("accepted", name, err)
 		}
 	}
 	for _, op := range []Operation{base, func() Operation { o := base; trunc(&o); return o }(), func() Operation { o := base; o.Code = ceph.OSDOpCopyFrom; return o }()} {

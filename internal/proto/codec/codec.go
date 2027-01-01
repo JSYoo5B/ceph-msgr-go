@@ -122,7 +122,9 @@ func Limit(n uint32) uint32 {
 
 // WrapDecode retains the underlying cause and marks invalid payloads as frames.
 func WrapDecode(what string, err *error) {
-	if *err != nil && !errors.Is(*err, message.ErrFrame) {
+	if errors.Is(*err, message.ErrFrame) {
+		*err = fmt.Errorf("%s: %w", what, *err)
+	} else if *err != nil {
 		*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, what, *err)
 	}
 }

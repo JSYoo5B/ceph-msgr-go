@@ -9,6 +9,7 @@ must never import, invoke, build, or install this helper. Invoke under shell
 import json
 import os
 import pathlib
+import re
 import sys
 
 
@@ -90,7 +91,7 @@ def main():
     if len(sys.argv) != 5:
         raise ValueError("Expected fixture root, output directory, request ID, label")
     fixture_root, output, raw_id, label = sys.argv[1:]
-    if not raw_id.isascii() or not raw_id.isdecimal() or label not in LABELS:
+    if not re.fullmatch("[0-9]+", raw_id) or label not in LABELS:
         raise ValueError("Invalid native command oracle request")
     request_id = int(raw_id)
     if request_id < 0 or (request_id == 0 and label != "initial"):

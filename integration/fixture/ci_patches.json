@@ -1,0 +1,42 @@
+{
+  "ci": {
+    "reef": {
+      "number": 18,
+      "version": "18.2.8",
+      "commit": "efac5a54607c13fa50d4822e50242b86e6e446df",
+      "image": "quay.io/ceph/ceph:v18.2.8@sha256:69cbef90eb58cf96e572e7497227a2bcb0ec9175bc2247809c0a37857db9b820"
+    },
+    "squid": {
+      "number": 19,
+      "version": "19.2.9",
+      "commit": "65b567d2453d803b0dbbb0dd3cfff03e273721b2",
+      "image": "quay.io/ceph/ceph:v19.2.9@sha256:6638fbf477869b1d4e84dc5ae3e777bd4d97d3104c9fc0f910fb3613cfccb013"
+    }
+  },
+  "probes": {
+    "quincy": {
+      "number": 17,
+      "version": "17.2.6",
+      "commit": "d7ff0d10654d2280e08f1ab989c7cdf3064446a5",
+      "image": "quay.io/ceph/ceph:v17.2.6@sha256:e40c19cd70e047d14d70f5ec3cf501da081395a670cd59ca881ff56119660c8f"
+    },
+    "reef": {
+      "number": 18,
+      "version": "18.2.2",
+      "commit": "531c0d11a1c5d39fbfe6aa8a521f023abf3bf3e2",
+      "image": "quay.io/ceph/ceph:v18.2.2@sha256:f8d467dcf49d13b8ea42229d89be642581110175d8ce36e216aefc9b32b0854d"
+    },
+    "squid": {
+      "number": 19,
+      "version": "19.2.2",
+      "commit": "0eceb0defba60152a8182f7bd87d164b639885b8",
+      "image": "quay.io/ceph/ceph:v19.2.2@sha256:8214ebff6133ac27d20659038df6962dbf9d77da21c9438a296b2e2059a56af6"
+    },
+    "tentacle": {
+      "number": 20,
+      "version": "20.2.3",
+      "commit": "06c2f9c35b67055a8a6fb99d1be236b3c4832ace",
+      "image": "quay.io/ceph/ceph:v20.2.3@sha256:d195020de02512030118e772cef7859e92904e91eb4cb21acb503f8b94118137"
+    }
+  }
+}

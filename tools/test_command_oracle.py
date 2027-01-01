@@ -9,7 +9,16 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import command_oracle
+import native_env
 import tell_command_oracle
+
+
+class ProbeString(str):
+    """The Python 3.6 strings in the earlier Quincy and Reef images lack isascii."""
+
+    @property
+    def isascii(self):
+        raise AttributeError("Python 3.6 has no str.isascii")
 
 
 class CommandOracles(unittest.TestCase):
@@ -30,12 +39,29 @@ class CommandOracles(unittest.TestCase):
     def files(self):
         return {p.name: json.loads(p.read_text()) for p in self.out.iterdir()}
 
+    def test_probe_version_requires_printable_ascii_on_python_36(self):
+        script = (Path(__file__).resolve().parents[1] / "integration/cluster.sh").read_text()
+        start = script.index("\n", script.index("python3 - /out/tell-oracle-mon.json")) + 1
+        check = compile(script[start:script.index("\nPY\n", start)], "cluster.sh", "exec")
+        pin = native_env.RELEASES["quincy"]
+        version = self.out / "version.json"
+        version.write_text("{}")
+        fields = dict(version=pin["version"], release="quincy", release_type=ProbeString("stable"))
+        with patch.object(native_env, "selected_release", return_value=pin), \
+                patch.object(sys, "argv", ["-", str(version)]), patch.object(sys, "path", sys.path.copy()), \
+                patch.object(json, "loads", return_value=fields):
+            exec(check, {})
+            for invalid in ("", "a" * 129, "a\x1f", "a\x7f", "aé"):
+                fields["release_type"] = ProbeString(invalid)
+                with self.subTest(invalid), self.assertRaisesRegex(SystemExit, "bounded printable"):
+                    exec(check, {})
+
     def test_catalog_preserves_descriptors_and_selects_literal_prefixes(self):
         mon = {"b": {"sig": ["config", "get", {"name": "key"}]}, "a": {"sig": ["status"]}}
         mgr = {"c": {"sig": ["pg", "stat"], "help": "summary"}}
         self.client.mon_command.return_value = 0, json.dumps(mon), ""
         self.client.mgr_command.return_value = 0, json.dumps(mgr), ""
-        self.run_script("command", "0", "initial")
+        self.run_script("command", ProbeString("0"), "initial")
         self.assertEqual(self.files(), {
             "command-oracle-mon.json": mon, "command-oracle-mgr.json": mgr,
             "command-oracle-summary.json": {
@@ -44,7 +70,8 @@ class CommandOracles(unittest.TestCase):
                 "mgr": {"entries": 1, "selected": {"pg stat": ["c"], "balancer status": [], "iostat": []}}}})
 
     def test_catalog_refuses_bad_requests_and_incomplete_reads(self):
-        for args in ((), ("-1", "initial"), ("１", "initial"), ("1", "other"), ("0", "renewal")):
+        for args in ((), ("", "initial"), ("-1", "initial"), ("１", "initial"), ("1\n", "initial"),
+                     ("1", "other"), ("0", "renewal")):
             with self.assertRaises(SystemExit):
                 self.run_script("command", *args)
         self.client.mon_command.assert_not_called()

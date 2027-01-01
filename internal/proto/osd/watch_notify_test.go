@@ -178,7 +178,17 @@ func FuzzDecodeWatchEvent(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		_, _ = DecodeWatchEvent(message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
+		event, err := DecodeWatchEvent(message.Message{Type: ceph.WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
+		if err != nil {
+			return
+		}
+		if len(event.Payload) > len(front) || len(event.Replies)*20+len(event.Missed)*16 > len(data) {
+			t.Fatal("event exceeds input")
+		}
+		m, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: event.Opcode, Cookie: event.Cookie, Version: event.Version, NotifyID: event.NotifyID, Payload: event.Payload, ReturnCode: event.ReturnCode, NotifierGlobalID: event.NotifierGlobalID, Replies: event.Replies, Missed: event.Missed}, 65536)
+		if err != nil || !bytes.Equal(m.Front, front) || !bytes.Equal(m.Data, data) {
+			t.Fatal("watch event round trip", err)
+		}
 	})
 }
 

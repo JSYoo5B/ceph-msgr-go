@@ -41,15 +41,29 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 	if len(proof.Fixtures) != 15 {
 		t.Fatal("requires exactly 3 versions x 5 compound request layouts")
 	}
+	checkSparseRequests(t, "sparse-read-compound", proof, sparseReadCompoundNativeShapes, sparseReadCompoundNativeRequest)
+}
+
+func TestSparseReadCompoundNativeProofSourceAndSDKClosure(t *testing.T) {
+	p := loadCompoundProof(t, "sparse-read-compound")
+	checkCompoundSource(t, p, 15, "osd_sparse_read_compound_native_encoder")
+}
+
+func checkSparseRequests(t *testing.T, suite string, proof checksumCompoundNativeProof, shapes []string, request func(string) Request) {
+	t.Helper()
+
+	if len(proof.Fixtures) != len(checksumCompoundNativeFeatures)*len(shapes) {
+		t.Fatal("wrong native request inventory", suite)
+	}
 	for version, features := range checksumCompoundNativeFeatures {
-		for _, shape := range sparseReadCompoundNativeShapes {
-			name := fmt.Sprintf("sparse-read-compound-native-v%d-%s", version, shape)
+		for _, shape := range shapes {
+			name := fmt.Sprintf("%s-native-v%d-%s", suite, version, shape)
 			t.Run(name, func(t *testing.T) {
 				f, ok := proof.Fixtures[name]
 				if !ok || f.Version != version || f.Shape != shape {
 					t.Fatal("native compound request inventory/identity differs")
 				}
-				r := sparseReadCompoundNativeRequest(shape)
+				r := request(shape)
 				got, err := encodeCompoundRequest(version, r, features)
 				if err != nil {
 					t.Fatal(err)
@@ -63,27 +77,45 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-				if native.Type != ceph.OSDOpMessage || native.Version != version || native.CompatVersion != 3 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || native.Priority != 127 || len(middle) != 0 || len(data) != 0 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) || !bytes.Equal(got.Segments()[0], header) {
+				if native.Type != ceph.OSDOpMessage || native.Version != version || native.CompatVersion != 3 || native.Sequence != 1 ||
+					native.Transaction != 77 || native.AckSequence != 3 || native.Priority != 127 || len(middle) != 0 || len(data) != 0 ||
+					!bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) || !bytes.Equal(got.Segments()[0], header) {
 					t.Fatal("Go header/front/middle/data differ from canonical fresh native request")
 				}
 				d := f.Decoded
 				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagRead
+				if r.BalanceReads {
+					flags |= FlagBalanceReads
+				}
+				if r.LocalizeReads {
+					flags |= FlagLocalizeReads
+				}
+				snap := r.ReadSnap
+				if snap == 0 {
+					snap = cephosd.NoSnap
+				}
 				seed := uint32(0x44)
 				if version == 6 {
 					seed = r.Hash
 				}
-				if d.Features != features || features&(1<<35) != 0 || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != cephosd.NoSnap || d.SnapSeq != 0 || len(d.Snaps) != 0 || d.Retry != 0 || d.Seconds != 0 || d.Nanoseconds != 0 || d.OTELValid || d.Final != (version >= 8) || d.Second || len(d.Operations) != len(r.Operations) {
-					t.Fatal("native fresh decoder changed compound identity/head/flags/mtime/context/trace", d)
+				if d.Features != features || features&(1<<35) != 0 || d.Flags != flags || d.Pool != 7 || d.Seed != seed ||
+					d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 ||
+					d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace ||
+					d.Snap != snap || d.SnapSeq != 0 || len(d.Snaps) != 0 || d.Retry != 0 || d.Seconds != 0 || d.Nanoseconds != 0 ||
+					d.OTELValid || d.Final != (version >= 8) || d.Second || len(d.Operations) != len(r.Operations) {
+					t.Fatal("native fresh decoder changed compound identity/snap/replica flag/mtime/context/trace", d)
 				}
 				// Form explicit packed expectations without the product union
 				// encoder: offset, length, zero truncate size and sequence.
 				packedOps := binary.LittleEndian.AppendUint16(nil, uint16(len(r.Operations)))
 				for i, op := range r.Operations {
+					const extentLengthOffset = 8
 					u := make([]byte, 28)
 					binary.LittleEndian.PutUint64(u, op.Offset)
-					binary.LittleEndian.PutUint64(u[8:], op.Length)
+					binary.LittleEndian.PutUint64(u[extentLengthOffset:], op.Length)
 					n := d.Operations[i]
-					if n.Code != op.Code || n.Flags != op.Flags || n.Offset != op.Offset || n.Length != op.Length || n.PayloadLen != 0 || n.Union != hex.EncodeToString(u) || n.Input != "" || n.Output != "" || n.Result != 0 {
+					if n.Code != op.Code || n.Flags != op.Flags || n.Offset != op.Offset || n.Length != op.Length || n.PayloadLen != 0 ||
+						n.Union != hex.EncodeToString(u) || n.Input != "" || n.Output != "" || n.Result != 0 {
 						t.Fatalf("native op %d packed union/flags/input differs: %+v", i, n)
 					}
 					packedOps = binary.LittleEndian.AppendUint16(packedOps, op.Code)
@@ -94,15 +126,23 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 				if bytes.Count(front, packedOps) != 1 {
 					t.Fatal("native wire op order/union/flags/payload lengths differ")
 				}
-				offset := 32
+				const (
+					legacyFlagsOffset = 8
+					routedFlagsOffset = 32
+					traceStart        = 63
+					otelStart         = 87
+					otelEnd           = 94
+				)
+				offset := routedFlagsOffset
 				if version == 6 {
-					offset = 8
+					offset = legacyFlagsOffset
 				}
 				if len(front) < offset+4 || binary.LittleEndian.Uint32(front[offset:]) != uint32(flags) {
 					t.Fatal("native flag bytes disagree with fresh decoder")
 				}
 				if version >= 8 {
-					if len(front) < 94 || !bytes.Equal(front[63:87], make([]byte, 24)) || binary.LittleEndian.Uint64(front[len(front)-8:]) != features || version == 9 && !bytes.Equal(front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {
+					if len(front) < otelEnd || !bytes.Equal(front[traceStart:otelStart], make([]byte, otelStart-traceStart)) ||
+						binary.LittleEndian.Uint64(front[len(front)-8:]) != features || version == 9 && !bytes.Equal(front[otelStart:otelEnd], []byte{1, 1, 1, 0, 0, 0, 0}) {
 						t.Fatal("native default features/empty legacy or OTEL trace differ")
 					}
 					var target RequestAdmissionTarget
@@ -111,16 +151,15 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 					} else {
 						target, err = DecodeRequestV9AdmissionTarget(native, wire.DefaultLimit)
 					}
-					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != cephosd.NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
+					// Backoff admission keys on the head hobject whatever the
+					// read snap (Objecter::get_hobj, PrimaryLogPG::do_op).
+					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash ||
+						target.Object.Object != r.Object || target.Object.Snap != cephosd.NoSnap || target.Object.Namespace != r.Locator.Namespace ||
+						target.Object.Key != r.Locator.Key {
 						t.Fatal("compound operations changed modern/backoff admission identity", target, err)
 					}
 				}
 			})
 		}
 	}
-}
-
-func TestSparseReadCompoundNativeProofSourceAndSDKClosure(t *testing.T) {
-	p := loadCompoundProof(t, "sparse-read-compound")
-	checkCompoundSource(t, p, 15, "osd_sparse_read_compound_native_encoder")
 }

@@ -49,7 +49,7 @@ func EncodeKVData(v cephmon.KVData, limit uint32) (message.Message, error) {
 
 // DecodeKVData reads MKVData 1/1. Values are copies.
 func DecodeKVData(m message.Message, limit uint32) (v cephmon.KVData, err error) {
-	defer codec.WrapDecode("MKVData", &err)
+	defer codec.AbortDecode("MKVData", &v, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.KVDataMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return v, err
