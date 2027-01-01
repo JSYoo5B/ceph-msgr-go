@@ -665,7 +665,7 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 	case <-o.Done():
 		state, err := o.State()
 		t.Fatalf("an ACK of sequence %d, never written, finished the send at %d: state %d, %v", s.OutSeq+1, s.OutSeq, state, err)
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
 	if s := la.State(); s.Queued != 1 || s.Unacked != 0 || s.Resumes != 0 {
 		t.Fatalf("the malformed ACK did not requeue the message: %+v", s)

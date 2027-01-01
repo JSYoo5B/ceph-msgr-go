@@ -174,6 +174,9 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		if err == nil || err.Error() != "ceph messenger: invalid daemon identity" {
 			t.Fatalf("%s: expected invalid daemon identity, got %v", name, err)
 		}
+		if err := server.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		if _, readErr := server.Read(make([]byte, 1)); !errors.Is(readErr, io.EOF) {
 			t.Fatalf("%s: connection left open", name)
 		}

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -36,60 +37,63 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 		for _, timeout := range []bool{false, true} {
 			t.Run(fmt.Sprintf("mode%d/timeout%t", mode, timeout), func(t *testing.T) {
-				auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, mode)
-				if err != nil {
-					t.Fatal(err)
-				}
-				client, peer := net.Pipe()
-				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
-				entered := make(chan struct{})
-				cfg := freshMDSPeerDefaults()
-				cfg.BeforeServerIdent = func(r *transport.Reader, _ *transport.Writer) error {
-					close(entered)
-					return messengertest.FreshMDSNoTraffic(r)
-				}
-				peerDone := make(chan error, 1)
-				go func() { peerDone <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				duration := time.Minute
-				finished := make(chan error, 1)
-				go func() {
-					tr, err := testFreshMDS(ctx, client, ceph.Address{Type: 2}, 0, auth, mode, 4096, duration, nil)
-					if tr != nil {
-						_ = tr.Conn.Close()
-						err = errors.New("unfinished identification returned a transport")
-					}
-					finished <- err
-				}()
-				select {
-				case <-entered:
-				case <-time.After(5 * time.Second):
-					t.Fatal("setup did not reach the deterministic identification barrier")
-				}
-				if timeout {
-					if err := client.SetDeadline(time.Now()); err != nil {
+				synctest.Test(t, func(t *testing.T) {
+					auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, mode)
+					if err != nil {
 						t.Fatal(err)
 					}
-				} else {
-					cancel()
-				}
-				select {
-				case err := <-finished:
-					if timeout {
-						var network net.Error
-						if !errors.As(err, &network) || !network.Timeout() {
-							t.Fatal("setup deadline lost its transport timeout", err)
-						}
-					} else if !errors.Is(err, context.Canceled) {
-						t.Fatal("setup cancellation lost its context cause", err)
+					client, peer := net.Pipe()
+					t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
+					entered := make(chan struct{})
+					cfg := freshMDSPeerDefaults()
+					cfg.BeforeServerIdent = func(r *transport.Reader, _ *transport.Writer) error {
+						close(entered)
+						return messengertest.FreshMDSNoTraffic(r)
 					}
-				case <-time.After(5 * time.Second):
-					t.Fatal("fresh MDS setup did not stop")
-				}
-				if err := <-peerDone; err != nil {
-					t.Fatal("canceled setup retried or emitted application traffic", err)
-				}
+					peerDone := make(chan error, 1)
+					go func() { peerDone <- freshMDSPeer(peer, fixture, mode, cfg) }()
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					duration := time.Second
+					finished := make(chan error, 1)
+					go func() {
+						tr, err := testFreshMDS(ctx, client, ceph.Address{Type: 2}, 0, auth, mode, 4096, duration, nil)
+						if tr != nil {
+							_ = tr.Conn.Close()
+							err = errors.New("unfinished identification returned a transport")
+						}
+						finished <- err
+					}()
+					select {
+					case <-entered:
+					case <-time.After(5 * time.Second):
+						t.Fatal("setup did not reach the deterministic identification barrier")
+					}
+					if !timeout {
+						cancel()
+					}
+					select {
+					case err := <-finished:
+						if timeout {
+							var network net.Error
+							if !errors.As(err, &network) || !network.Timeout() {
+								t.Fatal("setup deadline lost its transport timeout", err)
+							}
+						} else if !errors.Is(err, context.Canceled) {
+							t.Fatal("setup cancellation lost its context cause", err)
+						}
+					case <-time.After(5 * time.Second):
+						t.Fatal("fresh MDS setup did not stop")
+					}
+					select {
+					case err := <-peerDone:
+						if err != nil {
+							t.Fatal("canceled setup retried or emitted application traffic", err)
+						}
+					case <-time.After(5 * time.Second):
+						t.Fatal("peer did not observe setup termination")
+					}
+				})
 			})
 		}
 	}

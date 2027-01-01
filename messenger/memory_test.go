@@ -88,7 +88,7 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 				if ref.Value() == nil {
 					break
 				}
-				time.Sleep(10 * time.Millisecond)
+				runtime.Gosched()
 			}
 			if ref.Value() != nil {
 				t.Error("completed queued call retains its bulk allocation")
