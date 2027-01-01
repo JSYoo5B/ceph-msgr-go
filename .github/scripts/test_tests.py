@@ -939,7 +939,7 @@ class Running(unittest.TestCase):
 
     PASSED = "Ceph test suite osd selects 1 top-level tests: TestCephAIntegration\n--- PASS: TestCephAIntegration (1.00s)\n"
 
-    def run_job(self, output, code=0, left="", suite=False, words=(), others=None):
+    def run_job(self, output, code=0, left="", suite=False, words=(), others=None, release="20.2.6"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "output").write_text(output)
@@ -958,7 +958,7 @@ esac""" % (root, root)}.items():
             with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(printed), \
                     mock.patch.object(tests, "native_clients", lambda: {"CEPH_MSGR_TEST_MAPEXT_ORACLE": "/client"}), \
                     mock.patch.object(tests, "leftovers", lambda before: leftovers(before, seconds=0)):
-                problems = tests.run(tests.job([case.name], "osd", "20.2.6"), {case.name: case}, others or {}, results)
+                problems = tests.run(tests.job([case.name], "osd", release), {case.name: case}, others or {}, results)
             self.environment = dict(line.split("=", 1) for line in (root / "environment").read_text().splitlines() if line.startswith("CEPH_"))
             self.results = json.loads(results.read_text())["results"]
             self.summary, self.printed = summary.read_text(), printed.getvalue()
@@ -976,6 +976,13 @@ esac""" % (root, root)}.items():
         self.assertEqual(problems, ["TestCephAIntegration/sub: fail", "TestCephAIntegration: fail"])
         self.assertIn("tests.py run 'TestCephAIntegration' --release 20.2.6", self.summary)
         self.assertIn("::error title=20.2.6 osd::TestCephAIntegration: TestCephAIntegration/sub: fail", self.printed)
+
+    def test_an_earlier_probe_can_be_repeated_without_a_supported_release(self):
+        self.run_job(self.PASSED.replace("--- PASS", "--- FAIL"), code=1, release="20.2.3")
+        command = self.summary.split("Run it again: `")[1].split("`")[0]
+        python, script, action, entry = shlex.split(command)
+        self.assertEqual((python, script, action), ("python3", ".github/scripts/tests.py", "job"))
+        self.assertEqual(json.loads(entry), tests.job(["TestCephAIntegration"], "osd", "20.2.3"))
 
     def test_a_test_that_never_reported_is_a_problem(self):
         self.assertEqual(self.run_job(self.PASSED.splitlines()[0]), ["TestCephAIntegration: no result"])

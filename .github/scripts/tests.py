@@ -695,7 +695,7 @@ def report(entry, records, problems):
                      + "".join(", without %s, which needs Ceph %d" % test for test in sorted(record["late"].items())))
     for name, record in records.items():
         if record["problems"]:
-            rerun = "run %s --release %s" % (shlex.quote(name), entry["release"])
+            rerun = "run '%s' --release %s" % (name, entry["release"])
             if entry["release"] in PROBES:
                 rerun = "job " + shlex.quote(json.dumps({**entry, "cases": [name]}))
             lines += ["", "<details><summary>%s</summary>" % name, "", *("- " + problem for problem in record["problems"]), "",
