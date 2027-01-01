@@ -2,6 +2,7 @@ package control
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -159,6 +160,8 @@ func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 	var rejection *ceph.AuthenticationError
 	if errors.As(authError, &rejection) {
 		copyRejection := *rejection
+		copyRejection.AllowedMethods = slices.Clone(rejection.AllowedMethods)
+		copyRejection.AllowedModes = slices.Clone(rejection.AllowedModes)
 		state.AuthRejection = &copyRejection
 	}
 	if includeMonitor && monSession != nil {

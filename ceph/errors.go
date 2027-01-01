@@ -59,10 +59,14 @@ var ErrRotating = errors.New("cephx: invalid rotating secrets reply")
 // ticket.
 var ErrMonPeerSecret = errors.New("cephx: invalid MON-role authorizer secret")
 
+// ErrFSIDMismatch means an authenticated monitor advertised a cluster
+// FSID different from the expected one.
+var ErrFSIDMismatch = errors.New("ceph: monitor FSID mismatch")
+
 // ErrRelease indicates that the MonMap minimum monitor release is below
 // the role's admission threshold (17 for clients, 20 for daemons), or that a
 // selected option or operation needs a later release than the peer has.
-var ErrRelease = errors.New("ceph: monitor minimum release is too old for this role")
+var ErrRelease = errors.New("ceph: peer release is too old")
 
 // ErrDaemonClientContent refuses daemon content the pinned encoder could not
 // have written: a malformed raw structure, subscription names that are empty

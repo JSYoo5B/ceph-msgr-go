@@ -12,7 +12,7 @@ import (
 )
 
 func TestFSIDMismatchCounter(t *testing.T) {
-	refusal := func() error { return errors.New(fsidMismatch) }
+	refusal := func() error { return ceph.ErrFSIDMismatch }
 	if !fsidRefusedByEverySeed(errors.Join(refusal(), fmt.Errorf("seed 2: %w", refusal()), refusal()), 3) {
 		t.Fatal("one wrapped refusal per seed was not accepted")
 	}
@@ -22,7 +22,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 		"a missing seed":                         errors.Join(refusal(), refusal()),
 		"a repeated refusal":                     errors.Join(refusal(), refusal(), refusal(), refusal()),
 		"an authentication rejection":            errors.Join(refusal(), refusal(), &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}),
-		"a different message":                    errors.Join(refusal(), refusal(), errors.New(fsidMismatch+": extra")),
+		"same text without the sentinel":         errors.Join(refusal(), refusal(), errors.New(ceph.ErrFSIDMismatch.Error())),
 		"no error":                               nil,
 	} {
 		if fsidRefusedByEverySeed(err, 3) {

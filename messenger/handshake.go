@@ -655,16 +655,18 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 			}
 		case transport.AuthBadMethod:
 			method, code := d.U32(), int32(d.U32())
-			for field := 0; field < 2; field++ {
-				n := d.Count(4, 32) // allowed methods and allowed connection modes
-				for i := 0; i < n; i++ {
-					d.U32()
+			readIDs := func() []uint32 {
+				ids := make([]uint32, d.Count(4, 32))
+				for i := range ids {
+					ids[i] = d.U32()
 				}
+				return ids
 			}
+			methods, modes := readIDs(), readIDs()
 			if err := d.Done(); err != nil {
 				return nil, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
-			return nil, nil, &ceph.AuthenticationError{Method: method, Code: code}
+			return nil, nil, &ceph.AuthenticationError{Method: method, Code: code, AllowedMethods: methods, AllowedModes: modes}
 		case transport.AuthDone:
 			globalID := d.U64()
 			selectedMode := d.U32()
@@ -870,7 +872,8 @@ func (c *authenticatedChannel) admitServer(id serverIdentification, ident client
 		return admission{}, fmt.Errorf("%w: unexpected peer ID", ErrPeerIdentity)
 	}
 	if ident.required&^id.supported != 0 || id.required&^ident.supported != 0 {
-		return admission{}, ceph.ErrFeatures
+		return admission{}, fmt.Errorf("%w: SERVER_IDENT local supported %#x required %#x, peer supported %#x required %#x",
+			ceph.ErrFeatures, ident.supported, ident.required, id.supported, id.required)
 	}
 	// SERVER_IDENT is authoritative. A lossy session admits only a lossy
 	// answer. A stateful one admits a single stateful transport, retaining

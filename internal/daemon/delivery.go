@@ -166,10 +166,10 @@ func Signaled(done <-chan struct{}) bool {
 }
 
 // Limit resolves a role's MaxInboundBytes against its frame limit
-// (default 64 MiB, at most 1 GiB).
+// (default the larger of 64 MiB and the frame limit, at most 1 GiB).
 func Limit(configured int, frame uint32) (uint64, error) {
 	if configured == 0 {
-		configured = 64 << 20
+		configured = max(64<<20, int(frame))
 	}
 	if configured < int(frame) || configured > 1<<30 {
 		return 0, errors.New("ceph: MaxInboundBytes must be between MaxFrameSize and 1 GiB")

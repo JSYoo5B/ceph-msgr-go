@@ -21,7 +21,8 @@ var (
 	// passes.
 	ErrAborted = errors.New("ceph messenger: aborted frame")
 	// ErrNonce means a secure-mode connection exhausted the nonce counter
-	// of one direction; that direction can carry no more frames.
+	// of one direction. After the maximum uint64 value, the next record
+	// fails. This is stricter than native counter wraparound.
 	ErrNonce = errors.New("ceph messenger: nonce counter exhausted")
 	// ErrCompression means a frame could not be compressed or decompressed
 	// with the negotiated method, or the method is not supported.

@@ -40,7 +40,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		return result, err
 	}
 	defer lease.Release()
-	if err := c.admitCommand(ctx, request); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
 	defer c.core.ReleaseCall()

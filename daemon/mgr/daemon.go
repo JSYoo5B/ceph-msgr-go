@@ -50,7 +50,8 @@ type Options struct {
 	// the held set and issue service tickets under a secret ID it lacks.
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each MON or dialed MGR queue, admitting one frame
-	// even if its decoded cost exceeds the bound. Zero selects 64 MiB.
+	// even if its decoded cost exceeds the bound. Zero selects the larger
+	// of 64 MiB and MaxFrameSize.
 	// The effective limit must be between MaxFrameSize and 1 GiB.
 	MaxInboundBytes int
 	// MaxInFlight bounds simultaneous commands across OSD sessions. Zero selects 64. Valid limits are 1 through 1024.
@@ -365,7 +366,7 @@ func (h *roleView) decode(m message.Message) (ControlMessage, error) {
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var decoded cephmaps.Mgr
 			if decoded, err = maps.DecodeMgr(m.Front, limit); err != nil {
-				return out, &presence.TerminalError{Err: fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
+				return out, &presence.TerminalError{Err: err}
 			}
 			out.MgrMap = h.observeLocked(decoded)
 		}

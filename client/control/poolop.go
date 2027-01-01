@@ -12,7 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -98,6 +97,9 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 // identity (MON "osd" write, or the unmanaged-snapshot rule for self-managed
 // operations) and answers EPERM otherwise.
 //
+// Local validation wraps ceph/osd.ErrRequest and identifies the invalid
+// PoolOpRequest field. No command is sent in this case.
+//
 // Server answers per ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc
 // (enforce_pool_op_caps, preprocess_pool_op, prepare_pool_op): the capability
 // check precedes pool existence and snapshot mode; an absent pool is ENOENT;
@@ -114,27 +116,26 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResult, error) {
 	var result PoolOpResult
 	switch request.Op {
-	case PoolDelete:
-		if request.Name != "" || request.Snapshot != 0 {
-			return result, osd.ErrRequest
+	case PoolDelete, SelfManagedSnapshotCreate, SelfManagedSnapshotRemove:
+		if request.Name != "" {
+			return result, fmt.Errorf("%w: pool operation requires empty Name", cephosd.ErrRequest)
 		}
 	case PoolSnapshotCreate, PoolSnapshotRemove:
-		if request.Name == "" || len(request.Name) > MaxPoolSnapshotName || strings.IndexByte(request.Name, 0) >= 0 || request.Snapshot != 0 {
-			return result, osd.ErrRequest
-		}
-	case SelfManagedSnapshotCreate:
-		if request.Name != "" || request.Snapshot != 0 {
-			return result, osd.ErrRequest
-		}
-	case SelfManagedSnapshotRemove:
-		if request.Name != "" || request.Snapshot == 0 || request.Snapshot > cephosd.MaxSnap {
-			return result, osd.ErrRequest
+		if request.Name == "" || len(request.Name) > MaxPoolSnapshotName || strings.IndexByte(request.Name, 0) >= 0 {
+			return result, fmt.Errorf("%w: pool snapshot Name must contain 1 to %d bytes without NUL", cephosd.ErrRequest, MaxPoolSnapshotName)
 		}
 	default:
-		return result, osd.ErrRequest
+		return result, fmt.Errorf("%w: unsupported pool Op %d", cephosd.ErrRequest, request.Op)
+	}
+	if request.Op == SelfManagedSnapshotRemove {
+		if request.Snapshot == 0 || request.Snapshot > cephosd.MaxSnap {
+			return result, fmt.Errorf("%w: Snapshot must be between 1 and %d", cephosd.ErrRequest, cephosd.MaxSnap)
+		}
+	} else if request.Snapshot != 0 {
+		return result, fmt.Errorf("%w: pool operation requires zero Snapshot", cephosd.ErrRequest)
 	}
 	if request.Pool > math.MaxInt32 {
-		return result, osd.ErrRequest
+		return result, fmt.Errorf("%w: Pool exceeds %d", cephosd.ErrRequest, math.MaxInt32)
 	}
 	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err

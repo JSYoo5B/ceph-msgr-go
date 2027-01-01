@@ -129,7 +129,7 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	options := mockOptions(t, 17, fsid)
 	options.ExpectedFSID = ceph.FSID{2}
 	c, err = Dial(ctx, options)
-	if c != nil || errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {
+	if c != nil || errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || !errors.Is(err, ceph.ErrFSIDMismatch) {
 		if c != nil {
 			_ = c.Close()
 		}

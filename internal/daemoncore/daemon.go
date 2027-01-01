@@ -790,7 +790,7 @@ func (h *daemonSession) handle(m message.Message) error {
 		if errors.Is(err, ceph.ErrRelease) {
 			return err
 		}
-		return &presence.TerminalError{Err: fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}
+		return &presence.TerminalError{Err: err}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -798,7 +798,7 @@ func (h *daemonSession) handle(m message.Message) error {
 		return nil
 	}
 	if d.fsid != [16]byte{} && d.fsid != mon.FSID {
-		return &presence.TerminalError{Err: errors.New("ceph: monitor FSID mismatch")}
+		return &presence.TerminalError{Err: ceph.ErrFSIDMismatch}
 	}
 	d.fsid = mon.FSID
 	d.identity.FSID = mon.FSID

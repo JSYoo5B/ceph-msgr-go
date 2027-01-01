@@ -2,6 +2,8 @@ package maps
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"io"
 	"net/netip"
 	"os"
 	"reflect"
@@ -213,5 +215,19 @@ func TestLargeMapsRespectFrameLimit(t *testing.T) {
 	}
 	if m, err := DecodeMgr(mgr, 64<<20); err != nil || m.Epoch != 8 {
 		t.Fatal("MGR map", err)
+	}
+}
+
+func TestControlMapFrameErrors(t *testing.T) {
+	_, monErr := DecodeMon(nil, 0)
+	_, daemonErr := DecodeDaemonMon(nil, 0)
+	_, mgrErr := DecodeMgr(nil, 0)
+	for _, err := range []error{monErr, daemonErr, mgrErr} {
+		if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("want frame and EOF, got %v", err)
+		}
+	}
+	if _, err := DecodeDaemonMon(monFixture(18), 0); !errors.Is(err, ceph.ErrRelease) || errors.Is(err, message.ErrFrame) {
+		t.Errorf("release admission: %v", err)
 	}
 }

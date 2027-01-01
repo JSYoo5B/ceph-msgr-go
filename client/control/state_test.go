@@ -74,13 +74,14 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 		t.Fatal("snapshot mutation affected the client or MGR readiness", state)
 	}
 	blocked.Store(true)
-	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}))
+	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -cephEACCES, AllowedMethods: []uint32{2}, AllowedModes: []uint32{1}}))
 	state = c.Snapshot()
 	if state.AuthRejection == nil || state.AuthRejection.Code != -cephEACCES || state.Monitor.Ready || state.Manager.Ready || state.Closed {
 		t.Fatal("rejected authentication was reported as ready", state)
 	}
 	state.AuthRejection.Code = 0
-	if c.Snapshot().AuthRejection.Code != -cephEACCES {
+	state.AuthRejection.AllowedMethods[0], state.AuthRejection.AllowedModes[0] = 0, 0
+	if got := c.Snapshot().AuthRejection; got.Code != -cephEACCES || got.AllowedMethods[0] != 2 || got.AllowedModes[0] != 1 {
 		t.Fatal("snapshot altered the published authentication rejection")
 	}
 	_ = c.Close()

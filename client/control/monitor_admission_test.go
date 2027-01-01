@@ -194,7 +194,7 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 			stopAdmission()
 			want := map[string]error{"release": ceph.ErrRelease, "malformed": message.ErrFrame, "timeout": context.DeadlineExceeded}
 			if failure == "FSID" {
-				if admissionErr == nil || admissionErr.Error() != "ceph: monitor FSID mismatch" {
+				if !errors.Is(admissionErr, ceph.ErrFSIDMismatch) {
 					t.Fatal("expected candidate FSID mismatch", admissionErr)
 				}
 			} else if failure == "missing" {

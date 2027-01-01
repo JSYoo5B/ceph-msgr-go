@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 
@@ -322,10 +321,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 	case ceph.MonMapMessage:
 		mon, err := maps.DecodeMon(m.Front, c.Config.MaxFrameSize)
 		if err != nil {
-			if errors.Is(err, ceph.ErrRelease) {
-				return nil, err
-			}
-			return nil, fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)
+			return nil, err
 		}
 		c.Mu.Lock()
 		defer c.Mu.Unlock()
@@ -333,7 +329,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 			return nil, nil
 		}
 		if c.FSID != (ceph.FSID{}) && c.FSID != mon.FSID {
-			return nil, errors.New("ceph: monitor FSID mismatch")
+			return nil, ceph.ErrFSIDMismatch
 		}
 		c.FSID = mon.FSID
 		if mon.Epoch >= c.MonMap.Epoch {
@@ -351,7 +347,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 	case ceph.MgrMapMessage:
 		mgr, err := maps.DecodeMgr(m.Front, c.Config.MaxFrameSize)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)
+			return nil, err
 		}
 		c.Mu.Lock()
 		if c.Mon != source || mgr.Epoch < c.MgrMap.Epoch {

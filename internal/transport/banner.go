@@ -28,7 +28,7 @@ func (b Banner) Encode() []byte {
 }
 
 // ReadBanner reads the entire 16 to 4096 byte payload through the transcript
-// reader and returns ceph.ErrFeatures for incompatible masks. Only the two
+// reader and wraps ceph.ErrFeatures for incompatible masks. Only the two
 // masks are interpreted, as in Ceph v20.2.6 src/msg/async/ProtocolV2.cc
 // _handle_peer_banner_payload.
 func ReadBanner(r io.Reader, local Banner) (Banner, error) {
@@ -54,7 +54,8 @@ func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 	b.Supported = binary.LittleEndian.Uint64(p)
 	b.Required = binary.LittleEndian.Uint64(p[8:])
 	if b.Required&^b.Supported != 0 || local.Required&^b.Supported != 0 || b.Required&^local.Supported != 0 {
-		return b, ceph.ErrFeatures
+		return b, fmt.Errorf("%w: banner local supported %#x required %#x, peer supported %#x required %#x",
+			ceph.ErrFeatures, local.Supported, local.Required, b.Supported, b.Required)
 	}
 	return b, nil
 }

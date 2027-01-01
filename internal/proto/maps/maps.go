@@ -40,7 +40,12 @@ func DecodeDaemonMon(front []byte, limit uint32) (Mon, error) {
 	return decodeMon(front, limit, 20)
 }
 
-func decodeMon(front []byte, limit uint32, minimum uint8) (Mon, error) {
+func decodeMon(front []byte, limit uint32, minimum uint8) (result Mon, err error) {
+	defer func() {
+		if !errors.Is(err, ceph.ErrRelease) {
+			codec.WrapDecode("MON map", &err)
+		}
+	}()
 	var m Mon
 	outer := wire.NewDecoderLimit(front, codec.Limit(limit))
 	blob := outer.Bytes()
@@ -153,7 +158,8 @@ func decodeMon(front []byte, limit uint32, minimum uint8) (Mon, error) {
 const NullMgrEpoch = ^uint32(0)
 
 // DecodeMgr reads a manager map. An error can leave a partial map that the caller must discard.
-func DecodeMgr(front []byte, limit uint32) (cephmaps.Mgr, error) {
+func DecodeMgr(front []byte, limit uint32) (result cephmaps.Mgr, err error) {
+	defer codec.WrapDecode("MGR map", &err)
 	var m cephmaps.Mgr
 	d := wire.NewDecoderLimit(front, codec.Limit(limit))
 	v, p := d.Struct(14)

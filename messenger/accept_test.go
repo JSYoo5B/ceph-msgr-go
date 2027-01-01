@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -210,6 +211,9 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 	var rejection *ceph.AuthenticationError
 	if !errors.As(err, &rejection) || rejection.Code != -95 || rejection.Method != 2 {
 		t.Fatal("mode refusal seen by the peer", err)
+	}
+	if !slices.Equal(rejection.AllowedMethods, []uint32{ceph.AuthMethodCephX}) || !slices.Equal(rejection.AllowedModes, []uint32{uint32(SecureMode)}) {
+		t.Fatal("lost peer method or mode list")
 	}
 	_ = client.Close()
 	acceptRefusal(t, <-done, AcceptAuthentication, true, ErrModeRefused)

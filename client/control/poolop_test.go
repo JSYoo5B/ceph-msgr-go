@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
 func TestPoolOpSelfManagedAndPoolSnapshots(t *testing.T) {
@@ -100,7 +100,7 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 		"id on pool snapshot":   {Pool: 1, Op: PoolSnapshotCreate, Name: "x", Snapshot: 1},
 		"oversized pool id":     {Pool: 1 << 31, Op: SelfManagedSnapshotCreate},
 	} {
-		if _, err := c.PoolOp(ctx, request); !errors.Is(err, osd.ErrRequest) {
+		if _, err := c.PoolOp(ctx, request); !errors.Is(err, osd.ErrRequest) || err == osd.ErrRequest {
 			t.Fatal("invalid pool op accepted", name, err)
 		}
 	}
