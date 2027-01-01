@@ -120,9 +120,21 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			}
 		}
 		if replica {
-			_, err := send(4*time.Second, func(r *osd.Request) {}, read)
-			if !unansweredOSDRead(err) {
-				t.Fatalf("osd.%d unflagged read: expected an uncertain timeout, got %v", id, err)
+			if isReplicatedPGFixtureProfile() {
+				reply, err := send(4*time.Second, func(*osd.Request) {}, read)
+				if !localOSDRefusal(reply, err, cephosd.ErrRequest) {
+					t.Fatalf("osd.%d accepted an unflagged read with another primary: %v", id, err)
+				}
+			}
+			// Deliberately misroute a read to the replica as if it were
+			// primary. With the real primary the v8 client refuses locally.
+			reply, err := send(4*time.Second, func(r *osd.Request) {
+				if r.Placement != nil {
+					r.Placement.Primary = id
+				}
+			}, read)
+			if reply.Submission.Transaction == 0 || !unansweredOSDRead(err) {
+				t.Fatalf("osd.%d unflagged read: expected a submitted read and uncertain timeout, got %v", id, err)
 			}
 		}
 		t.Logf("osd.%d replica=%v served both flagged reads", id, replica)
