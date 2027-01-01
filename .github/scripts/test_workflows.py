@@ -210,7 +210,11 @@ class Rules(unittest.TestCase):
         action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
         self.assertNotIn("overwrite: true", action)
         self.assertIn("name: attempt-${{ github.run_attempt }}-${{ fromJSON(inputs.job).artifact }}", action)
-        self.assertIn("pattern: attempt-${{ github.run_attempt }}-*", jobs(WORKFLOWS["periodic.yml"])["record"])
+        record = jobs(WORKFLOWS["periodic.yml"])["record"]
+        self.assertIn("pattern: attempt-*-*", record)
+        self.assertIn('--run-id "$GITHUB_RUN_ID" --artifacts results', record)
+        self.assertIn("git add periodic.json README.md attempts.json", record)
+        self.assertIn("git diff --cached --quiet", record)
 
     def test_earlier_patches_are_advisory_on_release_and_rehearsal_only(self):
         parts = jobs(WORKFLOWS["tests.yml"])

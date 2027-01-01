@@ -681,7 +681,8 @@ def run(entry, cases, others, output=None, *, local=False):
     report(entry, records, problems)
     if output:
         kept = {name: {"result": record["result"], "seconds": record["seconds"]} for name, record in records.items()}
-        Path(output).write_text(json.dumps({**entry, "results": kept}, indent=1) + "\n", encoding="utf-8")
+        finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        Path(output).write_text(json.dumps({**entry, "finished": finished, "results": kept}, indent=1) + "\n", encoding="utf-8")
     return problems
 
 

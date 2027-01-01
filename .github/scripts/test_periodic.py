@@ -76,6 +76,57 @@ class Plan(unittest.TestCase):
 
 
 class Record(unittest.TestCase):
+    def test_record_only_retry_and_partial_native_reruns(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(periodic, "automatic", return_value=RELEASES):
+            root = Path(directory)
+            ledger, table = root / "periodic.json", root / "README.md"
+
+            def save(attempt, release, result, finished):
+                path = root / "results" / ("attempt-%d-%s rotation" % (attempt, release))
+                path.mkdir(parents=True, exist_ok=True)
+                job = {"release": release, "finished": finished, "results": {"Test00": {"result": result, "seconds": 10}}}
+                (path / "results.json").write_text(json.dumps(job))
+
+            def retry(run="123"):
+                periodic.main(["record", "--ledger", str(ledger), "--table", str(table),
+                               "--run-id", run, "--artifacts", str(root / "results")])
+                return json.loads(ledger.read_text())
+
+            # Record failed before publishing. Attempt 2 has no native jobs.
+            with self.assertRaisesRegex(ValueError, "no native results"):
+                retry()
+            self.assertFalse(ledger.exists())
+            save(1, "18.2.4", "fail", "2026-12-29T12:00:00Z")
+            save(1, "19.2.8", "pass", "2026-12-29T12:10:00Z")
+            first = retry()
+            self.assertEqual(first["18.2.4"]["Test00"]["last"], "2026-12-29")
+            patch, cases = periodic.plan(first, RELEASES, "retry", jobs=1)[0]
+            self.assertEqual((patch, cases[0]), ("18.2.4", "Test00"))
+            self.assertEqual(retry(), first, "retry after push must not count the same jobs twice")
+            # Two native attempts accumulated since publication. A numerical
+            # sort must put attempt 10 after 3, and neither reran the other patch.
+            save(3, "18.2.4", "fail", "2026-12-30T12:00:00Z")
+            save(10, "18.2.4", "pass", "2026-12-31T12:00:00Z")
+            damaged = root / "results" / "attempt-10-18.2.4 rotation" / "results.json"
+            original = damaged.read_bytes()
+            damaged.write_bytes(b"{")
+            with self.assertRaises(json.JSONDecodeError):
+                retry()
+            self.assertEqual(json.loads(ledger.read_text()), first)
+            damaged.write_bytes(original)
+            latest = retry()
+            self.assertEqual(latest["18.2.4"]["Test00"]["runs"], 3)
+            self.assertEqual(latest["18.2.4"]["Test00"]["result"], "pass")
+            self.assertEqual(latest["19.2.8"], first["19.2.8"])
+            self.assertEqual(retry(), latest)
+            # Another run has its own attempt 1. Its delayed result must
+            # count without restoring a failure from before the latest pass.
+            for path in (root / "results").glob("*/results.json"):
+                path.unlink()
+            save(1, "18.2.4", "fail", "2026-12-31T11:00:00Z")
+            delayed = retry("124")["18.2.4"]["Test00"]
+            self.assertEqual(delayed, {**latest["18.2.4"]["Test00"], "runs": 4})
+
     def test_the_last_result_counts_with_the_earlier_runs(self):
         ledger = {"20.2.6": {"TestA": {"runs": 1, "last": "a", "result": "pass", "seconds": 90}}}
         periodic.record(ledger, [{"release": "20.2.6", "results": {"TestA": {"result": "fail", "seconds": 7}}}], "b")

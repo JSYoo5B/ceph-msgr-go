@@ -11,7 +11,8 @@ The release check and this rotation use the same full runs and earlier
 client probes. Historical rows survive a patch change.
 
 record adds the results to the ledger and writes the same numbers as a table,
-README.md, for people.
+README.md, for people. In Actions, attempts.json records the last native
+attempt included for each workflow run.
 """
 import argparse
 import datetime
@@ -72,10 +73,35 @@ def record(ledger, results, today):
     """Add the results of finished jobs."""
     for job in results:
         cell = ledger.setdefault(job["release"], {})
+        finished = job.get("finished")
         for name, result in job["results"].items():
             before = cell.get(name, {"runs": 0})
-            cell[name] = {"runs": before["runs"] + 1, "last": today, **result}
+            count = before["runs"] + 1
+            if finished and finished < before.get("finished", before.get("last", "")):
+                # A delayed Record retry may recover an older observation.
+                cell[name] = {**before, "runs": count}
+                continue
+            cell[name] = {"runs": count, "last": finished[:10] if finished else today, **result}
+            if finished:
+                cell[name]["finished"] = finished
     return ledger
+
+
+def unrecorded(directory, run_id, attempts):
+    """Read all unpublished native attempts of this run, including failed jobs."""
+    previous = attempts.get(run_id, 0)
+    paths = []
+    for path in directory.glob("attempt-*-*/results.json"):
+        attempt = int(path.parent.name.split("-", 2)[1])
+        if attempt > previous:
+            paths.append((attempt, path))
+    if not paths and not previous:
+        raise ValueError("no native results found for Periodic run " + run_id)
+    results = []
+    for attempt, path in sorted(paths):
+        results.append(json.loads(path.read_text(encoding="utf-8")))
+        attempts[run_id] = attempt
+    return results
 
 
 def table(ledger, names, today):
@@ -107,6 +133,8 @@ def main(argv=None):
     child = commands.add_parser("record", help="add results to the ledger")
     child.add_argument("--ledger", type=Path, required=True)
     child.add_argument("--table", type=Path, required=True)
+    child.add_argument("--run-id")
+    child.add_argument("--artifacts", type=Path)
     child.add_argument("results", type=Path, nargs="*")
     args = parser.parse_args(argv)
     ledger = json.loads(args.ledger.read_text(encoding="utf-8")) if args.ledger.is_file() else {}
@@ -116,10 +144,21 @@ def main(argv=None):
         tests.write_output("jobs", json.dumps(tests.matrix(
             (release, [{**tests.job(chosen, "rotation", release), "cases": chosen}]) for release, chosen in planned)))
         return 0
-    results = [json.loads(path.read_text(encoding="utf-8")) for path in args.results]
+    if args.run_id or args.artifacts:
+        if not args.run_id or not args.artifacts or args.results:
+            parser.error("use --run-id and --artifacts together instead of result paths")
+        checkpoint = args.ledger.with_name("attempts.json")
+        attempts = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {}
+        results = unrecorded(args.artifacts, args.run_id, attempts)
+        if not results:
+            return 0
+    else:
+        results = [json.loads(path.read_text(encoding="utf-8")) for path in args.results]
     record(ledger, results, today)
     args.ledger.write_text(json.dumps(ledger, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     args.table.write_text(table(ledger, automatic(), today), encoding="utf-8")
+    if args.run_id:
+        checkpoint.write_text(json.dumps(attempts, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return 0
 
 

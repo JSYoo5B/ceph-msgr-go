@@ -303,7 +303,11 @@ a long suite. Fill the remaining 20-minute budget with cases that fit,
 using the longest observed time per case, four minutes for an unknown
 case and 20 for an unknown suite. The report shows the age of the
 oldest recorded run per patch and flags cases that have never run.
-A partial rerun adds only results from its own attempt.
+Record reads retained results from every attempt of the same workflow run.
+It commits the last native attempt counted for that run in `attempts.json`
+alongside the ledger. Retrying Record alone recovers unpublished results.
+A partial native rerun adds only new observations. A late result increments
+the count and preserves any more recent outcome and date.
 
 The branch `scenario-history` holds the counts in `periodic.json` and
 [the same numbers as a table](https://github.com/JSYoo5B/ceph-msgr-go/blob/scenario-history/README.md).
