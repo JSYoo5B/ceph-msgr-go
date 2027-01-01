@@ -55,7 +55,7 @@ func serviceMapWithEntries(daemonVersion uint8, metadata, status [][2]string) []
 
 func TestDecodeServiceMap(t *testing.T) {
 	for _, version := range []uint8{1, 2} {
-		got, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, Front: serviceMapFront(version)}, 0)
+		got, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: serviceMapFront(version)}, 0)
 		if err != nil {
 			t.Fatal(version, err)
 		}
@@ -69,10 +69,10 @@ func TestDecodeServiceMap(t *testing.T) {
 	}
 	front := serviceMapFront(2)
 	for name, m := range map[string]message.Message{
-		"truncated": {Type: ceph.ServiceMapMessage, Front: front[:len(front)-3]},
-		"trailing":  {Type: ceph.ServiceMapMessage, Front: append(append([]byte{}, front...), 0)},
+		"truncated": {Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front[:len(front)-3]},
+		"trailing":  {Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: append(append([]byte{}, front...), 0)},
 		"type":      {Type: ceph.MgrDigestMessage, Front: front},
-		"data":      {Type: ceph.ServiceMapMessage, Front: front, Data: []byte{1}},
+		"data":      {Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front, Data: []byte{1}},
 	} {
 		if _, err := DecodeServiceMap(m, 0); !errors.Is(err, message.ErrFrame) {
 			t.Fatal("malformed map accepted", name, err)
@@ -107,7 +107,7 @@ func FuzzDecodeServiceMap(f *testing.F) {
 	f.Add(serviceMapFront(1))
 	f.Add(serviceMapFront(2))
 	f.Fuzz(func(t *testing.T, front []byte) {
-		m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: front}, 1<<16)
+		m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<16)
 		if err == nil && len(m.Raw) != len(front) {
 			t.Fatal("raw map differs from the frame")
 		}
@@ -121,7 +121,7 @@ func TestServiceMapRequiresAscendingDaemonKeys(t *testing.T) {
 			"metadata":    serviceMapWithEntries(2, entries, nil),
 			"task status": serviceMapWithEntries(2, nil, entries),
 		} {
-			got, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, Front: front}, 0)
+			got, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front}, 0)
 			if !errors.Is(err, message.ErrFrame) || got.Services != nil || got.Raw != nil {
 				t.Errorf("%s keys b,%s: expected frame refusal without a partial map, got %v", field, second, err)
 			}

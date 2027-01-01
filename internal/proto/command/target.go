@@ -45,12 +45,8 @@ func TargetsPG(object map[string]json.RawMessage, pgid string) bool {
 
 // TargetReply retains raw output even when the command envelope or body is invalid.
 func TargetReply(reply message.Message, limit uint32) (result ceph.Result, err error) {
-	if reply.Type != ceph.TellCommandReplyMessage || reply.Version != 1 || reply.CompatVersion != 1 {
+	if reply.Type != ceph.TellCommandReplyMessage {
 		err = wire.ErrVersion
-	} else if len(reply.Middle) != 0 {
-		err = message.ErrFrame
-	} else if reply.FrameSize() > uint64(limit) {
-		err = wire.ErrLimit
 	} else {
 		result, err = CommandReply(reply, limit)
 	}

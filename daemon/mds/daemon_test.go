@@ -108,7 +108,7 @@ func testMonCommandReply(transaction uint64, result int32, status string, output
 	e.U32(uint32(result))
 	e.String(status)
 	e.U32(0)
-	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
+	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: transaction, Front: e.Data, Data: output}
 }
 
 func nextMDS(t *testing.T, next func(context.Context) (ControlMessage, error)) ControlMessage {

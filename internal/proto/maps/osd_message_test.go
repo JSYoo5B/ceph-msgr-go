@@ -104,7 +104,7 @@ func TestOSDMessageBoundsAndUnsupportedPayloads(t *testing.T) {
 		{"type", func(m *message.Message) { m.Type = 42 }, message.ErrFrame},
 		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, message.ErrFrame},
 		{"data", func(m *message.Message) { m.Data = []byte{0} }, message.ErrFrame},
-		{"new version", func(m *message.Message) { m.Version = 5 }, wire.ErrVersion},
+		{"new version", func(m *message.Message) { m.Version, m.CompatVersion = 5, 5 }, wire.ErrVersion},
 		{"unsupported branch", func(m *message.Message) { m.Version = 2; m.CompatVersion = 2 }, wire.ErrVersion},
 		{"compat", func(m *message.Message) { m.CompatVersion = 4 }, wire.ErrVersion},
 		{"empty fsid", func(m *message.Message) { clear(m.Front[:16]) }, message.ErrFrame},

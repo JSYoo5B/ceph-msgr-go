@@ -74,7 +74,7 @@ func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, 
 		return refuse("digest: %v", err)
 	}
 	if len(r.ServiceMap) != 0 {
-		if _, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: r.ServiceMap}, limit); err != nil {
+		if _, err := decodeServiceMap(wire.NewDecoderLimit(r.ServiceMap, codec.Limit(limit)), r.ServiceMap); err != nil {
 			return refuse("service map: %v", err)
 		}
 	}

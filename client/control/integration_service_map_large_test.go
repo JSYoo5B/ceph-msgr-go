@@ -365,7 +365,7 @@ func requireServiceMapLargeDaemon(t *testing.T, m control.ServiceMap, daemon str
 			t.Fatal("raw metadata value changed", key)
 		}
 	}
-	decoded, err := mgr.DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: m.Raw}, 0)
+	decoded, err := mgr.DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: m.Raw}, 0)
 	raw := decoded.Services["ceph-msgr"].Daemons[daemon]
 	if err != nil || decoded.Epoch != m.Epoch || raw.GID != d.GID || summarizeServiceHolderPadding(raw.Metadata) != ready.serviceHolderPadSummary || !bytes.Equal(decoded.Raw, m.Raw) {
 		t.Fatal("retained raw map does not hold the delivered daemon", err)

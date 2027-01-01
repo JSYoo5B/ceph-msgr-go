@@ -26,11 +26,11 @@ const (
 	// requests. Client authentication uses msgr2 authentication frames.
 	AuthMessage uint16 = 17
 	// AuthReplyMessage is sent by the MON role with header 1/1. The MGR, MDS
-	// and OSD roles receive it and refuse header compat above 1.
+	// and OSD roles require that header.
 	AuthReplyMessage uint16 = 18
 	// OSDMapMessage is sent by the MON and OSD roles with header 4/3.
 	// The OSD role shares maps on both public and cluster sessions.
-	// Receivers accept header 1/1 or 4/3 depending on the session.
+	// Receivers read 4/3 and compatible extensions. Some sessions also admit 1/1.
 	OSDMapMessage uint16 = 41
 	// OSDOpMessage is sent with header 6/3 (base), 8/3 or 9/3 according to
 	// the selected OSD profile. The OSD role accepts 8/3 and 9/3.
@@ -41,7 +41,7 @@ const (
 	// MonCommandMessage is sent and received on MON sessions with header 1/1.
 	MonCommandMessage uint16 = 50
 	// MonCommandReplyMessage is sent by the MON role with header 1/1 and
-	// received with compat at most 1. Clients match it by type and
+	// received with that same header. Clients match it by type and
 	// transaction.
 	MonCommandReplyMessage uint16 = 51
 	// TellCommandMessage is sent with header 1/1. The MON role receives
@@ -49,7 +49,7 @@ const (
 	// 1 and compat at most 1.
 	TellCommandMessage uint16 = 97
 	// TellCommandReplyMessage is sent by the MON, MGR, OSD and MDS roles with
-	// header 1/1. Clients accept compat at most 1 and match the type and
+	// header 1/1. Clients require 1/1 and match the type and
 	// transaction.
 	TellCommandReplyMessage uint16 = 98
 	// MgrBeaconMessage is sent at high priority by the MGR role and received
@@ -192,8 +192,7 @@ const (
 
 // MGR messages.
 const (
-	// MgrDigestMessage is sent by the MON role with header 1/1 and received
-	// with version at least 1 and compat at most 1.
+	// MgrDigestMessage is sent and received with header 1/1.
 	MgrDigestMessage uint16 = 0x705
 	// MonMgrReportMessage is sent by the MGR role and received by the MON
 	// role with header 3/1. MMonMgrReport carries the Paxos service prefix
@@ -233,7 +232,7 @@ const (
 	// to 3 and compat at most 1.
 	MgrOpenMessage uint16 = 0x700
 	// MgrConfigureMessage is sent and received: received by the opt-in
-	// service daemon with header versions 1 to 4 and compat exactly 1 (a
+	// service daemon with versions 1 to 4 and compatible extensions (a
 	// nonempty middle or data segment is refused and unimplemented extension
 	// bytes are kept raw); sent by the MGR daemon role with header 4/1.
 	MgrConfigureMessage uint16 = 0x701
@@ -242,7 +241,7 @@ const (
 	// versions 1 to 9 and compat at most 1.
 	MgrReportMessage uint16 = 0x702
 	// MgrCloseMessage is sent and received by the opt-in service daemon (the
-	// echo must have header exactly 1/1 and empty middle and data segments)
+	// echo may extend 1/1 and must have empty middle and data segments)
 	// and by the MGR daemon role, which receives it with the same header
 	// check and sends the same message back.
 	MgrCloseMessage uint16 = 0x708
@@ -255,7 +254,7 @@ const (
 	// and 2 with compat at most 1 and reads pool statistics from version 2.
 	PGStatsMessage uint16 = 87
 	// ServiceMapMessage is sent by the MON role with header 1/1 and received
-	// without an additional header-version check. Middle and data must be
+	// with the same header. Middle and data must be
 	// empty. The ServiceMap and service structs accept compat at most 1 and
 	// the daemon struct at most 2.
 	//
@@ -275,7 +274,7 @@ const (
 	// GetConfigMessage is sent and received on MON sessions with header 1/1.
 	GetConfigMessage uint16 = 63
 	// LogMessage is sent by OSD, MDS and MGR to MON and by MON to log
-	// subscribers. Receivers refuse header compat above 1.
+	// subscribers. Receivers require 1/1.
 	LogMessage uint16 = 52
 	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
 	// is admitted.
@@ -344,22 +343,21 @@ const (
 	// mon/Monitor.cc handle_ping and mon/MonClient.h MonClientPinger (LGPL-2.1;
 	// no native code copied). Both directions use type 2 and TID zero.
 	PingMessage uint16 = 2
-	// PoolOpReplyMessage is sent by the MON role with header 1/1. Receivers
-	// refuse header compat above 1.
+	// PoolOpReplyMessage is sent and received with header 1/1.
 	PoolOpReplyMessage uint16 = 48
 	// PoolOpMessage is sent and received on MON sessions with header 4/2.
 	PoolOpMessage uint16 = 49
 	// StatfsMessage is sent and received on MON sessions with header 2/1.
 	StatfsMessage uint16 = 13
 	// StatfsReplyMessage is sent by the MON role with header 1/1. Clients
-	// receive it without an additional header-version check and require a
+	// require that header, a
 	// 56-byte front and empty middle and data segments.
 	StatfsReplyMessage uint16 = 14
 	// MonGetVersionMessage is sent to and received by the MON role with
 	// header 1/1.
 	MonGetVersionMessage uint16 = 19
 	// MonGetVersionReplyMessage is sent by the MON role with header 2/2.
-	// Clients accept version 1 or 2 without an additional compat guard and
+	// Clients accept 1/1 or 2/2 and
 	// require empty middle and data segments.
 	MonGetVersionReplyMessage uint16 = 20
 )

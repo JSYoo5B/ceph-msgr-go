@@ -191,7 +191,7 @@ func (p *namedTestPeer) serve() {
 			if len(data) == 0 {
 				data = []byte(`{"named":true}`)
 			}
-			reply := message.Message{Type: typ, Version: 1, Transaction: m.Transaction, Front: front, Data: data}
+			reply := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: front, Data: data}
 			if p.reply != nil {
 				p.reply(&reply)
 			}

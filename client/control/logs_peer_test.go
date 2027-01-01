@@ -84,7 +84,7 @@ func logTestMessage(fsid [16]byte, version uint64, entries ...cephmon.LogEntry) 
 	for _, entry := range entries {
 		p = append(p, logTestEntry(entry)...)
 	}
-	return message.Message{Type: 52, Version: 1, Front: p}
+	return message.Message{Type: 52, Version: 1, CompatVersion: 1, Front: p}
 }
 
 func logTestRawEntry(message string) cephmon.LogEntry {
@@ -232,7 +232,7 @@ func (p *logTestPeer) serve(t testing.TB, early bool) {
 			e.U32(0)
 			e.String("log-side status")
 			e.U32(0)
-			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 				return
 			}
 		}
