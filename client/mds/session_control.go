@@ -49,17 +49,12 @@ func (s *Session) FlushJournal(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	state, err, features := s.state, s.err, s.open.SupportedFeatures
-	s.mu.Unlock()
-	if state.terminal() {
+	open, err := s.admit(SessionOpen, SessionStale, SessionClosing)
+	if err != nil {
 		return err
 	}
-	if state == SessionOpening {
-		return ErrSessionNotOpen
-	}
 	// Native clients send this only to MDSs advertising LUMINOUS (bit 7).
-	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureLuminous) {
+	if !mdsproto.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureLuminous) {
 		return ErrRequestFeatures
 	}
 	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestFlushMDLog, 0)
@@ -76,14 +71,8 @@ func (s *Session) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	state, err := s.state, s.err
-	s.mu.Unlock()
-	if state.terminal() {
+	if _, err := s.admit(SessionOpen, SessionStale, SessionClosing); err != nil {
 		return err
-	}
-	if state == SessionOpening {
-		return ErrSessionNotOpen
 	}
 	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionFlushMessageAck, seq)
 	if err != nil {
@@ -94,14 +83,9 @@ func (s *Session) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 
 func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
 	s.mu.Lock()
-	if s.state.terminal() {
-		err := s.err
+	if err := s.admitLocked(SessionOpen, SessionStale, SessionClosing); err != nil {
 		s.mu.Unlock()
 		return 0, err
-	}
-	if s.state == SessionOpening {
-		s.mu.Unlock()
-		return 0, ErrSessionNotOpen
 	}
 	if s.renewSeq == ^uint64(0) {
 		s.mu.Unlock()
@@ -138,10 +122,7 @@ func (s *Session) renewLoop() {
 			s.retryClose()
 			continue
 		}
-		s.mu.Lock()
-		state := s.state
-		s.mu.Unlock()
-		if state != SessionOpen && state != SessionStale {
+		if _, err := s.admit(SessionOpen, SessionStale); err != nil {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(s.conn.ctx, s.renewInterval)

@@ -182,7 +182,7 @@ func TestReconnectLossImmediatelyAfterResubmit(t *testing.T) {
 	c.core.Calls <- struct{}{}
 	chosen := state.Resubmit[0]
 	oldest := chosen.Transaction()
-	call, err := s.submit(t.Context(), chosen.request, allMDSCephFSFeatures, oldest, &oldest)
+	call, err := s.submit(t.Context(), chosen.request, allMDSCephFSFeatures, submission{transaction: oldest, reconnect: true, oldest: oldest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,6 +193,16 @@ func TestReconnectLossImmediatelyAfterResubmit(t *testing.T) {
 	}
 	if !c.mdsConns().unresolved[m.address] || m.cephfs != nil || len(c.core.Calls) != 0 {
 		t.Fatal("loss after resend failed to retire the session and fence the address")
+	}
+}
+
+func TestReconnectExceedingCallLimit(t *testing.T) {
+	c, m, lost, state := reconnectSlotFixture(t, 5, 0)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	s, calls, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
+	if !errors.Is(err, messenger.ErrLimitExceeded) || s != nil || calls != nil || len(c.core.Calls) != 0 || m.cephfs != nil {
+		t.Fatal("impossible reservation admitted work", err)
 	}
 }
 

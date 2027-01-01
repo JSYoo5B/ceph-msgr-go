@@ -33,15 +33,12 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimRepl
 		return cephmds.ReclaimReply{}, err
 	}
 	s.mu.Lock()
-	state, terminal, features := s.state, s.err, s.open.SupportedFeatures
+	if err := s.admitLocked(SessionOpen, SessionStale, SessionClosing); err != nil {
+		s.mu.Unlock()
+		return cephmds.ReclaimReply{}, err
+	}
 	switch {
-	case state.terminal():
-		s.mu.Unlock()
-		return cephmds.ReclaimReply{}, terminal
-	case state == SessionOpening:
-		s.mu.Unlock()
-		return cephmds.ReclaimReply{}, ErrSessionNotOpen
-	case !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient):
+	case !mdsproto.FeatureBitsetHas(s.open.SupportedFeatures, ceph.CephFSFeatureReclaimClient):
 		s.mu.Unlock()
 		return cephmds.ReclaimReply{}, ErrReclaimUnsupported
 	case uuid == s.uuid:
@@ -101,16 +98,11 @@ func (s *Session) FinishReclaim(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	state, err, features := s.state, s.err, s.open.SupportedFeatures
-	s.mu.Unlock()
-	if state.terminal() {
+	open, err := s.admit(SessionOpen, SessionStale, SessionClosing)
+	if err != nil {
 		return err
 	}
-	if state == SessionOpening {
-		return ErrSessionNotOpen
-	}
-	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient) {
+	if !mdsproto.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureReclaimClient) {
 		return ErrReclaimUnsupported
 	}
 	message, err := mdsproto.EncodeReclaim("", cephmds.ReclaimFinish)

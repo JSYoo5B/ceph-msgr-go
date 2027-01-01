@@ -257,15 +257,11 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	if request.Flags&^(cephmds.RequestFlagWantDentry|cephmds.RequestFlagAsync) != 0 {
 		return nil, errors.New("ceph: unsupported MDS request flags")
 	}
-	s.mu.Lock()
-	state, terminal, features := s.state, s.err, s.open.SupportedFeatures
-	s.mu.Unlock()
-	if state.terminal() {
-		return nil, terminal
+	open, err := s.admit(SessionOpen, SessionStale)
+	if err != nil {
+		return nil, err
 	}
-	if state != SessionOpen && state != SessionStale {
-		return nil, ErrSessionNotOpen
-	}
+	features := open.SupportedFeatures
 	if err := requestFeatures(features); err != nil {
 		return nil, err
 	}
@@ -277,38 +273,31 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 		return nil, fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	request.Delegation = nil // Do not retain chains of completed grant calls.
-	charge, err := s.reserveRequest(ctx, request)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.acquireSlot(ctx); err != nil {
-		charge.Release()
-		return nil, err
-	}
-	transaction, err := s.conn.client.nextMDSTransaction()
-	if err != nil {
-		s.conn.client.core.ReleaseCall()
-		charge.Release()
-		return nil, err
-	}
-	return s.submitCharged(ctx, request, features, transaction, charge)
+	return s.submitRequest(ctx, request, features, 0)
 }
 
-func (s *Session) reserveRequest(ctx context.Context, r Request) (*payload.Lease, error) {
-	charge, err := s.conn.client.core.Reserve(ctx, s.done, uint64(len(r.Data)))
-	return charge, s.requestAdmissionError(err)
-}
-
-// A fast reply or session failure may have resolved the call before
-// submit returns. Transfer the charge only to a still pending call.
-func (s *Session) submitCharged(ctx context.Context, request Request, features []byte, tid uint64, charge *payload.Lease) (*RequestCall, error) {
-	call, err := s.submit(charge.Context(ctx), request, features, tid, nil)
-	if charge != nil {
-		s.mu.Lock()
-		if call != nil && !call.resolved {
-			call.charge = charge
-		} else {
+// submitRequest admits new and forwarded requests. A zero TID requests a
+// fresh one. Reconnect resends have their own slots and no payload charge.
+func (s *Session) submitRequest(ctx context.Context, request Request, features []byte, tid uint64) (*RequestCall, error) {
+	charge, err := s.conn.client.core.Reserve(ctx, s.done, uint64(len(request.Data)))
+	if err != nil {
+		return nil, s.requestAdmissionError(err)
+	}
+	defer func() {
+		if charge != nil {
 			charge.Release()
+		}
+	}()
+	if err := s.acquireSlot(ctx); err != nil {
+		return nil, err
+	}
+	call, err := s.submit(charge.Context(ctx), request, features, submission{transaction: tid})
+	// A reply or session loss can resolve a request before submit returns.
+	if charge != nil && call != nil {
+		s.mu.Lock()
+		if !call.resolved {
+			call.charge = charge
+			charge = nil
 		}
 		s.mu.Unlock()
 	}
@@ -377,8 +366,8 @@ func (s *Session) checkDirectoryRequest(r Request) error {
 }
 
 func (s *Session) asyncReadyLocked() error {
-	if s.state != SessionOpen {
-		return ErrSessionNotOpen
+	if err := s.admitLocked(SessionOpen); err != nil {
+		return err
 	}
 	if s.readOnly {
 		return errors.New("ceph: read-only MDS session refuses asynchronous mutations")
@@ -423,26 +412,43 @@ func oldestRequest(oldest, tid uint64, op uint32) uint64 {
 	return oldest
 }
 
-// submit registers and queues one request with an already allocated TID
-// and an acquired MaxInFlight slot, which it releases on failure.
-func (s *Session) submit(ctx context.Context, request Request, features []byte, transaction uint64, reconnectOldest *uint64) (*RequestCall, error) {
+// A reconnect covers the whole caller-selected batch, including a zero
+// oldest cursor when all selected calls are SETFILELOCK.
+type submission struct {
+	transaction uint64
+	reconnect   bool
+	oldest      uint64
+}
+
+// submit owns one acquired slot until the tracked call takes it.
+func (s *Session) submit(ctx context.Context, request Request, features []byte, id submission) (*RequestCall, error) {
+	transaction := id.transaction
 	m := s.conn
 	c := m.client
-	release := func() { c.core.ReleaseCall() }
+	tracked := false
+	defer func() {
+		if !tracked {
+			c.core.ReleaseCall()
+		}
+	}()
+	if transaction == 0 && !id.reconnect {
+		var err error
+		transaction, err = c.nextMDSTransaction()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < 19 {
-		release()
 		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
 	}
 	// A resend precedes the OPEN of its new session. Submit has checked the
 	// request against the MDS of the Lost one.
-	if reconnectOldest == nil {
+	if !id.reconnect {
 		if err := s.checkFscrypt(requestUsesFscrypt(request)); err != nil {
-			release()
 			return nil, err
 		}
 	}
 	if uint32(len(request.Releases)) > mdsproto.MaxRequestReleases || uint32(len(request.GIDs)) > mdsproto.MaxRequestGIDs {
-		release()
 		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", messenger.ErrLimitExceeded)
 	}
 	call := &RequestCall{session: s, transaction: transaction, op: request.Op, submitted: time.Now()}
@@ -453,26 +459,17 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	request.FscryptAuth, request.FscryptFile, request.Data = slices.Clone(request.FscryptAuth), slices.Clone(request.FscryptFile), slices.Clone(request.Data)
 	call.request = request
 	if err := s.lockRequestAdmission(ctx); err != nil {
-		release()
 		return nil, err
 	}
 	defer s.unlockRequestAdmission()
 	s.mu.Lock()
-	if s.state.terminal() {
-		err := s.err
+	if err := s.admitLocked(SessionOpening, SessionOpen, SessionStale); err != nil {
 		s.mu.Unlock()
-		release()
 		return nil, err
 	}
-	if s.state == SessionClosing {
-		s.mu.Unlock()
-		release()
-		return nil, ErrSessionNotOpen
-	}
-	if reconnectOldest == nil && request.Flags&cephmds.RequestFlagAsync != 0 {
+	if !id.reconnect && request.Flags&cephmds.RequestFlagAsync != 0 {
 		if err := s.asyncReadyLocked(); err != nil {
 			s.mu.Unlock()
-			release()
 			return nil, err
 		}
 	}
@@ -481,14 +478,12 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	}
 	if s.requests[transaction] != nil {
 		s.mu.Unlock()
-		release()
 		return nil, errors.New("ceph: MDS request TID already tracked")
 	}
 	s.requests[transaction] = call
-	var oldest uint64
-	if reconnectOldest != nil {
-		oldest = *reconnectOldest
-	} else {
+	tracked = true
+	oldest := id.oldest
+	if !id.reconnect {
 		for tid, pending := range s.requests {
 			oldest = oldestRequest(oldest, tid, pending.op)
 		}
@@ -505,7 +500,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	if err == nil {
 		msg.Transaction = transaction
 		send := func() error { return m.session.SendControl(ctx, msg) }
-		if reconnectOldest != nil {
+		if id.reconnect {
 			err = s.admitOpening(send)
 		} else {
 			err = send()
@@ -558,28 +553,23 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	if !ok {
 		return nil, errors.New("ceph: only a forwarded call can be resubmitted once")
 	}
-	undo := func() {
-		previous.mu.Lock()
-		call.forwarded = false
-		previous.mu.Unlock()
-	}
+	submitted := false
+	defer func() {
+		if !submitted {
+			previous.mu.Lock()
+			call.forwarded = false
+			previous.mu.Unlock()
+		}
+	}()
 	if request.Flags&cephmds.RequestFlagAsync != 0 || forward.DestinationMDS != s.conn.target.Rank {
-		undo()
 		return nil, ErrTargetChanged
 	}
-	s.mu.Lock()
-	state, terminal, features := s.state, s.err, s.open.SupportedFeatures
-	s.mu.Unlock()
-	if state.terminal() {
-		undo()
-		return nil, terminal
+	open, err := s.admit(SessionOpen, SessionStale)
+	if err != nil {
+		return nil, err
 	}
-	if state != SessionOpen && state != SessionStale {
-		undo()
-		return nil, ErrSessionNotOpen
-	}
+	features := open.SupportedFeatures
 	if err := requestFeatures(features); err != nil {
-		undo()
 		return nil, err
 	}
 	// Client::handle_client_request_forward resets the per-rank retry
@@ -591,20 +581,8 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	if forward.Forward >= 0 {
 		request.Forward = uint32(forward.Forward)
 	}
-	charge, err := s.reserveRequest(ctx, request)
-	if err != nil {
-		undo()
-		return nil, err
-	}
-	if err := s.acquireSlot(ctx); err != nil {
-		charge.Release()
-		undo()
-		return nil, err
-	}
-	resent, err := s.submitCharged(ctx, request, features, call.transaction, charge)
-	if err != nil {
-		undo()
-	}
+	resent, err := s.submitRequest(ctx, request, features, call.transaction)
+	submitted = err == nil
 	return resent, err
 }
 

@@ -24,14 +24,9 @@ func (s *Session) SendMetrics(ctx context.Context, batch cephmds.ClientMetrics) 
 		return err
 	}
 	defer s.unlockRequestAdmission()
-	s.mu.Lock()
-	state, cause, open := s.state, s.err, s.open
-	s.mu.Unlock()
-	if state.terminal() {
-		return cause
-	}
-	if state != SessionOpen {
-		return ErrSessionNotOpen
+	open, err := s.admit(SessionOpen)
+	if err != nil {
+		return err
 	}
 	if !s.metrics || s.conn.target.Rank != 0 {
 		return errors.New("ceph: client metrics require rank zero and EnableMetrics")

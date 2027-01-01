@@ -65,7 +65,7 @@ func BenchmarkMetadataPayloads(b *testing.B) {
 				s.state = SessionOpening
 				s.conn.client.core.Calls <- struct{}{}
 				r := resends[0]
-				_, err = s.submit(b.Context(), r.request, allMDSCephFSFeatures, r.transaction, &r.transaction)
+				_, err = s.submit(b.Context(), r.request, allMDSCephFSFeatures, submission{transaction: r.transaction, reconnect: true, oldest: r.transaction})
 				stop()
 				if err != nil {
 					b.Fatal(err)

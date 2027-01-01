@@ -19,15 +19,8 @@ func (s *Session) sendable() error {
 	if !s.conn.client.options.EnableCephFS {
 		return ErrCephFSDisabled
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.state.terminal() {
-		return s.err
-	}
-	if s.state == SessionOpening {
-		return ErrSessionNotOpen
-	}
-	return nil
+	_, err := s.admit(SessionOpen, SessionStale, SessionClosing)
+	return err
 }
 
 func (s *Session) sendMessage(ctx context.Context, message message.Message) error {

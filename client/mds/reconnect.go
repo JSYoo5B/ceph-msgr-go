@@ -66,7 +66,10 @@ type ReconnectState struct {
 	PendingCapFlushes []ReconnectCapFlush
 	// Resubmit lists calls of the Lost session that the caller explicitly
 	// chooses to send again with their original TIDs, before the reconnect
-	// message. Caller order is preserved. Every resend carries the smallest
+	// message. Each resend needs one MaxInFlight slot. The batch waits under
+	// ctx for capacity before submitting any resend. A batch larger than
+	// MaxInFlight returns messenger.ErrLimitExceeded.
+	// Caller order is preserved. Every resend carries the smallest
 	// selected TID excluding SETFILELOCK, or zero for locks alone.
 	// A call that received an unsafe reply
 	// is sent with the REPLAY flag and the target inode from that reply; a
@@ -159,6 +162,21 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	// explicitly chosen flushes in its opening sequence uses the same
 	// ordered admission and uncertain-outcome rules as reconnect itself.
 	messages = append(flushes, messages...)
+	options.EnableMetrics = previous.metrics
+	return m.startReconnect(ctx, options, previous.uuid, status.Generation, reconnectPlan{
+		features: features, extended: extended, resends: resends, messages: messages, hasFlushes: len(flushes) != 0,
+	})
+}
+
+type reconnectPlan struct {
+	features             []byte
+	extended, hasFlushes bool
+	resends              []resubmission
+	messages             []message.Message
+}
+
+func (m *Connection) startReconnect(ctx context.Context, options SessionOptions, uuid string, generation uint64, plan reconnectPlan) (*Session, []*RequestCall, error) {
+	c, resends := m.client, plan.resends
 	// Every resubmitted call holds a MaxInFlight slot like a new request.
 	if err := c.core.AcquireCalls(ctx, len(resends)); err != nil {
 		return nil, nil, err
@@ -183,11 +201,11 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		opening = session
 		// The new incarnation may not push a grant before the first update.
 		session.mu.Lock()
-		session.extendedCaps = extended
+		session.extendedCaps = plan.extended
 		session.mu.Unlock()
 		for _, r := range resends {
 			remaining--
-			call, err := session.submit(ctx, r.request, features, r.transaction, &oldest)
+			call, err := session.submit(ctx, r.request, plan.features, submission{transaction: r.transaction, reconnect: true, oldest: oldest})
 			if err != nil {
 				return err
 			}
@@ -195,15 +213,14 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		}
 		return nil
 	}
-	options.EnableMetrics = previous.metrics
-	session, err := m.beginSession(ctx, options, messages, previous.uuid, status.Generation, prepare)
+	session, err := m.beginSession(ctx, options, plan.messages, uuid, generation, prepare)
 	if err != nil {
 		var unknown *messenger.OutcomeUnknownError
 		// A failure while waiting for OPEN can otherwise return its raw
 		// cause even though a chosen dirty flush entered the writer. Even
 		// CLOSE/REJECT describes the reconnect refusal, not rollback of an
 		// earlier cap flush. Preserve the typed cause and its uncertainty.
-		if len(flushes) != 0 && opening != nil && !errors.As(err, &unknown) {
+		if plan.hasFlushes && opening != nil && !errors.As(err, &unknown) {
 			opening.mu.Lock()
 			queued := opening.queued
 			opening.mu.Unlock()
