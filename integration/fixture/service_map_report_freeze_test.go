@@ -126,3 +126,27 @@ func TestSaveMetadataCopiesTheReportFreezeReceipt(t *testing.T) {
 		t.Fatal("temporary receipt copied", err)
 	}
 }
+
+func TestServiceMapGraceRequiresEveryRunningMON(t *testing.T) {
+	good := serviceMapFreezeDaemon{Readback: serviceMapFreezeGrace}
+	failed := serviceMapFreezeDaemon{Daemon: "mon.a", Error: "socket unavailable"}
+	changed := []serviceMapFreezeDaemon{failed, good, good}
+	exited := func(int) (bool, error) { return true, nil }
+	if err := serviceMapGraceConfirmed(changed, exited); err != nil {
+		t.Fatal(err)
+	}
+	if err := serviceMapGraceConfirmed(changed, func(int) (bool, error) { return false, nil }); err == nil || !strings.Contains(err.Error(), "socket unavailable") {
+		t.Fatal(err)
+	}
+	unknown := errors.New("inspection failed")
+	if err := serviceMapGraceConfirmed(changed, func(int) (bool, error) { return false, unknown }); !errors.Is(err, unknown) {
+		t.Fatal(err)
+	}
+	if err := serviceMapGraceConfirmed(changed[:2], exited); err == nil {
+		t.Fatal("freeze without a majority")
+	}
+	changed[1].Readback = "30"
+	if err := serviceMapGraceConfirmed(changed, exited); err == nil || !strings.Contains(err.Error(), "readback") {
+		t.Fatal(err)
+	}
+}

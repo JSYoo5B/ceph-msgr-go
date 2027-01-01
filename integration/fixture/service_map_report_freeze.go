@@ -248,9 +248,19 @@ func (c *fixtureCluster) serviceMapReportFreezeControl(ctx context.Context, out 
 			r.Daemons = append(r.Daemons, serviceMapFreezeChange(ctx, "mon."+mon.DaemonName, "mon_mgr_beacon_grace", grace, mon.AdminSocket))
 		}
 	}
-	if fields[2] == "on" && (err != nil || len(mons) == 0 || slices.ContainsFunc(r.Daemons, func(d serviceMapFreezeDaemon) bool { return d.Error != "" })) {
-		r.Error = errors.Join(errors.New("MGR beacons unchanged: MON grace was not confirmed"), err).Error()
-		return writeServiceMapFreezeReceipt(out, r)
+	if fields[2] == "on" {
+		if err == nil {
+			err = serviceMapGraceConfirmed(r.Daemons, func(i int) (bool, error) {
+				call, cancel := context.WithTimeout(ctx, 15*time.Second)
+				defer cancel()
+				state, err := mons[i].State(call)
+				return state != nil && !state.Running && state.Status == "exited", err
+			})
+		}
+		if err != nil {
+			r.Error = fmt.Errorf("MGR beacons unchanged: %w", err).Error()
+			return writeServiceMapFreezeReceipt(out, r)
+		}
 	}
 	if managers, err := c.cluster.Managers(ctx); err != nil {
 		errs = append(errs, err)
@@ -263,6 +273,33 @@ func (c *fixtureCluster) serviceMapReportFreezeControl(ctx context.Context, out 
 		r.Error = err.Error()
 	}
 	return writeServiceMapFreezeReceipt(out, r)
+}
+
+// The failure-report scenario stops one MON before freezing reports.
+// A socket error alone cannot establish that a MON is stopped. Require
+// independent confirmation of its exit and grace readback on a majority.
+func serviceMapGraceConfirmed(changes []serviceMapFreezeDaemon, exited func(int) (bool, error)) error {
+	confirmed := 0
+	for i, d := range changes {
+		if d.Error != "" {
+			stopped, err := exited(i)
+			if err != nil {
+				return fmt.Errorf("inspect %s after grace failure: %w", d.Daemon, err)
+			}
+			if stopped {
+				continue
+			}
+			return fmt.Errorf("%s grace change failed: %s", d.Daemon, d.Error)
+		}
+		if d.Readback != serviceMapFreezeGrace {
+			return fmt.Errorf("%s grace readback %q, want %s", d.Daemon, d.Readback, serviceMapFreezeGrace)
+		}
+		confirmed++
+	}
+	if confirmed <= len(changes)/2 || len(changes)-confirmed > 1 {
+		return fmt.Errorf("confirmed grace on %d of %d MONs", confirmed, len(changes))
+	}
+	return nil
 }
 
 func writeServiceMapFreezeReceipt(out string, r serviceMapFreezeReceiptV1) error {
