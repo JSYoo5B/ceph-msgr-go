@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -123,5 +124,78 @@ func TestWriteReplyOverflowKeepsLaterRead(t *testing.T) {
 				t.Fatalf("later READ: got %v, want %v", err, want)
 			}
 		})
+	}
+}
+
+func TestCompletionOutputEvidence(t *testing.T) {
+	cleared := OperationResult{Code: ceph.OSDOpStat, Result: overflowResult}
+	if !clearedWriteOutput(cleared) {
+		t.Fatal("missing overflow")
+	}
+	for _, op := range []OperationResult{{Code: cleared.Code, Result: -1}, {Code: cleared.Code, Result: overflowResult, PayloadLength: 1, Data: []byte{1}}} {
+		if clearedWriteOutput(op) {
+			t.Fatal("spurious overflow", op)
+		}
+	}
+	input := Request{Operations: []Operation{{Code: ceph.OSDOpStat}}}
+	reply := Reply{Operations: []OperationResult{{Code: ceph.OSDOpStat}}}
+	if executedOperations(input, reply, false, FlagRead).prefix != 1 || executedOperations(input, reply, true, FlagRead).prefix != 0 {
+		t.Fatal("redirect counted as executed")
+	}
+	for _, tc := range []struct {
+		code   uint16
+		size   uint32
+		reason string
+	}{
+		{ceph.OSDOpStat, 16, "invalid size"},
+		{ceph.OSDOpIsdirty, 1, "invalid dirty-flag"},
+		{ceph.OSDOpDelete, 0, "unsupported output"},
+	} {
+		op := Operation{Code: tc.code}
+		r := OperationResult{Code: tc.code, PayloadLength: tc.size, Data: make([]byte, tc.size)}
+		check := func(success bool) error { return validateExtentReply(op, r, outputPolicy{success: success}) }
+		if err := check(true); err != nil {
+			t.Fatal(err)
+		}
+		if tc.size != 0 {
+			empty := OperationResult{Code: tc.code}
+			if err := validateExtentReply(op, empty, outputPolicy{success: true}); err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatal(tc.code, err)
+			}
+		}
+		r.PayloadLength++
+		if err := validateReplyIdentity(op, r); err == nil || !strings.Contains(err.Error(), "payload metadata") {
+			t.Fatal(tc.code, err)
+		}
+		r.Data = append(r.Data, 0)
+		if err := check(false); err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Fatal(tc.code, err)
+		}
+	}
+}
+
+func TestCopyGetCompletion(t *testing.T) {
+	data := copyGetOutputs(t)["complete"]
+	op := Operation{Code: OpCopyGet, CopyGet: cephosd.CopyGet{MaxBytes: 6}}
+	r := OperationResult{Code: op.Code, Offset: 6, PayloadLength: uint32(len(data)), Data: data}
+	check := func(r OperationResult) error { return validateReplyOutput(op, r, outputPolicy{success: true}) }
+	if err := check(r); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*OperationResult){
+		"length":            func(v *OperationResult) { v.Length++ },
+		"truncate size":     func(v *OperationResult) { v.TruncateSize++ },
+		"truncate sequence": func(v *OperationResult) { v.TruncateSequence++ },
+	} {
+		bad := r
+		edit(&bad)
+		if err := check(bad); err == nil || !strings.Contains(err.Error(), "union differs") {
+			t.Fatal(name, err)
+		}
+	}
+	op.CopyGet.MaxBytes--
+	r.Offset--
+	if err := check(r); err == nil || !strings.Contains(err.Error(), "exceeds requested size") {
+		t.Fatal(err)
 	}
 }

@@ -278,3 +278,30 @@ func TestReplyEchoFields(t *testing.T) {
 		})
 	}
 }
+
+func TestReplyExtentBeyondRequest(t *testing.T) {
+	for _, op := range []Operation{mapExtNativeRequest().Operations[0], sparseReadNativeRequest().Operations[0]} {
+		check := func(offset uint64) error {
+			extent := cephosd.Extent{Offset: offset, Length: 1}
+			r := OperationResult{Code: op.Code, Offset: op.Offset, Length: op.Length}
+			validate := validateMapExtReply
+			if op.Code == ceph.OSDOpMapExt {
+				r.Data = mapExtBytes(extent)
+			} else {
+				r.Data = sparseReadBytes([]byte{1}, extent)
+				validate = validateSparseReadReply
+			}
+			r.PayloadLength = uint32(len(r.Data))
+			return validate(op, r, outputPolicy{success: true})
+		}
+		end := op.Offset + op.Length
+		if err := check(end - 1); err != nil {
+			t.Fatal(err)
+		}
+		for _, offset := range []uint64{op.Offset - 1, end, end + 1} {
+			if err := check(offset); err == nil || !strings.Contains(err.Error(), "range exceeds") {
+				t.Fatal(op.Code, offset, err)
+			}
+		}
+	}
+}

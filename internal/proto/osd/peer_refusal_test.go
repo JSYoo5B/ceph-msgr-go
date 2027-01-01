@@ -365,3 +365,17 @@ func TestScrubReservationOpcode(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPingPaddingLength(t *testing.T) {
+	m, err := EncodeOSDPing(cephosd.OSDPing{Padding: 1}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeOSDPing(m, 0); err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(m.Front[osdPingPrefix:], 2)
+	if _, err := DecodeOSDPing(m, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+}

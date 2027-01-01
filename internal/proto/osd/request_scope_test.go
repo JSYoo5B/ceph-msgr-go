@@ -131,7 +131,7 @@ func TestInactiveOperationFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, edit := range map[string]func(*CopyFromInput){
-		"flags":    func(c *CopyFromInput) { c.Flags = 1 },
+		"flags":    func(c *CopyFromInput) { c.Flags = CopyFromIgnoreOverlay },
 		"fadvise":  func(c *CopyFromInput) { c.SourceFadvise = OpFadviseNoCache },
 		"sequence": func(c *CopyFromInput) { c.TruncateSequence = 1 },
 		"size":     func(c *CopyFromInput) { c.TruncateSize = 1 },
@@ -304,6 +304,27 @@ func TestOperationAdmissionFields(t *testing.T) {
 	}
 	op.Length++
 	if err := validateChecksumOperation(op, 1024); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+}
+
+func TestCopyVectorShape(t *testing.T) {
+	redirect := copyFromOperation(ceph.OSDOpSetRedirect)
+	attr := Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "key"}}
+	if !copyFromVectorAllowed([]Operation{redirect}) || !copyFromVectorAllowed([]Operation{copyFromOperation(ceph.OSDOpCopyFrom), attr}) {
+		t.Fatal("valid copy vector refused")
+	}
+	for name, ops := range map[string][]Operation{"empty": nil, "no copy": {attr}, "redirect suffix": {redirect, attr}} {
+		if copyFromVectorAllowed(ops) {
+			t.Fatal(name)
+		}
+	}
+	assert := Operation{Code: ceph.OSDOpAssertVersion, Version: 1}
+	get := Operation{Code: OpCopyGet, CopyGet: cephosd.CopyGet{MaxBytes: 4096}}
+	if _, err := operationSize(get, []Operation{assert, get}, 8192, new(uint64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := operationSize(get, []Operation{assert, assert, get}, 8192, new(uint64)); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal(err)
 	}
 }
