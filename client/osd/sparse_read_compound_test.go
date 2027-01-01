@@ -45,9 +45,9 @@ func sparseReadCompoundPayload(offset uint64, data []byte) []byte {
 // lengths overrides each reply union's extent length (the returned bytes).
 func sparseReadCompoundMessage(input Request, profile control.OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
 	m := checksumCompoundMessage(input, profile, outputs, results, aggregate, false)
-	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+	first := replyOpsOffset(input.Object.Name)
 	for i := range input.Operations {
-		binary.LittleEndian.PutUint64(m.Front[first+i*38+6+8:], lengths[i])
+		binary.LittleEndian.PutUint64(m.Front[first+i*replyOpBytes+replyOpHeaderBytes+8:], lengths[i])
 	}
 	return m
 }
@@ -175,7 +175,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				}
 				m := sparseReadCompoundMessage(r, profile, outputs, lengths, codes, aggregate)
 				m.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, m); err != nil {
+				if err := peer.writeMessage(m); err != nil {
 					t.Fatal(err)
 				}
 				var got Reply
@@ -261,7 +261,7 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 			}
 			m := sparseReadCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
 			m.Transaction = sent.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			select {
 			case got := <-done:
 				var unknown *messenger.OutcomeUnknownError

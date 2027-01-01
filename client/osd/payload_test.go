@@ -37,7 +37,7 @@ func payloadVector(t testing.TB, kind string, size int) (Request, message.Messag
 		}
 		in.Operations = append(in.Operations, op)
 	}
-	return in, osdXattrSyntheticReply(t, in.Operations, outputs, results, 0, cephosd.FlagOnDisk)
+	return in, syntheticOSDReply(t, in.Operations, outputs, results, 0, cephosd.FlagOnDisk)
 }
 
 // BenchmarkObjectPayload isolates the validated request, the message header
@@ -225,7 +225,7 @@ func TestObjectPayloadSurvivesTrafficAndClose(t *testing.T) {
 		}()
 		sent := peer.next(t)
 		m.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, m); err != nil {
+		if err := peer.writeMessage(m); err != nil {
 			t.Fatal(err)
 		}
 		result := <-done

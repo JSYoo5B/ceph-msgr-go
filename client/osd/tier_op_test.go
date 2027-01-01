@@ -156,7 +156,7 @@ func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Conne
 func tierTestReply(t *testing.T, profile control.OSDProfile, input Request, perOp, code int32, flags uint64) message.Message {
 	t.Helper()
 	if profile == control.OSDProfileObjectHash {
-		return osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)
+		return syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)
 	}
 	return replyV8ProfileMessage(input, make([][]byte, 1), []int32{perOp}, code, flags, false)
 }
@@ -199,7 +199,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				}
 				reply := tierTestReply(t, profile, input, tc.refusal, tc.refusal, cephosd.FlagAck|cephosd.FlagOnDisk)
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
 				got := <-done
@@ -266,7 +266,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 					sent := peer.next(t)
 					reply := tierTestReply(t, profile, input, tc.code, tc.code, tc.flags)
 					reply.Transaction = sent.Transaction
-					if err := osdMapsWrite(peer, reply); err != nil {
+					if err := peer.writeMessage(reply); err != nil {
 						t.Fatal(err)
 					}
 					var got result
@@ -329,7 +329,7 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 				sent := peer.next(t)
 				reply := tierTestReply(t, profile, input, tc.perOp, 0, tc.flags)
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
 				var got result

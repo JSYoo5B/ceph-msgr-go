@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -28,7 +28,7 @@ import (
 // OSDService::reply_op_error keeps only the request's ONDISK bit (src/osd/OSD.cc).
 func nativeCallFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	return prototest.HexFile(t, "../../internal/proto/osd/testdata/"+name+"."+segment+".hex")
+	return osdVectorSegment(t, name, segment)
 }
 
 func nativeCallOperation(mode CallMode, method, input string) Operation {
@@ -138,7 +138,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

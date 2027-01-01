@@ -117,7 +117,7 @@ func backoffTransportControl(t *testing.T, id uint64, op uint8, epoch uint32) me
 func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	_, o, peer, ctx, dials := backoffTransportOpen(t)
 	block := backoffTransportControl(t, 17, cephosd.BackoffBlock, 5)
-	if err := osdMapsWrite(peer, block); err != nil {
+	if err := peer.writeMessage(block); err != nil {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
@@ -130,7 +130,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	default:
 	}
 	// Intervening maps must not replace the epoch copied into ACK_BLOCK.
-	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
+	if err := peer.writeMessage(osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := o.NextMap(ctx); err != nil {
@@ -154,7 +154,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 || rejected.Submission.GlobalID != 42 || rejected.Submission.ClientIncarnation != 9 || rejected.Submission.MapEpoch != 5 || rejected.Submission.Placement == nil || *rejected.Submission.Placement != *request.Placement || rejected.Transaction != 0 || len(rejected.RawFront) != 0 {
 		t.Fatal("blocked object lost known unsent outcome or submission", rejected, err)
 	}
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 17, cephosd.BackoffUnblock, 8)); err != nil {
+	if err := peer.writeMessage(backoffTransportControl(t, 17, cephosd.BackoffUnblock, 8)); err != nil {
 		t.Fatal(err)
 	}
 	released, err := o.NextBackoff(ctx)
@@ -211,7 +211,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	defer cleanuptest.Close(stream)
 	block := backoffTransportControl(t, 22, cephosd.BackoffBlock, 5)
 	block.Transaction = sent.Transaction
-	if err := osdMapsWrite(peer, block); err != nil {
+	if err := peer.writeMessage(block); err != nil {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
@@ -229,7 +229,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	if !errors.Is(got.e, context.Canceled) || !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 		t.Fatal("backoff altered a started request outcome", got.r, got.e)
 	}
-	if err := osdMapsWrite(peer, watchSyntheticEvent(cephosd.WatchEventNotify, stream.cookie, 99, []byte{0, 255}, nil)); err != nil {
+	if err := peer.writeMessage(watchSyntheticEvent(cephosd.WatchEventNotify, stream.cookie, 99, []byte{0, 255}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	notification, err := stream.Next(ctx)
@@ -242,7 +242,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	if command.Type != ceph.TellCommandMessage {
 		t.Fatal("backoff blocked or changed a command", command.Type)
 	}
-	if err := osdMapsWrite(peer, osdCommandReply(command.Transaction, 0, "ok", []byte("native"))); err != nil {
+	if err := peer.writeMessage(osdCommandReply(command.Transaction, 0, "ok", []byte("native"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-commands; err != nil {
@@ -262,13 +262,13 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 	_, o, peer, ctx, _ := backoffTransportOpen(t)
 	for _, op := range []uint8{cephosd.BackoffBlock, cephosd.BackoffUnblock} {
-		if err := osdMapsWrite(peer, backoffTransportControl(t, 31, op, 5)); err != nil {
+		if err := peer.writeMessage(backoffTransportControl(t, 31, op, 5)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// One reader handles control frames in order. A later dequeued map proves
 	// both earlier backoff events were accepted before Close wins its race.
-	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, nil)); err != nil {
+	if err := peer.writeMessage(osdMapsMessage(4, [16]byte{1}, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := o.NextMap(ctx); err != nil {
@@ -304,14 +304,14 @@ func TestOSDBackoffDefaultProfileRejectsConsumerImmediately(t *testing.T) {
 
 func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing.T) {
 	_, o, peer, ctx, _ := backoffTransportOpen(t)
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 61, cephosd.BackoffBlock, 5)); err != nil {
+	if err := peer.writeMessage(backoffTransportControl(t, 61, cephosd.BackoffBlock, 5)); err != nil {
 		t.Fatal(err)
 	}
 	original, err := o.NextBackoff(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 61, cephosd.BackoffUnblock, 9)); err != nil {
+	if err := peer.writeMessage(backoffTransportControl(t, 61, cephosd.BackoffUnblock, 9)); err != nil {
 		t.Fatal(err)
 	}
 	released, err := o.NextBackoff(ctx)
@@ -375,7 +375,7 @@ func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OS
 		m.Version = 6
 	}
 	m.Transaction = sent.Transaction
-	if err := osdMapsWrite(peer, m); err != nil {
+	if err := peer.writeMessage(m); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -390,7 +390,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 				}
 			}
 			_, o, peer, ctx, dials := open(t)
-			if err := osdMapsWrite(peer, backoffTransportControl(t, 91, cephosd.BackoffBlock, 5)); err != nil {
+			if err := peer.writeMessage(backoffTransportControl(t, 91, cephosd.BackoffBlock, 5)); err != nil {
 				t.Fatal(err)
 			}
 			original, err := o.NextBackoff(ctx)
@@ -403,7 +403,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 			}
 			for _, released := range []bool{false, true} {
 				if released {
-					if err := osdMapsWrite(peer, backoffTransportControl(t, 91, cephosd.BackoffUnblock, 9)); err != nil {
+					if err := peer.writeMessage(backoffTransportControl(t, 91, cephosd.BackoffUnblock, 9)); err != nil {
 						t.Fatal(err)
 					}
 					if event, err := o.NextBackoff(ctx); err != nil || !event.Matched {

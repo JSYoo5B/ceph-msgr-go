@@ -4,15 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -149,15 +149,6 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	}
 }
 
-func osdOmapLiteral(t *testing.T, literal string) []byte {
-	t.Helper()
-	data, err := hex.DecodeString(strings.Join(strings.Fields(literal), ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
 func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 	keys, values, bykeys := osdOmapOp(GetOmapKeys), osdOmapOp(GetOmapValues), osdOmapOp(GetOmapValuesByKeys)
 	// Explicit source-derived wire literals are synthetic fault inputs, not
@@ -191,9 +182,9 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		{name: "bykeys unrequested member", op: bykeys, output: "01000000 01000000 61 00000000", invalid: true},
 		{name: "bykeys invented more suffix", op: bykeys, output: "00000000 00", invalid: true},
 		{name: "received output exceeds caller budget", op: Operation{Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}, output: "01000000 01000000 61 00", invalid: true, limit: true},
-		{name: "reply changed encoded input length", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:84], 0) }},
-		{name: "reply changed offset", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
-		{name: "reply changed truncate union", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { m.Front[95] = 1 }},
+		{name: "reply changed encoded input length", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[replyFirstLength:], 0) }},
+		{name: "reply changed offset", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[replyFirstUnion:], 1) }},
+		{name: "reply changed truncate union", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { m.Front[replyFirstUnion+27] = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -217,20 +208,20 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 				t.Fatal("OMAP page did not reach object submission")
 			}
-			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {
+			if tc.input != "" && !bytes.Equal(request.Data, prototest.Hex(t, tc.input)) {
 				t.Fatalf("source literal request bytes changed: %x", request.Data)
 			}
 			// Reuse only the synthetic native-envelope helper; this explicit
 			// reply union length echoes the received encoded input byte count.
 			replyOp := tc.op
 			replyOp.Length = uint64(len(request.Data))
-			data := osdOmapLiteral(t, tc.output)
-			m := osdXattrSyntheticReply(t, []Operation{replyOp}, [][]byte{data}, []int32{tc.result}, tc.code, 0)
+			data := prototest.Hex(t, tc.output)
+			m := syntheticOSDReply(t, []Operation{replyOp}, [][]byte{data}, []int32{tc.result}, tc.code, 0)
 			if tc.edit != nil {
 				tc.edit(&m)
 			}
 			m.Transaction = request.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:
@@ -323,14 +314,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 		{fixture: "omap-native-reply-v6-bykeys-empty-value", ops: []Operation{{Code: GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{cursor}, MaxOutputBytes: 15}}}, lengths: []uint64{11}, outputs: []string{"01000000 03000000 6100ff 00000000"}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-				if err != nil {
-					t.Fatal(err)
-				}
-				return osdOmapLiteral(t, string(p))
-			}
-			front, data := readFixture(tc.fixture, "front"), readFixture(tc.fixture, "data")
+			front, data := osdVectorSegment(t, tc.fixture, "front"), osdVectorSegment(t, tc.fixture, "data")
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -349,12 +333,12 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			if tc.matchNativeRequest {
-				if !bytes.Equal(request.Front, readFixture("omap-native-request-v6-read-all", "front")) || !bytes.Equal(request.Data, readFixture("omap-native-request-v6-read-all", "data")) {
+				if !bytes.Equal(request.Front, osdVectorSegment(t, "omap-native-request-v6-read-all", "front")) || !bytes.Equal(request.Data, osdVectorSegment(t, "omap-native-request-v6-read-all", "data")) {
 					t.Fatal("public OMAP request differs from fresh native front/data")
 				}
 			}
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:
@@ -370,7 +354,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			}
 			var joined []byte
 			for i, result := range got.reply.Operations {
-				output := osdOmapLiteral(t, tc.outputs[i])
+				output := prototest.Hex(t, tc.outputs[i])
 				if result.Code != tc.ops[i].Code || result.Result != 0 || result.Offset != 0 || result.Length != tc.lengths[i] || result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
 					t.Fatal("native raw collection or echoed input union changed", result)
 				}

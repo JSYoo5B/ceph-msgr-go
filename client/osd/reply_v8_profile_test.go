@@ -271,7 +271,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 				case "wrong-compat":
 					m.CompatVersion = 9
 				}
-				_ = osdMapsWrite(peer, m)
+				_ = peer.writeMessage(m)
 			}
 			var got response
 			select {
@@ -346,7 +346,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 			sent := peer.next(t)
 			assertReplicatedRequestProfile(t, profile, sent)
 			input := Request{MapEpoch: r.MapEpoch, Object: Object{Pool: int64(r.PG.Pool)}, Placement: &Placement{PG: PG{Pool: r.PG.Pool, Seed: r.PG.Seed}}, Operations: []Operation{{Code: Opcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}}}
-			data, aggregate := pgListData(), int32(0)
+			data, aggregate := pgListData(1), int32(0)
 			if kind == "end" {
 				aggregate = 1
 			}
@@ -358,7 +358,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 				m = pgListSyntheticReply(t, r, data, aggregate)
 			}
 			m.Transaction = sent.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			got := <-done
 			switch kind {
 			case "v6-forbidden":
@@ -386,7 +386,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 
 func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	_, o, peer, ctx, dials := replyV8ProfileOpen(t)
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, cephosd.BackoffBlock, 5)); err != nil {
+	if err := peer.writeMessage(backoffTransportControl(t, 71, cephosd.BackoffBlock, 5)); err != nil {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
@@ -406,7 +406,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || blocked.Submission.Transaction == 0 {
 		t.Fatal(blocked, err)
 	}
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, cephosd.BackoffUnblock, 6)); err != nil {
+	if err := peer.writeMessage(backoffTransportControl(t, 71, cephosd.BackoffUnblock, 6)); err != nil {
 		t.Fatal(err)
 	}
 	unblock, err := o.NextBackoff(ctx)
@@ -427,7 +427,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	sent := peer.next(t)
 	m := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 	m.Transaction = sent.Transaction
-	_ = osdMapsWrite(peer, m)
+	_ = peer.writeMessage(m)
 	got := <-done
 	if got.err != nil || got.reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal(got.reply, got.err)

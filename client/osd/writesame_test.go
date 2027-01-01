@@ -23,14 +23,14 @@ func writeSameSyntheticReply(t *testing.T, input Request, results []int32, aggre
 	if v8 {
 		m = replyV8ProfileMessage(input, outputs, results, aggregate, flags, false)
 	} else {
-		m = osdXattrSyntheticReply(t, input.Operations, outputs, results, aggregate, flags)
+		m = syntheticOSDReply(t, input.Operations, outputs, results, aggregate, flags)
 	}
 	// Fault-injection reply construction only: the third union u64 is pattern
 	// length, independent of extent truncate fields and output payload length.
-	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+	start := replyOpsOffset(input.Object.Name)
 	for i, op := range input.Operations {
 		if op.Code == WriteSame {
-			binary.LittleEndian.PutUint64(m.Front[start+38*i+22:], uint64(len(op.Data)))
+			binary.LittleEndian.PutUint64(m.Front[start+replyOpBytes*i+replyOpHeaderBytes+16:], uint64(len(op.Data)))
 		}
 	}
 	return m
@@ -51,9 +51,9 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 		{name: "FAILOK with following append", results: []int32{-27, 0}, flags: cephosd.FlagOnDisk, failok: true},
 		{name: "ACK alone", results: []int32{0}, flags: cephosd.FlagAck, invalid: true},
 		{name: "unmasked per-op error", results: []int32{-27}, flags: cephosd.FlagOnDisk, invalid: true},
-		{name: "changed pattern echo", results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[84:], 2) }},
-		{name: "changed logical extent", results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:], 3) }},
-		{name: "nonzero padding", results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[92] = 1 }},
+		{name: "changed pattern echo", results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[replyFirstUnion+16:], 2) }},
+		{name: "changed logical extent", results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[replyFirstLength:], 3) }},
+		{name: "nonzero padding", results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[replyFirstUnion+24] = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -82,7 +82,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 			if tc.failok {
 				wantData = append(wantData, 9)
 			}
-			if !bytes.Equal(sent.Data, wantData) || binary.LittleEndian.Uint32(sent.Front[8:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
+			if !bytes.Equal(sent.Data, wantData) || binary.LittleEndian.Uint32(sent.Front[requestFlagsOffset:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 				t.Fatal("pattern was expanded or modes changed", sent.Data)
 			}
 			reply := writeSameSyntheticReply(t, input, tc.results, tc.aggregate, tc.flags, false)
@@ -90,7 +90,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(&reply)
 			}
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
@@ -136,7 +136,7 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 		sent := peer.next(t)
 		reply := writeSameSyntheticReply(t, input, []int32{0}, 0, cephosd.FlagOnDisk, true)
 		reply.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, reply); err != nil {
+		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
 		got := <-done

@@ -6,12 +6,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // These synthetic peers send independently generated native envelopes: the
@@ -77,7 +78,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 					t.Fatal("public native request differs")
 				}
 				front, data := nativeAllocHintFixture(t, tc.reply+tc.suffix, "front"), nativeAllocHintFixture(t, tc.reply+tc.suffix, "data")
-				_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
+				_ = peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 				got := <-done
 				if tc.code < 0 {
 					var unknown *messenger.OutcomeUnknownError

@@ -20,6 +20,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+const (
+	v9TraceStart = 87
+	v9TraceEnd   = v9TraceStart + 7
+)
+
 func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.T) {
 	c, peers, dials := reconnectProfileTestClient(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -49,7 +54,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		input.Operations = []Operation{{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: action, Generation: generation}}}
 		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 		reply.Transaction = req.Transaction
-		if err := osdMapsWrite(peer, reply); err != nil {
+		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -165,7 +170,7 @@ func assertReplicatedRequestProfile(t *testing.T, profile control.OSDProfile, m 
 		t.Fatal("profile selected another request envelope", profile, m)
 	}
 	if profile.RequestV9() {
-		if len(m.Front) < 94 || !bytes.Equal(m.Front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {
+		if len(m.Front) < v9TraceEnd || !bytes.Equal(m.Front[v9TraceStart:v9TraceEnd], []byte{1, 1, 1, 0, 0, 0, 0}) {
 			t.Fatal("public v9 did not emit canonical empty OTEL")
 		}
 		if binary.LittleEndian.Uint64(m.Front[len(m.Front)-8:])&(1<<49|1<<57|1<<58) != (1<<49 | 1<<57 | 1<<58) {
@@ -260,7 +265,7 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 		t.Fatal("v9 backoff fell back to v8 parser", err)
 	}
 	m.Front = bytes.Clone(m.Front)
-	m.Front[93] = 1
+	m.Front[v9TraceEnd-1] = 1
 	if err := o.beforeWriteBackoff(m); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("nonempty trace escaped installed v9 writer gate", err)
 	}
@@ -318,7 +323,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 	defer stop()
 	go func() { _, _ = o.Request(pending, r) }()
 	m := peer.next(t)
-	if m.Type != 42 || m.Version != 9 || m.Transaction != 1 || int8(m.Front[23]) != -1 {
+	if m.Type != ceph.OSDOpMessage || m.Version != 9 || m.Transaction != 1 || int8(m.Front[23]) != -1 {
 		t.Fatal("first frame after the refusal is not the replicated v9 request", m.Type, m.Version, m.Transaction, m.Front[23])
 	}
 }

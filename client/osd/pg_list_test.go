@@ -21,7 +21,10 @@ import (
 func pgListRequest() PGListRequest {
 	return PGListRequest{MapEpoch: 11, PG: PGListTarget{Pool: 7, Seed: 0}, Namespace: "tenant", Count: 2, StartEpoch: 9, MaxOutputBytes: 512}
 }
-func pgListData() []byte {
+
+const pgReplySeed = 4 + 1 + 8 // empty object, PG version and pool
+
+func pgListData(count uint32) []byte {
 	c := wire.Encoder{}
 	c.String("route")
 	c.String("last")
@@ -32,7 +35,7 @@ func pgListData() []byte {
 	c.U64(7)
 	b := wire.Encoder{}
 	b.Struct(4, 3, c.Data)
-	b.U32(1)
+	b.U32(count)
 	b.String("tenant")
 	b.String("one")
 	b.String("route")
@@ -51,12 +54,11 @@ func pgSyntheticReply(t *testing.T, seed uint32, op Operation, data []byte, code
 	if code < 0 {
 		result = code
 	}
-	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, cephosd.FlagOnDisk|cephosd.FlagAck)
+	m := syntheticOSDReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, cephosd.FlagOnDisk|cephosd.FlagAck)
 	// This independent synthetic helper's object identity is osd-codec (9 bytes).
 	n := int(binary.LittleEndian.Uint32(m.Front))
 	m.Front = append(make([]byte, 4), m.Front[4+n:]...)
-	const seedOffset = 4 + 1 + 8 // empty object, PG version and pool
-	binary.LittleEndian.PutUint32(m.Front[seedOffset:], seed)
+	binary.LittleEndian.PutUint32(m.Front[pgReplySeed:], seed)
 	return m
 }
 func TestOSDPGListLocalRejectionNeverSends(t *testing.T) {
@@ -116,7 +118,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			done := make(chan outcome, 1)
 			go func() { reply, err := o.ListPG(ctx, r); done <- outcome{reply, err} }()
 			sent := peer.next(t)
-			data, code := pgListData(), int32(0)
+			data, code := pgListData(1), int32(0)
 			switch kind {
 			case "end":
 				code = 1
@@ -128,14 +130,14 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			case "unknown-result":
 				code = 2
 			case "count":
-				binary.LittleEndian.PutUint32(data[6+6+5+4+4+4+8+4+1+4+6+8:], 2)
+				data = pgListData(2)
 			}
 			reply := pgListSyntheticReply(t, r, data, code)
 			reply.Transaction = sent.Transaction
 			if kind == "identity" {
-				reply.Front[13]++
+				reply.Front[pgReplySeed]++
 			}
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			switch kind {
 			case "page", "end":

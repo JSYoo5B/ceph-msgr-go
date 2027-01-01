@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -29,11 +29,7 @@ import (
 // SETALLOCHINT handler always returns 0, so no live ENOSPC source is claimed.
 func nativeAllocHintFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return osdOmapLiteral(t, string(p))
+	return osdVectorSegment(t, name, segment)
 }
 
 // The pinned native set_alloc_hint builder always adds per-op FAILOK, so the
@@ -142,7 +138,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

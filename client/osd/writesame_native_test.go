@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
@@ -49,7 +50,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			}
 			name := "writesame-native-reply-v6-" + kind
 			front, data := nativeAllocHintFixture(t, name, "front"), nativeAllocHintFixture(t, name, "data")
-			if err := osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data}); err != nil {
+			if err := peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data}); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

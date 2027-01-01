@@ -137,7 +137,7 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *Connection, p *osd
 	}
 	o.client.core.Mu.Unlock()
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchRegister, Generation: generation, TimeoutSeconds: 37}}
-	if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
+	if err := p.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -165,10 +165,10 @@ func reconnectReply(t *testing.T, p *osdTestPeer, req message.Message, w *WatchS
 	}
 	reply := watchSyntheticReply(t, req, op, nil)
 	if code < 0 {
-		binary.LittleEndian.PutUint32(reply.Front[38:42], uint32(code))
-		binary.LittleEndian.PutUint32(reply.Front[104:108], uint32(code))
+		binary.LittleEndian.PutUint32(reply.Front[replyCode:], uint32(code))
+		binary.LittleEndian.PutUint32(reply.Front[singleOpResult:], uint32(code))
 	}
-	if err := osdMapsWrite(p, reply); err != nil {
+	if err := p.writeMessage(reply); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -231,7 +231,7 @@ func TestOSDWatchReconnectFencesOldSessionAndPreservesAcceptedEvents(t *testing.
 	// Notifications may arrive on the new connection before RECONNECT's reply.
 	event := watchSyntheticEvent(cephosd.WatchEventNotify, watch.Cookie(), 92, []byte{0, 255}, nil)
 	event.Transaction = req.Transaction
-	if err := osdMapsWrite(nextPeer, event); err != nil {
+	if err := nextPeer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	reconnectReply(t, nextPeer, req, pending, 0)
@@ -334,7 +334,7 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := p.next(t)
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing}}
-	if err := osdMapsWrite(p, watchSyntheticReply(t, ping, op, nil)); err != nil {
+	if err := p.writeMessage(watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-pinged; err != nil {
@@ -483,7 +483,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				go func() { _, e := watch.Unwatch(ctx, 11); finished <- e }()
 				req := p.next(t)
 				op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchUnwatch}}
-				if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
+				if err := p.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 					t.Fatal(err)
 				}
 				if err := <-finished; err != nil {

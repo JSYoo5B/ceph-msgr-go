@@ -28,7 +28,7 @@ func testConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	held := &clienttest.DetachedCleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
+	held := &clienttest.CleanupConn{Detached: true, Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	started := make(chan struct{})
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") {

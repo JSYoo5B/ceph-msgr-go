@@ -89,7 +89,7 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				}
 				// A complete peer write can race with receiver-triggered Close.
 				// The resulting error is checked at the operation, not here.
-				_ = osdMapsWrite(peer, controlMessage)
+				_ = peer.writeMessage(controlMessage)
 				var got response
 				select {
 				case got = <-finished:

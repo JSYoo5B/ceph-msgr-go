@@ -139,7 +139,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			}
 			packed := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpSetChunk)
 			packed = binary.LittleEndian.AppendUint32(packed, osdproto.OpWithReference)
-			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[8:]) != 8 {
+			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[requestFlagsOffset:]) != 8 {
 				t.Fatal("SET_CHUNK operation or indata not transmitted", sent.Data)
 			}
 			// A failed target reference is answered with the increment's code as
@@ -147,12 +147,12 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// live); both pass through unchanged.
 			var reply message.Message
 			if profile == control.OSDProfileObjectHash {
-				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
+				reply = syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
 			} else {
 				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk, false)
 			}
 			reply.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
@@ -215,12 +215,12 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				sent := peer.next(t)
 				var reply message.Message
 				if profile == control.OSDProfileObjectHash {
-					reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
+					reply = syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
 				} else {
 					reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{0}, 0, tc.flags, false)
 				}
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
 				var got result

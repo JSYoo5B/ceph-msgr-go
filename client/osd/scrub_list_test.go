@@ -59,7 +59,7 @@ func TestListInconsistent(t *testing.T) {
 		}
 		m := pgSyntheticReply(t, r.PG.Seed, Operation{Code: Opcode(ceph.OSDOpScrubList)}, data, code)
 		m.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, m); err != nil {
+		if err := peer.writeMessage(m); err != nil {
 			t.Fatal(err)
 		}
 		got := <-done

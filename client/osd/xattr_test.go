@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -161,52 +158,6 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	}
 }
 
-// Construct fault-injection replies within an independently checked native
-// envelope. These synthetic unions/results are not native encoder proof or
-// observed server behavior. Native fixture/interoperability tests are separate.
-func osdXattrSyntheticReply(t testing.TB, ops []Operation, outputs [][]byte, results []int32, aggregate int32, flags uint64) message.Message {
-	t.Helper()
-	base := osdValidationFixture(t, "reply-v6-success")
-	e := wire.Encoder{Data: bytes.Clone(base.Front[:62])}
-	binary.LittleEndian.PutUint64(e.Data[30:38], flags)
-	binary.LittleEndian.PutUint32(e.Data[38:42], uint32(aggregate))
-	binary.LittleEndian.PutUint32(e.Data[58:62], uint32(len(ops)))
-	var data []byte
-	for i, op := range ops {
-		e.U16(uint16(op.Code))
-		e.U32(uint32(op.Flags))
-		switch op.Code {
-		case GetXattr, GetXattrs, CompareXattr, SetXattr, RemoveXattr:
-			e.U32(uint32(len(op.Xattr.Name)))
-			valueLength := len(op.Data)
-			if op.Code == GetXattr {
-				valueLength = len(outputs[i])
-			}
-			e.U32(uint32(valueLength))
-			e.U8(uint8(op.Xattr.Comparison))
-			mode := uint8(0)
-			if op.Code == CompareXattr {
-				mode = uint8(op.Xattr.Mode)
-			}
-			e.U8(mode)
-			e.Raw(make([]byte, 18))
-		default:
-			e.U64(op.Offset)
-			e.U64(op.Length)
-			e.U64(op.TruncateSize)
-			e.U32(op.TruncateSequence)
-		}
-		e.U32(uint32(len(outputs[i])))
-		data = append(data, outputs[i]...)
-	}
-	e.U32(0)
-	for _, result := range results {
-		e.U32(uint32(result))
-	}
-	e.Raw(base.Front[150:])
-	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
-}
-
 func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T) {
 	mapBytes := []byte{1, 0, 0, 0, 4, 0, 0, 0, '_', 0xff, 'a', 'b', 3, 0, 0, 0, 0, 0xff, 10}
 	for _, tc := range []struct {
@@ -230,11 +181,11 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 		{name: "ordinary negative comparison in success", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, flags: cephosd.FlagOnDisk, invalid: true},
 		{name: "mixed SET ACK only", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{0}, nil}, results: []int32{0, 0}, flags: cephosd.FlagAck, invalid: true},
 		{name: "GET exceeds caller budget after sent mutation", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{make([]byte, 33), nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, wantLimit: true},
-		{name: "GET normalized length mismatch", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[72:76], 1) }},
-		{name: "changed echoed name length", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[68:72], 5) }},
+		{name: "GET normalized length mismatch", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[replyFirstUnion+4:], 1) }},
+		{name: "changed echoed name length", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[replyFirstUnion:], 5) }},
 		{name: "SET returns unexpected output", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{{1}}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true},
-		{name: "nonzero packed reserved byte", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[78] = 1 }},
-		{name: "different comparison mode", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{1, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[77] = 2 }},
+		{name: "nonzero packed reserved byte", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[replyFirstUnion+10] = 1 }},
+		{name: "different comparison mode", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{1, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[replyFirstUnion+9] = 2 }},
 		{name: "truncated mixed reply data", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Data = m.Data[:1] }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -258,12 +209,12 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 			if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 				t.Fatal("xattr vector was not sent", request)
 			}
-			m := osdXattrSyntheticReply(t, tc.ops, tc.outputs, tc.results, tc.aggregate, tc.flags)
+			m := syntheticOSDReply(t, tc.ops, tc.outputs, tc.results, tc.aggregate, tc.flags)
 			if tc.edit != nil {
 				tc.edit(&m)
 			}
 			m.Transaction = request.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:
@@ -346,18 +297,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 		{fixture: "xattr-native-reply-v6-rm-refused", ops: []Operation{{Code: RemoveXattr, Xattr: XattrInput{Name: "_remove"}}}, results: []int32{-2}, code: -2},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			read := func(segment string) []byte {
-				p, err := os.ReadFile("../../internal/proto/osd/testdata/" + tc.fixture + "." + segment + ".hex")
-				if err != nil {
-					t.Fatal(err)
-				}
-				p, err = hex.DecodeString(strings.TrimSpace(string(p)))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return p
-			}
-			front, data := read("front"), read("data")
+			front, data := osdVectorSegment(t, tc.fixture, "front"), osdVectorSegment(t, tc.fixture, "data")
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -376,7 +316,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

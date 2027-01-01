@@ -276,7 +276,7 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := oldPeer.next(t)
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing, Generation: 5}}
-	if err := osdMapsWrite(oldPeer, watchSyntheticReply(t, ping, op, nil)); err != nil {
+	if err := oldPeer.writeMessage(watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	select {
