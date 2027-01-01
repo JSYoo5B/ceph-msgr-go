@@ -34,7 +34,7 @@ To see what your branch would run, which file selected each case and what the pl
 python3 .github/scripts/tests.py list --changed origin/develop
 ```
 
-A pull request to `develop` uses the default release, the first of the
+Apart from [mixed cases](#mixed-releases), a pull request to `develop` uses the default release, the first of the
 [tested releases](#tested-releases). The changed paths decide:
 
 | Changed path | Tests |
@@ -92,7 +92,7 @@ per line:
 /ci drop osd                         stop requiring it
 ```
 
-- A selection is `smoke`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
+- A selection is `smoke`, `mixed`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
   `rgw`), a test name or a name pattern. Patterns also reach manual tests, such
   as the 60-minute soak runs. The name of a test that only runs with others
   chooses every cluster that runs it.
@@ -135,6 +135,39 @@ edited one: delete it and write a new comment.
 
 If GitHub fails while the comments or results are read, the status becomes an error,
 even if it had passed. It links to the run that failed: run its failed job again.
+
+## Mixed releases
+
+`/ci run mixed on 21.2.2` chooses all automatic mixed cases whose MONs
+run that patch. Use `python3 .github/scripts/tests.py list mixed --release 21.2.2`
+to see their names. A selection with no matching pair fails. The comment
+planner uses the base branch's script, so it understands this keyword only
+after the planner change reaches that branch.
+
+A change to a declaring file or a test in its shared `run=` adds the
+affected mixed cases beyond smoke. A fixture change adds all automatic
+pairs. Periodic samples them under their full case names. A pull request
+to `main` runs all automatic pairs and release evidence requires their job
+titles. The runner pulls both pins. Automatic cases follow the full CI
+patch of each family. Manual cases keep their declared patches.
+
+The table gives job counts from the release plan and elapsed times from
+a Linux amd64 run with cached images. Times include cluster setup and
+teardown and sum the cases in a job. The release plan can run jobs in
+parallel.
+
+| MON or source | Other build | Jobs | Measured time per job |
+| --- | --- | ---: | --- |
+| 21.2.2 | 19.2.8 peers | 4 | Control 94 s, OSD about 100 s, MDS 134 s, RBD 127 s |
+| 19.2.8 | 17.2.8 peers | 4 | Control 84 s, OSD about 80 s, MDS 121 s, RBD 121 s |
+| 21.2.2 | 20.2.6 peers | 4 | OSD 459 s, MGR 148 s, MDS 288 s, MON 162 s |
+| 19.2.8 | 20.2.6 mirror site | 1 | 486 s |
+| 20.2.6 | 19.2.8 gateway | 1 | 57 s |
+
+For the upgrade, use `python3 .github/scripts/tests.py run TestCephRollingUpgradeIntegration --release 17.2.8`
+or select source 19.2.8 for the upgrade to 21.2.2. To reverse the mirror,
+list `TestCephRBDMirrorPathRecoveryIntegration` on 20.2.6 and pass the full
+quoted case name to `run` with the same `--release`.
 
 ## Reading a failing run
 
