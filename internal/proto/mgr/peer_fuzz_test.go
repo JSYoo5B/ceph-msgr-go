@@ -32,6 +32,19 @@ func FuzzPeerMessages(f *testing.F) {
 		case ceph.MgrUpdateMessage:
 			prototest.CheckPeer(t, m, DecodeMgrDaemonUpdate)
 		case ceph.MgrCloseMessage:
+			if service, daemon, err := DecodeMgrClose(m, limit); err == nil {
+				prototest.CheckSize(t, []string{service, daemon}, len(m.Front))
+				// Locally registered names have a narrower profile than received names.
+				if request, err := MgrClose(service, daemon); err == nil {
+					s, d, err := DecodeMgrClose(request, limit)
+					if err != nil || s != service || d != daemon {
+						t.Fatal("close identity changed", err)
+					}
+				}
+			} else if service != "" || daemon != "" {
+				t.Fatal("partial close identity")
+			}
+
 			prototest.CheckRoundTrip(t, m, DecodeMgrDaemonClose, func(v MgrDaemonClose, _ uint32) (message.Message, error) { return MgrCloseEcho(v) })
 		case ceph.MgrReportMessage:
 			prototest.CheckRoundTrip(t, m, DecodeMgrDaemonReport, EncodeMgrDaemonReport)
