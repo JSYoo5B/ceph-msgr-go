@@ -73,3 +73,57 @@ func BenchmarkCompressedFrame(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkCompressedRead(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		size int
+	}{{"4KiB", 4096}, {"1MiB", 1 << 20}} {
+		b.Run(tc.name, func(b *testing.B) {
+			var stream bytes.Buffer
+			w := NewWriter(&stream, 0)
+			if err := w.EnableCompression(CompAlgZstd, 0); err != nil {
+				b.Fatal(err)
+			}
+			data := bytes.Repeat([]byte("abcd"), tc.size/4)
+			if err := w.Write(MessageFrame(message.Message{Data: data})); err != nil {
+				b.Fatal(err)
+			}
+			var input bytes.Reader
+			r := NewReader(&input, 0)
+			if err := r.EnableCompression(CompAlgZstd); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.SetBytes(int64(tc.size))
+			for b.Loop() {
+				input.Reset(stream.Bytes())
+				f, err := r.Read()
+				if err != nil || !bytes.Equal(f.Segments[3], data) {
+					b.Fatal("compressed data mismatch", err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkZstdParallel(b *testing.B) {
+	data := bytes.Repeat([]byte("parallel"), 8192)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			p, err := compressSegment(CompAlgZstd, data)
+			if err != nil {
+				b.Error(err)
+				return
+			}
+			got, err := decompressSegment(CompAlgZstd, p, uint64(len(data)))
+			if err != nil || !bytes.Equal(got, data) {
+				b.Error("parallel round trip", err)
+				return
+			}
+		}
+	})
+}

@@ -89,3 +89,25 @@ func benchmarkFrameRead(b *testing.B, f Frame, secure bool) {
 		remaining -= n
 	}
 }
+
+func BenchmarkJoinedWrites(b *testing.B) {
+	w := NewWriter(io.Discard, 0)
+	m := message.Message{Front: make([]byte, 117)}
+	frame := MessageFrame(m)
+	const batch = 16
+	b.ReportAllocs()
+	b.SetBytes(batch * int64(m.FrameSize()))
+	for b.Loop() {
+		for range batch {
+			if !w.CanHold(m.FrameSize()) {
+				b.Fatal("batch no longer fits")
+			}
+			if err := w.Hold(frame); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err := w.Flush(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
