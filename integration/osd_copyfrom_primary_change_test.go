@@ -339,20 +339,15 @@ func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osdID i
 // deadline even while an observation of the paused cluster is outstanding.
 func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osdID int32, deadline time.Time) {
 	t.Helper()
-	lease := leaseDaemon(t, r.dir, "osd", strconv.Itoa(int(osdID)), deadline)
-	if err := r.pauseReplica(ctx, osdID, lease); err != nil {
-		t.Fatal("pause", osdID, err)
-	}
-}
-
-func (r *copyPrimaryRecovery) pauseReplica(ctx context.Context, osdID int32, lease *testcluster.DaemonLease) error {
 	r.frozen[osdID] = true
 	if r.leases == nil {
 		r.leases = map[int32]*testcluster.DaemonLease{}
 	}
+	lease := leaseDaemon(t, r.dir, "osd", strconv.Itoa(int(osdID)), deadline)
 	r.leases[osdID] = lease
-	_, err := lease.Pause(ctx)
-	return err
+	if _, err := lease.Pause(ctx); err != nil {
+		t.Fatal("pause", osdID, err)
+	}
 }
 
 // thaw resumes a paused OSD in place, which the tests do while it is well
