@@ -87,7 +87,7 @@ def observe(rados, cluster, root, request):
         raise RuntimeError("bounded native LISTSNAPS failed")
     listing = json.loads(result.stdout)
     # The rados tool of Squid is the first to print seq (src/tools/rados/rados.cc).
-    seq = request["snap_id"] if native_env.ORACLE_RELEASE["number"] >= 19 else None
+    seq = request["snap_id"] if native_env.observed_release("osd")["number"] >= 19 else None
     if listing.get("name") != name or listing.get("seq") != seq:
         raise ValueError("native clone listing identity differs")
     states["list_snaps"] = listing

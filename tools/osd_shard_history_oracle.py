@@ -142,7 +142,7 @@ def info_fields(document, spg):
         raise HistoryError("offline info is for %r, not %s" % (str(document["pgid"])[:40], spg))
     names = ("shard", "partial_writes_last_complete", "partial_writes_last_complete_epoch")
     shard, records, epoch = (document.get(name) for name in names)
-    if native_env.ORACLE_RELEASE["number"] < 20 and "s" in spg and not set(names) & set(document):
+    if native_env.observed_release("osd")["number"] < 20 and "s" in spg and not set(names) & set(document):
         # Before Tentacle only the PG ID names the shard, and there are no partial writes.
         shard, records, epoch = spg.rpartition("s")[2], [], "0"
     if not isinstance(shard, str) or not re.fullmatch(r"0|[1-9][0-9]{0,2}", shard) or int(shard) >= MAX_SHARD_ID:
