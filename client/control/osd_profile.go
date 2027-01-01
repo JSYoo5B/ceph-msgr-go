@@ -75,12 +75,9 @@ const (
 	// and strict v8/compat2 replies with explicit replicated placement. The
 	// request carries the canonical empty OTEL envelope (version 1, compat 1,
 	// length 1, is_valid false), as a native build without Jaeger sends it;
-	// nonempty trace input, CRUSH, erasure coding, automatic routing and
-	// uncertain-request replay are not provided. An erasure-coded placement
-	// is refused with cephosd.ErrOperation (package ceph/osd)
-	// before the request takes the call slot, consults the MON session or is
-	// given a transaction ID: the v9 request codec sends only NO_SHARD, so
-	// an EC shard has no encoding here.
+	// nonempty trace input, CRUSH, automatic routing and uncertain-request
+	// replay are not provided. PG and scrub listings carry the caller's
+	// erasure-coded shard in spg_t as in v8.
 	OSDProfileReplicatedPGRequestV9ReplyV8
 )
 

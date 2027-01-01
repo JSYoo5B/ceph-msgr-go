@@ -72,9 +72,6 @@ func decodeReplicatedAdmissionTarget(m message.Message, limit uint32, version ui
 		if valid != 0 {
 			d.Fail(ErrRequest)
 		}
-		if target.Shard != -1 {
-			d.Fail(ErrRequest)
-		}
 	}
 	d.Raw(12) // repeated incarnation and mtime seconds/nanoseconds.
 	locatorStart := len(m.Front) - d.Remaining()
