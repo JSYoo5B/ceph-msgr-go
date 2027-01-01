@@ -180,5 +180,22 @@
     }
   },
   "testcontainers_version": "github.com/JSYoo5B/ceph-testcontainers-go v0.2.0",
-  "validation": "Independent Python field encoding; native decoder acceptance and envelope re-export only. Message::encode retains nonempty decoded front and does not rerun encode_payload."
+  "validation": "Independent Python field encoding; native decoder acceptance and envelope re-export only. Message::encode retains nonempty decoded front and does not rerun encode_payload.",
+  "kind": "decoder",
+  "suite": "osd_mutation_v6",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "mutation-reply-v6-all-success.front": "fd32a8f91a5107035235adcc7553efc43136f14be275182b464bb0210463036f",
+    "mutation-reply-v6-all-success.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mutation-reply-v6-cmpext-mismatch.front": "cd84b5c4b38307fdf213ed3eb565ebe8155a29500dbc7559eea3716e3421cc83",
+    "mutation-reply-v6-cmpext-mismatch.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mutation-reply-v6-exclusive-eexist.front": "ea7ad3da9b11f6e28ae3e56d1b39a19c9c5bb7f26d8854a42663719a29f94464",
+    "mutation-reply-v6-exclusive-eexist.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mutation-reply-v6-zero-as-truncate.front": "437220ca65472cc98c8e12c9298f5cc012dee3c76d444c8a425419626117db7f",
+    "mutation-reply-v6-zero-as-truncate.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mutation-request-v6-all.front": "b0c1f42e7ca84558e4c00cd6edd9b49b79dbcb868411f27274404a7a0a249662",
+    "mutation-request-v6-all.data": "3466fdfe401d81c0c7185ed249122f9d2b5bfd0628e6a915c190e261042816ad"
+  },
+  "receipt_sha256": "5b0625334176add3eb469190407ec8bcacd14230f94e3a46787f567c62f6ced6"
 }

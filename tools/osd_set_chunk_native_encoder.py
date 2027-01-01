@@ -11,14 +11,14 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_set_chunk_native_encoder"
 # Default implemented features: a plain replicated pool needs no cache-pool
 # capability for SET_CHUNK, so bit 35 is absent.
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("chunk", "chunk-located", "nonzero-source", "without-reference")
 ONDISK, READ, RETURNVEC = 0x4, 0x10, 0x4000000
 SET_CHUNK, WITH_REFERENCE = 0x8228, 0x80
@@ -63,17 +63,6 @@ def expected_set_chunk(shape):
     src_offset, src_length, pool, key, namespace, oid, tgt_offset, _ = MODEL[shape]
     return dict(src_offset=src_offset, src_length=src_length, tgt_pool=pool, tgt_key=key,
                 tgt_namespace=namespace, tgt_hash=-1, tgt_oid=oid, tgt_offset=tgt_offset)
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def collect(output):

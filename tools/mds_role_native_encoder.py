@@ -8,25 +8,17 @@ the MDS daemon role, those an MDS sends (MMDSBeacon in the boot and standby
 states, MMDSLoadTargets, MRemoveSnaps) and those a MON answers with
 (MMDSBeacon, MRemoveSnaps, the null MMDSMap and a standby's own null
 MMDSMap), with native encoders, and checks each with a fresh native
-decoder. Run it in an owned disposable container of the pinned image, with
-a writable tools mount (the bootstrap touches its wrapper):
+decoder. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mds_role_native_encoder.py --work /work \\
-        --wrapper /tools/mds_role_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/mds/testdata keeps it as
-mds-role-native-provenance.json.
+    python3 tools/native_vectors.py compare mds_role 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat, priority)
 SHAPES = {"beacon-boot": (100, 8, 6, 196), "beacon-standby": (100, 8, 6, 196), "beacon-reply": (100, 8, 6, 196),
           "load-targets": (0x20a, 1, 1, 127), "remove-snaps": (90, 1, 1, 127), "remove-snaps-reply": (90, 1, 1, 127),

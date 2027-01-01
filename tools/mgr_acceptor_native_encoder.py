@@ -7,15 +7,9 @@ matching native library. The wrapper runs the native service side of the
 CephX authorizer exchange (cephx_verify_authorizer) against a native
 authorizer, records native refusals, plaintext and aes encodings of the
 service-side structures, and assembles the acceptor's msgr2.1 control frames
-natively, plus the WAIT frame the client session refuses. Run it in an owned disposable container of the pinned image, with
-a writable tools mount (the bootstrap touches its wrapper):
+natively, plus the WAIT frame the client session refuses. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mgr_acceptor_native_encoder.py --work /work \\
-        --wrapper /tools/mgr_acceptor_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/cephx/testdata keeps it as
-mgr-acceptor-native-provenance.json.
+    python3 tools/native_vectors.py compare mgr_acceptor 20.2.4
 """
 import argparse
 import json

@@ -19,16 +19,11 @@ import (
 	"testing"
 )
 
-// The OSD role's messages compared with native vectors. Regenerate
-// testdata/osd-role-native-provenance.json on a Linux amd64 Docker host
-// with the tools directory mounted writable at /tools and a cache or empty
-// directory at /work:
+// The OSD role's messages compared with native vectors. Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/osd_role_native_encoder.py --work /work --wrapper /tools/osd_role_native_encoder.cc
+//	python3 tools/native_vectors.py compare osd_role 20.2.4
 //
-// The last JSON line of its output is the provenance file. Every vector
+// Every vector
 // comes from a fresh native message through Message::encode, decoded again
 // natively before it was written; the OSD-to-MON messages were encoded for
 // the OSD-role MON mask before OSDMAP_ENC was added for incoming maps.

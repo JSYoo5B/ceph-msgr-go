@@ -15,6 +15,7 @@
 // it answers a beacon of an unknown GID with
 // (MDSMap::create_null_mdsmap) and the null map holding only a standby's
 // own entry at its standby epoch (MDSMonitor::check_sub).
+#include "native_bytes.h"
 #include "native_features.h"
 #include "include/ceph_features.h"
 #include "messages/MMDSBeacon.h"
@@ -41,17 +42,8 @@ const mds_gid_t gid(4242);
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -76,11 +68,11 @@ std::string emit(const std::filesystem::path& root, const std::string& name,
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << "\n";
   return message->get_payload().to_str();
@@ -98,7 +90,7 @@ boost::intrusive_ptr<T> redecode(const Message& source, const std::string& front
 }
 
 void decoded(const std::filesystem::path& root, const std::string& name, const std::string& fields) {
-  write(root / (name + ".decoded.json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".decoded.json"), "{" + fields + "}\n");
 }
 
 CompatSet beacon_compat() {

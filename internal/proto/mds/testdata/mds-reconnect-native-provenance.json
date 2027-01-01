@@ -250,5 +250,20 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "three freshly constructed native MClientReconnect v5/compat4 messages filled with add_cap/add_snaprealm/mark_more, canonically Message::encode encoded once and separately decoded from their data segment; empty front and middle required and decoded objects never re-encoded",
-  "wrapper_sha256": "b84ce974e022f98643a63be4d3d4cf66db0cd7e769e8d2d06b13c6501cf5dd89"
+  "wrapper_sha256": "b84ce974e022f98643a63be4d3d4cf66db0cd7e769e8d2d06b13c6501cf5dd89",
+  "suite": "mds_reconnect",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "mds-reconnect-native-reconnect-empty.header": "452effafe774244deeb4075008d570171375fdabd324458c0c96880f965c474b",
+    "mds-reconnect-native-reconnect-empty.front": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-reconnect-native-reconnect-empty.data": "54aa08dffd2213d42c27cd45b15d5f8ec07979370022427034b0da04b34a4472",
+    "mds-reconnect-native-reconnect-more.header": "452effafe774244deeb4075008d570171375fdabd324458c0c96880f965c474b",
+    "mds-reconnect-native-reconnect-more.front": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-reconnect-native-reconnect-more.data": "eb0ae121a8e9166ca350e9435260ee93219eac2cea2ee565c99304c27e64402e",
+    "mds-reconnect-native-reconnect-two-caps.header": "452effafe774244deeb4075008d570171375fdabd324458c0c96880f965c474b",
+    "mds-reconnect-native-reconnect-two-caps.front": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-reconnect-native-reconnect-two-caps.data": "6646a45032f61b471d7f4975b343e704b8d92eb9091b87c389d8eec6c180424c"
+  },
+  "receipt_sha256": "dcd7918484cbea0f6de040dec382090104822b9717124bd65072d1edd2255192"
 }

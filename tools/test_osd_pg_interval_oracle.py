@@ -463,7 +463,7 @@ class ModeTest(unittest.TestCase):
     def run_mode(self, **request):
         request = dict({"slot": 2, "object": "ec-partial-write-history"}, **request)
         with patch.object(oracle.mutation, "collect_placement", side_effect=self.place):
-            return oracle.mode_pginterval(self.rados, None, request, None, clock=lambda: self.now, sleep=self.sleep)["pg_interval"]
+            return oracle.HANDLERS["pginterval"](self.rados, None, request, None, clock=lambda: self.now, sleep=self.sleep)["pg_interval"]
 
     def test_repeer_sends_one_command_and_observes_until_the_pg_settles(self):
         # The starting point takes three placement reads. Then one
@@ -620,7 +620,7 @@ class StateModeTest(ModeTest):
     def run_state(self, **request):
         request = dict({"slot": 2, "object": "ec-partial-write-history"}, **request)
         with patch.object(oracle.mutation, "collect_placement", side_effect=self.place):
-            return oracle.mode_pgstate(self.rados, None, request, None, clock=lambda: self.now)["pg_state"]
+            return oracle.HANDLERS["pgstate"](self.rados, None, request, None, clock=lambda: self.now)["pg_state"]
 
     def test_pgstate_observes_once_without_a_command_or_judgement(self):
         placement = dict(ORIGIN, epoch=30, up=PEERED, acting=PEERED)
@@ -663,7 +663,7 @@ class WatchersModeTest(unittest.TestCase):
         # POSIX path whatever host runs this test.
         rados = type("R", (), {"root": pathlib.PurePosixPath("/fixture")})()
         request = dict({"slot": 1, "object": "ec-watch"}, **request)
-        return oracle.mode_watchers(rados, None, request, None, run=run)["watchers"], calls
+        return oracle.HANDLERS["watchers"](rados, None, request, None, run=run)["watchers"], calls
 
     def test_lists_every_pinned_watcher_line(self):
         listed, calls = self.run_mode(Completed(0, b"watcher=v2:192.0.2.4:0/123 client.4170 cookie=94000000000001\n"

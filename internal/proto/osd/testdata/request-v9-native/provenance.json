@@ -426,5 +426,26 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_request_v9",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "request-v9-native-checksum.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "request-v9-native-checksum.front": "f0e05d27db024d70103f939993ceee3c7d385651bcd753cf0bd50390175f3e81",
+    "request-v9-native-checksum.data": "ad95131bc0b799c0b1af477fb14fcf26a6a9f76079e48bf090acb7e8367bfd0e",
+    "request-v9-native-mutation.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "request-v9-native-mutation.front": "a7f82b6fdc367ca734833a10dd8578436cbcae06763f856a1a09675fd621be6f",
+    "request-v9-native-mutation.data": "46a1fda4b60882b250ae85357e3b3e51fa7fe529c67f246b36eb16a702c7dfd6",
+    "request-v9-native-pgnls.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "request-v9-native-pgnls.front": "1039e9da011a4a0644c0585196739a396344c010cd3f0db30b421a251067804b",
+    "request-v9-native-pgnls.data": "8d2b1a72e88f9f0906e35ed93d81fca52a354f80a3727728232dc001ebe91282",
+    "request-v9-native-read.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "request-v9-native-read.front": "09d15f98cf4af2920499c42c85a8c942af61c9833a7bc23a42470e144b44b155",
+    "request-v9-native-read.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "request-v9-native-snapshot.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "request-v9-native-snapshot.front": "9d0de1f393f50f42626da03487bea7da55ae86fa9f71be801b28e268d3e74819",
+    "request-v9-native-snapshot.data": "1c27324f013705cbf0c49f3d3bb103c7069ed5988889d426c10cfc25684f0a31"
+  },
+  "receipt_sha256": "073ea5b85a67a51aa796040a6c41d0ddb19fec0d157243197900e3f5adc1040f"
 }

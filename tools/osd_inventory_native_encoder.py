@@ -21,13 +21,13 @@ import json
 import pathlib
 import struct
 import tarfile
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_inventory_native_encoder"
 # Default implemented features without the OSD_CACHEPOOL capability (bit 35).
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # Sources compared with the pinned archive before and after the build. The
 # IgnoreCache driver's own set is not changed; this oracle adds its own
 # out-of-line producers and the headers that declare them.
@@ -134,17 +134,6 @@ def original_sources(root, checkout):
                 raise RuntimeError("native producer source differs from official archive: " + relative)
             result[relative] = sdk.digest(path)
     return result
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def collect(output):

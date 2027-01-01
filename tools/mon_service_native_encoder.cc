@@ -30,6 +30,7 @@
 //   front under a header naming the oldest version of the compat range,
 //   with whether the native decoder admits it.
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_bytes.h"
 #include "native_features.h"
 #include "auth/Crypto.h"
 #include "common/LogEntry.h"
@@ -120,11 +121,7 @@ const uint64_t mgr_features = native_policy::MonMgrPeerFeatures;
 void require(bool condition, const std::string& reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -161,7 +158,7 @@ void header_file(const std::string& name, const ceph_msg_header& h, const ceph_m
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
 }
 
@@ -179,9 +176,9 @@ std::string emit(const std::string& name, Message* message, uint64_t features, u
   if (h.type != type || h.version != version || h.compat_version != compat)
     std::cout << "ENVELOPE " << name << " " << h.type << " " << h.version << "/" << h.compat_version << "\n";
   header_file(name, h, message->get_footer(), message, h.version);
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << " data=" << uint32_t(h.data_len) << "\n";
   return message->get_payload().to_str();
@@ -203,7 +200,7 @@ boost::intrusive_ptr<T> redecode(const Message& source, unsigned version = 0) {
 }
 
 void structure(const std::string& name, const ceph::buffer::list& bl) {
-  write(root / (name + ".structure.bin"), bl.to_str());
+  native_vector::write_segment(root / (name + ".structure.bin"), bl.to_str());
 }
 
 // older writes the head front of source under a header naming version, the
@@ -218,8 +215,8 @@ void older(const std::string& name, Message* source, unsigned version) {
     admitted = false;
   }
   header_file(name + "-older", source->get_header(), source->get_footer(), source, version);
-  write(root / (name + "-older.front.bin"), source->get_payload().to_str());
-  write(root / (name + "-older.native"), admitted ? "admitted" : "refused");
+  native_vector::write_segment(root / (name + "-older.front.bin"), source->get_payload().to_str());
+  native_vector::write_segment(root / (name + "-older.native"), admitted ? "admitted" : "refused");
   std::cout << name << "-older v=" << version << " native " << (admitted ? "admitted" : "refused") << "\n";
 }
 

@@ -28,7 +28,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 		{ceph.OSDOpSetXattr, "03000000 04000000 0000 000000000000000000000000000000000000", 0, nil},
 		{ceph.OSDOpRemoveXattr, "03000000 00000000 0000 000000000000000000000000000000000000", 0, nil},
 	} {
-		m := xattrTestReply(f, seed.code, xattrLiteral(f, seed.union), seed.result, seed.data)
+		m := xattrTestReply(f, seed.code, wireLiteral(f, seed.union), seed.result, seed.data)
 		f.Add(bytes.Clone(m.Front), bytes.Clone(m.Data))
 		m.Front[78] = 1 // first reserved byte must not pass as an extent.
 		f.Add(m.Front, m.Data)
@@ -41,7 +41,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 			if err != nil {
 				f.Fatal(err)
 			}
-			return xattrLiteral(f, strings.TrimSpace(string(encoded)))
+			return wireLiteral(f, strings.TrimSpace(string(encoded)))
 		}
 		f.Add(read("front"), read("data"))
 	}

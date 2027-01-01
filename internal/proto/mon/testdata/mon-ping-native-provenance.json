@@ -221,5 +221,27 @@
     "src/msg/Message.h": "81f9b84fc9f6b2bdd93aad232a441eae268ac337a1c8a2075b927b7a954a629a"
   },
   "status": "four fresh native MPing objects, source-shaped payload production then one canonical Message::encode, separate native MPing and Ceph string decoders; no decoded message re-encoded",
-  "wrapper_sha256": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231"
+  "wrapper_sha256": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231",
+  "suite": "mon_ping",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "mon-ping-native-reply-binary.header": "b1131a1af865066467bc172369f23f73d00ec04b48a0a24ef578d605df06489c",
+    "mon-ping-native-reply-binary.front": "683a4a6103c0a8b4004c5ee7054299eec5a2b4fed3efe2f2ca112817fffdb609",
+    "mon-ping-native-reply-binary.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-reply-binary.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-reply-empty.header": "b1131a1af865066467bc172369f23f73d00ec04b48a0a24ef578d605df06489c",
+    "mon-ping-native-reply-empty.front": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+    "mon-ping-native-reply-empty.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-reply-empty.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-reply-json.header": "b1131a1af865066467bc172369f23f73d00ec04b48a0a24ef578d605df06489c",
+    "mon-ping-native-reply-json.front": "efa16e9a41e4d2ddd6a7d2e51edadd02b39f3d73a8e6e52ebd65f51c2d35f732",
+    "mon-ping-native-reply-json.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-reply-json.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-request.header": "6ada7a788be07efafad1c4aec03d0a514784eca4f122fdaa0d6c4a3cda4960ac",
+    "mon-ping-native-request.front": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-request.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mon-ping-native-request.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "edafa0fd231aaf3d0321ee135ad976ae2b6cc25f3022ed6e919350e7e0beb8d2"
 }

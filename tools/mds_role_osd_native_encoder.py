@@ -7,26 +7,17 @@ that matching native library. The wrapper produces MOSDOp as an MDS's
 Objecter builds it on an OSD session with the MDS role's OSD mask (a
 journal append, a dirfrag commit, a backtrace store and a dirfrag fetch,
 with the MDS incarnation and consecutive TIDs), and checks each with a
-fresh native decoder whose message source is mds.1. Run it in an owned
-disposable container of the pinned image, with a writable tools mount (the
-bootstrap touches its wrapper):
+fresh native decoder whose message source is mds.1. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mds_role_osd_native_encoder.py --work /work \\
-        --wrapper /tools/mds_role_osd_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/mds/testdata keeps it as
-mds-role-osd-native-provenance.json.
+    python3 tools/native_vectors.py compare mds_role_osd 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (TID, operation codes)
 SHAPES = {"mds-osd-journal-write": (1, [0x2201]),
           "mds-osd-dirfrag-commit": (2, [0x220d, 0x2216, 0x2215, 0x2218]),

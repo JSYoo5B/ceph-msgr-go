@@ -467,5 +467,26 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_xattr",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "xattr-native-reply-v6-cmp-false.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "xattr-native-reply-v6-cmp-false.front": "671afe49cac3290a0052f02a87bc5e71e00607a7b4afa2996947629303eb8721",
+    "xattr-native-reply-v6-cmp-false.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "xattr-native-reply-v6-read-mixed.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "xattr-native-reply-v6-read-mixed.front": "ed25f0c88b848cc373f33a6aa5e86b0c5d639f5aff1fa2989909435fb13b0e1e",
+    "xattr-native-reply-v6-read-mixed.data": "aabe66a96b709bffc3793f9d7ef4f1c6136539c72839575a90324a2fbf54183e",
+    "xattr-native-reply-v6-rm-refused.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "xattr-native-reply-v6-rm-refused.front": "109107c52d2ab293a826defe7eb025039faeb31f47b467f64a875021276cfdff",
+    "xattr-native-reply-v6-rm-refused.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "xattr-native-reply-v6-set-refused.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "xattr-native-reply-v6-set-refused.front": "4b1f84ec99b9763879a1efc24f7f4116841864b7b8cd7640e0d0c5c02e740a06",
+    "xattr-native-reply-v6-set-refused.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "xattr-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "xattr-native-request-v6-all.front": "c06fe119bbc629c1a3dc2e4e645616528eb1be1674bafb6f2e36540f955f9c77",
+    "xattr-native-request-v6-all.data": "f64f4d4ba1cd789c882c50c15594080d2da64a0a53453cc39072b0c35b5e0cba"
+  },
+  "receipt_sha256": "7d4cdb3061dc0d0569f36a2c809c0aca8223c966d9ad7b7a09fca7de3be0ad0a"
 }

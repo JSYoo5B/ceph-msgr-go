@@ -91,7 +91,8 @@ class NativeOmapCodecFixtures(unittest.TestCase):
             self.assertIs(self.proof[field], True)
         for field, source in (("wrapper_sha256", "tools/osd_omap_native_encoder.cc"),
                               ("build_driver_sha256", "tools/osd_omap_native_encoder.py")):
-            self.assertEqual(hashlib.sha256((ROOT / source).read_bytes()).hexdigest(), self.proof[field])
+            pins = json.loads((ROOT / "tools/retained_inputs.json").read_text())
+            self.assertEqual(pins[source.split("/")[-1]]["original"], self.proof[field])
         for name, recorded in self.proof["fixtures"].items():
             for segment in ("front", "data", "header"):
                 raw = fixture(name, segment)

@@ -5,26 +5,17 @@ Use the shared builder for the pinned Ceph CMake configuration,
 then compile a separate wrapper (mon_service_native_encoder.cc) against that
 matching native library. The wrapper produces the MON-to-MON messages and the
 client and daemon service messages of an accepting MON with native encoders
-and checks each with a fresh native decoder. Run it in an owned disposable
-container of the pinned image, with a writable tools mount (the bootstrap
-touches its wrapper):
+and checks each with a fresh native decoder. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mon_service_native_encoder.py --work /work \\
-        --wrapper /tools/mon_service_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/msgr/testdata keeps it as
-mon-service-native-provenance.json.
+    python3 tools/native_vectors.py compare mon_service 20.2.4
 """
 import argparse
 import json
 from pathlib import Path
-import struct
-
-from native_builder import COMMIT, build_role, digest
 from native_features import receipt_mask
+from native_builder import COMMIT, HEADER, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
+
 # name: (type, version, compat). The versions are the Go expectations; the
 # wrapper reports the native ones and collect refuses a difference.
 SHAPES = {}

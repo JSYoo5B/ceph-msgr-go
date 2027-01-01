@@ -170,22 +170,8 @@ func ignoreCacheNativeBytes(t *testing.T, encoded, hash string) []byte {
 // offline MessageFrame::Encode projection (sequence 1, TID 77, ACK 3, priority
 // 127), not a ProtocolV2 session; nothing about server execution follows.
 //
-// This suite and the other request oracles built on its helpers (cache-op,
-// set-chunk, tier-op, sparse-read-compound, checksum-compound,
-// enforce-snap-context and inventory) are regenerated the same way: copy the driver
-// tools/osd_<suite>_native_encoder.py (suite name with underscores, such as
-// osd_cache_op_native_encoder.py), its .cc wrapper,
-// tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} into one directory and run, on a Linux amd64 Docker
-// host with an empty work directory (an existing encoded output is refused),
-//
-//	docker run --rm --entrypoint python3 -v <work>:/native-cache -v <tools>:/tools \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  /tools/osd_<suite>_native_encoder.py --build-native \
-//	  --work /native-cache/work --wrapper /tools/osd_<suite>_native_encoder.cc
-//
-// The last JSON line of the output is the retained proof; the line before it
-// belongs to the shared MPing SDK build.
+// Replay the retained proof with python3 tools/native_vectors.py compare
+// osd_ignore_cache 20.2.4. Use the tentacle producer for a reference build.
 func TestIgnoreCacheMatches24FreshNativeRequests(t *testing.T) {
 	proof := loadIgnoreCacheNativeProof(t)
 	if len(proof.Fixtures) != 24 {

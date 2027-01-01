@@ -251,5 +251,26 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five fresh native SPARSE_READ message vectors; native extent map and byte-buffer and message decoders verified independently of Go",
-  "wrapper_sha256": "ac9799d238bb3ff0a3ff7eb2f39dc176f7adeea131e901e4f541bd38b9c22e7a"
+  "wrapper_sha256": "ac9799d238bb3ff0a3ff7eb2f39dc176f7adeea131e901e4f541bd38b9c22e7a",
+  "suite": "osd_sparse_read",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "sparse-read-native-reply-v6-eacces.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "sparse-read-native-reply-v6-eacces.front": "b100828501e852361ad26916e57904030ff8428dd759477662d35729de89b151",
+    "sparse-read-native-reply-v6-eacces.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-native-reply-v6-empty.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "sparse-read-native-reply-v6-empty.front": "67a7c0d81f38e110f62f31b7ccfbc466f8ed38e5510eb9816e5a234cfc6a7acb",
+    "sparse-read-native-reply-v6-empty.data": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+    "sparse-read-native-reply-v6-enoent.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "sparse-read-native-reply-v6-enoent.front": "539eb8e19907927305d9dbf32c0f5283eef4c59944001379621301d781e7a5c0",
+    "sparse-read-native-reply-v6-enoent.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-native-reply-v6-populated.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "sparse-read-native-reply-v6-populated.front": "ca79a0ca6abd721cde3b6723f8862ffa52f2ed2c3103de44b855819072cb9ca2",
+    "sparse-read-native-reply-v6-populated.data": "bb263f3d6f64a13968914d313464590c54eba50ce14bb77a5200087ec694fd9a",
+    "sparse-read-native-request-v6-map.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "sparse-read-native-request-v6-map.front": "45dcea4f4c58e2cd26a57ac854a3d3714110302f3ace4979252404a48f66d6c0",
+    "sparse-read-native-request-v6-map.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "fc0dcc111ad897effd2e26607c2baf958b87b832a212d1d72da7eb33625d1ce4"
 }

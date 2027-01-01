@@ -8,11 +8,9 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = {"open-empty": (0x700, 3), "open-populated": (0x700, 3),
           "update": (0x70b, 2), "report-omitted": (0x702, 9),
           "report-empty": (0x702, 9), "report-populated": (0x702, 9),

@@ -45,18 +45,11 @@ type nativeExchange struct {
 // 7f793731f1b39eb4f465e960113d2363c311b964) against a native
 // CephXTicketHandler authorizer, native refusals of altered authorizers,
 // native plaintext and aes encodings, and natively assembled CRC-mode
-// msgr2.1 control frames (used by messenger). Regenerate on a Linux
-// amd64 Docker host with copies of tools/mgr_acceptor_native_encoder.{py,cc}
-// and tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} in a writable directory mounted at /tools and a cache
-// or empty directory at /work:
+// msgr2.1 control frames (used by messenger). Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/mgr_acceptor_native_encoder.py --work /work --wrapper /tools/mgr_acceptor_native_encoder.cc
+//	python3 tools/native_vectors.py compare mgr_acceptor 20.2.4
 //
-// The last JSON line of its output is the provenance file (stored
-// indented). All keys in it are synthetic constants; the random server
+// All keys in the receipt are synthetic constants; the random server
 // challenges and connection secrets come from the native verifier.
 func mgrAcceptorVectors(t *testing.T) (exchanges map[string]nativeExchange, plaintexts, frames map[string]string) {
 	t.Helper()

@@ -251,5 +251,26 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five fresh native LIST_WATCHERS message vectors; native listing and message decode verified independently of Go",
-  "wrapper_sha256": "60bafd0b6ff1830139ba2cc2996a8d27ed2d39ad953440bb0583f2188a17d939"
+  "wrapper_sha256": "60bafd0b6ff1830139ba2cc2996a8d27ed2d39ad953440bb0583f2188a17d939",
+  "suite": "osd_watchers",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "watchers-native-reply-v6-eacces.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "watchers-native-reply-v6-eacces.front": "87d2b510bc5091bf8555a4e0ad75a870ee71aca509b47ab1c52608a00e46bd1b",
+    "watchers-native-reply-v6-eacces.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "watchers-native-reply-v6-empty.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "watchers-native-reply-v6-empty.front": "16a5511d563330c6141110f5420c42efb543aa3d63c10ef3d53ff747cadc3f76",
+    "watchers-native-reply-v6-empty.data": "f9cca86d8be21539f0df1525bc193618c442fdf31fa4b1fd40d4270e6d7fbf48",
+    "watchers-native-reply-v6-enoent.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "watchers-native-reply-v6-enoent.front": "86578dda2f0b43e6bf1dfa4f9197bbed2594ac4764c95a75f643f3b07d550681",
+    "watchers-native-reply-v6-enoent.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "watchers-native-reply-v6-populated.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "watchers-native-reply-v6-populated.front": "8372b13f7fd25ffd023f3628e5304ae6e4a95ada0d353f62242b511ecac49aad",
+    "watchers-native-reply-v6-populated.data": "8186ae1d56e7dae01d80f57e3c7673f0f62e8088b1a036564b1bb2f4936c6b58",
+    "watchers-native-request-v6-list.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "watchers-native-request-v6-list.front": "15a35dee876ffc56789efd457018a10a97e08f8f29ef6ca8abf0165fa1a6db97",
+    "watchers-native-request-v6-list.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "66b636deb736604f3ae7b688d86aaeece46ff534bb5ac633416d3a1af711c4ad"
 }

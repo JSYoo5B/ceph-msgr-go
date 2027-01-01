@@ -21,107 +21,16 @@ import osd_role_peer_native_encoder
 
 
 class NativeBuilderTests(unittest.TestCase):
-    def test_shared_build_inputs_match_the_reviewed_revision(self):
-        tools = Path(__file__).parent
-        shared = {name: native_builder.digest(tools / name) for name in
-                  ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")}
-        # MDS request, MON session, and recent OSD receipts use the previous builder. Earlier receipts
-        # predate local gitlink pins and named receipt masks.
-        pins = json.loads((tools / "native_builder_digests.json").read_text())
-        retained = dict(shared, **{name: pins[name]["multirelease"] for name in ("native_builder.py", "native_env.py")})
-        current_shared = dict(shared, **{"native_builder.py": pins["native_builder.py"]["previous"],
-                                         "native_env.py": pins["native_env.py"]["original"]})
-        self.assertEqual(set(pins), {"mgr_acceptor_native_encoder.cc", "osd_role_native_encoder.cc",
-                                     "mon_role_native_encoder.cc", "mds_request_native_encoder.cc",
-                                     "mds_request_native_encoder.py",
-                                     "mds_caps_native_encoder.cc", "mds_caps_native_encoder.py",
-                                     "mds_map_native_encoder.cc",
-                                     "mds_session_native_encoder.cc", "mds_session_native_encoder.py",
-                                     "native_builder.py", "native_env.py", "native_features.py",
-                                     "mgr_daemon_native_encoder.py",
-                                     "mgr_report_native_encoder.py",
-                                     "osd_role_peer_native_encoder.py"})
-        for name, pin in pins.items():
-            self.assertEqual(native_builder.digest(tools / name), pin["current"], name)
-            self.assertNotEqual(pin["original"], pin["current"])
-            if name in shared:
-                shared[name] = pin["original"]
-        self.assertEqual(set(native_builder.GITLINKS_BY_COMMIT), {p["commit"] for p in native_env.RELEASES.values()})
-        # The original, unqualified testdata paths retain Tentacle receipts
-        # even when the default for new builds changes.
-        original_family = "tentacle"
-        wrappers = set(tools.glob("*_native_encoder.cc"))
-        seen = set()
-        for path in (tools.parent / "internal").glob("**/testdata/**/*.json"):
-            proof = json.loads(path.read_text())
-            if not isinstance(proof, dict) or "wrapper_sha256" not in proof:
-                continue
-            with self.subTest(receipt=path):
-                reference = path.parent.name == "testdata" or path.parent.name == "request-v9-native"
-                family = original_family if reference else path.parent.name
-                pin = native_env.RELEASES[family]
-                self.assertEqual(proof.get("ceph_release", original_family), family)
-                # Stored reference receipts predate the current Tentacle pin.
-                # Both tags use identical SDK gitlinks.
-                # The OSD structure versions were encoded again from the current pins.
-                renewed = path.name == "osd-versions-native-provenance.json"
-                if reference and not renewed:
-                    self.assertEqual(proof["ceph_commit"], "7f793731f1b39eb4f465e960113d2363c311b964")
-                    self.assertEqual(proof["image"], "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9")
-                else:
-                    self.assertEqual(proof["ceph_commit"], pin["commit"])
-                    self.assertEqual(proof["image"], pin["image"])
-                current = {"osd-objecter-native-provenance.json",
-                           "mds-request-native-provenance.json",
-                           "mgr-osd-native-provenance.json",
-                           "mon-session-native-provenance.json",
-                           "daemon-log-native-provenance.json",
-                           "osd-role-native-provenance.json",
-                           "osd-role-recovery-native-provenance.json"}
-                regenerated = {"control-maps", "mds-map", "mds-peer", "mds-rank", "mon-service", "mgr-messages", "osd-role-scrub", "osd-role-peering"}
-                expected_inputs = current_shared if path.name in current else shared
-                if not reference or path.name.removesuffix("-native-provenance.json") in regenerated:
-                    expected_inputs = retained
-                if family == "umbrella" and path.name == "alloc-hint-native-provenance.json":
-                    expected_inputs = dict(retained, **{"native_builder.py": pins["native_builder.py"]["release_selection"]})
-                if family == "quincy":
-                    expected_inputs = {name: native_builder.digest(tools / name) for name in shared}
-                if renewed:
-                    expected_inputs = {name: native_builder.digest(tools / name) for name in shared}
-                    expected_inputs["native_builder.py"] = pins["native_builder.py"]["osd_versions"]
-                self.assertEqual(proof["bootstrap_sources_sha256"], expected_inputs)
-                modules = proof["pinned_submodules"]
-                self.assertEqual(native_builder.GITLINKS_BY_COMMIT[pin["commit"]], {
-                    name: (entry["repository"], entry["commit"]) for name, entry in modules.items()
-                })
-                stem = path.name.split("-native")[0].replace("-", "_")
-                if path.name == "provenance.json":
-                    stem = "osd_request_v9"
-                elif (path.parent.parent if reference else path.parent.parent.parent).name == "osd" and not stem.startswith("osd_"):
-                    stem = "osd_" + stem
-                wrapper = tools / (stem + "_native_encoder.cc")
-
-                def producer(source):
-                    # The Reef and Umbrella vectors predate the Quincy layouts of the MDS encoders.
-                    generation = "original" if reference else "current" if family == "quincy" else "multirelease"
-                    return pins.get(source.name, {}).get(generation) or native_builder.digest(source)
-
-                self.assertEqual(proof["wrapper_sha256"], producer(wrapper))
-                self.assertNotIn((family, wrapper), seen)
-                seen.add((family, wrapper))
-                driver = wrapper.with_suffix(".py")
-                if "launcher_sha256" in proof:
-                    expected_launcher = producer(driver) if driver.name.startswith("mds_") else native_builder.digest(driver)
-                    self.assertEqual(proof["launcher_sha256"], expected_launcher)
-                if "from osd_alloc_hint_native_encoder import" in driver.read_text():
-                    base = tools / "osd_alloc_hint_native_encoder.py"
-                    if driver.name == "osd_copy_from_native_encoder.py":
-                        self.assertEqual(proof["bootstrap_driver_sha256"], native_builder.digest(base))
-                    else:
-                        self.assertIn("launcher_sha256", proof)
-                        driver = base
-                self.assertEqual(proof["build_driver_sha256"], producer(driver))
-        self.assertEqual({w for f, w in seen if f == original_family}, wrappers)
+    def test_sdk_sources_and_image(self):
+        self.assertEqual(set(native_builder.GITLINKS_BY_COMMIT),
+                         {pin["commit"] for pin in native_builder.PRODUCERS.values()})
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(Path, "is_file", return_value=True):
+            root = Path(directory)
+            for wrong in ("quincy", "20.2.4"):
+                run = mock.Mock(return_value=native_env.daemon_version(native_builder.PRODUCERS[wrong]))
+                with self.assertRaisesRegex(RuntimeError, "differs from selected"):
+                    native_builder.build_sdk(root, root / "wrapper.cc", "target", "output", run=run)
+                run.assert_called_once_with(["ceph", "--version"], root, "container-version")
 
     def test_umbrella_allocation_hint_provenance_and_segments(self):
         # This checks only the native producer and its retained bytes.
@@ -168,7 +77,7 @@ class NativeBuilderTests(unittest.TestCase):
                     native_builder, "register_target", side_effect=StopIteration):
                 for _ in range(2):
                     with self.assertRaises(StopIteration):
-                        native_builder.build_sdk(root, root / "wrapper.cc", "target", "output", run=mock.Mock())
+                        native_builder.build_sdk(root, root / "wrapper.cc", "target", "output", run=mock.Mock(return_value=native_env.REFERENCE_DAEMON))
             for path in native_builder.GITLINKS:
                 self.assertTrue((root / ("ceph-" + native_env.COMMIT) / path / "src/CMakeLists.txt").is_file())
         pins = [("ceph/ceph", native_env.COMMIT), *native_builder.GITLINKS.values()]

@@ -3,7 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
+
 	"errors"
 	"math"
 	"os"
@@ -16,15 +16,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-func xattrLiteral(t testing.TB, text string) []byte {
-	t.Helper()
-	data, err := hex.DecodeString(strings.ReplaceAll(text, " ", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
 
 // These union literals independently follow pinned rados.h fields, not a
 // product decoder or a fresh native encoder. Native proof is separate.
@@ -52,11 +43,11 @@ func TestXattrRequestPackedUnionAndBinaryOwnership(t *testing.T) {
 		"0123 00000000 03000000 04000000 0000 " + reserved + " 07000000",
 		"0423 00000000 03000000 00000000 0000 " + reserved + " 03000000",
 	} {
-		if !bytes.Equal(m.Front[113+i*38:113+(i+1)*38], xattrLiteral(t, literal)) {
+		if !bytes.Equal(m.Front[113+i*38:113+(i+1)*38], wireLiteral(t, literal)) {
 			t.Fatal("packed xattr union/data length differs from source literal", i)
 		}
 	}
-	if !bytes.Equal(m.Data, xattrLiteral(t, "62696e 62696e00ff410a 62696e00ff410a 62696e")) {
+	if !bytes.Equal(m.Data, wireLiteral(t, "62696e 62696e00ff410a 62696e00ff410a 62696e")) {
 		t.Fatal("name/value input concatenation lost binary bytes")
 	}
 	r.Operations[2].Data[0], r.Operations[3].Data[0] = 9, 10
@@ -171,7 +162,7 @@ func xattrTestReply(t testing.TB, code uint16, union []byte, result int32, data 
 	if err != nil {
 		t.Fatal(err)
 	}
-	front := xattrLiteral(t, strings.TrimSpace(string(encoded)))
+	front := wireLiteral(t, strings.TrimSpace(string(encoded)))
 	e := wire.Encoder{Data: bytes.Clone(front[:62])}
 	binary.LittleEndian.PutUint32(e.Data[58:62], 1)
 	e.U16(code)
@@ -185,7 +176,7 @@ func xattrTestReply(t testing.TB, code uint16, union []byte, result int32, data 
 }
 
 func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {
-	union := xattrLiteral(t, "03000000 04000000 0000 000000000000000000000000000000000000")
+	union := wireLiteral(t, "03000000 04000000 0000 000000000000000000000000000000000000")
 	m := xattrTestReply(t, ceph.OSDOpGetXattr, union, 0, []byte{0, 255, 65, 10})
 	r, err := DecodeReply(m, 1024)
 	if err != nil || len(r.Operations) != 1 {

@@ -639,5 +639,35 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_snap",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "snap-native-reply-v6-eoldsnapc.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "snap-native-reply-v6-eoldsnapc.front": "fb89db630dd4f639fedd86742942edeb45cf8b7bb084686edfddcf05512a654b",
+    "snap-native-reply-v6-eoldsnapc.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "snap-native-reply-v6-list.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "snap-native-reply-v6-list.front": "51f424a21ea83fade2e1136e5aa562294c099517ce5fc40d44092fec98351e87",
+    "snap-native-reply-v6-list.data": "ab5c102d64d5a3f42ff345cede82eedd87c63995a84b41cd3be3d9497e26f42a",
+    "snap-native-reply-v6-read.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "snap-native-reply-v6-read.front": "11eff69706e7be6012253ece7a5cd49ee4cea33a02af6855980ba484e975124d",
+    "snap-native-reply-v6-read.data": "4eaf3ec7d7fd0f74ebc9afe4107a166c9d4945643cc84d0baf28f2c55489f9ee",
+    "snap-native-reply-v6-rollback.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "snap-native-reply-v6-rollback.front": "515177eb80cb573436be4223a61ccb120b330cb77de20f0cebaceb435499c3b1",
+    "snap-native-reply-v6-rollback.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "snap-native-request-v6-list.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "snap-native-request-v6-list.front": "8161d494d0fbf7ab2340dbfed25204e6c65f989443b51cd0a39f2214faf23b1f",
+    "snap-native-request-v6-list.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "snap-native-request-v6-read.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "snap-native-request-v6-read.front": "3a1e3e35bd2cfb0b788a1c33bf895dd1564caefc733097938189b580baf768c9",
+    "snap-native-request-v6-read.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "snap-native-request-v6-rollback.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "snap-native-request-v6-rollback.front": "4da87fa5f9ea663321aaf547d5dc2af5f34b1a8b3954c997ce91cb32f6120dfc",
+    "snap-native-request-v6-rollback.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "snap-native-request-v6-write.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "snap-native-request-v6-write.front": "5bb366120da779772ea612ae05f280e1c6246a45ea80cadccbd65581de391473",
+    "snap-native-request-v6-write.data": "fb04dcb6970e4c3d1873de51fd5a50d7bb46b3383113602665c350ec40b5f990"
+  },
+  "receipt_sha256": "c9704d0c3672189eebe1b02feb14c742aab47363f103b4376590bb1aed561a96"
 }

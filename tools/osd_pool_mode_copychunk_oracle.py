@@ -23,7 +23,7 @@ import json
 import os
 import pathlib
 
-from osd_pool_oracle import integer, oracle_mode
+from osd_pool_oracle import write_claim, integer, oracle_mode
 
 OPTION = "osd_copyfrom_max_chunk"
 LIMIT = 32 << 10
@@ -94,9 +94,7 @@ def mode_copychunk(rados, cluster, request, out):
         if value <= LIMIT:
             receipt["failures"].append("the effective %s %d is not above %d" % (OPTION, value, LIMIT))
             return {"copy_chunk": receipt}
-        temporary = claim_path(out, osd).with_suffix(".tmp")
-        temporary.write_bytes(json.dumps({"osd": osd, "prior": value}).encode() + b"\n")
-        os.replace(temporary, claim_path(out, osd))
+        write_claim(claim_path(out, osd), {"osd": osd, "prior": value})
         receipt["claimed"], receipt["set"] = True, True
         failure = assign(rados, cluster, osd, LIMIT)
         if failure is None:

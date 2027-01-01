@@ -258,5 +258,26 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five freshly constructed native PGNLS v8 request/v6 reply messages directly encoded and separately decoded; decoded objects never re-encoded",
-  "wrapper_sha256": "c342ca84555797ca88cf019726fd292b6045b9c682eb7edeabb042c2df99aca3"
+  "wrapper_sha256": "c342ca84555797ca88cf019726fd292b6045b9c682eb7edeabb042c2df99aca3",
+  "suite": "osd_pg_list_v8",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "pg-list-v8-native-reply-v6-eacces.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-v8-native-reply-v6-eacces.front": "ff9b071880c9ab7d074172648b51da99cff54acad6f276188cc0c83d579e73de",
+    "pg-list-v8-native-reply-v6-eacces.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "pg-list-v8-native-reply-v6-einval.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-v8-native-reply-v6-einval.front": "e7b6fc87042487949cc93b66adc1ebcb0ff7eb6bc1513524e057e2ab598c4f7c",
+    "pg-list-v8-native-reply-v6-einval.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "pg-list-v8-native-reply-v6-empty-end.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-v8-native-reply-v6-empty-end.front": "6f551cb84e0861eb98bcaf7f7085c87ee2e09e9ade7aab6290adf7fb668007e7",
+    "pg-list-v8-native-reply-v6-empty-end.data": "9a62caae610ab9027f3e6d83035b7c861acc85ff13b530e48f49a87b0d46f7ff",
+    "pg-list-v8-native-reply-v6-populated.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-v8-native-reply-v6-populated.front": "8fac52945559eb825f06b23812e1a8e5c4575e92659070d5fef1be4d01755c41",
+    "pg-list-v8-native-reply-v6-populated.data": "646ef0cde5d1c003f546d8a8c8fc3edb4aea77dc0904f3070d80f448a4f161af",
+    "pg-list-v8-native-request-v8-list.header": "6bb8413a3e8842e59cc27727d99dfd8cddf5c7b4de8236a39075b6d0b564efcd",
+    "pg-list-v8-native-request-v8-list.front": "7c1d51a021c12532c2edf52e4f675703ae8438d74b5c4cf0a9ff2533f1e8740b",
+    "pg-list-v8-native-request-v8-list.data": "8d2b1a72e88f9f0906e35ed93d81fca52a354f80a3727728232dc001ebe91282"
+  },
+  "receipt_sha256": "3dba66bfdc27851c18e04d8a5de92c51d23ed3e047c738344abc51d2b1527df8"
 }

@@ -41,5 +41,17 @@
       "native_envelope_sha256": "10cd62dfd75083aba4e538d228184a5971b0325675d926bac5afb00564f4e3ed",
       "summary": "osd_op_reply(77 osd-codec [stat,read 2~0] v11'20 uv19 ondisk = 0 redirect: { object next-object, locator{@9;tenant:redirect} })"
     }
-  }
+  },
+  "kind": "decoder",
+  "suite": "osd_v6",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "request-v6.front": "33ca5643f44e6511f15f168d90e9571b31d41f6ebf8200c8115b3edbe72420fb",
+    "reply-v6-success.front": "8ac842ef4fbee5d3c595c5a793a499d878862ad71e825bccbf938989ea7e3521",
+    "reply-v6-success.data": "af88a58c13f8bd307fa6d30f95636985ad05ca73280e913591baa105a5ab6f13",
+    "reply-v6-enoent.front": "c140e0bfc953068b48365c77f866e0ecb19143730c477378d5d1c58dc5df3cb3",
+    "reply-v6-redirect.front": "5dc2c1ce5d8bf8a12083ea377bcb77edeef95aa114f341fa40384b1935a6053f"
+  },
+  "receipt_sha256": "574a1ebda2e73f212299fd0e216ebf15ee44fe8037cffbbcb9ad3b1972548f4d"
 }

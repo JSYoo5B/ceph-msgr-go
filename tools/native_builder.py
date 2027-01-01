@@ -10,18 +10,39 @@ import pathlib
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import time
 import urllib.error
 import urllib.request
 
+HEADER = struct.Struct("<QQHHHIHQBHH")
+
+
+def exact(got, want):
+    # bool is an int subclass: preserve JSON type as part of the proof contract.
+    if type(got) is not type(want):
+        return False
+    if isinstance(want, dict):
+        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
+    if isinstance(want, list):
+        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
+    return got == want
+
+
 SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h",
                 "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc",
                 "src/msg/async/frames_v2.h", "src/common/tracer.h")
 
 
-RELEASE = native_env.RELEASES[os.environ.get("CEPH_MSGR_NATIVE_CEPH", native_env.REFERENCE)]
+# A retained producer is an explicit replay choice, never a family default.
+RETAINED = dict(family="tentacle", number=20, version="20.2.4",
+                commit="7f793731f1b39eb4f465e960113d2363c311b964",
+                image="quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9")
+PRODUCERS = {**native_env.RELEASES, RETAINED["version"]: RETAINED}
+SELECTION = os.environ.get("CEPH_MSGR_NATIVE_CEPH", native_env.REFERENCE)
+RELEASE = PRODUCERS[SELECTION]
 COMMIT, IMAGE = RELEASE["commit"], RELEASE["image"]
 
 # Ceph v20.2.6. Refresh from .gitmodules and git ls-tree -r <commit>
@@ -39,6 +60,7 @@ TENTACLE_LINKS = {
 
 
 GITLINKS_BY_COMMIT = {
+    RETAINED["commit"]: TENTACLE_LINKS,
     "93037348b1a1afd7601232d52dd4748e7f9c75f5": TENTACLE_LINKS,
     "8d786039e2c281d4fabce0ca5097a5873a169fc7": {
         **TENTACLE_LINKS,
@@ -108,10 +130,11 @@ def digest(path):
 def register_target(cmake, target, wrapper, sources):
     """Register the owned executable once or refuse a different cached binding."""
     inputs = [str(wrapper), *("${CMAKE_SOURCE_DIR}/" + path for path in sources)]
+    extra = " MSGR_RETAINED_TENTACLE" if RELEASE == RETAINED else ""
     block = (f"if(EXISTS {wrapper})\n"
              f"add_executable({target} {' '.join(inputs)})\n"
              f"target_link_libraries({target} PRIVATE ceph-common ${{ceph_common_deps}})\n"
-             f"target_compile_definitions({target} PRIVATE MSGR_CEPH_RELEASE={RELEASE['number']})\n"
+             f"target_compile_definitions({target} PRIVATE MSGR_CEPH_RELEASE={RELEASE['number']}{extra})\n"
              f"target_compile_features({target} PRIVATE cxx_std_20)\nendif()\n")
     text = cmake.read_text()
     bindings = re.findall(r"add_executable\(\s*" + re.escape(target) + r"(?:\s|\))", text)
@@ -137,8 +160,11 @@ def original_sources(root, checkout):
 def command(argv, cwd, label, env=None):
     (cwd / "stage.txt").write_text(label + "\n")
     print("STEP " + label, flush=True)
+    # Compilation includes CMake's Boost download. Leave five minutes of
+    # the vector job for package setup, configuration and the native run.
+    timeout = 1800 if label == "native-encoder-compilation" else 1200
     result = subprocess.run(argv, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=1200)
+                            stderr=subprocess.STDOUT, timeout=timeout)
     (cwd / (label + ".log")).write_text(result.stdout)
     print(result.stdout[-12000:], flush=True)
     if result.returncode:
@@ -158,17 +184,26 @@ class NativeBuild(NamedTuple):
     machine: str
     compiler: str
     sdk: object
+    observed: str
 
     def receipt(self, wrapper, driver):
+        includes = wrapper.read_text()
+        headers = {}
+        if '#include "native_vector.h"' in includes:
+            headers["vector_header_sha256"] = digest(wrapper.with_name("native_vector.h"))
+        if headers or '#include "native_bytes.h"' in includes:
+            headers["bytes_header_sha256"] = digest(wrapper.with_name("native_bytes.h"))
         return {
             "ceph_release": RELEASE["family"],
+            "ceph_version": self.observed,
             "ceph_commit": COMMIT,
             "image": IMAGE,
             "source_archive_sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest(),
             "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/" + COMMIT,
             "pinned_submodules": self.source_modules,
             "generated_config_sha256": hashlib.sha256(self.config.read_bytes()).hexdigest(),
-            "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+            "wrapper_sha256": digest(wrapper),
+            **headers,
             "build_driver_sha256": hashlib.sha256(pathlib.Path(driver).read_bytes()).hexdigest(),
             "bootstrap_sources_sha256": {
                 name: digest(pathlib.Path(__file__).with_name(name))
@@ -185,6 +220,9 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     if not pathlib.Path("/.dockerenv").is_file():
         raise RuntimeError("native development packages may only be installed in an owned disposable Docker container")
     root.mkdir(parents=True, exist_ok=True)
+    observed = run(["ceph", "--version"], root, "container-version").strip()
+    if not native_env.reports_release(observed, RELEASE):
+        raise RuntimeError(f"container {observed!r} differs from selected {IMAGE}")
     machine = platform.machine()
     for system in (root / "build/CMakeFiles").glob("*/CMakeSystem.cmake"):
         match = re.search(r'set\(CMAKE_SYSTEM_PROCESSOR "([^"]+)"\)', system.read_text())
@@ -304,7 +342,7 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     if sum(item["file"] == str(wrapper) for item in units) != 1:
         raise RuntimeError("native compile database does not bind the exact wrapper")
     os.utime(wrapper, None)
-    run(["cmake", "--build", str(builddir), "--target", build_target, "-j" + str(jobs)], root, "native-encoder-compilation", environment)
+    run(["cmake", "--build", str(builddir), "--target", build_target, "-j" + os.environ.get("CEPH_MSGR_BUILD_JOBS", str(jobs))], root, "native-encoder-compilation", environment)
     output = (pathlib.Path(tempfile.mkdtemp(prefix=output_name+"-", dir=root))
               if unique_output else root / output_name)
     environment["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":" + prefix + "/lib64"
@@ -318,7 +356,7 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
         header = native.read_bytes()[:20]
         if expected_machine is None or header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != expected_machine:
             raise RuntimeError("native ELF architecture differs for " + str(native))
-    return NativeBuild(archive, source_modules, config, builddir, binary, loader, output, environment, machine, compiler, sdk)
+    return NativeBuild(archive, source_modules, config, builddir, binary, loader, output, environment, machine, compiler, sdk, observed)
 
 
 def build(root, wrapper, build_target, output_name, status, *, driver, count=5,

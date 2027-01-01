@@ -1,10 +1,7 @@
-"""Produce rank service header2 and front vectors with the pinned native SDK.
+"""Replay the committed mds_rank vectors on Linux amd64 with Docker.
 
-Set CEPH_MSGR_NATIVE_CEPH to tentacle or umbrella in the matching pinned
-image. Mount tools at /tools and a fresh cache at /work. Run python3
-/tools/mds_rank_native_encoder.py --work /work --wrapper /tools/mds_rank_native_encoder.cc
-and retain the final JSON line as mds-rank-native-provenance.json in
-internal/proto/mds/testdata or its umbrella subdirectory, respectively.
+    python3 tools/native_vectors.py compare mds_rank 20.2.4
+    python3 tools/native_vectors.py compare mds_rank umbrella
 """
 import argparse
 import json

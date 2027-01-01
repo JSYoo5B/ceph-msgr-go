@@ -27,7 +27,7 @@ import re
 
 import osd_mutation_oracle as mutation
 import osd_pg_history_oracle as history
-from osd_pool_oracle import explicit_osd, find_pool, object_request, oracle_mode, pool_name
+from osd_pool_oracle import history_events, explicit_osd, find_pool, object_request, oracle_mode, pool_name
 
 MAX_HISTORY = 1 << 20
 MAX_OPS = 4096
@@ -69,17 +69,7 @@ def complete_events(events):
     into the history (src/common/TrackedOp.h); an entry without it is not
     evidence that the op completed.
     """
-    if not isinstance(events, list) or not events or len(events) > MAX_EVENTS:
-        raise ValueError("native op history of a matched ACK has no complete event list")
-    names = []
-    for event in events:
-        name = event.get("event") if isinstance(event, dict) else None
-        if not isinstance(name, str) or not name or len(name) > MAX_DESCRIPTION:
-            raise ValueError("native op history of a matched ACK has a malformed event")
-        names.append(name)
-    if names[-1] != "done":
-        raise ValueError("native op history of a matched ACK does not end with done")
-    return names
+    return history_events(events, MAX_EVENTS, MAX_DESCRIPTION, "ACK")
 
 
 @oracle_mode

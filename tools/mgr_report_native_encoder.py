@@ -6,26 +6,17 @@ then compile a separate wrapper (mgr_report_native_encoder.cc) against that
 matching native library. The wrapper produces MMonMgrReport messages, the
 PGMapDigests their data segment carries and an encoded ServiceMap with
 native encoders, checks each with a fresh native decoder and records each
-digest's MON statfs projection and native dump. Run it in an owned
-disposable container of the pinned image, with a writable tools mount (the
-bootstrap touches its wrapper):
+digest's MON statfs projection and native dump. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mgr_report_native_encoder.py --work /work \\
-        --wrapper /tools/mgr_report_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/msgr/testdata keeps it as
-mgr-report-native-provenance.json.
+    python3 tools/native_vectors.py compare mgr_report 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # Messages: name -> (type, version, compat); each carries a data segment.
 MESSAGES = {"report-populated": (0x706, 3, 1), "report-plain": (0x706, 3, 1)}
 # Encoded structures: name -> artifact suffix.

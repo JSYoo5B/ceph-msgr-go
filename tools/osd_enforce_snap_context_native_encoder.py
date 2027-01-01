@@ -10,12 +10,12 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER
+
 
 TARGET = "osd_enforce_snap_context_native_encoder"
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 CONTEXTS = {"empty": (0, []), "nonempty": (7, [7, 5])}
 
 

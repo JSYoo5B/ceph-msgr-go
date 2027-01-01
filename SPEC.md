@@ -585,6 +585,17 @@ LGPL-3, subject to file-specific notices).
   structures are under `internal/proto/{mds,maps,osd}/testdata` and their
   release subdirectories.
 
+The [wire layout table](tools/wire_layouts.json) maps client and daemon
+message headers, nested versions and negotiated profiles to representative
+vector suites. Its columns follow the family order in each scope. The
+retained producer `20.2.4` and `tentacle` (20.2.6) have identical sources for
+all 163 message headers in the table. The patch comparison also found
+changes in `src/osd/OSDMap.cc` (primary distribution),
+`src/auth/cephx/CephxProtocol.cc` (ticket checks) and
+`src/msg/async/ProtocolV2.cc` (peer restarts). Shared versions alone do
+not establish identical behavior. See the
+[comparison procedure](docs/contributing/testing.md#native-vectors).
+
 To declare support for a family, pin its source tag and commit and its image
 digest. Review wire differences against the reference, implement the declared
 paths and verify them against native Ceph for that family. Record the paths,

@@ -24,7 +24,7 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	union := xattrLiteral(t, "1f12 00000000 0200000000000000 0800000000000000 04000000 02 00000000000000 04000000")
+	union := wireLiteral(t, "1f12 00000000 0200000000000000 0800000000000000 04000000 02 00000000000000 04000000")
 	if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, []byte{255, 255, 255, 255}) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("checksum encoding differs", m)
 	}
@@ -151,12 +151,12 @@ func TestChecksumMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "checksum-native-request-v6-crc32c")
+	native := nativeV6Message(t, "checksum-native-request-v6-crc32c")
 	if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatal("checksum request differs from independently constructed native request")
 	}
 	for _, name := range []string{"success", "trimmed", "eof", "unaligned"} {
-		message := xattrNativeMessage(t, "checksum-native-reply-v6-"+name)
+		message := nativeV6Message(t, "checksum-native-reply-v6-"+name)
 		reply, err := DecodeReply(message, wire.DefaultLimit)
 		if err != nil {
 			t.Fatal(err)
@@ -246,12 +246,12 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-			native := xattrNativeMessage(t, "checksum-native-request-v6-"+tc.name)
+			native := nativeV6Message(t, "checksum-native-request-v6-"+tc.name)
 			if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 				t.Fatal("checksum request differs from independently constructed native request")
 			}
 			for _, name := range []string{"success", "trimmed", "eof", "unaligned"} {
-				message := xattrNativeMessage(t, "checksum-native-reply-v6-"+tc.name+"-"+name)
+				message := nativeV6Message(t, "checksum-native-reply-v6-"+tc.name+"-"+name)
 				reply, err := DecodeReply(message, wire.DefaultLimit)
 				if err != nil {
 					t.Fatal(name, err)

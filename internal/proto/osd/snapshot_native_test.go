@@ -65,7 +65,7 @@ func TestSnapshotRequestsMatchFreshNativeEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-			native := xattrNativeMessage(t, tc.name)
+			native := nativeV6Message(t, tc.name)
 			if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != tc.front || string(native.Data) != tc.data ||
 				!bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 				t.Fatalf("Go snapshot request differs from fresh native encoding\nGo     front %x\nnative front %x", m.Front, native.Front)
@@ -77,12 +77,12 @@ func TestSnapshotRequestsMatchFreshNativeEncoder(t *testing.T) {
 	}
 	// The pinned rollback builder: code 0x220e, no flag, le64 snapid 4 at
 	// union offset 0, 20 zero union bytes and payload_len 0.
-	native := xattrNativeMessage(t, "snap-native-request-v6-rollback")
-	if !bytes.Contains(native.Front, xattrLiteral(t, "0e22 00000000 0400000000000000 0000000000000000 0000000000000000 00000000 00000000")) {
+	native := nativeV6Message(t, "snap-native-request-v6-rollback")
+	if !bytes.Contains(native.Front, wireLiteral(t, "0e22 00000000 0400000000000000 0000000000000000 0000000000000000 00000000 00000000")) {
 		t.Fatalf("native ROLLBACK op differs from the pinned snap union: %x", native.Front)
 	}
 	// The SnapContext follows hobj.snap: NOSNAP, seq 7 and [7, 4, 2].
-	if !bytes.Contains(native.Front, xattrLiteral(t, "feffffffffffffff 0700000000000000 03000000 0700000000000000 0400000000000000 0200000000000000")) {
+	if !bytes.Contains(native.Front, wireLiteral(t, "feffffffffffffff 0700000000000000 03000000 0700000000000000 0400000000000000 0200000000000000")) {
 		t.Fatalf("native SnapContext layout changed: %x", native.Front)
 	}
 }
@@ -117,7 +117,7 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 		{"snap-native-reply-v6-read", snapNativeRead, 0, read, Version{Version: 3}, Version{}, 3, []uint32{4, 16}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

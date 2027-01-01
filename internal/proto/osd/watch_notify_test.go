@@ -125,12 +125,12 @@ func TestWatchOperationsMatchFreshNative(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			native := xattrNativeMessage(t, "watch-notify-native-request-v6-"+name)
+			native := nativeV6Message(t, "watch-notify-native-request-v6-"+name)
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
 			if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 				t.Fatal("watch wire differs from fresh native encoder")
 			}
-			reply, err := DecodeReply(xattrNativeMessage(t, "watch-notify-native-reply-v6-"+name), wire.DefaultLimit)
+			reply, err := DecodeReply(nativeV6Message(t, "watch-notify-native-reply-v6-"+name), wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
