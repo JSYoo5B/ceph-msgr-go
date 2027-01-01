@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -61,7 +63,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation = 19
 			input.Operations = []Operation{{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}}
@@ -144,14 +146,14 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 	})
 	t.Run("sent cancellation", func(t *testing.T) {
 		c, peers, _ := osdTestClient(t)
-		o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+		o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		peer := <-peers
+		peer := nextOSDPeer(t, peers)
 		input := osdValidationRequest()
 		input.Operations = []Operation{{Code: WriteSame, Length: 8, Data: []byte{0, 255}}}
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(osdTestContext(t))
 		defer cancel()
 		type result struct {
 			r Reply
@@ -173,17 +175,26 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 
 func TestOSDWriteSameRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	for _, ops := range [][]Operation{{{Code: WriteSame}}, {{Code: WriteSame, Length: 3, Data: []byte{1, 2}}}, {{Code: WriteSame, Length: 6, Data: []byte{1}}, {Code: Read, Length: 6}}, {{Code: WriteSame, Length: ^uint64(0), Data: []byte{1}}}} {
+	peer := nextOSDPeer(t, peers)
+	for _, tc := range []struct {
+		ops  []Operation
+		want error
+	}{
+		{[]Operation{{Code: WriteSame}}, cephosd.ErrRequest},
+		{[]Operation{{Code: WriteSame, Length: 3, Data: []byte{1, 2}}}, cephosd.ErrRequest},
+		{[]Operation{{Code: WriteSame, Length: 6, Data: []byte{1}}, {Code: Read, Length: 6}}, cephosd.ErrOperation},
+		{[]Operation{{Code: WriteSame, Length: ^uint64(0), Data: []byte{1}}}, wire.ErrLimit},
+	} {
+		ops := tc.ops
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
-		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
+		reply, err := o.Request(osdTestContext(t), input)
+		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
 			t.Fatal("invalid writesame allocated submission", reply, err)
 		}
 	}

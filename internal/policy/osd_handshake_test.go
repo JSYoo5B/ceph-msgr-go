@@ -3,12 +3,13 @@ package policy
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
@@ -51,6 +52,9 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 					t.Fatal("negotiated feature intersection lost", tr.Features)
 				}
 				_ = tr.Conn.Close()
+			}
+			if test.name == "different-id" && !errors.Is(err, messenger.ErrPeerIdentity) {
+				t.Fatal(err)
 			}
 			if test.name == "unsupported-crush" && !errors.Is(err, ceph.ErrFeatures) {
 				t.Fatal("unsupported feature error classification", err)

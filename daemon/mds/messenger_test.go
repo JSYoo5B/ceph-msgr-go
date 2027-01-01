@@ -517,10 +517,8 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	if st := stateAfterHandshakes(t, daemontest.Bounded(t), p.a.messenger); st.Accepted != 1 || st.Continued != 1 || st.Peers != 1 {
 		t.Fatalf("mds.a state %+v", st)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := p.a.messenger.AcceptPeer(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatal("a continued peer was published", err)
+	if n := p.a.messenger.State().PendingPeers; n != 0 {
+		t.Fatal("a continued peer was published", n)
 	}
 }
 

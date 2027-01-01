@@ -7,14 +7,15 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -37,25 +38,28 @@ func osdXattrOp(code Opcode) Operation {
 
 func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	check := func(name string, ops []Operation) {
+	peer := nextOSDPeer(t, peers)
+	budgetCause := func(budget uint32) error {
+		if budget >= refOf(c).options.MaxFrameSize {
+			return wire.ErrLimit
+		}
+		return cephosd.ErrRequest
+	}
+	check := func(want error, name string, ops []Operation) {
 		t.Helper()
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
-		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
+		reply, err := o.Request(osdTestContext(t), input)
+
+		if !errors.Is(err, want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s: invalid input reached submission: %+v %v", name, reply, err)
 		}
-		select {
-		case request := <-peer.requests:
-			t.Fatalf("%s: rejected input sent object request %d", name, request.Transaction)
-		default:
-		}
+		peer.requireNoRequest(t, o)
 	}
 	for _, code := range []Opcode{GetXattr, GetXattrs, CompareXattr, SetXattr, RemoveXattr} {
 		base := osdXattrOp(code)
@@ -63,13 +67,13 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			for _, name := range []string{"", "\x00attr", "at\x00tr", "attr\x00"} {
 				op := base
 				op.Xattr.Name = name
-				check(fmt.Sprintf("opcode %x name %q", code, name), []Operation{op})
+				check(cephosd.ErrRequest, fmt.Sprintf("opcode %x name %q", code, name), []Operation{op})
 			}
 		}
 		for _, flags := range []OperationFlags{ExclusiveCreate, 1 << 31} {
 			op := base
 			op.Flags = flags
-			check("unsupported flags", []Operation{op})
+			check(cephosd.ErrOperation, "unsupported flags", []Operation{op})
 		}
 		for _, field := range []string{"offset", "length", "version"} {
 			op := base
@@ -81,63 +85,63 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			case "version":
 				op.Version = 1
 			}
-			check("conflicting "+field, []Operation{op})
+			check(cephosd.ErrRequest, "conflicting "+field, []Operation{op})
 		}
 		if code != CompareXattr {
 			op := base
 			op.Xattr.Comparison = XattrEqual
-			check("comparison on non-CMP", []Operation{op})
+			check(cephosd.ErrRequest, "comparison on non-CMP", []Operation{op})
 		} else {
 			for _, mode := range []XattrMode{0, 3, 255} {
 				op := base
 				op.Xattr.Mode = mode
-				check("missing or unsupported mode", []Operation{op})
+				check(cephosd.ErrOperation, "missing or unsupported mode", []Operation{op})
 			}
 			for _, length := range []int{0, 1, 7, 9, 16} {
 				op := base
 				op.Xattr.Mode = XattrU64
 				op.Data = make([]byte, length)
-				check("wrong numeric operand width", []Operation{op})
+				check(cephosd.ErrRequest, "wrong numeric operand width", []Operation{op})
 			}
 
 			for _, comparison := range []XattrComparison{0, 7, 255} {
 				op := base
 				op.Xattr.Comparison = comparison
-				check("unknown comparison", []Operation{op})
+				check(cephosd.ErrOperation, "unknown comparison", []Operation{op})
 			}
 		}
 		if code == GetXattr || code == GetXattrs {
 			for _, budget := range []uint32{0, refOf(c).options.MaxFrameSize, ^uint32(0)} {
 				op := base
 				op.Xattr.MaxOutputBytes = budget
-				check("missing or oversized output budget", []Operation{op})
+				check(budgetCause(budget), "missing or oversized output budget", []Operation{op})
 			}
 			op := base
 			op.Data = []byte{1}
-			check("GET operand", []Operation{op})
+			check(cephosd.ErrRequest, "GET operand", []Operation{op})
 		} else {
 			op := base
 			op.Xattr.MaxOutputBytes = 1
-			check("budget on mutation/comparison", []Operation{op})
+			check(cephosd.ErrRequest, "budget on mutation/comparison", []Operation{op})
 		}
 	}
 	all := osdXattrOp(GetXattrs)
 	all.Xattr.Name = "attr"
-	check("GETALL named", []Operation{all})
+	check(cephosd.ErrRequest, "GETALL named", []Operation{all})
 	rm := osdXattrOp(RemoveXattr)
 	rm.Data = []byte{1}
-	check("RM operand", []Operation{rm})
+	check(cephosd.ErrRequest, "RM operand", []Operation{rm})
 	read := Operation{Code: Read, Length: 1, Xattr: XattrInput{Name: "attr"}}
-	check("xattr union on extent opcode", []Operation{read})
+	check(cephosd.ErrRequest, "xattr union on extent opcode", []Operation{read})
 	get := osdXattrOp(GetXattr)
 	get.Xattr.MaxOutputBytes = refOf(c).options.MaxFrameSize / 2
-	check("aggregate reply budget", []Operation{get, get})
+	check(wire.ErrLimit, "aggregate reply budget", []Operation{get, get})
 	for _, mutation := range []Opcode{SetXattr, RemoveXattr} {
 		for _, read := range []Opcode{GetXattr, GetXattrs, CompareXattr} {
 			for _, flags := range []OperationFlags{0, FailOK} {
 				op := osdXattrOp(mutation)
 				op.Flags = flags
-				check("staged xattr read across intervening operation", []Operation{op, {Code: Stat}, osdXattrOp(read)})
+				check(cephosd.ErrOperation, "staged xattr read across intervening operation", []Operation{op, {Code: Stat}, osdXattrOp(read)})
 			}
 		}
 	}
@@ -147,7 +151,7 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			if read == CompareExtent {
 				last.Data = []byte{1, 2, 3}
 			}
-			check("full-write checksum guard across xattr", []Operation{
+			check(cephosd.ErrOperation, "full-write checksum guard across xattr", []Operation{
 				{Code: write, Length: 3, Data: []byte{1, 2, 3}}, osdXattrOp(SetXattr), last,
 			})
 		}
@@ -241,7 +245,7 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation, input.Operations = 9, tc.ops
 			type response struct {
@@ -361,7 +365,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object: Object{Pool: 7, Name: "xattr-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			type response struct {

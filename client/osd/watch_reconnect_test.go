@@ -5,6 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math"
+	"net"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -14,11 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"math"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
@@ -110,11 +112,11 @@ func reconnectOpen(t *testing.T, c *control.Client, peers <-chan *osdTestPeer, i
 	if id == 1 {
 		address = "192.0.2.1:6805"
 	}
-	o, err := Open(context.Background(), c, Target{ID: id, Address: address})
+	o, err := Open(osdTestContext(t), c, Target{ID: id, Address: address})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return o, <-peers
+	return o, nextOSDPeer(t, peers)
 }
 
 func confirmedTestWatch(t *testing.T, ctx context.Context, o *Connection, p *osdTestPeer, generation uint32) *Watch {
@@ -250,11 +252,7 @@ func TestOSDWatchReconnectFencesOldSessionAndPreservesAcceptedEvents(t *testing.
 	if w, _, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrWatchSuperseded) {
 		t.Fatal("superseded receipt forked", e)
 	}
-	select {
-	case <-oldPeer.requests:
-		t.Fatal("superseded old control transmitted")
-	default:
-	}
+	oldPeer.requireNoRequest(t, old)
 	if dials.Load() != 2 {
 		t.Fatal("handoff opened or retried connections")
 	}
@@ -291,14 +289,21 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 		{"cache without opt-in", func(r *Request) { r.IgnoreCache = true }},
 		{"retry attempt", func(r *Request) { r.RetryAttempt = 1 }},
 		{"resubmission", func(r *Request) { r.Resubmit = &Submission{Transaction: 1} }},
-		{"invalid placement", func(r *Request) { r.Placement = &Placement{} }},
+		{"actual PG on object-hash profile", func(r *Request) { r.Placement = &Placement{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			route := watchTestRoute()
 			tc.edit(&route)
 			before, cookie := refOf(c).osdConns().next.Load(), watch.Cookie()
 			w, r, e := next.ReconnectWatch(ctx, watch, route)
-			if w != nil || e == nil || r.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before || watch.Cookie() != cookie {
+			want := error(cephosd.ErrRequest)
+			switch tc.name {
+			case "different object", "empty object", "negative pool", "different incarnation":
+				want = ErrWatchReconnect
+			case "cache without opt-in":
+				want = ceph.ErrFeatures
+			}
+			if w != nil || !errors.Is(e, want) || r.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before || watch.Cookie() != cookie {
 				t.Fatal("invalid handoff reached submission or changed identity", e)
 			}
 			client.Of(c).Mu.Lock()
@@ -307,11 +312,7 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 			if !unchanged {
 				t.Fatal("invalid input consumed registration authority or a stream slot")
 			}
-			select {
-			case <-np.requests:
-				t.Fatal("invalid input transmitted reconnect")
-			default:
-			}
+			np.requireNoRequest(t, next)
 		})
 	}
 	// The previous receipt still authorizes actual remote controls after every
@@ -352,11 +353,7 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 		t.Fatal("admission failure changed old owner")
 	}
 	client.Of(c).Mu.Unlock()
-	select {
-	case <-np.requests:
-		t.Fatal("rejected handoff transmitted")
-	default:
-	}
+	np.requireNoRequest(t, next)
 }
 
 func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T) {
@@ -398,11 +395,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 	if _, err := watch.Unwatch(ctx, 11); !errors.Is(err, ErrWatchSuperseded) {
 		t.Fatal("old cleanup could delete unknown new registration", err)
 	}
-	select {
-	case <-np.requests:
-		t.Fatal("uncertain reconnect replayed or fell back to WATCH")
-	default:
-	}
+	np.requireNoRequest(t, next)
 	_ = next.Close()
 	third, tp := reconnectOpen(t, c, peers, 0)
 	retry := startReconnect(ctx, third, got.watch, watchTestRoute())
@@ -417,14 +410,14 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 	if refused.watch == nil || !errors.As(refused.err, &server) || server.Code != -107 || refused.reply.Code != -107 {
 		t.Fatal("signed ENOTCONN was normalized or replaced", refused.err)
 	}
-	select {
-	case <-tp.requests:
-		t.Fatal("ENOTCONN automatically registered a new watch")
-	default:
-	}
+	tp.requireNoRequest(t, third)
 }
 
 func TestOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
+	synctest.Test(t, testOSDWatchReconnectCanceledGateAndUncertainUnwatch)
+}
+
+func testOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 	c, peers, _ := reconnectTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -455,11 +448,7 @@ func TestOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 	if w, _, err := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(err, ErrWatchReconnect) {
 		t.Fatal("unknown unwatch permitted ambiguous registration reuse", err)
 	}
-	select {
-	case <-np.requests:
-		t.Fatal("gate/unwatch rejection transmitted reconnect")
-	default:
-	}
+	np.requireNoRequest(t, next)
 }
 
 func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
@@ -507,11 +496,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 			if w, r, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrWatchReconnect) || r.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 				t.Fatal("unconfirmed or removed watch acquired reconnect authority", e)
 			}
-			select {
-			case <-np.requests:
-				t.Fatal("unusable receipt transmitted reconnect")
-			default:
-			}
+			np.requireNoRequest(t, next)
 		})
 	}
 }

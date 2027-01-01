@@ -114,3 +114,20 @@ func (c *DetachedCleanupConn) Close() error {
 	close(c.Cleaned)
 	return err
 }
+
+// ObserveWait reports the first evaluation of Done. Use it on a path
+// whose only Done call is the wait select, with one buffered slot per caller.
+func ObserveWait(ctx context.Context, ready chan<- struct{}) context.Context {
+	return &waitObserver{Context: ctx, ready: ready}
+}
+
+type waitObserver struct {
+	context.Context
+	ready chan<- struct{}
+	once  sync.Once
+}
+
+func (w *waitObserver) Done() <-chan struct{} {
+	w.once.Do(func() { w.ready <- struct{}{} })
+	return w.Context.Done()
+}

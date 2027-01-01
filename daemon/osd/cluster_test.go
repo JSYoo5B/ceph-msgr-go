@@ -13,6 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -833,11 +834,12 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 			err  error
 		}
 		results := make(chan result, callers+1)
-		dial := func() {
-			p, err := c.Dial(daemontest.Bounded(t), serverAddress)
+		dial := func(ctx context.Context) {
+			p, err := c.Dial(ctx, serverAddress)
 			results <- result{p, err}
 		}
-		go dial()
+		ctx := daemontest.Bounded(t)
+		go dial(ctx)
 		select {
 		case <-entered:
 		case <-daemontest.Bounded(t).Done():
@@ -846,10 +848,11 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 		if !c.lossless.Live(serverAddress) {
 			t.Fatal("the link being established is not live")
 		}
+		ready := make(chan struct{}, callers)
 		for range callers {
-			go dial()
+			go dial(clienttest.ObserveWait(ctx, ready))
 		}
-		close(release)
+		daemontest.ReleaseAfterWaiters(t, ctx, ready, release)
 		var first *ClusterPeer
 		for range callers + 1 {
 			var r result
@@ -897,13 +900,41 @@ func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	front := bytes.Repeat([]byte{7}, limit-41)
+	front := bytes.Repeat([]byte{7}, limit-message.HeaderSize)
 	if _, err := out.Send(daemontest.Bounded(t), 1, ClusterOutbound{Raw: &presence.OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
 		t.Fatal(err)
 	}
 	m := nextCluster(t, in)
 	if m.Type != 0x99 || !bytes.Equal(m.Front, front) {
 		t.Fatalf("delivered type %#x, %d front bytes", m.Type, len(m.Front))
+	}
+}
+
+func TestOSDClusterInboundOverflowEndsPeer(t *testing.T) {
+	ctx := daemontest.Bounded(t)
+	server, addr := listeningCluster(t, "3", 33, ClusterOptions{MaxBufferedMessages: 1})
+	client := dialingCluster(t, "7", []ceph.Address{daemontest.UnusedAddress(t, 77)}, ClusterOptions{})
+	out, err := client.Dial(ctx, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.Accept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := byte(1); i <= 2; i++ {
+		raw := presence.OutboundMessage{Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: []byte{i}}
+		if _, err := out.Send(ctx, 1, ClusterOutbound{Raw: &raw}); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	select {
+	case <-in.Done():
+		if !errors.Is(in.Err(), messenger.ErrLimitExceeded) {
+			t.Fatal("overflow", in.Err())
+		}
+	case <-ctx.Done():
+		t.Fatal("queue overflow left cluster peer alive", ctx.Err())
 	}
 }
 
@@ -948,13 +979,15 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 			err  error
 		}
 		results := make(chan result, callers)
+		ctx := daemontest.Bounded(t)
+		ready := make(chan struct{}, callers)
 		for range callers {
 			go func() {
-				p, err := server.Dial(daemontest.Bounded(t), clientAddress)
+				p, err := server.Dial(clienttest.ObserveWait(ctx, ready), clientAddress)
 				results <- result{p, err}
 			}()
 		}
-		close(listener.Resume)
+		daemontest.ReleaseAfterWaiters(t, ctx, ready, listener.Resume)
 		var first *ClusterPeer
 		for range callers {
 			var r result

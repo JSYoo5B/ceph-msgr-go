@@ -325,7 +325,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			if err := send(message.Message{Type: ceph.MonMapMessage, Front: monMap}); err != nil {
 				return err
 			}
-			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: mapProfile(cfg.Release).Manager(1, 99, 6800)}); err != nil {
 				return err
 			}
 		}
@@ -443,7 +443,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			return nil
 		}
 		if action == Switch {
-			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(2, 100, 6801)}); err != nil {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: mapProfile(cfg.Release).Manager(2, 100, 6801)}); err != nil {
 				return err
 			}
 		}
@@ -484,6 +484,11 @@ func Daemon(conn net.Conn, cfg Peer) error {
 // Dialer connects the MON seed to a synthetic MON and the MGR endpoints of
 // MgrMap (ports 6800 and 6801) to synthetic MGRs 99 and 100.
 func Dialer(t testing.TB, release byte, fsid [16]byte) func(context.Context, string, string) (net.Conn, error) {
+	return DialerWithCredential(t, release, fsid, nil)
+}
+
+// DialerWithCredential binds the same credential to MON and MGR.
+func DialerWithCredential(t testing.TB, release byte, fsid [16]byte, credential []byte) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -496,7 +501,7 @@ func Dialer(t testing.TB, release byte, fsid [16]byte) func(context.Context, str
 		if strings.HasSuffix(endpoint, ":6801") {
 			role, id = 16, 100
 		}
-		cfg := Peer{Role: role, ID: id, Action: ControlScript}
+		cfg := Peer{Role: role, ID: id, Action: ControlScript, Credential: credential, ServerFeatures: mapProfile(release).Supported}
 		if role == 1 {
 			cfg.FSID, cfg.Release = fsid, release
 		}
@@ -688,7 +693,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		parse := peertest.Proof{Key: key, GlobalID: cfg.ClientID, Service: service}.ReadProof
 		nonce, challenged, _, err := parse(authPayload)
 		if err != nil || challenged {
-			return cephx.Key{}, nil, errors.New("mgr initial proof")
+			return cephx.Key{}, nil, errors.New("service initial proof")
 		}
 		challenge := wire.Encoder{}
 		challenge.U8(1)
@@ -709,7 +714,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		moreReply := wire.NewDecoder(p)
 		actual, challenged, challengePlusOne, err := parse(moreReply.Bytes())
 		if err != nil || moreReply.Done() != nil || actual != nonce || !challenged || challengePlusOne != 58 {
-			return cephx.Key{}, nil, errors.New("mgr challenge proof")
+			return cephx.Key{}, nil, errors.New("service challenge proof")
 		}
 		reply := wire.Encoder{}
 		reply.U8(2)

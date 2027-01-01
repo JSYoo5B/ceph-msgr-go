@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -21,14 +22,8 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	defer func() {
-		select {
-		case m := <-peer.requests:
-			t.Fatal("invalid allocation hint was transmitted", m.Transaction)
-		default:
-		}
-	}()
+	peer := nextOSDPeer(t, peers)
+	defer peer.requireNoRequest(t, o)
 	hint := Operation{Code: SetAllocHint, Flags: FailOK, AllocHint: AllocHint{ExpectedObjectSize: 4 << 20, ExpectedWriteSize: 64 << 10, Flags: AllocHintSequentialWrite | AllocHintCompressible}}
 	request := func(ops ...Operation) Request {
 		r := osdValidationRequest()
@@ -42,7 +37,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	}{
 		{"unknown hint flag", Operation{Code: SetAllocHint, AllocHint: AllocHint{Flags: 1 << 11}}, osdproto.ErrRequest},
 		{"hint with data", Operation{Code: SetAllocHint, Data: []byte{1}}, osdproto.ErrRequest},
-		{"hint on another opcode", Operation{Code: Stat, AllocHint: AllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
+		{"hint on another opcode", Operation{Code: Delete, AllocHint: AllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
 		{"exclusive hint", Operation{Code: SetAllocHint, Flags: ExclusiveCreate}, cephosd.ErrOperation},
 	} {
 		before := refOf(c).osdConns().next.Load()
@@ -73,7 +68,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		peer := <-peers
+		peer := nextOSDPeer(t, peers)
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(hint)); done <- response{reply, err} }()
 		m := peer.next(t)

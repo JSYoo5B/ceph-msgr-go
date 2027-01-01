@@ -49,3 +49,16 @@ func freshMDSAuthorizer(kind uint16, mode messenger.ConnectionMode) (ServiceAuth
 func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode messenger.ConnectionMode, cfg messengertest.FreshMDSPeerConfig) error {
 	return messengertest.FreshMDSPeer(conn, fixture.FixtureAuth, uint32(mode), cfg)
 }
+
+// Synthetic authentication transcript proofs exercise the MON handshake
+// policy without claiming native Ceph admission or object interoperability.
+type monHandshakeAuth struct {
+	MonAuth
+	fixture fixtureAuth
+}
+
+func (a monHandshakeAuth) Initial() ([]byte, error)      { return a.fixture.Initial() }
+func (a monHandshakeAuth) More(p []byte) ([]byte, error) { return a.fixture.More(p) }
+func (a monHandshakeAuth) Done(id uint64, p []byte, secret bool) (messenger.SessionKey, []byte, error) {
+	return a.fixture.Done(id, p, secret)
+}

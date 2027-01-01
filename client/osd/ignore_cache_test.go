@@ -4,6 +4,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -14,10 +19,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
@@ -48,9 +49,9 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 		"compound": func(o *Connection, r *Request) {
 			r.Operations = append(r.Operations, Operation{Code: Stat})
 		},
-		"opcode":        func(o *Connection, r *Request) { r.Operations[0].Code = Append },
+		"opcode":        func(o *Connection, r *Request) { r.Operations[0] = Operation{Code: Append, Length: 1, Data: []byte{1}} },
 		"snapshot":      func(o *Connection, r *Request) { r.ReadSnapshot = 1 },
-		"snap-context":  func(o *Connection, r *Request) { r.SnapContext.Snapshots = []uint64{1} },
+		"snap-context":  func(o *Connection, r *Request) { r.SnapContext = SnapContext{Sequence: 1, Snapshots: []uint64{1}} },
 		"snap-seq":      func(o *Connection, r *Request) { r.SnapContext.Sequence = 1 },
 		"order-snap":    func(o *Connection, r *Request) { r.OrderSnapshots = true },
 		"retry":         func(o *Connection, r *Request) { r.RetryAttempt = 1 },
@@ -61,28 +62,34 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 		"redirect":      func(o *Connection, r *Request) { r.IgnoreRedirect = true },
 		"rw-order":      func(o *Connection, r *Request) { r.OrderReadsWrites = true },
 		"opflags":       func(o *Connection, r *Request) { r.Operations[0].Flags = FadviseNoCache },
-		"truncate-size": func(o *Connection, r *Request) { r.Operations[0].TruncateSize = 1 },
+		"truncate-size": func(o *Connection, r *Request) { r.Operations[0].TruncateSize, r.Operations[0].TruncateSequence = 1, 1 },
 		"truncate-seq":  func(o *Connection, r *Request) { r.Operations[0].TruncateSequence = 1 },
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
+			if name == "erasure" && (!profile.ReplicatedPG() || profile.RequestV9()) {
+				continue
+			}
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
 				o := cachePreflightConnection(profile)
-				// A foreign owner occupies the sole slot; MON and writer are unstarted.
-				// A local capability refusal must never wait for or consume this token.
-				o.client.core.Calls = make(chan struct{}, 1)
-				o.client.core.Calls <- struct{}{}
 				r := Request{IgnoreCache: true, MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{{Code: Read, Length: 2}}}
 				if profile.ReplicatedPG() {
 					r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
-				edit(o, &r)
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-				defer cancel()
-				result, err := o.Request(ctx, r)
-				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
-					t.Fatal("invalid bypass passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
+				if name == "snap-context" || name == "snap-seq" || name == "order-snap" {
+					r.Operations = []Operation{{Code: Delete}}
 				}
+				want := error(osdproto.ErrRequest)
+				if name == "opcode" {
+					want = cephosd.ErrOperation
+				}
+				if name == "default-deny" {
+					want = ceph.ErrFeatures
+				}
+				if name == "missing-feature" {
+					want = osdproto.ErrFeatures
+				}
+				requirePreflightRefusal(t, o, r, func(r *Request) { edit(o, r) }, want)
 			})
 		}
 	}

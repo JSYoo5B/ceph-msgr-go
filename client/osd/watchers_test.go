@@ -17,25 +17,29 @@ import (
 
 func TestOSDWatcherLocalRejectionNeverSends(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	for _, edit := range []func(*Request){
-		func(r *Request) { r.Operations[0].ListWatchers.MaxOutputBytes = 0 },
-		func(r *Request) { r.Operations[0].Flags = FailOK },
-		func(r *Request) { r.ReadSnapshot = 4 },
-		func(r *Request) { r.SnapContext = SnapContext{Sequence: 4} },
-		func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
+	peer := nextOSDPeer(t, peers)
+	for _, tc := range []struct {
+		edit func(*Request)
+		want error
+	}{
+		{func(r *Request) { r.Operations[0].ListWatchers.MaxOutputBytes = 0 }, cephosd.ErrRequest},
+		{func(r *Request) { r.Operations[0].Flags = FailOK }, cephosd.ErrOperation},
+		{func(r *Request) { r.ReadSnapshot = 4 }, cephosd.ErrRequest},
+		{func(r *Request) { r.SnapContext = SnapContext{Sequence: 4} }, cephosd.ErrRequest},
+		{func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) }, cephosd.ErrOperation},
 	} {
+		edit := tc.edit
 		input := osdValidationRequest()
 		input.ModificationTime = Time{}
 		input.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}
 		edit(&input)
 		before := refOf(c).osdConns().next.Load()
-		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
+		reply, err := o.Request(osdTestContext(t), input)
+		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid watcher request submitted", err)
 		}
 		peer.requireNoRequest(t, o)
@@ -67,7 +71,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			data := watcherTestData()
 			input := osdValidationRequest()
 			input.ModificationTime = Time{}
@@ -144,7 +148,7 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: "watchers-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}}
 			type response struct {
 				r Reply
@@ -187,13 +191,13 @@ func TestOSDWatcherPendingCancellationAndCloseDoNotReplay(t *testing.T) {
 	for _, closeConnection := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancel", true: "close"}[closeConnection], func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(osdTestContext(t))
 			defer cancel()
 			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ModificationTime = Time{}
 			input.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}

@@ -20,3 +20,29 @@ func BenchmarkLeaseHandoff(b *testing.B) {
 		b.Fatalf("released %d reservations, want %d", released, b.N)
 	}
 }
+
+func TestLeaseBorrowAndLastRelease(t *testing.T) {
+	ctx := t.Context()
+	unmetered := From(ctx)
+	if unmetered.Hold() != nil || unmetered.Context(ctx) != ctx {
+		t.Fatal("unexpected metered context")
+	}
+	unmetered.Release()
+	released := 0
+	call := New(func() { released++ })
+	borrowed := From(call.Context(ctx))
+	if borrowed != call {
+		t.Fatal("lease not borrowed")
+	}
+	writer := borrowed.Hold()
+	retained := writer.Hold()
+	call.Release()
+	writer.Release()
+	if released != 0 {
+		t.Fatal("reservation released while retained")
+	}
+	retained.Release()
+	if released != 1 {
+		t.Fatal("reservation releases", released)
+	}
+}
