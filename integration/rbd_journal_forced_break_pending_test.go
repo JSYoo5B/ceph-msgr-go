@@ -6,10 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net/netip"
 	"path/filepath"
 	"reflect"
@@ -18,6 +14,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDJournalForcedBreakPendingIntegration breaks the lock of a live
@@ -549,9 +550,6 @@ type rbdJournalForcedPendingSteps struct {
 func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingSteps) {
 	r, e, ol, fp := s.record, s.entry, s.record.OwnerLoss, s.record.ForcedPending
 	ctx := s.ctx
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	prefix := e.ObjectName[:len(e.ObjectName)-len(strconv.FormatUint(e.Object, 10))]
 	appendInput := func(entry []byte) []byte { return append(slices.Clone(s.appendInput[:8]), rbdJournalBL(entry)...) }
@@ -563,7 +561,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	}
 
 	// Entry 0, answered: the subject neither applies nor commits it.
-	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, classOp("journal", "append", osd.CallWrite, s.appendInput))
+	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, rbdJournalClassOp("journal", "append", osd.CallWrite, s.appendInput))
 	r.Outcome = &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "applied", Submission: reply.Submission, ReplyTransaction: reply.Transaction,
 		ReplyCode: reply.Code, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 	s.done("append")
@@ -633,7 +631,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 		fp.Entries = append(fp.Entries, *entry)
 		route := s.route(t, entry.ObjectName)
 		route.Epoch = fp.NamedEpoch
-		req := s.request(route, classOp("journal", "append", osd.CallWrite, appendInput(data)))
+		req := s.request(route, rbdJournalClassOp("journal", "append", osd.CallWrite, appendInput(data)))
 		req.ModificationTime = s.now()
 		callCtx, cancelCall := context.WithCancel(ctx)
 		call := &pendingCall{label: label, route: route, req: req, cancel: cancelCall, done: make(chan struct{})}
@@ -738,7 +736,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	before := objectsBlob[s.locked.JournalObjects[probe.Object].Offset : s.locked.JournalObjects[probe.Object].Offset+s.locked.JournalObjects[probe.Object].Size]
 	fp.ProbeObjectSHA256 = digest(append(slices.Clone(before), probeBytes...))
 	probeRoute := s.route(t, probe.ObjectName)
-	probeRequest := s.request(probeRoute, classOp("journal", "append", osd.CallWrite, appendInput(probeBytes)))
+	probeRequest := s.request(probeRoute, rbdJournalClassOp("journal", "append", osd.CallWrite, appendInput(probeBytes)))
 	probeRequest.ModificationTime = s.now()
 	reply, err = bounded(func(ctx context.Context) (osd.Reply, error) { return conn.Request(ctx, probeRequest) })
 	s.keep("journal_append_reopened", probeRoute, probeRequest, reply, err)

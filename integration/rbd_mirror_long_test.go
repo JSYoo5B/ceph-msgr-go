@@ -9,15 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdMirrorPayload restates the fixture's deterministic image content, so
@@ -693,14 +694,8 @@ func decodeRBDMirrorJournalEvent(data []byte) (rbdMirrorJournalEvent, error) {
 // Go session to the source OSD, its stat's size and its bytes agreeing.
 func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, name string) []byte {
 	t.Helper()
-	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
-	if err != nil {
-		t.Fatal("source object placement", err)
-	}
-	call, stop := context.WithTimeout(ctx, 20*time.Second)
-	defer stop()
-	reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: name, Hash: p.Hash},
-		Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 4 << 20}}})
+	send := rbdMirrorSource(t, ctx, c, o, name)
+	reply, err := send(osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 4 << 20})
 	if err != nil || len(reply.Operations) != 2 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(reply.Operations[1].Data)) {
 		t.Fatal("Go read of source object", name, err)
 	}
@@ -716,14 +711,8 @@ func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *control.Client, o 
 	var entries []rbdJournalEntry
 	for n := uint64(0); n < 8; n++ {
 		name := fmt.Sprintf("journal_data.%d.%s.%d", poolID, imageID, n)
-		p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
-		if err != nil {
-			t.Fatal("source journal object placement", err)
-		}
-		call, stop := context.WithTimeout(ctx, 20*time.Second)
-		reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: name, Hash: p.Hash},
-			Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 1 << 20}}})
-		stop()
+		send := rbdMirrorSource(t, ctx, c, o, name)
+		reply, err := send(osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 1 << 20})
 		var server *osd.Error
 		if errors.As(err, &server) && server.Code == -2 {
 			// An object of the first set may stay absent; one beyond the
@@ -848,16 +837,10 @@ func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
 func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, imageID string) []rbdMirrorGoSnapshot {
 	t.Helper()
 	header := "rbd_header." + imageID
-	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", header)
-	if err != nil {
-		t.Fatal("source image header placement", err)
-	}
+	send := rbdMirrorSource(t, ctx, c, o, header)
 	read := func(method string, input []byte) []byte {
 		t.Helper()
-		call, stop := context.WithTimeout(ctx, 20*time.Second)
-		defer stop()
-		reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: header, Hash: p.Hash},
-			Operations: []osd.Operation{{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: "rbd", Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}}}})
+		reply, err := send(rbdClassOp("rbd", method, osd.CallRead, input, 8192))
 		if err != nil || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatal("Go source", method, err)
 		}

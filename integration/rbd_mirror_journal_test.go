@@ -7,11 +7,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // The journal-mode phases of the RBD mirror checkpoint
@@ -122,19 +123,28 @@ type rbdMirrorMigration struct {
 	SourceListedAfterPrepare []string                  `json:"source_listed_after_prepare"`
 }
 
-// rbdMirrorGoCall sends one read-mode class call through the Go session to
-// the source OSD and returns its output, or nil with the server's code.
-func rbdMirrorGoCall(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, object, class, method string, input []byte) ([]byte, int32) {
+// Mirror tests use the source session and a bounded wait for each
+// request. Keep the same placement for a sequence of header reads.
+func rbdMirrorSource(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, object string) func(...osd.Operation) (osd.Reply, error) {
 	t.Helper()
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", object)
 	if err != nil {
 		t.Fatal("source object placement", object, err)
 	}
-	call, stop := context.WithTimeout(ctx, 20*time.Second)
-	defer stop()
-	reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: object, Hash: p.Hash},
-		Operations: []osd.Operation{{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead,
-			MaxOutputBytes: 65536}}}})
+	route := rbdRoute{Epoch: p.Epoch, Pool: p.PoolID, Object: object, Hash: p.Hash}
+	return func(ops ...osd.Operation) (osd.Reply, error) {
+		call, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		return o.Request(call, rbdRequest(route, ops...))
+	}
+}
+
+// rbdMirrorGoCall sends one read-mode class call through the Go session to
+// the source OSD and returns its output, or nil with the server's code.
+func rbdMirrorGoCall(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, object, class, method string, input []byte) ([]byte, int32) {
+	t.Helper()
+	send := rbdMirrorSource(t, ctx, c, o, object)
+	reply, err := send(rbdClassOp(class, method, osd.CallRead, input, 65536))
 	var server *osd.Error
 	if errors.As(err, &server) {
 		return nil, server.Code

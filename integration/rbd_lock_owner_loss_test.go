@@ -9,14 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,6 +17,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const (
@@ -1114,30 +1114,9 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1) under its exact selector")
 	}
-	var oracle nativeRBDOracle
-	if err := readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
-	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	oracle := readRBDOracle(t, dir, false)
+	token, identity := oracle.Token, oracle.ClientIdentity
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -1242,13 +1221,11 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-lock-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != strings.HasPrefix(action, "observe-") ||
-			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != exit || result.Process.TimedOut || n == nil ||
+		if !result.matches("lock", token, action, strings.HasPrefix(action, "observe-"), exit) || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.PoolID != oracle.Pool.ID || (plan.Image != "" && !reflect.DeepEqual(result.Plan, plan)) {
 			t.Fatal("native RBD lock receipt differs", action, result.Error)
 		}
-		record.NativeActions = append(record.NativeActions, rbdNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID, ElapsedMS: result.ElapsedMS, StderrBytes: len(result.Process.Stderr)})
+		record.NativeActions = append(record.NativeActions, result.evidence(n.NativeGlobalID))
 		// librbd logs failed lock, object-map and notify steps at error level.
 		if len(rbdNativeErrors(testcluster.FixtureRelease(t).Number, result.Process.Stderr)) != 0 {
 			record.NativeStderr[action] = string(result.Process.Stderr)
@@ -1258,13 +1235,8 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	}
 	native := func(t *testing.T, action string) (nativeRBDLockResult, *nativeRBDLock) {
 		t.Helper()
-		if err := os.Remove(filepath.Join(dir, "rbd-lock-"+action+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		begun := time.Now()
-		if err := testcluster.RequestControl(ctx, dir, "rbd-lock", "rbd-lock-completed", token, action); err != nil {
-			t.Fatal("native RBD lock", action, err)
-		}
+		clearRBDReceipt(t, dir, "lock", action)
+		begun := requestRBDAction(t, ctx, dir, "lock", token, action)
 		record.Timings["native_"+action] = time.Since(begun).String()
 		return readNative(t, action, 0)
 	}
@@ -1276,7 +1248,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		if label == "setup" {
 			blocklist = &[]nativeRBDLockBlock{}
 		}
-		v, err := rbdLockOwnerLossNativeView(label, "", n.ClassCalls[5], n.ClassCalls[6], n.MapRaw, n.Watchers, n.Lockers, blocklist, n.Flags)
+		v, err := rbdLockOwnerLossNativeView(label, "", n.ClassCalls[rbdLockExecHeaderLock], n.ClassCalls[rbdLockExecMapLock], n.MapRaw, n.Watchers, n.Lockers, blocklist, n.Flags)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1368,36 +1340,9 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		}
 		p.conn = o
 	}
-	now := func() osd.Time {
-		t := time.Now()
-		return osd.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
-	}
 	var recordMu sync.Mutex
 	keep := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: digest(op.Data),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			out := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: digest(op.Data), Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				out.DataHex = hex.EncodeToString(op.Data)
-			}
-			e.Operations = append(e.Operations, out)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdOwnerLossRecord.writeEvidence(label, r, req, reply, err)
 		recordMu.Lock()
 		record.Requests = append(record.Requests, e)
 		recordMu.Unlock()
@@ -1411,9 +1356,9 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	submit := func(t *testing.T, p *party, label, object string, ops ...osd.Operation) (rbdRoute, osd.Reply, error) {
 		t.Helper()
 		r := route(t, object)
-		req := osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+		req := rbdRequest(r, ops...)
 		if mutating(ops) {
-			req.ModificationTime = now()
+			req.ModificationTime = rbdNow()
 		}
 		reply, err := p.conn.Request(ctx, req)
 		keep(p.role+":"+label, r, req, reply, err)
@@ -1453,7 +1398,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		return rbdLockOwnerLossOutcome(label, reply, err)
 	}
 	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
+		return rbdClassOp(class, method, mode, input, 4096)
 	}
 	lockInfo := func(t *testing.T, p *party, label, object, tag string) ([]byte, []rbdLockOwnerLossLocker) {
 		t.Helper()
@@ -1494,18 +1439,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// blocklist reads the OSDMap blocklist through p's MON session.
 	blocklist := func(t *testing.T, p *party, label string) (uint32, []rbdLockOwnerLossBlock) {
 		t.Helper()
-		result, err := p.client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
-		if err != nil {
-			t.Fatal("MON osd dump", label, err)
-		}
-		var dump struct {
-			Epoch     uint32            `json:"epoch"`
-			Blocklist map[string]string `json:"blocklist"`
-			Range     map[string]string `json:"range_blocklist"`
-		}
-		if err := json.Unmarshal(result.Data, &dump); err != nil || dump.Epoch == 0 {
-			t.Fatal("MON osd dump decoding", label, err)
-		}
+		dump := readRBDBlocklist[string](t, ctx, p.client, label)
 		blocks := []rbdLockOwnerLossBlock{}
 		for i, entries := range []map[string]string{dump.Blocklist, dump.Range} {
 			for address, until := range entries {
@@ -1545,7 +1479,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	notify := func(t *testing.T, p *party, label string, payload []byte) *osd.Notify {
 		t.Helper()
 		r := route(t, header)
-		req := osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}}
+		req := rbdRequest(r)
 		n, reply, err := p.conn.NotifyObject(ctx, req, payload, osd.WatchOptions{TimeoutSeconds: 5})
 		keep(p.role+":"+label, r, req, reply, err)
 		if err != nil {
@@ -1676,7 +1610,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		for _, u := range [][2]string{{mapObject, ""}, {header, cookie}} {
 			r := headerRoute
 			r.Object = u[0]
-			req := osd.Request{MapEpoch: max(r.Epoch, epochFloor), Object: osd.Object{Pool: r.Pool, Name: u[0], Hash: r.Hash}, ModificationTime: now(),
+			req := osd.Request{MapEpoch: max(r.Epoch, epochFloor), Object: osd.Object{Pool: r.Pool, Name: u[0], Hash: r.Hash}, ModificationTime: rbdNow(),
 				Operations: []osd.Operation{classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(u[1]))}}
 			if p, err := recoveryObjectPlacement(cleanup, observer.client, plan.Pool, u[0]); err == nil {
 				req.Object.Hash, req.MapEpoch = p.Hash, max(p.Epoch, epochFloor)
@@ -1803,7 +1737,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			r.Epoch = p.NamedEpoch
 			callCtx, cancelCall := context.WithCancel(ctx)
 			call := &pendingCall{label: c.label, route: r, cancel: cancelCall, done: make(chan struct{}),
-				req: osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: c.ops, ModificationTime: now()}}
+				req: osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: c.ops, ModificationTime: rbdNow()}}
 			pendingCalls = append(pendingCalls, call)
 			p.Requests = append(p.Requests, rbdLockOwnerLossAttempt{Label: c.label, Invocations: 1})
 			go func() {

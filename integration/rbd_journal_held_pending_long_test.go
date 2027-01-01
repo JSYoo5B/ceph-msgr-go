@@ -2,20 +2,19 @@ package integration_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The pending-append cells extend the held-request cells of
@@ -246,23 +245,6 @@ const (
 	rbdJournalHoldUnread = "unread"
 )
 
-// rbdJournalHeldPendingHolds are the holds of the appends of each mode, in
-// entry order.
-var rbdJournalHeldPendingHolds = map[string][]string{
-	rbdJournalVariantPendingHold:              {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldSubOps},
-	rbdJournalVariantFencedPendingHold:        {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldSubOps},
-	rbdJournalVariantFencedBetween:            {rbdJournalHoldSubOps, rbdJournalHoldFenced},
-	rbdJournalVariantPrimaryRestart:           {rbdJournalHoldSubOps, rbdJournalHoldMap},
-	rbdJournalVariantPrimaryRestartBeforeDown: {rbdJournalHoldSubOps, rbdJournalHoldMap},
-	rbdJournalVariantRollback:                 {rbdJournalHoldSubOps, rbdJournalHoldMap},
-	rbdJournalVariantFencedSpread:             {rbdJournalHoldSubOps, rbdJournalHoldRefused},
-	rbdJournalVariantMultiPGHold:              {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
-	rbdJournalVariantMultiPGFenced:            {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
-	rbdJournalVariantMultiPGThree:             {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldUnread},
-	rbdJournalVariantMultiPGThreeFenced:       {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldUnread},
-	rbdJournalVariantMultiPGLockPaused:        {rbdJournalHoldUnread, rbdJournalHoldSubOps},
-}
-
 // rbdJournalHeldPendingCanceled is the entry whose local wait the
 // pending-hold mode cancels.
 const rbdJournalHeldPendingCanceled = 1
@@ -365,14 +347,6 @@ type rbdJournalHeldPending struct {
 	ShardStartedUTC string
 }
 
-// rbdJournalHeldPendingMode says whether a held mode is one of this file's.
-func rbdJournalHeldPendingMode(mode string) bool {
-	mode = rbdJournalHeldMode(mode)
-	return mode == rbdJournalVariantPendingHold || mode == rbdJournalVariantPrimaryRestart || mode == rbdJournalVariantPrimaryRestartBeforeDown ||
-		mode == rbdJournalVariantFencedPendingHold || mode == rbdJournalVariantFencedBetween || mode == rbdJournalVariantRollback || mode == rbdJournalVariantFencedSpread ||
-		rbdJournalMultiPGMode(mode)
-}
-
 // runRBDJournalHeldPending is a pending-append mode after the observation of
 // the locked image.
 func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit []rbdJournalPosition) {
@@ -380,22 +354,17 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	p := &rbdJournalHeldPending{}
 	h.Pending = p
 	ctx := s.ctx
-	mode := rbdJournalHeldMode(s.mode)
-	// The rollback cell is the pre-down restart with the shard killed
-	// instead of paused.
-	rollback := mode == rbdJournalVariantRollback
-	beforeDown := mode == rbdJournalVariantPrimaryRestartBeforeDown || rollback
-	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
-	between := mode == rbdJournalVariantFencedBetween
-	spread := mode == rbdJournalVariantFencedSpread
-	multi, multiFenced := rbdJournalMultiPGMode(mode), rbdJournalMultiPGFencedMode(mode)
-	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
+	spec := rbdJournalHeldScenario(s.mode)
+	rollback := spec.rollback
+	beforeDown := spec.beforeDown
+	restart := spec.restart
+	between := spec.between
+	spread := spec.spread
+	multi := spec.pgs > 1
+	multiFenced := spec.pgs > 1 && spec.fenced
+	fenced := spec.fenced
 	erasure := rbdJournalErasure(s.mode)
 	separate := erasure || multi
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
-	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	headerRoute := s.route(t, s.header)
 	watchRequest := s.request(headerRoute)
 	watchRequest.Operations = nil
@@ -419,7 +388,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			rbdJournalFencedReceipt(t, s, "align-primary", "align", h.Fenced.Align)
 		}
 	}
-	three := rbdJournalMultiPGThreeMode(mode)
+	three := spec.pgs == 3
 	if multi {
 		// PG A led by the header's primary, PG B apart from it, and in the
 		// three-PG cells PG C by the OSD that leads neither.
@@ -489,7 +458,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 				h.Replica = member
 			}
 		}
-		if mode == rbdJournalVariantMultiPGLockPaused {
+		if spec.lockPaused {
 			// The member paused is H itself, PG A's primary, which serves
 			// the lock's connection; PG B holds entry 1 for it as a replica.
 			h.Replica = targetRoute.Primary
@@ -522,14 +491,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// Entry 0 is the record's entry, built by the common sequence.
 	phases := []string{"go-lost-append", "go-held-pending", "go-held-pending"}
 	var inputs [][]byte
-	for i, hold := range rbdJournalHeldPendingHolds[mode] {
+	for i, hold := range spec.holds {
 		entry, input := *e, s.appendInput
 		if i > 0 {
 			at := s.now()
 			data := rbdJournalEntryEncode(e.Tag, uint64(i), rbdJournalWriteEvent(extents[i].Offset, rbdJournalPattern(s.token, phases[i], extents[i].Offset, extents[i].Length), at))
 			object := e.Object + uint64(i)
 			entry = rbdJournalLostAppendEntry{Tag: e.Tag, EntryTID: uint64(i), Object: object, ObjectName: prefix + strconv.FormatUint(object, 10),
-				Offset: int(s.locked.JournalObjects[object].Size), Length: len(data), SHA256: digest(data), ImageOffset: extents[i].Offset, ImageLength: extents[i].Length, Timestamp: at}
+				Offset: int(s.locked.JournalObjects[object].Size), Length: len(data), SHA256: rbdDigest(data), ImageOffset: extents[i].Offset, ImageLength: extents[i].Length, Timestamp: at}
 			input = append(slices.Clone(s.appendInput[:8]), rbdJournalBL(data)...)
 		}
 		if entry.Object/s.splay != e.Object/s.splay {
@@ -549,7 +518,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			named += rbdJournalForcedPendingEpochs
 		}
 		p.Calls = append(p.Calls, rbdJournalHeldCall{Label: fmt.Sprintf("journal_append_%d", i), Phase: phases[i], Entry: entry, Hold: hold, NamedEpoch: named, BeforeSize: o.Size,
-			BeforeSHA256: digest(before), AppliedSHA256: digest(append(slices.Clone(before), input[12:]...))})
+			BeforeSHA256: rbdDigest(before), AppliedSHA256: rbdDigest(append(slices.Clone(before), input[12:]...))})
 		inputs = append(inputs, input)
 	}
 
@@ -558,11 +527,11 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		// OSD completes no handshake.
 		h.Multi.Connections = append(h.Multi.Connections, s.dialOf(s.connect(t, s.route(t, p.Calls[2].Entry.ObjectName))))
 	}
-	var control *control.Client
+	var fenceControl *control.Client
 	if spread || multiFenced {
 		// The fence's positive control is a new client, authenticated
 		// before the pause so that the lease is not spent on it.
-		control = rbdJournalFenceControlClient(t, s)
+		fenceControl = rbdJournalFenceControlClient(t, s)
 	}
 	var pause *heldPause
 	if rollback {
@@ -574,18 +543,6 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		pause = startHeldPause(t, ctx, s.dir, "osd", strconv.Itoa(int(h.Replica)), time.Now().Add(rbdJournalHeldLeaseBudget), rbdJournalHeldLeaseReserve)
 		h.Lease = &rbdJournalHeldLease{Daemon: pause.daemon(), Deadline: pause.lease.Deadline.UnixNano()}
 		s.done("replica_paused")
-	}
-	resume := func(t *testing.T) {
-		t.Helper()
-		left, err := pause.resume()
-		h.Lease.LeftMS = left.Milliseconds()
-		if ended, ok, readErr := pause.lease.Ended(); readErr == nil && ok {
-			h.Lease.PausedAt, h.Lease.EndedAt, h.Lease.Reason = ended.PausedAt, ended.EndedAt, ended.Reason
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.done("replica_resumed")
 	}
 	// checkPause requires a step to have ended within the pause's held
 	// phase; the killed shard of the rollback cell has none.
@@ -630,7 +587,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		if route.Primary != h.Primary && (!multi || i != 1 || route.Primary != h.Multi.SecondPrimary) && (!three || i != 2 || route.Primary != h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
-		req := s.request(route, classOp("journal", "append", osd.CallWrite, inputs[i]))
+		req := s.request(route, rbdJournalClassOp("journal", "append", osd.CallWrite, inputs[i]))
 		req.MapEpoch = c.NamedEpoch
 		req.ModificationTime = s.now()
 		return route, req
@@ -759,7 +716,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			calls[rbdJournalFencedSpreadEntry] = nil
 			s.done("append_after_fence")
 			// A new client is admitted on both OSDs.
-			rbdJournalFenceControlOf(t, s, control, headerRoute, route)
+			rbdJournalFenceControlOf(t, s, fenceControl, headerRoute, route)
 		}
 		if multiFenced {
 			// A stat of an object of PG B on the connection to B's primary.
@@ -773,9 +730,9 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			h.Multi.SecondProbe = &second
 			s.done("second_probe_recorded")
 			// A new client is admitted in both PGs.
-			rbdJournalFenceControlOf(t, s, control, probeRoute(h.Multi.ProbeA), route)
+			rbdJournalFenceControlOf(t, s, fenceControl, probeRoute(h.Multi.ProbeA), route)
 		}
-		resume(t)
+		s.resume(t, pause)
 		for i := range calls {
 			if calls[i] != nil {
 				settle(t, i, rbdJournalHeldAnswerWait)
@@ -799,7 +756,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 				p.CanceledUTC = time.Now().UTC().Format(time.RFC3339Nano)
 				s.done("pending_canceled")
 			}
-			resume(t)
+			s.resume(t, pause)
 			for i := range calls {
 				if i != canceled {
 					settle(t, i, rbdJournalHeldAnswerWait)
@@ -809,7 +766,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 			s.native(t, "observe-answered")
 			s.judge(t, "observe-answered")
-			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
+			s.send(t, nil, s.gid, "lock_unlock", s.header, rbdJournalClassOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 			s.unlocked()
 			s.done("unlock")
 			reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)
@@ -820,7 +777,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			s.done("unwatch")
 		}
 		// Native librbd replays the three entries.
-		expected := rbdJournalHeldPendingImage(s.plan, s.token)
+		expected := rbdJournalSetupImage(s.plan, s.token)
 		var committed []rbdJournalEntry
 		for _, c := range p.Calls {
 			if c.Outcome != nil && c.Outcome.Class == "refused" {
@@ -830,7 +787,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			copy(expected[c.Entry.ImageOffset:], rbdJournalPattern(s.token, c.Phase, c.Entry.ImageOffset, c.Entry.ImageLength))
 			committed = append(committed, rbdJournalEntry{Object: c.Entry.Object, Tag: c.Entry.Tag, EntryID: c.Entry.EntryTID})
 		}
-		r.ExpectedHeadAfter, r.ExpectedCommitAfter = digest(expected), rbdJournalCommitPosition(imageCommit, committed, s.splay)
+		r.ExpectedHeadAfter, r.ExpectedCommitAfter = rbdDigest(expected), rbdJournalCommitPosition(imageCommit, committed, s.splay)
 	} else {
 		// The address of the instance that is killed, as the subject routes.
 		p.AddressBefore = s.address(h.Primary)
@@ -842,7 +799,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		recorded(t)
 		checkPause(t, "the kill of the primary")
 		if !rollback {
-			resume(t)
+			s.resume(t, pause)
 		}
 		if beforeDown {
 			// The OSDMap still names the dead instance up; the subject's
@@ -915,7 +872,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 // kill's receipt.
 func rbdJournalHeldKillOSD(t *testing.T, s rbdJournalHeldSteps, osdID int32) *rbdJournalHeldKill {
 	t.Helper()
-	k := &rbdJournalHeldKill{Daemon: fmt.Sprintf("osd.%d", osdID), RequestedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+	k := &rbdJournalHeldKill{}
+	killRBDJournalOSD(t, s, osdID, k)
+	return k
+}
+
+func killRBDJournalOSD(t *testing.T, s rbdJournalHeldSteps, osdID int32, k *rbdJournalHeldKill) {
+	t.Helper()
+	k.Daemon, k.RequestedUTC = fmt.Sprintf("osd.%d", osdID), time.Now().UTC().Format(time.RFC3339Nano)
 	crash := filepath.Join(s.dir, "osd-crash-state.json")
 	if err := os.Remove(crash); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
@@ -935,19 +899,4 @@ func rbdJournalHeldKillOSD(t *testing.T, s rbdJournalHeldSteps, osdID int32) *rb
 	if state.Daemon != k.Daemon {
 		t.Fatal("the fixture killed another daemon", state.Daemon)
 	}
-	return k
-}
-
-// rbdJournalHeldPendingImage is the image the native setup leaves: its
-// writes in order, its discards cleared.
-func rbdJournalHeldPendingImage(plan nativeRBDJournalPlan, token string) []byte {
-	image := make([]byte, plan.Size)
-	for _, event := range plan.SetupEvents {
-		if event.Kind == "write" {
-			copy(image[event.Offset:], rbdJournalPattern(token, "setup", event.Offset, event.Length))
-		} else {
-			clear(image[event.Offset : event.Offset+event.Length])
-		}
-	}
-	return image
 }

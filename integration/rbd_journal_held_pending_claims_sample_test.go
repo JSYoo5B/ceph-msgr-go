@@ -2,12 +2,13 @@ package integration_test
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdJournalHeldPendingSample is a consistent record of one pending-append
@@ -21,7 +22,7 @@ func rbdJournalHeldPendingSample(mode string) *rbdJournalLostAppendRecord {
 	restart := mode == rbdJournalVariantPrimaryRestart
 	token := strings.Repeat("a1", 16)
 	pool := "ceph-msgr-rbd-" + token
-	holds := rbdJournalHeldPendingHolds[mode]
+	holds := rbdJournalHeldScenario(mode).holds
 	setupSizes := []uint64{2110, 2110, 1086, 93, 0, 0, 0, 0}
 	setupSHA := []string{hash("0"), hash("1"), hash("2"), hash("3"), hash("4"), hash("4"), hash("4"), hash("4")}
 	setupCommit := []rbdJournalPosition{{3, 1, 3}, {2, 1, 2}, {1, 1, 1}, {0, 1, 0}}
