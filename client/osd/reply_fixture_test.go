@@ -2,10 +2,15 @@ package osd
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -101,4 +106,72 @@ func syntheticOSDReply(t testing.TB, ops []Operation, outputs [][]byte, results 
 	}
 	e.Raw(base.Front[twoOpTail:])
 	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
+}
+
+func writeEmptyRedirect(e *wire.Encoder) {
+	locator := wire.Encoder{}
+	locator.U64(^uint64(0))
+	locator.U32(^uint32(0))
+	locator.String("")
+	locator.String("")
+	locator.U64(^uint64(0))
+	redirect := wire.Encoder{}
+	redirect.Struct(6, 3, locator.Data)
+	redirect.String("")
+	redirect.Bytes(nil)
+	e.Struct(1, 1, redirect.Data)
+}
+
+// Authenticated synthetic transcript, deliberately not a native byte oracle.
+func readReplyMessage(input Request, profile control.OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) message.Message {
+	copyInput := input
+	if copyInput.Placement == nil {
+		copyInput.Placement = &Placement{PG: PG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}
+	}
+	m := replyV8ProfileMessage(copyInput, outputs, results, aggregate, cephosd.FlagAck|cephosd.FlagOnDisk, redirect)
+	const checksumChunk, checksumAlgorithm = 16, 20
+	first := replyOpsOffset(input.Object.Name)
+	for i, op := range input.Operations {
+		if op.Code == Checksum {
+			at := first + i*replyOpBytes + replyOpHeaderBytes
+			binary.LittleEndian.PutUint32(m.Front[at+checksumChunk:], op.Checksum.ChunkSize)
+			m.Front[at+checksumAlgorithm] = byte(op.Checksum.Type)
+		}
+	}
+	if !profile.ReplyV8() {
+		// Replace the v8 absent-redirect flag before the three-word trace.
+		const traceBytes = 3 * 8
+		const presenceBytes = 1
+		at := len(m.Front) - traceBytes - presenceBytes
+		e := wire.Encoder{Data: m.Front[:at:at]}
+		writeEmptyRedirect(&e)
+		e.Raw(m.Front[at+presenceBytes:])
+		m.Front = e.Data
+		m.Version = 6
+	}
+	return m
+}
+
+func setReplyLength(m message.Message, object string, index int, length uint64) {
+	const extentLengthOffset = 8
+	union := replyOpsOffset(object) + index*replyOpBytes + replyOpHeaderBytes
+	binary.LittleEndian.PutUint64(m.Front[union+extentLengthOffset:], length)
+}
+
+// exchangeRead drives the public request through the synthetic peer, including
+// the submission receipt that must survive a failed completion.
+func exchangeRead(t *testing.T, ctx context.Context, o *Connection, peer *osdTestPeer, input Request, m message.Message) (message.Message, Reply, error) {
+	t.Helper()
+	done := clienttest.Go(func() (Reply, error) { return o.Request(ctx, input) })
+	sent := peer.next(t)
+	m.Transaction = sent.Transaction
+	if err := peer.writeMessage(m); err != nil {
+		t.Fatal(err)
+	}
+	got := clienttest.Receive(t, done)
+	sub := got.Value.Submission
+	if sub.Transaction != sent.Transaction || sub.MapEpoch != input.MapEpoch || sub.ClientIncarnation != input.ClientIncarnation || !reflect.DeepEqual(sub.Placement, input.Placement) {
+		t.Fatal("read submission identity lost", sub)
+	}
+	return sent, got.Value, got.Err
 }

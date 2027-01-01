@@ -43,10 +43,9 @@ func sparseReadCompoundPayload(offset uint64, data []byte) []byte {
 // Authenticated synthetic transcript, deliberately not a native byte oracle.
 // lengths overrides each reply union's extent length (the returned bytes).
 func sparseReadCompoundMessage(input Request, profile control.OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
-	m := checksumCompoundMessage(input, profile, outputs, results, aggregate, false)
-	first := replyOpsOffset(input.Object.Name)
+	m := readReplyMessage(input, profile, outputs, results, aggregate, false)
 	for i := range input.Operations {
-		binary.LittleEndian.PutUint64(m.Front[first+i*replyOpBytes+replyOpHeaderBytes+8:], lengths[i])
+		setReplyLength(m, input.Object.Name, i, lengths[i])
 	}
 	return m
 }
@@ -153,40 +152,15 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 						aggregate = -11
 					}
 				}
-				done := make(chan struct {
-					reply Reply
-					err   error
-				}, 1)
-				go func() {
-					got, err := o.Request(ctx, r)
-					done <- struct {
-						reply Reply
-						err   error
-					}{got, err}
-				}()
-				sent := peer.next(t)
-				at := 32
+				m := sparseReadCompoundMessage(r, profile, outputs, lengths, codes, aggregate)
+				sent, got, err := exchangeRead(t, ctx, o, peer, r, m)
+				const routedFlagsOffset = 32
+				at := routedFlagsOffset
 				if sent.Version == 6 {
-					at = 8
+					at = requestFlagsOffset
 				}
 				if flags := binary.LittleEndian.Uint32(sent.Front[at:]); flags&uint32(osdproto.FlagBalanceReads|osdproto.FlagLocalizeReads) != uint32(replica) || flags&uint32(osdproto.FlagRead) == 0 {
 					t.Fatalf("sent request flags %#x, want replica flag %#x beside READ", flags, replica)
-				}
-				m := sparseReadCompoundMessage(r, profile, outputs, lengths, codes, aggregate)
-				m.Transaction = sent.Transaction
-				if err := peer.writeMessage(m); err != nil {
-					t.Fatal(err)
-				}
-				var got Reply
-				var err error
-				select {
-				case result := <-done:
-					got, err = result.reply, result.err
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				}
-				if got.Submission.Transaction != sent.Transaction || got.Submission.ClientIncarnation != 52 || !reflect.DeepEqual(got.Submission.Placement, r.Placement) {
-					t.Fatal("compound submission identity lost", got)
 				}
 				var server *Error
 				var unknown *messenger.OutcomeUnknownError

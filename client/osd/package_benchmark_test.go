@@ -47,7 +47,7 @@ func BenchmarkCompoundCompletion(b *testing.B) {
 			var msg message.Message
 			if kind == "checksum" {
 				req = checksumCompoundInput()
-				msg = checksumCompoundMessage(req, profile, [][]byte{checksumCompoundPayload(11, 22), nil, make([]byte, 4)}, []int32{0, 0, 4}, 0, false)
+				msg = readReplyMessage(req, profile, [][]byte{checksumCompoundPayload(11, 22), nil, make([]byte, 4)}, []int32{0, 0, 4}, 0, false)
 			} else {
 				req = sparseReadCompoundInput()
 				msg = sparseReadCompoundMessage(req, profile, [][]byte{sparseReadCompoundPayload(0, []byte{1}), make([]byte, 4), sparseReadCompoundPayload(128, []byte{2})}, []uint64{1, 4, 1}, []int32{0, 4, 0}, 0)

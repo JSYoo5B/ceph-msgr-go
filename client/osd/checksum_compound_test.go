@@ -3,7 +3,7 @@ package osd
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
+
 	"errors"
 	"reflect"
 	"testing"
@@ -34,44 +34,6 @@ func checksumCompoundPayload(values ...uint32) []byte {
 		e.U32(value)
 	}
 	return e.Data
-}
-
-// Authenticated synthetic transcript, deliberately not a native byte oracle.
-func checksumCompoundMessage(input Request, profile control.OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) message.Message {
-	copyInput := input
-	if copyInput.Placement == nil {
-		copyInput.Placement = &Placement{PG: PG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}
-	}
-	m := replyV8ProfileMessage(copyInput, outputs, results, aggregate, cephosd.FlagAck|cephosd.FlagOnDisk, redirect)
-	first := replyOpsOffset(input.Object.Name)
-	for i, op := range input.Operations {
-		if op.Code == Checksum {
-			at := first + i*replyOpBytes + replyOpHeaderBytes
-			binary.LittleEndian.PutUint32(m.Front[at+16:], op.Checksum.ChunkSize)
-			m.Front[at+20] = byte(op.Checksum.Type)
-		}
-	}
-	if !profile.ReplyV8() {
-		m.Version = 6
-		// v6 always carries the redirect structure; v8 carries its presence
-		// byte. This transcript's v6 coverage uses the empty structure.
-		locator := wire.Encoder{}
-		locator.U64(^uint64(0))
-		locator.U32(^uint32(0))
-		locator.String("")
-		locator.String("")
-		locator.U64(^uint64(0))
-		body := wire.Encoder{}
-		body.Struct(6, 3, locator.Data)
-		body.String("")
-		body.Bytes(nil)
-		encoded := wire.Encoder{}
-		encoded.Struct(1, 1, body.Data)
-		trace := append([]byte(nil), m.Front[len(m.Front)-24:]...)
-		m.Front = append(m.Front[:len(m.Front)-25], encoded.Data...)
-		m.Front = append(m.Front, trace...)
-	}
-	return m
 }
 
 func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
@@ -123,29 +85,11 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 				if profile.ReplicatedPG() {
 					r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 				}
-				type response struct {
-					reply Reply
-					err   error
-				}
 				call := func(input Request, output [][]byte, codes []int32, aggregate int32) (Reply, error) {
-					done := make(chan response, 1)
-					go func() { got, err := o.Request(ctx, input); done <- response{got, err} }()
-					sent := peer.next(t)
-					m := checksumCompoundMessage(input, profile, output, codes, aggregate, false)
-					m.Transaction = sent.Transaction
-					if err := peer.writeMessage(m); err != nil {
-						t.Fatal(err)
-					}
-					select {
-					case got := <-done:
-						if got.reply.Submission.Transaction != sent.Transaction || got.reply.Submission.MapEpoch != input.MapEpoch || got.reply.Submission.ClientIncarnation != 51 || !reflect.DeepEqual(got.reply.Submission.Placement, input.Placement) {
-							t.Fatal("compound submission identity lost", got.reply)
-						}
-						return got.reply, got.err
-					case <-ctx.Done():
-						t.Fatal(ctx.Err())
-					}
-					return Reply{}, nil
+					t.Helper()
+					m := readReplyMessage(input, profile, output, codes, aggregate, false)
+					_, got, err := exchangeRead(t, ctx, o, peer, input, m)
+					return got, err
 				}
 				outputs, codes, aggregate := [][]byte{checksumCompoundPayload(11, 22), nil, nil}, []int32{0, -75, 0}, int32(-75)
 				if kind == "EOF-prefix" {
@@ -211,7 +155,7 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 			case "checksum-count":
 				outputs[0] = checksumCompoundPayload(11, 22, 33)
 			}
-			m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			m := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
 			if kind == "extra-data" {
 				m.Data = append(m.Data, 9)
 			}
@@ -268,24 +212,11 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	_, o, peer, ctx, dials := replyV8ProfileOpen(t)
 	r := checksumCompoundInput()
 	r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
-	type response struct {
-		reply Reply
-		err   error
-	}
-	done := make(chan response, 1)
-	go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
-	sent := peer.next(t)
-	m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
-	m.Transaction = sent.Transaction
-	_ = peer.writeMessage(m)
-	select {
-	case got := <-done:
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(got.err, cephosd.ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" || got.reply.Submission.Transaction != sent.Transaction || len(got.reply.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
-			t.Fatal("redirect was reinterpreted or followed", got)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	m := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
+	sent, got, err := exchangeRead(t, ctx, o, peer, r, m)
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.Is(err, cephosd.ErrRedirect) || errors.As(err, &unknown) || got.Redirect.Object != "redirect-object" || got.Submission.Transaction != sent.Transaction || len(got.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
+		t.Fatal("redirect was reinterpreted or followed", got, err)
 	}
 	peer.requireNoRequest(t, o)
 }
