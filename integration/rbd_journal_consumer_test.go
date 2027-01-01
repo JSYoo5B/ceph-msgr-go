@@ -404,9 +404,9 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	// are computed from these; the producer's reads are the comparison.
 	reads := func(t *testing.T, stage string, objects []nativeRBDJournalObject, calls []nativeRBDWriteClassCall, blob []byte) ([]rbdJournalPosition, rbdJournalClient) {
 		t.Helper()
-		entries, image := []rbdJournalPosition{}, rbdJournalClient{}
+		entries := []rbdJournalPosition{}
 		reader := rbdJournalReaderAtStage{ctx: ctx, plan: s.plan, journalHeader: s.journalHeader, route: s.route, keep: s.keep, reads: x.Reads}
-		image = reader.header(t, stage, conn, calls, true)
+		image := reader.header(t, stage, conn, calls, true)
 		for _, no := range objects {
 			reply, err := reader.object(t, stage, conn, no, blob)
 			if err == nil && reply.Code == 0 && len(reply.Operations) == 2 {

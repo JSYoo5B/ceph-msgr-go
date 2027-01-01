@@ -1305,7 +1305,9 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 
 func (n nativeRBDGroupCall) checkInput(t *testing.T, label, object, class, method string, input []byte) {
 	t.Helper()
-	n.checkInput(t, label, object, class, method, input)
+	if n.Object != object || n.Class != class || n.Method != method || n.InputHex != hex.EncodeToString(input) {
+		t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
+	}
 }
 
 func (n nativeRBDGroupCall) checkOutput(t *testing.T, label string, data []byte) {
