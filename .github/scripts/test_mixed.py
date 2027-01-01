@@ -20,6 +20,26 @@ class Mixed(unittest.TestCase):
         with self.assertRaises(ValueError):
             tests.select(["mixed"], self.cases, self.others, "18.2.7")
 
+    def test_site_and_upgrade_constraints(self):
+        for roles in ({"destination_ceph": "19.2.8"}, {"rgw_ceph": "19.2.8"},
+                      {"upgrade_ceph": "19.2.8"}, {"upgrade_ceph": "21.2.2"}):
+            with self.subTest(roles=roles), self.assertRaises(ValueError):
+                tests.mixed_patches({"ceph": "20.2.6", **roles})
+
+    def test_each_row_has_one_primary_and_an_exact_manual_selector(self):
+        for name, case in self.cases.items():
+            if not case.mixed:
+                continue
+            release = case.words["ceph"]
+            self.assertEqual(set(tests.select([name], self.cases, self.others, release)), {name})
+            self.assertEqual({p for p in tests.RELEASES if case.runs_on(p)}, {release} & set(tests.RELEASES))
+            wrong = next(p for p in tests.RELEASES if p != release)
+            with self.assertRaises(ValueError):
+                tests.select([name], self.cases, self.others, wrong)
+            entry = tests.job([name], "least run tests", release)
+            for peer in set(case.mixed.values()) - {release}:
+                self.assertIn(peer, entry["name"])
+
     def test_changed_cluster_or_fixture_only(self):
         def mixed(path):
             groups = tests.changed_plan([path], self.cases, self.others, [tests.DEFAULT])

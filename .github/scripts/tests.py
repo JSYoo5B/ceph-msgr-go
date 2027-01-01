@@ -44,6 +44,7 @@ asks for it and however many others there are.
 A selection is a list of words. Each is one of
 
   smoke           a short test of every area
+  mixed           the automatic mixed clusters with this MON patch
   all             everything that is not manual
   osd, rbd, ...   the tests of this area
   TestCephOSD*    a test name or a pattern of names, manual tests included
@@ -136,6 +137,14 @@ def mixed_patches(words):
         gap = number(primary) - number(patch)
         if abs(gap) > 2 or gap < 0 and role not in {"destination_ceph", "upgrade_ceph", "oracle_ceph"}:
             raise ValueError("unsupported %s=%s with MON %s" % (role, patch, primary))
+    if "destination_ceph" in roles and (len(roles) != 1 or words.get("capabilities") != "rbd-mirror"
+                                        or min(map(number, (primary, roles["destination_ceph"]))) < 19):
+        raise ValueError("a second site requires the Squid or later RBD mirror checkpoint")
+    if "rgw_ceph" in roles and (len(roles) != 1 or words.get("rgw_native") != "1" or number(roles["rgw_ceph"]) < 19):
+        raise ValueError("a separate gateway requires an RGW checkpoint on Squid or later")
+    if "upgrade_ceph" in roles and (len(roles) != 1 or number(primary) not in (17, 19)
+                                    or number(roles["upgrade_ceph"]) != number(primary) + 2):
+        raise ValueError("unsupported upgrade path")
     if len({primary, *roles.values()}) != 2:
         raise ValueError("a mixed case must name two different patches")
     # Follow the full patch of each family when CI advances independently
@@ -386,8 +395,12 @@ def changed_plan(paths, cases, others, releases):
                     (path.startswith(("integration/fixture/", "internal/testcluster/"))
                      or path in {"integration/cluster.sh", "integration/osd-fixture.sh", "tools/native_env.py"})), None)
     for name, case in cases.items():
-        if case.mixed and not case.manual and (fixture or case.path in paths):
-            chosen.setdefault(case.words["ceph"], {})[name] = fixture or case.path
+        if not case.mixed or case.manual:
+            continue
+        shared = next((other.path for test, other in others.items()
+                       if other.path in paths and re.search(case.words.get("run", "(?!)"), test)), None)
+        if fixture or shared or case.path in paths:
+            chosen.setdefault(case.words["ceph"], {})[name] = fixture or shared or case.path
     return chosen
 
 
@@ -479,7 +492,14 @@ def changed_paths(base):
 
 def job(names, title, release, runner=RUNNER):
     """One job. It prints this, so it holds all that a rerun needs."""
-    return {"name": title, "cases": sorted(names), "release": release, "runner": runner}
+    names = sorted(names)
+    # Periodic jobs can sample several topics. Keep every peer patch
+    # visible even when the job did not come through split().
+    peers = {value for name in names for key, _, value in (word.partition("=") for word in name.split())
+             if key.endswith("_ceph") and value != release and value not in title}
+    if peers:
+        title += " with " + ", ".join(sorted(peers, key=version))
+    return {"name": title, "cases": names, "release": release, "runner": runner}
 
 
 def topics(paths):
