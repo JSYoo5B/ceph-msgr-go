@@ -52,7 +52,7 @@ import tempfile
 import threading
 import time
 
-from osd_pool_oracle import oracle_mode
+from osd_pool_oracle import connect_client, oracle_mode
 
 MAX_LOG = 16 << 20
 MAX_DATA = 64 << 10
@@ -62,18 +62,7 @@ KEYS = {"pool", "stock_pool", "osd", "object", "backoff_object", "copy_object", 
 
 
 def connect(rados, options):
-    lib, cluster = rados.lib, C.c_void_p()
-    rados.native.check(lib.rados_create2(C.byref(cluster), b"ceph", b"client.test", 0))
-    try:
-        rados.native.check(lib.rados_conf_read_file(cluster, os.fsencode(rados.root / "ceph.conf")))
-        rados.native.check(lib.rados_conf_set(cluster, b"keyring", os.fsencode(rados.root / "keyring")))
-        for key, value in dict({"rados_osd_op_timeout": "60", "rados_mon_op_timeout": "30"}, **options).items():
-            rados.native.check(lib.rados_conf_set(cluster, key.encode(), value.encode()))
-        rados.native.check(lib.rados_connect(cluster))
-    except BaseException:
-        lib.rados_shutdown(cluster)
-        raise
-    return cluster
+    return connect_client(rados, dict({"rados_osd_op_timeout": "60", "rados_mon_op_timeout": "30"}, **options))
 
 
 def map_lines(text, osd):

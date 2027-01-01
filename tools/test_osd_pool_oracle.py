@@ -10,6 +10,7 @@ from oracle_fakes import Clock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import osd_pool_oracle as oracle
+import osd_pool_mode_servicewatch_oracle as servicewatch
 
 
 class FakeServiceRados:
@@ -38,7 +39,7 @@ class FakeServiceRados:
 
 def observe(states, **request):
     base = {"service": "svc", "daemon": "d1", "expect": "present", "wait_seconds": 1}
-    return oracle.mode_servicewatch(FakeServiceRados(states), None, dict(base, **request), None)
+    return oracle.HANDLERS["servicewatch"](FakeServiceRados(states), None, dict(base, **request), None)
 
 
 def watch(states, **request):
@@ -123,7 +124,7 @@ class ServiceWatchTest(unittest.TestCase):
         for name, state in (("open", self.present), ("report", reported), ("absent", None)):
             request = fixtures[name]
             self.assertNotIn(None, request.values())
-            self.assertTrue(oracle.mode_servicewatch(FakeServiceRados([state]), None, request, None)["matched"], name)
+            self.assertTrue(oracle.HANDLERS["servicewatch"](FakeServiceRados([state]), None, request, None)["matched"], name)
 
 
 class ManagerStateTest(unittest.TestCase):
@@ -133,7 +134,7 @@ class ManagerStateTest(unittest.TestCase):
         for state in (self.state, dict(self.state, flags=0, available=True, active_name="a", active_gid=8)):
             rados = Mock()
             rados.mon.return_value = (0, json.dumps(dict(state, unrelated="omit")).encode())
-            self.assertEqual(oracle.mode_mgrstate(rados, None, {}, None)["manager_map"], state)
+            self.assertEqual(oracle.HANDLERS["mgrstate"](rados, None, {}, None)["manager_map"], state)
             rados.mon.assert_called_once_with(None, {"prefix": "mgr dump", "format": "json"})
             rados.mgr.assert_not_called()
 
@@ -141,10 +142,10 @@ class ManagerStateTest(unittest.TestCase):
         rados = Mock()
         rados.mon.return_value = (-13, b'')
         with self.assertRaises(RuntimeError):
-            oracle.mode_mgrstate(rados, None, {}, None)
+            oracle.HANDLERS["mgrstate"](rados, None, {}, None)
         rados.mon.return_value = (0, b'{}')
         with self.assertRaises(KeyError):
-            oracle.mode_mgrstate(rados, None, {}, None)
+            oracle.HANDLERS["mgrstate"](rados, None, {}, None)
 
     def test_invalid_identity_types_and_bounds_fail(self):
         for fields in ({"epoch": 0}, {"epoch": True}, {"flags": -1}, {"flags": 1 << 64},
@@ -153,7 +154,7 @@ class ManagerStateTest(unittest.TestCase):
             rados = Mock()
             rados.mon.return_value = (0, json.dumps(dict(self.state, **fields)).encode())
             with self.assertRaises(ValueError, msg=str(fields)):
-                oracle.mode_mgrstate(rados, None, {}, None)
+                oracle.HANDLERS["mgrstate"](rados, None, {}, None)
 
 
 class ServiceComparisonTest(unittest.TestCase):
@@ -172,8 +173,8 @@ class ServiceComparisonTest(unittest.TestCase):
         rados = Mock()
         rados.connect.return_value = "registration-handle"
         rados.mon.return_value = (0, b'{"services":{"svc":{"daemons":{"native":{"gid":8}}}}}')
-        with patch.object(oracle, "mode_servicewatch", side_effect=self.observations()) as observe:
-            result = oracle.mode_servicecompare(rados, "observer-handle", self.request, None)["comparison"]
+        with patch.object(servicewatch, "mode_servicewatch", side_effect=self.observations()) as observe:
+            result = oracle.HANDLERS["servicecompare"](rados, "observer-handle", self.request, None)["comparison"]
         self.assertEqual(result["metadata"], self.request["metadata"])
         self.assertEqual(result["statuses"], self.request["statuses"])
         self.assertTrue(result["removed"])
@@ -198,9 +199,9 @@ class ServiceComparisonTest(unittest.TestCase):
                 observed[0]["matched"] = False
             else:
                 observed[1]["entry"]["gid"] = 9
-            with patch.object(oracle, "mode_servicewatch", side_effect=observed):
+            with patch.object(servicewatch, "mode_servicewatch", side_effect=observed):
                 with self.assertRaises(RuntimeError):
-                    oracle.mode_servicecompare(rados, "observer-handle", self.request, None)
+                    oracle.HANDLERS["servicecompare"](rados, "observer-handle", self.request, None)
             rados.lib.rados_service_register.assert_called_once()
             self.assertLessEqual(rados.lib.rados_service_update_status.call_count, 2)
             rados.lib.rados_shutdown.assert_called_once_with("registration-handle")
@@ -209,7 +210,7 @@ class ServiceComparisonTest(unittest.TestCase):
         for bad in ({"": "x"}, {"x\0y": "v"}, {"x": "v\0z"}, {"x": 1}):
             rados = Mock()
             with self.assertRaises(ValueError):
-                oracle.mode_servicecompare(rados, None, dict(self.request, metadata=bad), None)
+                oracle.HANDLERS["servicecompare"](rados, None, dict(self.request, metadata=bad), None)
             rados.connect.assert_not_called()
         self.assertEqual(oracle.service_dictionary({"z": "", "a": "λ"}, "status"), b"a\0\xce\xbb\0z\0\0\0")
 
@@ -218,17 +219,17 @@ class ServiceComparisonTest(unittest.TestCase):
         rados.mon.return_value = (0, b'{"services":{}}')
         observed = self.observations()
         observed[-1]["matched"] = False
-        with patch.object(oracle, "mode_servicewatch", side_effect=observed):
+        with patch.object(servicewatch, "mode_servicewatch", side_effect=observed):
             with self.assertRaises(RuntimeError):
-                oracle.mode_servicecompare(rados, None, self.request, None)
+                oracle.HANDLERS["servicecompare"](rados, None, self.request, None)
         rados.lib.rados_shutdown.assert_called_once()
 
     def test_failed_post_shutdown_inventory_cannot_prove_absence(self):
         rados = Mock()
         rados.mon.return_value = (-13, b'')
-        with patch.object(oracle, "mode_servicewatch", side_effect=self.observations()[:3]):
+        with patch.object(servicewatch, "mode_servicewatch", side_effect=self.observations()[:3]):
             with self.assertRaisesRegex(RuntimeError, "post-shutdown observation failed"):
-                oracle.mode_servicecompare(rados, None, self.request, None)
+                oracle.HANDLERS["servicecompare"](rados, None, self.request, None)
         rados.lib.rados_shutdown.assert_called_once()
 
 
@@ -239,7 +240,7 @@ class ServiceMetadataTest(unittest.TestCase):
         request = dict(action="observe", service="svc", daemon="d1", metadata=metadata, wait_seconds=2)
         request.update(fields)
         with patch("time.monotonic", side_effect=range(20)), patch("time.sleep"):
-            result = oracle.mode_servicemetadata(rados, None, request, None)
+            result = oracle.HANDLERS["servicemetadata"](rados, None, request, None)
         return result, rados
 
     def test_replacement_requires_removing_old_keys(self):
@@ -270,7 +271,7 @@ class ServiceMetadataTest(unittest.TestCase):
             request = dict(action="observe", service="svc", daemon="d1", metadata={}, wait_seconds=2)
             request.update(fields)
             with self.assertRaises((ValueError, TypeError)):
-                oracle.mode_servicemetadata(rados, None, request, None)
+                oracle.HANDLERS["servicemetadata"](rados, None, request, None)
             rados.mgr.assert_not_called()
             rados.mon.assert_not_called()
 
@@ -279,7 +280,7 @@ class ServiceMetadataTest(unittest.TestCase):
         rados.mon.side_effect = [(0, b'{"enabled_modules":[]}'), (0, b'')]
         rados.mgr.side_effect = [(-22, b''), (0, b'3')]
         with patch("time.sleep"):
-            result = oracle.mode_servicemetadata(rados, None, {"action": "prepare"}, None)
+            result = oracle.HANDLERS["servicemetadata"](rados, None, {"action": "prepare"}, None)
         self.assertTrue(result["module_enabled_by_test"])
         self.assertTrue(result["ready"])
         self.assertEqual(rados.mon.call_count, 2)
@@ -289,7 +290,7 @@ class ServiceMetadataTest(unittest.TestCase):
         rados = Mock()
         rados.mon.return_value = (0, b'{"enabled_modules":["selftest"]}')
         rados.mgr.return_value = (0, b'3')
-        result = oracle.mode_servicemetadata(rados, None, {"action": "prepare"}, None)
+        result = oracle.HANDLERS["servicemetadata"](rados, None, {"action": "prepare"}, None)
         self.assertFalse(result["module_enabled_by_test"])
         self.assertEqual(rados.mon.call_count, 1)
         for action in ("prepare", "restore"):
@@ -297,7 +298,7 @@ class ServiceMetadataTest(unittest.TestCase):
             rados.mon.side_effect = [(0, json.dumps({"enabled_modules": [] if action == "prepare" else ["selftest"]}).encode()),
                                      (-13, b'')]
             with self.assertRaises(RuntimeError):
-                oracle.mode_servicemetadata(rados, None, {"action": action}, None)
+                oracle.HANDLERS["servicemetadata"](rados, None, {"action": action}, None)
             self.assertEqual(rados.mon.call_count, 2)
 
     def test_restoration_requires_observed_removal(self):
@@ -306,10 +307,10 @@ class ServiceMetadataTest(unittest.TestCase):
             rados.mon.side_effect = [(0, b'{"enabled_modules":["selftest"]}'), (0, b''),
                                      (0, json.dumps({"enabled_modules": modules}).encode())]
             if passes:
-                self.assertTrue(oracle.mode_servicemetadata(rados, None, {"action": "restore"}, None)["restored"])
+                self.assertTrue(oracle.HANDLERS["servicemetadata"](rados, None, {"action": "restore"}, None)["restored"])
             else:
                 with self.assertRaises(RuntimeError):
-                    oracle.mode_servicemetadata(rados, None, {"action": "restore"}, None)
+                    oracle.HANDLERS["servicemetadata"](rados, None, {"action": "restore"}, None)
 
 
 OUT_ROOT = None
@@ -1048,27 +1049,26 @@ class PoolOracleTest(unittest.TestCase):
             lib = None
 
             def dump(self, cluster):
-                return {}
+                return {"pools": [{"pool": 4, "pool_name": oracle.pool_name(2)}]}
 
             def osd(self, cluster, osd, command, limit):
                 sent.append((osd, command, limit))
                 return 0, b'{"ops":[],"linger_ops":[],"pool_ops":[],"pool_stat_ops":[],"statfs_ops":[],"command_ops":[]}', "", None
 
-        saved = oracle.find_pool, oracle.mutation.collect_placement
-        oracle.find_pool = lambda dump, pool: {"pool": 4}
+        saved = oracle.mutation.collect_placement
         oracle.mutation.collect_placement = lambda *arguments, **keywords: dict(placement)
         try:
-            receipt = oracle.mode_objecterrequests(Rados(), None, {"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}}, None)["objecter_requests"]
-            former = oracle.mode_objecterrequests(Rados(), None, {"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}, "osd": 2}, None)["objecter_requests"]
+            receipt = oracle.HANDLERS["objecterrequests"](Rados(), None, {"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}}, None)["objecter_requests"]
+            former = oracle.HANDLERS["objecterrequests"](Rados(), None, {"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}, "osd": 2}, None)["objecter_requests"]
             for bad in ({"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}, "entity": {}},
                         {"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}, "osd": -1},
                         {"slot": 2, "object": "dst", "source": {"pool": 3, "name": "src"}, "osd": True},
                         {"slot": 2, "object": "dst", "source": {"pool": 3}}, {"slot": 2, "object": "dst"}):
                 with self.subTest(bad):
                     with self.assertRaises(ValueError):
-                        oracle.mode_objecterrequests(Rados(), None, bad, None)
+                        oracle.HANDLERS["objecterrequests"](Rados(), None, bad, None)
         finally:
-            oracle.find_pool, oracle.mutation.collect_placement = saved
+            oracle.mutation.collect_placement = saved
         command = {"prefix": "objecter_requests", "format": "json"}
         self.assertEqual(sent, [(1, command, oracle.objecter_requests.MAX_REQUESTS_BYTES), (2, command, oracle.objecter_requests.MAX_REQUESTS_BYTES)])
         self.assertTrue(receipt["complete"], receipt["failures"])
@@ -1083,23 +1083,22 @@ class PoolOracleTest(unittest.TestCase):
             lib = None
 
             def dump(self, cluster):
-                return {}
+                return {"pools": [{"pool": 4, "pool_name": oracle.pool_name(2)}]}
 
             def osd(self, cluster, osd, command, limit):
                 sent.append(osd)
                 return 0, b'{"ops":[],"num_ops":0}', "", None
 
-        saved = oracle.find_pool, oracle.mutation.collect_placement
-        oracle.find_pool = lambda dump, pool: {"pool": 4}
+        saved = oracle.mutation.collect_placement
         oracle.mutation.collect_placement = lambda *arguments, **keywords: {"epoch": 31, "pgid": "4.0", "primary_id": 1}
         entity = {"type": "client", "num": 4171, "inc": 21}
         try:
-            primary = oracle.mode_opsinflight(Rados(), None, {"slot": 2, "object": "dst", "entity": entity}, None)["ops_in_flight"]
-            former = oracle.mode_opsinflight(Rados(), None, {"slot": 2, "object": "dst", "entity": entity, "osd": 0}, None)["ops_in_flight"]
+            primary = oracle.HANDLERS["opsinflight"](Rados(), None, {"slot": 2, "object": "dst", "entity": entity}, None)["ops_in_flight"]
+            former = oracle.HANDLERS["opsinflight"](Rados(), None, {"slot": 2, "object": "dst", "entity": entity, "osd": 0}, None)["ops_in_flight"]
             with self.assertRaises(ValueError):
-                oracle.mode_opsinflight(Rados(), None, {"slot": 2, "object": "dst", "entity": entity, "osd": "0"}, None)
+                oracle.HANDLERS["opsinflight"](Rados(), None, {"slot": 2, "object": "dst", "entity": entity, "osd": "0"}, None)
         finally:
-            oracle.find_pool, oracle.mutation.collect_placement = saved
+            oracle.mutation.collect_placement = saved
         self.assertEqual((sent, primary["osd"], former["osd"], primary["complete"], former["complete"]), ([1, 0], 1, 0, True, True))
 
     def test_integer_bounds(self):
