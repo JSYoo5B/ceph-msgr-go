@@ -14,12 +14,24 @@
       "test": "FuzzDecrypt"
     },
     {
+      "package": "internal/proto/command",
+      "test": "FuzzPeerMessages"
+    },
+    {
       "package": "internal/proto/maps",
       "test": "FuzzMaps"
     },
     {
       "package": "internal/proto/maps",
       "test": "FuzzOSDMessage"
+    },
+    {
+      "package": "internal/proto/maps",
+      "test": "FuzzPeerMessages"
+    },
+    {
+      "package": "internal/proto/mds",
+      "test": "FuzzControlMessages"
     },
     {
       "package": "internal/proto/mds",
@@ -54,6 +66,10 @@
       "test": "FuzzDecodeServiceMap"
     },
     {
+      "package": "internal/proto/mgr",
+      "test": "FuzzPeerMessages"
+    },
+    {
       "package": "internal/proto/mon",
       "test": "FuzzDecodeConfig"
     },
@@ -68,6 +84,10 @@
     {
       "package": "internal/proto/mon",
       "test": "FuzzDecodeStatfsReply"
+    },
+    {
+      "package": "internal/proto/mon",
+      "test": "FuzzPeerMessages"
     },
     {
       "package": "internal/proto/mon",
@@ -88,6 +108,10 @@
     {
       "package": "internal/proto/osd",
       "test": "FuzzOmapReplyBounds"
+    },
+    {
+      "package": "internal/proto/osd",
+      "test": "FuzzPeerMessages"
     },
     {
       "package": "internal/proto/osd",

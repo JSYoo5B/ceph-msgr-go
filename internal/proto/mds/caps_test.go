@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -116,11 +117,17 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 func FuzzDecodeCaps(f *testing.F) {
 	m := EncodeCaps(cephmds.Caps{Op: cephmds.CapOpImport, SnapTrace: []byte{1}}, 0)
 	f.Add(m.Front, m.Middle)
+	const path = "testdata/umbrella/mds-caps-native-caps-grant."
+	f.Add(prototest.HexFile(f, path+"front.hex"), prototest.HexFile(f, path+"middle.hex"))
 	f.Fuzz(func(t *testing.T, front, middle []byte) {
-		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
-		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 11, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
-		_, _ = DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
-		_, _ = DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
+		for _, v := range []uint16{11, 12, 13} {
+			m := message.Message{Type: ceph.ClientCapsMessage, Version: v, CompatVersion: 1, Front: front, Middle: middle}
+			prototest.CheckRoundTrip(t, m, DecodeCaps, func(c cephmds.Caps, _ uint32) (message.Message, error) { return EncodeCaps(c, 0), nil })
+		}
+		m := message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}
+		prototest.CheckPeer(t, m, DecodeSnap)
+		m.Type = ceph.ClientLeaseMessage
+		prototest.CheckRoundTrip(t, m, DecodeLease, func(l cephmds.Lease, _ uint32) (message.Message, error) { return EncodeLease(l), nil })
 	})
 }
 

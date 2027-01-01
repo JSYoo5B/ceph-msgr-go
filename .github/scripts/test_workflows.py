@@ -125,10 +125,21 @@ class Rules(unittest.TestCase):
                     if git_flow.INTEGRATION not in name:
                         self.assertFalse(set(title.lower().split()) & set(name.lower().split()))
 
-    def test_only_the_daily_run_saves_caches(self):
+    def test_weekly_saves_only_the_generated_fuzz_corpus(self):
         for name, text in WORKFLOWS.items():
             with self.subTest(name):
-                self.assertEqual("actions/cache/save" in text, name == "periodic.yml")
+                if name == "weekly.yml":
+                    fuzz = jobs(text)["fuzz"]
+                    self.assertEqual(text.count("actions/cache/save@"), 1)
+                    self.assertIn("actions/cache/save@", fuzz)
+                    self.assertNotIn("cache-mode: read", fuzz)
+                    self.assertIn('path=$(go env GOCACHE)/fuzz', fuzz)
+                    self.assertEqual(fuzz.count("path: ${{ steps.corpus.outputs.path }}"), 2)
+                    self.assertEqual(fuzz.count("key: weekly-corpus-v1-${{ github.run_id }}-${{ github.run_attempt }}"), 2)
+                    self.assertIn("restore-keys: weekly-corpus-v1-", fuzz)
+                    self.assertIn("github.ref_name == github.event.repository.default_branch", fuzz)
+                else:
+                    self.assertEqual("actions/cache/save" in text, name == "periodic.yml")
                 self.assertNotRegex(text, r"actions/cache@|cache: true")
                 self.assertLessEqual(set(re.findall(r"cache-mode: (.*)", text)), {"read"})
 
