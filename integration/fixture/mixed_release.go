@@ -13,18 +13,20 @@ import (
 )
 
 var (
-	peersCeph  = defineInput("peers_ceph", "")
-	osdCeph    = defineInput("osd_ceph", "")
-	mgrCeph    = defineInput("mgr_ceph", "")
-	mdsCeph    = defineInput("mds_ceph", "")
-	oracleCeph = defineInput("oracle_ceph", "")
+	destinationCeph = defineInput("destination_ceph", "")
+	rgwCeph         = defineInput("rgw_ceph", "")
+	peersCeph       = defineInput("peers_ceph", "")
+	osdCeph         = defineInput("osd_ceph", "")
+	mgrCeph         = defineInput("mgr_ceph", "")
+	mdsCeph         = defineInput("mds_ceph", "")
+	oracleCeph      = defineInput("oracle_ceph", "")
 )
 
 // peers_ceph is shorthand for the three non-MON daemon roles. The oracle
 // is independent. Only pinned images can be used as additional releases.
 func (p profile) roleRelease(role *fixtureInput) cephRelease {
 	v := p.input(role)
-	if v == "" && role != oracleCeph {
+	if v == "" && (role == osdCeph || role == mgrCeph || role == mdsCeph) {
 		v = p.input(peersCeph)
 	}
 	if v == "" {

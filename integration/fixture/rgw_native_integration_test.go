@@ -58,6 +58,7 @@ func rgwNativeSource(t *testing.T, version string) cephRelease {
 // It needs Squid for the admin socket command "messenger dump", with which it reads
 // the gateway's Messenger identities. v18.2.7 does not have the command.
 //
+//ceph:cluster ceph=20.2.6 rgw_ceph=19.2.8 rgw_native=1 since=19
 //ceph:cluster rgw_native=1 since=19
 //scenario:covers Service-induced paths
 func TestRGWNativeCheckpointIntegration(t *testing.T) {

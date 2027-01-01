@@ -119,6 +119,10 @@ type rbdMirrorMonSession struct {
 }
 
 type rbdMirrorFixtureReceipt struct {
+	OracleVersion    string `json:"oracle_version"`
+	DaemonVersion    string `json:"mirror_version"`
+	DestinationImage string `json:"destination_image"`
+
 	Schema       int    `json:"schema_version"`
 	Selector     string `json:"selector"`
 	Phase        string `json:"phase"`
@@ -480,7 +484,8 @@ func (c *fixtureCluster) startMirrorDestination(ctx context.Context, s *rbdMirro
 		mode = ceph.MessengerCRC
 	}
 	policy := ceph.MessengerPolicy{Monitors: []ceph.MessengerConnectionMode{mode}, Managers: []ceph.MessengerConnectionMode{mode}, OSDs: []ceph.MessengerConnectionMode{mode}}
-	s.destination, err = ceph.Run(ctx, p.image, ceph.WithStartupTimeout(fixtureStartupTimeout),
+	dest := p.roleRelease(destinationCeph)
+	s.destination, err = ceph.Run(ctx, dest.Image, ceph.WithStartupTimeout(fixtureStartupTimeout),
 		ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CephxCipher(p.keyType), ServiceCipher: ceph.CephxCipher(p.serviceCipher)}),
 		ceph.WithClusterConfig(ceph.ClusterConfig{}.WithMonitorCount(1).WithManagerCount(1).WithOSDCount(1).WithPoolDefaults(1, 1)),
 		ceph.WithOSDStorage(ceph.OSDStorage{}.WithObjectStore(ceph.OSDBlueStore)),
@@ -493,6 +498,13 @@ func (c *fixtureCluster) startMirrorDestination(ctx context.Context, s *rbdMirro
 		return err
 	}
 	r.Destination.Network, r.Destination.Version = destinationFacts.NetworkName, destinationFacts.CephVersion
+	osds, err := s.destination.OSDs(ctx)
+	if err != nil || len(osds) != 1 {
+		return fmt.Errorf("destination has %d OSDs: %v", len(osds), err)
+	}
+	if version, err := osds[0].Version(ctx); err != nil || version != dest.Version {
+		return fmt.Errorf("destination OSD reports %q, want %s: %v", version, dest.Version, err)
+	}
 	destinationStatus, err := observe(s.destination).Status(ctx)
 	if err != nil {
 		return err
@@ -543,6 +555,17 @@ func (c *fixtureCluster) startMirrorDestination(ctx context.Context, s *rbdMirro
 		return fmt.Errorf("RBD mirror owns %d daemons, want 1", len(daemons))
 	}
 	s.daemon = daemons[0]
+	version, err := nativeVersion(ctx, &fixtureCluster{Container: s.daemon})
+	if err != nil {
+		return err
+	}
+	actual, err := dest.named(version, destinationFacts.Images.RBDAux)
+	if err != nil || actual.Commit != dest.Commit || r.Destination.Version != dest.Version {
+		return fmt.Errorf("mirror site %s daemon %q, want %s: %v", r.Destination.Version, version, dest.Version, err)
+	}
+	r.OracleVersion = p.roleRelease(oracleCeph).Version
+	r.DaemonVersion = actual.Version
+	r.DestinationImage = dest.Image
 	r.Mirror.Daemon, r.Mirror.DaemonClient = s.daemon.DaemonName, s.daemon.ClientName
 	inspected, err := s.daemon.Inspect(ctx)
 	if err != nil {

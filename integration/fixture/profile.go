@@ -204,6 +204,9 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 func admitProfile(p profile, getenv func(string) string) (profile, error) {
 	if p.runtime == "host" || p.rgwNative {
 		for _, variable := range slices.Sorted(maps.Keys(fixtureInputs)) {
+			if p.rgwNative && variable == rgwCeph.variable {
+				continue
+			}
 			if fixtureInputs[variable] != suitePartInput && getenv(variable) != "" {
 				return profile{}, fmt.Errorf("%s requires the container test runtime", variable)
 			}
@@ -224,6 +227,16 @@ func admitProfile(p profile, getenv func(string) string) (profile, error) {
 		return profile{}, err
 	}
 	p.capabilities = capabilities
+	for _, in := range []*fixtureInput{rgwCeph, destinationCeph} {
+		if v := p.input(in); v != "" {
+			r, err := cephReleases.selectRelease(v)
+			mon := p.release()
+			if err != nil || mon.Number < 19 || r.Number < 19 || r.Commit == "" || r.Version == mon.Version || p.image != mon.Image ||
+				(in == rgwCeph && (!p.rgwNative || r.Number > mon.Number)) || (in == destinationCeph && !p.admits(capRBDMirror)) {
+				return profile{}, fmt.Errorf("unsupported %s=%s with %s", in.name, v, mon.Version)
+			}
+		}
+	}
 	for _, choice := range []struct {
 		name, value string
 		allowed     []string

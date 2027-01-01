@@ -30,7 +30,16 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 	if err := os.WriteFile(config, []byte("[global]\nosd_pool_default_pg_num = 1\n[osd]\nosd_op_history_size = 4096\nosd_op_history_duration = 600\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gatewayRelease := rgwNativeRelease
+	if v := os.Getenv(rgwCeph.variable); v != "" {
+		var err error
+		gatewayRelease, err = cephReleases.selectRelease(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	cluster, err := rgw.Run(ctx, rgwNativeImage,
+		ceph.WithImageOptions(ceph.ImageOptions{}.WithRGWImage(gatewayRelease.Image)),
 		ceph.WithClusterConfig(ceph.ClusterConfig{}.WithMonitorCount(1).WithManagerCount(managers).WithOSDCount(1).WithPoolDefaults(1, 1)),
 		ceph.WithOSDStorage(ceph.OSDStorage{}.WithObjectStore(ceph.OSDBlueStore)),
 		ceph.WithNetworkConfig(ceph.NetworkConfig{}.WithMessengerMode(ceph.MessengerV2Secure)),
@@ -121,6 +130,17 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 	if len(gateways) != 1 || len(rgwNativeOSDs(t, ctx, cluster)) != 1 {
 		t.Fatal("checkpoint requires exactly one gateway and OSD")
 	}
+	version := string(rgwNativeExec(t, ctx, gateways[0].Container, "radosgw", "--version"))
+	gateway, err := gatewayRelease.named(version, gatewayRelease.Image)
+	if err != nil || gateway.Commit != gatewayRelease.Commit {
+		t.Fatalf("gateway reports %q, want %s: %v", version, gatewayRelease.Version, err)
+	}
+	osdVersion, err := rgwNativeOSDs(t, ctx, cluster)[0].Version(ctx)
+	if err != nil || osdVersion != rgwNativeRelease.Version {
+		t.Fatalf("OSD version %q: %v", osdVersion, err)
+	}
+	oracle := rgwNativeSource(t, string(rgwNativeExec(t, ctx, cluster.Container.Container, "ceph", "--version")))
+	t.Logf("RGW_NATIVE_RELEASES cluster=%s osd=%s gateway=%s oracle=%s", rgwNativeRelease.Version, osdVersion, gateway.Version, oracle.Version)
 	return cluster, gateways[0]
 }
 

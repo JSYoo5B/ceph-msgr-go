@@ -2,6 +2,14 @@ package main
 
 import "testing"
 
+func TestMixedSiteRequiresCheckpoint(t *testing.T) {
+	for _, in := range []*fixtureInput{destinationCeph, rgwCeph} {
+		if _, err := loadEnvironmentProfile([]string{cephEnv + "=20.2.6", in.variable + "=19.2.8"}); err == nil {
+			t.Errorf("accepted %s outside its checkpoint", in.name)
+		}
+	}
+}
+
 func TestMixedReleaseAdmission(t *testing.T) {
 	for _, v := range []string{"21.2.2", "18.2.0", "17.2.8", "invalid"} {
 		if _, err := loadEnvironmentProfile([]string{cephEnv + "=20.2.6", osdCeph.variable + "=" + v}); err == nil {
