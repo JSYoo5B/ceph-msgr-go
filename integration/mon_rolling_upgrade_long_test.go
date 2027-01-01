@@ -115,11 +115,11 @@ func TestCephRollingUpgradeIntegration(t *testing.T) {
 		t.Fatal("missing base placement", err)
 	}
 	value := []byte("rolling")
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: value}, Reserve: 1})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: value}, Reserve: 1})
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 		defer stop()
-		if !replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+		if !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
 			t.Error("owned object cleanup")
 		}
 	}()
