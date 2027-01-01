@@ -89,37 +89,43 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		return r
 	}
 	held := poolPlace(t, ctx, 1, "full-failover-held", "")
-	o := mutationConnection(t, c, ctx, held)
-	type outcome struct {
-		reply osd.Reply
-		err   error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		call, stop := context.WithTimeout(ctx, 120*time.Second)
-		defer stop()
-		reply, err := o.Request(call, request(held, nil, "held while full"))
-		done <- outcome{reply: reply, err: err}
-	}()
-	select {
-	case r := <-done:
-		t.Fatal("a write to a full cluster was answered", r.reply.Code, r.err)
-	case <-time.After(2 * time.Second):
-	}
-	victim = strconv.Itoa(int(held.ID))
-	killOwnedOSD(t, ctx, dir, victim)
-	lost := <-done
-	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) {
-		t.Fatal("the held write must end as an unknown outcome when its primary dies", lost.reply.Code, lost.err)
-	}
-	_ = o.Close()
-	moved := poolPlace(t, ctx, 1, "full-failover-held", "")
-	for deadline := time.Now().Add(90 * time.Second); moved.ID == held.ID; moved = poolPlace(t, ctx, 1, "full-failover-held", "") {
-		if !pollAgain(deadline, 2*time.Second) {
-			t.Fatal("the killed primary was not replaced")
+	failOverHeldWrite := func() (osdFixtureOracle, error) {
+		t.Helper()
+		o := mutationConnection(t, c, ctx, held)
+		type outcome struct {
+			reply osd.Reply
+			err   error
 		}
+		done := make(chan outcome, 1)
+		go func() {
+			call, stop := context.WithTimeout(ctx, 120*time.Second)
+			defer stop()
+			reply, err := o.Request(call, request(held, nil, "held while full"))
+			done <- outcome{reply: reply, err: err}
+		}()
+		select {
+		case r := <-done:
+			t.Fatal("a write to a full cluster was answered", r.reply.Code, r.err)
+		case <-time.After(2 * time.Second):
+		}
+		victim = strconv.Itoa(int(held.ID))
+		killOwnedOSD(t, ctx, dir, victim)
+		lost := <-done
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.As(lost.err, &unknown) {
+			t.Fatal("the held write must end as an unknown outcome when its primary dies", lost.reply.Code, lost.err)
+		}
+		_ = o.Close()
+		moved := poolPlace(t, ctx, 1, "full-failover-held", "")
+		for deadline := time.Now().Add(90 * time.Second); moved.ID == held.ID; moved = poolPlace(t, ctx, 1, "full-failover-held", "") {
+			if !pollAgain(deadline, 2*time.Second) {
+				t.Fatal("the killed primary was not replaced")
+			}
+		}
+		return moved, lost.err
 	}
+	moved, loss := failOverHeldWrite()
+
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
@@ -136,11 +142,17 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		defer stop()
 		return connections[route.ID].Request(call, request(route, configure, data))
 	}
-	_, err := send("full-failover-held", func(r *osd.Request) { r.FullTry = true }, "try")
-	var server *osd.Error
-	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -28 {
-		t.Fatal("FULL_TRY at the new primary must be a known -ENOSPC", err)
+	checkFullTry := func() {
+		t.Helper()
+		_, err := send("full-failover-held", func(r *osd.Request) { r.FullTry = true }, "try")
+		var unknown *messenger.OutcomeUnknownError
+		var server *osd.Error
+		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -28 {
+			t.Fatal("FULL_TRY at the new primary must be a known -ENOSPC", err)
+		}
 	}
+	checkFullTry()
+
 	forced, err := send("full-failover-forced", func(r *osd.Request) { r.FullForce = true }, "forced after failover")
 	if err != nil || forced.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("FULL_FORCE at the new primary", err)
@@ -148,32 +160,38 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	if state := poolObserve(t, ctx, 1, "full-failover-forced", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced after failover")) || state.Version != forced.UserVersion {
 		t.Fatal("native object differs after the forced write", state.Code)
 	}
-	t.Logf("primary osd.%d -> osd.%d (epoch %d -> %d); held write ended unknown (%v); FULL_TRY -28, FULL_FORCE ONDISK", held.ID, moved.ID, held.Epoch, moved.Epoch, lost.err)
+	t.Logf("primary osd.%d -> osd.%d (epoch %d -> %d); held write ended unknown (%v); FULL_TRY -28, FULL_FORCE ONDISK", held.ID, moved.ID, held.Epoch, moved.Epoch, loss)
 
-	for _, connection := range connections {
-		_ = connection.Close()
+	restoreAndCheckWrites := func() fullRatios {
+		t.Helper()
+		for _, connection := range connections {
+			_ = connection.Close()
+		}
+		clear(connections)
+		nativeFullRatios(t, ctx, restore)
+		ratiosRestored = true
+		waitFlag(ctx, false, false)
+		if err := testcluster.ControlDaemon(ctx, dir, "start", "osd", victim); err != nil {
+			t.Fatal("restart killed OSD", err)
+		}
+		restarted = true
+		waitFlag(ctx, false, true)
+		recoverMutationFixture(t, c, base, original, victim, false)
+		time.Sleep(2 * time.Second)
+		if state := poolObserve(t, ctx, 1, "full-failover-held", "", ""); state.Code != -2 {
+			t.Fatal("the write held by the killed primary executed", state.Code, state.Data)
+		}
+		if state := poolObserve(t, ctx, 1, "full-failover-forced", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced after failover")) || state.Version != forced.UserVersion {
+			t.Fatal("native forced object differs after recovery", state.Code, state.Version)
+		}
+		restored := nativeFullRatios(t, ctx, nil)
+		if restored.Nearfull != ratios.Nearfull || restored.Backfillfull != ratios.Backfillfull || restored.Full != ratios.Full || len(restored.FullOSDs) != 0 || hasPoolFlag(restored.OwnedFlags["1"], "full") {
+			t.Fatal("native full ratios or flags were not restored", restored)
+		}
+		return restored
 	}
-	clear(connections)
-	nativeFullRatios(t, ctx, restore)
-	ratiosRestored = true
-	waitFlag(ctx, false, false)
-	if err := testcluster.ControlDaemon(ctx, dir, "start", "osd", victim); err != nil {
-		t.Fatal("restart killed OSD", err)
-	}
-	restarted = true
-	waitFlag(ctx, false, true)
-	recoverMutationFixture(t, c, base, original, victim, false)
-	time.Sleep(2 * time.Second)
-	if state := poolObserve(t, ctx, 1, "full-failover-held", "", ""); state.Code != -2 {
-		t.Fatal("the write held by the killed primary executed", state.Code, state.Data)
-	}
-	if state := poolObserve(t, ctx, 1, "full-failover-forced", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced after failover")) || state.Version != forced.UserVersion {
-		t.Fatal("native forced object differs after recovery", state.Code, state.Version)
-	}
-	restored := nativeFullRatios(t, ctx, nil)
-	if restored.Nearfull != ratios.Nearfull || restored.Backfillfull != ratios.Backfillfull || restored.Full != ratios.Full || len(restored.FullOSDs) != 0 || hasPoolFlag(restored.OwnedFlags["1"], "full") {
-		t.Fatal("native full ratios or flags were not restored", restored)
-	}
+	restored := restoreAndCheckWrites()
+
 	receipt, err := json.Marshal(map[string]any{
 		"original_ratios": ratios, "restored_ratios": restored,
 		"original_primary": held.ID, "replacement_primary": moved.ID,

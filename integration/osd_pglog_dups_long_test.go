@@ -650,29 +650,34 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 
 	// Phase 1: until K, P and S are duplicate records.
 	var last pgHistoryTarget
-	for at.Log <= si {
-		if fills >= maxFills {
-			t.Fatalf("after %d fillers the newest duplicate record precedes S: %+v", fills, at)
-		}
-		last = fill()
-		previous := at
-		s, at = r.snapshot(filler, targets(last))
-		requireMisses(s)
-		for _, i := range []int{ki, pi, si} {
-			if at.tier(i) == "evicted" {
-				t.Fatalf("after F%d %s left every tier before the others became duplicates: %+v", fills, r.want[i].Label, at)
+	trimToDuplicates := func() {
+		t.Helper()
+		for at.Log <= si {
+			if fills >= maxFills {
+				t.Fatalf("after %d fillers the newest duplicate record precedes S: %+v", fills, at)
+			}
+			last = fill()
+			previous := at
+			s, at = r.snapshot(filler, targets(last))
+			requireMisses(s)
+			for _, i := range []int{ki, pi, si} {
+				if at.tier(i) == "evicted" {
+					t.Fatalf("after F%d %s left every tier before the others became duplicates: %+v", fills, r.want[i].Label, at)
+				}
+			}
+			if previous.Log <= ki && at.tier(ki) == "dups" {
+				t.Logf("after F%d K moved from the ordinary entries to the duplicate records", fills)
 			}
 		}
-		if previous.Log <= ki && at.tier(ki) == "dups" {
-			t.Logf("after F%d K moved from the ordinary entries to the duplicate records", fills)
-		}
+		requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
+		requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
+		requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
+		requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
+		t.Logf("after F%d: K %s, P %s and S %s are duplicate records at K's %s and P's %s; dump %+v of %d requests, %d duplicate records",
+			fills, kKey, pKey, sKey, r.want[ki].Version, r.want[pi].Version, at, len(r.want), s.DupEntries)
+
 	}
-	requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
-	requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
-	requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
-	requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
-	t.Logf("after F%d: K %s, P %s and S %s are duplicate records at K's %s and P's %s; dump %+v of %d requests, %d duplicate records",
-		fills, kKey, pKey, sKey, r.want[ki].Version, r.want[pi].Version, at, len(r.want), s.DupEntries)
+	trimToDuplicates()
 
 	if shards {
 		captured := dupHistoryShards(t, r, width, s, at, targets(last), ki, pi, si, false)
@@ -686,39 +691,48 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	again := profileRequest(route, appendOp)
 	again.ClientIncarnation, again.ModificationTime = knownIncarnation, osd.Time{Seconds: 1700012002}
 	again.Resubmit, again.RetryAttempt = &k.Submission, 1
-	answered := r.send("K resubmitted from the duplicate record", r.reopen(), again)
-	if answered.ReplayVersion != k.ReplayVersion || answered.UserVersion != k.UserVersion {
-		t.Fatalf("the duplicate answer is at %s user version %d; K was %s user version %d", replayVersion(answered), answered.UserVersion, replayVersion(k), k.UserVersion)
+	checkDuplicateAnswer := func() {
+		t.Helper()
+		answered := r.send("K resubmitted from the duplicate record", r.reopen(), again)
+		if answered.ReplayVersion != k.ReplayVersion || answered.UserVersion != k.UserVersion {
+			t.Fatalf("the duplicate answer is at %s user version %d; K was %s user version %d", replayVersion(answered), answered.UserVersion, replayVersion(k), k.UserVersion)
+		}
+		if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, once) || native.Version != k.UserVersion {
+			t.Fatal("the duplicate answer changed the native object", native.Code, len(native.Data), native.Version)
+		}
+		s, at = r.snapshot(filler, targets(last))
+		if s.SHA256 != before.SHA256 || s.Bytes != before.Bytes {
+			t.Fatalf("the live PG log changed across the duplicate answer: %s (%d bytes) to %s (%d bytes)", before.SHA256, before.Bytes, s.SHA256, s.Bytes)
+		}
+		requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
+		t.Logf("K resubmitted with attempt 1 was answered from the duplicate record at %s user version %d; object and live log unchanged", replayVersion(answered), answered.UserVersion)
 	}
-	if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, once) || native.Version != k.UserVersion {
-		t.Fatal("the duplicate answer changed the native object", native.Code, len(native.Data), native.Version)
-	}
-	s, at = r.snapshot(filler, targets(last))
-	if s.SHA256 != before.SHA256 || s.Bytes != before.Bytes {
-		t.Fatalf("the live PG log changed across the duplicate answer: %s (%d bytes) to %s (%d bytes)", before.SHA256, before.Bytes, s.SHA256, s.Bytes)
-	}
-	requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
-	t.Logf("K resubmitted with attempt 1 was answered from the duplicate record at %s user version %d; object and live log unchanged", replayVersion(answered), answered.UserVersion)
+	checkDuplicateAnswer()
 
 	// Phase 2: until K is in no tier of the live primary log.
-	for at.First <= ki {
-		if fills >= 2*maxFills {
-			t.Fatalf("after %d fillers K is still a duplicate record: %+v", fills, at)
+	evictKnownRequest := func() {
+		t.Helper()
+		for at.First <= ki {
+			if fills >= 2*maxFills {
+				t.Fatalf("after %d fillers K is still a duplicate record: %+v", fills, at)
+			}
+			last = fill()
+			s, at = r.snapshot(filler, targets(last))
+			requireMisses(s)
 		}
-		last = fill()
-		s, at = r.snapshot(filler, targets(last))
-		requireMisses(s)
+		requireLocations(t, s, kTarget, "evicted", "")
+		requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
+		if err := evictionBoundary(at, ki, pi, si); err != nil {
+			t.Fatalf("after F%d: %v", fills, err)
+		}
+		requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
+		requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
+		oldest := r.want[at.First]
+		t.Logf("after F%d K is in no tier of the live primary log; %d duplicate records remain, the oldest K's successor %s (%s at %s) with S beside it, and every later request is there",
+			fills, at.Log-at.First, oldest.Label, oldest.Reqid, oldest.Version)
 	}
-	requireLocations(t, s, kTarget, "evicted", "")
-	requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
-	if err := evictionBoundary(at, ki, pi, si); err != nil {
-		t.Fatalf("after F%d: %v", fills, err)
-	}
-	requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
-	requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
-	oldest := r.want[at.First]
-	t.Logf("after F%d K is in no tier of the live primary log; %d duplicate records remain, the oldest K's successor %s (%s at %s) with S beside it, and every later request is there",
-		fills, at.Log-at.First, oldest.Label, oldest.Reqid, oldest.Version)
+	evictKnownRequest()
+
 	if shards {
 		captured := dupHistoryShards(t, r, width, s, at, targets(last), ki, pi, si, true)
 		if checkpoint != nil && checkpoint.run(r, sourceConn, base, captured, targets(last), true) {
@@ -729,23 +743,27 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 		t.Fatal("the native object changed before the second resubmission", native.Code, len(native.Data), native.Version)
 	}
 
-	// The explicit resubmission after the eviction.
-	head := r.want[len(r.want)-1].Version
-	again.RetryAttempt = 2
-	replayed := r.send("K resubmitted after its eviction", r.reopen(), again)
-	if replayed.ReplayVersion.Epoch < k.ReplayVersion.Epoch || replayed.ReplayVersion.Version <= lastVersion(t, head) || replayed.UserVersion <= k.UserVersion {
-		t.Fatalf("the resubmission after eviction is at %s user version %d; the log head was %s and K was %s user version %d",
-			replayVersion(replayed), replayed.UserVersion, head, replayVersion(k), k.UserVersion)
+	checkReplayAfterEviction := func() {
+		t.Helper()
+		// The explicit resubmission after the eviction.
+		head := r.want[len(r.want)-1].Version
+		again.RetryAttempt = 2
+		replayed := r.send("K resubmitted after its eviction", r.reopen(), again)
+		if replayed.ReplayVersion.Epoch < k.ReplayVersion.Epoch || replayed.ReplayVersion.Version <= lastVersion(t, head) || replayed.UserVersion <= k.UserVersion {
+			t.Fatalf("the resubmission after eviction is at %s user version %d; the log head was %s and K was %s user version %d",
+				replayVersion(replayed), replayed.UserVersion, head, replayVersion(k), k.UserVersion)
+		}
+		twice := append(bytes.Clone(once), tail...)
+		if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, twice) || native.Version != replayed.UserVersion {
+			t.Fatalf("native object after the second resubmission: code %d, %d bytes, version %d; want the tail twice at %d", native.Code, len(native.Data), native.Version, replayed.UserVersion)
+		}
+		r.want = append(r.want, dupHistoryRequest{Label: "K again", Reqid: kKey.String(), Version: replayVersion(replayed), UserVersion: replayed.UserVersion})
+		s, _ = r.snapshot(known, targets(last))
+		requireLocations(t, s, kTarget, "log", replayVersion(replayed))
+		t.Logf("K resubmitted with attempt 2 after its eviction executed again: new entry at %s user version %d (first execution %s user version %d); the object holds the tail twice",
+			replayVersion(replayed), replayed.UserVersion, replayVersion(k), k.UserVersion)
 	}
-	twice := append(bytes.Clone(once), tail...)
-	if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, twice) || native.Version != replayed.UserVersion {
-		t.Fatalf("native object after the second resubmission: code %d, %d bytes, version %d; want the tail twice at %d", native.Code, len(native.Data), native.Version, replayed.UserVersion)
-	}
-	r.want = append(r.want, dupHistoryRequest{Label: "K again", Reqid: kKey.String(), Version: replayVersion(replayed), UserVersion: replayed.UserVersion})
-	s, _ = r.snapshot(known, targets(last))
-	requireLocations(t, s, kTarget, "log", replayVersion(replayed))
-	t.Logf("K resubmitted with attempt 2 after its eviction executed again: new entry at %s user version %d (first execution %s user version %d); the object holds the tail twice",
-		replayVersion(replayed), replayed.UserVersion, replayVersion(k), k.UserVersion)
+	checkReplayAfterEviction()
 }
 
 // evictionBoundary judges the first live dump without K (position p): its

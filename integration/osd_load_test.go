@@ -395,34 +395,44 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 	reads.name = "random_read_after_burst"
 	measure(reads, workers)
 
-	names := make([]string, len(workers))
-	want := make([]string, len(workers))
-	for i, w := range workers {
-		sum := sha256.Sum256(w.want)
-		names[i], want[i] = w.route.Name, hex.EncodeToString(sum[:])
+	verifyNativeObjects := func() {
+		t.Helper()
+		names := make([]string, len(workers))
+		want := make([]string, len(workers))
+		for i, w := range workers {
+			sum := sha256.Sum256(w.want)
+			names[i], want[i] = w.route.Name, hex.EncodeToString(sum[:])
+		}
+		var native struct {
+			SHA256 []string `json:"sha256"`
+		}
+		nativePoolResult(t, ctx, "loaddigest", map[string]any{"objects": names, "size": osdLoadObject}, &native)
+		if !slices.Equal(native.SHA256, want) {
+			t.Fatal("native objects differ from the bytes the load wrote", names, native.SHA256, want)
+		}
+		result["native_objects_verified"] = len(names)
 	}
-	var native struct {
-		SHA256 []string `json:"sha256"`
+	verifyNativeObjects()
+
+	checkResourceRelease := func() {
+		t.Helper()
+		if err := c.Close(); err != nil {
+			t.Fatal("close after the load", err)
+		}
+		for _, w := range workers {
+			w.conn, w.want = nil, nil
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for runtime.NumGoroutine() > baseline && pollAgain(deadline, 50*time.Millisecond) {
+		}
+		if after := runtime.NumGoroutine(); after > baseline {
+			t.Fatalf("goroutines did not return: before=%d after=%d", baseline, after)
+		}
+		runtime.GC()
+		result["memory_closed_after_gc"] = osdLoadMemory(t)
 	}
-	nativePoolResult(t, ctx, "loaddigest", map[string]any{"objects": names, "size": osdLoadObject}, &native)
-	if !slices.Equal(native.SHA256, want) {
-		t.Fatal("native objects differ from the bytes the load wrote", names, native.SHA256, want)
-	}
-	result["native_objects_verified"] = len(names)
-	if err := c.Close(); err != nil {
-		t.Fatal("close after the load", err)
-	}
-	for _, w := range workers {
-		w.conn, w.want = nil, nil
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for runtime.NumGoroutine() > baseline && pollAgain(deadline, 50*time.Millisecond) {
-	}
-	if after := runtime.NumGoroutine(); after > baseline {
-		t.Fatalf("goroutines did not return: before=%d after=%d", baseline, after)
-	}
-	runtime.GC()
-	result["memory_closed_after_gc"] = osdLoadMemory(t)
+	checkResourceRelease()
+
 	// The calibration would change the memory and the recovery time above.
 	for i, p := range measured {
 		phases[i]["harness_cpu_ns_per_op"] = p.harnessCPU(t, shared) * 1e9

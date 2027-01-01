@@ -514,11 +514,13 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 	// it, so that a record of an earlier phase or interval never decides a
 	// later step.
 	last := healthy.Epoch
-	for _, phase := range []struct {
+	type recoveryPhase struct {
 		path     string
 		writes   int
 		shortLog bool
-	}{{path: "log", writes: 3, shortLog: false}, {path: "backfill", writes: 12, shortLog: true}} {
+	}
+	runRecovery := func(phase recoveryPhase) recoveryPhaseReceipt {
+		t.Helper()
 		if phase.shortLog {
 			r.lowerLogBounds()
 		}
@@ -568,22 +570,30 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 				receipt.PeerLastUpdate, receipt.PeerComplete, receipt.PeerBackfill = peer.LastUpdate, peer.LastComplete, peer.LastBackfill
 			}
 		}
-		phases = append(phases, receipt)
+		return receipt
+	}
+	for _, phase := range []recoveryPhase{{path: "log", writes: 3, shortLog: false}, {path: "backfill", writes: 12, shortLog: true}} {
+		phases = append(phases, runRecovery(phase))
 	}
 
-	// The victim now holds every object: with the primary stopped, the PG
-	// serves them without it.
-	r.daemon("stop", primary)
-	replaced := r.waitReplaced(primary, victim, shard, last)
-	r.readAll("without the primary")
-	r.daemon("start", primary)
-	// A pg query sent to an OSD that the map still has down fails, so the
-	// fixture's own check of every OSD up and every PG clean comes first.
-	if err := fixtureControl(ctx, "verify", "osd-ready", "clean"); err != nil {
-		t.Fatal("every OSD up and every PG clean after the primary's restart:", err)
+	verifyWithoutPrimary := func() {
+		t.Helper()
+		// The victim now holds every object: with the primary stopped, the PG
+		// serves them without it.
+		r.daemon("stop", primary)
+		replaced := r.waitReplaced(primary, victim, shard, last)
+		r.readAll("without the primary")
+		r.daemon("start", primary)
+		// A pg query sent to an OSD that the map still has down fails, so the
+		// fixture's own check of every OSD up and every PG clean comes first.
+		if err := fixtureControl(ctx, "verify", "osd-ready", "clean"); err != nil {
+			t.Fatal("every OSD up and every PG clean after the primary's restart:", err)
+		}
+		final := poolPlace(t, ctx, 1, "seed-0", "")
+		r.wait("clean on every OSD again", final.PrimaryID, func(q pgRecoveryQuery) bool { return q.Epoch > replaced.Epoch && r.clean(q) })
 	}
-	final := poolPlace(t, ctx, 1, "seed-0", "")
-	r.wait("clean on every OSD again", final.PrimaryID, func(q pgRecoveryQuery) bool { return q.Epoch > replaced.Epoch && r.clean(q) })
+	verifyWithoutPrimary()
+
 	receipt, err := json.Marshal(map[string]any{"pool": kind, "pg": r.pgid, "primary": primary, "victim": victimName, "acting": healthy.Acting, "phases": phases})
 	if err != nil {
 		t.Fatal(err)

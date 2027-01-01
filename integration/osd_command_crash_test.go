@@ -291,9 +291,6 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		case <-time.After(500 * time.Millisecond):
 		}
 		name := strconv.FormatInt(int64(current.ID), 10)
-		if err := testcluster.ControlDaemon(ctx, dir, testcluster.DaemonAction(action), "osd", name); err != nil {
-			t.Fatal(action, err)
-		}
 		restarted := false
 		restore := func() {
 			_ = o.Close()
@@ -305,6 +302,11 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 				restore()
 			}
 		}()
+		if action == "kill" {
+			killOwnedOSD(t, ctx, dir, name)
+		} else if err := testcluster.ControlDaemon(ctx, dir, "stop", "osd", name); err != nil {
+			t.Fatal(action, err)
+		}
 		r := <-done
 		var unknown *messenger.OutcomeUnknownError
 		var refused *ceph.CommandError

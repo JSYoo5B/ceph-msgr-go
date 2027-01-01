@@ -103,7 +103,7 @@ class Selection(unittest.TestCase):
                 with self.subTest(test=test, release=release):
                     self.assertTrue(self.select(test, release=release))
 
-    def test_osd_profile_branches_have_legacy_and_explicit_pg_clusters(self):
+    def test_paired_osd_clusters_keep_their_transports_and_topologies(self):
         for operation in (
             "Resubmit", "ResubmitSnapshot", "ResubmitAfterTrim", "PoolSnapshot",
             "CrossPoolAndNamespaceCopyFrom", "IOAcrossMonLeaderStop", "ReplicaRead", "ReplicaReadBounce",

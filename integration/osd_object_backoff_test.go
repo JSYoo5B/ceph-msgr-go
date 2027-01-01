@@ -780,7 +780,7 @@ samePGPair:
 	}
 	killed := time.Now()
 	stopped[primary2] = true
-	objectBackoffDaemon(t, ctx, "kill", primary2)
+	killOwnedOSD(t, ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), strconv.Itoa(int(primary2)))
 	objectBackoffResume(t, ctx, stale2Lease)
 	var second completion
 	select {

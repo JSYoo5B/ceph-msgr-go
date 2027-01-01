@@ -153,7 +153,7 @@ type setChunkGoRecord struct {
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
 func TestCephOSDSetChunkGoIntegration(t *testing.T) {
-	client, _, base, _ := profileFixture(t)
+	client, _, base, _ := osdFixture(t)
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer stop()
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -197,12 +197,6 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	seed := func(route osdFixtureOracle) uint32 {
-		if isReplicatedPGFixtureProfile() {
-			return route.PG
-		}
-		return route.Hash
-	}
 	chunk := func(length uint64, target string, targetOffset uint64) osd.Operation {
 		return osd.Operation{Code: osd.SetChunk, Flags: osd.WithReference,
 			Chunk: osd.ChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target, TargetOffset: targetOffset}}
@@ -236,7 +230,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			t.Fatal("Go request outcome unknown; not resent", label, err)
 		}
 		if reply.Submission.Transaction == 0 || reply.Submission.GlobalID != client.Snapshot().GlobalID || reply.Object != source || reply.PG.Pool != uint64(route.Pool) ||
-			reply.PG.Seed != seed(route) || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || len(reply.Operations) != 1 {
+			reply.PG.Seed != route.Hash || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || len(reply.Operations) != 1 {
 			t.Fatal("Go reply lost identity, placement or its operation", label, reply.Code, err)
 		}
 		if reply.Code < 0 {

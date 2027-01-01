@@ -51,7 +51,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 	if err != nil || duration < 30*time.Second {
 		t.Fatal("OSD soak duration must be at least 30s", value)
 	}
-	_, _, base, _ := profileFixture(t)
+	_, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), duration+3*time.Minute)
 	defer cancel()
 	receipts := newSoakReceipts(t, "steady", duration)
@@ -125,9 +125,6 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			// resubmissions stay its own.
 			options := integrationOptions(t)
 			options.EnableOSD = true
-			if isReplicatedPGFixtureProfile() {
-				options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-			}
 			c, err := control.Dial(ctx, options)
 			if err != nil {
 				fail("dial: %v", err)
@@ -158,7 +155,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			attr := ""
 			stamp := uint32(1700100000)
 			build := func(ops ...osd.Operation) osd.Request {
-				r := profileRequest(route, ops...)
+				r := osdObjectRequest(route, ops...)
 				stamp++
 				if ops[0].Code != osd.Read {
 					r.ModificationTime = osd.Time{Seconds: stamp}

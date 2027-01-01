@@ -424,60 +424,9 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 	tag := fmt.Sprintf("%x", suffix)
 	rule, pool := "ceph-msgr-go-rule-"+tag, "ceph-msgr-peering-"+tag
 
-	var cleanups []func(context.Context) error
-	defer func() {
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-			if err := cleanups[i](cleanup); err != nil {
-				t.Error("cleanup:", err)
-			}
-			stop()
-		}
-	}()
-	mon := func(ctx context.Context, command map[string]any) error {
-		encoded, err := json.Marshal(command)
-		if err != nil {
-			return err
-		}
-		result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
-		if err == nil && result.Code != 0 {
-			err = fmt.Errorf("code %d %q", result.Code, result.Message)
-		}
-		if err != nil {
-			return fmt.Errorf("%v: %w", command["prefix"], err)
-		}
-		return nil
-	}
-
-	// The identity.
-	uuid := randomUUID(t)
-	var created struct {
-		ID int `json:"osdid"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd new", "uuid": uuid, "format": "json"}), &created); err != nil || created.ID <= 0 {
-		t.Fatal("osd new", err, created)
-	}
-	id := created.ID
-	entity := "osd." + strconv.Itoa(id)
-	t.Logf("created %s with UUID %s", entity, uuid)
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		if dump := osdRoleDump(t, ctx, admin); func() bool { e, ok := dump.osd(id); return ok && e.Up == 1 }() {
-			if err := mon(ctx, map[string]any{"prefix": "osd down", "ids": []string{strconv.Itoa(id)}}); err != nil {
-				return err
-			}
-		}
-		if err := mon(ctx, map[string]any{"prefix": "osd purge-actual", "id": id, "yes_i_really_mean_it": true}); err != nil {
-			return err
-		}
-		if _, ok := osdRoleDump(t, ctx, admin).osd(id); ok {
-			return fmt.Errorf("%s is still in the native map after purge", entity)
-		}
-		return nil
-	})
-	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *")
-	if err != nil {
-		t.Fatal("OSD credential", err)
-	}
+	setup := rolePoolSetup{t: t, admin: admin}
+	defer setup.cleanup()
+	id, entity, uuid, key := setup.createIdentity(ctx, base)
 
 	address, nonce := roleHost(t, ctx, base)
 	hold := []byte("ceph-msgr-peering-held-" + tag)
@@ -631,42 +580,8 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		// device when the raw set can fill the PG. Use one CRUSH unit.
 		weight = json.RawMessage("0.0000152587890625")
 	}
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush add", "id": id, "weight": weight, "args": []string{"root=default"}})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush remove", "name": entity})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush rule create-replicated", "name": rule, "root": "default", "type": "osd"})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush rule rm", "name": rule})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool create", "pool": pool, "pg_num": 1, "pgp_num": 1, "pool_type": "replicated",
-		"rule": rule, "size": 2, "autoscale_mode": "off"})
-	deleteConfig := osdRoleConfig(t, ctx, admin, "mon", "mon_allow_pool_delete", "true")
-	cleanups = append(cleanups, func(context.Context) error { deleteConfig(); return nil })
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd pool rm", "pool": pool, "pool2": pool, "yes_i_really_really_mean_it": true})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool application enable", "pool": pool, "app": "rados"})
-	lookup := func(pool string) int64 {
-		var pools []struct {
-			ID   int64  `json:"pool_id"`
-			Name string `json:"pool_name"`
-		}
-		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool ls", "detail": "detail", "format": "json"}), &pools); err != nil {
-			t.Fatal("osd pool ls", err)
-		}
-		poolID := int64(-1)
-		for _, p := range pools {
-			if p.Name == pool {
-				poolID = p.ID
-			}
-		}
-		if poolID < 0 {
-			t.Fatal("pool", pool, "not listed")
-		}
-		return poolID
-	}
-	poolID := lookup(pool)
+	setup.installRule(ctx, id, entity, rule, "default", weight)
+	poolID := setup.createPool(ctx, pool, rule, 1)
 	pgid := fmt.Sprintf("%d.0", poolID)
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pg-upmap", "pgid": pgid, "id": []int{0, id}})
 
@@ -717,7 +632,8 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		checkClusterMaps(t, ctx, admin, controlDir, pool, replica, &heartbeatEpoch)
 	}
 
-	if faults {
+	checkStaleReplyAfterReboot := func() {
+		t.Helper()
 		old := osdRoleDump(t, ctx, admin)
 		// Hold a synthetic previous-interval reply in the consumer. A new
 		// peer cannot reuse the old generation's session-bound reply handle.
@@ -781,139 +697,139 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		quiet()
 		t.Logf("old epoch %d discarded after down %d and stock restart %d", old.Epoch, down.Epoch, stock.UpFrom)
 	}
-
-	replica.mu.Lock()
-	writing := replica.activePeer
-	generation := replica.generation
-	replica.mu.Unlock()
-	beforeWrite, priorLink := clusterPeers.State(), writing.State()
-	// Stock writes: the second one's reply is withheld for 3 s with a
-	// transport break meanwhile.
-	data := []string{"first write from stock librados " + tag, "second write " + string(hold)}
-	var io osdPeeringResult
-	nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "io", "pool": pool, "object": "ceph-msgr-object-" + tag, "data": data}, &io)
-	r := io.Peering
-	t.Logf("oracle: %+v", r)
-	if len(r.Writes) != 2 || r.Writes[0].Code != 0 || r.Writes[1].Code != 0 || r.ReadCode != len(data[1]) || r.Read != data[1] {
-		t.Fatalf("stock writes and read: %+v", r)
-	}
-	if r.Writes[1].ElapsedMS < int(replica.holdFor/time.Millisecond) {
-		t.Fatalf("the write completed in %d ms, before the withheld MOSDRepOpReply", r.Writes[1].ElapsedMS)
+	if faults {
+		checkStaleReplyAfterReboot()
 	}
 
-	replica.mu.Lock()
-	failures, repops, peers, handles := slices.Clone(replica.failures), slices.Clone(replica.repops), slices.Clone(replica.peers), slices.Clone(replica.handles)
-	notifies, activated, leases, broke, sends, raw := replica.notifies, replica.activated, replica.leases, replica.broke, slices.Clone(replica.sends), slices.Clone(replica.raw)
-	replica.mu.Unlock()
-	if len(failures) != 0 {
-		t.Fatal("replica failures:", failures)
-	}
-	if len(peers) == 0 || !faults && len(peers) != 1 {
-		t.Fatalf("cluster peers %+v", peers)
-	}
-	for _, peer := range peers {
-		if peer.Entity != "osd.0" || peer.Dialed || peer.Features&(1<<16) == 0 {
-			t.Fatalf("unexpected peer %+v", peer)
+	checkReplicationAcrossBreak := func() {
+		t.Helper()
+		replica.mu.Lock()
+		writing := replica.activePeer
+		generation := replica.generation
+		replica.mu.Unlock()
+		beforeWrite, priorLink := clusterPeers.State(), writing.State()
+		// Stock writes: the second one's reply is withheld for 3 s with a
+		// transport break meanwhile.
+		data := []string{"first write from stock librados " + tag, "second write " + string(hold)}
+		var io osdPeeringResult
+		nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "io", "pool": pool, "object": "ceph-msgr-object-" + tag, "data": data}, &io)
+		r := io.Peering
+		t.Logf("oracle: %+v", r)
+		if len(r.Writes) != 2 || r.Writes[0].Code != 0 || r.Writes[1].Code != 0 || r.ReadCode != len(data[1]) || r.Read != data[1] {
+			t.Fatalf("stock writes and read: %+v", r)
 		}
-	}
-	if notifies == 0 || activated == 0 || !broke {
-		t.Fatalf("replica: notifies %d activations %d leases %d break %v", notifies, activated, leases, broke)
-	}
-	// Each write is one MOSDRepOp, delivered once, the held one included.
-	tids := map[uint64]bool{}
-	heldOps := 0
-	for _, op := range repops {
-		if tids[op.TID] {
-			t.Fatalf("MOSDRepOp TID %d delivered twice: %+v", op.TID, repops)
+		if r.Writes[1].ElapsedMS < int(replica.holdFor/time.Millisecond) {
+			t.Fatalf("the write completed in %d ms, before the withheld MOSDRepOpReply", r.Writes[1].ElapsedMS)
 		}
-		tids[op.TID] = true
-		if op.Held {
-			heldOps++
+
+		replica.mu.Lock()
+		failures, repops, peers, handles := slices.Clone(replica.failures), slices.Clone(replica.repops), slices.Clone(replica.peers), slices.Clone(replica.handles)
+		notifies, activated, leases, broke, sends, raw := replica.notifies, replica.activated, replica.leases, replica.broke, slices.Clone(replica.sends), slices.Clone(replica.raw)
+		replica.mu.Unlock()
+		if len(failures) != 0 {
+			t.Fatal("replica failures:", failures)
 		}
-		if op.Generation != generation || op.ReqID.NameType != 8 {
-			t.Fatalf("MOSDRepOp %+v", op)
+		if len(peers) == 0 || !faults && len(peers) != 1 {
+			t.Fatalf("cluster peers %+v", peers)
 		}
-	}
-	if len(repops) != 2 || heldOps != 1 {
-		t.Fatalf("MOSDRepOps %+v", repops)
-	}
-	// The break while the reply was withheld: the session continued (no new
-	// session, no reset). Either side may reconnect first, as both are
-	// lossless peers: the stock primary (an accepted continuation) when it
-	// has a message to send, or the Go replica when its withheld reply is
-	// queued (a resumption of its link).
-	state, link := clusterPeers.State(), handles[len(handles)-1].State()
-	if handles[len(handles)-1] != writing || state.Accepted != beforeWrite.Accepted || link.Resets != priorLink.Resets || link.Closed || state.Continued == beforeWrite.Continued && link.Resumes == priorLink.Resumes ||
-		!faults && (state.Accepted != 1 || state.Peers != 1 || link.Resets != 0 || generation != 1) {
-		t.Fatalf("cluster sessions after the break: %+v; link %+v", state, link)
-	}
-	t.Logf("after the break: %d accepted continuations, %d resumptions of the Go link", state.Continued, link.Resumes)
-	for _, s := range sends {
-		check, stop := context.WithTimeout(ctx, 30*time.Second)
-		err := s.Result(check)
-		stop()
-		if err != nil {
-			t.Fatalf("a reply of the Go replica (generation %d) was not acknowledged: %v", s.Generation(), err)
+		for _, peer := range peers {
+			if peer.Entity != "osd.0" || peer.Dialed || peer.Features&(1<<16) == 0 {
+				t.Fatalf("unexpected peer %+v", peer)
+			}
 		}
+		if notifies == 0 || activated == 0 || !broke {
+			t.Fatalf("replica: notifies %d activations %d leases %d break %v", notifies, activated, leases, broke)
+		}
+		// Each write is one MOSDRepOp, delivered once, the held one included.
+		tids := map[uint64]bool{}
+		heldOps := 0
+		for _, op := range repops {
+			if tids[op.TID] {
+				t.Fatalf("MOSDRepOp TID %d delivered twice: %+v", op.TID, repops)
+			}
+			tids[op.TID] = true
+			if op.Held {
+				heldOps++
+			}
+			if op.Generation != generation || op.ReqID.NameType != 8 {
+				t.Fatalf("MOSDRepOp %+v", op)
+			}
+		}
+		if len(repops) != 2 || heldOps != 1 {
+			t.Fatalf("MOSDRepOps %+v", repops)
+		}
+		// The break while the reply was withheld: the session continued (no new
+		// session, no reset). Either side may reconnect first, as both are
+		// lossless peers: the stock primary (an accepted continuation) when it
+		// has a message to send, or the Go replica when its withheld reply is
+		// queued (a resumption of its link).
+		state, link := clusterPeers.State(), handles[len(handles)-1].State()
+		if handles[len(handles)-1] != writing || state.Accepted != beforeWrite.Accepted || link.Resets != priorLink.Resets || link.Closed || state.Continued == beforeWrite.Continued && link.Resumes == priorLink.Resumes ||
+			!faults && (state.Accepted != 1 || state.Peers != 1 || link.Resets != 0 || generation != 1) {
+			t.Fatalf("cluster sessions after the break: %+v; link %+v", state, link)
+		}
+		t.Logf("after the break: %d accepted continuations, %d resumptions of the Go link", state.Continued, link.Resumes)
+		for _, s := range sends {
+			check, stop := context.WithTimeout(ctx, 30*time.Second)
+			err := s.Result(check)
+			stop()
+			if err != nil {
+				t.Fatalf("a reply of the Go replica (generation %d) was not acknowledged: %v", s.Generation(), err)
+			}
+		}
+		authMu.Lock()
+		t.Logf("cluster: authorized %d sessions, %d notifies, %d activations, %d lease acks, %d MOSDRepOps, other types %v, state %+v",
+			len(authorized), notifies, activated, leases, len(repops), raw, clusterPeers.State())
+		authMu.Unlock()
+
 	}
-	authMu.Lock()
-	t.Logf("cluster: authorized %d sessions, %d notifies, %d activations, %d lease acks, %d MOSDRepOps, other types %v, state %+v",
-		len(authorized), notifies, activated, leases, len(repops), raw, clusterPeers.State())
-	authMu.Unlock()
+	checkReplicationAcrossBreak()
 
 	if !faults {
 		return
 	}
-	// Only the two stock data shards serve the read. The Go consumer
-	// acknowledges parity without claiming to implement storage.
-	ecPool := "ceph-msgr-ec-" + tag
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd erasure-code-profile set", "name": ecPool, "profile": []string{"k=2", "m=1", "crush-failure-domain=osd"}})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd erasure-code-profile rm", "name": ecPool})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush rule create-erasure", "name": ecPool, "profile": ecPool})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush rule rm", "name": ecPool})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool create", "pool": ecPool, "pool_type": "erasure", "erasure_code_profile": ecPool, "rule": ecPool, "pg_num": 1, "pgp_num": 1, "autoscale_mode": "off"})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd pool rm", "pool": ecPool, "pool2": ecPool, "yes_i_really_really_mean_it": true})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool application enable", "pool": ecPool, "app": "rados"})
-	ecID := lookup(ecPool)
-	ecPG := fmt.Sprintf("%d.0", ecID)
-	acting := []int{0, 1, id}
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pg-upmap", "pgid": ecPG, "id": acting})
-	waitPG(ecPool, ecPG, acting, 1)
-	payload := "EC parity " + tag
-	var result osdPeeringResult
-	nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "io", "pool": ecPool, "object": "parity", "data": []string{payload}}, &result)
-	got := result.Peering
-	if len(got.Writes) != 1 || got.Writes[0].Code != 0 || got.ReadCode != len(payload) || got.Read != payload {
-		t.Fatalf("EC I/O: %+v", got)
-	}
-	replica.mu.Lock()
-	defer replica.mu.Unlock()
-	if len(replica.failures) != 0 {
-		t.Fatal(replica.failures)
-	}
-	seen := map[uint64]bool{}
-	// One client request may generate distinct sub-operations with
-	// the same reqid. Deduplicate by the backend TID. For the short
-	// first stripe the second data shard is zero, so the parity bytes
-	// contain the original payload.
-	clientWrites := 0
-	for _, w := range replica.ec {
-		t.Logf("EC PG %+v from %+v TID %d req %+v rest %d data %d", w.PG, w.Op.From, w.Op.TID, w.Op.ReqID, len(w.Op.Rest), len(w.Data))
-		if w.PG != (cephosd.SPGID{PG: ceph.PGID{Pool: uint64(ecID)}, Shard: 2}) || w.Op.From != (ceph.PGShard{OSD: 0, Shard: 0}) || w.Op.TID == 0 || seen[w.Op.TID] || len(w.Op.Rest) == 0 {
-			t.Errorf("invalid or duplicate EC sub-operation %d", w.Op.TID)
+
+	checkParityShard := func() {
+		t.Helper()
+		// Only the two stock data shards serve the read. The Go consumer
+		// acknowledges parity without claiming to implement storage.
+		ecPool := "ceph-msgr-ec-" + tag
+		ecID := setup.createErasurePool(ctx, ecPool, []string{"k=2", "m=1", "crush-failure-domain=osd"})
+		ecPG := fmt.Sprintf("%d.0", ecID)
+		acting := []int{0, 1, id}
+		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pg-upmap", "pgid": ecPG, "id": acting})
+		waitPG(ecPool, ecPG, acting, 1)
+		payload := "EC parity " + tag
+		var result osdPeeringResult
+		nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "io", "pool": ecPool, "object": "parity", "data": []string{payload}}, &result)
+		got := result.Peering
+		if len(got.Writes) != 1 || got.Writes[0].Code != 0 || got.ReadCode != len(payload) || got.Read != payload {
+			t.Fatalf("EC I/O: %+v", got)
 		}
-		seen[w.Op.TID] = true
-		if w.Op.ReqID.NameType == 8 && w.Op.ReqID.TID != 0 && bytes.Contains(w.Data, []byte(payload)) {
-			clientWrites++
+		replica.mu.Lock()
+		defer replica.mu.Unlock()
+		if len(replica.failures) != 0 {
+			t.Fatal(replica.failures)
+		}
+		seen := map[uint64]bool{}
+		// One client request may generate distinct sub-operations with
+		// the same reqid. Deduplicate by the backend TID. For the short
+		// first stripe the second data shard is zero, so the parity bytes
+		// contain the original payload.
+		clientWrites := 0
+		for _, w := range replica.ec {
+			t.Logf("EC PG %+v from %+v TID %d req %+v rest %d data %d", w.PG, w.Op.From, w.Op.TID, w.Op.ReqID, len(w.Op.Rest), len(w.Data))
+			if w.PG != (cephosd.SPGID{PG: ceph.PGID{Pool: uint64(ecID)}, Shard: 2}) || w.Op.From != (ceph.PGShard{OSD: 0, Shard: 0}) || w.Op.TID == 0 || seen[w.Op.TID] || len(w.Op.Rest) == 0 {
+				t.Errorf("invalid or duplicate EC sub-operation %d", w.Op.TID)
+			}
+			seen[w.Op.TID] = true
+			if w.Op.ReqID.NameType == 8 && w.Op.ReqID.TID != 0 && bytes.Contains(w.Data, []byte(payload)) {
+				clientWrites++
+			}
+		}
+		if clientWrites != 1 {
+			t.Fatalf("got %d EC client writes with the expected parity", clientWrites)
 		}
 	}
-	if clientWrites != 1 {
-		t.Fatalf("got %d EC client writes with the expected parity", clientWrites)
-	}
+	checkParityShard()
 }

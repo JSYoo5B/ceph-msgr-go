@@ -78,98 +78,17 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 	tag := fmt.Sprintf("%x", suffix)
 	rule, pool := "ceph-msgr-go-rule-"+tag, "ceph-msgr-primary-"+tag
 
-	var cleanups []func(context.Context) error
-	defer func() {
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-			if err := cleanups[i](cleanup); err != nil {
-				t.Error("cleanup:", err)
-			}
-			stop()
-		}
-	}()
-	mon := func(ctx context.Context, command map[string]any) error {
-		encoded, err := json.Marshal(command)
-		if err != nil {
-			return err
-		}
-		result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
-		if err == nil && result.Code != 0 {
-			err = fmt.Errorf("code %d %q", result.Code, result.Message)
-		}
-		if err != nil {
-			return fmt.Errorf("%v: %w", command["prefix"], err)
-		}
-		return nil
-	}
-
-	// The identity.
-	uuid := randomUUID(t)
-	var created struct {
-		ID int `json:"osdid"`
-	}
-	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd new", "uuid": uuid, "format": "json"}), &created); err != nil || created.ID <= 0 {
-		t.Fatal("osd new", err, created)
-	}
-	id := created.ID
-	entity := "osd." + strconv.Itoa(id)
-	t.Log("created", entity)
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		if e, ok := osdRoleDump(t, ctx, admin).osd(id); ok && e.Up == 1 {
-			if err := mon(ctx, map[string]any{"prefix": "osd down", "ids": []string{strconv.Itoa(id)}}); err != nil {
-				return err
-			}
-		}
-		if err := mon(ctx, map[string]any{"prefix": "osd purge-actual", "id": id, "yes_i_really_mean_it": true}); err != nil {
-			return err
-		}
-		if _, ok := osdRoleDump(t, ctx, admin).osd(id); ok {
-			return fmt.Errorf("%s is still in the native map after purge", entity)
-		}
-		return nil
-	})
-	monitor, publicPeers, clusterPeers, before := bootPrimary(t, ctx, base, admin, entity, id, uuid)
+	setup := rolePoolSetup{t: t, admin: admin}
+	defer setup.cleanup()
+	id, entity, uuid, key := setup.createIdentity(ctx, base)
+	monitor, publicPeers, clusterPeers, before := bootPrimary(t, ctx, base, admin, entity, id, uuid, key)
 	root := "go-" + tag
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush add-bucket", "name": root, "type": "root"})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush remove", "name": root})
+	setup.cleanups = append(setup.cleanups, func(ctx context.Context) error {
+		return setup.mon(ctx, map[string]any{"prefix": "osd crush remove", "name": root})
 	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush add", "id": id, "weight": json.RawMessage("1.0"), "args": []string{"root=" + root}})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush remove", "name": entity})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush rule create-replicated", "name": rule, "root": root, "type": "osd"})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush rule rm", "name": rule})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool create", "pool": pool, "pg_num": 2, "pgp_num": 1, "pool_type": "replicated",
-		"rule": rule, "size": 2, "autoscale_mode": "off"})
-	deleteConfig := osdRoleConfig(t, ctx, admin, "mon", "mon_allow_pool_delete", "true")
-	cleanups = append(cleanups, func(context.Context) error { deleteConfig(); return nil })
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd pool rm", "pool": pool, "pool2": pool, "yes_i_really_really_mean_it": true})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool application enable", "pool": pool, "app": "rados"})
-	lookup := func(pool string) int64 {
-		var pools []struct {
-			ID   int64  `json:"pool_id"`
-			Name string `json:"pool_name"`
-		}
-		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool ls", "detail": "detail", "format": "json"}), &pools); err != nil {
-			t.Fatal("osd pool ls", err)
-		}
-		poolID := int64(-1)
-		for _, p := range pools {
-			if p.Name == pool {
-				poolID = p.ID
-			}
-		}
-		if poolID < 0 {
-			t.Fatal("pool", pool, "not listed")
-		}
-		return poolID
-	}
-	poolID := lookup(pool)
+	setup.installRule(ctx, id, entity, rule, root, json.RawMessage("1.0"))
+	poolID := setup.createPool(ctx, pool, rule, 2)
 
 	pg := ceph.PGID{Pool: uint64(poolID)}
 	primaryMerge(t, ctx, admin, monitor, pool, poolID)
@@ -183,7 +102,6 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acting := []int32{int32(id), 0}
 	place := func(pool string, pg ceph.PGID, acting []int32) uint32 {
 		epoch := osdRoleDump(t, ctx, admin).Epoch
 		if err := monitor.SendPGTemp(ctx, cephosd.OSDPGTemp{MapEpoch: epoch, PaxosVersion: uint64(epoch), PGTemp: []cephosd.PGTempEntry{{PG: pg, OSDs: acting}}}); err != nil {
@@ -206,109 +124,107 @@ func TestCephOSDRolePrimaryIntegration(t *testing.T) {
 		}
 		return epoch
 	}
-	epoch := place(pool, pg, acting)
-	stock, _ := before.osd(0)
-	addrs := nativeOSDAddresses(t, stock.Cluster.Addrvec)
-	peer, err := clusterPeers.Dial(ctx, addrs)
-	if err != nil {
-		t.Fatal(err, clusterPeers.State())
-	}
-	primaryActivate(t, ctx, peer, pg, -1, -1, epoch, template, past)
-	payload := make([]byte, 8192)
-	if _, err := rand.Read(payload); err != nil {
-		t.Fatal(err)
-	}
-	primaryWrite(t, ctx, admin, publicPeers, pool, acting, payload, func(op *osd.ClientOp, p recoveryPlacement) {
-		req := primaryRequestID(op)
-		obj := cephosd.HObject{Name: op.Object, Snap: cephosd.NoSnap, Hash: p.Hash, Pool: p.PoolID}
-		head := primaryHead(obj)
-		spg := cephosd.SPGID{PG: pg, Shard: -1}
-		v := ceph.EVersion{Epoch: p.Epoch, Version: 1}
-		none := template[59:98] // default hobject_t in the native pg_info_t
-		rep := cephosd.OSDRepOp{
-			TID: 17, MapEpoch: p.Epoch, MinEpoch: epoch, ReqID: req, PG: spg, Object: obj,
-			AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk, Version: v,
-			LogEntries: primaryLog(head, req, v), PGStats: primaryStats(template),
-			NewTempObject: none, DiscardTempObject: none, From: ceph.PGShard{OSD: int32(id), Shard: -1},
-			Data: primaryTransaction(head, spg, op.Operations[0].Payload, nil),
-		}
-		gen := peer.Identity().Generation
-		if _, err := peer.Send(ctx, gen, osd.ClusterOutbound{RepOp: &rep}); err != nil {
-			t.Fatal(err)
-		}
-		wait, stop := context.WithTimeout(ctx, 15*time.Second)
-		defer stop()
-		for {
-			m, err := peer.Next(wait)
-			if err != nil {
-				t.Fatal(err, peer.State())
-			}
-			r := m.RepOpReply
-			if r == nil {
-				continue
-			}
-			if m.Generation != gen || r.MinEpoch != rep.MinEpoch || r.MapEpoch < epoch ||
-				r.TID != rep.TID || r.ReqID != req || r.PG != spg ||
-				r.From != (ceph.PGShard{OSD: 0, Shard: -1}) || r.Result != 0 ||
-				r.AckType&cephosd.OSDFlagOnDisk == 0 {
-				t.Fatal(r)
-			}
-			t.Log("replica commit", r)
-			break
-		}
-	})
-	if err := testcluster.RequestControl(ctx, controlDir, "primary-read", "primary-read-completed", strconv.FormatInt(poolID, 10)); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(controlDir, "primary-read.bin"))
-	if err != nil || !bytes.Equal(got, payload) {
-		t.Fatal("stock readback", len(got), err)
-	}
-	t.Log("offline replica readback", len(got))
-	ecPool := "ceph-msgr-ec-" + tag
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd erasure-code-profile set", "name": ecPool, "profile": []string{"k=2", "m=1", "crush-failure-domain=osd", "crush-root=" + root, "stripe_unit=4096"}})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd erasure-code-profile rm", "name": ecPool})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush rule create-erasure", "name": ecPool, "profile": ecPool})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd crush rule rm", "name": ecPool})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool create", "pool": ecPool, "pool_type": "erasure", "erasure_code_profile": ecPool, "rule": ecPool, "pg_num": 1, "pgp_num": 1, "autoscale_mode": "off"})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		return mon(ctx, map[string]any{"prefix": "osd pool rm", "pool": ecPool, "pool2": ecPool, "yes_i_really_really_mean_it": true})
-	})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool application enable", "pool": ecPool, "app": "rados"})
-	ecID := lookup(ecPool)
-	ecPG := ceph.PGID{Pool: uint64(ecID)}
-	epoch = osdRoleDump(t, ctx, admin).Epoch
-	if err := monitor.SendPGCreated(ctx, cephosd.OSDPGCreated{PG: ecPG, PaxosVersion: uint64(epoch)}); err != nil {
-		t.Fatal(err)
-	}
-	acting = []int32{int32(id), 1, 2}
-	epoch = place(ecPool, ecPG, acting)
-	var replicas []*osd.ClusterPeer
-	for i := 1; i <= 2; i++ {
-		entry, _ := before.osd(i)
-		r, err := clusterPeers.Dial(ctx, nativeOSDAddresses(t, entry.Cluster.Addrvec))
+	writeReplicated := func() {
+		t.Helper()
+		acting := []int32{int32(id), 0}
+		epoch := place(pool, pg, acting)
+		stock, _ := before.osd(0)
+		addrs := nativeOSDAddresses(t, stock.Cluster.Addrvec)
+		peer, err := clusterPeers.Dial(ctx, addrs)
 		if err != nil {
+			t.Fatal(err, clusterPeers.State())
+		}
+		primaryActivate(t, ctx, peer, pg, -1, -1, epoch, template, past)
+		payload := make([]byte, 8192)
+		if _, err := rand.Read(payload); err != nil {
 			t.Fatal(err)
 		}
-		primaryActivate(t, ctx, r, ecPG, 0, int8(i), epoch, template, past)
-		replicas = append(replicas, r)
+		primaryWrite(t, ctx, admin, publicPeers, pool, acting, payload, func(op *osd.ClientOp, p recoveryPlacement) {
+			req := primaryRequestID(op)
+			obj := cephosd.HObject{Name: op.Object, Snap: cephosd.NoSnap, Hash: p.Hash, Pool: p.PoolID}
+			head := primaryHead(obj)
+			spg := cephosd.SPGID{PG: pg, Shard: -1}
+			v := ceph.EVersion{Epoch: p.Epoch, Version: 1}
+			none := template[59:98] // default hobject_t in the native pg_info_t
+			rep := cephosd.OSDRepOp{
+				TID: 17, MapEpoch: p.Epoch, MinEpoch: epoch, ReqID: req, PG: spg, Object: obj,
+				AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk, Version: v,
+				LogEntries: primaryLog(head, req, v), PGStats: primaryStats(template),
+				NewTempObject: none, DiscardTempObject: none, From: ceph.PGShard{OSD: int32(id), Shard: -1},
+				Data: primaryTransaction(head, spg, op.Operations[0].Payload, nil),
+			}
+			gen := peer.Identity().Generation
+			if _, err := peer.Send(ctx, gen, osd.ClusterOutbound{RepOp: &rep}); err != nil {
+				t.Fatal(err)
+			}
+			wait, stop := context.WithTimeout(ctx, 15*time.Second)
+			defer stop()
+			for {
+				m, err := peer.Next(wait)
+				if err != nil {
+					t.Fatal(err, peer.State())
+				}
+				r := m.RepOpReply
+				if r == nil {
+					continue
+				}
+				if m.Generation != gen || r.MinEpoch != rep.MinEpoch || r.MapEpoch < epoch ||
+					r.TID != rep.TID || r.ReqID != req || r.PG != spg ||
+					r.From != (ceph.PGShard{OSD: 0, Shard: -1}) || r.Result != 0 ||
+					r.AckType&cephosd.OSDFlagOnDisk == 0 {
+					t.Fatal(r)
+				}
+				t.Log("replica commit", r)
+				break
+			}
+		})
+		if err := testcluster.RequestControl(ctx, controlDir, "primary-read", "primary-read-completed", strconv.FormatInt(poolID, 10)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(controlDir, "primary-read.bin"))
+		if err != nil || !bytes.Equal(got, payload) {
+			t.Fatal("stock readback", len(got), err)
+		}
+		t.Log("offline replica readback", len(got))
 	}
-	if _, err := rand.Read(payload); err != nil {
-		t.Fatal(err)
+	writeReplicated()
+
+	writeErasureCoded := func() {
+		t.Helper()
+		ecPool := "ceph-msgr-ec-" + tag
+		ecID := setup.createErasurePool(ctx, ecPool, []string{"k=2", "m=1", "crush-failure-domain=osd", "crush-root=" + root, "stripe_unit=4096"})
+		ecPG := ceph.PGID{Pool: uint64(ecID)}
+		epoch := osdRoleDump(t, ctx, admin).Epoch
+		if err := monitor.SendPGCreated(ctx, cephosd.OSDPGCreated{PG: ecPG, PaxosVersion: uint64(epoch)}); err != nil {
+			t.Fatal(err)
+		}
+		acting := []int32{int32(id), 1, 2}
+		epoch = place(ecPool, ecPG, acting)
+		var replicas []*osd.ClusterPeer
+		for i := 1; i <= 2; i++ {
+			entry, _ := before.osd(i)
+			r, err := clusterPeers.Dial(ctx, nativeOSDAddresses(t, entry.Cluster.Addrvec))
+			if err != nil {
+				t.Fatal(err)
+			}
+			primaryActivate(t, ctx, r, ecPG, 0, int8(i), epoch, template, past)
+			replicas = append(replicas, r)
+		}
+		payload := make([]byte, 8192)
+		if _, err := rand.Read(payload); err != nil {
+			t.Fatal(err)
+		}
+		primaryWrite(t, ctx, admin, publicPeers, ecPool, acting, payload, func(op *osd.ClientOp, p recoveryPlacement) {
+			primaryStripe(t, ctx, replicas, op, p, epoch, primaryStats(template))
+		})
+		placement, err := recoveryObjectPlacement(ctx, admin, ecPool, "primary-write")
+		if err != nil || !slices.Equal(placement.Acting, acting) {
+			t.Fatal(placement, err)
+		}
+		primaryReadStripe(t, ctx, replicas, placement, epoch, payload)
+		primaryLoss(t, ctx, admin, replicas[1], placement, epoch)
 	}
-	primaryWrite(t, ctx, admin, publicPeers, ecPool, acting, payload, func(op *osd.ClientOp, p recoveryPlacement) {
-		primaryStripe(t, ctx, replicas, op, p, epoch, primaryStats(template))
-	})
-	placement, err := recoveryObjectPlacement(ctx, admin, ecPool, "primary-write")
-	if err != nil || !slices.Equal(placement.Acting, acting) {
-		t.Fatal(placement, err)
-	}
-	primaryReadStripe(t, ctx, replicas, placement, epoch, payload)
-	primaryLoss(t, ctx, admin, replicas[1], placement, epoch)
+	writeErasureCoded()
 }
 
 func primaryActivate(t *testing.T, ctx context.Context, peer *osd.ClusterPeer, pg ceph.PGID, from, to int8, epoch uint32, template, past []byte) {
@@ -594,7 +510,7 @@ func primaryLoss(t *testing.T, ctx context.Context, admin *control.Client, r *os
 	t.Log("replica lost before read reply", d.Epoch)
 }
 
-func bootPrimary(t *testing.T, ctx context.Context, base control.Options, admin *control.Client, entity string, id int, uuid string) (*osd.MonitorSession, *osd.PeerListener, *osd.Cluster, nativeOSDRoleDump) {
+func bootPrimary(t *testing.T, ctx context.Context, base control.Options, admin *control.Client, entity string, id int, uuid string, key ceph.Key) (*osd.MonitorSession, *osd.PeerListener, *osd.Cluster, nativeOSDRoleDump) {
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 	before := osdRoleDump(t, ctx, admin)
 	fsid := parseUUID(t, before.FSID)
@@ -602,11 +518,6 @@ func bootPrimary(t *testing.T, ctx context.Context, base control.Options, admin 
 	if stock, up := before.osd(0); !up || stock.Up != 1 || !ok || stockX.Features == 0 {
 		t.Fatal("the stock osd.0 is not up with features in the native map")
 	}
-	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *")
-	if err != nil {
-		t.Fatal("OSD credential", err)
-	}
-
 	address, nonce := roleHost(t, ctx, base)
 	publicListener, public := bindRoleListener(t, "public", address, nonce)
 	clusterListener, cluster := bindRoleListener(t, "cluster", address, nonce)

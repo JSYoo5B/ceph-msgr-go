@@ -293,33 +293,37 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	// The primary's op tracker must hold the request, delayed for the map,
 	// within a bounded number of snapshots.
 	var hold opsInFlightOp
-	err := errors.New("no snapshot taken")
-	for attempt := 1; attempt <= 20; attempt++ {
-		s := primaryOpsInFlight(t, r.ctx, 1, object, gid, heldIncarnation)
-		if hold, err = checkHeldRequest(s, route, gid, heldIncarnation, held.MapEpoch); err == nil {
-			t.Logf("held at osd.%d (snapshot %d, %d ops in flight): %s, flag point %s, events %q", s.OSD, attempt, s.NumOps, hold.Description, hold.FlagPoint, hold.Events)
-			break
+	confirmHeldRequest := func() {
+		t.Helper()
+		err := errors.New("no snapshot taken")
+		for attempt := 1; attempt <= 20; attempt++ {
+			s := primaryOpsInFlight(t, r.ctx, 1, object, gid, heldIncarnation)
+			if hold, err = checkHeldRequest(s, route, gid, heldIncarnation, held.MapEpoch); err == nil {
+				t.Logf("held at osd.%d (snapshot %d, %d ops in flight): %s, flag point %s, events %q", s.OSD, attempt, s.NumOps, hold.Description, hold.FlagPoint, hold.Events)
+				break
+			}
+			t.Logf("snapshot %d: %v", attempt, err)
+			time.Sleep(500 * time.Millisecond)
 		}
-		t.Logf("snapshot %d: %v", attempt, err)
-		time.Sleep(500 * time.Millisecond)
+		if err != nil {
+			t.Fatal("the primary did not hold the request:", err)
+		}
+		select {
+		case early := <-finished:
+			t.Fatal("the held request ended before the primary died", early.err)
+		default:
+		}
+		// A second snapshot: the same op is still held and the object unchanged.
+		again, err := checkHeldRequest(primaryOpsInFlight(t, r.ctx, 1, object, gid, heldIncarnation), route, gid, heldIncarnation, held.MapEpoch)
+		if err != nil || again.TID != hold.TID {
+			t.Fatal("the hold did not persist:", err, again.TID, hold.TID)
+		}
+		if n := poolObserve(t, r.ctx, 1, object, "", ""); n.Version != pre.Version || !bytes.Equal(n.Data, seed) || xattrInventory(n)[attr] != "" {
+			t.Fatal("native state changed while the request was held", n.Version, len(n.Data))
+		}
+		r.heldThrough("the hold at the original primary", object, route)
 	}
-	if err != nil {
-		t.Fatal("the primary did not hold the request:", err)
-	}
-	select {
-	case early := <-finished:
-		t.Fatal("the held request ended before the primary died", early.err)
-	default:
-	}
-	// A second snapshot: the same op is still held and the object unchanged.
-	again, err := checkHeldRequest(primaryOpsInFlight(t, r.ctx, 1, object, gid, heldIncarnation), route, gid, heldIncarnation, held.MapEpoch)
-	if err != nil || again.TID != hold.TID {
-		t.Fatal("the hold did not persist:", err, again.TID, hold.TID)
-	}
-	if n := poolObserve(t, r.ctx, 1, object, "", ""); n.Version != pre.Version || !bytes.Equal(n.Data, seed) || xattrInventory(n)[attr] != "" {
-		t.Fatal("native state changed while the request was held", n.Version, len(n.Data))
-	}
-	r.heldThrough("the hold at the original primary", object, route)
+	confirmHeldRequest()
 
 	outage := r.kill(route.ID)
 	// The killed daemon's socket closes, so the session ends the call; the
@@ -382,58 +386,66 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	if nearMiss.Inc == heldIncarnation {
 		nearMiss.Inc++
 	}
-	// The primary's return re-peers the PGs it holds, so the map may still
-	// advance; an epoch-only rejection is retained and captured again.
-	history := settledPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss}, nil)
-	requirePGHistoryOnRoute(t, history, back)
-	if got := history.Targets[0].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Object != hobjectHead(back) || got[0].Version != replayVersion(seedReply) {
-		t.Fatalf("the returned primary's log does not hold the seed write once at %s: %+v", replayVersion(seedReply), got)
+	verifyMissingHistory := func() {
+		t.Helper()
+		// The primary's return re-peers the PGs it holds, so the map may still
+		// advance; an epoch-only rejection is retained and captured again.
+		history := settledPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss}, nil)
+		requirePGHistoryOnRoute(t, history, back)
+		if got := history.Targets[0].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Object != hobjectHead(back) || got[0].Version != replayVersion(seedReply) {
+			t.Fatalf("the returned primary's log does not hold the seed write once at %s: %+v", replayVersion(seedReply), got)
+		}
+		if len(history.Targets[1].Locations) != 0 || len(history.Targets[2].Locations) != 0 {
+			t.Fatalf("the returned primary's log holds the held identity: %+v %+v", history.Targets[1].Locations, history.Targets[2].Locations)
+		}
 	}
-	if len(history.Targets[1].Locations) != 0 || len(history.Targets[2].Locations) != 0 {
-		t.Fatalf("the returned primary's log holds the held identity: %+v %+v", history.Targets[1].Locations, history.Targets[2].Locations)
-	}
+	verifyMissingHistory()
 
-	// The caller's explicit decision: resubmit the same operations once
-	// under the original identity to the returned primary.
-	ro := mutationConnection(t, fc.Client, r.ctx, back)
-	defer cleanuptest.Close(ro)
-	retry := r.request(back, ops...)
-	retry.ClientIncarnation = heldIncarnation
-	retry.ModificationTime = held.ModificationTime
-	retry.Resubmit, retry.RetryAttempt = &sub, 1
-	if fingerprint(retry) != originalFingerprint {
-		t.Fatal("explicit retry changed the semantic request fingerprint")
-	}
-	retryCtx, stop := context.WithTimeout(r.ctx, 30*time.Second)
-	reply, err := ro.Request(retryCtx, retry)
-	stop()
-	if err != nil {
-		t.Fatal("explicit resubmission to the returned primary:", err)
-	}
-	t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
-		reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
-		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
-	}
-	final := poolObserve(t, r.ctx, 1, object, "", "")
-	if final.Code != 0 || !bytes.Equal(final.Data, append(bytes.Clone(seed), tail...)) || bytes.Count(final.Data, tail) != 1 || final.Version != reply.UserVersion ||
-		final.Seconds != mutated || xattrInventory(final)[attr] != string(value) {
-		t.Fatal("native state after the resubmission differs", len(final.Data), final.Version, reply.UserVersion, final.Seconds)
-	}
-	after := settledPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss}, nil)
-	requirePGHistoryOnRoute(t, after, back)
-	if got := after.Targets[1].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Version != replayVersion(reply) || got[0].Object != hobjectHead(back) ||
-		len(after.Targets[0].Locations) != 1 || len(after.Targets[2].Locations) != 0 {
-		t.Fatalf("the returned primary's log after the resubmission: seed %+v held %+v near miss %+v", after.Targets[0].Locations, got, after.Targets[2].Locations)
-	}
+	resubmitOnce := func() {
+		t.Helper()
+		// The caller's explicit decision: resubmit the same operations once
+		// under the original identity to the returned primary.
+		ro := mutationConnection(t, fc.Client, r.ctx, back)
+		defer cleanuptest.Close(ro)
+		retry := r.request(back, ops...)
+		retry.ClientIncarnation = heldIncarnation
+		retry.ModificationTime = held.ModificationTime
+		retry.Resubmit, retry.RetryAttempt = &sub, 1
+		if fingerprint(retry) != originalFingerprint {
+			t.Fatal("explicit retry changed the semantic request fingerprint")
+		}
+		retryCtx, stop := context.WithTimeout(r.ctx, 30*time.Second)
+		reply, err := ro.Request(retryCtx, retry)
+		stop()
+		if err != nil {
+			t.Fatal("explicit resubmission to the returned primary:", err)
+		}
+		t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
+		if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+			reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
+			t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
+		}
+		final := poolObserve(t, r.ctx, 1, object, "", "")
+		if final.Code != 0 || !bytes.Equal(final.Data, append(bytes.Clone(seed), tail...)) || bytes.Count(final.Data, tail) != 1 || final.Version != reply.UserVersion ||
+			final.Seconds != mutated || xattrInventory(final)[attr] != string(value) {
+			t.Fatal("native state after the resubmission differs", len(final.Data), final.Version, reply.UserVersion, final.Seconds)
+		}
+		after := settledPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss}, nil)
+		requirePGHistoryOnRoute(t, after, back)
+		if got := after.Targets[1].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Version != replayVersion(reply) || got[0].Object != hobjectHead(back) ||
+			len(after.Targets[0].Locations) != 1 || len(after.Targets[2].Locations) != 0 {
+			t.Fatalf("the returned primary's log after the resubmission: seed %+v held %+v near miss %+v", after.Targets[0].Locations, got, after.Targets[2].Locations)
+		}
 
-	// Exactly one attempt at the returned primary, which may listen on the
-	// endpoint it had before or on another one, and no other OSD dial.
-	if err := checkOneDial(dialed, fc.dialSnapshot(), endpoint, osdEndpoint(t, back.Address)); err != nil {
-		t.Fatal("the resubmission did not open exactly its one connection:", err)
+		// Exactly one attempt at the returned primary, which may listen on the
+		// endpoint it had before or on another one, and no other OSD dial.
+		if err := checkOneDial(dialed, fc.dialSnapshot(), endpoint, osdEndpoint(t, back.Address)); err != nil {
+			t.Fatal("the resubmission did not open exactly its one connection:", err)
+		}
+		r.heldThrough("the log reads and the resubmission at the returned primary", object, back)
+		t.Logf("applied once by the resubmission at %s, version %d -> %d, tail count %d; the original outcome stays unknown", replayVersion(reply), pre.Version, final.Version, bytes.Count(final.Data, tail))
 	}
-	r.heldThrough("the log reads and the resubmission at the returned primary", object, back)
-	t.Logf("applied once by the resubmission at %s, version %d -> %d, tail count %d; the original outcome stays unknown", replayVersion(reply), pre.Version, final.Version, bytes.Count(final.Data, tail))
+	resubmitOnce()
 }
 
 // TestCephOSDErasureOptimizedK2M2RequestHeldAtDyingPrimaryIntegration is

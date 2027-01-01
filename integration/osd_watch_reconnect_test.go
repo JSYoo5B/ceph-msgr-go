@@ -262,72 +262,87 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		t.Fatal("explicit original watch ping before disconnect", err)
 	}
 	checkProfileReply(t, ping, route)
-	// Keep the native 37-second registration grace window independent of slow
-	// observer setup: between Close and RECONNECT there is no native helper call.
-	handoff, stopHandoff := context.WithTimeout(ctx, 10*time.Second)
-	startedHandoff := time.Now()
-	if err := oldConnection.Close(); err != nil {
+	reconnectSameCookie := func() {
+		t.Helper()
+		// Keep the native 37-second registration grace window independent of slow
+		// observer setup: between Close and RECONNECT there is no native helper call.
+		handoff, stopHandoff := context.WithTimeout(ctx, 10*time.Second)
+		startedHandoff := time.Now()
+		if err := oldConnection.Close(); err != nil {
+			stopHandoff()
+			t.Fatal(err)
+		}
+		newConnection, err = osd.Open(handoff, c, osd.Target{ID: route.ID, Address: route.Address})
+		if err != nil {
+			stopHandoff()
+			t.Fatal("same-client replacement OSD connection", err)
+		}
+		if newConnection == oldConnection || c.Snapshot().GlobalID != globalID {
+			stopHandoff()
+			t.Fatal("replacement did not preserve client identity and replace the closed connection")
+		}
+		currentWatch, reconnect, err = newConnection.ReconnectWatch(handoff, oldWatch, request)
+		handoffDuration = time.Since(startedHandoff)
 		stopHandoff()
-		t.Fatal(err)
+		if err != nil {
+			t.Fatal("explicit same-cookie native RECONNECT", reconnect, err)
+		}
+		checkProfileReply(t, reconnect, route)
+		if currentWatch == nil || currentWatch == oldWatch || currentWatch.Cookie() != oldWatch.Cookie() || reconnect.GlobalID != globalID || len(reconnect.Operations) != 1 || reconnect.Operations[0].Watch.Action != cephosd.WatchReconnect || reconnect.Operations[0].Watch.Cookie != oldWatch.Cookie() || reconnect.Operations[0].Watch.Generation != initial.Operations[0].Watch.Generation+1 || handoffDuration >= 37*time.Second {
+			t.Fatal("native reconnect changed cookie/global identity or lost generation increment/grace", reconnect, handoffDuration)
+		}
 	}
-	newConnection, err = osd.Open(handoff, c, osd.Target{ID: route.ID, Address: route.Address})
-	if err != nil {
-		stopHandoff()
-		t.Fatal("same-client replacement OSD connection", err)
+	reconnectSameCookie()
+
+	checkFencingAndDelivery := func() {
+		t.Helper()
+		if reply, err := oldWatch.Ping(ctx, route.Epoch); !errors.Is(err, osd.ErrWatchSuperseded) || reply.Submission != (osd.Submission{}) {
+			t.Fatal("superseded old watch retained remote operation authority", reply, err)
+		}
+		oldHandleFenced = true
+		if reply, err := currentWatch.Acknowledge(ctx, route.Epoch, oldEvent, []byte("stale")); err == nil || reply.Submission != (osd.Submission{}) {
+			t.Fatal("reconnected handle accepted an old-session notification", reply, err)
+		}
+		oldEventFenced = true
+		after, err = watchReconnectList(ctx, name)
+		if err != nil || len(after.Entries) != 1 || after.Entries[0].GlobalID != globalID || after.Entries[0].Cookie != oldWatch.Cookie() {
+			t.Fatal("native RECONNECT replaced or duplicated watcher identity", after, err)
+		}
+		listed, err := newConnection.Request(ctx, profileRequest(route, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}}))
+		listings = append(listings, listed)
+		if err != nil || len(listed.Operations) != 1 || len(listed.Operations[0].Watchers) != 1 || listed.Operations[0].Watchers[0].NameType != 8 || uint64(listed.Operations[0].Watchers[0].NameNumber) != globalID || listed.Operations[0].Watchers[0].Cookie != currentWatch.Cookie() || listed.Operations[0].Watchers[0].TimeoutSeconds != 37 {
+			t.Fatal("reconnected wire watcher metadata differs from independent CLI", listed, err)
+		}
+		checkProfileReply(t, listed, route)
+		newEvent = notify(currentWatch, []byte{0, 255, 128, 'n', 'e', 'w', 0}, []byte{0, 255, 'n', 'e', 'w', '-', 'A', 'C', 'K', 0})
+		if newEvent.SessionGeneration <= oldEvent.SessionGeneration || newEvent.Cookie != oldEvent.Cookie || newEvent.GlobalID != oldEvent.GlobalID || newEvent.NotifyID == oldEvent.NotifyID {
+			t.Fatal("new native notification did not cross a session-generation handoff", oldEvent, newEvent)
+		}
 	}
-	if newConnection == oldConnection || c.Snapshot().GlobalID != globalID {
-		stopHandoff()
-		t.Fatal("replacement did not preserve client identity and replace the closed connection")
+	checkFencingAndDelivery()
+
+	removeReconnectedWatch := func() {
+		t.Helper()
+		unwatch, err = currentWatch.Unwatch(ctx, route.Epoch)
+		if err != nil {
+			t.Fatal("explicit reconnected UNWATCH", unwatch, err)
+		}
+		checkProfileReply(t, unwatch, route)
+		watchMayExist, unwatched = false, true
+		if _, err := currentWatch.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
+			t.Fatal("explicit UNWATCH did not end the new handle", err)
+		}
+		currentWatch = nil
+		removed, err = watchReconnectList(ctx, name)
+		if err != nil || len(removed.Entries) != 0 {
+			t.Fatal("native watcher registration survived explicit reconnected UNWATCH", removed, err)
+		}
+		finalNative = native(ctx, name).Actual
+		if finalNative.Code != 0 || !bytes.Equal(finalNative.Data, baseline) {
+			t.Fatal("watch reconnect/notification changed native object bytes", finalNative)
+		}
 	}
-	currentWatch, reconnect, err = newConnection.ReconnectWatch(handoff, oldWatch, request)
-	handoffDuration = time.Since(startedHandoff)
-	stopHandoff()
-	if err != nil {
-		t.Fatal("explicit same-cookie native RECONNECT", reconnect, err)
-	}
-	checkProfileReply(t, reconnect, route)
-	if currentWatch == nil || currentWatch == oldWatch || currentWatch.Cookie() != oldWatch.Cookie() || reconnect.GlobalID != globalID || len(reconnect.Operations) != 1 || reconnect.Operations[0].Watch.Action != cephosd.WatchReconnect || reconnect.Operations[0].Watch.Cookie != oldWatch.Cookie() || reconnect.Operations[0].Watch.Generation != initial.Operations[0].Watch.Generation+1 || handoffDuration >= 37*time.Second {
-		t.Fatal("native reconnect changed cookie/global identity or lost generation increment/grace", reconnect, handoffDuration)
-	}
-	if reply, err := oldWatch.Ping(ctx, route.Epoch); !errors.Is(err, osd.ErrWatchSuperseded) || reply.Submission != (osd.Submission{}) {
-		t.Fatal("superseded old watch retained remote operation authority", reply, err)
-	}
-	oldHandleFenced = true
-	if reply, err := currentWatch.Acknowledge(ctx, route.Epoch, oldEvent, []byte("stale")); err == nil || reply.Submission != (osd.Submission{}) {
-		t.Fatal("reconnected handle accepted an old-session notification", reply, err)
-	}
-	oldEventFenced = true
-	after, err = watchReconnectList(ctx, name)
-	if err != nil || len(after.Entries) != 1 || after.Entries[0].GlobalID != globalID || after.Entries[0].Cookie != oldWatch.Cookie() {
-		t.Fatal("native RECONNECT replaced or duplicated watcher identity", after, err)
-	}
-	listed, err := newConnection.Request(ctx, profileRequest(route, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}}))
-	listings = append(listings, listed)
-	if err != nil || len(listed.Operations) != 1 || len(listed.Operations[0].Watchers) != 1 || listed.Operations[0].Watchers[0].NameType != 8 || uint64(listed.Operations[0].Watchers[0].NameNumber) != globalID || listed.Operations[0].Watchers[0].Cookie != currentWatch.Cookie() || listed.Operations[0].Watchers[0].TimeoutSeconds != 37 {
-		t.Fatal("reconnected wire watcher metadata differs from independent CLI", listed, err)
-	}
-	checkProfileReply(t, listed, route)
-	newEvent = notify(currentWatch, []byte{0, 255, 128, 'n', 'e', 'w', 0}, []byte{0, 255, 'n', 'e', 'w', '-', 'A', 'C', 'K', 0})
-	if newEvent.SessionGeneration <= oldEvent.SessionGeneration || newEvent.Cookie != oldEvent.Cookie || newEvent.GlobalID != oldEvent.GlobalID || newEvent.NotifyID == oldEvent.NotifyID {
-		t.Fatal("new native notification did not cross a session-generation handoff", oldEvent, newEvent)
-	}
-	unwatch, err = currentWatch.Unwatch(ctx, route.Epoch)
-	if err != nil {
-		t.Fatal("explicit reconnected UNWATCH", unwatch, err)
-	}
-	checkProfileReply(t, unwatch, route)
-	watchMayExist, unwatched = false, true
-	if _, err := currentWatch.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
-		t.Fatal("explicit UNWATCH did not end the new handle", err)
-	}
-	currentWatch = nil
-	removed, err = watchReconnectList(ctx, name)
-	if err != nil || len(removed.Entries) != 0 {
-		t.Fatal("native watcher registration survived explicit reconnected UNWATCH", removed, err)
-	}
-	finalNative = native(ctx, name).Actual
-	if finalNative.Code != 0 || !bytes.Equal(finalNative.Data, baseline) {
-		t.Fatal("watch reconnect/notification changed native object bytes", finalNative)
-	}
+	removeReconnectedWatch()
+
 	t.Logf("native WATCH cookie=%d client=%d survived explicit RECONNECT in %s: registration generation %d/%d, session generation %d/%d, binary notify/ACK and UNWATCH confirmed for %s", oldWatch.Cookie(), globalID, handoffDuration, initial.Operations[0].Watch.Generation, reconnect.Operations[0].Watch.Generation, oldEvent.SessionGeneration, newEvent.SessionGeneration, route.PGID)
 }

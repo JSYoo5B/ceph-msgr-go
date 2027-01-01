@@ -25,7 +25,7 @@ import (
 //
 //scenario:covers Messenger/CephX
 func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
-	c, _, base, _ := profileFixture(t)
+	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	const entity = "client.ceph-msgr-caps-renewal"
@@ -48,9 +48,6 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	})
 	options := integrationOptions(t)
 	options.Key, options.Identity, options.EnableOSD = key, entity, true
-	if isReplicatedPGFixtureProfile() {
-		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	}
 	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)

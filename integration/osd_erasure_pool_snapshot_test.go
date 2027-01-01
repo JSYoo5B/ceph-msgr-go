@@ -20,8 +20,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("k=2,m=1 with overwrites needs three BlueStore OSDs")
 	}
-	hash := isReplicatedPGFixtureProfile()
-	c, _, _, _ := profileFixture(t)
+	c, _, _, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	t.Cleanup(func() {
@@ -31,11 +30,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 			t.Error("owned erasure-coded pool was not removed")
 		}
 	})
-	pg := 1
-	if hash {
-		pg = 8
-	}
-	if created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": pg, "hashpspool": hash, "erasure": true}); created.PoolType != 3 {
+	if created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 1, "hashpspool": false, "erasure": true}); created.PoolType != 3 {
 		t.Fatal("pool is not erasure-coded", created.PoolType)
 	}
 	const object = "ec-pool-snap-object"
@@ -52,7 +47,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, route)
 	defer cleanuptest.Close(o)
 	send := func(configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
-		r := profileRequest(route, ops...)
+		r := osdObjectRequest(route, ops...)
 		if ops[0].Code != osd.Read && ops[0].Code != osd.ListSnapshots {
 			r.ModificationTime = osd.Time{Seconds: 1700003200}
 		}

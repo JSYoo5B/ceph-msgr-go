@@ -90,7 +90,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	if err != nil || duration < 30*time.Second {
 		t.Fatal("OSD soak duration must be at least 30s", value)
 	}
-	_, _, base, _ := profileFixture(t)
+	_, _, base, _ := osdFixture(t)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	ctx, cancel := context.WithTimeout(context.Background(), duration+5*time.Minute)
 	defer cancel()
@@ -154,9 +154,6 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			}
 			options := integrationOptions(t)
 			options.EnableOSD = true
-			if isReplicatedPGFixtureProfile() {
-				options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-			}
 			c, err := control.Dial(ctx, options)
 			if err != nil {
 				fail("dial: %v", err)
@@ -210,7 +207,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				stamp++
 				var original *osd.Submission
 				for attempt := int32(0); attempt <= 30; attempt++ {
-					r := profileRequest(route, ops...)
+					r := osdObjectRequest(route, ops...)
 					r.ModificationTime = osd.Time{Seconds: stamp}
 					if original != nil {
 						r.Resubmit, r.RetryAttempt = original, attempt
@@ -253,7 +250,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 				switch {
 				case i%25 == 24:
-					read := profileRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(expected) + 64)})
+					read := osdObjectRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(expected) + 64)})
 					call, done := context.WithTimeout(ctx, 6*time.Second)
 					reply, err := o.Request(call, read)
 					done()

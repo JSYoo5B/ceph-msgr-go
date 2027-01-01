@@ -5,12 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -19,6 +13,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeSplitPG struct {
@@ -237,226 +238,263 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 			t.Error("owned heads retained because native PG policy restoration was not confirmed")
 		}
 	})
-	// UUID candidates are consumer setup. Select a raw hash whose bit 3 moves it
-	// into a split child, but obtain every actual PG from the independent client.
-	for batch := 0; batch < 4 && name == ""; batch++ {
-		owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("split candidate")}, Reserve: 8})
-		prepared = true
-		for _, candidate := range owned.Objects {
-			native := replicatedPGNative(t, ctx, candidate)
-			if native.Placement.Hash&8 != 0 {
-				name = candidate
-				oldRoute = native.Placement
-				break
-			}
-		}
-		if name == "" {
-			if !nativeOmapWrite(t, ctx, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
-				t.Fatal("unselected candidate cleanup incomplete")
-			}
-			prepared = false
-		}
-	}
-	if name == "" {
-		t.Fatal("bounded UUID candidates did not yield a native split child")
-	}
 	original := []byte{0, 255, 128, 's', 'p', 'l', 'i', 't', 0}
-	setup := replicatedPGConnection(t, c, ctx, oldRoute)
-	initial := replicatedPGRequest(oldRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
-	initial.ClientIncarnation = 89
-	var err error
-	initialReply, err = setup.Request(ctx, initial)
-	_ = setup.Close()
-	if err != nil {
-		t.Fatal("create selected split head", err)
-	}
-	native := replicatedPGNative(t, ctx, name)
-	baseline = native.Actual
-	oldRoute = native.Placement
-	if baseline.Code != 0 || !bytes.Equal(baseline.Data, original) || baseline.Version != initialReply.UserVersion {
-		t.Fatal("native split baseline differs", native)
-	}
-	// First mutation executes once; only its reply path is deliberately withheld.
-	var armed atomic.Bool
-	blocked := make(chan struct{}, 1)
-	options := integrationOptions(t)
-	options.EnableOSD = true
-	options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	dial := options.DialContext
-	options.DialContext = func(call context.Context, network, endpoint string) (net.Conn, error) {
-		conn, e := dial(call, network, endpoint)
-		if e != nil {
-			return nil, e
-		}
-		_, daemon, _ := testcluster.SplitPeer(endpoint)
-		if daemon != "osd.0" {
-			return conn, nil
-		}
-		faultDials.Add(1)
-		return &testcluster.LostReplyConn{Conn: conn, Armed: &armed, Closed: make(chan struct{}), SignalBlocked: func() {
-			select {
-			case blocked <- struct{}{}:
-			default:
-			}
-		}}, nil
-	}
-	faultClient, err = control.Dial(ctx, options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	faultConn = replicatedPGConnection(t, faultClient, ctx, oldRoute)
-	oldTail := []byte("\x00before-split-once\xff")
-	oldRequest := replicatedPGRequest(oldRoute, osd.Operation{Code: osd.Append, Length: uint64(len(oldTail)), Data: oldTail})
-	oldRequest.ClientIncarnation = 91
-	oldRequest.ModificationTime = osd.Time{Seconds: 1700001100, Nanoseconds: 123456789}
-	call, stopCall := context.WithCancel(ctx)
-	pendingCancel = stopCall
 	type completion struct {
 		reply osd.Reply
 		err   error
 	}
 	done := make(chan completion, 1)
-	armed.Store(true)
-	go func() { r, e := faultConn.Request(call, oldRequest); done <- completion{reply: r, err: e} }()
-	select {
-	case <-blocked:
-	case <-ctx.Done():
-		t.Fatal("split receive withholding was not activated", ctx.Err())
-	}
-	wantOld := append(bytes.Clone(original), oldTail...)
-	for {
-		executed = replicatedPGNative(t, ctx, name).Actual
-		if executed.Code == 0 && bytes.Equal(executed.Data, wantOld) {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("pre-split append was not independently observed", ctx.Err())
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-	if executed.Version <= baseline.Version || executed.Seconds != oldRequest.ModificationTime.Seconds || executed.Nanos != oldRequest.ModificationTime.Nanoseconds {
-		t.Fatal("native pre-split exact-once postcondition differs", executed)
-	}
-	staleInput := filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-split-stale-input.json")
-	started = true
-	start, err = splitControl(ctx, "start", name)
-	if err != nil {
-		t.Fatal("native actual PG split", err)
-	}
-	if !start.Ready || start.Done || start.Restored {
-		t.Fatal("native split was not held ready", start)
-	}
-	checkSplitState(t, start.Before, oldRoute, 8)
-	native = replicatedPGNative(t, ctx, name)
-	freshRoute = native.Placement
-	checkSplitState(t, start.Split, freshRoute, 16)
-	if freshRoute.PG != oldRoute.PG+8 || freshRoute.Hash != oldRoute.Hash || start.Split.Parent.Info.PG != oldRoute.PGID || start.Split.Parent.Info.History.LastSplit <= oldRequest.MapEpoch || !reflect.DeepEqual(start.Before.ObjectState, start.Split.ObjectState) || !reflect.DeepEqual(executed, native.Actual) {
-		t.Fatal("native actual child or preserved pre-split state differs", start, native)
-	}
-	stopCall()
-	var completed completion
-	select {
-	case completed = <-done:
-	case <-ctx.Done():
-		t.Fatal("old split request cancellation did not complete", ctx.Err())
-	}
-	oldUnknown = completed.reply
-	checkSplitUnknown(t, oldUnknown, completed.err, oldRequest, context.Canceled)
-	if faultDials.Load() != 1 {
-		t.Fatal("uncertain pre-split request opened another OSD session", faultDials.Load())
-	}
-	_ = faultConn.Close()
-	_ = faultClient.Close()
-	// A separate connection sends the old caller tuple *after* actual split.
-	// This is independent of the reply withholding fault above.
-	options = integrationOptions(t)
-	options.EnableOSD = true
-	options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	dial = options.DialContext
-	options.DialContext = func(call context.Context, network, endpoint string) (net.Conn, error) {
-		conn, e := dial(call, network, endpoint)
-		if e == nil {
-			_, daemon, _ := testcluster.SplitPeer(endpoint)
-			if daemon == "osd.0" {
-				staleDials.Add(1)
+	sentinel := []byte("\x00stale-parent-must-remain-unknown\xff")
+	var oldRequest, staleRequest osd.Request
+	var wantOld []byte
+	if !t.Run("select and seed a future child", func(t *testing.T) {
+		// UUID candidates are consumer setup. Select a raw hash whose bit 3 moves it
+		// into a split child, but obtain every actual PG from the independent client.
+		for batch := 0; batch < 4 && name == ""; batch++ {
+			owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("split candidate")}, Reserve: 8})
+			prepared = true
+			for _, candidate := range owned.Objects {
+				native := replicatedPGNative(t, ctx, candidate)
+				if native.Placement.Hash&8 != 0 {
+					name = candidate
+					oldRoute = native.Placement
+					break
+				}
+			}
+			if name == "" {
+				if !nativeOmapWrite(t, ctx, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+					t.Fatal("unselected candidate cleanup incomplete")
+				}
+				prepared = false
 			}
 		}
-		return conn, e
+		if name == "" {
+			t.Fatal("bounded UUID candidates did not yield a native split child")
+		}
+		setup := replicatedPGConnection(t, c, ctx, oldRoute)
+		initial := replicatedPGRequest(oldRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
+		initial.ClientIncarnation = 89
+		var err error
+		initialReply, err = setup.Request(ctx, initial)
+		_ = setup.Close()
+		if err != nil {
+			t.Fatal("create selected split head", err)
+		}
+		native := replicatedPGNative(t, ctx, name)
+		baseline = native.Actual
+		oldRoute = native.Placement
+		if baseline.Code != 0 || !bytes.Equal(baseline.Data, original) || baseline.Version != initialReply.UserVersion {
+			t.Fatal("native split baseline differs", native)
+		}
+
+	}) {
+		return
 	}
-	staleClient, err = control.Dial(ctx, options)
-	if err != nil {
-		t.Fatal(err)
+	if !t.Run("withhold the parent append reply", func(t *testing.T) {
+		var err error
+		// First mutation executes once; only its reply path is deliberately withheld.
+		var armed atomic.Bool
+		blocked := make(chan struct{}, 1)
+		options := integrationOptions(t)
+		options.EnableOSD = true
+		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
+		dial := options.DialContext
+		options.DialContext = func(call context.Context, network, endpoint string) (net.Conn, error) {
+			conn, e := dial(call, network, endpoint)
+			if e != nil {
+				return nil, e
+			}
+			_, daemon, _ := testcluster.SplitPeer(endpoint)
+			if daemon != "osd.0" {
+				return conn, nil
+			}
+			faultDials.Add(1)
+			return &testcluster.LostReplyConn{Conn: conn, Armed: &armed, Closed: make(chan struct{}), SignalBlocked: func() {
+				select {
+				case blocked <- struct{}{}:
+				default:
+				}
+			}}, nil
+		}
+		faultClient, err = control.Dial(ctx, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		faultConn = replicatedPGConnection(t, faultClient, ctx, oldRoute)
+		oldTail := []byte("\x00before-split-once\xff")
+		oldRequest = replicatedPGRequest(oldRoute, osd.Operation{Code: osd.Append, Length: uint64(len(oldTail)), Data: oldTail})
+		oldRequest.ClientIncarnation = 91
+		oldRequest.ModificationTime = osd.Time{Seconds: 1700001100, Nanoseconds: 123456789}
+		call, stopCall := context.WithCancel(ctx)
+		pendingCancel = stopCall
+		armed.Store(true)
+		go func() { r, e := faultConn.Request(call, oldRequest); done <- completion{reply: r, err: e} }()
+		select {
+		case <-blocked:
+		case <-ctx.Done():
+			t.Fatal("split receive withholding was not activated", ctx.Err())
+		}
+		wantOld = append(bytes.Clone(original), oldTail...)
+		for {
+			executed = replicatedPGNative(t, ctx, name).Actual
+			if executed.Code == 0 && bytes.Equal(executed.Data, wantOld) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("pre-split append was not independently observed", ctx.Err())
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if executed.Version <= baseline.Version || executed.Seconds != oldRequest.ModificationTime.Seconds || executed.Nanos != oldRequest.ModificationTime.Nanoseconds {
+			t.Fatal("native pre-split exact-once postcondition differs", executed)
+		}
+
+	}) {
+		return
 	}
-	staleConn = replicatedPGConnection(t, staleClient, ctx, freshRoute)
-	sentinel := []byte("\x00stale-parent-must-remain-unknown\xff")
-	staleRequest := replicatedPGRequest(oldRoute, osd.Operation{Code: osd.Append, Length: uint64(len(sentinel)), Data: sentinel})
-	staleRequest.ClientIncarnation = 95
-	short, stopShort := context.WithTimeout(ctx, 2*time.Second)
-	staleUnknown, err = staleConn.Request(short, staleRequest)
-	stopShort()
-	checkSplitUnknown(t, staleUnknown, err, staleRequest, context.DeadlineExceeded)
-	if staleDials.Load() != 1 {
-		t.Fatal("stale-parent request automatically redialed", staleDials.Load())
+	if !t.Run("split and cancel the outstanding append", func(t *testing.T) {
+		var err error
+		started = true
+		start, err = splitControl(ctx, "start", name)
+		if err != nil {
+			t.Fatal("native actual PG split", err)
+		}
+		if !start.Ready || start.Done || start.Restored {
+			t.Fatal("native split was not held ready", start)
+		}
+		checkSplitState(t, start.Before, oldRoute, 8)
+		native := replicatedPGNative(t, ctx, name)
+		freshRoute = native.Placement
+		checkSplitState(t, start.Split, freshRoute, 16)
+		if freshRoute.PG != oldRoute.PG+8 || freshRoute.Hash != oldRoute.Hash || start.Split.Parent.Info.PG != oldRoute.PGID || start.Split.Parent.Info.History.LastSplit <= oldRequest.MapEpoch || !reflect.DeepEqual(start.Before.ObjectState, start.Split.ObjectState) || !reflect.DeepEqual(executed, native.Actual) {
+			t.Fatal("native actual child or preserved pre-split state differs", start, native)
+		}
+		pendingCancel()
+		var completed completion
+		select {
+		case completed = <-done:
+		case <-ctx.Done():
+			t.Fatal("old split request cancellation did not complete", ctx.Err())
+		}
+		oldUnknown = completed.reply
+		checkSplitUnknown(t, oldUnknown, completed.err, oldRequest, context.Canceled)
+		if faultDials.Load() != 1 {
+			t.Fatal("uncertain pre-split request opened another OSD session", faultDials.Load())
+		}
+		_ = faultConn.Close()
+		_ = faultClient.Close()
+
+	}) {
+		return
 	}
-	identity := nativeSplitIdentity{GlobalID: staleUnknown.Submission.GlobalID, Transaction: staleUnknown.Submission.Transaction, ClientIncarnation: staleUnknown.Submission.ClientIncarnation, MapEpoch: staleUnknown.Submission.MapEpoch, Pool: uint64(oldRoute.Pool), Seed: oldRoute.PG, RawHash: oldRoute.Hash}
-	input, err := json.Marshal(identity)
-	if err != nil {
-		t.Fatal(err)
+	if !t.Run("send the stale parent tuple", func(t *testing.T) {
+		var err error
+		staleInput := filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-split-stale-input.json")
+		// A separate connection sends the old caller tuple *after* actual split.
+		// This is independent of the reply withholding fault above.
+		options := integrationOptions(t)
+		options.EnableOSD = true
+		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
+		dial := options.DialContext
+		options.DialContext = func(call context.Context, network, endpoint string) (net.Conn, error) {
+			conn, e := dial(call, network, endpoint)
+			if e == nil {
+				_, daemon, _ := testcluster.SplitPeer(endpoint)
+				if daemon == "osd.0" {
+					staleDials.Add(1)
+				}
+			}
+			return conn, e
+		}
+		staleClient, err = control.Dial(ctx, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		staleConn = replicatedPGConnection(t, staleClient, ctx, freshRoute)
+		staleRequest = replicatedPGRequest(oldRoute, osd.Operation{Code: osd.Append, Length: uint64(len(sentinel)), Data: sentinel})
+		staleRequest.ClientIncarnation = 95
+		short, stopShort := context.WithTimeout(ctx, 2*time.Second)
+		staleUnknown, err = staleConn.Request(short, staleRequest)
+		stopShort()
+		checkSplitUnknown(t, staleUnknown, err, staleRequest, context.DeadlineExceeded)
+		if staleDials.Load() != 1 {
+			t.Fatal("stale-parent request automatically redialed", staleDials.Load())
+		}
+		identity := nativeSplitIdentity{GlobalID: staleUnknown.Submission.GlobalID, Transaction: staleUnknown.Submission.Transaction, ClientIncarnation: staleUnknown.Submission.ClientIncarnation, MapEpoch: staleUnknown.Submission.MapEpoch, Pool: uint64(oldRoute.Pool), Seed: oldRoute.PG, RawHash: oldRoute.Hash}
+		input, err := json.Marshal(identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observed, err = splitControl(ctx, "observe", name, testcluster.ControlInput{Name: filepath.Base(staleInput), Data: input})
+		if err != nil {
+			t.Fatal("independent native stale-parent envelope receipt", err)
+		}
+		receipt := observed.Stale
+		if observed.Token != start.Token || receipt.Token != start.Token || receipt.nativeSplitIdentity != identity || receipt.Source != start.Source || receipt.SourceType != 8 || receipt.SourceNumber != identity.GlobalID || receipt.OSD != 0 || !receipt.ReachedPG || receipt.BodyDecoded || receipt.Evidence != "native completed history; stale envelope reception only; execution remains unknown" {
+			t.Fatal("native stale envelope identity or evidence boundary differs", observed)
+		}
+		native := replicatedPGNative(t, ctx, name)
+		staleObservation = native.Actual
+		freshRoute = native.Placement
+		if !reflect.DeepEqual(staleObservation, executed) {
+			t.Fatal("native stale-time observation differs from last positively observed state", native)
+		}
+
+	}) {
+		return
 	}
-	observed, err = splitControl(ctx, "observe", name, testcluster.ControlInput{Name: filepath.Base(staleInput), Data: input})
-	if err != nil {
-		t.Fatal("independent native stale-parent envelope receipt", err)
+	if !t.Run("read and append on the child", func(t *testing.T) {
+		var err error
+		// The unchanged snapshot above is a time-bounded observation. The original
+		// OutcomeUnknown replies remain unknown; no stale mutation is replayed.
+		freshRead, err = staleConn.Request(ctx, replicatedPGRequest(freshRoute, osd.Operation{Code: osd.Read, Length: uint64(len(wantOld) + 128)}))
+		if err != nil {
+			t.Fatal("caller supplied current child read", err)
+		}
+		checkReplicatedPGReply(t, freshRead, freshRoute)
+		if len(freshRead.Operations) != 1 || !bytes.Equal(freshRead.Operations[0].Data, wantOld) || freshRead.UserVersion != executed.Version {
+			t.Fatal("fresh child read/native bytes differ", freshRead)
+		}
+		freshTail := []byte("\x00fresh-child-once\xfe")
+		newRequest := replicatedPGRequest(freshRoute, osd.Operation{Code: osd.Append, Length: uint64(len(freshTail)), Data: freshTail})
+		newRequest.ClientIncarnation = 97
+		newRequest.ModificationTime = osd.Time{Seconds: 1700001110, Nanoseconds: 987654321}
+		freshAppend, err = staleConn.Request(ctx, newRequest)
+		if err != nil {
+			t.Fatal("new explicit child mutation", err)
+		}
+		checkReplicatedPGReply(t, freshAppend, freshRoute)
+		final = replicatedPGNative(t, ctx, name).Actual
+		wantFinal := append(bytes.Clone(wantOld), freshTail...)
+		if freshAppend.Flags&cephosd.FlagOnDisk == 0 || final.Code != 0 || !bytes.Equal(final.Data, wantFinal) || bytes.Contains(final.Data, sentinel) || final.Version != freshAppend.UserVersion || final.Version <= executed.Version || final.Seconds != newRequest.ModificationTime.Seconds || final.Nanos != newRequest.ModificationTime.Nanoseconds || staleDials.Load() != 1 || faultDials.Load() != 1 {
+			t.Fatal("fresh child native exact-once postcondition differs", final, freshAppend)
+		}
+		if !reflect.DeepEqual(oldUnknown.Submission.Placement, oldRequest.Placement) || !reflect.DeepEqual(staleUnknown.Submission.Placement, staleRequest.Placement) || oldUnknown.Submission.MapEpoch != oldRequest.MapEpoch || staleUnknown.Submission.MapEpoch != staleRequest.MapEpoch {
+			t.Fatal("fresh request changed retained uncertain identity")
+		}
+
+	}) {
+		return
 	}
-	receipt := observed.Stale
-	if observed.Token != start.Token || receipt.Token != start.Token || receipt.nativeSplitIdentity != identity || receipt.Source != start.Source || receipt.SourceType != 8 || receipt.SourceNumber != identity.GlobalID || receipt.OSD != 0 || !receipt.ReachedPG || receipt.BodyDecoded || receipt.Evidence != "native completed history; stale envelope reception only; execution remains unknown" {
-		t.Fatal("native stale envelope identity or evidence boundary differs", observed)
+	if !t.Run("merge and check the restored head", func(t *testing.T) {
+		var err error
+		finish, err = splitControl(ctx, "finish", name)
+		if err != nil {
+			t.Fatal("native actual/target PG merge restoration", err)
+		}
+		restored = finish.Done && finish.Restored
+		if !restored || finish.Token != start.Token || !reflect.DeepEqual(finish.PreRestore, finish.After.ObjectState) || !reflect.DeepEqual(finish.Before.FixtureState, finish.After.FixtureState) {
+			t.Fatal("native split merge restoration or preserved state differs", finish)
+		}
+		restoredNative := replicatedPGNative(t, ctx, name)
+		checkSplitState(t, finish.After, restoredNative.Placement, 8)
+		if restoredNative.Placement.PG != oldRoute.PG || !reflect.DeepEqual(final, restoredNative.Actual) {
+			t.Fatal("native merge changed last positively observed head", restoredNative)
+		}
+		t.Logf("native child %s restored to %s; both uncertain submissions retain their original tuples", freshRoute.PGID, restoredNative.Placement.PGID)
+	}) {
+		return
 	}
-	native = replicatedPGNative(t, ctx, name)
-	staleObservation = native.Actual
-	freshRoute = native.Placement
-	if !reflect.DeepEqual(staleObservation, executed) {
-		t.Fatal("native stale-time observation differs from last positively observed state", native)
-	}
-	// The unchanged snapshot above is a time-bounded observation. The original
-	// OutcomeUnknown replies remain unknown; no stale mutation is replayed.
-	freshRead, err = staleConn.Request(ctx, replicatedPGRequest(freshRoute, osd.Operation{Code: osd.Read, Length: uint64(len(wantOld) + 128)}))
-	if err != nil {
-		t.Fatal("caller supplied current child read", err)
-	}
-	checkReplicatedPGReply(t, freshRead, freshRoute)
-	if len(freshRead.Operations) != 1 || !bytes.Equal(freshRead.Operations[0].Data, wantOld) || freshRead.UserVersion != executed.Version {
-		t.Fatal("fresh child read/native bytes differ", freshRead)
-	}
-	freshTail := []byte("\x00fresh-child-once\xfe")
-	newRequest := replicatedPGRequest(freshRoute, osd.Operation{Code: osd.Append, Length: uint64(len(freshTail)), Data: freshTail})
-	newRequest.ClientIncarnation = 97
-	newRequest.ModificationTime = osd.Time{Seconds: 1700001110, Nanoseconds: 987654321}
-	freshAppend, err = staleConn.Request(ctx, newRequest)
-	if err != nil {
-		t.Fatal("new explicit child mutation", err)
-	}
-	checkReplicatedPGReply(t, freshAppend, freshRoute)
-	final = replicatedPGNative(t, ctx, name).Actual
-	wantFinal := append(bytes.Clone(wantOld), freshTail...)
-	if freshAppend.Flags&cephosd.FlagOnDisk == 0 || final.Code != 0 || !bytes.Equal(final.Data, wantFinal) || bytes.Contains(final.Data, sentinel) || final.Version != freshAppend.UserVersion || final.Version <= executed.Version || final.Seconds != newRequest.ModificationTime.Seconds || final.Nanos != newRequest.ModificationTime.Nanoseconds || staleDials.Load() != 1 || faultDials.Load() != 1 {
-		t.Fatal("fresh child native exact-once postcondition differs", final, freshAppend)
-	}
-	if !reflect.DeepEqual(oldUnknown.Submission.Placement, oldRequest.Placement) || !reflect.DeepEqual(staleUnknown.Submission.Placement, staleRequest.Placement) || oldUnknown.Submission.MapEpoch != oldRequest.MapEpoch || staleUnknown.Submission.MapEpoch != staleRequest.MapEpoch {
-		t.Fatal("fresh request changed retained uncertain identity")
-	}
-	finish, err = splitControl(ctx, "finish", name)
-	if err != nil {
-		t.Fatal("native actual/target PG merge restoration", err)
-	}
-	restored = finish.Done && finish.Restored
-	if !restored || finish.Token != start.Token || !reflect.DeepEqual(finish.PreRestore, finish.After.ObjectState) || !reflect.DeepEqual(finish.Before.FixtureState, finish.After.FixtureState) {
-		t.Fatal("native split merge restoration or preserved state differs", finish)
-	}
-	restoredNative := replicatedPGNative(t, ctx, name)
-	checkSplitState(t, finish.After, restoredNative.Placement, 8)
-	if restoredNative.Placement.PG != oldRoute.PG || !reflect.DeepEqual(final, restoredNative.Actual) {
-		t.Fatal("native merge changed last positively observed head", restoredNative)
-	}
-	t.Logf("native child %s restored to %s; both uncertain submissions retain their original tuples", freshRoute.PGID, restoredNative.Placement.PGID)
+
 }

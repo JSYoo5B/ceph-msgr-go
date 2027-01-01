@@ -104,7 +104,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
-	c, _, base, _ := profileFixture(t)
+	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -122,9 +122,6 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	route := poolPlace(t, ctx, 1, object, "")
 	options := integrationOptions(t)
 	options.EnableOSD = true
-	if isReplicatedPGFixtureProfile() {
-		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	}
 	var armed atomic.Bool
 	blocked := make(chan struct{}, 1)
 	dial := options.DialContext

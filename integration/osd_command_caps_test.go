@@ -23,7 +23,7 @@ import (
 //
 //scenario:covers Messenger/CephX
 func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
-	c, _, base, _ := profileFixture(t)
+	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	const entity = "client.ceph-msgr-caps-change"
@@ -47,9 +47,6 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	dial := func() *control.Client {
 		options := integrationOptions(t)
 		options.Key, options.Identity, options.EnableOSD = key, entity, true
-		if isReplicatedPGFixtureProfile() {
-			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-		}
 		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
