@@ -27,7 +27,6 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -1218,7 +1217,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
-	var earlyConfigure *mgrservice.Configure
+	var earlyConfigure *cephmgr.Configure
 	for {
 		m, err := early.Next(bounded)
 		if errors.Is(err, osd.ErrPeerExpired) {

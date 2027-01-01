@@ -10,7 +10,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -84,7 +83,7 @@ func TestMonMgrSessionCarriesTypedMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err := s.Next(ctx)
-	if c, ok := m.Decoded.(mgrservice.Configure); err != nil || !ok || c.StatsPeriod != 5*time.Second {
+	if c, ok := m.Decoded.(cephmgr.Configure); err != nil || !ok || c.StatsPeriod != 5*time.Second {
 		t.Fatal(m, err)
 	}
 	if err := s.SendUpdate(ctx, "a", map[string]string{"hostname": "example"}); err != nil {

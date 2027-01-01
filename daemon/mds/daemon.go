@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"math"
 	"net"
 	"slices"
@@ -15,7 +16,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
@@ -388,7 +388,7 @@ type ControlMessage struct {
 	// Config is the full replacement map for this entity, non-nil even
 	// when all central options were removed. The caller owns the map.
 	Config       map[string]string
-	MgrConfigure *mgrservice.Configure
+	MgrConfigure *cephmgr.Configure
 	MgrClose     bool
 }
 
@@ -439,7 +439,8 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 	case peer == uint8(ceph.EntityTypeMgr) && m.Type == ceph.MgrConfigureMessage:
 		var c mgr.MgrConfigure
 		if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
-			out.MgrConfigure = &mgrservice.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
+			cfg := c.Configure()
+			out.MgrConfigure = &cfg
 		}
 	case peer == uint8(ceph.EntityTypeMgr) && m.Type == ceph.MgrCloseMessage:
 		if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {

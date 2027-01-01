@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"net"
 	"slices"
 	"strconv"
@@ -16,7 +17,6 @@ import (
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
@@ -331,7 +331,7 @@ type ControlMessage struct {
 	MarkMeDown    *cephosd.OSDMarkMeDown
 	Scrub         *cephosd.OSDScrub2
 	ForceRecovery *cephosd.OSDForceRecovery
-	MgrConfigure  *mgrservice.Configure
+	MgrConfigure  *cephmgr.Configure
 	MgrClose      bool
 	Ping          *cephosd.OSDPing
 	// Public sessions.
@@ -413,7 +413,8 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if peer == uint8(ceph.EntityTypeMgr) {
 			var c mgr.MgrConfigure
 			if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
-				out.MgrConfigure = &mgrservice.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
+				cfg := c.Configure()
+				out.MgrConfigure = &cfg
 			}
 		}
 	case ceph.OSDPingMessage:

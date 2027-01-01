@@ -1233,7 +1233,7 @@ func (s *MgrSession) closed(_ error) {
 func (s *MgrSession) Features() uint64 { return s.features }
 
 // Next returns the oldest non-command message with owned segments and a
-// decoded mgrservice.Configure or MgrClose. DecodeErr reports malformed
+// decoded ceph/mgr.Configure or MgrClose. DecodeErr reports malformed
 // content or ErrMessageType. Cancellation consumes nothing. After draining
 // the queue, Next keeps returning the session's terminal cause.
 func (s *MgrSession) Next(ctx context.Context) (InboundMessage, error) {

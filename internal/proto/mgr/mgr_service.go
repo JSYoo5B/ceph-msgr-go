@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
@@ -283,4 +284,9 @@ func DecodeMgrClose(m message.Message, limit uint32) (service, daemon string, er
 	d := wire.NewDecoderLimit(m.Front, limit)
 	daemon, service = d.String(), d.String()
 	return service, daemon, d.Done()
+}
+
+// Configure converts the wire period in seconds and transfers the owned extension.
+func (c MgrConfigure) Configure() cephmgr.Configure {
+	return cephmgr.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 }

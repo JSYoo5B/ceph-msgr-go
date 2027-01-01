@@ -20,7 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -579,7 +578,7 @@ func verifyMonManager(t *testing.T, ctx context.Context, admin *control.Client, 
 		t.Fatal(err)
 	}
 	m, err := s.Next(ctx)
-	cfg, ok := m.Decoded.(mgrservice.Configure)
+	cfg, ok := m.Decoded.(cephmgr.Configure)
 	if err != nil || !ok || cfg.StatsPeriod <= 0 {
 		t.Fatal("configure", m, err)
 	}
