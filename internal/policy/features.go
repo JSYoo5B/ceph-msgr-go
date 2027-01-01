@@ -86,6 +86,9 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 			supported |= 1 << ceph.FeatureMDSEnc
 			required |= 1 << ceph.FeatureMDSEnc
 		}
+		if profile.MonFullOSDMap {
+			supported |= osdMapFeatures | 1<<ceph.FeatureServerUmbrella
+		}
 		if profile.MonMgr {
 			supported |= MgrMonSupported
 		}

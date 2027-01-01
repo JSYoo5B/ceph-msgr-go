@@ -19,7 +19,8 @@ import (
 )
 
 // TestCephClientMapFlagsIntegration changes two disposable pools, then compares
-// full and changed pool records with osd dump at each wire epoch. Fresh OSD
+// the reduced and full MON offers at the same wire epochs. The stored
+// full map comes from osd getmap and pool flags from osd dump. Fresh OSD
 // sessions request a recent epoch and an epoch below the trim boundary.
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_profile=replicated-pg-v8
@@ -94,6 +95,30 @@ func TestCephClientMapFlagsIntegration(t *testing.T) {
 	}
 	check("MON", full, false)
 	check("MON", inc, true)
+	options := integrationOptions(t)
+	options.EnableFullOSDMapEncoding = true
+	reader, err := control.Dial(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(reader)
+	epoch := full.FullMaps[0].Epoch
+	stored := adminCommand(t, ctx, c, map[string]any{"prefix": "osd getmap", "epoch": epoch})
+	current, err := osd.RequestMaps(ctx, reader, osd.MapRequest{FullFirst: epoch, FullLast: epoch})
+	if err != nil || len(current.FullMaps) != 1 || current.FullMaps[0].Epoch != epoch || !bytes.Equal(current.FullMaps[0].Data, stored) {
+		t.Fatal("full MON offer did not preserve osd getmap", epoch, err)
+	}
+	check("MON full offer", current, false)
+	changes, err := osd.RequestMaps(ctx, reader, osd.MapRequest{IncrementalFirst: before + 1, IncrementalLast: epoch})
+	if err != nil || len(changes.IncrementalMaps) != len(inc.IncrementalMaps) {
+		t.Fatal("MON incremental range", err)
+	}
+	for i, change := range changes.IncrementalMaps {
+		if change.Epoch != inc.IncrementalMaps[i].Epoch {
+			t.Fatal("different MON incremental epochs")
+		}
+	}
+	check("MON full offer", changes, true)
 	check("OSD", staleMapRead(t, ctx, c, base, data, before), true)
 	check("OSD", trimmedMapRead(t, ctx, c, base, data, full.FullMaps[0].Epoch), false)
 }
@@ -181,7 +206,7 @@ func staleMapRead(t *testing.T, ctx context.Context, c *control.Client, base osd
 func mapFlagRecords(t *testing.T, blob cephmaps.OSDBlob, source string, incremental bool) map[int64]uint64 {
 	t.Helper()
 	d := wire.NewDecoder(blob.Data)
-	if source == "MON" {
+	if source != "OSD" {
 		v, outer := d.Struct(8)
 		client, body := outer.Struct(10)
 		want := uint8(9)
@@ -214,7 +239,18 @@ func mapFlagRecords(t *testing.T, blob cephmaps.OSDBlob, source string, incremen
 	for range d.Count(14, 1024) {
 		id := int64(d.U64())
 		version := d.U8()
-		if version != 14 || d.U8() != 5 {
+		want := uint8(14)
+		if source == "MON full offer" {
+			want = 29
+			switch testcluster.FixtureRelease(t).Number {
+			case 20:
+				want = 32
+			case 21:
+				want = 33
+			}
+		}
+		t.Logf("%s incremental=%t epoch=%d pool=%d version=%d", source, incremental, blob.Epoch, id, version)
+		if version != want || d.U8() != 5 {
 			t.Fatal("pool encoding", id, version)
 		}
 		pool := wire.NewDecoder(d.Bytes())

@@ -59,6 +59,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// message.
 		{"fresh CephFS", [2]uint64{CephFSFeatures, CephFSFeatures&^Features | messenger.RequiredFeatures}, [2]uint64{0x2e0085201c8080be, 0x0c0081200c000088}},
 		// Optional MDS maps and cache pools.
+		{"adds MON full OSDMap", delta(1, Profile{MonFullOSDMap: true}), [2]uint64{1<<16 | 1<<43 | 1<<50 | 1<<52 | 1<<56, 0}},
 		{"adds MON MDSENC", delta(1, Profile{MonMaps: true}), [2]uint64{0x0000000020000000, 0x0000000020000000}},
 		{"adds MON CACHEPOOL", delta(1, Profile{MonCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
 		{"adds OSD CACHEPOOL", delta(4, Profile{OSDCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},

@@ -93,7 +93,7 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxInFlightBytes: options.MaxInFlightBytes,
 		MaxFrameSize:     options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
-		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
+		MonProfile:     policy.Profile{MonFullOSDMap: options.EnableFullOSDMapEncoding, MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
 		EnableMgrService: options.EnableMgrService,
 	}, auth, options.MaxInFlight)

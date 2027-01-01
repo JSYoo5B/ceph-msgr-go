@@ -730,7 +730,7 @@ Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
 and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
 Sessions retain the capability layout observed in pushes for subsequent
 updates and pending flushes. The reference layout remains 12/1 and 8/1.
-The client does not advertise SERVER_UMBRELLA (52, incarnation 2) or
+Client MDS sessions omit SERVER_UMBRELLA (52, incarnation 2) and
 subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
 forced OSD selection and the scrub operation flag are outside the client
 profiles. They do not enable new operations in this library.
@@ -742,8 +742,8 @@ no named constant, payload codec or interoperability evidence for it.
 Umbrella MON peers offer SERVER_UMBRELLA for quorum admission. The MGR
 role also offers it on its MON channel because v21.2.2 src/osd/OSDMap.h
 and src/messages/MOSDMap.h use it when deciding whether to re-encode
-the stored map. The MGR delivers those map bytes unchanged. Other profiles
-omit this bit. For service tickets, use explicit caps text with AllowAll
+the stored map. The MGR and clients with `EnableFullOSDMapEncoding` deliver those map bytes
+unchanged. Other profiles omit this bit. For service tickets, use explicit caps text with AllowAll
 false as required by src/auth/cephx/CephxProtocol.cc. The OSD boot check
 in src/mon/OSDMonitor.cc now requires SERVER_SQUID instead of SERVER_REEF.
 The OSD role carries ECSubRead 3/2 and 4/2 and ECSubReadReply 1/1, 2/2
@@ -868,10 +868,32 @@ accepting MDS's client sessions) resume by cookie as the stock daemon does.
 ## Raw maps and subscriptions
 
 Client sessions to MON and OSD advertise PGPOOL3 and OSDENC with PGID64.
-Stock Tentacle 20.2.4 sends MOSDMap 4/3 with pg_pool_t 14/5 in full maps
-and changed pool records in incrementals. These records retain pool flags
-including HASHPSPOOL. MON maps use OSDMAP_ENC and include pg_upmap.
-OSD maps use classic v6 and omit pg_upmap.
+By default MOSDMap 4/3 full maps and incremental pool updates contain
+pg_pool_t 14/5. These records retain HASHPSPOOL but omit pending and
+target PG counts, resend epochs, application metadata, pool options,
+stretch peering and optimized EC primary data. OSD shares use classic v6
+without upmap. Use MON maps for placement inputs.
+
+`EnableFullOSDMapEncoding` offers all significant OSDMap features on
+client MON sessions. A matching mask preserves stored maps. Check each
+epoch because the map's OSD release floor can still limit the encoding.
+The raw MON command `osd getmap` also returns a stored full map. It has no
+incremental equivalent. The consumer must decode, apply and route.
+
+| Feature | MON delivery and other effects | Client OSD sessions |
+| --- | --- | --- |
+| OSD_POOLRESEND | Allows pool records past 14, including resend epochs | Omitted. No automatic resend |
+| NEW_OSDOP_ENCODING | Allows records past 21. Ordinary Quincy through Squid pools use 29, stretch pools 30 | Only explicit PG profiles select MOSDOp 8 or 9. Replies depend on bit 58 |
+| SERVER_OCTOPUS | Allows osd_xinfo 4. Stops legacy tell forwarding. Use MonTellTo for daemon commands. MRemoveSnaps acknowledgements apply to the MDS role | Omitted. No replication messages |
+| SERVER_REEF | From Reef, client sections 10 and 9 carry primary overrides even without the option | Admission only. The caller chooses the effective primary |
+| SERVER_TENTACLE | From Tentacle, pool 32 carries nonprimary shards | Omitted. Changes stock handling of EC shard numbers |
+| SERVER_UMBRELLA | From Umbrella, pool 33 carries shard mappings and counts | Omitted. No direct EC read profile |
+
+These selectors follow the pinned Quincy through Umbrella sources in
+src/messages/MOSDMap.h, src/osd/OSDMap.cc, src/osd/osd_types.cc,
+src/mon/Monitor.cc, src/mon/OSDMonitor.cc and src/osd/OSD.cc.
+A peer without a selector negotiates the intersection. No option changes
+the OSD request profile after Dial.
 
 OSD-supplied MOSDMap envelopes preserve FSID, trim/latest epochs, ordered full/
 incremental opaque blobs and original front bytes. Consumers apply maps and choose

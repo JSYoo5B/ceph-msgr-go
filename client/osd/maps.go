@@ -27,11 +27,16 @@ var ErrMapOverflow = errors.New("ceph: OSD map queue exceeded")
 // blob keeps the complete envelope alive. Clone a blob before keeping it
 // independently if the rest of the batch can be dropped.
 //
-// With stock Tentacle 20.2.4, MON and OSD clients receive MOSDMap 4/3.
-// Full maps and incremental pool updates carry pg_pool_t 14/5 including
-// flags (HASHPSPOOL), min_size and the erasure-code profile name. MON maps
-// include pg_upmap. OSD maps use classic v6 without pg_upmap. Consumers
-// must validate the nested encodings and apply updates themselves.
+// In MOSDMap 4/3 the default full and incremental pool records are
+// pg_pool_t 14/5. They preserve HASHPSPOOL but omit target and pending PG
+// counts, resend epochs, application metadata, pool options, stretch peering
+// and optimized EC shard data. OSDs send classic v6 without upmap overrides.
+// MON maps include upmap and, from Reef, primary overrides.
+//
+// With control.Options.EnableFullOSDMapEncoding, MONs can deliver stored
+// records through version 30 on Quincy to Squid, 32 on Tentacle and 33 on
+// Umbrella. Older epochs and release floors can still select earlier forms.
+// Validate each record before using it for placement or resend decisions.
 type MapBatch struct {
 	FSID                      ceph.FSID
 	Version, CompatVersion    uint16
