@@ -16,15 +16,23 @@
 //
 // # Request profiles
 //
-// The base object-hash profile encodes MOSDOp/MOSDOpReply v6 and requires
-// OBJECTLOCATOR and PGID64; a peer requiring NEW_OSDOP_ENCODING or
-// NEW_OSDOPREPLY_ENCODING is refused. The v8 request (EncodeRequestV8), v8
-// reply (DecodeReplyV8) and untraced v9 request (EncodeRequestV9) codecs are
-// selected only by an explicit profile, never as a fallback from the peer's
-// features or the received header. The caller supplies pool, namespace,
-// locator key, object, raw placement hash, target, address and map epoch; in
-// v6 the raw hash is echoed in pg_t and is not an actual PG. There is no
-// hashing, CRUSH placement, redirect following or retry.
+// The client base object-hash profile uses v6 requests and v6 replies.
+// It requires OBJECTLOCATOR and PGID64 and refuses peers requiring
+// NEW_OSDOP_ENCODING (56) or NEW_OSDOPREPLY_ENCODING (58). Only an explicit
+// client profile selects EncodeRequestV8, DecodeReplyV8 or the untraced
+// EncodeRequestV9. The client never switches profiles in response to a
+// peer's offer or a received header.
+//
+// MDS and OSD daemon objecters use EncodeObjecterRequest for v6 requests.
+// EnableOSDDefaultCrush adds bit 58 to their offer. The request retains
+// the negotiated feature word and stays v6 even when bit 58 is negotiated.
+// The object session then uses DecodeReplyV8. Without negotiated bit 58
+// it uses DecodeReply. Neither path retries decoding with another version.
+//
+// The caller supplies pool, namespace, locator key, object, raw placement
+// hash, target, address and map epoch. In v6, pg_t carries the raw hash
+// in place of an actual PG. There is no hashing, CRUSH placement, redirect
+// following or retry.
 //
 // RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS and
 // SERVER_LUMINOUS share the incarnation-2 mask 1<<21|1<<57
