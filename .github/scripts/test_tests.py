@@ -250,6 +250,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(tests.RELEASES["17.2.8"], tests.AREAS)
         late = {name for name, case in self.cases.items() if case.since == 18}
         self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration", "TestCephMonServiceMapBindingIntegration",
+                                                                     "TestCephClientPrimaryOverrideIntegration",
                                                                      "TestCephMonServiceMapLifecycleFailureReportIntegration",
                                                                      "TestCephMDSStandbyCommandIntegration",
                                                                      "TestCephOSDMapDeliveryIntegration", "TestCephOSDCopyFromClassificationIntegration",
