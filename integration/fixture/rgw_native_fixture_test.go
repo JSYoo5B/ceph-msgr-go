@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,8 +133,8 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 		t.Fatal("checkpoint requires exactly one gateway and OSD")
 	}
 	version := string(rgwNativeExec(t, ctx, gateways[0].Container, "radosgw", "--version"))
-	gateway, err := gatewayRelease.named(version, gatewayRelease.Image)
-	if err != nil || gateway.Commit != gatewayRelease.Commit {
+	gateway, err := rgwReportedRelease(gatewayRelease, version)
+	if err != nil {
 		t.Fatalf("gateway reports %q, want %s: %v", version, gatewayRelease.Version, err)
 	}
 	osdVersion, err := rgwNativeOSDs(t, ctx, cluster)[0].Version(ctx)
@@ -173,4 +175,33 @@ func rgwNativePoolStates(ctx context.Context, cluster *rgw.Container) ([]ceph.Po
 		states = append(states, state)
 	}
 	return states, nil
+}
+
+// rgwReportedRelease checks a pin when present. Other supported patches
+// get their source commit from the running image.
+func rgwReportedRelease(want cephRelease, version string) (cephRelease, error) {
+	got, err := want.named(version, want.Image)
+	if err == nil && want.Commit != "" && got.Commit != want.Commit {
+		return cephRelease{}, fmt.Errorf("source commit %s, want %s", got.Commit, want.Commit)
+	}
+	return got, err
+}
+
+func TestRGWReportedRelease(t *testing.T) {
+	patch, err := cephReleases.selectRelease("20.2.1")
+	if err != nil || patch.Commit != "" {
+		t.Fatalf("expected unpinned patch: %v", err)
+	}
+	commit := strings.Repeat("a", 40)
+	line := "ceph version 20.2.1 (" + commit + ") tentacle (stable)"
+	if got, err := rgwReportedRelease(patch, line); err != nil || got.Commit != commit {
+		t.Fatalf("unreported source: %v %v", got, err)
+	}
+	if _, err := rgwReportedRelease(patch, strings.Replace(line, "20.2.1", "20.2.2", 1)); err == nil {
+		t.Error("accepted wrong patch")
+	}
+	patch.Commit = strings.Repeat("b", 40)
+	if _, err := rgwReportedRelease(patch, line); err == nil {
+		t.Error("accepted wrong pinned commit")
+	}
 }

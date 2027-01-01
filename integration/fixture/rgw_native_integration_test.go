@@ -35,8 +35,8 @@ var (
 // rgwNativeSource is the selected release as its daemons report it.
 func rgwNativeSource(t *testing.T, version string) cephRelease {
 	t.Helper()
-	source, err := rgwNativeRelease.named(version, rgwNativeImage)
-	if err != nil || rgwNativeRelease.Commit != "" && source.Commit != rgwNativeRelease.Commit {
+	source, err := rgwReportedRelease(rgwNativeRelease, version)
+	if err != nil {
 		t.Fatal("unexpected native release/source identity", version, err)
 	}
 	return source
