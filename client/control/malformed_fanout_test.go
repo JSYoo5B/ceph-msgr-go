@@ -22,10 +22,21 @@ import (
 
 type fanoutAdmissionContext struct {
 	context.Context
-	check func() error
+	registered atomic.Bool
+	check      func() error
 }
 
-func (c fanoutAdmissionContext) Err() error { return c.check() }
+func (c *fanoutAdmissionContext) Done() <-chan struct{} {
+	c.registered.Store(true)
+	return c.Context.Done()
+}
+
+func (c *fanoutAdmissionContext) Err() error {
+	if c.registered.Load() {
+		return c.check()
+	}
+	return c.Context.Err()
+}
 
 func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 	for _, mgr := range []bool{false, true} {
@@ -47,7 +58,7 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 			defer releaseReply()
 			defer releaseAdmission()
 			var commands atomic.Uint32
-			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
+			options.DialContext = func(dialCtx context.Context, _, endpoint string) (net.Conn, error) {
 				client, peer := net.Pipe()
 				role, id := uint8(1), uint64(0)
 				if strings.HasSuffix(endpoint, ":6800") {
@@ -63,14 +74,17 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 					Reply: func(m *message.Message) {
 						m.Front = m.Front[:len(m.Front)-1]
 						close(malformedReady)
-						<-allowReply
+						select {
+						case <-allowReply:
+						case <-ctx.Done():
+						}
 					},
 				}
 				if role == 1 {
 					cfg.FSID, cfg.Release = fsid, 20
 				}
 				clienttest.DaemonUntilDisconnect(t, peer, cfg)
-				return client, ctx.Err()
+				return client, dialCtx.Err()
 			}
 			c, err := Dial(ctx, options)
 			if err != nil {
@@ -112,14 +126,14 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 				s = c.core.Mgr
 			}
 			c.core.Mu.Unlock()
-			// Session.Call checks its context at entry and again before the
-			// writer starts the frame. Hold the second check so this registered
-			// request has a known, unstarted outcome when the reply fails.
-			var checks atomic.Uint32
-			queuedContext := fanoutAdmissionContext{Context: ctx, check: func() error {
-				if checks.Add(1) == 2 {
-					close(queuedReady)
-					<-allowAdmission
+			// Call observes Done when selecting on its send queue. Hold the
+			// writer's admission after registration, before any bytes are sent.
+			var readyOnce sync.Once
+			queuedContext := &fanoutAdmissionContext{Context: ctx, check: func() error {
+				readyOnce.Do(func() { close(queuedReady) })
+				select {
+				case <-allowAdmission:
+				case <-ctx.Done():
 				}
 				return ctx.Err()
 			}}
@@ -141,13 +155,18 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 					t.Fatalf("malformed reply lost cause or transmission outcome (uncertain=%v): %v", uncertain, err)
 				}
 			}
-			trigger := <-malformed
+			var trigger commandResult
+			select {
+			case trigger = <-malformed:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 			assertCause(trigger.err, true)
 			if !bytes.Equal(trigger.result.Data, input) {
 				t.Fatal("malformed reply lost raw output", trigger.result.Data)
 			}
-			assertCause(<-started, true)
-			assertCause(<-queued, false)
+			assertCause(admissionResult(t, ctx, started), true)
+			assertCause(admissionResult(t, ctx, queued), false)
 			assertCause(s.Err(), false)
 			releaseAdmission()
 			s.Wait()

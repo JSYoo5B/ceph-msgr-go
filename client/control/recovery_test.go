@@ -3,15 +3,16 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -127,12 +128,14 @@ func TestContextCancellationWhileWaitingForMonitorRecovery(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	c, err := Dial(context.Background(), options)
+	setup, stopSetup := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stopSetup()
+	c, err := Dial(setup, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
-	_, _ = c.MonCommand(context.Background(), ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
+	_, _ = c.MonCommand(setup, ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, context.DeadlineExceeded) {

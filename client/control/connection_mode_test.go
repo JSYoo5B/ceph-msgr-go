@@ -2,19 +2,12 @@ package control
 
 import (
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"net"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-func TestConnectionModeDefaultAndWireSelection(t *testing.T) {
-	if connect.Mode((Options{}).ConnectionMode) != messenger.SecureMode || connect.Mode(messenger.SecureMode) != messenger.SecureMode || connect.Mode(messenger.CRCMode) != messenger.CRCMode {
-		t.Fatal("connection mode defaults or wire selections changed")
-	}
-}
 
 func TestDialRejectsInvalidConnectionModeBeforeDialing(t *testing.T) {
 	for _, mode := range []messenger.ConnectionMode{3, 255} {

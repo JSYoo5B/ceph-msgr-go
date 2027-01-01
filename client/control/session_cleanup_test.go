@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"testing/synctest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -90,33 +92,36 @@ func TestConcurrentCloseWaitsForEstablishedConnectionCleanup(t *testing.T) {
 			name = "MGR"
 		}
 		t.Run(name, func(t *testing.T) {
-			c, ctx, held, finish, _ := cleanupClient(t, mgr, false)
-			first, second := make(chan error, 1), make(chan error, 1)
-			go func() { first <- c.Close() }()
-			clienttest.AwaitCleanup(t, ctx, held.Closing)
-			go func() { second <- c.Close() }()
-			secondReturned := false
-			select {
-			case err := <-second:
-				secondReturned = true
-				t.Error("concurrent Close returned before connection cleanup", err)
-			case <-time.After(20 * time.Millisecond):
-			}
-			finish()
-			for _, done := range []<-chan error{first, second} {
-				if secondReturned && done == second {
-					continue
-				}
+			synctest.Test(t, func(t *testing.T) {
+				c, ctx, held, finish, _ := cleanupClient(t, mgr, false)
+				first, second := make(chan error, 1), make(chan error, 1)
+				go func() { first <- c.Close() }()
+				clienttest.AwaitCleanup(t, ctx, held.Closing)
+				go func() { second <- c.Close() }()
+				secondReturned := false
+				synctest.Wait()
 				select {
-				case err := <-done:
-					if err != nil {
-						t.Fatal(err)
-					}
-				case <-ctx.Done():
-					t.Fatal("Close did not finish after cleanup", ctx.Err())
+				case err := <-second:
+					secondReturned = true
+					t.Error("concurrent Close returned before connection cleanup", err)
+				default:
 				}
-			}
-			clienttest.AwaitCleanup(t, ctx, held.Cleaned)
+				finish()
+				for _, done := range []<-chan error{first, second} {
+					if secondReturned && done == second {
+						continue
+					}
+					select {
+					case err := <-done:
+						if err != nil {
+							t.Fatal(err)
+						}
+					case <-ctx.Done():
+						t.Fatal("Close did not finish after cleanup", ctx.Err())
+					}
+				}
+				clienttest.AwaitCleanup(t, ctx, held.Cleaned)
+			})
 		})
 	}
 }
@@ -128,54 +133,57 @@ func TestCloseWaitsForMalformedReplyConnectionCleanup(t *testing.T) {
 			name = "MGR"
 		}
 		t.Run(name, func(t *testing.T) {
-			c, ctx, held, finish, commands := cleanupClient(t, mgr, true)
-			call := c.MonCommand
-			if mgr {
-				call = c.MgrCommand
-			}
-			input := []byte{0, 255, 1, 0}
-			type commandResult struct {
-				result ceph.Result
-				err    error
-			}
-			called := make(chan commandResult, 1)
-			go func() {
-				result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
-				called <- commandResult{result, err}
-			}()
-			// The application caller owns Fail here, after decoding a complete
-			// malformed response. Workers can exit while its Close is blocked.
-			clienttest.AwaitCleanup(t, ctx, held.Closing)
-			closed := make(chan error, 1)
-			go func() { closed <- c.Close() }()
-			closeReturned := false
-			select {
-			case err := <-closed:
-				closeReturned = true
-				t.Error("Close returned before malformed response connection cleanup", err)
-			case <-time.After(20 * time.Millisecond):
-			}
-			finish()
-			if !closeReturned {
+			synctest.Test(t, func(t *testing.T) {
+				c, ctx, held, finish, commands := cleanupClient(t, mgr, true)
+				call := c.MonCommand
+				if mgr {
+					call = c.MgrCommand
+				}
+				input := []byte{0, 255, 1, 0}
+				type commandResult struct {
+					result ceph.Result
+					err    error
+				}
+				called := make(chan commandResult, 1)
+				go func() {
+					result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+					called <- commandResult{result, err}
+				}()
+				// The application caller owns Fail here, after decoding a complete
+				// malformed response. Workers can exit while its Close is blocked.
+				clienttest.AwaitCleanup(t, ctx, held.Closing)
+				closed := make(chan error, 1)
+				go func() { closed <- c.Close() }()
+				closeReturned := false
+				synctest.Wait()
 				select {
 				case err := <-closed:
-					if err != nil {
-						t.Fatal(err)
+					closeReturned = true
+					t.Error("Close returned before malformed response connection cleanup", err)
+				default:
+				}
+				finish()
+				if !closeReturned {
+					select {
+					case err := <-closed:
+						if err != nil {
+							t.Fatal(err)
+						}
+					case <-ctx.Done():
+						t.Fatal("Close did not finish after response cleanup", ctx.Err())
+					}
+				}
+				clienttest.AwaitCleanup(t, ctx, held.Cleaned)
+				select {
+				case result := <-called:
+					var unknown *messenger.OutcomeUnknownError
+					if !errors.As(result.err, &unknown) || !errors.Is(result.err, message.ErrFrame) || !errors.Is(result.err, io.ErrUnexpectedEOF) || !bytes.Equal(result.result.Data, input) || commands.Load() != 1 {
+						t.Fatal("malformed mutation lost its output or uncertain outcome, or was replayed", result.result, result.err, commands.Load())
 					}
 				case <-ctx.Done():
-					t.Fatal("Close did not finish after response cleanup", ctx.Err())
+					t.Fatal("mutation caller remained after cleanup", ctx.Err())
 				}
-			}
-			clienttest.AwaitCleanup(t, ctx, held.Cleaned)
-			select {
-			case result := <-called:
-				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(result.err, &unknown) || !errors.Is(result.err, message.ErrFrame) || !errors.Is(result.err, io.ErrUnexpectedEOF) || !bytes.Equal(result.result.Data, input) || commands.Load() != 1 {
-					t.Fatal("malformed mutation lost its output or uncertain outcome, or was replayed", result.result, result.err, commands.Load())
-				}
-			case <-ctx.Done():
-				t.Fatal("mutation caller remained after cleanup", ctx.Err())
-			}
+			})
 		})
 	}
 }

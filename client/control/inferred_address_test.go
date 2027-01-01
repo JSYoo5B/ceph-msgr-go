@@ -62,7 +62,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 					select {
 					case err := <-finished:
 						if err != nil {
-							t.Logf("worker exited with %v", err)
+							t.Logf("mock peer exited with %v", err)
 						}
 					case <-time.After(3 * time.Second):
 						t.Error("monitor peer did not stop after cleanup")

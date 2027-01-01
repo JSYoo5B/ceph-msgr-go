@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"testing/synctest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -156,48 +158,51 @@ func TestClientClosePreservesRegisteredStreamSourceCause(t *testing.T) {
 	}{
 		{"malformed frame", message.ErrFrame},
 		{"logical frame limit", wire.ErrLimit},
-		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -13}},
+		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newStreamCloseFixture(t)
-			cause := &streamCloseCause{client: f.client, cause: test.cause}
-			go f.source.Fail(cause)
-			clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
-			if f.source.Err() != cause {
-				t.Fatal("source failure was not recorded before shutdown")
-			}
-			first, second := make(chan error, 1), make(chan error, 1)
-			go func() { first <- f.client.Close() }()
-			clienttest.AwaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
-			go func() { second <- f.client.Close() }()
-			for _, result := range []<-chan error{first, second} {
-				select {
-				case err := <-result:
-					t.Fatal("Close returned before connection and stream cleanup", err)
-				case <-time.After(time.Millisecond):
+			synctest.Test(t, func(t *testing.T) {
+				f := newStreamCloseFixture(t)
+				cause := &streamCloseCause{client: f.client, cause: test.cause}
+				go f.source.Fail(cause)
+				clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
+				if f.source.Err() != cause {
+					t.Fatal("source failure was not recorded before shutdown")
 				}
-			}
-			// Let both workers observe shutdown before releasing onClose;
-			// otherwise its fatal-source guard can hide the Close race.
-			f.configGate.Unblock()
-			f.logGate.Unblock()
-			clienttest.AwaitCleanup(t, f.ctx, f.config.watch.done)
-			clienttest.AwaitCleanup(t, f.ctx, f.logs.done)
-			f.finish()
-			for _, result := range []<-chan error{first, second} {
-				select {
-				case err := <-result:
-					if err != nil {
-						t.Fatal(err)
+				first, second := make(chan error, 1), make(chan error, 1)
+				go func() { first <- f.client.Close() }()
+				clienttest.AwaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
+				go func() { second <- f.client.Close() }()
+				for _, result := range []<-chan error{first, second} {
+					synctest.Wait()
+					select {
+					case err := <-result:
+						t.Fatal("Close returned before connection and stream cleanup", err)
+					default:
 					}
-				case <-f.ctx.Done():
-					t.Fatal("Close failed to join cleanup", f.ctx.Err())
 				}
-			}
-			if cause.inspected.Load() == 0 {
-				t.Error("fatal custom error inspection was not exercised")
-			}
-			f.drain(t, cause)
+				// Let both workers observe shutdown before releasing onClose;
+				// otherwise its fatal-source guard can hide the Close race.
+				f.configGate.Unblock()
+				f.logGate.Unblock()
+				clienttest.AwaitCleanup(t, f.ctx, f.config.watch.done)
+				clienttest.AwaitCleanup(t, f.ctx, f.logs.done)
+				f.finish()
+				for _, result := range []<-chan error{first, second} {
+					select {
+					case err := <-result:
+						if err != nil {
+							t.Fatal(err)
+						}
+					case <-f.ctx.Done():
+						t.Fatal("Close failed to join cleanup", f.ctx.Err())
+					}
+				}
+				if cause.inspected.Load() == 0 {
+					t.Error("fatal custom error inspection was not exercised")
+				}
+				f.drain(t, cause)
+			})
 		})
 	}
 }
@@ -238,68 +243,72 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 	}{
 		{"malformed frame", message.ErrFrame, true},
 		{"logical frame limit", wire.ErrLimit, true},
-		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -13}, true},
+		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}, true},
 		{"ordinary transport", io.EOF, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newStreamCloseFixture(t)
-			cause := &streamCloseCause{client: f.client, cause: test.cause}
-			go f.source.Fail(cause)
-			clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
-			if f.source.Err() != cause {
-				t.Fatal("source failure was not recorded before stream shutdown")
-			}
-			closed := make(chan error, 4)
-			for range 2 {
-				go func() { closed <- f.config.Close() }()
-				go func() { closed <- f.logs.Close() }()
-			}
-			clienttest.AwaitCleanup(t, f.ctx, f.configGate.Done())
-			clienttest.AwaitCleanup(t, f.ctx, f.logGate.Done())
-			select {
-			case err := <-closed:
-				t.Fatal("Stream.Close returned before its worker joined", err)
-			case <-time.After(time.Millisecond):
-			}
-			clientClosed := make(chan error, 1)
-			go func() { clientClosed <- f.client.Close() }()
-			clienttest.AwaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
-			f.configGate.Unblock()
-			f.logGate.Unblock()
-			for range 4 {
+			synctest.Test(t, func(t *testing.T) {
+				f := newStreamCloseFixture(t)
+				cause := &streamCloseCause{client: f.client, cause: test.cause}
+				go f.source.Fail(cause)
+				clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
+				if f.source.Err() != cause {
+					t.Fatal("source failure was not recorded before stream shutdown")
+				}
+				closed := make(chan error, 4)
+				for range 2 {
+					go func() { closed <- f.config.Close() }()
+					go func() { closed <- f.logs.Close() }()
+				}
+				clienttest.AwaitCleanup(t, f.ctx, f.configGate.Done())
+				clienttest.AwaitCleanup(t, f.ctx, f.logGate.Done())
+				synctest.Wait()
 				select {
 				case err := <-closed:
+					t.Fatal("Stream.Close returned before its worker joined", err)
+				default:
+				}
+				clientClosed := make(chan error, 1)
+				go func() { clientClosed <- f.client.Close() }()
+				clienttest.AwaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
+				f.configGate.Unblock()
+				f.logGate.Unblock()
+				for range 4 {
+					select {
+					case err := <-closed:
+						if err != nil {
+							t.Fatal(err)
+						}
+					case <-f.ctx.Done():
+						t.Fatal("Stream.Close failed to join worker", f.ctx.Err())
+					}
+				}
+				// A stream owns its worker, while the client still owns shared
+				// transport cleanup. Neither watch may join or release that socket.
+				synctest.Wait()
+				select {
+				case err := <-clientClosed:
+					t.Fatal("Client.Close returned before shared connection cleanup", err)
+				default:
+				}
+				f.finish()
+				select {
+				case err := <-clientClosed:
 					if err != nil {
 						t.Fatal(err)
 					}
 				case <-f.ctx.Done():
-					t.Fatal("Stream.Close failed to join worker", f.ctx.Err())
+					t.Fatal("Client.Close failed to join transport cleanup", f.ctx.Err())
 				}
-			}
-			// A stream owns its worker, while the client still owns shared
-			// transport cleanup. Neither watch may join or release that socket.
-			select {
-			case err := <-clientClosed:
-				t.Fatal("Client.Close returned before shared connection cleanup", err)
-			case <-time.After(time.Millisecond):
-			}
-			f.finish()
-			select {
-			case err := <-clientClosed:
-				if err != nil {
-					t.Fatal(err)
+				if cause.inspected.Load() == 0 {
+					t.Error("reentrant fatal-error inspection was not exercised")
 				}
-			case <-f.ctx.Done():
-				t.Fatal("Client.Close failed to join transport cleanup", f.ctx.Err())
-			}
-			if cause.inspected.Load() == 0 {
-				t.Error("reentrant fatal-error inspection was not exercised")
-			}
-			if test.fatal {
-				f.drain(t, cause)
-			} else {
-				f.drainCauses(t, ErrStreamClosed, ErrStreamClosed)
-			}
+				if test.fatal {
+					f.drain(t, cause)
+				} else {
+					f.drainCauses(t, ErrStreamClosed, ErrStreamClosed)
+				}
+			})
 		})
 	}
 }
@@ -345,7 +354,7 @@ func TestWatchesSettleFailedSourceBeforeAuthenticationRejection(t *testing.T) {
 	c.core.Mu.Unlock()
 	go f.source.Fail(transport.ErrCRC)
 	clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
-	c.core.RejectAuthentication(&ceph.AuthenticationError{Method: 2, Code: -13})
+	c.core.RejectAuthentication(&ceph.AuthenticationError{Method: 2, Code: -cephEACCES})
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
 	for name, cause := range map[string]error{"log": f.logs.terminal, "config": f.config.watch.terminal, "digest": digest.watch.terminal, "service": service.watch.terminal} {

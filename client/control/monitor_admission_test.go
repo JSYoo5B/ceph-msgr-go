@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
@@ -191,13 +192,21 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 			}
 			admissionErr := c.core.ConnectMonitor(admissionCtx)
 			stopAdmission()
-			if admissionErr == nil {
-				t.Fatal("unverified candidate was admitted", failure)
+			want := map[string]error{"release": ceph.ErrRelease, "malformed": message.ErrFrame, "timeout": context.DeadlineExceeded}
+			if failure == "FSID" {
+				if admissionErr == nil || admissionErr.Error() != "ceph: monitor FSID mismatch" {
+					t.Fatal("expected candidate FSID mismatch", admissionErr)
+				}
+			} else if failure == "missing" {
+				// The peer closes its pipe after the MgrMap. Either the
+				// subscription write or the MonMap read sees the close first.
+				if !errors.Is(admissionErr, io.EOF) && !errors.Is(admissionErr, io.ErrClosedPipe) {
+					t.Fatal("expected peer close before MonMap", admissionErr)
+				}
+			} else if !errors.Is(admissionErr, want[failure]) {
+				t.Fatalf("expected %v, got %v", want[failure], admissionErr)
 			}
 			if failure == "timeout" {
-				if !errors.Is(admissionErr, context.DeadlineExceeded) {
-					t.Fatal("missing MonMap did not terminate at the candidate deadline", admissionErr)
-				}
 				select {
 				case <-missingMonMap:
 				default:

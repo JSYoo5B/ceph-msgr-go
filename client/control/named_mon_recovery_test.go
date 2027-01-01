@@ -105,7 +105,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 				want = context.DeadlineExceeded
 			}
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
 			if !errors.Is(err, want) || p.tellCount.Load() != 0 || f.namedDials.Load() != 1 || !reflect.DeepEqual(before, f.c.Snapshot()) {
 				t.Fatal("invalid directed admission changed the primary or transmitted Tell", failure, err, p.tellCount.Load(), before, f.c.Snapshot())
 			}
@@ -130,8 +130,8 @@ func TestNamedMonitorWireTargetRetainsAddressFamilyScopeAndFlow(t *testing.T) {
 				t.Fatal("exact independent SERVER_IDENT address was rejected", address, err)
 			}
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
-			p.next(t, f.ctx, 97)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			p.next(t, f.ctx, ceph.TellCommandMessage)
 			if p.tellCount.Load() != 1 || f.monDials.Load() != 1 {
 				t.Fatal("wire address was normalized or primary was replaced")
 			}
@@ -192,8 +192,8 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 		t.Fatal(err)
 	}
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, 5)
-	if request := p.next(t, f.ctx, 97); !bytes.Equal(request.Data, []byte("after!")) {
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	if request := p.next(t, f.ctx, ceph.TellCommandMessage); !bytes.Equal(request.Data, []byte("after!")) {
 		t.Fatal("named command copied input before admission", request.Data)
 	}
 }
@@ -221,8 +221,8 @@ func TestNamedMonitorMalformedRepliesPreserveRawOutputWithoutReplay(t *testing.T
 				t.Fatal("malformed named reply lost raw data or unknown/protocol cause", result, err)
 			}
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
-			p.next(t, f.ctx, 97)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			p.next(t, f.ctx, ceph.TellCommandMessage)
 			namedTestPrimaryHealthy(t, f)
 			if f.namedDials.Load() != 1 || p.tellCount.Load() != 1 {
 				t.Fatal("uncertain named mutation was replayed or failed over")
@@ -252,8 +252,8 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 				finished <- err
 			}()
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
-			p.next(t, f.ctx, 97)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			p.next(t, f.ctx, ceph.TellCommandMessage)
 			want := error(context.Canceled)
 			switch mode {
 			case "Close":
@@ -303,13 +303,13 @@ func TestNamedMonitorUnrelatedLateReplyCannotCompletePendingTell(t *testing.T) {
 		}{result, err}
 	}()
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, 5)
-	request := p.next(t, f.ctx, 97)
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	request := p.next(t, f.ctx, ceph.TellCommandMessage)
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "actual reply")
 	// An independently encoded late/unrelated TID arrives first. It must not
 	// establish this command's outcome; a following matching reply owns it.
-	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
-	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
 	select {
 	case got := <-completed:
 		if got.err != nil || got.result.Code != 0 || got.result.Message != "actual reply" || !bytes.Equal(got.result.Data, []byte{0, 255, 1}) {
@@ -343,8 +343,8 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 		finished <- err
 	}()
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, 5)
-	request := p.next(t, f.ctx, 97)
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	request := p.next(t, f.ctx, ceph.TellCommandMessage)
 	// Start this clock after transmission: it exceeds every endpoint setup
 	// deadline from the already completed authentication/admission attempt.
 	delay, stop := context.WithTimeout(f.ctx, 2*f.c.options.ConnectTimeout)
@@ -355,7 +355,7 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 	case <-delay.Done():
 	}
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "long reply")
-	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction, Front: front})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: request.Transaction, Front: front})
 	if err := admissionResult(t, f.ctx, finished); err != nil {
 		t.Fatal("live caller could not wait past setup timeout", err)
 	}
