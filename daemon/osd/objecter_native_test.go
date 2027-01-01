@@ -17,7 +17,7 @@ import (
 
 // The recorded request carries its original negotiated feature word.
 // The peer predates primary overrides and versioned cluster shares.
-const vectorObjecterFeatures = policy.OSDObjecterFeatures &^ (1 << ceph.FeatureServerReef)
+const vectorObjecterFeatures = policy.OSDObjecterFeatures &^ (1<<ceph.FeatureServerReef | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc)
 const vectorClusterFeatures = policy.OSDClusterFeatures &^ (1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureOSDHashPSPool | 1<<ceph.FeatureCrushV2)
 
 func objecterVectors(t *testing.T) map[string]map[string]any {

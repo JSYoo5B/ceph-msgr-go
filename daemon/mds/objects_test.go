@@ -54,7 +54,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) error {
 		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
 		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	if o.vectorPeer {
-		cfg.ServerFeatures &^= policy.DaemonOSDMapAdmissionFeatures
+		cfg.ServerFeatures &^= policy.DaemonOSDMapAdmissionFeatures | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 	}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {

@@ -610,7 +610,8 @@
 // package client/osd are CLIENT connector rows; an MDS-role OSD session
 // advertises its own mask (policy.MDSOSDFeatures): the base,
 // OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
-// codecs, and OSDREPLYMUX (12), admission only. It also offers
+// codecs, PGPOOL3 (11) and OSDENC (13) for MOSDMap 4/3, and
+// OSDREPLYMUX (12), admission only. It also offers
 // OSDHASHPSPOOL (30), SERVER_REEF (31) and CRUSH_V2 (36) for hashed
 // pools, primary overrides and EC rules. The retained vectors predate
 // those offers. Default tunables and straw2 require EnableOSDDefaultCrush.

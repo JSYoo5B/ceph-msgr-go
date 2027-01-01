@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -40,6 +41,14 @@ func TestCephDaemonDefaultCrushIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanuptest.Close(admin) })
 	requireDefaultCrush(t, ctx, admin)
+	var floor struct {
+		Release string `json:"require_osd_release"`
+	}
+	raw := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"})
+	if err := json.Unmarshal(raw, &floor); err != nil || (floor.Release != "tentacle" && floor.Release != "umbrella") {
+		t.Fatal("need Tentacle or Umbrella OSDs", floor.Release, err)
+	}
+	t.Logf("require_osd_release=%s", floor.Release)
 	dump := osdRoleDump(t, ctx, admin)
 	stock, ok := dump.osd(0)
 	if !ok || stock.Up != 1 {
