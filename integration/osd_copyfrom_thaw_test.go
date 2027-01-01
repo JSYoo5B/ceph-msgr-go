@@ -144,7 +144,7 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 				}
 			}
 			kill := request("kill-osd")
-			if err := os.WriteFile(filepath.Join(dir, "osd-crash-state.json"), []byte(`{"daemon":"osd.2","id":"fixture","exit_code":137,"oom_killed":false}`), 0600); err != nil {
+			if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-crash-state.json"), []byte(`{"daemon":"osd.2","id":"fixture","exit_code":137,"oom_killed":false}`)); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(dir, "osd-kill."+kill[0]), nil, 0o600); err != nil {

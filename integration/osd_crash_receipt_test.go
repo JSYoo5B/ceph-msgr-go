@@ -86,7 +86,7 @@ func TestOSDKillReceipt(t *testing.T) {
 func TestKillDoesNotReuseReceipt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "osd-crash-state.json")
-	if err := os.WriteFile(path, []byte(`{"daemon":"osd.2","id":"fixture","exit_code":137,"oom_killed":false}`), 0600); err != nil {
+	if err := testcluster.WritePublicEvidence(path, []byte(`{"daemon":"osd.2","id":"fixture","exit_code":137,"oom_killed":false}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := checkedOSDKill(dir, "2", func() error { return nil }); !os.IsNotExist(err) {
