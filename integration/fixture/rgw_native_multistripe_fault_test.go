@@ -102,6 +102,8 @@ func rgwNativeInterruptStripe(t *testing.T, ctx context.Context, cluster *rgw.Co
 	put := rgwNativeIssue(uploadCtx, s3, "PUT multistripe", http.MethodPut, path, payload, http.StatusOK)
 	select {
 	case <-held:
+	case <-put.done:
+		t.Fatalf("upload ended before held body: %+v", put.outcome(uploadCtx))
 	case <-uploadCtx.Done():
 		t.Fatal("upload did not reach held body", uploadCtx.Err())
 	}
@@ -139,8 +141,9 @@ func rgwNativeInterruptStripe(t *testing.T, ctx context.Context, cluster *rgw.Co
 		t.Fatal("owned OSD did not stop", err)
 	}
 	var down, after rgwNativeDaemonState
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "OSD down during held upload", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "OSD down during held upload", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := dump(read)
+		last.record(state, err)
 		down = state
 		return err == nil && !state.Up && state.Epoch > before.Epoch, nil
 	}); err != nil {
@@ -161,8 +164,9 @@ func rgwNativeInterruptStripe(t *testing.T, ctx context.Context, cluster *rgw.Co
 	if err := osd.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := rgwNativeWaitFor(ctx, 3*time.Minute, time.Second, "OSD recovery during upload", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 3*time.Minute, time.Second, "OSD recovery during upload", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := dump(read)
+		last.record(state, err)
 		after = state
 		return err == nil && state.Up && state.UpFrom > down.Epoch && state.Nonce != before.Nonce, nil
 	}); err != nil {
@@ -264,20 +268,23 @@ func rgwNativeStandbyTakeover(t *testing.T, ctx context.Context, cluster *rgw.Co
 		return rgwNativeManagerMap(raw)
 	}
 	var before, after rgwNativeManagerIdentity
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "existing standby manager", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "existing standby manager", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := dump(read)
+		last.record(state, err)
 		before = state
 		return err == nil && len(state.Standbys) == 1, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	var beforePeers []string
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "gateway connection to original active", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "gateway connection to original active", func(read context.Context, last *pollEvidence) (bool, error) {
 		raw, err := rgwNativeTryExec(read, gateway, "python3", "-c", rgwNativeGatewayPeerInspector)
 		if err != nil {
+			last.record(nil, err)
 			return false, nil
 		}
 		parsed, err := rgwNativeParsePeers(raw)
+		last.record(parsed, err)
 		if err != nil {
 			return false, err
 		}
@@ -303,20 +310,23 @@ func rgwNativeStandbyTakeover(t *testing.T, ctx context.Context, cluster *rgw.Co
 	if err := active.Stop(ctx, &stopTimeout); err != nil {
 		t.Fatal(err)
 	}
-	if err := rgwNativeWaitFor(ctx, 2*time.Minute, time.Second, "existing standby promotion", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 2*time.Minute, time.Second, "existing standby promotion", func(read context.Context, last *pollEvidence) (bool, error) {
 		state, err := dump(read)
+		last.record(state, err)
 		after = state
 		return err == nil && state.Epoch > before.Epoch && state.Name == before.Standbys[0].Name && state.GID == before.Standbys[0].GID && state.GID != before.GID && state.Addrs.Addrvec[0].Addr != before.Addrs.Addrvec[0].Addr && state.Addrs.Addrvec[0].Nonce != before.Addrs.Addrvec[0].Nonce, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	var peers []string
-	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "gateway connection to promoted standby", func(read context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 90*time.Second, time.Second, "gateway connection to promoted standby", func(read context.Context, last *pollEvidence) (bool, error) {
 		raw, err := rgwNativeTryExec(read, gateway, "python3", "-c", rgwNativeGatewayPeerInspector)
 		if err != nil {
+			last.record(nil, err)
 			return false, nil
 		}
 		parsed, err := rgwNativeParsePeers(raw)
+		last.record(parsed, err)
 		if err != nil {
 			return false, err
 		}
