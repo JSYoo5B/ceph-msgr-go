@@ -54,25 +54,18 @@ type FakeMon struct {
 	OnRotating func(conn *FakeMonConn, n int) bool // false withholds the reply
 	// MonMap overrides the minimum release and FSID for each connection
 	// indexed from zero. A nil callback selects release 20 and Fsid.
-	MonMap func(index int) (release uint8, fsid [16]byte)
-	// Reports records incoming MMonMgrReport messages.
-	// Wrap optionally wraps the MON side of each connection.
-	Reports []message.Message
-	Wrap    func(net.Conn) net.Conn
-	// A zero Entity selects MGR, "x" and cephx.MgrDaemonServices for
-	// Entity, Name and Services respectively.
-	// ExtraTickets overrides clienttest.ServiceTickets for initial and
-	// renewed service tickets.
-	// ServerFeatures overrides the SERVER_IDENT features when nonzero.
-	// Idents records the CLIENT_IDENTs of authenticated sessions.
-	// Received records messages other than MMgrBeacon, MMonMgrReport and MAuth.
-	Entity         uint32
-	Name           string
-	Services       uint32
+	MonMap  func(index int) (release uint8, fsid [16]byte)
+	Reports []message.Message       // MMonMgrReport messages
+	Wrap    func(net.Conn) net.Conn // optional MON-side connection wrapper
+	// A zero Entity selects MGR, "x" and cephx.MgrDaemonServices.
+	Entity   uint32
+	Name     string
+	Services uint32
+	// ExtraTickets overrides initial and renewed service tickets.
 	ExtraTickets   func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
-	ServerFeatures uint64
-	Idents         []ClientIdent
-	Received       []message.Message
+	ServerFeatures uint64            // nonzero overrides SERVER_IDENT
+	Idents         []ClientIdent     // authenticated CLIENT_IDENTs
+	Received       []message.Message // all except MMgrBeacon, MMonMgrReport and MAuth
 }
 
 // ClientIdent is one CLIENT_IDENT a fake peer received.
@@ -411,4 +404,11 @@ func CheckMonitorReplacement(t *testing.T, f *FakeMon, snapshot func() (uint64, 
 		runtime.Gosched()
 	}
 	t.Fatal(ctx.Err())
+}
+
+// SetRelease selects the MON minimum and the matching SERVER_IDENT mask.
+// Call it before serving the first connection.
+func (f *FakeMon) SetRelease(major byte) {
+	f.MonMap = func(int) (uint8, [16]byte) { return major, f.Fsid }
+	f.ServerFeatures = clienttest.Profile(major).Supported
 }

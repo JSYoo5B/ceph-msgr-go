@@ -20,7 +20,7 @@ import (
 // answered a SESSION_RECONNECT without resuming the session.
 var ErrSessionNotResumed = errors.New("mock MDS answered SESSION_RECONNECT without resuming")
 
-// MDSMonitor is the synthetic MON, with a fixed FSID and release. It accepts
+// MDSMonitor is the synthetic MON, with a fixed FSID and a default release of 20. It accepts
 // only MON handshake options, sends a MonMap and an MgrMap, answers keepalives and
 // answers every MON command with an empty success.
 func MDSMonitor(conn net.Conn, cfg Peer) error {
@@ -28,6 +28,15 @@ func MDSMonitor(conn net.Conn, cfg Peer) error {
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	if cfg.Role != 1 {
 		return errors.New("MDS monitor requires MON role")
+	}
+	release := cfg.Release
+	if release == 0 {
+		release = 20
+	}
+	cfg.Release = 0
+	p := Profile(release)
+	if cfg.ServerFeatures == 0 {
+		cfg.ServerFeatures = p.Supported
 	}
 	r, w, err := Authenticate(conn, cfg)
 	if err != nil {
@@ -39,10 +48,10 @@ func MDSMonitor(conn net.Conn, cfg Peer) error {
 		m.Sequence, m.Priority, m.Version, m.CompatVersion = seq, 127, 1, 1
 		return w.Write(transport.MessageFrame(m))
 	}
-	if err := send(message.Message{Type: ceph.MonMapMessage, Front: MonMap(20, [16]byte{1})}); err != nil {
+	if err := send(message.Message{Type: ceph.MonMapMessage, Front: MonMap(release, [16]byte{1})}); err != nil {
 		return err
 	}
-	if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
+	if err := send(message.Message{Type: ceph.MgrMapMessage, Front: p.Manager(1, 99, 6800)}); err != nil {
 		return err
 	}
 	for {

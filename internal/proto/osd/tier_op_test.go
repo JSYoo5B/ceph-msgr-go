@@ -116,17 +116,20 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := tierOpUnitRequest(ceph.OSDOpTierFlush)
 			edit(&r)
-			if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
-				t.Fatal("invalid tier request encoded", err)
-			}
-			if _, err := EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
-				t.Fatal("invalid tier request encoded by v8", err)
+			for version, encode := range inactiveCopyFromEncoders() {
+				if _, err := encode(r); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+					t.Fatal("invalid tier request encoded", version, err)
+				}
 			}
 		})
 	}
 	// An erasure-coded shard is never targeted.
 	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
-		if _, err := EncodeRequestV8(RoutedRequest{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+		r := RoutedRequest{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}
+		if _, err := EncodeRequestV9(r, tierOpFeatures[9], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+			t.Fatalf("v9 %#x shard: %v", code, err)
+		}
+		if _, err := EncodeRequestV8(r, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 			t.Fatalf("%#x encoded for an erasure-coded shard: %v", code, err)
 		}
 	}

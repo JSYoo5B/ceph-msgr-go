@@ -19,19 +19,34 @@ import (
 
 func mockOptions(t *testing.T, release byte, fsid [16]byte) Options {
 	t.Helper()
-	key, _ := clienttest.CredentialKey(t)
-	return Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(t, release, fsid)}
+	key, cred := clienttest.CredentialKey(t)
+	if release < 19 {
+		key, cred = clienttest.AESCredential(t)
+	}
+	return Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.DialerWithCredential(t, release, fsid, cred)}
 }
 
 func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
+	for release := byte(17); release <= 21; release++ {
+		t.Run(fmt.Sprint(release), func(t *testing.T) { testControlRelease(t, release) })
+	}
+}
+func testControlRelease(t *testing.T, release byte) {
 	fsid := [16]byte{1, 2, 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, mockOptions(t, 20, fsid))
+	opts := mockOptions(t, release, fsid)
+	c, err := Dial(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
+	if mon, err := c.WaitMonMap(ctx, 0); err != nil || mon.MinimumRelease != release || mon.MapEpoch != 1 {
+		t.Fatal(mon, err)
+	}
+	if mgr, err := c.WaitMgrMap(ctx, 0); err != nil || mgr.GlobalID != 99 || mgr.MapEpoch != 1 {
+		t.Fatal(mgr, err)
+	}
 	input := []byte{0, 0xff, 0x7f}
 	command := ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input}
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
