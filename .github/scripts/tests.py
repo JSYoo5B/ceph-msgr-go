@@ -718,6 +718,8 @@ def pull_images(entry, cases):
     for name in entry["cases"]:
         case = cases[name]
         if case.mixed:
+            if case.words["ceph"] != release:
+                raise ValueError("job for %s contains a mixed case for %s" % (release, case.words["ceph"]))
             patches.update(case.mixed.values())
     for patch in sorted(patches):
         pull(IMAGES.get(patch, "quay.io/ceph/ceph:v" + patch))
@@ -788,7 +790,7 @@ def main(argv=None):
     for command, text in (("list", "print the chosen tests"), ("plan", "print the jobs of a CI run"),
                           ("run", "run the chosen tests here")):
         child = commands.add_parser(command, help=text)
-        child.add_argument("words", nargs="*", help="smoke, all, an area, or a test name pattern")
+        child.add_argument("words", nargs="*", help="smoke, mixed, all, an area, or a test name pattern")
         child.add_argument("--release", action="append", help="Ceph release, or all for %s; default %s" % (", ".join(RELEASES), DEFAULT))
         if command != "run":
             child.add_argument("--changed", metavar="BASE", help="what a pull request onto BASE runs")

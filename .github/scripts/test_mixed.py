@@ -36,6 +36,9 @@ class Mixed(unittest.TestCase):
             wrong = next(p for p in tests.RELEASES if p != release)
             with self.assertRaises(ValueError):
                 tests.select([name], self.cases, self.others, wrong)
+            with mock.patch.object(tests, "pull") as pull, self.assertRaises(ValueError):
+                tests.pull_images(tests.job([name], "old plan", wrong), self.cases)
+            pull.assert_not_called()
             entry = tests.job([name], "least run tests", release)
             for peer in set(case.mixed.values()) - {release}:
                 self.assertIn(peer, entry["name"])
