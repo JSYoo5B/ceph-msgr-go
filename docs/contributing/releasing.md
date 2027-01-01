@@ -67,6 +67,9 @@ and bring it over with `git cherry-pick -x`. Keep next-version work off the line
    intended version. Check the support floors and tested patches in README,
    SPEC and [CI](ci.md#tested-releases) separately. List the actual patches,
    advisory results and verified mixed combinations in the notes.
+   Check the client MON floor (Quincy, 17) separately from the daemon
+   floor (Tentacle, 20). Update the upgrade guide when failover, peer
+   requirements or the steps to reopen a session change.
    Require successful Weekly (including macOS, Windows and fuzzing) and
    Tests with `smoke`, reference release and `ubuntu-24.04-arm` on the
    candidate commit. Dispatch both on its source branch, verify each run's

@@ -46,5 +46,5 @@
 // the client offers snappy and zstd and honors the peer's selection.
 // The frame limit bounds decompression before allocation. There is no
 // secure-mode compression or zlib codec. The pinned daemons declined
-// compression in client tests, so live compressed frames remain unverified.
+// compression in client tests. The reference daemon selects it only for OSD peers.
 package control

@@ -563,10 +563,10 @@ a synthetic round trip, setup success or a skipped required case.
 | Ceph family | First supported patch | Target scope | Implementation | Native verification |
 | --- | --- | --- | --- | --- |
 | Tentacle (20.2) | v20.2.4 | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | v21.2.2 | Clients and existing daemon roles | Caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
-| Squid (19.2) | v19.2.8 | Clients only | AES and AES256K | 11 AES client cases |
-| Reef (18.2) | v18.2.7 | Clients only | AES only, no v9 requests | 10 AES client cases |
-| Quincy (17.2) | v17.2.8 | Clients only | AES only, no v9 requests, no CephFS fscrypt fields | 12 AES client cases |
+| Umbrella (21.2) | v21.2.2 | Clients and existing daemon roles | Caps 13 and inode 9 | Selected client and daemon control paths, OSD recovery, backfill and a Go primary |
+| Squid (19.2) | v19.2.8 | Clients only | AES and AES256K | Selected AES client paths |
+| Reef (18.2) | v18.2.7 | Clients only | AES only, no v9 requests | Selected AES client paths |
+| Quincy (17.2) | v17.2.8 | Clients only | AES only, no v9 requests, no CephFS fscrypt fields | Selected AES client paths |
 | Pacific (16.2) and earlier | None | None. Dial refuses them | None | None |
 
 Support of a family starts at its first supported patch and includes the later
@@ -728,6 +728,8 @@ The authenticated MonMap must report `min_mon_release >= 17` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
+See [Client upgrades](README.md#client-upgrades) for profile selection,
+MON recovery and replacing MGR registrations and MDS sessions.
 
 The MDS role admits Quincy CephFS client messages on Tentacle and
 Umbrella clusters. This does not lower the minimum release for daemon
@@ -860,6 +862,8 @@ compression and zlib are deferred. Bound decompression and each logical segment;
 small uncompressed frames can coexist with compressed frames. Native codec/frame
 round trips are not live compression interoperability. On the selected CRC
 CLIENT profile, MON and OSD decline the zstd and Snappy offer and serve commands.
+The reference daemon selects compression only for an OSD peer
+(`src/msg/compressor_registry.cc`).
 
 Daemon roles default to no offer. The OSD role can offer and accept methods
 for OSD peers on CRC connections. Each transport negotiates afresh, including
