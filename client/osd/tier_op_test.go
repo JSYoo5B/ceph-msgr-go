@@ -5,14 +5,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -128,7 +129,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 // request input with its placement and the request-flag offset of the front.
 func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Connection, *osdTestPeer, context.Context, *atomic.Uint32, Request, int) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := osdTestContext(t)
 	input := osdValidationRequest()
 	input.ClientIncarnation = 23
 	input.Operations = []Operation{{Code: code}}
@@ -145,7 +146,7 @@ func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Conne
 		if err != nil {
 			t.Fatal(err)
 		}
-		return o, <-peers, ctx, dials, input, 8
+		return o, nextOSDPeer(t, peers), ctx, dials, input, 8
 	}
 	_, o, peer, ctx, dials := replicatedReplyV8ProfileOpen(t, profile)
 	input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}

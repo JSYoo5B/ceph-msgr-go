@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"runtime"
 	"sync/atomic"
@@ -21,95 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// readInto requires disjoint destinations with sufficient length. Only the
-// waiting goroutine writes returned prefixes after full vector validation.
-// Errors preserve available raw output and leave destinations untouched.
-func readInto(ctx context.Context, request func(context.Context, Request) (Reply, error), in Request, dst [][]byte) (Reply, error) {
-	if len(dst) != len(in.Operations) {
-		return Reply{}, io.ErrShortBuffer
-	}
-	for i, op := range in.Operations {
-		if op.Code != Read {
-			return Reply{}, errors.New("expected read")
-		}
-		if op.Length > uint64(len(dst[i])) {
-			return Reply{}, io.ErrShortBuffer
-		}
-	}
-	r, err := request(ctx, in)
-	if err == nil {
-		for i, op := range r.Operations {
-			if op.Result >= 0 {
-				copy(dst[i], op.Data)
-			}
-		}
-	}
-	return r, err
-}
-
-func TestReadIntoCompletion(t *testing.T) {
-	in, _ := payloadVector(t, "compound", 8)
-	dst := [][]byte{[]byte("....."), []byte(".....")}
-	short := [][]byte{dst[0], dst[1][:3]}
-	if _, err := readInto(t.Context(), nil, in, short); !errors.Is(err, io.ErrShortBuffer) {
-		t.Fatal(err)
-	}
-	o := nativeReplyV8Connection(control.OSDProfileObjectHash)
-	req, err := o.requestInput(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prepared, err := o.prepare(req, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Authentication and close failures yield no reply at this boundary.
-	authErr := errors.New("authentication failed")
-	for _, cause := range []error{&Error{Code: -5}, authErr, messenger.ErrClosed, nil} {
-		request := func(context.Context, Request) (Reply, error) {
-			if cause == authErr || cause == messenger.ErrClosed {
-				return Reply{}, cause
-			}
-			var m message.Message
-			if cause != nil {
-				m = osdXattrSyntheticReply(t, in.Operations, [][]byte{{1, 1}, nil}, []int32{2, -5}, -5, 0)
-			} else {
-				m = osdXattrSyntheticReply(t, in.Operations, [][]byte{{1, 1}, {2, 2, 2, 2}}, []int32{2, 4}, 0, 0)
-			}
-			decoded, err := o.decodeObjectReply(m, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := prepared.ValidateReply(decoded, false); err != nil {
-				t.Fatal(err)
-			}
-			return publicOSDReply(decoded), cause
-		}
-		got, err := readInto(t.Context(), request, in, dst)
-		if err != cause {
-			t.Fatal(err)
-		}
-		if cause != nil {
-			if string(dst[0]) != "....." || string(dst[1]) != "....." {
-				t.Fatal("modified destination on error")
-			}
-			var server *Error
-			if errors.As(err, &server) && !bytes.Equal(got.RawData, []byte{1, 1}) {
-				t.Fatal("lost partial output")
-			}
-			continue
-		}
-		if !bytes.Equal(dst[0], []byte{1, 1, '.', '.', '.'}) || !bytes.Equal(dst[1], []byte{2, 2, 2, 2, '.'}) {
-			t.Fatal(dst)
-		}
-		clear(dst[0])
-		if got.RawData[0] != 1 {
-			t.Fatal("destination aliases raw data")
-		}
-	}
-}
-
-func TestReadIntoReuseAfterSentCancellation(t *testing.T) {
+func TestReadReplyOwnershipAfterLateCompletion(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -117,50 +28,90 @@ func TestReadIntoReuseAfterSentCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	for _, kind := range []string{"read", "compound"} {
-		in, m := payloadVector(t, kind, 4096)
-		dst := make([][]byte, len(in.Operations))
-		for i, op := range in.Operations {
-			dst[i] = make([]byte, op.Length)
-		}
-		call, stop := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { _, err := readInto(call, o.Request, in, dst); done <- err }()
-		sent := peer.next(t)
-		stop()
-		var uncertain *messenger.OutcomeUnknownError
-		if err := <-done; !errors.Is(err, context.Canceled) || !errors.As(err, &uncertain) {
-			t.Fatal(err)
-		}
-		reused := make(chan struct{})
-		go func() {
-			defer close(reused)
-			for _, d := range dst {
-				for i := range d {
-					d[i] = 9
+		t.Run(kind, func(t *testing.T) {
+			in, reply := payloadVector(t, kind, 4096)
+			request := func(call context.Context) <-chan clienttest.Result[Reply] {
+				return clienttest.Go(func() (Reply, error) { return o.Request(call, in) })
+			}
+			await := func(done <-chan clienttest.Result[Reply]) clienttest.Result[Reply] {
+				t.Helper()
+				select {
+				case r := <-done:
+					return r
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+					return clienttest.Result[Reply]{}
 				}
 			}
-		}()
-		m.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, m); err != nil {
-			t.Fatal(err)
-		}
-		<-reused
-		// A later completion on the same session orders processing of the late reply.
-		go func() { _, err := o.Request(ctx, in); done <- err }()
-		m.Transaction = peer.next(t).Transaction
-		if err := osdMapsWrite(peer, m); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-		for _, d := range dst {
-			if !bytes.Equal(d, bytes.Repeat([]byte{9}, len(d))) {
-				t.Fatal("late reply wrote through reused destination")
+			deliver := func(m message.Message, tid uint64) {
+				t.Helper()
+				m.Transaction = tid
+				if err := osdMapsWrite(peer, m); err != nil {
+					t.Fatal(err)
+				}
 			}
+			first := request(ctx)
+			deliver(reply, peer.next(t).Transaction)
+			owned := await(first)
+			if owned.Err != nil || !bytes.Equal(owned.Value.RawData, reply.Data) || len(owned.Value.Operations) != len(in.Operations) {
+				t.Fatal("read", owned.Err)
+			}
+			call, stop := context.WithCancel(ctx)
+			defer stop()
+			pending := request(call)
+			tid := peer.next(t).Transaction
+			stop()
+			canceled := await(pending)
+			var uncertain *messenger.OutcomeUnknownError
+			if !errors.Is(canceled.Err, context.Canceled) || !errors.As(canceled.Err, &uncertain) || canceled.Value.Submission.Transaction != tid {
+				t.Fatal(canceled)
+			}
+			for _, op := range owned.Value.Operations {
+				clear(op.Data)
+			}
+			deliver(reply, tid)
+			// A later completion orders processing of the canceled request's reply.
+			last := request(ctx)
+			deliver(reply, peer.next(t).Transaction)
+			got := await(last)
+			if got.Err != nil || !bytes.Equal(got.Value.RawData, reply.Data) {
+				t.Fatal("next read", got.Err)
+			}
+			for i, op := range owned.Value.Operations {
+				if len(op.Data) != int(in.Operations[i].Length) || !bytes.Equal(op.Data, make([]byte, len(op.Data))) {
+					t.Fatal("previous read overwritten", i)
+				}
+			}
+		})
+	}
+}
+
+func TestCompoundReadRetainsPartialOutputOnError(t *testing.T) {
+	c, peers, _ := osdTestClient(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := nextOSDPeer(t, peers)
+	in, _ := payloadVector(t, "compound", 8)
+	done := clienttest.Go(func() (Reply, error) { return o.Request(ctx, in) })
+	m := osdXattrSyntheticReply(t, in.Operations, [][]byte{{1, 1}, nil}, []int32{2, -5}, -5, 0)
+	m.Transaction = peer.next(t).Transaction
+	if err := osdMapsWrite(peer, m); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-done:
+		var server *Error
+		if !errors.As(got.Err, &server) || server.Code != -5 || !bytes.Equal(got.Value.RawData, []byte{1, 1}) {
+			t.Fatal(got)
 		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }
 
@@ -179,7 +130,7 @@ func BenchmarkReadDestination(b *testing.B) {
 			}
 			r := publicOSDReply(decoded)
 			request := func(context.Context, Request) (Reply, error) { return r, nil }
-			for _, mode := range []string{"owned", "consumer-copy", "read-into"} {
+			for _, mode := range []string{"owned", "consumer-copy"} {
 				b.Run(fmt.Sprintf("%s/%d/%s", kind, size, mode), func(b *testing.B) {
 					var dst [][]byte
 					if mode != "owned" {
@@ -189,20 +140,14 @@ func BenchmarkReadDestination(b *testing.B) {
 					}
 					ctx := b.Context()
 					for b.Loop() {
-						if mode == "read-into" {
-							if _, err := readInto(ctx, request, in, dst); err != nil {
-								b.Fatal(err)
-							}
-						} else {
-							reply, err := request(ctx, in)
-							if err != nil {
-								b.Fatal(err)
-							}
-							for i, d := range dst {
-								copy(d, reply.Operations[i].Data)
-							}
-							runtime.KeepAlive(reply)
+						reply, err := request(ctx, in)
+						if err != nil {
+							b.Fatal(err)
 						}
+						for i, d := range dst {
+							copy(d, reply.Operations[i].Data)
+						}
+						runtime.KeepAlive(reply)
 					}
 					copied := 0
 					for i, d := range dst {

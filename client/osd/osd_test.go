@@ -1,19 +1,23 @@
 package osd
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
@@ -21,11 +25,13 @@ import (
 )
 
 type osdTestPeer struct {
-	conn     net.Conn
-	writer   *transport.Writer
-	requests chan message.Message
-	done     chan struct{}
-	seq      uint64
+	features   uint64
+	credential []byte
+	conn       net.Conn
+	writer     *transport.Writer
+	requests   chan message.Message
+	done       chan struct{}
+	seq        uint64
 	// nonce and globalSeq are the client's ClientIdent address nonce and
 	// global sequence, set before the first request is delivered.
 	nonce     uint32
@@ -35,7 +41,7 @@ type osdTestPeer struct {
 func (p *osdTestPeer) serve() error {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4,
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4, ServerFeatures: p.features, Credential: p.credential,
 		ClientAddresses: func(addresses []ceph.Address) {
 			if len(addresses) == 1 {
 				p.nonce = addresses[0].Nonce
@@ -139,7 +145,18 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 
 func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
 	t.Helper()
-	options := controltest.Options(t, 20, [16]byte{1})
+	// Native request vectors pin the narrow object-hash feature set.
+	return osdCluster(t, 20, 0, control.OSDProfileObjectHash)
+}
+func osdCluster(t *testing.T, mon, osd byte, profile control.OSDProfile) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
+	t.Helper()
+	var features uint64
+	if osd != 0 {
+		features = clienttest.Profile(osd).Supported
+	}
+	options := controltest.Options(t, mon, [16]byte{1})
+	key, credential := clienttest.AESCredential(t)
+	options.Key, options.OSDProfile = key, profile
 	options.EnableOSD, options.MaxOSDConnections = true, 1
 	peers := make(chan *osdTestPeer, 4)
 	var dials atomic.Uint32
@@ -150,11 +167,11 @@ func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.
 		client, server := net.Pipe()
 		if endpoint == "192.0.2.1:6804" {
 			dials.Add(1)
-			peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
+			peer := &osdTestPeer{features: features, credential: credential, conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 			peers <- peer
 			peertest.Run(t, server, peer.serve)
 		} else {
-			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
+			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: mon, ServerFeatures: clienttest.Profile(mon).Supported, Credential: credential, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		}
 		return client, nil
 	}
@@ -306,5 +323,67 @@ func (p *osdTestPeer) requireNoRequest(t *testing.T, o *Connection) {
 	case m := <-p.requests:
 		t.Fatalf("unexpected OSD frame at shutdown, type %d transaction %d", m.Type, m.Transaction)
 	default:
+	}
+}
+
+func osdTestContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func nextOSDPeer(t *testing.T, peers <-chan *osdTestPeer) *osdTestPeer {
+	t.Helper()
+	select {
+	case p := <-peers:
+		return p
+	case <-time.After(5 * time.Second):
+		t.Fatal("no OSD peer")
+	}
+	return nil
+}
+
+func TestOSDReleaseRequests(t *testing.T) {
+	for _, pair := range [][2]byte{{17, 17}, {18, 18}, {19, 19}, {20, 20}, {21, 21}, {19, 18}, {18, 19}} {
+		mon, osd := pair[0], pair[1]
+		t.Run(fmt.Sprintf("mon%d-osd%d", mon, osd), func(t *testing.T) {
+			profile := control.OSDProfileReplicatedPGReplyV8
+			if mon >= 19 {
+				profile = control.OSDProfileReplicatedPGRequestV9ReplyV8
+			}
+			c, peers, dials := osdCluster(t, mon, osd, profile)
+			ctx := osdTestContext(t)
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
+			if mon >= 19 && osd < 19 {
+				if o != nil || !errors.Is(err, ceph.ErrFeatures) {
+					t.Fatal("OSD missing SERVER_SQUID", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer := nextOSDPeer(t, peers)
+			input := backoffTransportRequest()
+			input.Object.Name = "object"
+			input.Placement.PG.Seed = 7
+			done := clienttest.Go(func() (Reply, error) { return o.Request(ctx, input) })
+			sent := peer.next(t)
+			assertReplicatedRequestProfile(t, profile, sent)
+			reply := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
+			reply.Transaction = sent.Transaction
+			if err := osdMapsWrite(peer, reply); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case got := <-done:
+				if got.Err != nil || !bytes.Equal(got.Value.RawData, []byte{42}) || got.Value.Submission.Transaction != sent.Transaction || dials.Load() != 1 {
+					t.Fatal(got)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		})
 	}
 }

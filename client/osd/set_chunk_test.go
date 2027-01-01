@@ -2,17 +2,17 @@ package osd
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -113,7 +113,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			var o *Connection
 			var peer *osdTestPeer
 			var dials *atomic.Uint32
-			ctx := context.Background()
+			ctx := osdTestContext(t)
 			input := osdValidationRequest()
 			input.ClientIncarnation = 23
 			input.Operations = []Operation{setChunkTestOperation()}
@@ -124,7 +124,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 				if o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"}); err != nil {
 					t.Fatal(err)
 				}
-				peer, dials = <-peers, d
+				peer, dials = nextOSDPeer(t, peers), d
 			} else {
 				_, o, peer, ctx, dials = replicatedReplyV8ProfileOpen(t, profile)
 				input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -196,7 +196,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
 				var o *Connection
 				var peer *osdTestPeer
-				ctx := context.Background()
+				ctx := osdTestContext(t)
 				input := osdValidationRequest()
 				input.Operations = []Operation{setChunkTestOperation()}
 				if profile == control.OSDProfileObjectHash {
@@ -205,7 +205,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 					if o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"}); err != nil {
 						t.Fatal(err)
 					}
-					peer = <-peers
+					peer = nextOSDPeer(t, peers)
 				} else {
 					_, o, peer, ctx, _ = replicatedReplyV8ProfileOpen(t, profile)
 					input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}

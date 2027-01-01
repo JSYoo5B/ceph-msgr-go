@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -41,11 +42,11 @@ func decodeOSDTell(t *testing.T, m message.Message) ([16]byte, []string) {
 
 func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	pg := CommandPG{Pool: 2, Seed: 0x1f, Primary: 0, MapEpoch: 9}
 	for _, tc := range []struct {
 		name string
@@ -79,14 +80,10 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			} else {
 				result, err = o.Command(ctx, ceph.Command{JSON: []byte(tc.json), Input: tc.in})
 			}
-			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (CommandSubmission{}) || refOf(c).osdConns().next.Load() != before {
+			if err == nil || tc.want == nil && err.Error() != "ceph: command JSON requires a string prefix" || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (CommandSubmission{}) || refOf(c).osdConns().next.Load() != before {
 				t.Fatalf("invalid OSD command reached submission: %+v %v", result, err)
 			}
-			select {
-			case m := <-peer.requests:
-				t.Fatalf("invalid OSD command was transmitted as %d", m.Type)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
@@ -102,7 +99,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	type response struct {
 		result CommandResult
 		err    error
@@ -137,8 +134,8 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 		t.Fatal("OSD command failed the shared session", o.session.Err())
 	}
 	_ = o.Close()
-	if err := <-objectDone; err != nil {
-		t.Logf("worker exited with %v", err)
+	if err := <-objectDone; !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal("started request", err)
 	}
 }
 
@@ -184,7 +181,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			type response struct {
 				result CommandResult
 				err    error
@@ -238,23 +235,19 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			if dials.Load() != 1 {
 				t.Fatal("OSD command automatically reconnected")
 			}
-			select {
-			case replay := <-peer.requests:
-				t.Fatal("OSD command was resent", replay.Type, replay.Transaction)
-			default:
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
 }
 
 func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	ctx, cancel := context.WithCancel(context.Background())
+	peer := nextOSDPeer(t, peers)
+	ctx, cancel := context.WithCancel(osdTestContext(t))
 	type response struct {
 		result CommandResult
 		err    error
@@ -290,11 +283,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 		t.Fatal("late reply corrupted the next OSD command", got.result, got.err)
 	}
 	_ = o.Close()
-	select {
-	case replay := <-peer.requests:
-		t.Fatal("OSD command replayed after cancellation", replay.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }
 
 func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
@@ -305,7 +294,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	done := make(chan error, 1)
 	go func() { _, err := o.Request(ctx, osdTestRequest()); done <- err }()
 	m := peer.next(t)

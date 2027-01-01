@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,18 +64,22 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	if err := next.preflightWatchReconnect(nextRoute, cookie); err != nil {
 		t.Fatal("v9 preflight refused", err)
 	}
-	for _, edit := range []func(*Request){
-		func(r *Request) { r.MapEpoch = 0 },
-		func(r *Request) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
-		func(r *Request) { r.Placement.PG.Pool++ },
+	for name, edit := range map[string]func(*Request){
+		"epoch":   func(r *Request) { r.MapEpoch = 0 },
+		"time":    func(r *Request) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
+		"pool":    func(r *Request) { r.Placement.PG.Pool++ },
+		"primary": func(r *Request) { r.Placement.Primary++ },
 	} {
 		bad := nextRoute
 		bad.Placement = cloneOSDPlacement(nextRoute.Placement)
 		edit(&bad)
 		before := refOf(c).osdConns().next.Load()
 		w, result, err := next.ReconnectWatch(ctx, watch.w, bad)
-		if w != nil || err == nil || result.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
-			t.Fatal("failed preflight submitted", result, err)
+		if w != nil || !errors.Is(err, cephosd.ErrRequest) || result.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
+			t.Fatal(name, "failed preflight submitted or returned wrong cause", result, err)
+		}
+		if (name == "pool" || name == "primary") && !strings.Contains(err.Error(), "explicit PG and connection primary") {
+			t.Fatal(name, err)
 		}
 		client.Of(c).Mu.Lock()
 		unchanged := watch.w.registration.owner == watch.w.WatchStream && watch.w.registration.generation == 7 && watch.w.terminal == nil && (next.watchState == nil || len(next.watchState.streams) == 0)
