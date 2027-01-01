@@ -122,8 +122,16 @@ def check_inputs(proof, driver, archived):
         expected["osd_alloc_hint_native_encoder.py"] = proof["build_driver_sha256"]
     if "bootstrap_driver_sha256" in proof:
         expected["osd_alloc_hint_native_encoder.py"] = proof["bootstrap_driver_sha256"]
+    if not archived:
+        includes = driver.with_suffix(".cc").read_text()
+        vector = '#include "native_vector.h"' in includes
+        if vector != ("vector_header_sha256" in proof) or (
+                vector or '#include "native_bytes.h"' in includes) != ("bytes_header_sha256" in proof):
+            raise ValueError(f"{driver} unexpected shared encoder headers")
     if "vector_header_sha256" in proof:
         expected["native_vector.h"] = proof["vector_header_sha256"]
+    if "bytes_header_sha256" in proof:
+        expected["native_bytes.h"] = proof["bytes_header_sha256"]
     for file, value in expected.items():
         if value not in archived.get(file, {}).values() and value != sdk.digest(TOOLS / file):
             raise ValueError(f"{driver} unknown input {file}")

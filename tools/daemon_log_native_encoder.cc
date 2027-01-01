@@ -4,6 +4,7 @@
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
+#include "native_bytes.h"
 #include "native_features.h"
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
@@ -28,11 +29,7 @@ const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 void require(bool condition, const std::string& reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -49,7 +46,7 @@ void header_file(const std::string& name, const ceph_msg_header& h, const ceph_m
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
 }
 
@@ -67,9 +64,9 @@ std::string emit(const std::string& name, Message* message, uint64_t features, u
   if (h.type != type || h.version != version || h.compat_version != compat)
     std::cout << "ENVELOPE " << name << " " << h.type << " " << h.version << "/" << h.compat_version << "\n";
   header_file(name, h, message->get_footer(), message, h.version);
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << " data=" << uint32_t(h.data_len) << "\n";
   return message->get_payload().to_str();
@@ -93,7 +90,7 @@ boost::intrusive_ptr<T> redecode(const Message& source, unsigned version = 0) {
 constexpr uint64_t mgr_features = 0x2f050e90f2a5aa36ULL;
 
 void exchange(const std::string& role, const std::string& name, entity_name_t rank, uint64_t features) {
-  write(root / (role + ".mask"), std::to_string(features));
+  native_vector::write_segment(root / (role + ".mask"), std::to_string(features));
   auto id = fsid();
   auto log = ceph::make_message<MLog>(id);
   entity_addr_t address;

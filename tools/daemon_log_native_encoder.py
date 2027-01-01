@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate daemon daemon log vectors in the pinned disposable Ceph image.
+"""Generate daemon log vectors in the pinned disposable Ceph image.
 
 Mount tools at /tools and an empty writable directory at /work. Run
 python3 /tools/daemon_log_native_encoder.py --work /work --wrapper

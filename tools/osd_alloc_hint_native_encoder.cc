@@ -26,8 +26,6 @@
 namespace {
 constexpr uint64_t features = native_policy::OSDFeatures;
 
-using native_vector::write_segment;
-
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
   result.append(bytes);
@@ -81,8 +79,6 @@ std::vector<OSDOp> single_hint(uint64_t object_size, uint64_t write_size,
 }
 
 using native_vector::hex;
-
-using native_vector::verify_operations;
 
 void write_decoder_receipt(const std::filesystem::path& root,
                            const std::string& name,
@@ -145,52 +141,7 @@ void emit(const std::filesystem::path& root, const std::string& name,
   native_vector::emit(root, name, message, features);
 }
 
-
-void decode_request(const std::filesystem::path& root, const std::string& name,
-                    const MOSDOp& source) {
-  auto decoded = ceph::make_message<MOSDOp>();
-  decoded->set_header(source.get_header());
-  ceph::buffer::list payload(source.get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(source.get_data());
-  decoded->decode_payload();
-  verify_operations(source.ops, decoded->ops, false);
-  write_decoder_receipt(root, name, decoded->ops, false);
-  // This separately decoded object is never passed to an encoder.
-}
-
-void reply(const std::filesystem::path& root, const std::string& name,
-           std::vector<OSDOp> input, std::vector<OSDOp> outputs,
-           int aggregate_result, int acktype, eversion_t replay,
-           version_t user) {
-  auto req = request(std::move(input));
-  req->encode_payload(features);
-  // Public constructor keeps request mode bits and replaces only completion
-  // flags. The acktype is an explicit logical input of each vector.
-  auto response = ceph::make_message<MOSDOpReply>(req.get(), aggregate_result, 11,
-      acktype, false);
-  response->set_reply_versions(replay, user);
-  // Public claim_ops supplies the input union echoes and explicit logical
-  // per-op results. SETALLOCHINT and WRITEFULL produce no output. No live
-  // hint recording, object store hint, staging or durability is established.
-  for (auto& op : outputs) op.indata.clear();
-  response->claim_ops(outputs);
-  emit(root, name, *response);
-  std::vector<OSDOp> encoded_ops;
-  response->claim_ops(encoded_ops);  // Extract encoded ops; never re-encode.
-  auto decoded = ceph::make_message<MOSDOpReply>();
-  decoded->set_header(response->get_header());
-  ceph::buffer::list payload(response->get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(response->get_data());
-  decoded->decode_payload();
-  if (decoded->get_result() != aggregate_result || decoded->get_tid() != 77)
-    throw std::runtime_error("native reply decoder changed result or TID");
-  std::vector<OSDOp> decoded_ops;
-  decoded->claim_ops(decoded_ops);
-  verify_operations(encoded_ops, decoded_ops, true);
-  write_decoder_receipt(root, name, decoded_ops, true);
-}
+constexpr native_vector::OperationCodec codec{features, emit, write_decoder_receipt};
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -200,7 +151,7 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(root);
     auto req = request(all_operations());
     emit(root, "alloc-hint-native-request-v6-all", *req);
-    decode_request(root, "alloc-hint-native-request-v6-all", *req);
+    codec.decode_request(root, "alloc-hint-native-request-v6-all", *req);
 
     // The SETALLOCHINT handler (PrimaryLogPG.cc 6717-6730) sets result 0 and
     // stages the hint; the vector commits: set_reply_versions(at_version,
@@ -208,7 +159,7 @@ int main(int argc, char** argv) {
     // (4387). The logical versions are 11'20 and 20.
     auto input = all_operations();
     auto output = input;
-    reply(root, "alloc-hint-native-reply-v6-success", input, output, 0,
+    codec.reply(root, "alloc-hint-native-reply-v6-success", request(input), output, 0,
           CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(11, 20), 20);
 
     // Logical older-OSD shape: an unrecognized opcode takes the do_osd_ops
@@ -221,7 +172,7 @@ int main(int argc, char** argv) {
     auto failok_input = operations(std::move(failok));
     auto failok_output = failok_input;
     failok_output[0].rval = -EOPNOTSUPP;
-    reply(root, "alloc-hint-native-reply-v6-failok-refused", failok_input,
+    codec.reply(root, "alloc-hint-native-reply-v6-failok-refused", request(failok_input),
           failok_output, 0, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK,
           eversion_t(11, 20), 20);
 
@@ -234,7 +185,7 @@ int main(int argc, char** argv) {
     auto enospc_input = single_hint(4194304, 65536, hint_flags);
     auto enospc_output = enospc_input;
     enospc_output[0].rval = -ENOSPC;
-    reply(root, "alloc-hint-native-reply-v6-enospc", enospc_input, enospc_output,
+    codec.reply(root, "alloc-hint-native-reply-v6-enospc", request(enospc_input), enospc_output,
           -ENOSPC, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(11, 20), 19);
 
     // Maximum sizes and all eleven pinned flag bits in the echoed union, on
@@ -242,7 +193,7 @@ int main(int argc, char** argv) {
     constexpr uint64_t max = std::numeric_limits<uint64_t>::max();
     auto max_input = single_hint(max, max, all_hint_flags);
     auto max_output = max_input;
-    reply(root, "alloc-hint-native-reply-v6-max", max_input, max_output, 0,
+    codec.reply(root, "alloc-hint-native-reply-v6-max", request(max_input), max_output, 0,
           CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(11, 20), 20);
     return 0;
   } catch (const std::exception& error) {

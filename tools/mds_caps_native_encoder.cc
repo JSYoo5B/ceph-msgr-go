@@ -19,6 +19,7 @@
 // encoder in the Client::_encode_filelocks layout. The receipts report what
 // separate default-constructed native objects decoded, not the wrapper's
 // input constants.
+#include "native_bytes.h"
 #include "messages/MClientCaps.h"
 #include "messages/MClientCapRelease.h"
 #include "messages/MClientLease.h"
@@ -54,29 +55,9 @@ constexpr uint64_t features = CEPH_FEATURE_FLOCK | CEPH_FEATURE_EXPORT_PEER |
 constexpr ceph_tid_t flush_tid = 77;
 constexpr epoch_t epoch_barrier = 21;
 
-void write_segment(const std::filesystem::path& path,
-                   const ceph::buffer::list& segment) {
-  const auto bytes = segment.to_str();
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(bytes.data(), bytes.size());
-}
+using native_vector::write_segment;
 
-std::string hex(const std::string& bytes) {
-  constexpr char digits[] = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : bytes) {
-    out += digits[b >> 4];
-    out += digits[b & 15];
-  }
-  return out;
-}
-
-#if MSGR_CEPH_RELEASE >= 18
-std::string hex(const std::vector<uint8_t>& bytes) {
-  return hex(std::string(bytes.begin(), bytes.end()));
-}
-#endif
+using native_vector::hex;
 
 std::string json_string(const std::string& value) {
   std::string out = "\"";

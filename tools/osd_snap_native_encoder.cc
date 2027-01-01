@@ -34,8 +34,6 @@ static_assert(CEPH_OSD_OP_ROLLBACK == 0x220e, "pinned ROLLBACK opcode changed");
 static_assert(CEPH_OSD_FLAG_ORDERSNAP == 0x40, "pinned ORDERSNAP flag changed");
 static_assert(EOLDSNAPC == 85, "pinned EOLDSNAPC changed");
 
-using native_vector::write_segment;
-
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
   result.append(bytes);
@@ -147,17 +145,6 @@ ceph::buffer::list list_output() {
 
 using native_vector::hex;
 
-using native_vector::verify_operations;
-
-void write_snaps(std::ostream& out, const std::vector<snapid_t>& snaps) {
-  out << "[";
-  for (size_t i = 0; i != snaps.size(); ++i) {
-    if (i) out << ",";
-    out << uint64_t(snaps[i]);
-  }
-  out << "]";
-}
-
 // Separately decode reply outputs with the native decoders: the listing via
 // obj_list_snap_response_t::decode and STAT via u64 plus utime_t.
 void write_output_receipt(std::ostream& out, const OSDOp& op) {
@@ -183,7 +170,7 @@ void write_output_receipt(std::ostream& out, const OSDOp& op) {
       const auto& c = decoded.clones[i];
       if (i) out << ",";
       out << "{\"cloneid\":" << uint64_t(c.cloneid) << ",\"snaps\":";
-      write_snaps(out, c.snaps);
+      native_vector::write_snaps(out, c.snaps);
       out << ",\"overlap\":[";
       for (size_t j = 0; j != c.overlap.size(); ++j) {
         if (j) out << ",";
@@ -272,93 +259,10 @@ void emit(const std::filesystem::path& root, const std::string& name,
   native_vector::emit(root, name, message, features);
 }
 
-void emit_request(const std::filesystem::path& root, const std::string& name,
-                  const Vector& source) {
-  auto req = request(source);
-  emit(root, name, *req);
-  auto decoded = ceph::make_message<MOSDOp>();
-  decoded->set_header(req->get_header());
-  ceph::buffer::list payload(req->get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(req->get_data());
-  decoded->decode_payload();
-  verify_operations(req->ops, decoded->ops, false);
-  // The v6 decoder completes the final decode, so the snapshot fields are
-  // directly comparable with the fresh encoder inputs.
-  if (decoded->get_snapid() != source.snap ||
-      decoded->get_snap_seq() != source.snap_seq ||
-      decoded->get_snaps() != source.snaps ||
-      decoded->get_flags() != req->get_flags() ||
-      decoded->get_mtime() != source.mtime || decoded->get_tid() != 77)
-    throw std::runtime_error("native request decoder changed snapshot fields");
-  write_decoder_receipt(root, name, decoded->ops, false);
-  std::ofstream out(root / (name + ".decoded-message.json"));
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out << "{\"flags\":" << decoded->get_flags()
-      << ",\"snapid\":" << uint64_t(decoded->get_snapid())
-      << ",\"snap_seq\":" << uint64_t(decoded->get_snap_seq())
-      << ",\"snaps\":";
-  write_snaps(out, decoded->get_snaps());
-  out << ",\"mtime_seconds\":" << decoded->get_mtime().sec()
-      << ",\"mtime_nanoseconds\":" << decoded->get_mtime().nsec()
-      << ",\"map_epoch\":" << decoded->get_map_epoch()
-      << ",\"tid\":" << decoded->get_tid()
-      << ",\"object\":\"" << decoded->get_oid().name << "\"}\n";
-  // This separately decoded object is never passed to an encoder.
-}
-
-void finish_reply(const std::filesystem::path& root, const std::string& name,
-                  MOSDOpReply& response, int aggregate_result, int flags) {
-  emit(root, name, response);
-  std::vector<OSDOp> encoded_ops;
-  response.claim_ops(encoded_ops);  // Extract encoded ops; never re-encode.
-  auto decoded = ceph::make_message<MOSDOpReply>();
-  decoded->set_header(response.get_header());
-  ceph::buffer::list payload(response.get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(response.get_data());
-  decoded->decode_payload();
-  if (decoded->get_result() != aggregate_result || decoded->get_tid() != 77 ||
-      decoded->get_flags() != flags)
-    throw std::runtime_error("native reply decoder changed result, flags or TID");
-  std::vector<OSDOp> decoded_ops;
-  decoded->claim_ops(decoded_ops);
-  verify_operations(encoded_ops, decoded_ops, true);
-  write_decoder_receipt(root, name, decoded_ops, true);
-  std::ofstream out(root / (name + ".decoded-message.json"));
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out << "{\"flags\":" << decoded->get_flags()
-      << ",\"result\":" << decoded->get_result()
-      << ",\"replay_epoch\":" << decoded->get_replay_version().epoch
-      << ",\"replay_version\":" << decoded->get_replay_version().version
-      << ",\"user_version\":" << decoded->get_user_version()
-      << ",\"map_epoch\":" << decoded->get_map_epoch()
-      << ",\"tid\":" << decoded->get_tid()
-      << ",\"object\":\"" << decoded->get_oid().name << "\"}\n";
-}
-
 // Completion through the execute_ctx reply (PrimaryLogPG.cc 4309-4311),
 // which the read or commit path finishes with ACK|ONDISK. The explicit
 // acktype, versions and per-op outputs are logical inputs of each vector.
-void reply(const std::filesystem::path& root, const std::string& name,
-           const Vector& source, std::vector<OSDOp> outputs,
-           int aggregate_result, int acktype, eversion_t replay,
-           version_t user) {
-  auto req = request(source);
-  req->encode_payload(features);
-  // Public constructor keeps request mode bits and replaces only completion
-  // flags. RETURNVEC is set, so output data is not ignored.
-  auto response = ceph::make_message<MOSDOpReply>(req.get(), aggregate_result, 11,
-      acktype, false);
-  response->set_reply_versions(replay, user);
-  // Public claim_ops supplies the input union echoes, explicit outputs and
-  // logical per-op results with input data cleared.
-  for (auto& op : outputs) op.indata.clear();
-  response->claim_ops(outputs);
-  const int flags = (req->get_flags() & ~(CEPH_OSD_FLAG_ONDISK |
-      CEPH_OSD_FLAG_ONNVRAM | CEPH_OSD_FLAG_ACK)) | acktype;
-  finish_reply(root, name, *response, aggregate_result, flags);
-}
+constexpr native_vector::OperationCodec codec{features, emit, write_decoder_receipt, true};
 
 // The public calls of OSDService::reply_op_error(op, err) (OSD.cc 1630-1649):
 // the completion bits are the request's own ACK|ONDISK bits, output is kept
@@ -375,7 +279,7 @@ void reply_op_error(const std::filesystem::path& root, const std::string& name,
   response->set_op_returns({});
   const int flags = (req->get_flags() & ~(CEPH_OSD_FLAG_ONDISK |
       CEPH_OSD_FLAG_ONNVRAM | CEPH_OSD_FLAG_ACK)) | acktype;
-  finish_reply(root, name, *response, err, flags);
+  codec.finish_reply(root, name, *response, err, flags);
 }
 }  // namespace
 
@@ -384,10 +288,10 @@ int main(int argc, char** argv) {
     if (argc != 2) throw std::runtime_error("usage: native-snap-encoder OUTPUT_DIR");
     const std::filesystem::path root(argv[1]);
     std::filesystem::create_directories(root);
-    emit_request(root, "snap-native-request-v6-read", read_vector());
-    emit_request(root, "snap-native-request-v6-write", write_vector());
-    emit_request(root, "snap-native-request-v6-rollback", rollback_vector());
-    emit_request(root, "snap-native-request-v6-list", list_vector());
+    codec.emit_snapshot(root, "snap-native-request-v6-read", read_vector(), request);
+    codec.emit_snapshot(root, "snap-native-request-v6-write", write_vector(), request);
+    codec.emit_snapshot(root, "snap-native-request-v6-rollback", rollback_vector(), request);
+    codec.emit_snapshot(root, "snap-native-request-v6-list", list_vector(), request);
 
     constexpr int completed = CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK;
 
@@ -399,7 +303,7 @@ int main(int argc, char** argv) {
     auto list_source = list_vector();
     auto list_outputs = list_source.ops;
     list_outputs[0].outdata = list_output();
-    reply(root, "snap-native-reply-v6-list", list_source, list_outputs, 0,
+    codec.reply(root, "snap-native-reply-v6-list", request(list_source), list_outputs, 0,
           completed, eversion_t(), 20);
 
     // ROLLBACK (6901-6905, _rollback_to 8373) leaves the union unchanged and
@@ -407,7 +311,7 @@ int main(int argc, char** argv) {
     // user_at_version) (4325) and the on-commit callback adds ACK|ONDISK
     // (4387). The logical versions are 11'21 and 21.
     auto rollback_source = rollback_vector();
-    reply(root, "snap-native-reply-v6-rollback", rollback_source,
+    codec.reply(root, "snap-native-reply-v6-rollback", request(rollback_source),
           rollback_source.ops, 0, completed, eversion_t(11, 21), 21);
 
     // ORDERSNAP with snapc seq below the object snapset seq replies through
@@ -424,7 +328,7 @@ int main(int argc, char** argv) {
     auto read_outputs = read_source.ops;
     read_outputs[0].outdata = value("v1v1");
     read_outputs[1].outdata = stat_output(4, utime_t(1739990000, 3));
-    reply(root, "snap-native-reply-v6-read", read_source, read_outputs, 0,
+    codec.reply(root, "snap-native-reply-v6-read", request(read_source), read_outputs, 0,
           completed, eversion_t(), 3);
     return 0;
   } catch (const std::exception& error) {

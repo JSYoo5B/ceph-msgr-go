@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,38 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestNativeEncoderSharedHeaders(t *testing.T) {
+	digest := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("../../tools", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	inputs := make(map[string]any)
+	for _, name := range encoderInputs {
+		inputs[name] = digest(name)
+	}
+	proof := map[string]any{
+		"bootstrap_sources_sha256": inputs,
+		"vector_header_sha256":     digest("native_vector.h"),
+		"bytes_header_sha256":      digest("native_bytes.h"),
+	}
+	wrapper := []byte("#include \"native_vector.h\"")
+	if err := verifyEncoderInputs("../../tools", wrapper, proof); err != nil {
+		t.Fatal(err)
+	}
+	delete(proof, "bytes_header_sha256")
+	if err := verifyEncoderInputs("../../tools", wrapper, proof); err == nil {
+		t.Fatal("missing transitive header accepted")
+	}
+	proof["bytes_header_sha256"] = "stale"
+	if err := verifyEncoderInputs("../../tools", wrapper, proof); err == nil {
+		t.Fatal("stale transitive header accepted")
+	}
+}
 
 func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	data, err := os.ReadFile("../../internal/proto/osd/testdata/mutation-native-provenance.json")
@@ -23,7 +56,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := receipt["bootstrap_sources_sha256"].(map[string]any)
-	if err := verifyEncoderInputs("../../tools", receipt); err == nil || !strings.Contains(err.Error(), "native_builder.py") {
+	if err := verifyEncoderInputs("../../tools", nil, receipt); err == nil || !strings.Contains(err.Error(), "native_builder.py") {
 		t.Fatalf("live verification did not reject the retained builder: %v", err)
 	}
 	const header = "native_features.h"

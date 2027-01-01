@@ -24,9 +24,6 @@
 namespace {
 constexpr uint64_t features = native_policy::OSDFeatures;
 
-using native_vector::write_segment;
-
-
 ceph::buffer::list value(const std::string& bytes) {
  ceph::buffer::list out; out.append(bytes); return out;
 }
@@ -41,8 +38,6 @@ std::vector<OSDOp> pattern_operations() {
 }
 
 using native_vector::hex;
-
-using native_vector::verify_operations;
 
 void write_decoder_receipt(const std::filesystem::path& root,
                            const std::string& name,
@@ -95,49 +90,7 @@ void emit(const std::filesystem::path& root, const std::string& name,
   native_vector::emit(root, name, message, features);
 }
 
-
-void decode_request(const std::filesystem::path& root, const std::string& name,
-                    const MOSDOp& source) {
-  auto decoded = ceph::make_message<MOSDOp>();
-  decoded->set_header(source.get_header());
-  ceph::buffer::list payload(source.get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(source.get_data());
-  decoded->decode_payload();
-  verify_operations(source.ops, decoded->ops, false);
-  write_decoder_receipt(root, name, decoded->ops, false);
-  // This separately decoded object is never passed to an encoder.
-}
-
-void reply(const std::filesystem::path& root, const std::string& name,
-           std::vector<OSDOp> input, std::vector<OSDOp> outputs,
-           bool write, int aggregate_result) {
-  auto req = request(std::move(input), write);
-  req->encode_payload(features);
-  auto response = ceph::make_message<MOSDOpReply>(req.get(), aggregate_result, 11,
-      aggregate_result < 0 ? 0 : CEPH_OSD_FLAG_ACK, false);
-  response->set_reply_versions(eversion_t(11, 20), 19);
-  // Public native claim_ops supplies explicit server-shaped logical replies.
-  // GET value_len and individual results below are inputs, not a live handler
-  // execution. merge_osd_op_vector_out_data derives payload_len and data order.
-  for (auto& op : outputs) op.indata.clear();
-  response->claim_ops(outputs);
-  emit(root, name, *response);
-  std::vector<OSDOp> encoded_ops;
-  response->claim_ops(encoded_ops);  // Extract encoded ops; never re-encode.
-  auto decoded = ceph::make_message<MOSDOpReply>();
-  decoded->set_header(response->get_header());
-  ceph::buffer::list payload(response->get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(response->get_data());
-  decoded->decode_payload();
-  if (decoded->get_result() != aggregate_result || decoded->get_tid() != 77)
-    throw std::runtime_error("native reply decoder changed result or TID");
-  std::vector<OSDOp> decoded_ops;
-  decoded->claim_ops(decoded_ops);
-  verify_operations(encoded_ops, decoded_ops, true);
-  write_decoder_receipt(root, name, decoded_ops, true);
-}
+constexpr native_vector::OperationCodec codec{features, emit, write_decoder_receipt};
 }  // namespace
 
 int main(int argc,char** argv) {
@@ -145,14 +98,14 @@ int main(int argc,char** argv) {
   if(argc!=2)throw std::runtime_error("usage: native-writesame-encoder OUTPUT_DIR");
   const std::filesystem::path root(argv[1]);std::filesystem::create_directories(root);
   auto input=pattern_operations();
-  auto req=request(input,true);emit(root,"writesame-native-request-v6-all",*req);decode_request(root,"writesame-native-request-v6-all",*req);
-  reply(root,"writesame-native-reply-v6-success",input,input,true,0);
+  auto req=request(input,true);emit(root,"writesame-native-request-v6-all",*req);codec.decode_request(root,"writesame-native-request-v6-all",*req);
+  codec.reply(root,"writesame-native-reply-v6-success",request(input, true),input,0);
   auto refused=input;refused[0].rval=-EFBIG;
-  reply(root,"writesame-native-reply-v6-refused",input,refused,true,-EFBIG);
+  codec.reply(root,"writesame-native-reply-v6-refused",request(input, true),refused,-EFBIG);
   auto failok=input;failok[0].op.flags=CEPH_OSD_OP_FLAG_FAILOK;
   auto continued=failok;continued[0].rval=-EFBIG;
-  reply(root,"writesame-native-reply-v6-failok",failok,continued,true,0);
-  std::vector<OSDOp> zero{input[1]};reply(root,"writesame-native-reply-v6-zero",zero,zero,true,0);
+  codec.reply(root,"writesame-native-reply-v6-failok",request(failok, true),continued,0);
+  std::vector<OSDOp> zero{input[1]};codec.reply(root,"writesame-native-reply-v6-zero",request(zero, true),zero,0);
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

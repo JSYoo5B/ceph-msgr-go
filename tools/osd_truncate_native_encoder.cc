@@ -32,8 +32,6 @@ static_assert(CEPH_OSD_OP_WRITE == 0x2201, "pinned WRITE opcode changed");
 static_assert(CEPH_OSD_OP_TRUNCATE == 0x2203, "pinned TRUNCATE opcode changed");
 static_assert(sizeof(ceph_osd_op) == 38, "pinned packed ceph_osd_op size changed");
 
-using native_vector::write_segment;
-
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
   result.append(bytes);
@@ -108,17 +106,6 @@ Vector trunc_vector() {
 
 using native_vector::hex;
 
-using native_vector::verify_operations;
-
-void write_snaps(std::ostream& out, const std::vector<snapid_t>& snaps) {
-  out << "[";
-  for (size_t i = 0; i != snaps.size(); ++i) {
-    if (i) out << ",";
-    out << uint64_t(snaps[i]);
-  }
-  out << "]";
-}
-
 void write_decoder_receipt(const std::filesystem::path& root,
                            const std::string& name,
                            const std::vector<OSDOp>& ops, bool reply) {
@@ -185,93 +172,10 @@ void emit(const std::filesystem::path& root, const std::string& name,
   native_vector::emit(root, name, message, features);
 }
 
-void emit_request(const std::filesystem::path& root, const std::string& name,
-                  const Vector& source) {
-  auto req = request(source);
-  emit(root, name, *req);
-  auto decoded = ceph::make_message<MOSDOp>();
-  decoded->set_header(req->get_header());
-  ceph::buffer::list payload(req->get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(req->get_data());
-  decoded->decode_payload();
-  verify_operations(req->ops, decoded->ops, false);
-  // The v6 decoder completes the final decode, so the snapshot fields are
-  // directly comparable with the fresh encoder inputs.
-  if (decoded->get_snapid() != source.snap ||
-      decoded->get_snap_seq() != source.snap_seq ||
-      decoded->get_snaps() != source.snaps ||
-      decoded->get_flags() != req->get_flags() ||
-      decoded->get_mtime() != source.mtime || decoded->get_tid() != 77)
-    throw std::runtime_error("native request decoder changed snapshot fields");
-  write_decoder_receipt(root, name, decoded->ops, false);
-  std::ofstream out(root / (name + ".decoded-message.json"));
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out << "{\"flags\":" << decoded->get_flags()
-      << ",\"snapid\":" << uint64_t(decoded->get_snapid())
-      << ",\"snap_seq\":" << uint64_t(decoded->get_snap_seq())
-      << ",\"snaps\":";
-  write_snaps(out, decoded->get_snaps());
-  out << ",\"mtime_seconds\":" << decoded->get_mtime().sec()
-      << ",\"mtime_nanoseconds\":" << decoded->get_mtime().nsec()
-      << ",\"map_epoch\":" << decoded->get_map_epoch()
-      << ",\"tid\":" << decoded->get_tid()
-      << ",\"object\":\"" << decoded->get_oid().name << "\"}\n";
-  // This separately decoded object is never passed to an encoder.
-}
-
-void finish_reply(const std::filesystem::path& root, const std::string& name,
-                  MOSDOpReply& response, int aggregate_result, int flags) {
-  emit(root, name, response);
-  std::vector<OSDOp> encoded_ops;
-  response.claim_ops(encoded_ops);  // Extract encoded ops; never re-encode.
-  auto decoded = ceph::make_message<MOSDOpReply>();
-  decoded->set_header(response.get_header());
-  ceph::buffer::list payload(response.get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(response.get_data());
-  decoded->decode_payload();
-  if (decoded->get_result() != aggregate_result || decoded->get_tid() != 77 ||
-      decoded->get_flags() != flags)
-    throw std::runtime_error("native reply decoder changed result, flags or TID");
-  std::vector<OSDOp> decoded_ops;
-  decoded->claim_ops(decoded_ops);
-  verify_operations(encoded_ops, decoded_ops, true);
-  write_decoder_receipt(root, name, decoded_ops, true);
-  std::ofstream out(root / (name + ".decoded-message.json"));
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out << "{\"flags\":" << decoded->get_flags()
-      << ",\"result\":" << decoded->get_result()
-      << ",\"replay_epoch\":" << decoded->get_replay_version().epoch
-      << ",\"replay_version\":" << decoded->get_replay_version().version
-      << ",\"user_version\":" << decoded->get_user_version()
-      << ",\"map_epoch\":" << decoded->get_map_epoch()
-      << ",\"tid\":" << decoded->get_tid()
-      << ",\"object\":\"" << decoded->get_oid().name << "\"}\n";
-}
-
 // Completion through the execute_ctx reply (PrimaryLogPG.cc 4309-4311),
 // which the read or commit path finishes with ACK|ONDISK. The explicit
 // acktype, versions and per-op outputs are logical inputs of each vector.
-void reply(const std::filesystem::path& root, const std::string& name,
-           const Vector& source, std::vector<OSDOp> outputs,
-           int aggregate_result, int acktype, eversion_t replay,
-           version_t user) {
-  auto req = request(source);
-  req->encode_payload(features);
-  // Public constructor keeps request mode bits and replaces only completion
-  // flags. RETURNVEC is set, so output data is not ignored.
-  auto response = ceph::make_message<MOSDOpReply>(req.get(), aggregate_result, 11,
-      acktype, false);
-  response->set_reply_versions(replay, user);
-  // Public claim_ops supplies the input union echoes, explicit outputs and
-  // logical per-op results with input data cleared.
-  for (auto& op : outputs) op.indata.clear();
-  response->claim_ops(outputs);
-  const int flags = (req->get_flags() & ~(CEPH_OSD_FLAG_ONDISK |
-      CEPH_OSD_FLAG_ONNVRAM | CEPH_OSD_FLAG_ACK)) | acktype;
-  finish_reply(root, name, *response, aggregate_result, flags);
-}
+constexpr native_vector::OperationCodec codec{features, emit, write_decoder_receipt, true};
 
 }  // namespace
 
@@ -280,9 +184,9 @@ int main(int argc, char** argv) {
     if (argc != 2) throw std::runtime_error("usage: native-truncate-encoder OUTPUT_DIR");
     const std::filesystem::path root(argv[1]);
     std::filesystem::create_directories(root);
-    emit_request(root, "truncate-native-request-v6-read", read_vector());
-    emit_request(root, "truncate-native-request-v6-write", write_vector());
-    emit_request(root, "truncate-native-request-v6-trunc", trunc_vector());
+    codec.emit_snapshot(root, "truncate-native-request-v6-read", read_vector(), request);
+    codec.emit_snapshot(root, "truncate-native-request-v6-write", write_vector(), request);
+    codec.emit_snapshot(root, "truncate-native-request-v6-trunc", trunc_vector(), request);
 
     constexpr int completed = CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK;
 
@@ -297,7 +201,7 @@ int main(int argc, char** argv) {
     auto read_outputs = read_source.ops;
     read_outputs[0].op.extent.length = 6;
     read_outputs[0].outdata = value("ABCDEF");
-    reply(root, "truncate-native-reply-v6-read-clipped", read_source,
+    codec.reply(root, "truncate-native-reply-v6-read-clipped", request(read_source),
           read_outputs, 0, completed, eversion_t(), 21);
 
     // An old WRITE that arrives after the trim (6768-6777): the object's
@@ -309,7 +213,7 @@ int main(int argc, char** argv) {
     auto write_source = write_vector();
     auto write_outputs = write_source.ops;
     write_outputs[0].op.extent.length = 2;
-    reply(root, "truncate-native-reply-v6-write-trimmed", write_source,
+    codec.reply(root, "truncate-native-reply-v6-write-trimmed", request(write_source),
           write_outputs, 0, completed, eversion_t(11, 22), 22);
 
     // A sequenced TRUNCATE whose truncate_seq 3 is not newer than the
@@ -317,7 +221,7 @@ int main(int argc, char** argv) {
     // write: the extent is echoed unchanged with result 0 and versions 11'23,
     // user 23.
     auto trunc_source = trunc_vector();
-    reply(root, "truncate-native-reply-v6-trunc-noop", trunc_source,
+    codec.reply(root, "truncate-native-reply-v6-trunc-noop", request(trunc_source),
           trunc_source.ops, 0, completed, eversion_t(11, 23), 23);
     return 0;
   } catch (const std::exception& error) {

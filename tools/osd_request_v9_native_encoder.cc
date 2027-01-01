@@ -32,8 +32,6 @@ static_assert(features == native_policy::replicatedPGRequestV9Features);
 constexpr size_t otel_offset = 87;
 const std::string empty_otel("\x01\x01\x01\x00\x00\x00\x00",7);
 
-using native_vector::write_segment;
-
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
   result.append(bytes);
@@ -44,30 +42,8 @@ using native_vector::hex;
 
 using native_vector::verify_operations;
 
-void write_decoder_receipt(const std::filesystem::path& root,
-                           const std::string& name,
-                           const std::vector<OSDOp>& ops, bool reply) {
-  std::ofstream out(root / (name + ".decoded-ops.json"));
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out << "[";
-  for (size_t i = 0; i != ops.size(); ++i) {
-    const auto& op = ops[i];
-    if (i) out << ",";
-    const auto* packed = reinterpret_cast<const char*>(&op.op);
-    out << "{\"code\":" << uint16_t(op.op.op)
-        << ",\"flags\":" << uint32_t(op.op.flags);
-    out << ",\"offset\":" << uint64_t(op.op.extent.offset)
-        << ",\"length\":" << uint64_t(op.op.extent.length);
-    out << ",\"payload_len\":" << uint32_t(op.op.payload_len)
-        << ",\"union_hex\":\"" << hex(std::string(packed + 6, 28))
-        << "\",\"indata_hex\":\"" << hex(op.indata.to_str())
-        << "\",\"outdata_hex\":\"" << hex(op.outdata.to_str()) << "\"";
-    if (reply) out << ",\"result\":" << int(op.rval);
-    out << "}";
-  }
-  out << "]\n";
-}
-
+constexpr auto write_decoder_receipt =
+    native_vector::write_decoder_receipt<native_vector::Fields::extent>;
 
 ceph::ref_t<MOSDOp> request(const std::string& kind) {
  ObjectOperation op;
@@ -112,53 +88,7 @@ void emit(const std::filesystem::path& root, const std::string& name,
   const auto front=message.get_payload().to_str();
   if(front.size()<otel_offset+7 || front.substr(otel_offset,7)!=empty_otel || front.substr(otel_offset-24,24)!=std::string(24,'\0'))
     throw std::runtime_error("fresh native v9 did not encode empty trace and seven-byte invalid OTEL");
-  const auto& header = message.get_header();
-  const auto& footer = message.get_footer();
-  if (header.front_len != message.get_payload().length() ||
-      header.middle_len != message.get_middle().length() ||
-      header.data_len != message.get_data().length())
-    throw std::runtime_error("native envelope lengths disagree with payloads");
-  // Project the fresh native envelope into the native v2 struct, as required
-  // by its public MessageFrame API. This does not execute ProtocolV2's live
-  // write_message/session path. ACK sequence 3 is another explicit test input.
-  ceph_msg_header2 header2{};
-  header2.seq = header.seq;
-  header2.tid = header.tid;
-  header2.type = header.type;
-  header2.priority = header.priority;
-  header2.version = header.version;
-  header2.data_off = header.data_off;
-  header2.ack_seq = 3;
-  header2.flags = footer.flags;
-  header2.compat_version = header.compat_version;
-  header2.reserved = header.reserved;
-  auto frame = ceph::msgr::v2::MessageFrame::Encode(
-      header2, message.get_payload(), message.get_middle(), message.get_data());
-  ceph::buffer::list encoded_header;
-  encoded_header.append(reinterpret_cast<const char*>(&frame.header()),
-                        sizeof(frame.header()));
-  if (encoded_header.length() != 41)
-    throw std::runtime_error("native v2 message header size changed");
-  write_segment(root / (name + ".header.bin"), encoded_header);
-  std::ofstream metadata(root / (name + ".native-header.json"));
-  metadata.exceptions(std::ios::failbit | std::ios::badbit);
-  metadata << "{\"type\":" << uint16_t(header.type)
-           << ",\"version\":" << uint16_t(header.version)
-           << ",\"compat\":" << uint16_t(header.compat_version)
-           << ",\"tid\":" << uint64_t(header.tid)
-           << ",\"seq\":" << uint64_t(header.seq)
-           << ",\"priority\":" << uint16_t(header.priority)
-           << ",\"front_len\":" << uint32_t(header.front_len)
-           << ",\"middle_len\":" << uint32_t(header.middle_len)
-           << ",\"data_len\":" << uint32_t(header.data_len)
-           << ",\"data_off\":" << uint16_t(header.data_off)
-           << ",\"flags\":" << unsigned(footer.flags)
-           << ",\"ack_seq\":" << uint64_t(frame.header().ack_seq)
-           << ",\"reserved\":" << uint16_t(header.reserved) << "}\n";
-  write_segment(root / (name + ".front.bin"), message.get_payload());
-  write_segment(root / (name + ".data.bin"), message.get_data());
-  std::cout << name << "\t" << message.get_payload().length() << "\t"
-            << message.get_data().length() << "\n";
+  native_vector::project(root, name, message);
 }
 
 void decode_request(const std::filesystem::path& root,const std::string& name,const MOSDOp& source) {

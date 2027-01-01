@@ -9,6 +9,7 @@
 // fresh MPing. Message::encode therefore retains the constructor's compat0.
 // Do not pre-encode that reply or override its header to force compat1.
 // Reply bodies are explicit raw codec test inputs, not live MON health data.
+#include "native_bytes.h"
 #include "messages/MPing.h"
 #include "msg/async/frames_v2.h"
 #include <filesystem>
@@ -17,13 +18,8 @@
 #include <stdexcept>
 #include <string>
 namespace {
-std::string hex(const std::string& input) {
- const char* digits="0123456789abcdef";std::string out;
- for(unsigned char b:input){out+=digits[b>>4];out+=digits[b&15];}return out;
-}
-void write(const std::filesystem::path& path,const std::string& data) {
- std::ofstream out(path,std::ios::binary);out.exceptions(std::ios::failbit|std::ios::badbit);out.write(data.data(),data.size());
-}
+using native_vector::hex;
+
 void emit(const std::filesystem::path& root,const std::string& name,bool reply,const std::string& raw) {
  auto message=ceph::make_message<MPing>();
  if(!message->empty_payload() || message->get_middle().length() || message->get_data().length() || message->get_header().compat_version!=0)
@@ -44,8 +40,8 @@ void emit(const std::filesystem::path& root,const std::string& name,bool reply,c
  auto frame=ceph::msgr::v2::MessageFrame::Encode(h2,message->get_payload(),message->get_middle(),message->get_data());
  std::string header(reinterpret_cast<const char*>(&frame.header()),sizeof(frame.header()));
  if(header.size()!=41)throw std::runtime_error("native header2 size differs");
- write(root/(name+".header.bin"),header);write(root/(name+".front.bin"),message->get_payload().to_str());
- write(root/(name+".middle.bin"),message->get_middle().to_str());write(root/(name+".data.bin"),message->get_data().to_str());
+ native_vector::write_segment(root/(name+".header.bin"),header);native_vector::write_segment(root/(name+".front.bin"),message->get_payload().to_str());
+ native_vector::write_segment(root/(name+".middle.bin"),message->get_middle().to_str());native_vector::write_segment(root/(name+".data.bin"),message->get_data().to_str());
  std::ofstream meta(root/(name+".native-header.json"));meta.exceptions(std::ios::failbit|std::ios::badbit);
  meta<<"{\"type\":"<<uint16_t(h.type)<<",\"version\":"<<unsigned(h.version)<<",\"compat\":"<<unsigned(h.compat_version)
      <<",\"tid\":"<<uint64_t(h.tid)<<",\"seq\":"<<uint64_t(h.seq)<<",\"priority\":"<<uint16_t(h.priority)

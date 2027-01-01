@@ -25,8 +25,6 @@
 namespace {
 constexpr uint64_t features = native_policy::OSDFeatures;
 
-using native_vector::write_segment;
-
 // Binary method input with an embedded NUL and a high byte.
 const std::string binary_input("T\x00\xff", 3);
 // pinned cls_hello.cc write_too_much_return_data appends this 52-byte
@@ -73,8 +71,6 @@ std::vector<OSDOp> single_call(const char* method, const std::string& input) {
 }
 
 using native_vector::hex;
-
-using native_vector::verify_operations;
 
 void write_decoder_receipt(const std::filesystem::path& root,
                            const std::string& name,
@@ -145,20 +141,6 @@ void emit(const std::filesystem::path& root, const std::string& name,
   native_vector::emit(root, name, message, features);
 }
 
-
-void decode_request(const std::filesystem::path& root, const std::string& name,
-                    const MOSDOp& source) {
-  auto decoded = ceph::make_message<MOSDOp>();
-  decoded->set_header(source.get_header());
-  ceph::buffer::list payload(source.get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(source.get_data());
-  decoded->decode_payload();
-  verify_operations(source.ops, decoded->ops, false);
-  write_decoder_receipt(root, name, decoded->ops, false);
-  // This separately decoded object is never passed to an encoder.
-}
-
 // Record a method result like pinned PrimaryLogPG.cc 6255-6258: the OSD sets
 // extent.length to the method output length, then appends the output.
 void method_output(OSDOp& op, int rval, const std::string& output) {
@@ -167,38 +149,7 @@ void method_output(OSDOp& op, int rval, const std::string& output) {
   op.outdata = value(output);
 }
 
-void reply(const std::filesystem::path& root, const std::string& name,
-           std::vector<OSDOp> input, std::vector<OSDOp> outputs, bool write,
-           int aggregate_result, int acktype, eversion_t replay,
-           version_t user) {
-  auto req = request(std::move(input), write);
-  req->encode_payload(features);
-  // Public constructor keeps request mode bits and replaces only completion
-  // flags. The acktype is an explicit logical input of each vector.
-  auto response = ceph::make_message<MOSDOpReply>(req.get(), aggregate_result, 11,
-      acktype, false);
-  response->set_reply_versions(replay, user);
-  // Public claim_ops supplies explicit logical per-op results, the recorded
-  // output length and output bytes. No live class loading, method execution,
-  // staging, durability or write-reply bound is established here.
-  for (auto& op : outputs) op.indata.clear();
-  response->claim_ops(outputs);
-  emit(root, name, *response);
-  std::vector<OSDOp> encoded_ops;
-  response->claim_ops(encoded_ops);  // Extract encoded ops; never re-encode.
-  auto decoded = ceph::make_message<MOSDOpReply>();
-  decoded->set_header(response->get_header());
-  ceph::buffer::list payload(response->get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(response->get_data());
-  decoded->decode_payload();
-  if (decoded->get_result() != aggregate_result || decoded->get_tid() != 77)
-    throw std::runtime_error("native reply decoder changed result or TID");
-  std::vector<OSDOp> decoded_ops;
-  decoded->claim_ops(decoded_ops);
-  verify_operations(encoded_ops, decoded_ops, true);
-  write_decoder_receipt(root, name, decoded_ops, true);
-}
+constexpr native_vector::OperationCodec codec{features, emit, write_decoder_receipt};
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -208,7 +159,7 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(root);
     auto req = request(all_operations(), true);
     emit(root, "call-native-request-v6-all", *req);
-    decode_request(root, "call-native-request-v6-all", *req);
+    codec.decode_request(root, "call-native-request-v6-all", *req);
 
     // RD method say_hello (cls_hello.cc 57-75) without a write: execute_ctx
     // calls complete_read_ctx, which adds ACK|ONDISK (PrimaryLogPG.cc 9220)
@@ -216,8 +167,7 @@ int main(int argc, char** argv) {
     auto read_input = single_call("say_hello", "Tester");
     auto read_output = read_input;
     method_output(read_output[0], 0, "Hello, Tester!");
-    reply(root, "call-native-reply-v6-read-output", read_input, read_output,
-          false, 0, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(), 19);
+    codec.reply(root, "call-native-reply-v6-read-output", request(read_input, false), read_output, 0, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(), 19);
 
     // WR method write_return_data with empty input (cls_hello.cc 146-170)
     // stages a setxattr, returns 42 and 18 output bytes. do_osd_ops keeps 42
@@ -227,8 +177,7 @@ int main(int argc, char** argv) {
     auto positive_input = single_call("write_return_data", "");
     auto positive_output = positive_input;
     method_output(positive_output[0], 42, "you might see this");
-    reply(root, "call-native-reply-v6-positive", positive_input, positive_output,
-          true, 42, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(11, 20), 20);
+    codec.reply(root, "call-native-reply-v6-positive", request(positive_input, true), positive_output, 42, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(11, 20), 20);
 
     // write_too_much_return_data (cls_hello.cc 172-188) returns 42 with 520
     // bytes. 6257 records extent.length 520; the RETURNVEC bound then sets the
@@ -244,8 +193,7 @@ int main(int argc, char** argv) {
     method_output(overflow_ops[0], 42, overflow_output);
     overflow_ops[0].rval = -EOVERFLOW;
     overflow_ops[0].outdata.clear();
-    reply(root, "call-native-reply-v6-eoverflow", overflow_input, overflow_ops,
-          true, -EOVERFLOW, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(), 0);
+    codec.reply(root, "call-native-reply-v6-eoverflow", request(overflow_input, true), overflow_ops, -EOVERFLOW, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK, eversion_t(), 0);
 
     // An unregistered method is refused before execution: OpInfo::set_from_op
     // maps get_method_flags -ENOENT to -EOPNOTSUPP (osd_op_util.cc 189-195),
@@ -254,8 +202,8 @@ int main(int argc, char** argv) {
     // ACK|ONDISK bits (ONDISK here), zero versions and unexecuted op echoes.
     auto unsupported_input = single_call("nope", "");
     auto unsupported_output = unsupported_input;
-    reply(root, "call-native-reply-v6-eopnotsupp", unsupported_input,
-          unsupported_output, false, -EOPNOTSUPP, CEPH_OSD_FLAG_ONDISK,
+    codec.reply(root, "call-native-reply-v6-eopnotsupp", request(unsupported_input, false),
+          unsupported_output, -EOPNOTSUPP, CEPH_OSD_FLAG_ONDISK,
           eversion_t(), 0);
     return 0;
   } catch (const std::exception& error) {

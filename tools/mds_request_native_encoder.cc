@@ -22,6 +22,7 @@
 // Client::insert_readdir_results use. Snap traces are encoded and decoded by
 // the native SnapRealmInfoNew class. The receipts report what the native
 // decoders produced, not the wrapper's input constants.
+#include "native_bytes.h"
 #include "messages/MClientRequest.h"
 #include "messages/MClientRequestForward.h"
 #include "messages/MClientReply.h"
@@ -52,27 +53,9 @@ constexpr ceph_tid_t request_tid = 41;
 // MClientRequest HEAD_VERSION. Version 5 of Quincy ends with the alternate name.
 constexpr uint16_t request_version = MSGR_CEPH_RELEASE == 17 ? 5 : 6;
 
-void write_segment(const std::filesystem::path& path,
-                   const ceph::buffer::list& segment) {
-  const auto bytes = segment.to_str();
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(bytes.data(), bytes.size());
-}
+using native_vector::write_segment;
 
-std::string hex(const std::string& bytes) {
-  constexpr char digits[] = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : bytes) {
-    out += digits[b >> 4];
-    out += digits[b & 15];
-  }
-  return out;
-}
-
-std::string hex(const std::vector<uint8_t>& bytes) {
-  return hex(std::string(bytes.begin(), bytes.end()));
-}
+using native_vector::hex;
 
 std::string json_string(const std::string& value) {
   std::string out = "\"";

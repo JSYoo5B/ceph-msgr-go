@@ -117,7 +117,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json", "native_vector.h"}, encoderInputs[:]...)
+	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json", "native_vector.h", "native_bytes.h"}, encoderInputs[:]...)
 	for _, suite := range nativeEncoders {
 		files = append(files, suite.wrapper)
 	}
@@ -146,7 +146,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	if err != nil {
 		return err
 	}
-	if err := verifyEncoderInputs(filepath.Join(root, "tools"), proof); err != nil {
+	if err := verifyEncoderInputs(filepath.Join(root, "tools"), input, proof); err != nil {
 		return err
 	}
 	if spec.kind != osdEncoder {
@@ -211,7 +211,7 @@ func checkEncoderRelease(root string, spec nativeEncoderSpec, family string) err
 
 var encoderInputs = [...]string{"native_builder.py", "native_env.py", "native_features.h", "native_features.py"}
 
-func verifyEncoderInputs(dir string, proof map[string]any) error {
+func verifyEncoderInputs(dir string, wrapper []byte, proof map[string]any) error {
 	inputs, ok := proof["bootstrap_sources_sha256"].(map[string]any)
 	if !ok || len(inputs) != len(encoderInputs) {
 		return errors.New("native SDK input set differs")
@@ -223,6 +223,25 @@ func verifyEncoderInputs(dir string, proof map[string]any) error {
 		}
 		if inputs[name] != fmt.Sprintf("%x", sha256.Sum256(data)) {
 			return fmt.Errorf("native SDK input differs: %s", name)
+		}
+	}
+	vector := strings.Contains(string(wrapper), "#include \"native_vector.h\"")
+	for field, name := range map[string]string{
+		"vector_header_sha256": "native_vector.h",
+		"bytes_header_sha256":  "native_bytes.h",
+	} {
+		if !vector && !strings.Contains(string(wrapper), "#include \""+name+"\"") {
+			if _, ok := proof[field]; ok {
+				return fmt.Errorf("unexpected native header: %s", name)
+			}
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if proof[field] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return fmt.Errorf("native header differs: %s", name)
 		}
 	}
 	return nil

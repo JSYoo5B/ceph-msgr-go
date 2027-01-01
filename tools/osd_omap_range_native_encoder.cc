@@ -26,8 +26,6 @@
 namespace {
 constexpr uint64_t features = native_policy::OSDFeatures;
 
-using native_vector::write_segment;
-
 const std::string binary_begin("b\x00", 2);
 const std::string binary_end("c\xff", 2);
 const std::string high_end("\xff", 1);
@@ -70,33 +68,8 @@ std::vector<OSDOp> single_range() {
   return operations(std::move(operation));
 }
 
-using native_vector::hex;
-
-using native_vector::verify_operations;
-
-void write_decoder_receipt(const std::filesystem::path& root,
-                           const std::string& name,
-                           const std::vector<OSDOp>& ops, bool reply) {
-  std::ofstream out(root / (name + ".decoded-ops.json"));
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out << "[";
-  for (size_t i = 0; i != ops.size(); ++i) {
-    const auto& op = ops[i];
-    if (i) out << ",";
-    const auto* packed = reinterpret_cast<const char*>(&op.op);
-    out << "{\"code\":" << uint16_t(op.op.op)
-        << ",\"flags\":" << uint32_t(op.op.flags)
-        << ",\"offset\":" << uint64_t(op.op.extent.offset)
-        << ",\"input_len\":" << uint64_t(op.op.extent.length)
-        << ",\"payload_len\":" << uint32_t(op.op.payload_len)
-        << ",\"union_hex\":\"" << hex(std::string(packed + 6, 28))
-        << "\",\"indata_hex\":\"" << hex(op.indata.to_str())
-        << "\",\"outdata_hex\":\"" << hex(op.outdata.to_str()) << "\"";
-    if (reply) out << ",\"result\":" << int(op.rval);
-    out << "}";
-  }
-  out << "]\n";
-}
+constexpr auto write_decoder_receipt =
+    native_vector::write_decoder_receipt<native_vector::Fields::omap>;
 
 ceph::ref_t<MOSDOp> request(std::vector<OSDOp> ops) {
   const hobject_t object(object_t("omap-range-codec"), "route-key", CEPH_NOSNAP,
@@ -123,51 +96,7 @@ void emit(const std::filesystem::path& root, const std::string& name,
   native_vector::emit(root, name, message, features);
 }
 
-
-void decode_request(const std::filesystem::path& root, const std::string& name,
-                    const MOSDOp& source) {
-  auto decoded = ceph::make_message<MOSDOp>();
-  decoded->set_header(source.get_header());
-  ceph::buffer::list payload(source.get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(source.get_data());
-  decoded->decode_payload();
-  verify_operations(source.ops, decoded->ops, false);
-  write_decoder_receipt(root, name, decoded->ops, false);
-  // This separately decoded object is never passed to an encoder.
-}
-
-void reply(const std::filesystem::path& root, const std::string& name,
-           std::vector<OSDOp> input, std::vector<OSDOp> outputs,
-           int aggregate_result, int acktype) {
-  auto req = request(std::move(input));
-  req->encode_payload(features);
-  // Public constructor keeps request mode bits and replaces only completion
-  // flags. The acktype is an explicit logical input of each vector.
-  auto response = ceph::make_message<MOSDOpReply>(req.get(), aggregate_result, 11,
-      acktype, false);
-  response->set_reply_versions(eversion_t(11, 20), 19);
-  // Public claim_ops supplies explicit logical per-op results. OMAPRMKEYRANGE
-  // and SETVALS carry no output. No live server range removal, execution,
-  // staging, durability or pool-type refusal is established here.
-  for (auto& op : outputs) op.indata.clear();
-  response->claim_ops(outputs);
-  emit(root, name, *response);
-  std::vector<OSDOp> encoded_ops;
-  response->claim_ops(encoded_ops);  // Extract encoded ops; never re-encode.
-  auto decoded = ceph::make_message<MOSDOpReply>();
-  decoded->set_header(response->get_header());
-  ceph::buffer::list payload(response->get_payload());
-  decoded->set_payload(payload);
-  decoded->set_data(response->get_data());
-  decoded->decode_payload();
-  if (decoded->get_result() != aggregate_result || decoded->get_tid() != 77)
-    throw std::runtime_error("native reply decoder changed result or TID");
-  std::vector<OSDOp> decoded_ops;
-  decoded->claim_ops(decoded_ops);
-  verify_operations(encoded_ops, decoded_ops, true);
-  write_decoder_receipt(root, name, decoded_ops, true);
-}
+constexpr native_vector::OperationCodec codec{features, emit, write_decoder_receipt};
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -177,11 +106,11 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(root);
     auto req = request(all_operations());
     emit(root, "omap-range-native-request-v6-all", *req);
-    decode_request(root, "omap-range-native-request-v6-all", *req);
+    codec.decode_request(root, "omap-range-native-request-v6-all", *req);
 
     auto input = all_operations();
     auto output = input;
-    reply(root, "omap-range-native-reply-v6-success", input, output, 0,
+    codec.reply(root, "omap-range-native-reply-v6-success", request(input), output, 0,
           CEPH_OSD_FLAG_ONDISK);
 
     // A refused write vector: pinned PrimaryLogPG prepare_transaction sets
@@ -191,7 +120,7 @@ int main(int argc, char** argv) {
     auto missing_input = single_range();
     auto missing_output = missing_input;
     missing_output[0].rval = -ENOENT;
-    reply(root, "omap-range-native-reply-v6-enoent", missing_input, missing_output,
+    codec.reply(root, "omap-range-native-reply-v6-enoent", request(missing_input), missing_output,
           -ENOENT, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK);
 
     // FAILOK keeps the per-op -ENOENT, resets the running result and lets the
@@ -203,7 +132,7 @@ int main(int argc, char** argv) {
     auto failok_input = operations(std::move(failok));
     auto failok_output = failok_input;
     failok_output[0].rval = -ENOENT;
-    reply(root, "omap-range-native-reply-v6-failok", failok_input, failok_output,
+    codec.reply(root, "omap-range-native-reply-v6-failok", request(failok_input), failok_output,
           0, CEPH_OSD_FLAG_ONDISK);
 
     // Logical shape of the !pool.info.supports_omap() (erasure pool) refusal;
@@ -211,7 +140,7 @@ int main(int argc, char** argv) {
     auto unsupported_input = single_range();
     auto unsupported_output = unsupported_input;
     unsupported_output[0].rval = -EOPNOTSUPP;
-    reply(root, "omap-range-native-reply-v6-eopnotsupp", unsupported_input,
+    codec.reply(root, "omap-range-native-reply-v6-eopnotsupp", request(unsupported_input),
           unsupported_output, -EOPNOTSUPP, CEPH_OSD_FLAG_ACK | CEPH_OSD_FLAG_ONDISK);
     return 0;
   } catch (const std::exception& error) {

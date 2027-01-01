@@ -20,6 +20,7 @@
 //   - from an MDS: MClientCaps GRANT on a session without MDS_INLINE_DATA
 //     (the inline data is dropped) and MClientReclaimReply with a
 //     two-address vector (Server::handle_client_reclaim).
+#include "native_bytes.h"
 #include "include/ceph_features.h"
 #include "include/cephfs/metrics/Types.h"
 #include "mds/cephfs_features.h"
@@ -45,17 +46,7 @@ const uint64_t no_inline_features = CEPH_FEATURES_SUPPORTED_DEFAULT & ~CEPH_FEAT
 void require(bool condition, const std::string& reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
 
 // emit encodes a fresh message once through Message::encode and writes its
 // segments, a MessageFrame header projection (sequence 1, ACK 3) and the
@@ -83,12 +74,12 @@ void emit(const std::filesystem::path& root, const std::string& name, Message* m
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
-  write(root / (name + ".features.txt"), std::to_string(features) + "\n");
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".features.txt"), std::to_string(features) + "\n");
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << "\n";
 }
@@ -111,7 +102,7 @@ boost::intrusive_ptr<T> redecode(const Message& source) {
 }
 
 void decoded(const std::filesystem::path& root, const std::string& name, const std::string& fields) {
-  write(root / (name + ".decoded.json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".decoded.json"), "{" + fields + "}\n");
 }
 std::string kv(const std::string& key, uint64_t value) { return "\"" + key + "\":" + std::to_string(value); }
 std::string ks(const std::string& key, const std::string& value) { return "\"" + key + "\":\"" + value + "\""; }

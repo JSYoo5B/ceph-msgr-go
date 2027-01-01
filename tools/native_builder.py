@@ -160,8 +160,11 @@ def original_sources(root, checkout):
 def command(argv, cwd, label, env=None):
     (cwd / "stage.txt").write_text(label + "\n")
     print("STEP " + label, flush=True)
+    # Compilation includes CMake's Boost download. Leave five minutes of
+    # the vector job for package setup, configuration and the native run.
+    timeout = 1800 if label == "native-encoder-compilation" else 1200
     result = subprocess.run(argv, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=1200)
+                            stderr=subprocess.STDOUT, timeout=timeout)
     (cwd / (label + ".log")).write_text(result.stdout)
     print(result.stdout[-12000:], flush=True)
     if result.returncode:
@@ -184,6 +187,12 @@ class NativeBuild(NamedTuple):
     observed: str
 
     def receipt(self, wrapper, driver):
+        includes = wrapper.read_text()
+        headers = {}
+        if '#include "native_vector.h"' in includes:
+            headers["vector_header_sha256"] = digest(wrapper.with_name("native_vector.h"))
+        if headers or '#include "native_bytes.h"' in includes:
+            headers["bytes_header_sha256"] = digest(wrapper.with_name("native_bytes.h"))
         return {
             "ceph_release": RELEASE["family"],
             "ceph_version": self.observed,
@@ -194,8 +203,7 @@ class NativeBuild(NamedTuple):
             "pinned_submodules": self.source_modules,
             "generated_config_sha256": hashlib.sha256(self.config.read_bytes()).hexdigest(),
             "wrapper_sha256": digest(wrapper),
-            **({"vector_header_sha256": digest(wrapper.with_name("native_vector.h"))}
-               if '#include "native_vector.h"' in wrapper.read_text() else {}),
+            **headers,
             "build_driver_sha256": hashlib.sha256(pathlib.Path(driver).read_bytes()).hexdigest(),
             "bootstrap_sources_sha256": {
                 name: digest(pathlib.Path(__file__).with_name(name))
