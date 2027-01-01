@@ -17,7 +17,7 @@ func TestOSDInactiveCopyFromNeverAllocatesTIDOrSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	r := osdTestRequest()
 	r.Operations = []Operation{{Code: MapExt, Length: 1, MapExt: MapExtInput{MaxOutputBytes: 32}, CopyFrom: CopyFromInput{SourceName: "unexpected"}}}
 	before := refOf(c).osdConns().next.Load()

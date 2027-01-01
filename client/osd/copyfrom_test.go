@@ -28,12 +28,12 @@ func copyFromSyntheticReply(t *testing.T, input Request, results []int32, aggreg
 	if v8 {
 		m = replyV8ProfileMessage(input, outputs, results, aggregate, flags, false)
 	} else {
-		m = osdXattrSyntheticReply(t, input.Operations, outputs, results, aggregate, flags)
+		m = syntheticOSDReply(t, input.Operations, outputs, results, aggregate, flags)
 	}
-	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+	start := replyOpsOffset(input.Object.Name)
 	for i, op := range input.Operations {
 		if op.Code == CopyFrom || op.Code == CopyFrom2 {
-			u := m.Front[start+38*i+6:]
+			u := m.Front[start+replyOpBytes*i+replyOpHeaderBytes:]
 			snap := op.CopyFrom.SourceSnapshot
 			if snap == 0 {
 				snap = cephosd.NoSnap
@@ -87,16 +87,16 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			done := make(chan result, 1)
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			sent := peer.next(t)
-			if binary.LittleEndian.Uint32(sent.Front[8:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(sent.Data) == 0 || !bytes.Contains(sent.Data, []byte("src")) {
+			if binary.LittleEndian.Uint32(sent.Front[requestFlagsOffset:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(sent.Data) == 0 || !bytes.Contains(sent.Data, []byte("src")) {
 				t.Fatal("copy source not carried as indata or modes changed", sent.Data)
 			}
 			reply := copyFromSyntheticReply(t, input, []int32{tc.aggregate}, tc.aggregate, tc.flags, false)
 			reply.Transaction = sent.Transaction
 			if tc.badEcho {
-				start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
-				reply.Front[start+6+8] ^= 1
+				start := replyOpsOffset(input.Object.Name)
+				reply.Front[start+replyOpHeaderBytes+8] ^= 1
 			}
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
@@ -142,7 +142,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		sent := peer.next(t)
 		reply := copyFromSyntheticReply(t, input, []int32{0}, 0, cephosd.FlagOnDisk, true)
 		reply.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, reply); err != nil {
+		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
 		got := <-done

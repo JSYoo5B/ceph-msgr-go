@@ -42,7 +42,7 @@ func TestOSDReplyStatesKeepKnownOutcomeAndSession(t *testing.T) {
 			// replyV8ProfileMessage echoes every requested length.
 			m := replyV8ProfileMessage(input, tc.outputs, tc.results, tc.code, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 			m.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, m); err != nil {
+			if err := peer.writeMessage(m); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

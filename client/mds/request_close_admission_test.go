@@ -6,6 +6,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -109,6 +110,10 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 }
 
 func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
+	synctest.Test(t, testMDSCloseCannotOvertakeTrackedRequestAdmission)
+}
+
+func testMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 	c, s, cancelSubmit, submitResult := mdsSubmitBlockedAtAdmission(t)
 	base, cancelClose := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancelClose()
@@ -150,12 +155,12 @@ func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 }
 
 func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
+	synctest.Test(t, testMDSCloseFailedQueueAdmissionAllowsNewRequest)
+}
+
+func testMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 	c, s := mdsAdmissionSession(t)
-	for range 64 {
-		if err := s.conn.session.SendControl(context.Background(), message.Message{Type: ceph.ClientSessionMessage}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	fillControlQueue(t, s)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	err := s.Close(ctx)
 	cancel()
@@ -163,25 +168,12 @@ func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 		t.Fatal("full queue did not refuse Close", err)
 	}
 	base, stop := context.WithTimeout(context.Background(), 3*time.Second)
-	observed := mdsAdmissionObserve(base)
 	result := make(chan error, 1)
-	go func() { _, err := s.Submit(observed, Request{Op: cephmds.OpGetattr}); result <- err }()
-	mdsAdmissionAwait(t, observed.entered)
-	// The shared-slot select may be the first boundary; wait for registration
-	// to prove the failed Close did not prevent a new request from entering.
-	deadline := time.Now().Add(time.Second)
-	for {
-		s.mu.Lock()
-		tracked, selected, state := len(s.requests), s.closeSent, s.state
-		s.mu.Unlock()
-		if tracked == 1 && !selected && state == SessionOpen {
-			break
-		}
-		if time.Now().After(deadline) {
-			stop()
-			t.Fatal("Close admission failure poisoned new Submit", tracked, selected, state)
-		}
-		time.Sleep(time.Millisecond)
+	go func() { _, err := s.Submit(base, Request{Op: cephmds.OpGetattr}); result <- err }()
+	synctest.Wait()
+	if len(s.requests) != 1 || s.closeSent || s.state != SessionOpen {
+		stop()
+		t.Fatal("Close admission failure poisoned new Submit", len(s.requests), s.closeSent, s.state)
 	}
 	stop()
 	select {
@@ -198,6 +190,10 @@ func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 }
 
 func TestMDSCloseGateWaitDoesNotBlockSessionLoss(t *testing.T) {
+	synctest.Test(t, testMDSCloseGateWaitDoesNotBlockSessionLoss)
+}
+
+func testMDSCloseGateWaitDoesNotBlockSessionLoss(t *testing.T) {
 	c, s, cancelSubmit, submitResult := mdsSubmitBlockedAtAdmission(t)
 	s.mu.Lock()
 	tracked := s.requests[1]
@@ -277,5 +273,17 @@ func TestMDSAdmissionConfirmedClosePreservesOtherOwners(t *testing.T) {
 				t.Fatal("terminal refusal changed another owner's gate/slot or tracking", len(c.core.Calls), len(s.requestAdmission), len(s.requests))
 			}
 		})
+	}
+}
+
+// The unstarted writer cannot drain the bounded control queue.
+func fillControlQueue(t *testing.T, s *Session) {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	for range 64 {
+		if err := s.conn.session.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage}); err != nil {
+			t.Fatal("fill control queue", err)
+		}
 	}
 }

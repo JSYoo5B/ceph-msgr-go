@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -69,7 +70,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			type response struct {
 				reply Reply
 				err   error
@@ -81,7 +82,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 				t.Fatalf("public snapshot request differs from fresh native front/data\nfront %x", request.Front)
 			}
 			front, data := nativeAllocHintFixture(t, tc.reply, "front"), nativeAllocHintFixture(t, tc.reply, "data")
-			_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data})
+			_ = peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data})
 			got := <-done
 			var server *Error
 			if tc.code < 0 && (!errors.As(got.err, &server) || server.Code != tc.code) || tc.code == 0 && got.err != nil {

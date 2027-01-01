@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"maps"
 	"sync"
 	"time"
+
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -137,7 +138,13 @@ func Open(ctx context.Context, owner *control.Client, options Options) (*Service
 		releaseService(c, svc)
 		return nil, err
 	}
-	if err := startServiceWorkers(c, svc); err != nil {
+	return svc.register(ctx, open)
+}
+
+// register starts the lifetime workers before queueing MMgrOpen on the
+// bound session. A failure in either step releases the reserved identity.
+func (svc *Service) register(ctx context.Context, open message.Message) (*Service, error) {
+	if err := startServiceWorkers(svc.c, svc); err != nil {
 		return nil, err
 	}
 	if err := svc.s.SendControl(ctx, open); err != nil {

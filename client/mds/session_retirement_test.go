@@ -2,9 +2,11 @@ package mds
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"runtime"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
@@ -18,23 +20,28 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 			m.cephfs = s
 			cause := errors.New("terminal session")
 			unresolved := state == SessionLost
-			c.core.Mu.Lock()
-			started, finished := make(chan struct{}), make(chan struct{})
-			go func() {
-				close(started)
-				s.finish(state, cause)
-				close(finished)
-			}()
-			<-started
-			// Keep retirement blocked: publishing done here would let a caller
-			// observe termination before the connection slot/address is retired.
+			// Block finish at the session lock. With no other users of the
+			// client lock, contention proves retirement has entered the critical
+			// section that excludes admission of a replacement.
+			s.mu.Lock()
+			finished := make(chan struct{})
+			go func() { s.finish(state, cause); close(finished) }()
+			deadline := time.Now().Add(5 * time.Second)
+			for c.core.Mu.TryLock() {
+				c.core.Mu.Unlock()
+				if time.Now().After(deadline) {
+					s.mu.Unlock()
+					t.Fatal("retirement did not acquire the client lock")
+				}
+				runtime.Gosched()
+			}
 			early := false
 			select {
 			case <-s.done:
 				early = true
-			case <-time.After(50 * time.Millisecond):
+			default:
 			}
-			c.core.Mu.Unlock()
+			s.mu.Unlock()
 			select {
 			case <-finished:
 			case <-time.After(time.Second):

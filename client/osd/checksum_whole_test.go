@@ -66,10 +66,10 @@ func TestOSDWholeObjectChecksumResults(t *testing.T) {
 			go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
 			sent := peer.next(t)
 			m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{tc.output}, []int32{0}, tc.aggregate, false)
-			union := 4 + len(r.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4 + 6
+			union := replyOpsOffset(r.Object.Name) + replyOpHeaderBytes
 			binary.LittleEndian.PutUint64(m.Front[union+8:], tc.size)
 			m.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, m); err != nil {
+			if err := peer.writeMessage(m); err != nil {
 				t.Fatal(err)
 			}
 			var got response

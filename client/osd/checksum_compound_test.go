@@ -44,10 +44,10 @@ func checksumCompoundMessage(input Request, profile control.OSDProfile, outputs 
 		copyInput.Placement = &Placement{PG: PG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}
 	}
 	m := replyV8ProfileMessage(copyInput, outputs, results, aggregate, cephosd.FlagAck|cephosd.FlagOnDisk, redirect)
-	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+	first := replyOpsOffset(input.Object.Name)
 	for i, op := range input.Operations {
 		if op.Code == Checksum {
-			at := first + i*38 + 6
+			at := first + i*replyOpBytes + replyOpHeaderBytes
 			binary.LittleEndian.PutUint32(m.Front[at+16:], op.Checksum.ChunkSize)
 			m.Front[at+20] = byte(op.Checksum.Type)
 		}
@@ -118,7 +118,7 @@ func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, kind := range []string{"terminal-guard", "EOF-prefix", "early-error"} {
-			t.Run(profileNameForCacheTest(profile)+"/"+kind, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+kind, func(t *testing.T) {
 				c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 				r := checksumCompoundInput()
 				if profile.ReplicatedPG() {
@@ -134,7 +134,7 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 					sent := peer.next(t)
 					m := checksumCompoundMessage(input, profile, output, codes, aggregate, false)
 					m.Transaction = sent.Transaction
-					if err := osdMapsWrite(peer, m); err != nil {
+					if err := peer.writeMessage(m); err != nil {
 						t.Fatal(err)
 					}
 					select {
@@ -217,7 +217,7 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 				m.Data = append(m.Data, 9)
 			}
 			m.Transaction = sent.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			select {
 			case got := <-done:
 				var unknown *messenger.OutcomeUnknownError
@@ -278,7 +278,7 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	sent := peer.next(t)
 	m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
 	m.Transaction = sent.Transaction
-	_ = osdMapsWrite(peer, m)
+	_ = peer.writeMessage(m)
 	select {
 	case got := <-done:
 		var unknown *messenger.OutcomeUnknownError

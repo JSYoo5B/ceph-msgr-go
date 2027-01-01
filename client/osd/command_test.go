@@ -125,7 +125,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	// The later object request stays pending while the earlier command's
 	// binary reply arrives: replies are matched by TID, not by order.
 	output := []byte{0, 0xff, '\n', 0x80}
-	_ = osdMapsWrite(peer, osdCommandReply(command.Transaction, 0, "", output))
+	_ = peer.writeMessage(osdCommandReply(command.Transaction, 0, "", output))
 	got := <-commandDone
 	if got.err != nil || got.result.Code != 0 || got.result.Message != "" || !bytes.Equal(got.result.Data, output) || got.result.Submission.Transaction != command.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.OSD != 0 || got.result.Submission.PG != nil {
 		t.Fatalf("raw OSD command result or submission changed: %+v %v", got.result, got.err)
@@ -202,7 +202,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			if tc.pg != nil && commands[0] != `{"prefix":"query","pgid":"2.1f"}` {
 				t.Fatal("client rewrote PG command JSON", commands)
 			}
-			_ = osdMapsWrite(peer, tc.reply(m.Transaction))
+			_ = peer.writeMessage(tc.reply(m.Transaction))
 			got := <-done
 			var command *ceph.CommandError
 			var unknown *messenger.OutcomeUnknownError
@@ -266,7 +266,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	}
 	// A late reply for the cancelled TID is dropped; the next command still
 	// matches its own reply on the same session.
-	_ = osdMapsWrite(peer, osdCommandReply(first.Transaction, 0, "late", []byte("late")))
+	_ = peer.writeMessage(osdCommandReply(first.Transaction, 0, "late", []byte("late")))
 	next, nextCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer nextCancel()
 	go func() {
@@ -277,7 +277,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	if second.Transaction == first.Transaction {
 		t.Fatal("cancelled OSD command was resent")
 	}
-	_ = osdMapsWrite(peer, osdCommandReply(second.Transaction, 0, "", []byte("v20")))
+	_ = peer.writeMessage(osdCommandReply(second.Transaction, 0, "", []byte("v20")))
 	got = <-done
 	if got.err != nil || string(got.result.Data) != "v20" || o.session.Err() != nil {
 		t.Fatal("late reply corrupted the next OSD command", got.result, got.err)
@@ -298,7 +298,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := o.Request(ctx, osdTestRequest()); done <- err }()
 	m := peer.next(t)
-	_ = osdMapsWrite(peer, osdCommandReply(m.Transaction, 0, "", nil))
+	_ = peer.writeMessage(osdCommandReply(m.Transaction, 0, "", nil))
 	var unknown *messenger.OutcomeUnknownError
 	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("MCommandReply for an object TID completed or lost uncertainty", err)

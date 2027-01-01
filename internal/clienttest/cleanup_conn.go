@@ -2,7 +2,7 @@ package clienttest
 
 import (
 	"net"
-	"sync"
+	"sync/atomic"
 )
 
 // CleanupConn holds the first Close of a connection open until Release is
@@ -11,15 +11,24 @@ import (
 type CleanupConn struct {
 	net.Conn
 	Closing, Cleaned, Release chan struct{}
-	once                      sync.Once
+	// Detached lets later Close calls return while the first is blocked.
+	Detached bool
+	closed   atomic.Bool
 }
 
 func (c *CleanupConn) Close() error {
-	c.once.Do(func() {
-		_ = c.Conn.Close() // Unblock I/O before finishing the connection's cleanup.
-		close(c.Closing)
-		<-c.Release
-		close(c.Cleaned)
-	})
+	if c.closed.Swap(true) {
+		if !c.Detached {
+			<-c.Cleaned
+		}
+		return nil
+	}
+	err := c.Conn.Close()
+	close(c.Closing)
+	<-c.Release
+	close(c.Cleaned)
+	if c.Detached {
+		return err
+	}
 	return nil
 }

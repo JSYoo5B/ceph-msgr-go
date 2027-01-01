@@ -88,19 +88,22 @@ func waitKey(ctx context.Context, admin MonCommander, mode messenger.ConnectionM
 		return err
 	}
 	for name, address := range monitors {
-		if err := waitKeyAt(ctx, address, mode, entity, key, limit); err != nil {
+		err := waitKeyAt(ctx, limit, func(ctx context.Context) error {
+			return authenticate(ctx, address, mode, entity, key)
+		})
+		if err != nil {
 			return fmt.Errorf("authenticate %s at mon.%s: %w", entity, name, err)
 		}
 	}
 	return nil
 }
 
-func waitKeyAt(ctx context.Context, address ceph.Address, mode messenger.ConnectionMode, entity string, key ceph.Key, limit time.Duration) error {
+func waitKeyAt(ctx context.Context, limit time.Duration, attempt func(context.Context) error) error {
 	ctx, stop := context.WithTimeoutCause(ctx, limit, fmt.Errorf("no success within %s: %w", limit, context.DeadlineExceeded))
 	defer stop()
 	var refused error
 	for {
-		err := authenticate(ctx, address, mode, entity, key)
+		err := attempt(ctx)
 		if err == nil {
 			return nil
 		}
