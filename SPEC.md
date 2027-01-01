@@ -882,8 +882,9 @@ Go MDS used MON and MGR control sessions and issued object requests.
 The Go MON joined the 21.2.2 MonMap and accepted peers from the 20.2.6
 image. It did not become a durable voter. A replacement Go replica
 rejoined a stock 20.2.6 OSD under 21.2.2 MONs. Squid OSD peers remain outside the
-verified role combinations (#1066). Serving Quincy CephFS clients at
-the Go MDS is a current limitation (#1132).
+verified role combinations (#1066). The Go MDS accepts Quincy CephFS
+clients on Tentacle and Umbrella clusters. The live mount test used a
+17.2.8 client and a 20.2.6 cluster.
 
 The mirror checkpoint verified snapshot and journal recovery from
 19.2.8 to 20.2.6 with the mirror daemon at the destination. The reverse
