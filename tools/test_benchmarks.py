@@ -29,3 +29,7 @@ class BenchmarkCoverage(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows.values()], ["skipped", "failed", "measured"])
         self.assertEqual(rows["a"]["skipped"], ["BenchmarkA"])
         self.assertEqual(rows["c"]["measurements"][0]["B/op"], 42)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -59,3 +59,7 @@ class MgrPerfWorkloadTests(unittest.TestCase):
 
     def test_readback_mismatch_stops_and_closes(self):
         self.run_workload(corrupt=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

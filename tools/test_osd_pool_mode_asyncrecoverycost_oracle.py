@@ -1,63 +1,24 @@
-import json
 import pathlib
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from oracle_fakes import Clock, ConfigRados
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
 import osd_pool_mode_asyncrecoverycost_oracle as cost
 
 
-class FakeRados:
-    """The central configuration of osd_async_recovery_min_cost as `config
-    set`, `config rm` and `config dump` change and read it, and OSDs that
-    apply it after `lag` reads each; no daemon is involved."""
+class FakeRados(ConfigRados):
+    first_option = "osd_async_recovery_min_cost"
+    defaults = {first_option: 100}
 
-    def __init__(self, entries=(), osds=(0, 1, 2, 3), lag=0, refuse=()):
-        self.entries, self.refuse, self.commands, self.last_status = dict(entries), set(refuse), [], ""
-        self.osds, self.lag = list(osds), lag
-        self.reads = {osd: 0 for osd in osds}
-        self.applied = {osd: self.central() for osd in osds}
-
-    def central(self):
-        return int(self.entries.get(("osd", "osd_async_recovery_min_cost"), 100))
-
-    def mon(self, cluster, command):
-        self.commands.append((command["prefix"], command.get("name"), command.get("value")))
-        if command["prefix"] in self.refuse:
-            return -22, b""
-        key = (command.get("who"), command.get("name"))
-        if command["prefix"] == "config set":
-            self.entries[key] = command["value"]
-            self.reads = {osd: 0 for osd in self.osds}
-        elif command["prefix"] == "config rm":
-            self.entries.pop(key, None)
-            self.reads = {osd: 0 for osd in self.osds}
-        elif command["prefix"] == "config dump":
-            return 0, json.dumps([{"section": s, "name": n, "value": v} for (s, n), v in self.entries.items()]).encode()
-        return 0, b""
-
-    def dump(self, cluster):
-        return {"osds": [{"osd": osd, "up": 1, "in": 1} for osd in self.osds]}
+    def record(self, command):
+        return command["prefix"], command.get("name"), command.get("value")
 
     def osd(self, cluster, osd, command, limit):
-        assert command == {"prefix": "config get", "var": "osd_async_recovery_min_cost", "format": "json"}, command
-        self.reads[osd] += 1
-        if self.reads[osd] > self.lag:
-            self.applied[osd] = self.central()
-        return 0, json.dumps({"osd_async_recovery_min_cost": str(self.applied[osd])}).encode(), "", None
-
-
-class Clock:
-    def __init__(self):
-        self.now = 0.0
-
-    def __call__(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
+        assert command == {"prefix": "config get", "var": self.first_option, "format": "json"}, command
+        return super().osd(cluster, osd, command, limit)
 
 
 class AsyncRecoveryCost(unittest.TestCase):

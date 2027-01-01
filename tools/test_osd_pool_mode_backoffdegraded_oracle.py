@@ -1,33 +1,16 @@
-import json
 import pathlib
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from oracle_fakes import ConfigRados
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
 import osd_pool_mode_backoffdegraded_oracle as degraded
 
 
-class FakeRados:
-    """The central configuration as `config set`, `config rm` and `config
-    dump` change and read it; no daemon is involved."""
-
-    def __init__(self, entries, refuse=()):
-        self.entries, self.refuse, self.commands, self.last_status = dict(entries), set(refuse), [], ""
-
-    def mon(self, cluster, command):
-        self.commands.append(command["prefix"])
-        if command["prefix"] in self.refuse:
-            return -1, b""
-        key = (command.get("who"), command.get("name"))
-        if command["prefix"] == "config set":
-            self.entries[key] = command["value"]
-        elif command["prefix"] == "config rm":
-            self.entries.pop(key, None)
-        elif command["prefix"] == "config dump":
-            return 0, json.dumps([{"section": s, "name": n, "value": v} for (s, n), v in self.entries.items()]).encode()
-        return 0, b""
+class FakeRados(ConfigRados):
+    refusal = -1
 
 
 class BackoffDegraded(unittest.TestCase):

@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from oracle_fakes import Clock
+
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import osd_pool_oracle as oracle
 
@@ -34,21 +36,6 @@ class FakeServiceRados:
         return 0, json.dumps({"svc": {"d1": entry}}).encode()
 
 
-class FakeClock:
-    """A monotonic clock that advances only when the watch sleeps, so a watch
-    that never matches reaches its deadline after the same polls as in real
-    time without spending that time."""
-
-    def __init__(self):
-        self.now = 0.0
-
-    def monotonic(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
-
-
 def observe(states, **request):
     base = {"service": "svc", "daemon": "d1", "expect": "present", "wait_seconds": 1}
     return oracle.mode_servicewatch(FakeServiceRados(states), None, dict(base, **request), None)
@@ -56,8 +43,8 @@ def observe(states, **request):
 
 def watch(states, **request):
     """observe on the fake clock."""
-    clock = FakeClock()
-    with patch("time.monotonic", clock.monotonic), patch("time.sleep", clock.sleep):
+    clock = Clock()
+    with patch("time.monotonic", clock), patch("time.sleep", clock.sleep):
         return observe(states, **request)
 
 
@@ -435,8 +422,7 @@ class FakeErasureRados:
                 self.rules.remove(command["name"])
             return 0, b""
         if prefix == "osd pool rm":
-            if prefix == "osd pool rm":
-                self.pools = [p for p in self.pools if p["pool_name"] != command["pool"]]
+            self.pools = [p for p in self.pools if p["pool_name"] != command["pool"]]
             return 0, b""
         raise AssertionError("unexpected native command %r" % command)
 

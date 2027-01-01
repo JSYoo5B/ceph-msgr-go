@@ -21,3 +21,7 @@ class ReplicaTransactions(unittest.TestCase):
                             "osd_repop(client.42.3:9 2.a e17/15 dst v broken, pct=17'6)"]:
             with self.assertRaises(ops.OpsError):
                 repops([dict(description=description)], 42, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
