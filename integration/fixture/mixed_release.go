@@ -66,6 +66,11 @@ func (c *fixtureCluster) upgradeMonitors(ctx context.Context) error {
 		return err
 	}
 	for _, m := range mons {
+		// Replace waits for the new member to join a majority. The next
+		// replacement needs both other members in quorum before it starts.
+		if err := c.waitReady(ctx, false); err != nil {
+			return fmt.Errorf("wait for full quorum before replacing mon.%s: %w", m.DaemonName, err)
+		}
 		if _, err = m.Replace(ctx, ceph.DaemonOptions{}.WithImage(c.profile.image)); err != nil {
 			return fmt.Errorf("replace mon.%s: %w", m.DaemonName, err)
 		}
