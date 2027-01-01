@@ -1,9 +1,7 @@
 package prototest
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,17 +9,6 @@ import (
 
 // EncoderInputs lists the common build inputs recorded by every encoder.
 var EncoderInputs = [...]string{"native_builder.py", "native_env.py", "native_features.h", "native_features.py"}
-
-// CurrentEncoderDigest hashes a build input for receipts regenerated
-// with the checked-out builder.
-func CurrentEncoderDigest(t testing.TB, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
 
 // TentacleEncoderDigest checks the last Tentacle producer before release selection.
 func TentacleEncoderDigest(t testing.TB, path string) string {
@@ -34,7 +21,7 @@ func TentacleEncoderDigest(t testing.TB, path string) string {
 	case "native_builder.py":
 		return retainedDigest(t, path, "previous")
 	}
-	return CurrentEncoderDigest(t, path)
+	return EncoderDigest(t, path)
 }
 
 // EncoderDigest returns the digest expected in retained native receipts.
@@ -48,10 +35,12 @@ func EncoderDigest(t testing.TB, path string) string {
 func MultiReleaseEncoderDigest(t testing.TB, path string) string {
 	t.Helper()
 	switch filepath.Base(path) {
+	case "native_features.py":
+		return retainedDigest(t, path, "retained")
 	case "native_builder.py", "native_env.py":
 		return retainedDigest(t, path, "multirelease")
 	}
-	return CurrentEncoderDigest(t, path)
+	return EncoderDigest(t, path)
 }
 
 func retainedDigest(t testing.TB, path string, generation string) string {
@@ -67,7 +56,7 @@ func retainedDigest(t testing.TB, path string, generation string) string {
 	}
 	pin, ok := pins[filepath.Base(path)]
 	if !ok {
-		return CurrentEncoderDigest(t, path)
+		t.Fatalf("missing retained input %s", path)
 	}
 	if pin[generation] == "" {
 		t.Fatalf("unexpected %s encoder digest for %s", generation, filepath.Base(path))

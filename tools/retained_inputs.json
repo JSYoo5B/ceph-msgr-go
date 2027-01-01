@@ -153,16 +153,23 @@
     "osd_versions": "cabd4125163d386dcffb8b5121c988c9ac54a3d2357e5d6dc1eacd6d03fcd915",
     "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
     "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f",
-    "retained": "b0a8d25bcb4e4c0b65127b63be47f08765cbfef92d28e1af12d10bc9c12a48c4"
+    "retained": "b0a8d25bcb4e4c0b65127b63be47f08765cbfef92d28e1af12d10bc9c12a48c4",
+    "vectors": "68b4d0eab0439858399899e80fde09452416be61eca1b9a320baf3b60906197b"
   },
   "native_env.py": {
     "multirelease": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532",
     "original": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "retained": "79f486a75cefe08d81b6c50894631d97693f81c06dff033c5018611b167496b6"
   },
+  "native_features.h": {
+    "original": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d"
+  },
   "native_features.py": {
     "original": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1",
     "retained": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
+  },
+  "native_vector.h": {
+    "original": "291de895880acf674292d9e9d5bbbd3f62af0adbc38a63d371e3b5c4983110c5"
   },
   "osd_alloc_hint_native_encoder.cc": {
     "original": "bf30125b7e28f747d37dc43b6b0bffec11e3b3df1b5f1e85b5519dc2be377dbc"
@@ -222,7 +229,8 @@
     "original": "9538cf6a7933147e4f0982ea46b46d69d0750a61e186461073663b493dd3adef"
   },
   "osd_ignore_cache_native_encoder.py": {
-    "original": "158ecba303fdb05df16ef0efb836e9cb6a819c184d3898a3f524aa8d4dcc3dec"
+    "original": "158ecba303fdb05df16ef0efb836e9cb6a819c184d3898a3f524aa8d4dcc3dec",
+    "vectors": "afbe749dcf89dbfce75c8de12f7885a37f4c6226a0d698b1e17ca33f4579d0ad"
   },
   "osd_inventory_native_encoder.cc": {
     "original": "764464165987de1586eaaf3d9b2b5847be61ed4c301584fceec3c5ec2aa898ab"
@@ -273,7 +281,8 @@
     "original": "c47159c941afca962814a0fd6fde0d4f1e6d75f47efaa932f96d691ba5c27e50"
   },
   "osd_pg_list_native_encoder.cc": {
-    "original": "e2c6d5654a0fa47cd3f8e630fbb604ec661b0274e223c7941e6d789c4a729686"
+    "original": "e2c6d5654a0fa47cd3f8e630fbb604ec661b0274e223c7941e6d789c4a729686",
+    "vectors": "835cc40c5c28275a0fdc5c5399c3232dbe035af92efce589d1f5d61d3d504b94"
   },
   "osd_pg_list_native_encoder.py": {
     "original": "d7c5759f9a991f6279b4d63d30b6a9d06f473b44877e5f1175289dc1d0ae18b8"
@@ -285,13 +294,15 @@
     "original": "0e52ba1e78af48d7ad27423ed2e415adf30333bbe6bea91f56e9bbc991c78dbe"
   },
   "osd_reply_v8_native_encoder.cc": {
-    "original": "dacb484744be3f2fbf76c827339081f9774de24108c2386b0590ccd4e21cea3e"
+    "original": "dacb484744be3f2fbf76c827339081f9774de24108c2386b0590ccd4e21cea3e",
+    "vectors": "35e5839b1f19da4d4384d789132ec425e05497b4af08e9e577f4659a92f4d91f"
   },
   "osd_reply_v8_native_encoder.py": {
     "original": "9f275dc418f681a8b51137cb79534b3a05206e1b64b34c123bb25d22d927aaab"
   },
   "osd_request_v8_native_encoder.cc": {
-    "original": "06603468cf9dfc7d78532ae242dd89e5e1c64c9b72eb1ef6e4d142742fa26683"
+    "original": "06603468cf9dfc7d78532ae242dd89e5e1c64c9b72eb1ef6e4d142742fa26683",
+    "vectors": "5101993a20f39b4faea95944ea3e081be1012836fdcd6bb200cef30a4b035cb0"
   },
   "osd_request_v8_native_encoder.py": {
     "original": "277ddf711271a22ad945843824625cc8d96938f1e294fa04916a5849a58531eb"
@@ -417,5 +428,11 @@
   },
   "osd_xattr_native_encoder.py": {
     "original": "597188e46bdf7f5bb8d424151e0c01be2a997412eef22620e048dfcea0a0a033"
+  },
+  "secure_frames_native_encoder.cc": {
+    "original": "edc7c61847b5b3268d8cbb8fa1889139fb036d7cf3a12e1c0c817ce26ee8cf1d"
+  },
+  "secure_frames_native_encoder.py": {
+    "original": "2ffeacda7b4b718a7407e0fffdb083d47a1f20e7154a81d1e86b49d53adc8f81"
   }
 }

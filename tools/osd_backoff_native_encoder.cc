@@ -1,5 +1,5 @@
 // Development-only native MOSDBackoff encoder and independent decoder.
-// Pinned Ceph v20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Retained vectors used Ceph v20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // Native headers/library are LGPL-2.1. This wrapper invokes unmodified native
 // encoders on fresh objects; no Ceph implementation or captured bytes copied.
 #include "native_features.h"

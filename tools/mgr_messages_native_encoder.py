@@ -7,26 +7,17 @@ matching native library. The wrapper produces the messages a MGR receives
 (MMgrOpen, MMgrUpdate, MMgrReport, MMgrClose, MPGStats, MMgrCommand,
 MCommand) and sends (MMgrConfigure, MMgrCommandReply, MCommandReply) with
 native encoders and checks each with a fresh native decoder; MPGStats is
-also dumped by its native formatter. Run it in an owned disposable container
-of the pinned image, with a writable tools mount (the bootstrap touches its
-wrapper):
+also dumped by its native formatter. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mgr_messages_native_encoder.py --work /work \\
-        --wrapper /tools/mgr_messages_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/msgr/testdata keeps it as
-mgr-messages-native-provenance.json.
+    python3 tools/native_vectors.py compare mgr_messages 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat, tid, has data)
 SHAPES = {"open-osd": (0x700, 3, 1, 0, False), "open-service": (0x700, 3, 1, 0, False),
           "update-metadata": (0x70b, 2, 1, 0, False), "update-plain": (0x70b, 2, 1, 0, False),

@@ -701,7 +701,7 @@ class ModeTest(unittest.TestCase):
         rados = FakeRados()
         rados.nonprimary = nonprimary
         with patch.object(oracle.mutation, "collect_placement", side_effect=self.place):
-            return oracle.mode_shardhistory(rados, None, request, self.out)
+            return oracle.HANDLERS["shardhistory"](rados, None, request, self.out)
 
     def publish_capture(self):
         (self.out / oracle.SHARD_CAPTURE).write_bytes(json.dumps(self.capture.record).encode())

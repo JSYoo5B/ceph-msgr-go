@@ -10,11 +10,26 @@ import pathlib
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import time
 import urllib.error
 import urllib.request
+
+HEADER = struct.Struct("<QQHHHIHQBHH")
+
+
+def exact(got, want):
+    # bool is an int subclass: preserve JSON type as part of the proof contract.
+    if type(got) is not type(want):
+        return False
+    if isinstance(want, dict):
+        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
+    if isinstance(want, list):
+        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
+    return got == want
+
 
 SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h",
                 "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc",
@@ -178,7 +193,9 @@ class NativeBuild(NamedTuple):
             "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/" + COMMIT,
             "pinned_submodules": self.source_modules,
             "generated_config_sha256": hashlib.sha256(self.config.read_bytes()).hexdigest(),
-            "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+            "wrapper_sha256": digest(wrapper),
+            **({"vector_header_sha256": digest(wrapper.with_name("native_vector.h"))}
+               if '#include "native_vector.h"' in wrapper.read_text() else {}),
             "build_driver_sha256": hashlib.sha256(pathlib.Path(driver).read_bytes()).hexdigest(),
             "bootstrap_sources_sha256": {
                 name: digest(pathlib.Path(__file__).with_name(name))

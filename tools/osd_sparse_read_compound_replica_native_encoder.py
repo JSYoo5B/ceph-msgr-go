@@ -13,12 +13,12 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_sparse_read_compound_replica_native_encoder"
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("head-balance", "head-localize", "snap-balance", "snap-localize")
 MAXSNAP, NOSNAP = (1 << 64) - 3, (1 << 64) - 2
 BALANCE_READS, LOCALIZE_READS = 0x100, 0x2000
@@ -53,17 +53,6 @@ def expected_operations(shape):
         return [sparse(0, 4096, RANDOM), read(4096, 4096, NOCACHE),
                 sparse(8192, 4096, DONTNEED), read(12288, 16, WILLNEED)]
     raise RuntimeError("unknown closed replica compound layout")
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def collect(output):

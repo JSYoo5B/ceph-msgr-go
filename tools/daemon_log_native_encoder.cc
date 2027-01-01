@@ -127,7 +127,7 @@ void exchange(const std::string& role, const std::string& name, entity_name_t ra
 
 int main(int argc, char** argv) {
   try {
-    if (argc != 2) throw std::runtime_error("usage: mon_session_native_encoder OUTPUT_DIR");
+    if (argc != 2) throw std::runtime_error("usage: daemon_log_native_encoder OUTPUT_DIR");
     root = argv[1];
     require(std::filesystem::create_directory(root), "output directory must be fresh");
     CephInitParameters parameters(CEPH_ENTITY_TYPE_MON);

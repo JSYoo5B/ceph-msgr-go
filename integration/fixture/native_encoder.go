@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -42,11 +43,13 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 		return fmt.Errorf("%s requires -output PATH and no positional arguments", spec.command)
 	}
 	pin, ok := cephReleases.Releases[*family]
-	reviewed := *family == "umbrella" && (spec.kind == encodeMdsCaps || spec.kind == encodeMdsRequests) ||
-		*family == "reef" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsRequests) ||
-		*family == "quincy" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsSessions || spec.kind == encodeMdsRequests || spec.kind == encodeMdsCaps)
-	if !ok || spec.kind != osdEncoder && *family != cephReleases.Reference && !reviewed {
+	if !ok {
 		return fmt.Errorf("unsupported encoder release %q", *family)
+	}
+	if *family != cephReleases.Reference {
+		if err := checkEncoderRelease(*project, spec, *family); err != nil {
+			return err
+		}
 	}
 	if *cache != "" {
 		*cache = filepath.Join(*cache, pin.Commit)
@@ -114,7 +117,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json"}, encoderInputs[:]...)
+	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json", "native_vector.h"}, encoderInputs[:]...)
 	for _, suite := range nativeEncoders {
 		files = append(files, suite.wrapper)
 	}
@@ -169,6 +172,41 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	fmt.Println("Native front/data/header proof:", *output)
 	return nil
+}
+
+// Non-reference builds follow the same declarations as native_vectors.py.
+// A comparison can share the original files when all segments match.
+func checkEncoderRelease(root string, spec nativeEncoderSpec, family string) error {
+	area := "osd"
+	if spec.kind != osdEncoder {
+		area = "mds"
+	}
+	dir := filepath.Join(root, "internal", "proto", area, "testdata")
+	for _, sub := range []string{family, ""} {
+		paths, err := filepath.Glob(filepath.Join(dir, sub, "*.json"))
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			var receipt struct {
+				Suite       string
+				Producer    string
+				Comparisons map[string]json.RawMessage
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(data, &receipt); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			if receipt.Suite == strings.TrimSuffix(spec.driver, "_native_encoder.py") &&
+				(receipt.Producer == family || receipt.Comparisons[family] != nil) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%s has no declared vectors for %s", spec.command, family)
 }
 
 var encoderInputs = [...]string{"native_builder.py", "native_env.py", "native_features.h", "native_features.py"}

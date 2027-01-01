@@ -12,12 +12,12 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_sparse_read_compound_snapshot_native_encoder"
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("librbd-mixed", "fadvise-each")
 MAXSNAP = (1 << 64) - 3
 # The read snap of each closed layout: an ordinary id and the largest one.
@@ -46,17 +46,6 @@ def expected_operations(shape):
         return [sparse(0, 4096, RANDOM), read(4096, 4096, NOCACHE),
                 sparse(8192, 4096, DONTNEED), read(12288, 16, WILLNEED)]
     raise RuntimeError("unknown closed snapshot compound shape")
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def collect(output):

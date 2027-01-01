@@ -6,26 +6,17 @@ then compile a separate wrapper (osd_role_peering_native_encoder.cc) against
 that matching native library. The wrapper produces the messages of an
 OSD's cluster session (peering, replication and erasure-coded
 sub-operations) with native encoders, checks each with a fresh native
-decoder, and writes the nested structures the Go side carries raw. Run it
-in an owned disposable container of the pinned image, with a writable tools
-mount (the bootstrap touches its wrapper):
+decoder, and writes the nested structures the Go side carries raw. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/osd_role_peering_native_encoder.py --work /work \\
-        --wrapper /tools/osd_role_peering_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/msgr/testdata keeps it as
-osd-role-peering-native-provenance.json.
+    python3 tools/native_vectors.py compare osd_role_peering 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 HIGH, DEFAULT = 196, 127
 # name: (type, version, compat, header tid, priority, middle segment, data segment)
 SHAPES = {

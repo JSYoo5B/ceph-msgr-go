@@ -12,12 +12,12 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_copy_from_admitted_native_encoder"
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 MODERN = ("copy-head", "copy2-head", "copy2-truncate", "copy-snapshot", "copy2-snapshot",
           "copy-read-flags", "copy2-read-flags-truncate", "copy2-truncate-xattrs", "copy-shard")
 # v6 only for the shapes copy-from-native.json does not hold.
@@ -87,17 +87,6 @@ def expected_copy(shape):
     return dict(object_hex=SOURCE.hex(), pool=8, key_hex=b"source-key".hex(),
                 namespace_hex=b"source-ns".hex(), hash=-1, snap=snap, version=version,
                 flags=flags, fadvise=fadvise, truncate_sequence=sequence, truncate_size=size)
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def names():

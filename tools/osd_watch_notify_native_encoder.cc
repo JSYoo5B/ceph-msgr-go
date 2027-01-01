@@ -1,5 +1,5 @@
 // Development-only direct native WATCH/NOTIFY payload encoder; never a product dependency.
-// Compile against Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Retained vectors used Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // Ceph headers/library carry LGPL-2.1 notices. This wrapper only constructs
 // public native objects and invokes their encoders; it copies no implementation.
 // No decoded front is imported and no socket or network capture is used.
@@ -22,16 +22,12 @@
 #include <string_view>
 #include <vector>
 
+#include "native_vector.h"
+
 namespace {
 constexpr uint64_t features = native_policy::OSDFeatures;
 
-void write_segment(const std::filesystem::path& path,
-                   const ceph::buffer::list& segment) {
-  const auto bytes = segment.to_str();
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(bytes.data(), bytes.size());
-}
+using native_vector::write_segment;
 
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
@@ -56,28 +52,9 @@ std::vector<OSDOp> all_operations(const std::string& name) {
  return result;
 }
 
-std::string hex(const std::string& bytes) {
-  constexpr char digits[] = "0123456789abcdef";
-  std::string result;
-  for (unsigned char byte : bytes) {
-    result += digits[byte >> 4];
-    result += digits[byte & 15];
-  }
-  return result;
-}
+using native_vector::hex;
 
-void verify_operations(const std::vector<OSDOp>& encoded,
-                       const std::vector<OSDOp>& decoded, bool reply) {
-  if (encoded.size() != decoded.size())
-    throw std::runtime_error("native decoder changed operation count");
-  for (size_t i = 0; i != encoded.size(); ++i) {
-    if (std::memcmp(&encoded[i].op, &decoded[i].op, sizeof(ceph_osd_op)) != 0 ||
-        (reply && (encoded[i].rval != decoded[i].rval ||
-                   encoded[i].outdata.to_str() != decoded[i].outdata.to_str())) ||
-        (!reply && encoded[i].indata.to_str() != decoded[i].indata.to_str()))
-      throw std::runtime_error("native decoder changed packed union/result/data");
-  }
-}
+using native_vector::verify_operations;
 
 void write_decoder_receipt(const std::filesystem::path& root,
                            const std::string& name,

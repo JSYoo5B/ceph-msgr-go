@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,24 +19,8 @@ func decodeMapReceipt(data []byte, p *map[string]any) error {
 	if err := decoder.Decode(p); err != nil {
 		return err
 	}
-	raw, err := os.ReadFile("../../tools/retained_inputs.json")
-	if err != nil {
-		return err
-	}
-	var pins map[string]struct{ Multirelease string }
-	if err := json.Unmarshal(raw, &pins); err != nil {
-		return err
-	}
 	inputs, _ := (*p)["bootstrap_sources_sha256"].(map[string]any)
-	current := maps.Clone(inputs)
-	for _, name := range []string{"native_builder.py", "native_env.py"} {
-		pin := pins[name]
-		if pin.Multirelease == "" || inputs[name] != pin.Multirelease {
-			return fmt.Errorf("unexpected retained map input %s", name)
-		}
-		current[name] = currentToolHash(name)
-	}
-	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
+	return verifyArchivedInputs(inputs, "multirelease")
 }
 
 // All success references are freshly generated native segment files. Corrupting

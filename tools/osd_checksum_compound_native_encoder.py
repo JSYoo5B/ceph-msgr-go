@@ -10,12 +10,12 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_checksum_compound_native_encoder"
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("mixed", "compare-boundary", "eof-layout", "assert-boundary", "checksum-boundary")
 
 
@@ -56,17 +56,6 @@ def expected_operations(shape):
     if shape == "checksum-boundary":
         return [read(0, 4), checksum(2, 12, 8, 8, 3), stat(), checksum(0, 0, 8, 0, 4)]
     raise RuntimeError("unknown closed compound shape")
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def collect(output):

@@ -1,8 +1,7 @@
-"""Run inside the pinned image with tools writable at /tools.
+"""Replay the committed osd_versions vectors on Linux amd64 with Docker.
 
-Set CEPH_MSGR_NATIVE_CEPH to umbrella or tentacle and invoke
-python3 /tools/osd_versions_native_encoder.py --work /native-cache/work
-with a separate cache for each commit. The last line is the receipt.
+    python3 tools/native_vectors.py compare osd_versions tentacle
+    python3 tools/native_vectors.py compare osd_versions umbrella
 """
 import argparse
 import json

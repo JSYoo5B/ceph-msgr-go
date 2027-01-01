@@ -30,7 +30,7 @@ func TestReadMetadataNativeProofsMatchStoredSegments(t *testing.T) {
 				t.Fatal(err)
 			}
 			for field, file := range map[string]string{"wrapper_sha256": spec.wrapper, "build_driver_sha256": allocHintEncoderSpec.driver, "launcher_sha256": spec.driver} {
-				if proof[field] != currentToolDigest(t, file) {
+				if proof[field] != retainedToolDigest(t, file) {
 					t.Fatal("native generator provenance mismatch", field)
 				}
 			}

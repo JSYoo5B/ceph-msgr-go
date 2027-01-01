@@ -6,27 +6,18 @@ then compile a separate wrapper (osd_role_native_encoder.cc) against that
 matching native library. The wrapper produces the messages of an OSD's MON
 and heartbeat sessions with native encoders, checks each with a fresh native
 decoder, records native refusals of malformed pings, and runs the native
-service side of the CephX authorizer exchange for the OSD service. Run it in
-an owned disposable container of the pinned image, with a writable tools
-mount (the bootstrap touches its wrapper):
+service side of the CephX authorizer exchange for the OSD service. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/osd_role_native_encoder.py --work /work \\
-        --wrapper /tools/osd_role_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/msgr/testdata keeps it as
-osd-role-native-provenance.json.
+    python3 tools/native_vectors.py compare osd_role 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
-
-from native_builder import COMMIT, build_role, digest
 from native_features import receipt_mask
+from native_builder import COMMIT, HEADER, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
+
 # name: (type, version, compat)
 SHAPES = {"boot": (71, 7, 7), "alive": (73, 1, 1), "failure": (72, 4, 4), "failure-alive": (72, 4, 4),
           "mark-me-down": (74, 4, 3), "mark-me-down-dead": (74, 4, 3), "mark-me-dead": (123, 1, 1),
