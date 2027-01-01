@@ -66,7 +66,8 @@ func TestListenRefusesMissingHostAndRoleCallbacks(t *testing.T) {
 	}
 }
 func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
-	l := &Listener{changed: make(chan struct{}), options: presence.ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
+	l := NewCommandListener(presence.ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}).l
+	t.Cleanup(func() { _ = l.Close() })
 	p := &presence.Peer{}
 	l.pending = []*presence.Peer{p}
 	canceled, cancel := context.WithCancel(context.Background())
@@ -79,7 +80,8 @@ func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
 	}
 }
 func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
-	l := &Listener{changed: make(chan struct{}), options: presence.ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
+	l := NewCommandListener(presence.ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}).l
+	t.Cleanup(func() { _ = l.Close() })
 	p := &presence.Peer{}
 	err := clienttest.ContendedCancel(t, &l.mu, func(ctx context.Context) error {
 		_, err := l.Accept(ctx)

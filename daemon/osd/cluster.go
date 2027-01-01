@@ -597,35 +597,7 @@ func (c *Cluster) Dial(ctx context.Context, addresses []ceph.Address) (*ClusterP
 // connection that continued an existing peer publishes nothing. ctx bounds
 // only this wait; a canceled wait consumes nothing.
 func (c *Cluster) Accept(ctx context.Context) (*ClusterPeer, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		done := ctx.Done()
-		c.mu.Lock()
-		if daemon.Signaled(done) {
-			c.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if len(c.pending) > 0 {
-			p := c.pending[0]
-			c.pending[0] = nil
-			c.pending = c.pending[1:]
-			c.signal()
-			c.mu.Unlock()
-			return p, nil
-		}
-		err, changed := c.terminalLocked(), c.changed
-		c.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
+	return daemoncore.PopPending(ctx, &c.mu, &c.pending, &c.changed, c.signal, c.terminalLocked)
 }
 
 func (c *Cluster) terminalLocked() error {

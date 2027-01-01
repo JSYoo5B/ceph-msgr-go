@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
-	"slices"
-	"sync"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -41,237 +40,60 @@ func (l *osdListenerLimits) resolve(d *daemoncore.Daemon) error {
 	return bounds.Resolve(d.Options())
 }
 
-// osdAccepted is a published session of an OSD-role listener.
-type osdAccepted interface {
-	comparable
-	osdPeerOf() *osdPeer
-}
-
-// osdAcceptor is one OSD-role listener's accept loop, publication queue
-// and refusal records. S is its session type and I the identity its
-// Authorize hook sees.
-type osdAcceptor[S osdAccepted, I any] struct {
-	daemon   *Daemon
-	limits   osdListenerLimits
-	listener net.Listener
-	policy   messenger.AcceptPolicy
-	what     string
-	// identify builds the identity of an identified peer; admit checks it
-	// before the consumer's hook; authorize is that hook; publish wraps
-	// the started peer session; public decodes client operation traffic.
-	identify  func(peer messenger.AcceptedPeer, local, remote netip.AddrPort) I
-	admit     func(messenger.AcceptedPeer) error
+// osdListener binds role-specific authorization and message decoding
+// to the shared stateless listener lifetime.
+type osdListener[S comparable, I any] struct {
+	what      string
+	public    bool
+	peers     map[uint8]messenger.AcceptPeerFeatures
+	identify  func(messenger.AcceptedPeer, netip.AddrPort, netip.AddrPort) I
 	authorize func(context.Context, I) error
 	publish   func(*osdPeer, I) S
-	public    bool
-
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	// acceptor registers the listener with its daemon.
-	acceptor daemoncore.Acceptor
-
-	mu        sync.Mutex
-	changed   chan struct{}
-	closed    bool
-	failure   error
-	admission daemoncore.AdmissionLog
-	reserved  int
-	peers     map[S]struct{}
-	pending   []S
-	accepted  uint64
 }
 
-func (a *osdAcceptor[S, I]) init() {
-	a.ctx, a.cancel = context.WithCancel(context.Background())
-	a.changed = make(chan struct{})
-	a.peers = make(map[S]struct{})
-}
-
-func (a *osdAcceptor[S, I]) signal() { close(a.changed); a.changed = make(chan struct{}) } // mu held
-
-func (a *osdAcceptor[S, I]) start() {
-	a.wg.Add(1)
-	go a.serve()
-}
-
-func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer messenger.AcceptedPeer, local, remote netip.AddrPort, reserved *bool) error {
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		return messenger.ErrClosed
+func (a osdListener[S, I]) listen(o *Daemon, socket net.Listener, addresses []ceph.Address, mode messenger.ConnectionMode, limits osdListenerLimits) (*daemoncore.Stateless[S], error) {
+	if mode == 0 {
+		return nil, errors.New("ceph: invalid connection mode")
 	}
-	if len(a.peers)+a.reserved >= a.limits.MaxPeers || len(a.pending)+a.reserved >= a.limits.MaxPendingPeers {
-		a.mu.Unlock()
-		return fmt.Errorf("%w: %s", presence.ErrPeerLimit, a.what)
+	if err := checkOSDAddresses(addresses); err != nil {
+		return nil, err
 	}
-	a.reserved++
-	*reserved = true
-	a.mu.Unlock()
-	if a.admit != nil {
-		if err := a.admit(peer); err != nil {
-			return err
-		}
+	if err := limits.resolve(o.core); err != nil {
+		return nil, err
 	}
-	if a.authorize == nil {
-		return ErrPeerDenied
+	accept := messenger.AcceptPolicy{
+		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
+		Peers: a.peers, Compression: o.osdPeerCompression(), Mode: mode,
+		Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
+		HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
+		GlobalSeq: o.core.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Timeout: limits.HandshakeTimeout,
 	}
-	if err := a.authorize(ctx, a.identify(peer, local, remote)); err != nil {
-		return fmt.Errorf("%w: %w", ErrPeerDenied, err)
+	listener := daemoncore.NewStateless(daemoncore.StatelessConfig[S]{
+		Listener: socket, Policy: accept, MaxHandshakes: limits.MaxHandshakes, MaxPeers: limits.MaxPeers, MaxPendingPeers: limits.MaxPendingPeers,
+		LimitError: fmt.Errorf("%w: %s", presence.ErrPeerLimit, a.what),
+		Authorize: func(ctx context.Context, peer messenger.AcceptedPeer, info daemoncore.Connection) error {
+			if err := checkOSDPeerID(peer); err != nil {
+				return err
+			}
+			if a.authorize == nil {
+				return ErrPeerDenied
+			}
+			peer.ServerGlobalSeq = 0
+			if err := a.authorize(ctx, a.identify(peer, info.Local, info.Remote)); err != nil {
+				return fmt.Errorf("%w: %w", ErrPeerDenied, err)
+			}
+			return nil
+		},
+		Bind: func(tr *messenger.Transport, peer messenger.AcceptedPeer, info daemoncore.Connection) (S, *messenger.Session) {
+			p := &osdPeer{inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq,
+				features: peer.Features, compression: tr.Compression, limit: limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
+			p.session = messenger.New(tr, messenger.Config{WriteTimeout: limits.HandshakeTimeout, KeepaliveInterval: limits.KeepaliveInterval,
+				KeepaliveTimeout: limits.KeepaliveTimeout, OnMessage: p.receive})
+			return a.publish(p, a.identify(peer, info.Local, info.Remote)), p.session
+		},
+	})
+	if err := listener.Register(o.core.Register); err != nil {
+		return nil, err
 	}
-	return nil
-}
-
-func (a *osdAcceptor[S, I]) record(r presence.ListenerRefusal) {
-	a.admission.Record(r)
-	a.signal()
-}
-
-func (a *osdAcceptor[S, I]) serve() {
-	a.admission.Serve(daemoncore.Loop{Listener: a.listener, Max: a.limits.MaxHandshakes, Mu: &a.mu, Workers: &a.wg, Closed: &a.closed, Failure: &a.failure, Signal: a.signal, Cancel: a.cancel, Handshake: a.handshake})
-}
-
-func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
-	defer a.wg.Done()
-	remote, local := connect.Endpoint(conn.RemoteAddr()), connect.Endpoint(conn.LocalAddr())
-	accept := a.policy
-	reserved := false
-	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
-		return a.authorizePeer(ctx, peer, local, remote, &reserved)
-	}
-	accept.Timeout = a.limits.HandshakeTimeout
-	transport, peer, err := messenger.Accept(a.ctx, conn, accept)
-	a.mu.Lock()
-	a.admission.Finish()
-	if reserved {
-		a.reserved--
-	}
-	if err == nil && a.closed {
-		_ = transport.Conn.Close()
-		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
-	}
-	if err != nil {
-		a.record(daemoncore.AcceptRefusal(remote, peer, err))
-		a.mu.Unlock()
-		return
-	}
-	p := &osdPeer{compression: transport.Compression, inbound: daemon.NewQueue[ControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
-	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout}
-	config.OnMessage = p.receive
-	config.OnClose = func(error) {}
-	p.session = messenger.New(transport, config)
-	s := a.publish(p, a.identify(peer, local, remote))
-	a.peers[s] = struct{}{}
-	a.pending = append(a.pending, s)
-	a.accepted++
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		<-p.session.Done()
-		p.session.Wait()
-		a.mu.Lock()
-		delete(a.peers, s)
-		a.signal()
-		a.mu.Unlock()
-	}()
-	p.session.Start()
-	a.signal()
-	a.mu.Unlock()
-}
-
-// accept returns the next published session in publication order.
-func (a *osdAcceptor[S, I]) accept(ctx context.Context) (S, error) {
-	var none S
-	for {
-		if err := ctx.Err(); err != nil {
-			return none, err
-		}
-		done := ctx.Done()
-		a.mu.Lock()
-		if daemon.Signaled(done) {
-			a.mu.Unlock()
-			return none, ctx.Err()
-		}
-		if len(a.pending) > 0 {
-			s := a.pending[0]
-			a.pending[0] = none
-			a.pending = a.pending[1:]
-			a.signal()
-			a.mu.Unlock()
-			return s, nil
-		}
-		err, changed := a.terminalLocked(), a.changed
-		a.mu.Unlock()
-		if err != nil {
-			return none, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return none, ctx.Err()
-		}
-	}
-}
-
-func (a *osdAcceptor[S, I]) terminalLocked() error {
-	if a.failure != nil {
-		return a.failure
-	}
-	if a.closed {
-		return messenger.ErrClosed
-	}
-	return nil
-}
-
-func (a *osdAcceptor[S, I]) nextRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
-	return a.admission.Wait(ctx, after, &a.mu, a.terminalLocked, &a.changed)
-}
-
-// osdAcceptorCounts is the shared part of a listener's State.
-type osdAcceptorCounts struct {
-	Closed                     bool
-	Err                        error
-	Bound                      net.Addr
-	Handshakes, Peers, Pending int
-	Accepted, Refused, Failed  uint64
-	Recent                     []presence.ListenerRefusal
-}
-
-func (a *osdAcceptor[S, I]) counts() osdAcceptorCounts {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return osdAcceptorCounts{
-		Closed: a.closed, Err: a.failure, Bound: a.listener.Addr(), Handshakes: a.admission.Handshakes, Peers: len(a.peers),
-		Pending: len(a.pending), Accepted: a.accepted, Refused: a.admission.Refused, Failed: a.admission.Failed, Recent: slices.Clone(a.admission.Recent),
-	}
-}
-
-func (a *osdAcceptor[S, I]) shutdown(cause error) {
-	a.mu.Lock()
-	if !a.closed {
-		a.closed = true
-		if a.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
-			a.failure = cause
-		}
-	}
-	peers := make([]S, 0, len(a.peers))
-	for s := range a.peers {
-		peers = append(peers, s)
-	}
-	a.signal()
-	a.mu.Unlock()
-	a.cancel()
-	_ = a.listener.Close()
-	for _, s := range peers {
-		s.osdPeerOf().session.Fail(messenger.ErrClosed)
-	}
-}
-
-// close ends the listener, every handshake and every published session,
-// accepted or not, joins their workers and unregisters the listener.
-func (a *osdAcceptor[S, I]) close() error {
-	a.shutdown(messenger.ErrClosed)
-	a.wg.Wait()
-	a.daemon.core.Remove(&a.acceptor)
-	return nil
+	return listener, nil
 }

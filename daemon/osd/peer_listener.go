@@ -103,8 +103,6 @@ type PeerSession struct {
 	identity PeerIdentity
 }
 
-func (s *PeerSession) osdPeerOf() *osdPeer { return s.peer }
-
 // Identity returns the session's identity; its slices are copies.
 func (s *PeerSession) Identity() PeerIdentity { return s.identity.clone() }
 
@@ -196,7 +194,7 @@ type PeerListenerState struct {
 // MON session, and the library sends nothing on its own: no reply, no map
 // share, no ack. Part 4 also decodes the client operation traffic.
 type PeerListener struct {
-	*osdAcceptor[*PeerSession, PeerIdentity]
+	server  *daemoncore.Stateless[*PeerSession]
 	options PeerListenerOptions
 }
 
@@ -214,50 +212,20 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 	}
 	offer := messenger.AcceptPeerFeatures{Supported: policy.OSDPublicFeatures, Required: messenger.RequiredFeatures}
 	peers := map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
-	mode := connect.Mode(options.ConnectionMode)
-	if mode == 0 {
-		return fail(errors.New("ceph: invalid connection mode"))
-	}
-	if err := checkOSDAddresses(options.Addresses); err != nil {
-		return fail(err)
-	}
 	options.Addresses = slices.Clone(options.Addresses)
 	limits := osdListenerLimits{MaxHandshakes: options.MaxHandshakes, MaxPeers: options.MaxPeers, MaxPendingPeers: options.MaxPendingPeers,
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
-	d := o.core
-	if err := limits.resolve(d); err != nil {
+	l := &PeerListener{options: options}
+	a := osdListener[*PeerSession, PeerIdentity]{
+		what: "public", public: true, peers: peers,
+		identify: l.identity, authorize: options.Authorize,
+		publish: func(p *osdPeer, id PeerIdentity) *PeerSession { return &PeerSession{peer: p, identity: id} },
+	}
+	server, err := a.listen(o, options.Listener, options.Addresses, connect.Mode(options.ConnectionMode), limits)
+	if err != nil {
 		return fail(err)
 	}
-	l := &PeerListener{options: options}
-	a := &osdAcceptor[*PeerSession, PeerIdentity]{
-		daemon: o, limits: limits, listener: options.Listener, what: "public",
-		public: true,
-		policy: messenger.AcceptPolicy{
-			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers: peers, Compression: o.osdPeerCompression(), Mode: mode,
-			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
-			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD),
-		},
-		identify: l.identity,
-		admit:    checkOSDPeerID,
-		publish: func(p *osdPeer, id PeerIdentity) *PeerSession {
-			return &PeerSession{peer: p, identity: id}
-		},
-	}
-	if options.Authorize != nil {
-		a.authorize = func(ctx context.Context, id PeerIdentity) error {
-			id.Generation = 0
-			return options.Authorize(ctx, id)
-		}
-	}
-	a.init()
-	l.osdAcceptor = a
-	a.acceptor = daemoncore.Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
-	if !d.Publish(&a.acceptor) {
-		a.cancel()
-		return fail(messenger.ErrClosed)
-	}
+	l.server = server
 	return l, nil
 }
 
@@ -277,19 +245,19 @@ func (l *PeerListener) identity(peer messenger.AcceptedPeer, local, remote netip
 // Accept returns the next published session in publication order, with
 // presence.Listener.Accept's cancellation and terminal semantics.
 func (l *PeerListener) Accept(ctx context.Context) (*PeerSession, error) {
-	return l.accept(ctx)
+	return l.server.Accept(ctx)
 }
 
 // WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
 func (l *PeerListener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
-	return l.nextRefusal(ctx, after)
+	return l.server.WaitRefusal(ctx, after)
 }
 
 // State returns a local snapshot.
 func (l *PeerListener) State() PeerListenerState {
-	c := l.counts()
+	c := l.server.Counts()
 	return PeerListenerState{
 		Closed: c.Closed, Err: c.Err, Bound: c.Bound,
 		Advertised: slices.Clone(l.options.Addresses), Handshakes: c.Handshakes, Peers: c.Peers,
@@ -299,4 +267,4 @@ func (l *PeerListener) State() PeerListenerState {
 
 // Close is idempotent: it closes the listener, every handshake and every
 // published session, accepted or not, and joins their workers.
-func (l *PeerListener) Close() error { return l.close() }
+func (l *PeerListener) Close() error { return l.server.Close() }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"net"
 	"net/netip"
 	"slices"
@@ -202,4 +203,39 @@ func (b Bounds) Resolve(defaults Options) error {
 		return errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers")
 	}
 	return nil
+}
+
+// PopPending returns the oldest entry of the queue *q, waiting under ctx;
+// a canceled wait consumes nothing.
+func PopPending[T any](ctx context.Context, mu *sync.Mutex, q *[]T, changed *chan struct{}, signal func(), terminal func() error) (T, error) {
+	var zero T
+	for {
+		if err := ctx.Err(); err != nil {
+			return zero, err
+		}
+		done := ctx.Done()
+		mu.Lock()
+		if daemon.Signaled(done) {
+			mu.Unlock()
+			return zero, ctx.Err()
+		}
+		if len(*q) > 0 {
+			v := (*q)[0]
+			(*q)[0] = zero
+			*q = (*q)[1:]
+			signal()
+			mu.Unlock()
+			return v, nil
+		}
+		err, ch := terminal(), *changed
+		mu.Unlock()
+		if err != nil {
+			return zero, err
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		}
+	}
 }

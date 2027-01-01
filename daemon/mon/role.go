@@ -969,35 +969,7 @@ func (l *Listener) handshake(conn net.Conn) {
 // Accept returns the next published peer: a new MON-peer session or a
 // client. ctx bounds only this wait; a canceled wait consumes nothing.
 func (l *Listener) Accept(ctx context.Context) (*Peer, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		done := ctx.Done()
-		l.mu.Lock()
-		if daemon.Signaled(done) {
-			l.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if len(l.pending) > 0 {
-			p := l.pending[0]
-			l.pending[0] = nil
-			l.pending = l.pending[1:]
-			l.signal()
-			l.mu.Unlock()
-			return p, nil
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
+	return daemoncore.PopPending(ctx, &l.mu, &l.pending, &l.changed, l.signal, l.terminalLocked)
 }
 
 func (l *Listener) terminalLocked() error {
