@@ -65,9 +65,6 @@ func rbdJournalLostAppendSample(mode string) *rbdJournalLostAppendRecord {
 	return r
 }
 
-// TestRBDJournalLostAppendClaims feeds the claims contradictory records. Each
-// one keeps every other part of the record intact, so a claim that another
-// part of the evidence would satisfy is still refused.
 func TestRBDJournalLostAppendRequiresDistinctClients(t *testing.T) {
 	for _, change := range []func(*rbdJournalLostAppendRecord){
 		func(r *rbdJournalLostAppendRecord) { r.ObserverGlobalID = 0 },
@@ -83,6 +80,9 @@ func TestRBDJournalLostAppendRequiresDistinctClients(t *testing.T) {
 	}
 }
 
+// TestRBDJournalLostAppendClaims feeds the claims contradictory records. Each
+// one keeps every other part of the record intact, so a claim that another
+// part of the evidence would satisfy is still refused.
 func TestRBDJournalLostAppendClaims(t *testing.T) {
 	n := func(v int) *int { return &v }
 	u := func(v uint64) *uint64 { return &v }
