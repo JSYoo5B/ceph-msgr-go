@@ -24,28 +24,24 @@ func tierOpUnitRequest(code uint16) Request {
 	return r
 }
 
-// Default features without OSD_CACHEPOOL: tier operations need no cache-pool
-// capability.
-var tierOpFeatures = map[uint16]uint64{6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
-
 func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
 	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
 		r := tierOpUnitRequest(code)
 		if err := ValidateTierRequest(r); err != nil {
 			t.Fatalf("%#x native flag set refused: %v", code, err)
 		}
-		if tierOpFeatures[6]&FeatureCachePool != 0 {
+		if nativeRequestFeatures[6]&FeatureCachePool != 0 {
 			t.Fatal("test features carry the cache-pool capability")
 		}
-		if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); err != nil {
+		if _, err := EncodeRequest(r, nativeRequestFeatures[6], wire.DefaultLimit); err != nil {
 			t.Fatalf("%#x refused by the v6 encoder without the cache-pool capability: %v", code, err)
 		}
 		for _, version := range []uint16{8, 9} {
 			var err error
 			if version == 8 {
-				_, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit)
+				_, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, nativeRequestFeatures[8], wire.DefaultLimit)
 			} else {
-				_, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[9], wire.DefaultLimit)
+				_, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, nativeRequestFeatures[9], wire.DefaultLimit)
 			}
 			if err != nil {
 				t.Fatalf("%#x refused by the v%d encoder: %v", code, version, err)
@@ -66,7 +62,7 @@ func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
 	// A promote may omit the mtime, like any other write.
 	r := tierOpUnitRequest(ceph.OSDOpTierPromote)
 	r.MTimeSeconds, r.MTimeNanoseconds = 0, 0
-	if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); err != nil {
+	if _, err := EncodeRequest(r, nativeRequestFeatures[6], wire.DefaultLimit); err != nil {
 		t.Fatal("promote without an mtime refused", err)
 	}
 	if IsTierOperation(ceph.OSDOpCacheFlush) || IsTierOperation(ceph.OSDOpSetChunk) || IsTierRequest([]Operation{{Code: ceph.OSDOpRead}}) {
@@ -126,10 +122,10 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 	// An erasure-coded shard is never targeted.
 	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
 		r := RoutedRequest{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}
-		if _, err := EncodeRequestV9(r, tierOpFeatures[9], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+		if _, err := EncodeRequestV9(r, nativeRequestFeatures[9], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 			t.Fatalf("v9 %#x shard: %v", code, err)
 		}
-		if _, err := EncodeRequestV8(r, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+		if _, err := EncodeRequestV8(r, nativeRequestFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 			t.Fatalf("%#x encoded for an erasure-coded shard: %v", code, err)
 		}
 	}
@@ -137,11 +133,11 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 	// other requests: a READ still refuses the first and still needs the
 	// cache-pool capability for the second.
 	read := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
-	if _, err := EncodeRequest(read, tierOpFeatures[6]|FeatureCachePool, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequest(read, nativeRequestFeatures[6]|FeatureCachePool, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted outside a cache or tier operation", err)
 	}
 	read.IgnoreOverlay, read.IgnoreCache = false, true
-	if _, err := EncodeRequest(read, tierOpFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrFeatures) {
+	if _, err := EncodeRequest(read, nativeRequestFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrFeatures) {
 		t.Fatal("IgnoreCache READ admitted without the cache-pool capability", err)
 	}
 }

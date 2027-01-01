@@ -1,4 +1,4 @@
-package mon
+package command_test
 
 import (
 	"bytes"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -38,7 +39,7 @@ func TestTellReplyPinnedVector(t *testing.T) {
 	front := []byte{0xea, 0xff, 0xff, 0xff, 5, 0, 0, 0, 'b', 'a', 'd', 0, 0xff}
 	data := []byte{0, 0xff, 0x7a, 0}
 	m, err := message.Decode([][]byte{header, front, nil, data})
-	if err != nil || m.Transaction != 0x0807060504030201 || m.Sequence != 9 || m.Type != 98 || m.Version != 1 || m.CompatVersion != 1 {
+	if err != nil || m.Transaction != 0x0807060504030201 || m.Sequence != 9 || m.Type != ceph.TellCommandReplyMessage || m.Version != 1 || m.CompatVersion != 1 {
 		t.Fatalf("pinned reply header lost identity: message=%+v err=%v", m, err)
 	}
 	decoded, err := command.CommandReply(m, 1024)
@@ -48,6 +49,10 @@ func TestTellReplyPinnedVector(t *testing.T) {
 }
 
 func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
+	const (
+		codeSize     = 4
+		statusOffset = codeSize + 4
+	)
 	valid := []byte{0, 0, 0, 0, 2, 0, 0, 0, 'o', 'k'}
 	for _, tc := range []struct {
 		name   string
@@ -56,15 +61,15 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 		compat uint16
 		cause  error
 	}{
-		{"truncated-code", valid[:3], 1024, 1, io.ErrUnexpectedEOF},
-		{"truncated-status-count", valid[:7], 1024, 1, io.ErrUnexpectedEOF},
-		{"truncated-status", valid[:9], 1024, 1, io.ErrUnexpectedEOF},
+		{"truncated-code", valid[:codeSize-1], 1024, 1, io.ErrUnexpectedEOF},
+		{"truncated-status-count", valid[:statusOffset-1], 1024, 1, io.ErrUnexpectedEOF},
+		{"truncated-status", valid[:len(valid)-1], 1024, 1, io.ErrUnexpectedEOF},
 		{"configured-front-limit", valid, 50, 1, wire.ErrLimit},
 		{"nested-status-limit", []byte{0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}, 1024, 1, wire.ErrLimit},
 		{"future-compatibility", valid, 1024, 2, wire.ErrVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := message.Message{Type: 98, Version: 1, CompatVersion: tc.compat, Front: tc.front}
+			m := message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: tc.compat, Front: tc.front}
 			if _, err := command.CommandReply(m, tc.limit); !errors.Is(err, tc.cause) {
 				t.Fatalf("malformed tell reply accepted or misclassified: got=%v want=%v", err, tc.cause)
 			}
@@ -73,10 +78,10 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 	// MCommandReply has no echoed vector. Accepting an extra count would mask
 	// the MON/MGR command-ack layout being accidentally used for local tell.
 	trailing := append(append([]byte(nil), valid...), 0, 0, 0, 0)
-	if _, err := command.CommandReply(message.Message{Type: 98, Version: 1, CompatVersion: 1, Front: trailing}, 1024); err == nil {
+	if _, err := command.CommandReply(message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Front: trailing}, 1024); err == nil {
 		t.Fatal("tell reply accepted an unexpected echoed-command count")
 	}
-	if _, err := command.CommandReply(message.Message{Type: 97, Version: 1, CompatVersion: 1, Front: valid}, 1024); !errors.Is(err, message.ErrFrame) {
+	if _, err := command.CommandReply(message.Message{Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: valid}, 1024); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("request type was accepted as a reply", err)
 	}
 }
@@ -88,7 +93,7 @@ func TestTellReplyUsesConfiguredLimitAndKeepsRawData(t *testing.T) {
 	front := []byte{0, 0, 0, 0x80, 1, 0, 0, 1} // min int32; status length=16MiB+1
 	front = append(front, status...)
 	data := []byte{0xff, 0, 1, 0xff}
-	m := message.Message{Type: 98, Version: 1, CompatVersion: 1, Front: front, Data: data}
+	m := message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Front: front, Data: data}
 	decoded, err := command.CommandReply(m, 32<<20)
 	if err != nil || decoded.Code != -2147483648 || decoded.Message != status || !bytes.Equal(m.Data, data) {
 		t.Fatalf("configured tell reply lost result: code=%d statusBytes=%d err=%v", decoded.Code, len(decoded.Message), err)

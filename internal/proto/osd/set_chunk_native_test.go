@@ -4,17 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
-	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These vectors do not prove
@@ -35,7 +31,7 @@ var setChunkNativeShapes = []struct {
 }
 
 type setChunkNativeFixture struct {
-	ignoreCacheNativeFixture
+	nativeRequestFixture
 	Shape   string `json:"shape"`
 	Decoded struct {
 		Features   uint64 `json:"features"`
@@ -63,7 +59,7 @@ type setChunkNativeFixture struct {
 }
 
 type setChunkNativeProof struct {
-	ignoreCacheNativeProof
+	nativeRequestReceipt
 	Loader   string                           `json:"loader_audit"`
 	Fixtures map[string]setChunkNativeFixture `json:"fixtures"`
 }
@@ -86,14 +82,7 @@ func setChunkNativeRequest(shape int) Request {
 // a read operation with the WITH_REFERENCE op flag and no cache-pool bit 35.
 // They prove request bytes only, not manifest, reference or server results.
 func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "set-chunk-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native 12-request evidence; no skip or Go-generated substitute", err)
-	}
-	var proof setChunkNativeProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
+	proof := loadRequestProof[setChunkNativeProof](t, "set-chunk")
 	if len(proof.Fixtures) != 12 || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Architecture != "x86_64" {
 		t.Fatal("requires exactly 3 versions x 4 SET_CHUNK shapes from the pinned amd64 SDK")
 	}
@@ -105,20 +94,14 @@ func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
 				if !ok || f.Version != version || f.Shape != shape.name {
 					t.Fatal("native SET_CHUNK inventory/identity differs")
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
+				header, front, middle, data := f.segments(t)
 				msg, err := message.Decode([][]byte{header, front, middle, data})
-				if err != nil || msg.Type != 42 || uint16(msg.Version) != version || len(middle) != 0 {
+				if err != nil || msg.Type != ceph.OSDOpMessage || uint16(msg.Version) != version || len(middle) != 0 {
 					t.Fatal("native SET_CHUNK envelope differs", err)
 				}
-				features := setChunkFeatures[version]
+				features := nativeRequestFeatures[version]
 				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagRead
-				offset := 8
-				if version != 6 {
-					offset = 32
-				}
+				offset := nativeFlagsOffset(version)
 				if f.Decoded.Features != features || features&FeatureCachePool != 0 {
 					t.Fatal("native vector features differ from the default plain-pool set")
 				}
@@ -146,15 +129,7 @@ func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
 					t.Fatal("native wire op count/order/packed union differs")
 				}
 				r := setChunkNativeRequest(i)
-				var got message.Message
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				}
+				got, err := encodeNativeRequest(version, r, features, -1)
 				if !shape.admitted {
 					if !errors.Is(err, cephosd.ErrOperation) {
 						t.Fatal("Go encoded a refused native SET_CHUNK shape", err)

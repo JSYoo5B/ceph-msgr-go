@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -201,17 +200,6 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 	}
 }
 
-type tellWaitingContext struct {
-	context.Context
-	once    sync.Once
-	waiting chan struct{}
-}
-
-func (c *tellWaitingContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.waiting) })
-	return c.Context.Done()
-}
-
 func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 	for _, mgr := range []bool{false, true} {
 		name := "MON"
@@ -244,14 +232,15 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			nextTellRequest(t, ctx, f) // Daemon received the started mutation.
 			waiting, stopWaiting := context.WithCancel(ctx)
 			defer stopWaiting()
-			waiter := &tellWaitingContext{Context: waiting, waiting: make(chan struct{})}
+			waiterReady := make(chan struct{}, 1)
+			waiter := clienttest.ObserveWait(waiting, waiterReady)
 			queued := make(chan error, 1)
 			go func() {
 				_, err := tell(waiter, ceph.Command{JSON: []byte(`{"prefix":"queued mutation"}`)})
 				queued <- err
 			}()
 			select {
-			case <-waiter.waiting:
+			case <-waiterReady:
 			case <-ctx.Done():
 				t.Fatal("second tell did not reach the occupied admission slot", ctx.Err())
 			}

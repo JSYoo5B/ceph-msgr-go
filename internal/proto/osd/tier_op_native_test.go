@@ -3,17 +3,15 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These vectors do not prove
@@ -31,12 +29,6 @@ var tierOpNativeShapes = []struct {
 	{"evict", ceph.OSDOpTierEvict, FlagRead | FlagIgnoreCache | FlagIgnoreOverlay, false},
 }
 
-type tierOpNativeProof struct {
-	ignoreCacheNativeProof
-	Loader   string                          `json:"loader_audit"`
-	Fixtures map[string]cacheOpNativeFixture `json:"fixtures"`
-}
-
 // TestTierOperationsRetainFreshNativeRequests compares the nine requests of
 // testdata/tier-op-native-provenance.json (generator
 // tools/osd_tier_op_native_encoder.py, regenerated as described at
@@ -47,14 +39,7 @@ type tierOpNativeProof struct {
 // IGNORE_CACHE|IGNORE_OVERLAY. They carry no cache-pool bit 35 and prove request
 // bytes only, not manifest, chunk, dedup or dirty state.
 func TestTierOperationsRetainFreshNativeRequests(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "tier-op-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native tier-operation evidence; no skip or Go-generated substitute", err)
-	}
-	var proof tierOpNativeProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
+	proof := loadRequestProof[operationProof](t, "tier-op")
 	if len(proof.Fixtures) != 9 || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Architecture != "x86_64" ||
 		!proof.Canonical || !proof.Decoder || !proof.Header || proof.Execution.ExitCode == nil || *proof.Execution.ExitCode != 0 ||
 		proof.Execution.ContainerExists == nil || *proof.Execution.ContainerExists {
@@ -75,23 +60,17 @@ func TestTierOperationsRetainFreshNativeRequests(t *testing.T) {
 				if !ok || f.Version != version || f.Shape != shape.name {
 					t.Fatal("native tier-operation inventory/identity differs")
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
+				header, front, middle, data := f.segments(t)
 				msg, err := message.Decode([][]byte{header, front, middle, data})
-				if err != nil || msg.Type != 42 || uint16(msg.Version) != version || len(middle) != 0 || len(data) != 0 {
+				if err != nil || msg.Type != ceph.OSDOpMessage || uint16(msg.Version) != version || len(middle) != 0 || len(data) != 0 {
 					t.Fatal("native tier request envelope differs", err)
 				}
-				features := tierOpFeatures[version]
+				features := nativeRequestFeatures[version]
 				if f.Decoded.Features != features || features&FeatureCachePool != 0 {
 					t.Fatal("native vector must carry the default features without the cache-pool capability")
 				}
 				flags := cephosd.FlagOnDisk | FlagReturnVec | shape.flags
-				offset := 8
-				if version != 6 {
-					offset = 32
-				}
+				offset := nativeFlagsOffset(version)
 				if f.Decoded.Flags != flags || uint64(binary.LittleEndian.Uint32(front[offset:])) != flags {
 					t.Fatalf("native request flags %#x, want %#x", f.Decoded.Flags, flags)
 				}
@@ -108,15 +87,7 @@ func TestTierOperationsRetainFreshNativeRequests(t *testing.T) {
 					t.Fatal("native wire op count/order/packed union differs")
 				}
 				r := tierOpUnitRequest(shape.code)
-				var got message.Message
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				}
+				got, err := encodeNativeRequest(version, r, features, -1)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -3,13 +3,14 @@ package control
 import (
 	"bytes"
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
@@ -68,7 +69,8 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 			}()
 			jsonCommand := []byte(`{"prefix":"before"}`)
 			input := []byte("before")
-			waiter := &tellWaitingContext{Context: ctx, waiting: make(chan struct{})}
+			waiterReady := make(chan struct{}, 1)
+			waiter := clienttest.ObserveWait(ctx, waiterReady)
 			type outcome struct {
 				result ceph.Result
 				err    error
@@ -79,7 +81,7 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 				finished <- outcome{result, err}
 			}()
 			select {
-			case <-waiter.waiting:
+			case <-waiterReady:
 			case <-ctx.Done():
 				t.Fatal("the call did not wait for the occupied slot", ctx.Err())
 			}

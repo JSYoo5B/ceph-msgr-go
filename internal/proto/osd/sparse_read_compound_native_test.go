@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -37,7 +38,7 @@ func sparseReadCompoundNativeRequest(shape string) Request {
 // (src/neorados/RADOS.cc 449-452). They are request layouts only: no allocation
 // map, EOF behaviour or execution outcome.
 func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
-	proof := loadCompoundProof(t, "sparse-read-compound")
+	proof := loadRequestProof[checksumCompoundNativeProof](t, "sparse-read-compound")
 	if len(proof.Fixtures) != 15 {
 		t.Fatal("requires exactly 3 versions x 5 compound request layouts")
 	}
@@ -45,17 +46,17 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 }
 
 func TestSparseReadCompoundNativeProofSourceAndSDKClosure(t *testing.T) {
-	p := loadCompoundProof(t, "sparse-read-compound")
+	p := loadRequestProof[checksumCompoundNativeProof](t, "sparse-read-compound")
 	checkCompoundSource(t, p, 15, "osd_sparse_read_compound_native_encoder")
 }
 
 func checkSparseRequests(t *testing.T, suite string, proof checksumCompoundNativeProof, shapes []string, request func(string) Request) {
 	t.Helper()
 
-	if len(proof.Fixtures) != len(checksumCompoundNativeFeatures)*len(shapes) {
+	if len(proof.Fixtures) != len(nativeRequestFeatures)*len(shapes) {
 		t.Fatal("wrong native request inventory", suite)
 	}
-	for version, features := range checksumCompoundNativeFeatures {
+	for version, features := range nativeRequestFeatures {
 		for _, shape := range shapes {
 			name := fmt.Sprintf("%s-native-v%d-%s", suite, version, shape)
 			t.Run(name, func(t *testing.T) {
@@ -64,14 +65,11 @@ func checkSparseRequests(t *testing.T, suite string, proof checksumCompoundNativ
 					t.Fatal("native compound request inventory/identity differs")
 				}
 				r := request(shape)
-				got, err := encodeCompoundRequest(version, r, features)
+				got, err := encodeNativeRequest(version, r, features, -1)
 				if err != nil {
 					t.Fatal(err)
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
+				header, front, middle, data := f.segments(t)
 				native, err := message.Decode([][]byte{header, front, middle, data})
 				if err != nil {
 					t.Fatal(err)
@@ -109,7 +107,7 @@ func checkSparseRequests(t *testing.T, suite string, proof checksumCompoundNativ
 				// encoder: offset, length, zero truncate size and sequence.
 				packedOps := binary.LittleEndian.AppendUint16(nil, uint16(len(r.Operations)))
 				for i, op := range r.Operations {
-					const extentLengthOffset = 8
+
 					u := make([]byte, 28)
 					binary.LittleEndian.PutUint64(u, op.Offset)
 					binary.LittleEndian.PutUint64(u[extentLengthOffset:], op.Length)
@@ -126,24 +124,15 @@ func checkSparseRequests(t *testing.T, suite string, proof checksumCompoundNativ
 				if bytes.Count(front, packedOps) != 1 {
 					t.Fatal("native wire op order/union/flags/payload lengths differ")
 				}
-				const (
-					legacyFlagsOffset = 8
-					routedFlagsOffset = 32
-					traceStart        = 63
-					otelStart         = 87
-					otelEnd           = 94
-				)
-				offset := routedFlagsOffset
-				if version == 6 {
-					offset = legacyFlagsOffset
-				}
+				offset := nativeFlagsOffset(version)
 				if len(front) < offset+4 || binary.LittleEndian.Uint32(front[offset:]) != uint32(flags) {
 					t.Fatal("native flag bytes disagree with fresh decoder")
 				}
 				if version >= 8 {
-					if len(front) < otelEnd || !bytes.Equal(front[traceStart:otelStart], make([]byte, otelStart-traceStart)) ||
-						binary.LittleEndian.Uint64(front[len(front)-8:]) != features || version == 9 && !bytes.Equal(front[otelStart:otelEnd], []byte{1, 1, 1, 0, 0, 0, 0}) {
-						t.Fatal("native default features/empty legacy or OTEL trace differ")
+					checkNativeTrace(t, front, version)
+					const featureSize = 8
+					if binary.LittleEndian.Uint64(front[len(front)-featureSize:]) != features {
+						t.Fatal("native feature mask differs")
 					}
 					var target RequestAdmissionTarget
 					if version == 8 {

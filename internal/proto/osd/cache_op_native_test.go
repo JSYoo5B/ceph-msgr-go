@@ -3,15 +3,12 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // Offline native request encoding/decoding only. These vectors do not prove
@@ -43,30 +40,6 @@ func cacheOpNativeRequest(code uint16, write, ignoreCache, overlay, skipLocks bo
 	return r
 }
 
-type cacheOpNativeFixture struct {
-	ignoreCacheNativeFixture
-	Shape   string `json:"shape"`
-	Decoded struct {
-		Features   uint64 `json:"features"`
-		Flags      uint64 `json:"flags"`
-		MTime      uint32 `json:"mtime_seconds"`
-		MTimeNanos uint32 `json:"mtime_nanoseconds"`
-		Operations []struct {
-			Code       uint16 `json:"code"`
-			Flags      uint32 `json:"flags"`
-			PayloadLen uint32 `json:"payload_len"`
-			Union      string `json:"union_hex"`
-			Input      string `json:"indata_hex"`
-		} `json:"operations"`
-	} `json:"decoded"`
-}
-
-type cacheOpNativeProof struct {
-	ignoreCacheNativeProof
-	Loader   string                          `json:"loader_audit"`
-	Fixtures map[string]cacheOpNativeFixture `json:"fixtures"`
-}
-
 // TestCacheOperationsRetain21FreshNativeRequests compares the 21 requests of
 // testdata/cache-op-native-provenance.json (generator
 // tools/osd_cache_op_native_encoder.py, regenerated as described at
@@ -81,14 +54,7 @@ type cacheOpNativeProof struct {
 // MOSDOp encodes its features in the front. They prove request bytes only, not
 // tier state, lock mode or flush/evict results.
 func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "cache-op-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native 21-request evidence; no skip or Go-generated substitute", err)
-	}
-	var proof cacheOpNativeProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
+	proof := loadRequestProof[operationProof](t, "cache-op")
 	if len(proof.Fixtures) != 21 || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Architecture != "x86_64" {
 		t.Fatal("requires exactly 3 versions x 7 cache-operation shapes from the pinned amd64 SDK")
 	}
@@ -100,19 +66,13 @@ func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
 				if !ok || f.Version != version || f.Shape != shape.name {
 					t.Fatal("native cache-operation inventory/identity differs")
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
+				header, front, middle, data := f.segments(t)
 				msg, err := message.Decode([][]byte{header, front, middle, data})
-				if err != nil || msg.Type != 42 || uint16(msg.Version) != version || len(middle) != 0 || len(data) != 0 {
+				if err != nil || msg.Type != ceph.OSDOpMessage || uint16(msg.Version) != version || len(middle) != 0 || len(data) != 0 {
 					t.Fatal("native cache request envelope differs", err)
 				}
 				flags := cephosd.FlagOnDisk | FlagReturnVec | shape.flags
-				offset := 8
-				if version != 6 {
-					offset = 32
-				}
+				offset := nativeFlagsOffset(version)
 				if f.Decoded.Features != ignoreCacheNativeFeatures[version] {
 					t.Fatal("native vector must carry the negotiated cache-pool capability")
 				}
@@ -133,15 +93,7 @@ func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
 				}
 				r := cacheOpNativeRequest(shape.code, shape.write, shape.ignoreCache, shape.overlay, shape.skipLocks)
 				features := ignoreCacheNativeFeatures[version]
-				var got message.Message
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				}
+				got, err := encodeNativeRequest(version, r, features, -1)
 				if err != nil {
 					t.Fatal(err)
 				}

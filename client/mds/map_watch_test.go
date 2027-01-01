@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"math"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -304,6 +303,16 @@ func monMDSMapsTestBarrier(t *testing.T, ctx context.Context, c *control.Client)
 	}
 }
 
+// The inner epoch follows the encoded map's version, compatibility and length.
+// MMDSMap also prefixes the embedded map with a buffer length.
+const (
+	fsOuterEpochOffset  = 0
+	fsInnerEpochOffset  = fsOuterEpochOffset + 4 + 6
+	mdsFSIDOffset       = 0
+	mdsOuterEpochOffset = mdsFSIDOffset + len(ceph.FSID{})
+	mdsInnerEpochOffset = mdsOuterEpochOffset + 4 + 4 + 6
+)
+
 // Native fixture data is copied before epoch/cluster edits for synthetic tests.
 func mdsMapsTestMessage(t testing.TB, isMDS bool, epoch uint32) message.Message {
 	t.Helper()
@@ -313,21 +322,15 @@ func mdsMapsTestMessage(t testing.TB, isMDS bool, epoch uint32) message.Message 
 		name = "mdsmap-empty"
 		typ, version, compat = ceph.MDSMapMessage, 2, 1
 	}
-	raw, err := os.ReadFile("../../internal/proto/mds/testdata/mds-map-native-" + name + ".front.hex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	front, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	front := prototest.HexFile(t, "../../internal/proto/mds/testdata/mds-map-native-"+name+".front.hex")
 	if isMDS {
-		copy(front[:16], ([]byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}))
-		binary.LittleEndian.PutUint32(front[16:20], epoch)
-		binary.LittleEndian.PutUint32(front[30:34], epoch)
+		fsid := ceph.FSID{1}
+		copy(front[mdsFSIDOffset:], fsid[:])
+		binary.LittleEndian.PutUint32(front[mdsOuterEpochOffset:], epoch)
+		binary.LittleEndian.PutUint32(front[mdsInnerEpochOffset:], epoch)
 	} else {
-		binary.LittleEndian.PutUint32(front[:4], epoch)
-		binary.LittleEndian.PutUint32(front[10:14], epoch)
+		binary.LittleEndian.PutUint32(front[fsOuterEpochOffset:], epoch)
+		binary.LittleEndian.PutUint32(front[fsInnerEpochOffset:], epoch)
 	}
 	return message.Message{Type: typ, Version: version, CompatVersion: compat, Front: front}
 }
@@ -571,11 +574,11 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 			case "fs-compat-zero":
 				invalid.CompatVersion = 0
 			case "fs-epoch":
-				binary.LittleEndian.PutUint32(invalid.Front[10:14], 4)
+				binary.LittleEndian.PutUint32(invalid.Front[fsInnerEpochOffset:], 4)
 			case "mds-epoch":
-				binary.LittleEndian.PutUint32(invalid.Front[30:34], 4)
+				binary.LittleEndian.PutUint32(invalid.Front[mdsInnerEpochOffset:], 4)
 			case "fsid":
-				invalid.Front[0] ^= 1
+				invalid.Front[mdsFSIDOffset] ^= 1
 			case "version":
 				invalid.Version++
 				invalid.CompatVersion = invalid.Version

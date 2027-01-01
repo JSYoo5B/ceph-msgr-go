@@ -150,14 +150,15 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 	}()
 	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	queued, cancelQueued := context.WithCancel(f.ctx)
-	waiter := &tellWaitingContext{Context: queued, waiting: make(chan struct{})}
+	waiterReady := make(chan struct{}, 1)
+	waiter := clienttest.ObserveWait(queued, waiterReady)
 	second := make(chan error, 1)
 	go func() {
 		_, err := f.c.MonTellTo(waiter, "b", ceph.Command{JSON: []byte(`invalid JSON`)})
 		second <- err
 	}()
 	select {
-	case <-waiter.waiting:
+	case <-waiterReady:
 	case <-f.ctx.Done():
 		t.Fatal("named tell did not wait for shared command slot", f.ctx.Err())
 	}
@@ -169,14 +170,15 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 		t.Fatal("queued named command opened a socket")
 	}
 	input := []byte("before")
-	copyWaiter := &tellWaitingContext{Context: f.ctx, waiting: make(chan struct{})}
+	copyWaiterReady := make(chan struct{}, 1)
+	copyWaiter := clienttest.ObserveWait(f.ctx, copyWaiterReady)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := f.c.MonTellTo(copyWaiter, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`), Input: input})
 		finished <- err
 	}()
 	select {
-	case <-copyWaiter.waiting:
+	case <-copyWaiterReady:
 	case <-f.ctx.Done():
 		t.Fatal(f.ctx.Err())
 	}

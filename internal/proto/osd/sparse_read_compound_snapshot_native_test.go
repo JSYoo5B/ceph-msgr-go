@@ -29,7 +29,7 @@ func sparseReadCompoundSnapshotNativeRequest(shape string) Request {
 // travels as the hobject snap with no SnapContext. They are request layouts
 // only: no clone resolution, allocation map, EOF behaviour or execution outcome.
 func TestSparseReadCompoundSnapshotMatches6FreshNativeRequests(t *testing.T) {
-	proof := loadCompoundProof(t, "sparse-read-compound-snapshot")
+	proof := loadRequestProof[checksumCompoundNativeProof](t, "sparse-read-compound-snapshot")
 	if len(proof.Fixtures) != 6 {
 		t.Fatal("requires exactly 3 versions x 2 snapshot compound request layouts")
 	}
@@ -37,6 +37,6 @@ func TestSparseReadCompoundSnapshotMatches6FreshNativeRequests(t *testing.T) {
 }
 
 func TestSparseReadCompoundSnapshotNativeProofSourceAndSDKClosure(t *testing.T) {
-	p := loadCompoundProof(t, "sparse-read-compound-snapshot")
+	p := loadRequestProof[checksumCompoundNativeProof](t, "sparse-read-compound-snapshot")
 	checkCompoundSource(t, p, 6, "osd_sparse_read_compound_snapshot_native_encoder")
 }
